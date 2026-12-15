@@ -27,6 +27,8 @@ Diff views — working changes, file comparisons, commits, branch changes, and c
 - **Split** places old and new code side by side in wide panes, and automatically falls back to **Unified** in narrow panes, splits, and popups without changing your setting.
 - **Unified** stacks removed and added lines in a single column with dual old/new line-number gutters and multi-line text selection for copying code.
 
+Drag across lines to select and copy code. In Split, selection stays on the side where you begin.
+
 Press **⌘F** in a diff to search. Moving to the next or previous match scrolls it into view.
 
 A commit opens as one scrollable patch across all its files. Changes without text hunks, such as a rename, appear as file headers. Combined merge diffs use **Unified** with one marker per parent and line numbers for the merged result. Click the **Outline** button in the header bar of a commit, diff, file diff mode, or chat change review to jump between changed files or hunks (filterable when there are five or more items), or jump to the top, bottom, or Find. Right-click the header bar to show or hide it.

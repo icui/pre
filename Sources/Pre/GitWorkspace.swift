@@ -1537,98 +1537,26 @@ private struct HunkDiffContent: View {
     }
 
     private func structuredBody(layout: DiffLayoutMode) -> some View {
-        ScrollViewReader { proxy in
-            ScrollView(.vertical) {
-                VStack(alignment: .leading, spacing: 0) {
-                    Color.clear.frame(height: 0).id(SplitDiffSegmentID.top)
-                    if let modeChange = headerModeChange {
-                        HStack(spacing: 8) {
-                            Text("File mode")
-                                .font(.caption)
-                                .foregroundStyle(.paneSecondary)
-                            Text(modeChange)
-                                .font(.caption.monospaced())
-                                .foregroundStyle(.paneSecondary)
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 1)
-                                .background(Capsule().fill(Color(nsColor: .quaternaryLabelColor).opacity(0.25)))
-                            Spacer(minLength: 0)
-                        }
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .background(SplitDiffColors.fileHeader)
-                        SplitDiffColors.divider.frame(height: 1)
-                    }
-                    ForEach(hunks.hunks.indices, id: \.self) { index in
-                        if index > 0 {
-                            SplitDiffColors.divider.frame(height: 1)
-                        }
-                        let hunk = splitHunks[index]
-                        SplitDiffHunkHeaderRow(
-                            header: hunk.header,
-                            fragmentLength: hunk.fragmentLength,
-                            segmentID: SplitDiffSegmentID.hunkHeader(file: 0, hunk: index),
-                            findController: findController
-                        ) {
+        let file = SplitDiffDocument.FileSection(id: 0, displayPath: entry.title, statusLabel: entry.detail,
+            modeChange: headerModeChange, headerLines: [], hunks: splitHunks, lineNumberWidth: hunkLineNumberWidth)
+        let document = SplitDiffDocument(preamble: [], files: [file], hasSplitContent: true)
+        return PatchTable(layout: layout, document: document,
+            items: SplitDiffSegmentID.scrollItems(document, layout: layout),
+            findController: findController, outlineController: outlineController,
+            highlightRevision: findController.highlightRevision, findRequest: findController.scrollRequest,
+            outlineRequest: outlineController.scrollRequest) { item in
+                switch item {
+                case .fileHeader:
+                    return AnyView(SplitDiffFileHeader(file: file, path: entry.title, findController: findController))
+                case .hunkHeader(_, let index):
+                    let hunk = splitHunks[index]
+                    return AnyView(SplitDiffHunkHeaderRow(header: hunk.header, fragmentLength: hunk.fragmentLength,
+                        segmentID: item, findController: findController) {
                             hunkActionButtons(index: index)
-                        }
-                        SplitDiffColors.divider.frame(height: 1)
-                        switch layout {
-                        case .split:
-                            LazyVStack(alignment: .leading, spacing: 0) {
-                                ForEach(hunk.rows, id: \.id) { row in
-                                    SplitDiffRowView(
-                                        row: row,
-                                        fileID: 0,
-                                        hunkID: index,
-                                        lineNumberWidth: hunkLineNumberWidth,
-                                        findController: findController
-                                    )
-                                    .id(SplitDiffSegmentID.row(file: 0, hunk: index, row: row.id))
-                                }
-                            }
-                        case .unified:
-                            let segmentID = SplitDiffSegmentID.unifiedHunk(file: 0, hunk: index)
-                            UnifiedHunkTextView(
-                                rows: hunk.unifiedRows,
-                                lineNumberWidth: hunkLineNumberWidth,
-                                segmentID: segmentID,
-                                findController: findController,
-                                scrollRequest: findController.scrollRequest
-                            )
-                            .id(segmentID)
-                        }
-                    }
-                    Color.clear.frame(height: 0).id(SplitDiffSegmentID.bottom)
-                }
-                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .strokeBorder(SplitDiffColors.border, lineWidth: 0.75)
-                )
-                .padding(12)
-                .popupSafeTextSelection()
-                .forwardReadOnlyTyping()
-            }
-            .onChange(of: findController.scrollRequest) {
-                if let target = findController.activeMatchTarget {
-                    scrollToDiffMatch(target, using: proxy)
+                        }.overlay(alignment: .bottom) { SplitDiffColors.divider.frame(height: 1) })
+                default: return AnyView(Color.clear.frame(height: 1))
                 }
             }
-            .onChange(of: outlineController.scrollRequest) {
-                guard let target = outlineController.pendingTarget else { return }
-                switch target {
-                case .top:
-                    proxy.scrollTo(SplitDiffSegmentID.top, anchor: .top)
-                case .bottom:
-                    proxy.scrollTo(SplitDiffSegmentID.bottom, anchor: .bottom)
-                case .segment(let segment):
-                    proxy.scrollTo(segment, anchor: .top)
-                default:
-                    break
-                }
-            }
-        }
     }
 
     private var rawFallbackBody: some View {
@@ -1690,13 +1618,13 @@ private struct HunkDiffContent: View {
                     switch layout {
                     case .split:
                         for row in hunk.rows {
-                            if let left = row.left, !left.text.isEmpty {
+                            if let left = row.left, left.kind != .note, !left.text.isEmpty {
                                 segments.append(.init(
                                     id: SplitDiffSegmentID.cell(file: 0, hunk: hunkIndex, row: row.id, isRight: false),
                                     text: left.text
                                 ))
                             }
-                            if let right = row.right, !right.text.isEmpty {
+                            if let right = row.right, right.kind != .note, !right.text.isEmpty {
                                 segments.append(.init(
                                     id: SplitDiffSegmentID.cell(file: 0, hunk: hunkIndex, row: row.id, isRight: true),
                                     text: right.text
@@ -1704,7 +1632,7 @@ private struct HunkDiffContent: View {
                             }
                         }
                     case .unified:
-                        let joined = hunk.unifiedRows.map(\.text).joined(separator: "\n")
+                        let joined = hunk.unifiedRows.filter { $0.kind != .note }.map(\.text).joined(separator: "\n")
                         if !joined.isEmpty {
                             segments.append(.init(
                                 id: SplitDiffSegmentID.unifiedHunk(file: 0, hunk: hunkIndex),
@@ -1807,11 +1735,11 @@ struct GitContent: View {
                         patch.renderedHunks = hunks.hunks.map {
                             GitColors.patch(String(decoding: $0, as: UTF8.self), insideFile: true, minLineNumberWidth: width)
                         }
-                        patch.splitHunks = hunks.hunks.compactMap { data in
-                            let raw = String(decoding: data, as: UTF8.self)
-                            return SplitDiffDocument.parse(raw, insideFile: true, minLineNumberWidth: width)
-                                .files.first?.hunks.first
-                        }
+                        // Parse as one file so IDs also address the corresponding staging actions.
+                        patch.splitHunks = SplitDiffDocument.parse(
+                            String(decoding: hunks.hunks.joined(), as: UTF8.self),
+                            insideFile: true, minLineNumberWidth: width
+                        ).files.first?.hunks ?? []
                         patch.text = AttributedString()
                         patch.splitDocument = SplitDiffDocument(preamble: [], files: [], hasSplitContent: false)
                     } else {

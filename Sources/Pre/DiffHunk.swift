@@ -8,18 +8,20 @@ final class SplitHunkNSView: NSView {
     var columns: [DiffCodeView] = []
     var height: CGFloat = 0
 
-    func configure(_ document: SplitDiffDocument, layout: DiffLayoutMode, font: NSFont, file: Int, hunk: Int, width: CGFloat) {
+    func configure(_ owner: PatchTable.Coordinator, file: Int, hunk: Int, width: CGFloat) {
         columns.forEach { $0.removeFromSuperview() }
-        let section = document.files[file]
+        let section = owner.patch.document.files[file]
         let source = section.hunks[hunk]
-        let split = layout == .split
+        let split = owner.patch.layout == .split
         let count = split ? source.rows.count : source.unifiedRows.count
         let columnWidth = max(1, split ? floor((width - 25) / 2) : width - 24)
+        let font = owner.patch.font
         let minimum = ceil(font.ascender - font.descender + font.leading) + 2
         var heights = Array(repeating: minimum, count: count)
         let sides: [DiffColumn.Side] = split ? [.old, .new] : [.unified]
         columns = sides.map { side in
             let code = DiffCodeView(frame: .zero)
+            code.owner = owner
             code.file = file
             code.hunk = hunk
             code.side = side
@@ -54,6 +56,7 @@ final class SplitHunkNSView: NSView {
         for code in columns {
             code.frame.size.height = height
             code.align(heights)
+            code.refresh()
         }
     }
 
@@ -66,6 +69,7 @@ final class SplitHunkNSView: NSView {
 }
 
 final class DiffCodeView: NSTextView, PopupOccludableView {
+    weak var owner: PatchTable.Coordinator?
     var file = 0
     var hunk = 0
     var side: DiffColumn.Side = .unified
@@ -142,6 +146,56 @@ final class DiffCodeView: NSTextView, PopupOccludableView {
         textStorage.endEditing()
     }
 
+    private var activeMatch: NSRange?
+    func refresh() {
+        guard let owner, let layoutManager else { return }
+        isOccludedByPopup = owner.patch.occluded
+        isSelectable = !isOccludedByPopup && column.length > 0
+        let find = owner.patch.findController
+        layoutManager.removeTemporaryAttribute(.backgroundColor, forCharacterRange: NSRange(location: 0, length: column.length))
+        activeMatch = nil
+        var offsets: [SplitDiffSegmentID: Int] = [:]
+        for (i, band) in bands.enumerated() {
+            guard let index = band.line else { continue }
+            let line = column.lines[index]
+            if let highlight = line.source.highlightRange {
+                var range = NSRange(highlight, in: line.source.text)
+                range.location += line.range.location
+                let color = line.source.kind == .removed ? SplitDiffColors.NS.removedHighlight : SplitDiffColors.NS.addedHighlight
+                layoutManager.addTemporaryAttribute(.backgroundColor, value: color, forCharacterRange: range)
+            }
+            if find.isHighlighting && side != .unified {
+                offsets[.cell(file: file, hunk: hunk, row: i, isRight: side == .new)] = line.range.location
+            }
+        }
+        if side == .unified { offsets[.unifiedHunk(file: file, hunk: hunk)] = 0 }
+        if find.isHighlighting {
+            for (i, match) in find.segmentMatches.enumerated() {
+                guard let id = match.id.base as? SplitDiffSegmentID, let offset = offsets[id] else { continue }
+                var range = match.range
+                range.location += offset
+                guard NSMaxRange(range) <= column.length else { continue }
+                let active = i == find.findState.activeMatchIndex
+                if active { activeMatch = range }
+                layoutManager.addTemporaryAttribute(.backgroundColor, value: NSColor.findHighlightColor.withAlphaComponent(active ? 0.62 : 0.26), forCharacterRange: range)
+            }
+        }
+        restore()
+        needsDisplay = true
+    }
+
+    func reveal() {
+        if let activeMatch { scrollRangeToVisible(activeMatch) }
+    }
+
+    func restore() {
+        guard isSelectable else { return }
+        let selection = owner?.selection
+        let range = selection?.side == side ? selection?.range(file: file, hunk: hunk, length: column.length) : nil
+        let desired = range ?? NSRange(location: 0, length: 0)
+        if selectedRange() != desired { setSelectedRange(desired) }
+    }
+
     override func drawBackground(in rect: NSRect) {
         let colors = SplitDiffColors.NS.self
         for band in bands where band.y + band.height > rect.minY {
@@ -192,5 +246,39 @@ final class DiffCodeView: NSTextView, PopupOccludableView {
         if point.y >= band.y + band.natural + 1 { return NSRange(location: NSMaxRange(range), length: 0) }
         let offset = characterIndexForInsertion(at: point)
         return NSRange(location: min(NSMaxRange(range) - 1, max(range.location, offset)), length: 0)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        guard let owner, isSelectable, !owner.patch.occluded, let window else { return }
+        window.makeFirstResponder(self)
+        let point = convert(event.locationInWindow, from: nil)
+        let whole = false
+        let range = hit(point, whole: whole)
+        let start = DiffSelection.Position(hunk, range.location)
+        let end = DiffSelection.Position(hunk, NSMaxRange(range))
+        let initial = DiffSelection(fileID: file, side: side, anchor: start, head: end < start ? .init(hunk, range.location) : end)
+        owner.set(initial)
+        owner.dragging = true
+        defer { owner.finishDrag() }
+        var location: NSPoint?
+        while true {
+            let deadline = location == nil ? Date.distantFuture : Date(timeIntervalSinceNow: 0.035)
+            if let next = window.nextEvent(matching: [.leftMouseDragged, .leftMouseUp], until: deadline, inMode: .eventTracking, dequeue: true) {
+                if next.type == .leftMouseUp { break }
+                location = next.locationInWindow
+            }
+            if let location {
+                owner.drag(location, initial: initial, reverseAnchor: end, whole: whole)
+            }
+        }
+    }
+
+    override func copy(_ sender: Any?) {
+        guard let owner, !owner.patch.occluded, let selection = owner.selection,
+              selection.fileID == file, selection.side == side else { return }
+        let value = selection.copy(owner.patch.document.files[file])
+        guard !value.isEmpty else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(value, forType: .string)
     }
 }
