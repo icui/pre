@@ -33,6 +33,8 @@ Double-click a word or triple-click a line. Extend with Shift-click or Shift-arr
 
 In Unified, Copy includes both removed and added lines in display order. **Copy Old Code** and **Copy New Code** include context and only the chosen version. **Copy as Diff** adds markers for a readable excerpt that may not apply as a patch. Combined merge diffs keep their parent markers and offer no old or new version commands.
 
+When resizing changes the layout, a selection stays only if the same characters remain contiguous on one side or in Unified. Mixed old and new selections clear when switching to Split.
+
 Press **⌘F** in a diff to search. Moving to the next or previous match scrolls it into view.
 
 A commit opens as one scrollable patch across all its files. Changes without text hunks, such as a rename, appear as file headers. Combined merge diffs use **Unified** with one marker per parent and line numbers for the merged result. Click the **Outline** button in the header bar of a commit, diff, file diff mode, or chat change review to jump between changed files or hunks (filterable when there are five or more items), or jump to the top, bottom, or Find. Right-click the header bar to show or hide it.

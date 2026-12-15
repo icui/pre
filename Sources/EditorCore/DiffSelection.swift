@@ -103,6 +103,26 @@ public struct DiffSelection {
         }
         return result
     }
+
+    /// A source line is identified by file, hunk and unified row, even for duplicate text.
+    /// Reject mappings that would include intervening changes from the opposite version.
+    public func mapped(_ file: SplitDiffDocument.FileSection, split: Bool) -> Self? {
+        let parts = fragments(file)
+        guard let first = parts.first, let last = parts.last else { return nil }
+        let removed = parts.contains { $0.row.kind == .removed }
+        let added = parts.contains { $0.row.kind == .added }
+        if split && removed && added { return nil }
+        let target: Side = split ? (removed || (!added && origin == .old) ? .old : .new) : .unified
+        func position(_ part: Fragment, _ offset: Int) -> Position? {
+            let column = DiffColumn(file.hunks[part.hunk], side: target)
+            guard let line = column.lines.first(where: { $0.source.id == part.row.id }) else { return nil }
+            return Position(part.hunk, line.range.location + offset)
+        }
+        guard let start = position(first, first.local.location), let end = position(last, NSMaxRange(last.local)) else { return nil }
+        let next = Self(fileID: fileID, side: target, anchor: anchor < head ? start : end,
+                        head: anchor < head ? end : start, origin: origin)
+        return next.fragments(file) == parts ? next : nil
+    }
 }
 
 extension SplitDiffDocument.FileSection {

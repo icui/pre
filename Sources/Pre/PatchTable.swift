@@ -101,7 +101,14 @@ struct PatchTable: NSViewRepresentable {
             patch = next
             let changed = next.document != previous.document
             if changed || next.layout != previous.layout || next.font != previous.font {
-                selection = nil
+                if let current = selection {
+                    let file = current.fileID
+                    if !next.document.files.indices.contains(file) || next.document.files[file] != previous.document.files[file] {
+                        selection = nil
+                    } else if next.layout != previous.layout {
+                        selection = current.mapped(next.document.files[file], split: next.layout == .split)
+                    }
+                }
                 reload(table)
             } else if next.highlightRevision != previous.highlightRevision || next.occluded != previous.occluded || next.findRequest != previous.findRequest {
                 visible { $0.refresh() }

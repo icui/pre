@@ -33,6 +33,13 @@ struct DiffSelectionTests {
         #expect(s.copy(f, as: .old) == "reet\nA\nprint\nen")
         #expect(s.copy(f, as: .new) == "reet\nB\nlog\nprint\nen")
         #expect(s.range(file: 1, hunk: 0, length: 20) == nil)
+        #expect(s.mapped(f, split: true) == nil)
+        let old = DiffSelection(fileID: 0, side: .old, anchor: P(0, 0), head: P(0, 14))
+        #expect(old.mapped(f, split: false) == nil)
+        let context = DiffSelection(fileID: 0, side: .old, anchor: P(0, 12), head: P(0, 8))
+        let mapped = context.mapped(f, split: false)
+        #expect(mapped?.copy(f) == "prin")
+        #expect(mapped?.mapped(f, split: true)?.side == .old)
         let merge = file("@@@ -1 -1 +1 @@@\n- foo\n++bar\n")
         let all = DiffSelection(fileID: 0, side: .unified, anchor: P(0, 0), head: P(0, 8))
         #expect(all.copy(merge, as: .diff) == "- foo\n++bar\n")
@@ -40,10 +47,17 @@ struct DiffSelectionTests {
 
     @Test func partialEndpointsAndRepeatedContext() {
         let f = file("@@ -1,3 +1,3 @@\n same\n-abc\n+xyz\n same\n")
+        let context = DiffSelection(fileID: 0, side: .unified, anchor: P(0, 14), head: P(0, 17))
+        #expect(context.mapped(f, split: true)?.anchor == P(0, 10))
+        #expect(context.mapped(f, split: true)?.side == .new)
         let mixed = DiffSelection(fileID: 0, side: .unified, anchor: P(0, 6), head: P(0, 11))
         #expect(mixed.copy(f, as: .diff) == "-bc\n+xy")
         #expect(mixed.copy(f, as: .old) == "bc\n")
         #expect(mixed.copy(f, as: .new) == "xy")
+        let old = DiffSelection(fileID: 0, side: .unified, anchor: P(0, 6), head: P(0, 2))
+        #expect(old.mapped(f, split: true)?.copy(f) == "me\na")
+        let shorter = file("@@ -1 +1 @@\n x\n")
+        #expect(context.mapped(shorter, split: true) == nil)
     }
 
     @Test func placeholdersAndMissingNewlineOnNewSide() {
