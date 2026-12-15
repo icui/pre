@@ -29,6 +29,8 @@ Diff views — working changes, file comparisons, commits, branch changes, and c
 
 Drag across lines to select and copy code. In Split, selection stays on the side where you begin. Click or drag line numbers to select whole lines. Right-click for additional copy options.
 
+Click the speech bubble with a plus (**Add Hunk to Context**) in any hunk header to pin that hunk and its file path to a chat. If no chat is open, Pre creates one. If several chats are open, choose one. Both Split and Unified attach the changes as a unified diff. Long hunks may be truncated.
+
 Double-click a word or triple-click a line. Extend with Shift-click or Shift-arrow. **⌘A** selects the displayed code in the current file on the active side. Press **⌘C** to copy or **Esc** to clear. Selections can cross hunks within one file. Copy skips omitted lines, headers, line numbers, and alignment gaps. Wrapping adds no line breaks. In chat reviews, selecting code leaves attachments unchanged.
 
 In Unified, Copy includes both removed and added lines in display order. Replaced lines stay separate even when the old file had no final newline. **Copy Old Code** and **Copy New Code** include context and only the chosen version. A command is disabled when the selection contains no code from that version. **Copy as Diff** adds markers for a readable excerpt that may not apply as a patch. Combined merge diffs keep their parent markers and offer no old or new version commands.

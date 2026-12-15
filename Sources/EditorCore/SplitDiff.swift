@@ -108,6 +108,20 @@ public struct SplitDiffDocument: Equatable, Sendable {
             self.unifiedRows = unifiedRows
         }
 
+        public var unifiedPatch: String {
+            var patch = header
+            for row in unifiedRows {
+                let marker: String = switch row.kind {
+                case .added: "+"
+                case .removed: "-"
+                case .context: " "
+                case .note: ""
+                }
+                patch += "\n" + (row.parentMarkers ?? marker) + row.text
+            }
+            return patch
+        }
+
         public var addedCount: Int { unifiedRows.count { $0.kind == .added } }
         public var removedCount: Int { unifiedRows.count { $0.kind == .removed } }
 

@@ -158,6 +158,7 @@ private struct SearchableSplitDiffView: View {
 
     var body: some View {
         SearchableSplitDiffContent(
+            window: window,
             document: document,
             layout: layout,
             title: title,
@@ -172,7 +173,27 @@ private struct SearchableSplitDiffView: View {
     }
 }
 
+struct AddHunkToContext: View {
+    let window: WorkspaceWindowModel
+    let path: String
+    let patch: () -> String
+
+    var body: some View {
+        AddToChatAction(window: window, title: "Add Hunk to Context", systemImage: "plus.bubble") {
+            let text = patch()
+            let header = String(text.prefix { !$0.isNewline })
+            let range = SplitDiffDocument.Hunk.parseOutlineSummary(header: header, fragmentLength: header.count).lineLabel
+            return ChatAttachment(kind: .changes, title: "\((path as NSString).lastPathComponent) · \(range)",
+                                  text: ChatAttachment.bounded("File: \(path)\n\n\(text)"), path: path)
+        }
+        .buttonStyle(.borderless)
+        .help("Add Hunk to Context")
+    }
+}
+
 struct SearchableSplitDiffContent: View {
+    let window: WorkspaceWindowModel
+    var filePath: String? = nil
     let document: SplitDiffDocument
     let layout: DiffLayoutMode
     let title: String
@@ -232,6 +253,9 @@ struct SearchableSplitDiffContent: View {
             let section = document.files[file].hunks[hunk]
             SplitDiffHunkHeaderRow(header: section.header, fragmentLength: section.fragmentLength,
                                    segmentID: item, findController: findController) {
+                AddHunkToContext(window: window, path: filePath ?? document.files[file].displayPath ?? "File \(file + 1)") {
+                    section.unifiedPatch
+                }
                 if let openInContext {
                     Button("Open in Context") { openInContext(hunk) }
                         .buttonStyle(.link)

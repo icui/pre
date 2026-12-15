@@ -2579,6 +2579,7 @@ struct RunChangeDiffView: View {
             let layout: DiffLayoutMode = DiffLayoutMode.from(window.settings) == .split
                 && geometry.size.width >= DiffLayoutMode.splitMinimumWidth ? .split : .unified
             SearchableSplitDiffContent(
+                window: window, filePath: change.path,
                 document: document, layout: layout, title: "Find in Diff",
                 items: SplitDiffSegmentID.scrollItems(document, layout: layout),
                 prefersFileOutline: nil, openInContext: open,

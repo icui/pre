@@ -1516,6 +1516,9 @@ private struct HunkDiffContent: View {
     @ViewBuilder
     private func hunkActionButtons(index: Int) -> some View {
         HStack(spacing: 6) {
+            AddHunkToContext(window: model, path: entry.title) {
+                String(decoding: hunks.hunks[index], as: UTF8.self)
+            }
             Button(entry.detail == "Staged" ? "Unstage Hunk" : "Stage Hunk") {
                 let reverse = entry.detail == "Staged" ? ["-R"] : []
                 Task {
