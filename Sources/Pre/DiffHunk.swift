@@ -252,9 +252,15 @@ final class DiffCodeView: NSTextView, PopupOccludableView {
         guard let owner, isSelectable, !owner.patch.occluded, let window else { return }
         window.makeFirstResponder(self)
         let point = convert(event.locationInWindow, from: nil)
-        let whole = false
-        let range = hit(point, whole: whole)
-        let start = DiffSelection.Position(hunk, range.location)
+        let whole = point.x < gutter || event.clickCount >= 3
+        var range = hit(point, whole: whole)
+        if event.clickCount == 2 && !whole && range.location < column.length {
+            range = selectionRange(forProposedRange: range, granularity: .selectByWord)
+        }
+        let previous = owner.selection
+        let extend = event.modifierFlags.contains(.shift) && previous?.fileID == file && previous?.side == side
+        let anchor = extend ? previous?.anchor : nil
+        let start = anchor ?? DiffSelection.Position(hunk, range.location)
         let end = DiffSelection.Position(hunk, NSMaxRange(range))
         let initial = DiffSelection(fileID: file, side: side, anchor: start, head: end < start ? .init(hunk, range.location) : end)
         owner.set(initial)
@@ -268,9 +274,34 @@ final class DiffCodeView: NSTextView, PopupOccludableView {
                 location = next.locationInWindow
             }
             if let location {
-                owner.drag(location, initial: initial, reverseAnchor: end, whole: whole)
+                owner.drag(location, initial: initial, reverseAnchor: extend ? start : end, whole: whole)
             }
         }
+    }
+
+    override func keyDown(with event: NSEvent) {
+        guard let owner, !owner.patch.occluded else { return }
+        if event.keyCode == 53 { owner.set(nil); return }
+        if event.forwardToUnifiedInput() { return }
+        let extending = event.modifierFlags.contains(.shift)
+        let selection = owner.selection
+        if !extending, let selection, selection.anchor != selection.head,
+           !event.modifierFlags.contains(.option), !event.modifierFlags.contains(.command),
+           event.keyCode == 123 || event.keyCode == 124 {
+            let end = event.keyCode == 123 ? min(selection.anchor, selection.head) : max(selection.anchor, selection.head)
+            owner.set(.init(fileID: file, side: side, anchor: end, head: end))
+            owner.focusHead()
+            return
+        }
+        let current = selection?.head ?? .init(hunk, selectedRange().location)
+        guard let active = owner.code(file: file, hunk: current.hunk, side: side) else { return }
+        let anchor = extending ? selection?.anchor ?? current : current
+        active.setSelectedRange(NSRange(location: current.offset, length: 0))
+        active.interpretKeyEvents([event])
+        let result = active.selectedRange()
+        let next = DiffSelection.Position(current.hunk, result.location < current.offset ? result.location : NSMaxRange(result))
+        owner.set(.init(fileID: file, side: side, anchor: extending ? anchor : next, head: next))
+        owner.focusHead()
     }
 
     override func copy(_ sender: Any?) {

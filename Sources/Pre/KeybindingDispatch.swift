@@ -92,6 +92,8 @@ enum KeybindingDispatch {
     private static func handleEscape(in window: NSWindow, model: WorkspaceWindowModel) -> Bool {
         let responder = window.firstResponder
         // The editor's own cancelOperation closes its Find bar first, then unfocuses the pane.
+        if let code = responder as? DiffCodeView, let selection = code.owner?.selection,
+           selection.anchor != selection.head, !code.isOccludedByPopup { return false }
         if responder is PreTerminalView || responder is CodeEditorTextView { return false }
         if let textView = responder as? NSTextView, textView.hasMarkedText() { return false }
         let owner: NSResponder? = if let editor = responder as? NSTextView, editor.isFieldEditor,
