@@ -279,6 +279,14 @@ final class DiffCodeView: NSTextView, PopupOccludableView {
         }
     }
 
+    override func selectAll(_ sender: Any?) {
+        guard let owner, !owner.patch.occluded else { return }
+        let hunks = owner.patch.document.files[file].hunks
+        guard let last = hunks.last else { return }
+        owner.set(.init(fileID: file, side: side, anchor: .init(0, 0),
+                        head: .init(hunks.count - 1, DiffColumn(last, side: side).length)))
+    }
+
     override func keyDown(with event: NSEvent) {
         guard let owner, !owner.patch.occluded else { return }
         if event.keyCode == 53 { owner.set(nil); return }
@@ -299,7 +307,21 @@ final class DiffCodeView: NSTextView, PopupOccludableView {
         active.setSelectedRange(NSRange(location: current.offset, length: 0))
         active.interpretKeyEvents([event])
         let result = active.selectedRange()
-        let next = DiffSelection.Position(current.hunk, result.location < current.offset ? result.location : NSMaxRange(result))
+        var next = DiffSelection.Position(current.hunk, result.location < current.offset ? result.location : NSMaxRange(result))
+        if next == current, [123,124,125,126].contains(event.keyCode) {
+            let forward = event.keyCode == 124 || event.keyCode == 125
+            let hunks = owner.patch.document.files[file].hunks
+            var index = current.hunk + (forward ? 1 : -1)
+            while hunks.indices.contains(index) {
+                let column = DiffColumn(hunks[index], side: side)
+                if let line = forward ? column.lines.first : column.lines.last {
+                    let firstCharacter = line.source.text.first?.utf16.count ?? 1
+                    next = .init(index, forward ? firstCharacter : NSMaxRange(line.range) - 1)
+                    break
+                }
+                index += forward ? 1 : -1
+            }
+        }
         owner.set(.init(fileID: file, side: side, anchor: extending ? anchor : next, head: next))
         owner.focusHead()
     }

@@ -25,6 +25,14 @@ struct DiffSelectionTests {
         #expect(file("@@ -0,0 +1 @@\n+x").hunks[0].unifiedRows[0].ending == "")
     }
 
+    @Test func fragmentsAndVersions() {
+        let f = file("@@ -10,3 +10,4 @@\n greet\n-A\n+B\n+log\n print\n@@ -50 +51 @@\n end\n")
+        #expect(f.omittedLines(before: 1) == 37)
+        let s = DiffSelection(fileID: 0, side: .unified, anchor: P(1, 2), head: P(0, 1))
+        #expect(s.copy(f) == "reet\nA\nB\nlog\nprint\nen")
+        #expect(s.range(file: 1, hunk: 0, length: 20) == nil)
+    }
+
     @Test func placeholdersAndMissingNewlineOnNewSide() {
         let f = file("@@ -1,2 +1 @@\n-a\n-b\n+changed\n\\ No newline at end of file\n")
         let h = f.hunks[0]

@@ -99,3 +99,17 @@ public struct DiffSelection {
         return result
     }
 }
+
+extension SplitDiffDocument.FileSection {
+    public func omittedLines(before index: Int) -> Int? {
+        guard index > 0, hunks.indices.contains(index) else { return nil }
+        let previous = hunks[index - 1].unifiedRows
+        let next = hunks[index].unifiedRows
+        for key in [\SplitDiffDocument.UnifiedRow.newLineNumber, \.oldLineNumber] {
+            guard let end = previous.reversed().lazy.compactMap({ $0[keyPath: key] }).first,
+                  let start = next.lazy.compactMap({ $0[keyPath: key] }).first else { continue }
+            return start - end > 1 ? start - end - 1 : nil
+        }
+        return nil
+    }
+}

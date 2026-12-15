@@ -151,9 +151,19 @@ struct PatchTable: NSViewRepresentable {
         func drag(_ location: NSPoint, initial: DiffSelection, reverseAnchor: DiffSelection.Position, whole: Bool) {
             guard let table, !patch.occluded else { return }
             let point = table.convert(location, from: nil)
-            let y = point.y
+            let viewport = table.visibleRect
+            let distance = point.y - min(viewport.maxY, max(viewport.minY, point.y))
+            if distance != 0 {
+                table.scroll(NSPoint(x: 0, y: viewport.minY + min(100, max(-100, distance * 0.6))))
+                table.layoutSubtreeIfNeeded()
+            }
+            let y = min(table.visibleRect.maxY - 1, max(table.visibleRect.minY, table.convert(location, from: nil).y))
+            let row = table.row(at: NSPoint(x: 1, y: y))
             let file = initial.fileID
-            let index = initial.anchor.hunk
+            let hunks = patch.document.files[file].hunks
+            guard let first = patch.items.firstIndex(of: .unifiedHunk(file: file, hunk: 0)) else { return }
+            // Hunk headers and code alternate within a file.
+            let index = min(hunks.count - 1, max(0, (row - first + 1) / 2))
             guard let view = code(file: file, hunk: index, side: initial.side) else { return }
             let range = view.hit(view.convert(NSPoint(x: point.x, y: y), from: table), whole: whole)
             let start = DiffSelection.Position(index, range.location)
@@ -201,7 +211,16 @@ struct PatchTable: NSViewRepresentable {
                 return view
             }
             let section = patch.content(item)
-            let content = AnyView(section
+            let document = patch.document
+            let content = AnyView(VStack(spacing: 0) {
+                if case .hunkHeader(let file, let hunk) = item,
+                   let count = document.files[file].omittedLines(before: hunk) {
+                    Text("\(count) \(count == 1 ? "line" : "lines") omitted")
+                        .font(.caption).foregroundStyle(.secondary).padding(.vertical, 3)
+                        .textSelection(.disabled)
+                }
+                section
+            }
                 .id(item)
                 .popupSafeTextSelection()
                 .forwardReadOnlyTyping()
