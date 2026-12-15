@@ -157,6 +157,68 @@ extension WorkspaceWindowModel {
         return minutes > 0 ? TimeInterval(minutes) * 60 : nil
     }
 
+    /// Auto-archive timeout in seconds for idle minimized chats (nil when Off).
+    var chatAutoArchiveTimeout: TimeInterval? {
+        (ChatAutoArchiveDelay(rawValue: settings.string(for: .agentAutoArchiveMinimizedChats)) ?? .off).timeInterval
+    }
+
+    /// Reconciles idle minimized chats against the auto-archive setting, moves any due chats
+    /// to past chats, and schedules a single timer for the next upcoming deadline.
+    func reconcileChatAutoArchive() {
+        guard fixture == nil else {
+            cancelChatAutoArchiveTimer()
+            return
+        }
+        let shown = area.shownEntries
+        let pinned = Set(sidebarPins.pinned)
+        let candidates = chats.active.map { session in
+            let hasDraft = chatComposers[session.id].map {
+                !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !$0.attachments.isEmpty
+            } ?? false
+            let hasRunningReview = session.reviews.contains {
+                reviewTasks[$0.id] != nil || $0.agentReview?.status == .running
+            }
+            let eligible = ChatAutoArchiveTracker.isEligible(
+                session: session,
+                isShown: shown.contains(session.id),
+                isPinned: pinned.contains(session.id),
+                hasDraft: hasDraft,
+                hasBackgroundTasks: !backgroundTasks(session).isEmpty,
+                hasRunningReview: hasRunningReview
+            )
+            return ChatAutoArchiveTracker.Candidate(id: session.id, isEligible: eligible)
+        }
+
+        let timeout = chatAutoArchiveTimeout
+        let now = Date()
+        let evaluation = chatAutoArchiveTracker.reconcile(
+            candidates: candidates,
+            timeout: timeout,
+            now: now
+        )
+
+        for id in evaluation.dueIDs {
+            finishChat(id)
+        }
+
+        cancelChatAutoArchiveTimer()
+        if let nextFireDate = evaluation.nextFireDate, let timeout {
+            let timer = Timer(fire: nextFireDate, interval: 0, repeats: false) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    self?.reconcileChatAutoArchive()
+                }
+            }
+            timer.tolerance = min(60, timeout * 0.05)
+            RunLoop.main.add(timer, forMode: .common)
+            chatAutoArchiveTimer = timer
+        }
+    }
+
+    func cancelChatAutoArchiveTimer() {
+        chatAutoArchiveTimer?.invalidate()
+        chatAutoArchiveTimer = nil
+    }
+
     /// The window's process for `spec`, replaced when the binary or main folder changes. The old
     /// one stops; chats resume by session ID in the new one. A change of skill folders or reference
     /// folders alone waits until no turn is running, so it doesn't cancel another chat's reply.
@@ -256,6 +318,7 @@ extension WorkspaceWindowModel {
             Task { @MainActor in
                 let tasks = pool?.backgroundTasks(session: sessionID) ?? []
                 self?.claudeBackgroundTasks[sessionID] = tasks.isEmpty ? nil : tasks
+                self?.reconcileChatAutoArchive()
             }
         }
         agentConnections[.claude] = pool
@@ -1272,6 +1335,8 @@ extension WorkspaceWindowModel {
     }
 
     func closeAllChats() {
+        cancelChatAutoArchiveTimer()
+        chatAutoArchiveTracker.reset()
         chatVoice.stop()
         for task in reviewTasks.values { task.cancel() }
         reviewTasks.removeAll()

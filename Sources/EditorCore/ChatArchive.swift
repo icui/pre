@@ -47,6 +47,15 @@ public enum ChatArchive {
         var lastUsedAt: TimeInterval?
         /// A reply was streaming when this was written.
         var interrupted: Bool
+        /// Set when a reply finished or failed while the chat wasn't shown.
+        var isUnread: Bool?
+        /// Set when the last turn failed so the warning badge and auto-archive protection survive relaunch.
+        var lastFailure: StoredFailure?
+    }
+
+    struct StoredFailure: Codable, Equatable {
+        var kind: AgentFailureKind
+        var message: String
     }
 
     public static let interruptedNotice = "Stopped when Pre quit."
@@ -57,7 +66,9 @@ public enum ChatArchive {
                             pinnedContext: session.pinnedContext, messages: session.messages, reviews: session.reviews, finished: session.finished,
                             codexSandbox: session.codexSandbox, agentSessionID: session.agentSessionID,
                             model: session.model, effort: session.effort, createdAt: session.createdAt.timeIntervalSince1970,
-                            lastUsedAt: session.lastUsedAt, interrupted: session.isRunning)
+                            lastUsedAt: session.lastUsedAt, interrupted: session.isRunning,
+                            isUnread: session.isUnread ? true : nil,
+                            lastFailure: session.run.lastFailure.map { StoredFailure(kind: $0.kind, message: $0.message) })
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         encoder.dateEncodingStrategy = .iso8601
@@ -90,6 +101,8 @@ public enum ChatArchive {
         session.model = stored.model
         session.effort = stored.effort
         session.lastUsedAt = stored.lastUsedAt
+        session.isUnread = stored.isUnread == true
+        session.run.lastFailure = stored.lastFailure.map { ($0.kind, $0.message) }
         if session.messages.contains(where: { $0.role == .user }) { session.turnCount = 1 }
         if stored.interrupted, session.messages.last?.text != interruptedNotice {
             session.messages.append(ChatMessage(role: .notice, text: interruptedNotice))
@@ -144,5 +157,8 @@ public enum ChatArchive {
             && a.stepID == b.stepID && a.lastUsedAt == b.lastUsedAt
             && a.messages == b.messages && a.reviews == b.reviews && a.pinnedContext == b.pinnedContext && a.finished == b.finished && a.isRunning == b.isRunning
             && a.codexSandbox == b.codexSandbox && a.agentSessionID == b.agentSessionID && a.model == b.model && a.effort == b.effort
+            && a.isUnread == b.isUnread
+            && a.run.lastFailure?.kind == b.run.lastFailure?.kind
+            && a.run.lastFailure?.message == b.run.lastFailure?.message
     }
 }

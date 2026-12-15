@@ -165,6 +165,9 @@ final class WorkspaceWindowModel: ObservableObject {
     var imagePasteChat: SmartEntry.ID?
     /// What `.pre/chats/` holds, per chat, so only changed chats are rewritten.
     var savedChats: [SmartEntry.ID: ChatSession] = [:]
+    /// Tracks idle minimized chats waiting for auto-archive, and the single timer for the next due chat.
+    var chatAutoArchiveTracker = ChatAutoArchiveTracker()
+    var chatAutoArchiveTimer: Timer?
     /// Bundled, global, and workspace skills (PLAN step 19c), plus each CLI's own skills.
     @Published private(set) var skillCatalog = SkillCatalog.bundled
     /// Codex's own skills from `skills/list`, once fetched for `codexSkillsFolder`.
@@ -320,6 +323,7 @@ final class WorkspaceWindowModel: ObservableObject {
         // Streaming changes the transcript many times a second; write at most once a second.
         $chats.dropFirst().debounce(for: .seconds(1), scheduler: RunLoop.main).sink { [weak self] _ in
             self?.saveChats()
+            self?.reconcileChatAutoArchive()
         }.store(in: &subscriptions)
         intelligence.$rankingRevision.dropFirst().sink { [weak self] _ in
             self?.objectWillChange.send()
@@ -389,6 +393,7 @@ final class WorkspaceWindowModel: ObservableObject {
         for (provider, connection) in agentConnections {
             connection.updateIdleTimeout(agentIdleTimeout(for: provider))
         }
+        reconcileChatAutoArchive()
         settingsProblems = resolved.problemMessages + commandRegistry.problems
         let optionAsMeta = resolved.bool(for: .terminalOptionAsMeta)
         for controller in terminalControllers.values { controller.view.optionAsMetaKey = optionAsMeta }
@@ -493,6 +498,7 @@ final class WorkspaceWindowModel: ObservableObject {
             let shown = area.shownEntries
             if chats.sessions.contains(where: { $0.isUnread && shown.contains($0.id) }) { chats.markRead(shown) }
             if unreadEntries.contains(where: shown.contains) { unreadEntries.removeAll(where: shown.contains) }
+            if !isRestoringArea { reconcileChatAutoArchive() }
             saveArea()
         }
     }
@@ -510,7 +516,13 @@ final class WorkspaceWindowModel: ObservableObject {
     private(set) var sidebarCloseUndoSequence = 0
     private(set) var planUndoSequence = 0
     /// User pin/unpin overrides promoting dynamic entries to persistent or demoting persistent entries to dynamic.
-    @Published var sidebarPins = SidebarPins() { didSet { if sidebarPins != oldValue { saveArea() } } }
+    @Published var sidebarPins = SidebarPins() {
+        didSet {
+            guard sidebarPins != oldValue else { return }
+            if !isRestoringArea { reconcileChatAutoArchive() }
+            saveArea()
+        }
+    }
     /// A reference folder removed by a sidebar close, so undo can put it back in its place.
     var removedReference: (url: URL, index: Int, wasUnpinned: Bool, orderIndex: Int?)?
     /// Where a drag hovers: the pane and the zone of it that a drop would use.
@@ -1978,6 +1990,7 @@ final class WorkspaceWindowModel: ObservableObject {
         window?.representedURL = main
         refreshGit()
         restoreArea(main: main)
+        reconcileChatAutoArchive()
         let mainID = SmartEntry.folderID(main)
         let defaultSelection = sidebarClose.hidden.contains(mainID) ? nil : mainID
         selection = area.focusedEntry ?? defaultSelection

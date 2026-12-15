@@ -1220,13 +1220,17 @@ private struct SettingsContent: View {
     private func agentsSections(filtering: Bool) -> some View {
         let showDefaultProvider = !filtering || matches(key: .agentDefaultProvider)
         let showPermission = !filtering || matches(key: .agentPermissionLevel)
-        if showDefaultProvider || showPermission {
+        let showAutoArchive = !filtering || matches(key: .agentAutoArchiveMinimizedChats)
+        if showDefaultProvider || showPermission || showAutoArchive {
             Section("Defaults") {
                 if showDefaultProvider {
                     SettingEnumPickerRow(key: .agentDefaultProvider, context: editContext)
                 }
                 if showPermission {
                     SettingEnumPickerRow(key: .agentPermissionLevel, context: editContext)
+                }
+                if showAutoArchive {
+                    SettingEnumPickerRow(key: .agentAutoArchiveMinimizedChats, context: editContext)
                 }
             }
         }

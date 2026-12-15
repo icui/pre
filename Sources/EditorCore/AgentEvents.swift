@@ -288,7 +288,7 @@ public struct AgentPermissionDenial: Equatable, Sendable {
 }
 
 /// Classified failure category for UI guidance (e.g. offering Sign In vs Retry).
-public enum AgentFailureKind: String, Equatable, Sendable {
+public enum AgentFailureKind: String, Codable, Equatable, Sendable {
     case missingLogin
     /// The CLI isn't installed or isn't on PATH.
     case missingExecutable

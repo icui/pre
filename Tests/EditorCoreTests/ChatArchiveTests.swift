@@ -130,6 +130,23 @@ struct ChatArchiveTests {
         #expect(restored.sessions(forStep: "none").isEmpty)
     }
 
+    @Test func unreadAndFailureStateSurviveRoundTrip() throws {
+        var session = ChatSession(id: "chat:8", title: "Failed", provider: .claude)
+        session.send(ChatDraft(text: "run something"))
+        session.apply(.failed(kind: .protocolError, message: "CLI crashed"), isShown: false)
+
+        let loaded = try #require(ChatArchive.decode(ChatArchive.encode(session)))
+        #expect(loaded.isUnread)
+        #expect(loaded.run.lastFailure?.kind == .protocolError)
+        #expect(loaded.run.lastFailure?.message == "CLI crashed")
+        #expect(loaded.run.badge == .failed)
+        #expect(!ChatAutoArchiveTracker.isEligible(
+            session: loaded, isShown: false, isPinned: false,
+            hasDraft: false, hasBackgroundTasks: false, hasRunningReview: false
+        ))
+        #expect(!ChatArchive.sameStoredContent(loaded, { var s = loaded; s.isUnread = false; return s }()))
+    }
+
     @Test func unreadableFilesAreSkipped() throws {
         let main = try scratch()
         defer { try? FileManager.default.removeItem(at: main) }

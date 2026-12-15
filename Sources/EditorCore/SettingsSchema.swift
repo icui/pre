@@ -259,6 +259,7 @@ public extension SettingKey where Value == String {
     static let environmentPathOverride = SettingKey<String>("environment.pathOverride")
     static let agentDefaultProvider = SettingKey<String>("agent.defaultProvider")
     static let agentPermissionLevel = SettingKey<String>("agent.permissionLevel")
+    static let agentAutoArchiveMinimizedChats = SettingKey<String>("agent.autoArchiveMinimizedChats")
     static let agentClaudeBinary = SettingKey<String>("agent.claude.binary")
     static let agentClaudeModel = SettingKey<String>("agent.claude.model")
     static let agentClaudeEffort = SettingKey<String>("agent.claude.effort")
@@ -729,6 +730,18 @@ public struct SettingsRegistry: Equatable, Sendable {
             defaultValue: .string(AgentPermissionLevel.ask.rawValue),
             scope: .workspace,
             agentPolicy: .readOnly
+        ),
+        SettingDescriptor(
+            key: SettingKey.agentAutoArchiveMinimizedChats.rawValue,
+            title: "Auto-Archive Minimized Chats",
+            description: "Move idle minimized chats to past chats after this much inactivity. Skips chats that are running, unread, pinned, have unreviewed changes, waiting approvals, errors, or unsent drafts.",
+            section: .agents,
+            valueType: .enumeration(ChatAutoArchiveDelay.allCases.map {
+                SettingEnumOption(value: $0.rawValue, label: $0.displayName)
+            }),
+            defaultValue: .string(ChatAutoArchiveDelay.off.rawValue),
+            scope: .workspace,
+            agentPolicy: .proposeChange
         ),
         SettingDescriptor(
             key: AgentProfile.settingKey, title: "Profiles",
