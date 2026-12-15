@@ -94,6 +94,9 @@ enum KeybindingDispatch {
         // The editor's own cancelOperation closes its Find bar first, then unfocuses the pane.
         if let code = responder as? DiffCodeView, let selection = code.owner?.selection,
            selection.anchor != selection.head, !code.isOccludedByPopup { return false }
+        if let table = responder as? PatchTableView, let coordinator = table.coordinator,
+           let selection = coordinator.selection, selection.anchor != selection.head,
+           !coordinator.patch.occluded { return false }
         if responder is PreTerminalView || responder is CodeEditorTextView { return false }
         if let textView = responder as? NSTextView, textView.hasMarkedText() { return false }
         let owner: NSResponder? = if let editor = responder as? NSTextView, editor.isFieldEditor,

@@ -232,6 +232,14 @@ final class DiffCodeView: NSTextView, PopupOccludableView {
         super.drawBackground(in: rect)
     }
 
+    override func viewWillMove(toSuperview newSuperview: NSView?) {
+        if newSuperview == nil, let window, window.firstResponder === self,
+           let owner, owner.selection != nil, let table = owner.table, table.window === window {
+            window.makeFirstResponder(table)
+        }
+        super.viewWillMove(toSuperview: newSuperview)
+    }
+
     override func resetCursorRects() {
         super.resetCursorRects()
         addCursorRect(NSRect(x: 0, y: 0, width: gutter, height: bounds.height), cursor: .arrow)
@@ -292,7 +300,7 @@ final class DiffCodeView: NSTextView, PopupOccludableView {
         if event.keyCode == 53 { owner.set(nil); return }
         if event.forwardToUnifiedInput() { return }
         let extending = event.modifierFlags.contains(.shift)
-        let selection = owner.selection
+        let selection = owner.selection.flatMap { $0.fileID == file && $0.side == side ? $0 : nil }
         if !extending, let selection, selection.anchor != selection.head,
            !event.modifierFlags.contains(.option), !event.modifierFlags.contains(.command),
            event.keyCode == 123 || event.keyCode == 124 {
@@ -308,7 +316,7 @@ final class DiffCodeView: NSTextView, PopupOccludableView {
         active.interpretKeyEvents([event])
         let result = active.selectedRange()
         var next = DiffSelection.Position(current.hunk, result.location < current.offset ? result.location : NSMaxRange(result))
-        if next == current, [123,124,125,126].contains(event.keyCode) {
+        if next == current, [123, 124, 125, 126].contains(event.keyCode) {
             let forward = event.keyCode == 124 || event.keyCode == 125
             let hunks = owner.patch.document.files[file].hunks
             var index = current.hunk + (forward ? 1 : -1)
@@ -322,8 +330,28 @@ final class DiffCodeView: NSTextView, PopupOccludableView {
                 index += forward ? 1 : -1
             }
         }
+        guard next != current else {
+            active.restore()
+            return
+        }
         owner.set(.init(fileID: file, side: side, anchor: extending ? anchor : next, head: next))
         owner.focusHead()
+    }
+
+    override func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool {
+        if item.action == #selector(copyOld(_:)) || item.action == #selector(copyNew(_:)) {
+            guard let owner, !owner.patch.occluded, let selection = owner.selection,
+                  selection.fileID == file, selection.side == side,
+                  owner.patch.document.files.indices.contains(file) else { return false }
+            let format: DiffSelection.Format = item.action == #selector(copyOld(_:)) ? .old : .new
+            return !selection.copy(owner.patch.document.files[file], as: format).isEmpty
+        }
+        if item.action == #selector(copy(_:)) {
+            guard let owner, !owner.patch.occluded, let selection = owner.selection,
+                  selection.fileID == file, selection.side == side else { return false }
+            return selection.anchor != selection.head
+        }
+        return super.validateUserInterfaceItem(item)
     }
 
     override func copy(_ sender: Any?) { write(.plain) }
@@ -332,12 +360,9 @@ final class DiffCodeView: NSTextView, PopupOccludableView {
     @objc private func copyDiff(_ sender: Any?) { write(.diff) }
 
     private func write(_ format: DiffSelection.Format) {
-        guard let owner, !owner.patch.occluded, let selection = owner.selection,
+        guard let owner, let selection = owner.selection,
               selection.fileID == file, selection.side == side else { return }
-        let value = selection.copy(owner.patch.document.files[file], as: format)
-        guard !value.isEmpty else { return }
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(value, forType: .string)
+        owner.copySelection(as: format)
     }
 
     override func menu(for event: NSEvent) -> NSMenu? {
@@ -347,7 +372,8 @@ final class DiffCodeView: NSTextView, PopupOccludableView {
         func add(_ title: String, _ action: Selector) {
             menu.addItem(withTitle: title, action: action, keyEquivalent: "").target = self
         }
-        if owner.selection?.fileID == file, owner.selection?.side == side {
+        if let selection = owner.selection, selection.fileID == file, selection.side == side,
+           selection.anchor != selection.head {
             add("Copy", #selector(copy(_:)))
             if side == .unified {
                 if !owner.patch.document.files[file].hunks.contains(where: { $0.header.hasPrefix("@@@") }) {

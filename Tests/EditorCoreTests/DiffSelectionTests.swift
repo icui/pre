@@ -72,4 +72,20 @@ struct DiffSelectionTests {
         #expect(added.hunks[0].rows[0].left == nil)
         #expect(DiffColumn(added.hunks[0], side: .old).length == 0)
     }
+
+    @Test func unifiedReplacementWithoutFinalNewline() {
+        let f = file("@@ -1 +1 @@\n-old\n\\ No newline at end of file\n+new\r\n")
+        let both = DiffSelection(fileID: 0, side: .unified, anchor: P(0, 8), head: P(0, 0))
+        #expect(both.copy(f) == "old\nnew\r\n")
+        #expect(both.copy(f, as: .diff) == "-old\n+new\r\n")
+        #expect(both.copy(f, as: .old) == "old")
+        #expect(both.copy(f, as: .new) == "new\r\n")
+        let removed = DiffSelection(fileID: 0, side: .unified, anchor: P(0, 0), head: P(0, 4))
+        #expect(removed.copy(f) == "old")
+        #expect(removed.copy(f, as: .diff) == "-old")
+        #expect(removed.copy(f, as: .new).isEmpty)
+        let added = DiffSelection(fileID: 0, side: .unified, anchor: P(0, 4), head: P(0, 7))
+        #expect(added.copy(f, as: .old).isEmpty)
+        #expect(added.copy(f, as: .new) == "new")
+    }
 }

@@ -23,7 +23,8 @@ struct PatchTable: NSViewRepresentable {
         let scroll = NSScrollView()
         scroll.hasVerticalScroller = true
         scroll.drawsBackground = false
-        let table = NSTableView()
+        let table = PatchTableView()
+        table.coordinator = context.coordinator
         table.headerView = nil
         table.backgroundColor = .clear
         table.style = .plain
@@ -122,7 +123,7 @@ struct PatchTable: NSViewRepresentable {
         }
 
         func reload(_ table: NSTableView) {
-            let focused = (table.window?.firstResponder as? DiffCodeView)?.owner === self
+            let focused = (table.window?.firstResponder as? DiffCodeView)?.owner === self || table.window?.firstResponder === table
             let first = table.rows(in: table.visibleRect).location
             let delta = first < table.numberOfRows ? table.visibleRect.minY - table.rect(ofRow: first).minY : 0
             heights.removeAll()
@@ -134,6 +135,19 @@ struct PatchTable: NSViewRepresentable {
             if focused && selection != nil {
                 DispatchQueue.main.async { [weak self] in self?.focusHead() }
             }
+        }
+
+        var canCopy: Bool {
+            !patch.occluded && selection.map { $0.anchor != $0.head } == true
+        }
+
+        func copySelection(as format: DiffSelection.Format = .plain) {
+            guard !patch.occluded, let selection,
+                  patch.document.files.indices.contains(selection.fileID) else { return }
+            let value = selection.copy(patch.document.files[selection.fileID], as: format)
+            guard !value.isEmpty else { return }
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(value, forType: .string)
         }
 
         func set(_ next: DiffSelection?) {
@@ -170,7 +184,8 @@ struct PatchTable: NSViewRepresentable {
             let hunks = patch.document.files[file].hunks
             guard let first = patch.items.firstIndex(of: .unifiedHunk(file: file, hunk: 0)) else { return }
             // Hunk headers and code alternate within a file.
-            let index = min(hunks.count - 1, max(0, (row - first + 1) / 2))
+            let effectiveRow = row >= 0 ? row : (y > 0 ? table.numberOfRows : 0)
+            let index = min(hunks.count - 1, max(0, (effectiveRow - first + 1) / 2))
             guard let view = code(file: file, hunk: index, side: initial.side) else { return }
             let range = view.hit(view.convert(NSPoint(x: point.x, y: y), from: table), whole: whole)
             let start = DiffSelection.Position(index, range.location)
@@ -287,5 +302,52 @@ struct PatchTable: NSViewRepresentable {
                 if self.pending.isEmpty { self.anchor = nil }
             }
         }
+    }
+}
+
+/// Keeps copy, select-all, Esc and arrow-key routing alive when the focused hunk scrolls offscreen.
+final class PatchTableView: NSTableView {
+    weak var coordinator: PatchTable.Coordinator?
+
+    override var acceptsFirstResponder: Bool { true }
+
+    override func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool {
+        if item.action == #selector(NSText.copy(_:)) {
+            return coordinator?.canCopy == true
+        }
+        if item.action == #selector(NSResponder.selectAll(_:)) {
+            return coordinator?.selection != nil && coordinator?.patch.occluded == false
+        }
+        return super.validateUserInterfaceItem(item)
+    }
+
+    @objc func copy(_ sender: Any?) {
+        coordinator?.copySelection()
+    }
+
+    override func selectAll(_ sender: Any?) {
+        guard let coordinator, !coordinator.patch.occluded, let selection = coordinator.selection,
+              coordinator.patch.document.files.indices.contains(selection.fileID) else { return }
+        let hunks = coordinator.patch.document.files[selection.fileID].hunks
+        guard let last = hunks.last else { return }
+        coordinator.set(.init(fileID: selection.fileID, side: selection.side, anchor: .init(0, 0),
+                              head: .init(hunks.count - 1, DiffColumn(last, side: selection.side).length)))
+    }
+
+    override func keyDown(with event: NSEvent) {
+        guard let coordinator, !coordinator.patch.occluded else { return }
+        if event.keyCode == 53, coordinator.selection != nil {
+            coordinator.set(nil)
+            return
+        }
+        if event.forwardToUnifiedInput() { return }
+        if [123, 124, 125, 126].contains(event.keyCode), coordinator.selection != nil {
+            coordinator.focusHead()
+            if let code = window?.firstResponder as? DiffCodeView {
+                code.keyDown(with: event)
+                return
+            }
+        }
+        super.keyDown(with: event)
     }
 }

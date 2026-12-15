@@ -31,7 +31,7 @@ Drag across lines to select and copy code. In Split, selection stays on the side
 
 Double-click a word or triple-click a line. Extend with Shift-click or Shift-arrow. **⌘A** selects the displayed code in the current file on the active side. Press **⌘C** to copy or **Esc** to clear. Selections can cross hunks within one file. Copy skips omitted lines, headers, line numbers, and alignment gaps. Wrapping adds no line breaks. In chat reviews, selecting code leaves attachments unchanged.
 
-In Unified, Copy includes both removed and added lines in display order. **Copy Old Code** and **Copy New Code** include context and only the chosen version. **Copy as Diff** adds markers for a readable excerpt that may not apply as a patch. Combined merge diffs keep their parent markers and offer no old or new version commands.
+In Unified, Copy includes both removed and added lines in display order. Replaced lines stay separate even when the old file had no final newline. **Copy Old Code** and **Copy New Code** include context and only the chosen version. A command is disabled when the selection contains no code from that version. **Copy as Diff** adds markers for a readable excerpt that may not apply as a patch. Combined merge diffs keep their parent markers and offer no old or new version commands.
 
 When resizing changes the layout, a selection stays only if the same characters remain contiguous on one side or in Unified. Mixed old and new selections clear when switching to Split.
 

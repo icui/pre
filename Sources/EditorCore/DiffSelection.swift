@@ -88,9 +88,12 @@ public struct DiffSelection {
 
     public func copy(_ file: SplitDiffDocument.FileSection, as format: Format = .plain) -> String {
         var result = ""
+        var needsBoundary = false
         for fragment in fragments(file) {
             let row = fragment.row
             if format == .old && row.kind == .added || format == .new && row.kind == .removed { continue }
+            // Separate displayed versions only when another selected fragment follows.
+            if needsBoundary { result += "\n" }
             if format == .diff {
                 result += row.parentMarkers ?? (row.kind == .removed ? "-" : row.kind == .added ? "+" : " ")
             }
@@ -100,6 +103,7 @@ public struct DiffSelection {
             if separator { part.length -= 1 }
             if part.length > 0 { result += text.substring(with: text.rangeOfComposedCharacterSequences(for: part)) }
             if separator { result += row.ending }
+            needsBoundary = separator && row.ending.isEmpty && side == .unified && (format == .plain || format == .diff)
         }
         return result
     }
