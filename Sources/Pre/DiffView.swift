@@ -195,12 +195,14 @@ private struct SearchableSplitDiffView: View {
     }
 }
 
-private struct SearchableSplitDiffContent: View {
+struct SearchableSplitDiffContent: View {
     let document: SplitDiffDocument
     let layout: DiffLayoutMode
     let title: String
     let items: [SplitDiffSegmentID]
-    let prefersFileOutline: Bool
+    // Run reviews supply their own cross-file outline.
+    let prefersFileOutline: Bool?
+    var openInContext: ((Int) -> Void)? = nil
     @ObservedObject var findController: SegmentedFindController
     @ObservedObject var findState: EditorFindState
     @ObservedObject var outlineController: DiffOutlineController
@@ -285,7 +287,14 @@ private struct SearchableSplitDiffContent: View {
         case .hunkHeader(let file, let hunk):
             let section = document.files[file].hunks[hunk]
             SplitDiffHunkHeaderRow(header: section.header, fragmentLength: section.fragmentLength,
-                                   segmentID: item, findController: findController)
+                                   segmentID: item, findController: findController) {
+                if let openInContext {
+                    Button("Open in Context") { openInContext(hunk) }
+                        .buttonStyle(.link)
+                        .font(.caption)
+                        .help("Open the file at this change. Back (⌃⌘←) returns to where you were.")
+                }
+            }
                 .overlay(alignment: .bottom) { SplitDiffColors.divider.frame(height: 1) }
         case .row(let file, let hunk, let row):
             let section = document.files[file]
@@ -304,7 +313,9 @@ private struct SearchableSplitDiffContent: View {
         outlineController.onShowFind = { [weak findController] query in
             findController?.presentFind(query: query)
         }
-        outlineController.update(from: document, prefersFileOutline: prefersFileOutline)
+        if let prefersFileOutline {
+            outlineController.update(from: document, prefersFileOutline: prefersFileOutline)
+        }
     }
 
     private func syncSegments() {
@@ -1070,55 +1081,4 @@ final class UnifiedHunkNSTextView: NSTextView, PopupOccludableView {
             }
         }
     }
-}
-
-/// Inline single-hunk diff view for Chat run-review cards. Follows the `editor.diffLayout`
-/// setting and automatically switches to two columns when the chat pane is wide enough.
-struct InlineHunkDiffView: View {
-    let hunkText: String
-    let gutterWidth: Int
-    @ObservedObject var window: WorkspaceWindowModel
-    @StateObject private var widthTracker = InlineWidthTracker()
-
-    private var prefersSplit: Bool {
-        DiffLayoutMode.from(window.settings) == .split
-    }
-
-    var body: some View {
-        let doc = SplitDiffDocument.parse(hunkText, insideFile: true, minLineNumberWidth: gutterWidth)
-        let effectiveLayout: DiffLayoutMode = (prefersSplit
-            && widthTracker.width >= DiffLayoutMode.splitMinimumWidth)
-            ? .split
-            : .unified
-        Group {
-            if doc.hasSplitContent, let file = doc.files.first {
-                SplitDiffFileCard(
-                    file: file,
-                    layout: effectiveLayout,
-                    showFileHeader: false,
-                    font: .callout.monospaced(),
-                    textStyle: .callout
-                )
-                .popupSafeTextSelection()
-            } else {
-                ScrollView(.horizontal) {
-                    Text(GitColors.patch(hunkText, insideFile: true, minLineNumberWidth: gutterWidth))
-                        .font(.callout.monospaced())
-                        .popupSafeTextSelection()
-                }
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .onGeometryChange(for: CGFloat.self) { proxy in
-            proxy.size.width
-        } action: { newWidth in
-            if abs(widthTracker.width - newWidth) > 1 {
-                widthTracker.width = newWidth
-            }
-        }
-    }
-}
-
-private final class InlineWidthTracker: ObservableObject {
-    @Published var width: CGFloat = 0
 }

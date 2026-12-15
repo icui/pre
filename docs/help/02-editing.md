@@ -60,7 +60,7 @@ Right-click in the editor for **New Chat with Selection** (or **New Chat with Fi
 
 ## Find and replace
 
-Press **⌘F** to search within the active pane — code files, file diffs, branch diffs, comparisons, past commits, live and past terminals, task output, chats, the User Guide, and Markdown or PDF previews — or **⌥⌘F** in a code file to replace text. Use **⌘G** and **⇧⌘G** to step through matches, **⌘E** to search for the current selection, and **Esc** to close the find bar.
+Press **⌘F** to search within the active pane — code files, file diffs, chat review diffs, branch diffs, comparisons, past commits, live and past terminals, task output, chats, the User Guide, and Markdown or PDF previews — or **⌥⌘F** in a code file to replace text. Use **⌘G** and **⇧⌘G** to step through matches, **⌘E** to search for the current selection, and **Esc** to close the find bar.
 
 Press **⇧⌘F** to open **Find in Files** and search across the workspace:
 

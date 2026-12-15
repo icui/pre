@@ -7,7 +7,6 @@ enum DiffOutlineTarget: Hashable {
     case bottom
     case segment(SplitDiffSegmentID)
     case rawHunk(Int)
-    case runHunk(Int)
     case runFile(String)
 }
 
@@ -205,7 +204,7 @@ final class DiffOutlineController: ObservableObject {
                         added: added,
                         removed: removed
                     ),
-                    target: .runHunk(index)
+                    target: .segment(.hunkHeader(file: 0, hunk: index))
                 )
             }
             built.append(DiffOutlineSection(id: "hunks", title: "Hunks", items: hunkItems))

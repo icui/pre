@@ -2443,8 +2443,18 @@ struct RunChangeDiffView: View {
     @StateObject private var state = ViewState()
     @StateObject private var outlineController = DiffOutlineController()
 
-    private final class ViewState: ObservableObject {
+    @MainActor private final class ViewState: ObservableObject {
         @Published var revert: RunRevertRequest?
+        let findController = SegmentedFindController()
+        private var cachedDiff: (hunks: [DiffHunk], document: SplitDiffDocument)?
+
+        func document(for hunks: [DiffHunk]) -> SplitDiffDocument {
+            // Stacking runs can change the hunks without changing the review ID or path.
+            if let cachedDiff, cachedDiff.hunks == hunks { return cachedDiff.document }
+            let document = SplitDiffDocument.parse(hunks.map(\.text).joined(separator: "\n"), insideFile: true)
+            cachedDiff = (hunks, document)
+            return document
+        }
     }
 
     private var review: RunReview? {
@@ -2526,61 +2536,20 @@ struct RunChangeDiffView: View {
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
                 Divider()
-                ScrollViewReader { proxy in
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 12) {
-                            Color.clear.frame(height: 0).id("top")
-                            if !change.hasDiff {
-                                Text("Binary or over 1 MB, so the earlier version wasn’t kept.")
-                                    .font(.callout)
-                                    .foregroundStyle(.paneSecondary)
-                            } else if change.hunks.isEmpty {
-                                Text("No textual differences.")
-                                    .font(.callout)
-                                    .foregroundStyle(.paneSecondary)
-                            } else {
-                                let maxLine = change.hunks.reduce(0) { acc, hunk in
-                                    max(acc, hunk.lines.reduce(0) { max($0, $1.oldLine ?? 0, $1.newLine ?? 0) })
-                                }
-                                let gutterWidth = maxLine > 0 ? max(2, String(maxLine).count) : 0
-                                ForEach(change.hunks.indices, id: \.self) { hunkIndex in
-                                    let hunk = change.hunks[hunkIndex]
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        if change.kind != .deleted {
-                                            Button("Open in Context") {
-                                                window.openRunChange(change.path, line: hunk.focusLine, placement: .forClick)
-                                            }
-                                            .buttonStyle(.link)
-                                            .font(.caption)
-                                            .help("Open \(change.path) at line \(hunk.focusLine); Back (⌃⌘←) returns to where you were")
-                                        }
-                                        InlineHunkDiffView(hunkText: hunk.text, gutterWidth: gutterWidth, window: window)
-                                    }
-                                    .id(hunkIndex)
-                                }
-                            }
-                            Color.clear.frame(height: 0).id("bottom")
-                        }
+                if change.hunks.isEmpty {
+                    Text(change.hasDiff ? "No textual differences." : "Binary or over 1 MB, so the earlier version wasn’t kept.")
+                        .font(.callout)
+                        .foregroundStyle(.paneSecondary)
                         .padding(12)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    .onChange(of: outlineController.scrollRequest) {
-                        guard let target = outlineController.pendingTarget else { return }
-                        switch target {
-                        case .top:
-                            proxy.scrollTo("top", anchor: .top)
-                        case .bottom:
-                            proxy.scrollTo("bottom", anchor: .bottom)
-                        case .runHunk(let hunkIndex):
-                            proxy.scrollTo(hunkIndex, anchor: .top)
-                        case .runFile(let targetPath):
-                            if let targetIndex = review.changes.firstIndex(where: { $0.path == targetPath }) {
-                                navigate(in: review, to: targetIndex)
-                            }
-                        default:
-                            break
-                        }
-                    }
+                    Spacer()
+                } else {
+                    searchableDiff(change)
+                }
+            }
+            .onChange(of: outlineController.scrollRequest) {
+                if case .runFile(let targetPath) = outlineController.pendingTarget,
+                   let targetIndex = review.changes.firstIndex(where: { $0.path == targetPath }) {
+                    navigate(in: review, to: targetIndex)
                 }
             }
             .onAppear { outlineController.update(from: review, currentPath: path) }
@@ -2598,6 +2567,26 @@ struct RunChangeDiffView: View {
                 description: Text("This run’s change record is no longer available.")
             )
         }
+    }
+
+    private func searchableDiff(_ change: RunFileChange) -> some View {
+        let findController = state.findController
+        let document = state.document(for: change.hunks)
+        let open: ((Int) -> Void)? = change.kind == .deleted ? nil : { index in
+            window.openRunChange(change.path, line: change.hunks[index].focusLine, placement: .forClick)
+        }
+        return GeometryReader { geometry in
+            let layout: DiffLayoutMode = DiffLayoutMode.from(window.settings) == .split
+                && geometry.size.width >= DiffLayoutMode.splitMinimumWidth ? .split : .unified
+            SearchableSplitDiffContent(
+                document: document, layout: layout, title: "Find in Diff",
+                items: SplitDiffSegmentID.scrollItems(document, layout: layout),
+                prefersFileOutline: nil, openInContext: open,
+                findController: findController, findState: findController.findState,
+                outlineController: outlineController
+            )
+        }
+        .registerPaneFind(findController, entryID: entryID, in: window)
     }
 
     private func navigate(in review: RunReview, to targetIndex: Int) {

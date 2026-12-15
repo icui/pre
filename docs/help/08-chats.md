@@ -177,6 +177,7 @@ Claude Code, Codex and Antigravity chats can read the plan and propose changes, 
 When an agent that can edit files answers a message, Pre notes the workspace's files before the message goes out and compares them when the reply ends, stops or fails. A **Changed N files** card then appears below the reply. It lists each created (A), modified (M) or deleted (D) file with its added and removed line counts. This works in any folder, with or without Git. Edits you made before sending aren't counted as the agent's.
 
 - Click a file to open its diff against the version from before the message as a popup (**⌥-click** for a pane, **⌘-click** for a split to the right). Use the **‹** / **›** buttons in the diff header to step through the run's other changed files. When stepping from a pane, Pre focuses the destination diff if it’s already open in another pane.
+- Press **⌘F** to search the current file’s diff in either layout. Use **⌘G** and **⇧⌘G** to move between matches across hunks.
 - **Open in Context** (or **Open File**) opens the file at that change. Press **Go Back** (⌃⌘←) to return to where you were editing.
 - **observed during this run** marks a change the agent didn't report as an edit, such as a file written by a shell command or a build, or one you saved yourself while it ran.
 - When two chats run at once, a file another chat's agent reported editing stays on that chat's card.
