@@ -92,8 +92,9 @@ struct DiffPatchView: View {
 
     var body: some View {
         GeometryReader { geometry in
-            if document.hasSplitContent {
-                let effectiveLayout: DiffLayoutMode = (prefersSplit
+            if document.hasSplitContent || (prefersFileOutline && !document.files.isEmpty
+                && document.files.allSatisfy({ $0.displayPath != nil })) {
+                let effectiveLayout: DiffLayoutMode = (prefersSplit && document.hasSplitContent
                     && geometry.size.width >= DiffLayoutMode.splitMinimumWidth)
                     ? .split
                     : .unified
@@ -372,7 +373,7 @@ struct SearchableSplitDiffContent: View {
 private struct SplitDiffPreambleLine: View {
     let line: SplitDiffDocument.PreambleLine
     let index: Int
-    let findController: SegmentedFindController
+    @ObservedObject var findController: SegmentedFindController
 
     var body: some View {
         var text = AttributedString(line.text.isEmpty ? " " : line.text)
@@ -386,12 +387,12 @@ private struct SplitDiffPreambleLine: View {
 private struct SplitDiffFileHeader: View {
     let file: SplitDiffDocument.FileSection
     let path: String
-    var findController: SegmentedFindController?
+    @ObservedObject var findController: SegmentedFindController
 
     var body: some View {
         let id = SplitDiffSegmentID.fileHeader(file.id)
         let base = AttributedString(path)
-        let rendered = findController?.highlighted(base, id: id) ?? base
+        let rendered = findController.highlighted(base, id: id)
         HStack(spacing: 8) {
             Text(rendered)
                 .font(.callout.monospaced().weight(.semibold))
@@ -433,7 +434,7 @@ struct SplitDiffFileCard: View {
     let file: SplitDiffDocument.FileSection
     var layout: DiffLayoutMode = .split
     var showFileHeader: Bool = true
-    var findController: SegmentedFindController? = nil
+    let findController: SegmentedFindController
     var scrollRequest = 0
     var font: Font = .body.monospaced()
     var textStyle: NSFont.TextStyle = .body
@@ -501,7 +502,7 @@ struct SplitDiffHunkHeaderRow<Trailing: View>: View {
     let header: String
     let fragmentLength: Int
     var segmentID: AnyHashable? = nil
-    var findController: SegmentedFindController? = nil
+    @ObservedObject var findController: SegmentedFindController
     var font: Font = .body.monospaced()
     @ViewBuilder let trailing: () -> Trailing
 
@@ -509,7 +510,7 @@ struct SplitDiffHunkHeaderRow<Trailing: View>: View {
         header: String,
         fragmentLength: Int,
         segmentID: AnyHashable? = nil,
-        findController: SegmentedFindController? = nil,
+        findController: SegmentedFindController,
         font: Font = .body.monospaced(),
         @ViewBuilder trailing: @escaping () -> Trailing
     ) {
@@ -547,7 +548,7 @@ struct SplitDiffHunkHeaderRow<Trailing: View>: View {
             contextPart.foregroundColor = Color(nsColor: .paneSecondaryLabel)
             result += contextPart
         }
-        if let findController, let segmentID {
+        if let segmentID {
             return findController.highlighted(result, id: segmentID)
         }
         return result
@@ -559,7 +560,7 @@ extension SplitDiffHunkHeaderRow where Trailing == EmptyView {
         header: String,
         fragmentLength: Int,
         segmentID: AnyHashable? = nil,
-        findController: SegmentedFindController? = nil,
+        findController: SegmentedFindController,
         font: Font = .body.monospaced()
     ) {
         self.init(
@@ -579,7 +580,7 @@ struct SplitDiffRowView: View {
     let fileID: Int
     let hunkID: Int
     let lineNumberWidth: Int
-    var findController: SegmentedFindController? = nil
+    let findController: SegmentedFindController
     var font: Font = .body.monospaced()
 
     var body: some View {
@@ -611,7 +612,7 @@ private struct SplitDiffCellView: View {
     let isRight: Bool
     let segmentID: SplitDiffSegmentID
     let lineNumberWidth: Int
-    var findController: SegmentedFindController? = nil
+    @ObservedObject var findController: SegmentedFindController
     var font: Font
 
     var body: some View {
@@ -704,10 +705,7 @@ private struct SplitDiffCellView: View {
                 ? SplitDiffColors.removedHighlight
                 : SplitDiffColors.addedHighlight
         }
-        if let findController {
-            return findController.highlighted(attr, id: segmentID)
-        }
-        return attr
+        return findController.highlighted(attr, id: segmentID)
     }
 }
 
@@ -831,7 +829,10 @@ final class UnifiedHunkNSTextView: NSTextView, PopupOccludableView {
         lineNumberWidth > 0 ? gutterColumnWidth * 2 : 0
     }
 
-    private let signWidth: CGFloat = 18
+    private var signWidth: CGFloat {
+        guard let markers = rows.first?.parentMarkers else { return 18 }
+        return 10 + (markers as NSString).size(withAttributes: [.font: codeFont]).width
+    }
     private let trailingPadding: CGFloat = 8
 
     override var textContainerOrigin: NSPoint {
@@ -1073,9 +1074,9 @@ final class UnifiedHunkNSTextView: NSTextView, PopupOccludableView {
 
             switch row.kind {
             case .removed:
-                ("−" as NSString).draw(at: NSPoint(x: currentGutterWidth + 4, y: textY), withAttributes: removedSignAttrs)
+                ((row.parentMarkers ?? "−") as NSString).draw(at: NSPoint(x: currentGutterWidth + 4, y: textY), withAttributes: removedSignAttrs)
             case .added:
-                ("+" as NSString).draw(at: NSPoint(x: currentGutterWidth + 4, y: textY), withAttributes: addedSignAttrs)
+                ((row.parentMarkers ?? "+") as NSString).draw(at: NSPoint(x: currentGutterWidth + 4, y: textY), withAttributes: addedSignAttrs)
             case .context, .note:
                 break
             }

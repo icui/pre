@@ -141,10 +141,18 @@ struct SplitDiffTests {
         --- a/Conflict.swift
         +++ b/Conflict.swift
         @@@ -1,2 -1,2 +1,3 @@@
-         a
-        ++b
+          a
+        - old
+        + b
+         +c
         """
-        #expect(!SplitDiffDocument.parse(combined).hasSplitContent)
+        let document = SplitDiffDocument.parse(combined)
+        #expect(!document.hasSplitContent)
+        let rows = document.files.first?.hunks.first?.unifiedRows ?? []
+        #expect(rows.map(\.parentMarkers) == ["  ", "- ", "+ ", " +"])
+        #expect(rows.map(\.text) == ["a", "old", "b", "c"])
+        #expect(rows.map(\.newLineNumber) == [1, nil, 2, 3])
+        #expect(rows.map(\.kind) == [.context, .removed, .added, .added])
         #expect(!SplitDiffDocument.parse("No differences.").hasSplitContent)
         #expect(!SplitDiffDocument.parse("").hasSplitContent)
     }

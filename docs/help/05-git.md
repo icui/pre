@@ -29,7 +29,7 @@ Diff views — working changes, file comparisons, commits, branch changes, and c
 
 Press **⌘F** in a diff to search. Moving to the next or previous match scrolls it into view.
 
-A commit opens as one scrollable patch across all its files. Click the **Outline** button in the header bar of a commit, diff, file diff mode, or chat change review to jump between changed files or hunks (filterable when there are five or more items), or jump to the top, bottom, or Find. Right-click the header bar to show or hide it.
+A commit opens as one scrollable patch across all its files. Changes without text hunks, such as a rename, appear as file headers. Combined merge diffs use **Unified** with one marker per parent and line numbers for the merged result. Click the **Outline** button in the header bar of a commit, diff, file diff mode, or chat change review to jump between changed files or hunks (filterable when there are five or more items), or jump to the top, bottom, or Find. Right-click the header bar to show or hide it.
 
 ## Browse commit history
 

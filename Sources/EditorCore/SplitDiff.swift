@@ -56,6 +56,7 @@ public struct SplitDiffDocument: Equatable, Sendable {
         public let id: Int
         public let oldLineNumber: Int?
         public let newLineNumber: Int?
+        public let parentMarkers: String?
         public let text: String
         public let kind: CellKind
         /// Sub-range of `text` that changed when paired with an opposite-side line.
@@ -65,6 +66,7 @@ public struct SplitDiffDocument: Equatable, Sendable {
             id: Int,
             oldLineNumber: Int?,
             newLineNumber: Int?,
+            parentMarkers: String? = nil,
             text: String,
             kind: CellKind,
             highlightRange: Range<String.Index>? = nil
@@ -72,6 +74,7 @@ public struct SplitDiffDocument: Equatable, Sendable {
             self.id = id
             self.oldLineNumber = oldLineNumber
             self.newLineNumber = newLineNumber
+            self.parentMarkers = parentMarkers
             self.text = text
             self.kind = kind
             self.highlightRange = highlightRange
@@ -206,6 +209,7 @@ public struct SplitDiffDocument: Equatable, Sendable {
         var preamble: [PreambleLine] = []
         var files: [FileSection] = []
         var sawCombinedHunk = false
+        var parentCount = 0
 
         var currentHeaderLines: [String] = []
         var currentHunks: [Hunk] = []
@@ -279,6 +283,7 @@ public struct SplitDiffDocument: Equatable, Sendable {
             currentRows = []
             currentUnifiedRows = []
             inHunk = false
+            parentCount = 0
             oldLine = nil
             newLine = nil
         }
@@ -313,8 +318,18 @@ public struct SplitDiffDocument: Equatable, Sendable {
                 continue
             }
             if inFile, line.hasPrefix("@@@") {
-                sawCombinedHunk = true
                 finishHunk()
+                sawCombinedHunk = true
+                let delimiter = line.prefix { $0 == "@" }
+                guard let close = line.dropFirst(delimiter.count).range(of: delimiter),
+                      let result = line[..<close.lowerBound].split(separator: " ").last,
+                      result.first == "+",
+                      let start = Int(result.dropFirst().prefix { $0.isNumber }) else { continue }
+                parentCount = delimiter.count - 1
+                inHunk = true
+                currentHunkHeader = line
+                currentHunkFragmentLength = line.distance(from: line.startIndex, to: close.upperBound)
+                newLine = start
                 continue
             }
             if inFile, line.hasPrefix("@@") {
@@ -327,6 +342,21 @@ public struct SplitDiffDocument: Equatable, Sendable {
                     newLine = starts.new
                 } else {
                     sawCombinedHunk = true
+                }
+                continue
+            }
+            // Combined diffs have one marker per parent and a single result line number.
+            if parentCount > 0, let number = newLine {
+                let markers = String(line.prefix(parentCount))
+                let removed = markers.contains("-")
+                currentUnifiedRows.append(UnifiedRow(
+                    id: currentUnifiedRows.count, oldLineNumber: nil, newLineNumber: removed ? nil : number,
+                    parentMarkers: markers, text: String(line.dropFirst(parentCount)),
+                    kind: removed ? .removed : markers.contains("+") ? .added : .context
+                ))
+                if !removed {
+                    currentMaxLine = max(currentMaxLine, number)
+                    newLine = number + 1
                 }
                 continue
             }
@@ -505,6 +535,11 @@ public struct SplitDiffDocument: Equatable, Sendable {
         if let newPath { return (newPath, status, modeChange) }
         if let oldPath { return (oldPath, status, modeChange) }
 
+        if let first = headerLines.first {
+            for prefix in ["diff --cc ", "diff --combined "] where first.hasPrefix(prefix) {
+                return (String(first.dropFirst(prefix.count)), status, modeChange)
+            }
+        }
         if let diffLine = headerLines.first, diffLine.hasPrefix("diff --git ") {
             let rest = diffLine.dropFirst("diff --git ".count)
             if let splitRange = rest.range(of: " b/") {
