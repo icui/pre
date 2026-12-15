@@ -56,6 +56,13 @@ final class SplitHunkNSView: NSView {
             code.align(heights)
         }
     }
+
+    override func draw(_ dirtyRect: NSRect) {
+        if columns.count == 2 {
+            NSColor.separatorColor.setFill()
+            NSRect(x: columns[0].frame.maxX, y: 0, width: 1, height: height).fill()
+        }
+    }
 }
 
 final class DiffCodeView: NSTextView, PopupOccludableView {
@@ -133,6 +140,47 @@ final class DiffCodeView: NSTextView, PopupOccludableView {
             y += heights[i]
         }
         textStorage.endEditing()
+    }
+
+    override func drawBackground(in rect: NSRect) {
+        let colors = SplitDiffColors.NS.self
+        for band in bands where band.y + band.height > rect.minY {
+            if band.y > rect.maxY { break }
+            let area = NSRect(x: 0, y: band.y, width: bounds.width, height: band.height)
+            let y = band.y + 1
+            guard let index = band.line else {
+                colors.emptyCell.setFill()
+                area.fill()
+                if let note = band.note {
+                    (note as NSString).draw(at: NSPoint(x: gutter, y: y), withAttributes: [.font: codeFont, .foregroundColor: NSColor.secondaryLabelColor])
+                }
+                continue
+            }
+            let row = column.lines[index].source
+            let removed = row.kind == .removed
+            if removed || row.kind == .added {
+                (removed ? colors.removedRow : colors.addedRow).setFill()
+                area.fill()
+                (removed ? colors.removedGutter : colors.addedGutter).setFill()
+                NSRect(x: 0, y: band.y, width: gutter, height: band.height).fill()
+                ((row.parentMarkers ?? (removed ? "−" : "+")) as NSString).draw(at: NSPoint(x: gutter + 4, y: y),
+                    withAttributes: [.font: codeFont, .foregroundColor: removed ? NSColor.systemRed : NSColor.systemGreen])
+            }
+            func number(_ value: Int?, right: CGFloat) {
+                guard let value else { return }
+                let text = String(value) as NSString
+                let width = text.size(withAttributes: [.font: codeFont]).width
+                text.draw(at: NSPoint(x: right - width - 5, y: y), withAttributes: [.font: codeFont, .foregroundColor: NSColor.paneSecondaryLabel])
+            }
+            if side != .new { number(row.oldLineNumber, right: numberWidth) }
+            if side != .old { number(row.newLineNumber, right: gutter) }
+        }
+        super.drawBackground(in: rect)
+    }
+
+    override func resetCursorRects() {
+        super.resetCursorRects()
+        addCursorRect(NSRect(x: 0, y: 0, width: gutter, height: bounds.height), cursor: .arrow)
     }
 
     func hit(_ point: NSPoint, whole: Bool) -> NSRange {
