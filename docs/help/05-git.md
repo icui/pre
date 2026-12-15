@@ -29,7 +29,7 @@ Diff views — working changes, file comparisons, commits, branch changes, and c
 
 Drag across lines to select and copy code. In Split, selection stays on the side where you begin. Click or drag line numbers to select whole lines. Right-click for additional copy options.
 
-Double-click a word or triple-click a line. Extend with Shift-click or Shift-arrow. **⌘A** selects the displayed code in the current file on the active side. Press **⌘C** to copy or **Esc** to clear. Selections can cross hunks within one file. Copy skips omitted lines, headers, line numbers, and alignment gaps. Wrapping adds no line breaks.
+Double-click a word or triple-click a line. Extend with Shift-click or Shift-arrow. **⌘A** selects the displayed code in the current file on the active side. Press **⌘C** to copy or **Esc** to clear. Selections can cross hunks within one file. Copy skips omitted lines, headers, line numbers, and alignment gaps. Wrapping adds no line breaks. In chat reviews, selecting code leaves attachments unchanged.
 
 In Unified, Copy includes both removed and added lines in display order. **Copy Old Code** and **Copy New Code** include context and only the chosen version. **Copy as Diff** adds markers for a readable excerpt that may not apply as a patch. Combined merge diffs keep their parent markers and offer no old or new version commands.
 
