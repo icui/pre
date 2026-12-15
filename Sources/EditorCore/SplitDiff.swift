@@ -24,6 +24,7 @@ public struct SplitDiffDocument: Equatable, Sendable {
         public let lineNumber: Int?
         public let text: String
         public let kind: CellKind
+        public let ending: String
         /// Sub-range of `text` that changed when paired with an opposite-side line.
         public let highlightRange: Range<String.Index>?
 
@@ -31,11 +32,13 @@ public struct SplitDiffDocument: Equatable, Sendable {
             lineNumber: Int?,
             text: String,
             kind: CellKind,
+            ending: String = "",
             highlightRange: Range<String.Index>? = nil
         ) {
             self.lineNumber = lineNumber
             self.text = text
             self.kind = kind
+            self.ending = ending
             self.highlightRange = highlightRange
         }
     }
@@ -59,6 +62,7 @@ public struct SplitDiffDocument: Equatable, Sendable {
         public let parentMarkers: String?
         public let text: String
         public let kind: CellKind
+        public let ending: String
         /// Sub-range of `text` that changed when paired with an opposite-side line.
         public let highlightRange: Range<String.Index>?
 
@@ -69,6 +73,7 @@ public struct SplitDiffDocument: Equatable, Sendable {
             parentMarkers: String? = nil,
             text: String,
             kind: CellKind,
+            ending: String = "",
             highlightRange: Range<String.Index>? = nil
         ) {
             self.id = id
@@ -77,6 +82,7 @@ public struct SplitDiffDocument: Equatable, Sendable {
             self.parentMarkers = parentMarkers
             self.text = text
             self.kind = kind
+            self.ending = ending
             self.highlightRange = highlightRange
         }
     }
@@ -200,11 +206,14 @@ public struct SplitDiffDocument: Equatable, Sendable {
         guard !text.isEmpty else {
             return SplitDiffDocument(preamble: [], files: [], hasSplitContent: false)
         }
-        var lines = GitPatchColors.splitLines(text)
-        // Drop a single trailing empty element produced by a final newline so we don't emit a bogus row.
-        if lines.count > 1, lines.last?.isEmpty == true {
-            lines.removeLast()
+        // Swift treats CRLF as a single Character. Keep the delimiter before trimming patch syntax.
+        var lines: [(body: Substring, ending: String)] = []
+        var start = text.startIndex
+        for index in text.indices where text[index] == "\n" || text[index] == "\r\n" {
+            lines.append((text[start..<index], String(text[index])))
+            start = text.index(after: index)
         }
+        if start < text.endIndex { lines.append((text[start...], "")) }
 
         var preamble: [PreambleLine] = []
         var files: [FileSection] = []
@@ -239,8 +248,8 @@ public struct SplitDiffDocument: Equatable, Sendable {
                 var right = i < pendingAdded.count ? pendingAdded[i] : nil
                 if let l = left, let r = right, l.kind == .removed, r.kind == .added {
                     let (oldRange, newRange) = intralineHighlight(old: l.text, new: r.text)
-                    left = Cell(lineNumber: l.lineNumber, text: l.text, kind: l.kind, highlightRange: oldRange)
-                    right = Cell(lineNumber: r.lineNumber, text: r.text, kind: r.kind, highlightRange: newRange)
+                    left = Cell(lineNumber: l.lineNumber, text: l.text, kind: l.kind, ending: l.ending, highlightRange: oldRange)
+                    right = Cell(lineNumber: r.lineNumber, text: r.text, kind: r.kind, ending: r.ending, highlightRange: newRange)
                 }
                 if let left { removedCells.append(left) }
                 if let right { addedCells.append(right) }
@@ -253,6 +262,7 @@ public struct SplitDiffDocument: Equatable, Sendable {
                     newLineNumber: nil,
                     text: cell.text,
                     kind: cell.kind,
+                    ending: cell.ending,
                     highlightRange: cell.highlightRange
                 ))
             }
@@ -263,6 +273,7 @@ public struct SplitDiffDocument: Equatable, Sendable {
                     newLineNumber: cell.lineNumber,
                     text: cell.text,
                     kind: cell.kind,
+                    ending: cell.ending,
                     highlightRange: cell.highlightRange
                 ))
             }
@@ -309,8 +320,10 @@ public struct SplitDiffDocument: Equatable, Sendable {
             currentMaxLine = 0
         }
 
-        for rawLine in lines {
-            let line = String(rawLine)
+        for (index, raw) in lines.enumerated() {
+            let line = String(raw.body)
+            let missing = index + 1 < lines.count && lines[index + 1].body.hasPrefix("\\ ")
+            let ending = missing ? "" : raw.ending
             if line.hasPrefix("diff ") {
                 finishFile()
                 inFile = true
@@ -346,13 +359,13 @@ public struct SplitDiffDocument: Equatable, Sendable {
                 continue
             }
             // Combined diffs have one marker per parent and a single result line number.
-            if parentCount > 0, let number = newLine {
+            if parentCount > 0, !line.hasPrefix("\\ "), let number = newLine {
                 let markers = String(line.prefix(parentCount))
                 let removed = markers.contains("-")
                 currentUnifiedRows.append(UnifiedRow(
                     id: currentUnifiedRows.count, oldLineNumber: nil, newLineNumber: removed ? nil : number,
                     parentMarkers: markers, text: String(line.dropFirst(parentCount)),
-                    kind: removed ? .removed : markers.contains("+") ? .added : .context
+                    kind: removed ? .removed : markers.contains("+") ? .added : .context, ending: ending
                 ))
                 if !removed {
                     currentMaxLine = max(currentMaxLine, number)
@@ -369,14 +382,14 @@ public struct SplitDiffDocument: Equatable, Sendable {
                         currentMaxLine = max(currentMaxLine, n)
                         oldLine = n + 1
                     }
-                    pendingRemoved.append(Cell(lineNumber: num, text: String(line.dropFirst()), kind: .removed))
+                    pendingRemoved.append(Cell(lineNumber: num, text: String(line.dropFirst()), kind: .removed, ending: ending))
                 case "+":
                     let num = newLine
                     if let n = newLine {
                         currentMaxLine = max(currentMaxLine, n)
                         newLine = n + 1
                     }
-                    pendingAdded.append(Cell(lineNumber: num, text: String(line.dropFirst()), kind: .added))
+                    pendingAdded.append(Cell(lineNumber: num, text: String(line.dropFirst()), kind: .added, ending: ending))
                 case " ":
                     flushPending()
                     let o = oldLine
@@ -392,15 +405,15 @@ public struct SplitDiffDocument: Equatable, Sendable {
                     let body = String(line.dropFirst())
                     currentRows.append(Row(
                         id: currentRows.count,
-                        left: Cell(lineNumber: o, text: body, kind: .context),
-                        right: Cell(lineNumber: n, text: body, kind: .context)
+                        left: Cell(lineNumber: o, text: body, kind: .context, ending: ending),
+                        right: Cell(lineNumber: n, text: body, kind: .context, ending: ending)
                     ))
                     currentUnifiedRows.append(UnifiedRow(
                         id: currentUnifiedRows.count,
                         oldLineNumber: o,
                         newLineNumber: n,
                         text: body,
-                        kind: .context
+                        kind: .context, ending: ending
                     ))
                 case "\\":
                     let noteCell = Cell(lineNumber: nil, text: line, kind: .note)

@@ -1,0 +1,40 @@
+import Testing
+@testable import EditorCore
+
+struct DiffSelectionTests {
+    typealias P = DiffSelection.Position
+    func file(_ patch: String) -> SplitDiffDocument.FileSection {
+        SplitDiffDocument.parse(patch, insideFile: true).files[0]
+    }
+
+    @Test func endingsNotesAndReverseSelection() {
+        let f = file("@@ -1,3 +1,4 @@\n \t👋🏽é  \r\n \n-old\n\\ No newline at end of file\n+new\r\n+extra\n")
+        let h = f.hunks[0]
+        let old = DiffColumn(h, side: .old)
+        #expect(old.lines.map { $0.source.ending } == ["\r\n", "\n", ""])
+        #expect(h.rows[2].left?.ending == "")
+        #expect(h.rows[3].left?.kind == .note)
+        let selection = DiffSelection(fileID: 0, side: .old, anchor: P(0, old.length), head: P(0, 1))
+        #expect(selection.copy(f) == "👋🏽é  \r\n\nold")
+        let new = DiffColumn(h, side: .new)
+        #expect(new.lines.count == 4)
+        #expect(new.lines[0].source.id == old.lines[0].source.id)
+        #expect(new.lines[2].source.ending == "\r\n")
+        let both = file("@@ -1 +1 @@\n x\n\\ No newline at end of file\n")
+        #expect(both.hunks[0].rows[0].right?.ending == "")
+        #expect(file("@@ -0,0 +1 @@\n+x").hunks[0].unifiedRows[0].ending == "")
+    }
+
+    @Test func placeholdersAndMissingNewlineOnNewSide() {
+        let f = file("@@ -1,2 +1 @@\n-a\n-b\n+changed\n\\ No newline at end of file\n")
+        let h = f.hunks[0]
+        #expect(h.rows[0].left?.ending == "\n")
+        #expect(h.rows[0].right?.ending == "")
+        #expect(DiffColumn(h, side: .new).lines.count == 1)
+        let new = DiffSelection(fileID: 0, side: .new, anchor: P(0, 0), head: P(0, 8))
+        #expect(new.copy(f) == "changed")
+        let added = file("@@ -0,0 +1 @@\n+text\n")
+        #expect(added.hunks[0].rows[0].left == nil)
+        #expect(DiffColumn(added.hunks[0], side: .old).length == 0)
+    }
+}

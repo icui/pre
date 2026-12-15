@@ -1,0 +1,148 @@
+import AppKit
+import EditorCore
+
+/// One table row per hunk. Code paragraphs occupy only real source rows.
+/// Paragraph spacing accounts for the opposite column's wraps and missing cells.
+final class SplitHunkNSView: NSView {
+    override var isFlipped: Bool { true }
+    var columns: [DiffCodeView] = []
+    var height: CGFloat = 0
+
+    func configure(_ document: SplitDiffDocument, layout: DiffLayoutMode, font: NSFont, file: Int, hunk: Int, width: CGFloat) {
+        columns.forEach { $0.removeFromSuperview() }
+        let section = document.files[file]
+        let source = section.hunks[hunk]
+        let split = layout == .split
+        let count = split ? source.rows.count : source.unifiedRows.count
+        let columnWidth = max(1, split ? floor((width - 25) / 2) : width - 24)
+        let minimum = ceil(font.ascender - font.descender + font.leading) + 2
+        var heights = Array(repeating: minimum, count: count)
+        let sides: [DiffColumn.Side] = split ? [.old, .new] : [.unified]
+        columns = sides.map { side in
+            let code = DiffCodeView(frame: .zero)
+            code.file = file
+            code.hunk = hunk
+            code.side = side
+            code.codeFont = font
+            code.column = DiffColumn(source, side: side)
+            code.numberWidth = CGFloat(section.lineNumberWidth) * ("0" as NSString).size(withAttributes: [.font: font]).width + 12
+            code.markWidth = max(18, CGFloat(source.unifiedRows.first?.parentMarkers?.count ?? 1) * font.pointSize + 6)
+            code.setAccessibilityLabel(side == .old ? "Before" : side == .new ? "After" : "Unified diff")
+            code.isEditable = false
+            code.isVerticallyResizable = false
+            code.isHorizontallyResizable = false
+            code.drawsBackground = false
+            code.textContainerInset = .zero
+            code.frame = NSRect(x: side == .new ? 13 + columnWidth : 12, y: 0, width: columnWidth, height: 1)
+            code.textContainer?.widthTracksTextView = false
+            code.textContainer?.lineFragmentPadding = 0
+            code.textContainer?.size = NSSize(width: max(16, columnWidth - code.textContainerOrigin.x - 8),
+                                              height: CGFloat.greatestFiniteMagnitude)
+            if split {
+                for row in source.rows {
+                    let cell = side == .old ? row.left : row.right
+                    code.addRow(cell?.kind, note: cell?.text)
+                }
+            } else {
+                for row in source.unifiedRows { code.addRow(row.kind, note: row.text) }
+            }
+            addSubview(code)
+            code.measure(&heights)
+            return code
+        }
+        height = heights.reduce(0, +)
+        for code in columns {
+            code.frame.size.height = height
+            code.align(heights)
+        }
+    }
+}
+
+final class DiffCodeView: NSTextView, PopupOccludableView {
+    var file = 0
+    var hunk = 0
+    var side: DiffColumn.Side = .unified
+    var column: DiffColumn!
+    var numberWidth: CGFloat = 0
+    var markWidth: CGFloat = 0
+    var codeFont = NSFont.systemFont(ofSize: 13)
+    var isOccludedByPopup = false
+    private var gutter: CGFloat { numberWidth * (side == .unified ? 2 : 1) }
+    private var top: CGFloat = 0
+    override var textContainerOrigin: NSPoint { NSPoint(x: gutter + markWidth, y: top) }
+
+    private struct Band {
+        var line: Int?
+        var note: String?
+        var y: CGFloat = 0
+        var height: CGFloat = 0
+        var natural: CGFloat = 0
+        var boundary: Int
+    }
+    private var bands: [Band] = []
+    private var nextLine = 0
+    private var boundary = 0
+    func addRow(_ kind: SplitDiffDocument.CellKind?, note: String?) {
+        var band = Band(boundary: boundary)
+        if kind == .note { band.note = note }
+        else if kind != nil {
+            band.line = nextLine
+            boundary = NSMaxRange(column.lines[nextLine].range)
+            nextLine += 1
+        }
+        bands.append(band)
+    }
+
+    func measure(_ heights: inout [CGFloat]) {
+        guard let layoutManager, let textContainer, let textStorage else { return }
+        let style = NSMutableParagraphStyle()
+        style.lineBreakMode = .byCharWrapping
+        let text = column.lines.map { $0.source.text + "\n" }.joined()
+        textStorage.setAttributedString(NSAttributedString(string: text, attributes: [
+            .font: codeFont, .foregroundColor: NSColor.labelColor, .paragraphStyle: style
+        ]))
+        layoutManager.ensureLayout(for: textContainer)
+        for i in bands.indices {
+            guard let index = bands[i].line else { continue }
+            let glyphs = layoutManager.glyphRange(forCharacterRange: column.lines[index].range, actualCharacterRange: nil)
+            guard glyphs.length > 0 else { continue }
+            let first = layoutManager.lineFragmentRect(forGlyphAt: glyphs.location, effectiveRange: nil)
+            let last = layoutManager.lineFragmentRect(forGlyphAt: NSMaxRange(glyphs) - 1, effectiveRange: nil)
+            bands[i].natural = last.maxY - first.minY
+            heights[i] = max(heights[i], ceil(bands[i].natural) + 2)
+        }
+    }
+
+    func align(_ heights: [CGFloat]) {
+        guard let textStorage else { return }
+        var y: CGFloat = 0
+        var previous: Int?
+        textStorage.beginEditing()
+        for i in bands.indices {
+            bands[i].y = y
+            bands[i].height = heights[i]
+            if bands[i].line != nil {
+                if let previous, let line = bands[previous].line {
+                    let style = NSMutableParagraphStyle()
+                    style.lineBreakMode = .byCharWrapping
+                    style.paragraphSpacing = y - bands[previous].y - bands[previous].natural
+                    textStorage.addAttribute(.paragraphStyle, value: style, range: column.lines[line].range)
+                } else { top = y + 1 }
+                previous = i
+            }
+            y += heights[i]
+        }
+        textStorage.endEditing()
+    }
+
+    func hit(_ point: NSPoint, whole: Bool) -> NSRange {
+        let end = NSRange(location: point.y < 0 ? 0 : column.length, length: 0)
+        guard point.y >= 0, let band = bands.first(where: { $0.y + $0.height > point.y }) else { return end }
+        guard let index = band.line else { return NSRange(location: band.boundary, length: 0) }
+        let range = column.lines[index].range
+        if whole { return range }
+        if point.y >= band.y + band.natural + 1 { return NSRange(location: NSMaxRange(range), length: 0) }
+        let offset = characterIndexForInsertion(at: point)
+        return NSRange(location: min(NSMaxRange(range) - 1, max(range.location, offset)), length: 0)
+    }
+}
