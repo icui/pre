@@ -250,10 +250,11 @@ struct FilePreviewHostView: View {
             contentType: contentType,
             presentation: presentation
         )
+        let liveText = observer.liveText ?? (buffer?.failure == nil ? buffer?.storage.string : nil)
         let source = FilePreviewSource(
             url: canonical,
             contentType: contentType,
-            liveText: observer.liveText,
+            liveText: liveText,
             revision: observer.revision
         )
         let context = FilePreviewContext(

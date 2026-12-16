@@ -209,10 +209,32 @@ private struct MarkdownPreviewView: View {
         @Published var segments: [MarkdownPreviewSegment] = []
         @Published var isEmpty = false
         var lastKey: String = ""
+
+        init(source: FilePreviewSource) {
+            load(source)
+        }
+
+        @discardableResult
+        func load(_ source: FilePreviewSource) -> Bool {
+            let text = source.liveText ?? loadDiskText(source.url) ?? ""
+            let key = "\(source.url.path)|\(source.revision)|\(text.hashValue)"
+            guard lastKey != key else { return false }
+            lastKey = key
+            isEmpty = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            segments = isEmpty ? [] : MarkdownPreviewParser.parse(text)
+            return true
+        }
     }
 
-    @StateObject private var state = StateModel()
+    @StateObject private var state: StateModel
     @StateObject private var findController = SegmentedFindController()
+
+    init(source: FilePreviewSource, context: FilePreviewContext, zooms: PreviewZoomStore) {
+        self.source = source
+        self.context = context
+        self.zooms = zooms
+        _state = StateObject(wrappedValue: StateModel(source: source))
+    }
 
     var body: some View {
         let content = MarkdownPreviewContent(
@@ -290,17 +312,18 @@ private struct MarkdownPreviewContent: View {
         .environment(\.openURL, OpenURLAction { url in
             handleLink(url)
         })
-        .onAppear { reload() }
-        .onChange(of: source) { _, _ in reload() }
+        .onAppear {
+            state.load(source)
+            syncFindSegments()
+        }
+        .onChange(of: source) { _, _ in
+            if state.load(source) {
+                syncFindSegments()
+            }
+        }
     }
 
-    private func reload() {
-        let text = source.liveText ?? loadDiskText(source.url) ?? ""
-        let key = "\(source.url.path)|\(source.revision)|\(text.hashValue)"
-        guard state.lastKey != key else { return }
-        state.lastKey = key
-        state.isEmpty = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        state.segments = state.isEmpty ? [] : MarkdownPreviewParser.parse(text)
+    private func syncFindSegments() {
         findController.findDisplayName = source.url.lastPathComponent
         var structured: [SegmentedFindController.Segment] = []
         for (index, segment) in state.segments.enumerated() {
@@ -497,9 +520,38 @@ private struct MarkdownLocalImageView: View {
     private final class Loader: ObservableObject {
         @Published var image: NSImage?
         @Published var loadedKey: String = ""
+
+        init(baseURL: URL, source: String) {
+            load(baseURL: baseURL, source: source)
+        }
+
+        func load(baseURL: URL, source: String) {
+            let key = "\(baseURL.path)|\(source)"
+            guard loadedKey != key else { return }
+            loadedKey = key
+            if source.hasPrefix("http://") || source.hasPrefix("https://") {
+                image = nil
+                return
+            }
+            let cleaned = source.removingPercentEncoding ?? source
+            let resolved = URL(filePath: cleaned, relativeTo: baseURL).standardizedFileURL
+            guard FileManager.default.fileExists(atPath: resolved.path) else {
+                image = nil
+                return
+            }
+            image = NSImage(contentsOf: resolved)
+        }
     }
 
-    @StateObject private var loader = Loader()
+    @StateObject private var loader: Loader
+
+    init(alt: String, source: String, baseURL: URL, scale: Double = 1) {
+        self.alt = alt
+        self.source = source
+        self.baseURL = baseURL
+        self.scale = scale
+        _loader = StateObject(wrappedValue: Loader(baseURL: baseURL, source: source))
+    }
 
     var body: some View {
         Group {
@@ -521,25 +573,7 @@ private struct MarkdownLocalImageView: View {
                 .background(.quaternary, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
             }
         }
-        .onAppear { load() }
-        .onChange(of: source) { _, _ in load() }
-    }
-
-    private func load() {
-        let key = "\(baseURL.path)|\(source)"
-        guard loader.loadedKey != key else { return }
-        loader.loadedKey = key
-        if source.hasPrefix("http://") || source.hasPrefix("https://") {
-            loader.image = nil
-            return
-        }
-        let cleaned = source.removingPercentEncoding ?? source
-        let resolved = URL(filePath: cleaned, relativeTo: baseURL).standardizedFileURL
-        guard FileManager.default.fileExists(atPath: resolved.path) else {
-            loader.image = nil
-            return
-        }
-        loader.image = NSImage(contentsOf: resolved)
+        .onChange(of: source) { _, newSource in loader.load(baseURL: baseURL, source: newSource) }
     }
 }
 
@@ -872,9 +906,29 @@ private struct CSVPreviewView: View {
     private final class StateModel: ObservableObject {
         @Published var table = CSVTableParser.Table(headers: [], rows: [], truncated: false)
         var lastKey: String = ""
+
+        init(source: FilePreviewSource, presentation: FilePreviewPresentation) {
+            load(source, presentation: presentation)
+        }
+
+        func load(_ source: FilePreviewSource, presentation: FilePreviewPresentation) {
+            let text = source.liveText ?? loadDiskText(source.url, maxBytes: 512_000) ?? ""
+            let key = "\(source.url.path)|\(source.revision)|\(text.hashValue)"
+            guard lastKey != key else { return }
+            lastKey = key
+            let delimiter: Character = source.url.pathExtension.lowercased() == "tsv" ? "\t" : ","
+            let limit = presentation == .explorer ? 100 : 500
+            table = CSVTableParser.parse(text, delimiter: delimiter, maxRows: limit)
+        }
     }
 
-    @StateObject private var state = StateModel()
+    @StateObject private var state: StateModel
+
+    init(source: FilePreviewSource, context: FilePreviewContext) {
+        self.source = source
+        self.context = context
+        _state = StateObject(wrappedValue: StateModel(source: source, presentation: context.presentation))
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -939,18 +993,7 @@ private struct CSVPreviewView: View {
                 }
             }
         }
-        .onAppear { reload() }
-        .onChange(of: source) { _, _ in reload() }
-    }
-
-    private func reload() {
-        let text = source.liveText ?? loadDiskText(source.url, maxBytes: 512_000) ?? ""
-        let key = "\(source.url.path)|\(source.revision)|\(text.hashValue)"
-        guard state.lastKey != key else { return }
-        state.lastKey = key
-        let delimiter: Character = source.url.pathExtension.lowercased() == "tsv" ? "\t" : ","
-        let limit = context.presentation == .explorer ? 100 : 500
-        state.table = CSVTableParser.parse(text, delimiter: delimiter, maxRows: limit)
+        .onChange(of: source) { _, newSource in state.load(newSource, presentation: context.presentation) }
     }
 }
 
@@ -1192,6 +1235,32 @@ struct ImagePreviewRenderer: FilePreviewRenderer {
     }
 }
 
+private final class CachedPreviewImage: NSObject {
+    let image: NSImage
+    let pixelSize: CGSize?
+    let byteSize: Int64?
+
+    init(image: NSImage, pixelSize: CGSize?, byteSize: Int64?) {
+        self.image = image
+        self.pixelSize = pixelSize
+        self.byteSize = byteSize
+    }
+}
+
+@MainActor
+private enum ImagePreviewCache {
+    static let shared: NSCache<NSString, CachedPreviewImage> = {
+        let cache = NSCache<NSString, CachedPreviewImage>()
+        cache.countLimit = 24
+        return cache
+    }()
+
+    static func cacheKey(for source: FilePreviewSource) -> String {
+        let mod = (try? source.url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate?.timeIntervalSinceReferenceDate ?? 0
+        return "\(source.url.path)|\(mod)"
+    }
+}
+
 private struct ImagePreviewView: View {
     let source: FilePreviewSource
     let context: FilePreviewContext
@@ -1208,6 +1277,17 @@ private struct ImagePreviewView: View {
         var loadTask: Task<Void, Never>?
         var loadedKey: String = ""
 
+        @MainActor
+        init(source: FilePreviewSource) {
+            let key = ImagePreviewCache.cacheKey(for: source)
+            if let cached = ImagePreviewCache.shared.object(forKey: key as NSString) {
+                self.image = cached.image
+                self.pixelSize = cached.pixelSize
+                self.byteSize = cached.byteSize
+                self.loadedKey = key
+            }
+        }
+
         /// The scale Fit shows: the image inside the area less its 20 pt padding on each side.
         var fitScale: Double? {
             guard let image else { return nil }
@@ -1222,7 +1302,14 @@ private struct ImagePreviewView: View {
         deinit { loadTask?.cancel() }
     }
 
-    @StateObject private var state = StateModel()
+    @StateObject private var state: StateModel
+
+    init(source: FilePreviewSource, context: FilePreviewContext, zooms: PreviewZoomStore) {
+        self.source = source
+        self.context = context
+        self.zooms = zooms
+        _state = StateObject(wrappedValue: StateModel(source: source))
+    }
 
     private var zoom: PreviewZoom {
         context.presentation == .pane ? zooms.zoom(for: source.url, default: .fit) : .fit
@@ -1309,10 +1396,18 @@ private struct ImagePreviewView: View {
     }
 
     private func loadImage() {
-        let key = "\(source.url.path)|\(source.revision)"
+        let key = ImagePreviewCache.cacheKey(for: source)
         guard state.loadedKey != key else { return }
         state.loadedKey = key
         state.loadTask?.cancel()
+        if let cached = ImagePreviewCache.shared.object(forKey: key as NSString) {
+            state.image = cached.image
+            state.pixelSize = cached.pixelSize
+            state.byteSize = cached.byteSize
+            state.failed = false
+            reportFitScale()
+            return
+        }
         let url = source.url
         state.loadTask = Task.detached(priority: .userInitiated) {
             let nsImage = NSImage(contentsOf: url)
@@ -1326,6 +1421,12 @@ private struct ImagePreviewView: View {
             let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize.map(Int64.init)
             await MainActor.run {
                 guard !Task.isCancelled else { return }
+                if let nsImage {
+                    ImagePreviewCache.shared.setObject(
+                        CachedPreviewImage(image: nsImage, pixelSize: px, byteSize: size),
+                        forKey: key as NSString
+                    )
+                }
                 state.image = nsImage
                 state.pixelSize = px
                 state.byteSize = size

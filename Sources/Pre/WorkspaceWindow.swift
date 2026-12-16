@@ -553,6 +553,7 @@ final class WorkspaceWindowModel: ObservableObject {
                 MainActor.assumeIsolated { self?.keyResponderChanged(in: window, isRefresh: false) }
             }
             isFullScreen = window?.styleMask.contains(.fullScreen) == true
+            restoreWorkspaceSize()
             fullScreenObservers = [NSWindow.didEnterFullScreenNotification, NSWindow.didExitFullScreenNotification].map { name in
                 NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
                     MainActor.assumeIsolated {
@@ -581,6 +582,46 @@ final class WorkspaceWindowModel: ObservableObject {
             }
         }
     }
+    private var sizeObservation: AnyCancellable?
+
+    /// The folder and the AppKit window can arrive in either order. Let SwiftUI finish
+    /// placing the window before applying the workspace size, keeping its top left.
+    private func restoreWorkspaceSize() {
+        sizeObservation = nil
+        guard let window, let mainFolder else { return }
+        DispatchQueue.main.async { [weak self, weak window] in
+            guard let self, let window, self.window === window else { return }
+            let defaults = UserDefaults.standard
+            let key = "workspaceWindowSize:" + mainFolder.path
+            let lastKey = "lastWorkspaceWindowSize"
+            if !window.styleMask.contains(.fullScreen), let screen = window.screen,
+               let saved = defaults.string(forKey: key) ?? defaults.string(forKey: lastKey) {
+                let size = NSSizeFromString(saved)
+                let visible = screen.visibleFrame
+                var frame = window.frame
+                let top = frame.maxY
+                frame.size.width = min(visible.width, max(window.minSize.width, size.width))
+                frame.size.height = min(visible.height, max(window.minSize.height, size.height))
+                frame.origin.x = max(visible.minX, min(frame.minX, visible.maxX - frame.width))
+                frame.origin.y = max(visible.minY, min(top, visible.maxY) - frame.height)
+                window.setFrame(frame, display: true)
+            }
+
+            let rememberSize = { [weak self, weak window] in
+                guard let self, let window, !window.styleMask.contains(.fullScreen), !self.isFullScreen,
+                      !window.inLiveResize else { return }
+                let size = NSStringFromSize(window.frame.size)
+                defaults.set(size, forKey: key)
+                defaults.set(size, forKey: lastKey)
+            }
+            rememberSize()
+            let center = NotificationCenter.default
+            self.sizeObservation = center.publisher(for: NSWindow.didResizeNotification, object: window)
+                .merge(with: center.publisher(for: NSWindow.didEndLiveResizeNotification, object: window))
+                .sink { _ in rememberSize() }
+        }
+    }
+
     private var responderObservation: NSKeyValueObservation?
     /// For View › Enter / Exit Full Screen.
     @Published private(set) var isFullScreen = false
@@ -1988,6 +2029,7 @@ final class WorkspaceWindowModel: ObservableObject {
         // Follows the setting for an existing `.pre/`; a new one gets it when first written.
         try? PreFolder.applyGitSetting(main: main, keepOutOfGit: keepsDotPreOutOfGit)
         window?.representedURL = main
+        restoreWorkspaceSize()
         refreshGit()
         restoreArea(main: main)
         reconcileChatAutoArchive()

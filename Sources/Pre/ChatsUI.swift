@@ -1361,7 +1361,7 @@ struct ChatView: View {
     @ObservedObject private var environment = AppEnvironmentStore.shared
     @FocusState private var composerFocused: Bool
     @StateObject private var modelAnchor = ModelAnchorState()
-    @StateObject private var transcriptGate = TranscriptGate()
+    @Environment(\.isCardOpenerClone) private var isCardOpenerClone
 
     private static let composerSpace = "chatComposer"
 
@@ -1389,11 +1389,6 @@ struct ChatView: View {
         }
     }
 
-    @MainActor
-    private final class TranscriptGate: ObservableObject {
-        @Published var ready = false
-    }
-
     private var session: ChatSession? { window.chats.session(chatID) }
 
     var body: some View {
@@ -1409,23 +1404,28 @@ struct ChatView: View {
         }
         .onChange(of: navigator.findState.isPresented) { _, shown in if !shown { focusComposer() } }
         .onAppear {
+            guard !isCardOpenerClone else { return }
             navigator.messages = { [weak model = window, chatID] in model?.chats.session(chatID)?.messages ?? [] }
+            if session?.messages.isEmpty == true { focusComposer() }
         }
-        .onAppear { if session?.messages.isEmpty == true { focusComposer() } }
         .task(id: session?.provider) {
             // Codex reports its own skills only through its process; ask once a Codex chat is shown.
-            if session?.provider == .codex { window.loadCodexSkillsIfNeeded() }
+            if !isCardOpenerClone, session?.provider == .codex { window.loadCodexSkillsIfNeeded() }
         }
         .onExitCommand { window.escape() }
-        .onChange(of: composer.focusRequest) { focusComposer() }
+        .onChange(of: composer.focusRequest) { if !isCardOpenerClone { focusComposer() } }
         .onChange(of: composerFocused) { _, focused in
+            guard !isCardOpenerClone else { return }
             if focused {
                 window.imagePasteChat = chatID
             } else if window.imagePasteChat == chatID {
                 window.imagePasteChat = nil
             }
         }
-        .onDisappear { if window.imagePasteChat == chatID { window.imagePasteChat = nil } }
+        .onDisappear {
+            guard !isCardOpenerClone else { return }
+            if window.imagePasteChat == chatID { window.imagePasteChat = nil }
+        }
     }
 
     private func focusComposer() {
@@ -1474,7 +1474,7 @@ struct ChatView: View {
             // equations), so scrolling made the view jump as the guesses were corrected and left rows
             // blank while they were rebuilt. Transcripts are a few hundred rows at most.
             VStack(alignment: .leading, spacing: 14) {
-                if transcriptGate.ready, let session {
+                if let session {
                     transcriptBody(session)
                 }
             }
@@ -1489,17 +1489,15 @@ struct ChatView: View {
         }
         // While following, no item is pinned to the top, or growing output would fight the bottom anchor.
         .scrollPosition(id: Binding(get: { navigator.following ? nil : navigator.topItemID },
-                                    set: { navigator.topItemID = $0 }), anchor: .top)
-        .defaultScrollAnchor(.bottom, for: .initialOffset)
-        // While following, keep the end in view as rows arrive or the pane resizes; the rows
-        // come after the initial offset is set, so that anchor alone would leave the top showing.
+                                    set: { if !isCardOpenerClone { navigator.topItemID = $0 } }), anchor: .top)
+        .defaultScrollAnchor(navigator.following ? .bottom : nil, for: .initialOffset)
+        // While following, keep the end in view as rows arrive or the pane resizes.
         .defaultScrollAnchor(navigator.following ? .bottom : nil, for: .sizeChanges)
         .onScrollGeometryChange(for: ScrollMetrics.self) { geometry in
             ScrollMetrics(offset: geometry.contentOffset.y,
                           toBottom: geometry.contentSize.height - geometry.visibleRect.maxY)
         } action: { old, new in
-            // The empty stack before the rows arrive reads as "at the end"; don't let it resume following.
-            guard transcriptGate.ready else { return }
+            guard !isCardOpenerClone else { return }
             // Growing content leaves the offset alone; only scrolling up moves it back. A scroll
             // up by the person stops following even near the end (the bounce back from
             // overscrolling past the end, where `toBottom` is negative, doesn't count).
@@ -1514,18 +1512,17 @@ struct ChatView: View {
             }
         }
         .onScrollPhaseChange { _, phase in
+            guard !isCardOpenerClone else { return }
             navigator.userScrolling = phase == .interacting || phase == .decelerating || phase == .tracking
         }
-        .onDisappear { if navigator.following { navigator.topItemID = nil } }
-        .onAppear {
-            // Rows laid out while a restored window is still coming on screen are never drawn,
-            // leaving a long transcript blank until scrolled, so add them one turn later.
-            DispatchQueue.main.async { [gate = transcriptGate] in gate.ready = true }
+        .onDisappear {
+            guard !isCardOpenerClone else { return }
+            if navigator.following { navigator.topItemID = nil }
         }
-        .onChange(of: transcriptGate.ready) {
+        .onAppear {
             // Back to where this chat was left, unless it was following the newest output.
             guard !navigator.following, let top = navigator.topItemID else { return }
-            scrollFar(to: top, proxy)
+            proxy.scrollTo(top, anchor: .top)
         }
     }
 

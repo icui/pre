@@ -2,6 +2,8 @@
 
 Each Pre window belongs to one **main workspace folder** and any number of **reference folders**. Git commands, `.pre/` settings, and workspace tasks always use the main folder; reference folders are browsed and edited alongside it.
 
+Resize a workspace window to save its size on this Mac. Reopening the main folder restores that size, adjusted to fit the current display. A new workspace starts at the last workspace window size.
+
 Use **View → Entry** to open the selected sidebar entry in a pane, a split or a popup, or to close it.
 
 Choose **View → Enter Full Screen** to expand the workspace. The sidebar and main area extend behind the title bar. The unified input box and your selected controls stay above the panes. Hover over the upper-left corner to reveal the window buttons, even with the sidebar hidden. Click green to exit full screen, or press ⌃⌘F.
