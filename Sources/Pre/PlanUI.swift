@@ -718,6 +718,22 @@ extension WorkspaceWindowModel {
         return true
     }
 
+    /// Archive Plan: moves the active plan's files into `.pre/plan-archive/<date-slug>/` alongside a
+    /// generated `PLAN.md` summary, leaving the Plan entry on its empty state.
+    func archivePlan() {
+        syncPlanStoreLocation()
+        guard let store = planStore, projectPlan != nil else { return }
+        let wasCommitted = planLocation?.isCommitted == true
+        do {
+            _ = try store.archivePlan()
+        } catch {
+            presentPlanError(error, title: "Couldn’t Archive the Plan")
+            return
+        }
+        clearPlanState(removePane: false)
+        if wasCommitted { refreshGit() }
+    }
+
     /// Delete Plan: removes the plan folder after asking; the Plan entry stays persistent on its empty state.
     func confirmDeletePlan() {
         guard let store = planStore, let plan = projectPlan else { return }
@@ -787,6 +803,7 @@ struct PlanMenu: View {
             Divider()
             windowCommandButton(.revisePlanInChat, window)
             windowCommandButton(.movePlanFolder, window)
+            windowCommandButton(.archivePlan, window)
             windowCommandButton(.deletePlan, window)
         }
     }

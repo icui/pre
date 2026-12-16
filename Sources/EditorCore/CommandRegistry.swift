@@ -16,7 +16,7 @@ public enum EditorCommand: String, CaseIterable, Sendable {
     case showPlan, newPlan, draftPlanWithAgent, addPlanStep, deletePlanStep, movePlanStepUp, movePlanStepDown
     case markPlanStepTodo, markPlanStepStarted, markPlanStepBlocked, markPlanStepDone, markPlanStepDeferred
     case startPlanStepInChat, archiveDonePlanSteps, addPlanDoc, addPlanDecision, addPlanQuestion, addPlanLogEntry
-    case revisePlanInChat, movePlanFolder, deletePlan
+    case revisePlanInChat, movePlanFolder, archivePlan, deletePlan
 
     public var descriptor: (title: String, category: String, shortcut: String?) {
         switch self {
@@ -126,6 +126,7 @@ public enum EditorCommand: String, CaseIterable, Sendable {
         case .addPlanLogEntry: ("Add Log Entry", "Plan", nil)
         case .revisePlanInChat: ("Revise Plan in Chat", "Plan", nil)
         case .movePlanFolder: ("Move Plan…", "Plan", nil)
+        case .archivePlan: ("Archive Plan", "Plan", nil)
         case .deletePlan: ("Delete Plan…", "Plan", nil)
         }
     }

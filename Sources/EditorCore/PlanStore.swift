@@ -90,11 +90,162 @@ public struct PlanMoveResult: Equatable, Sendable {
     }
 }
 
+/// Outcome of archiving a workspace's active plan into `.pre/plan-archive/<date-slug>/`.
+public struct PlanArchiveResult: Equatable, Sendable {
+    public let archiveDirectory: URL
+    public let relativePath: String
+    public let summaryURL: URL
+    public let removedPointerFile: Bool
+
+    public init(
+        archiveDirectory: URL,
+        relativePath: String,
+        summaryURL: URL,
+        removedPointerFile: Bool
+    ) {
+        self.archiveDirectory = FileNode.canonical(archiveDirectory)
+        self.relativePath = relativePath
+        self.summaryURL = FileNode.canonical(summaryURL)
+        self.removedPointerFile = removedPointerFile
+    }
+}
+
+/// Renders a readable Markdown snapshot (`PLAN.md`) of a `PlanDocument`.
+public enum PlanMarkdownExporter {
+    public static func render(_ document: PlanDocument, archivedAt: Date = Date()) -> String {
+        var sections: [String] = []
+
+        let goal = document.overview.goal.trimmingCharacters(in: .whitespacesAndNewlines)
+        var header = "# \(goal.isEmpty ? "Project Plan" : goal)\n\n_Archived \(PlanJSON.isoCalendarDate(archivedAt))_"
+        let intent = document.overview.intent.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !intent.isEmpty {
+            header += "\n\n## Intent\n\n\(intent)"
+        }
+        sections.append(header)
+
+        let summary = document.currentState.summary.trimmingCharacters(in: .whitespacesAndNewlines)
+        let next = document.currentState.next.trimmingCharacters(in: .whitespacesAndNewlines)
+        let checks = document.currentState.needsHumanCheck
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        if !summary.isEmpty || !next.isEmpty || !checks.isEmpty {
+            var lines = ["## Current State"]
+            if !summary.isEmpty { lines.append(summary) }
+            if !next.isEmpty { lines.append("**Next:** \(next)") }
+            if !checks.isEmpty {
+                lines.append("**Needs Human Check:**\n" + checks.map { "- [ ] \($0)" }.joined(separator: "\n"))
+            }
+            sections.append(lines.joined(separator: "\n\n"))
+        }
+
+        if !document.steps.isEmpty {
+            var blocks = ["## Steps"]
+            for step in document.steps {
+                var meta = [step.status.displayName]
+                if step.priority != .normal { meta.append(step.priority.displayName) }
+                if step.archived { meta.append("Archived") }
+                var block = "### \(step.id). \(step.title)\n\n_\(meta.joined(separator: " · "))_"
+                let instruction = step.instruction.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !instruction.isEmpty { block += "\n\n\(instruction)" }
+                let check = step.completionCheck.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !check.isEmpty { block += "\n\n**Completion Check:** \(check)" }
+                let blockerNote = step.blockerNote.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !step.blockerStepIDs.isEmpty || !blockerNote.isEmpty {
+                    let parts = [
+                        step.blockerStepIDs.isEmpty ? nil : "Steps \(step.blockerStepIDs.joined(separator: ", "))",
+                        blockerNote.isEmpty ? nil : blockerNote,
+                    ].compactMap { $0 }
+                    block += "\n\n**Blockers:** \(parts.joined(separator: "; "))"
+                }
+                let notes = step.notes.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !notes.isEmpty { block += "\n\n**Notes:** \(notes)" }
+                blocks.append(block)
+            }
+            sections.append(blocks.joined(separator: "\n\n"))
+        }
+
+        if !document.docs.isEmpty {
+            var lines = ["## Docs", ""]
+            for doc in document.docs {
+                var line = "- `\(doc.path)`"
+                let title = doc.title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                if !title.isEmpty && title != doc.path { line += " (\(title))" }
+                let note = doc.note.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !note.isEmpty { line += " — \(note)" }
+                if doc.archived { line += " _(archived)_" }
+                lines.append(line)
+            }
+            sections.append(lines.joined(separator: "\n"))
+        }
+
+        if !document.decisions.isEmpty {
+            var blocks = ["## Decisions"]
+            for decision in document.decisions {
+                var meta = [decision.status.displayName]
+                if let date = decision.date, !date.isEmpty { meta.append(date) }
+                if decision.archived { meta.append("Archived") }
+                var block = "### \(decision.title)\n\n_\(meta.joined(separator: " · "))_"
+                let body = decision.body.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !body.isEmpty { block += "\n\n\(body)" }
+                blocks.append(block)
+            }
+            sections.append(blocks.joined(separator: "\n\n"))
+        }
+
+        if !document.openQuestions.isEmpty {
+            var lines = ["## Open Questions", ""]
+            for item in document.openQuestions {
+                var line = "- **\(item.question)**"
+                if item.archived { line += " _(archived)_" }
+                let notes = item.notes.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !notes.isEmpty { line += " — \(notes)" }
+                lines.append(line)
+            }
+            sections.append(lines.joined(separator: "\n"))
+        }
+
+        if !document.logEntries.isEmpty {
+            var blocks = ["## Handoff Log"]
+            for entry in document.logEntries {
+                let date = entry.date ?? PlanJSON.isoCalendarDate(entry.createdAt)
+                var heading = "### \(date) — \(entry.title)"
+                if entry.archived { heading += " _(archived)_" }
+                let body = entry.body.trimmingCharacters(in: .whitespacesAndNewlines)
+                blocks.append(body.isEmpty ? heading : "\(heading)\n\n\(body)")
+            }
+            sections.append(blocks.joined(separator: "\n\n"))
+        }
+
+        return sections.joined(separator: "\n\n") + "\n"
+    }
+
+    static func folderSlug(for goal: String) -> String {
+        let folded = goal
+            .folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "en_US_POSIX"))
+            .lowercased()
+        var slug = ""
+        var previousWasDash = false
+        for scalar in folded.unicodeScalars {
+            if CharacterSet.alphanumerics.contains(scalar), scalar.isASCII {
+                slug.unicodeScalars.append(scalar)
+                previousWasDash = false
+            } else if !slug.isEmpty && !previousWasDash {
+                slug.append("-")
+                previousWasDash = true
+            }
+            if slug.count >= 48 { break }
+        }
+        let trimmed = slug.trimmingCharacters(in: CharacterSet(charactersIn: "-"))
+        return trimmed.isEmpty ? "plan" : trimmed
+    }
+}
+
 /// Resolves where a workspace's plan and local-only plan state live, and validates item IDs and paths.
 public enum PlanLocation {
     public static let defaultFolderName = "plan"
     public static let defaultRelativePath = ".pre/plan"
     public static let localStateFolderName = "plan-local"
+    public static let archiveFolderName = "plan-archive"
     /// Committed folders discovered automatically in fresh clones and `pre-mcp` without `.pre/settings.json`.
     public static let standardCommittedFolders = ["docs/plan", "plan"]
     /// Committed root pointer file used when a committed plan lives outside `standardCommittedFolders`.
@@ -105,7 +256,7 @@ public enum PlanLocation {
     public static let planEntryNames = ["plan.json", "current-state.json"] + planCollectionSubfolders
 
     private static let reservedPreSubfolders: Set<String> = [
-        "plan-local", "chats", "skills", "themes", "languages",
+        "plan-local", "plan-archive", "chats", "skills", "themes", "languages",
         "settings.json", "tasks.json", "main-area.json", "references.json",
         "terminal-history", ".gitignore",
     ]
@@ -912,6 +1063,104 @@ public final class PlanStore {
         document = record.after
         undoStack.append(record)
         return record.operation
+    }
+
+    /// Moves the active plan's files into `.pre/plan-archive/<date-slug>/`, writes a readable
+    /// `PLAN.md` summary alongside them, removes `.pre-plan` if it pointed to this plan, and
+    /// clears the active plan so the workspace can start a fresh one.
+    @discardableResult
+    public func archivePlan(at now: Date = Date()) throws -> PlanArchiveResult {
+        let snapshot: PlanDocument
+        if let current = document {
+            snapshot = current
+        } else if let loaded = try Self.load(from: planDirectory, fileManager: fileManager) {
+            snapshot = loaded
+        } else {
+            throw PlanStoreError.noPlan
+        }
+
+        let archiveOwner = preFolderMain ?? workspace.map { PlanLocation.mainCheckout(for: $0, fileManager: fileManager) }
+        let archiveRoot: URL
+        if let archiveOwner {
+            _ = try PreFolder.prepare(main: archiveOwner, keepOutOfGit: keepOutOfGit, fileManager: fileManager)
+            archiveRoot = PreFolder.url(main: archiveOwner).appending(path: PlanLocation.archiveFolderName, directoryHint: .isDirectory)
+        } else {
+            archiveRoot = planDirectory.deletingLastPathComponent().appending(path: PlanLocation.archiveFolderName, directoryHint: .isDirectory)
+        }
+
+        let baseName = "\(PlanJSON.isoCalendarDate(now))-\(PlanMarkdownExporter.folderSlug(for: snapshot.overview.goal))"
+        var folderName = baseName
+        var suffix = 2
+        while fileManager.fileExists(atPath: archiveRoot.appending(path: folderName, directoryHint: .isDirectory).path) {
+            folderName = "\(baseName)-\(suffix)"
+            suffix += 1
+        }
+        let archiveDirectory = archiveRoot.appending(path: folderName, directoryHint: .isDirectory)
+        try fileManager.createDirectory(at: archiveDirectory, withIntermediateDirectories: true)
+
+        var moved: [(source: URL, destination: URL)] = []
+        do {
+            for file in [PlanItemKey.overview.relativePath, PlanItemKey.currentState.relativePath] {
+                let src = planDirectory.appending(path: file, directoryHint: .notDirectory)
+                guard fileManager.fileExists(atPath: src.path) else { continue }
+                let dest = archiveDirectory.appending(path: file, directoryHint: .notDirectory)
+                try fileManager.moveItem(at: src, to: dest)
+                moved.append((src, dest))
+            }
+            for subfolder in PlanLocation.planCollectionSubfolders {
+                let srcDir = planDirectory.appending(path: subfolder, directoryHint: .isDirectory)
+                var isDir: ObjCBool = false
+                guard fileManager.fileExists(atPath: srcDir.path, isDirectory: &isDir), isDir.boolValue else { continue }
+                let jsonFiles = (try fileManager.contentsOfDirectory(at: srcDir, includingPropertiesForKeys: nil))
+                    .filter { $0.pathExtension == "json" }
+                guard !jsonFiles.isEmpty else { continue }
+                let destDir = archiveDirectory.appending(path: subfolder, directoryHint: .isDirectory)
+                try fileManager.createDirectory(at: destDir, withIntermediateDirectories: true)
+                for child in jsonFiles {
+                    let dest = destDir.appending(path: child.lastPathComponent, directoryHint: .notDirectory)
+                    try fileManager.moveItem(at: child, to: dest)
+                    moved.append((child, dest))
+                }
+            }
+            let summaryURL = archiveDirectory.appending(path: "PLAN.md", directoryHint: .notDirectory)
+            let markdown = PlanMarkdownExporter.render(snapshot, archivedAt: now)
+            try Data(markdown.utf8).write(to: summaryURL, options: .atomic)
+        } catch {
+            for pair in moved.reversed() {
+                try? fileManager.moveItem(at: pair.destination, to: pair.source)
+            }
+            try? fileManager.removeItem(at: archiveDirectory)
+            throw error
+        }
+
+        for subfolder in PlanLocation.planCollectionSubfolders {
+            let srcDir = planDirectory.appending(path: subfolder, directoryHint: .isDirectory)
+            if let remaining = try? fileManager.contentsOfDirectory(atPath: srcDir.path), remaining.isEmpty {
+                try? fileManager.removeItem(at: srcDir)
+            }
+        }
+        if let remaining = try? fileManager.contentsOfDirectory(atPath: planDirectory.path), remaining.isEmpty {
+            try? fileManager.removeItem(at: planDirectory)
+        }
+
+        var removedPointer = false
+        if let workspace, let location, location.isCommitted,
+           let pointed = try? PlanLocation.readPointerFile(in: workspace, fileManager: fileManager),
+           pointed == location.relativePath
+        {
+            removedPointer = (try? PlanLocation.removePointerFileIfPresent(in: workspace, fileManager: fileManager)) ?? false
+        }
+
+        document = nil
+        undoStack.removeAll()
+        redoStack.removeAll()
+
+        return PlanArchiveResult(
+            archiveDirectory: archiveDirectory,
+            relativePath: ".pre/\(PlanLocation.archiveFolderName)/\(folderName)",
+            summaryURL: archiveDirectory.appending(path: "PLAN.md", directoryHint: .notDirectory),
+            removedPointerFile: removedPointer
+        )
     }
 
     public func deletePlan() throws {

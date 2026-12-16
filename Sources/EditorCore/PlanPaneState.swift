@@ -369,7 +369,7 @@ public struct PlanCommandContext: Equatable, Sendable {
         case .newPlan:
             return hasMainFolder && !hasPlan
         case .addPlanStep, .addPlanDoc, .addPlanDecision, .addPlanQuestion, .addPlanLogEntry,
-             .revisePlanInChat, .movePlanFolder, .deletePlan:
+             .revisePlanInChat, .movePlanFolder, .archivePlan, .deletePlan:
             return hasMainFolder && hasPlan
         case .deletePlanStep:
             return hasPlan && selectedStepID != nil

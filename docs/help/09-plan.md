@@ -82,4 +82,4 @@ Agents you run in an external terminal can use the same plan tools via the `pre-
 
 ## Undo and commands
 
-Every Plan action—adding, deleting, reordering, status changes, linking docs, decisions, questions, log entries, moving the plan folder, and archiving done steps—is available in **Workspace → Plan** and **⌘L**. Press **⌘Z** (and **⇧⌘Z** to redo) to undo Plan pane changes once focus leaves a text field.
+Every Plan action—adding, deleting, reordering, status changes, linking docs, decisions, questions, log entries, moving the plan folder, archiving done steps, and archiving the plan—is available in **Workspace → Plan** and **⌘L**. Choosing **Archive Plan** moves the active plan’s JSON files into `.pre/plan-archive/<date-slug>/` alongside a generated `PLAN.md` summary and resets the Plan pane so you can start a fresh plan. Press **⌘Z** (and **⇧⌘Z** to redo) to undo Plan pane changes once focus leaves a text field.

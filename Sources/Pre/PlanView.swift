@@ -372,6 +372,10 @@ struct PlanView: View {
                         _ = window.perform(.movePlanFolder)
                     }
 
+                    Button(EditorCommand.archivePlan.descriptor.title) {
+                        _ = window.perform(.archivePlan)
+                    }
+
                     Divider()
 
                     Button(EditorCommand.deletePlan.descriptor.title, role: .destructive) {
