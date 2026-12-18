@@ -1278,16 +1278,21 @@ private final class EditorTextView: NSTextView, CodeEditorTextView {
         if let model = WorkspaceRegistry.shared.windows.first(where: { $0.window === window }) {
             let add = NSMenuItem(title: "Add to Chat", action: #selector(addToChat(_:)), keyEquivalent: "")
             add.target = self
-            if model.chats.active.count > 1 {
+            switch model.addToChatTarget {
+            case .chat(let id):
+                add.representedObject = id
+            case .choose(let chats, let offerNew):
                 let targets = NSMenu()
-                for chat in model.chats.active {
+                for chat in chats {
                     let target = targets.addItem(withTitle: chat.title, action: #selector(addToChat(_:)), keyEquivalent: "")
                     target.representedObject = chat.id
                     target.target = self
                 }
+                if offerNew {
+                    targets.addItem(.separator())
+                    targets.addItem(withTitle: "New Chat", action: #selector(addToChat(_:)), keyEquivalent: "").target = self
+                }
                 add.submenu = targets
-            } else {
-                add.representedObject = model.chats.active.first?.id
             }
             menu.insertItem(add, at: 1)
         }

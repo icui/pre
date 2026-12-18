@@ -30,9 +30,13 @@ Git and workspace panes also contribute structured snapshots when attached:
 
 When you press ⌘K with text selected in an editor, terminal, or build—or while Find or Problems is focused—that selection or list starts included (solid) for your first message. Manually added context starts pinned (solid with a pin icon), including items chosen through **+**, **New Chat with File**, **New Chat with Selection**, **Add to Context**, **Add to Chat**, and **Use Again**. Click a pinned manual item to keep it for the next message only.
 
-Right-click a sidebar entry—or an entry in the History or Changes pane—and choose **Add to Context** to pin its current snapshot. This also works when the entry is closed. With several active chats, choose a chat title; with none, Pre opens a new draft.
+Right-click a sidebar entry—or an entry in the History or Changes pane—and choose **Add to Context** to pin its current snapshot. This also works when the entry is closed. See [Which chat receives it](#which-chat-receives-it).
 
-Right-click in an editor, on a Find match, or on a Problems row and choose **Add to Chat**. Pre pins the item to the active chat. If several chats are active, choose a title. If none are active, Pre opens a new draft.
+Right-click in an editor, on a Find match, or on a Problems row and choose **Add to Chat**.
+
+### Which chat receives it
+
+**Add to Chat**, **Add to Context** and **Add Hunk to Context** pin the item to the chat shown in a pane or popup. If several chats are shown, choose one. If no chat is shown, Pre never picks one behind the scenes: choose one of your chats or **New Chat**. With no chats at all, Pre opens a new draft.
 
 Click **+** beside the message field to attach a skill, the last editor selection, current Find results, current Problems, uncommitted Git changes (the changed files and a shortened diff), a terminal or build, or a workspace file. Type part of a name or path to narrow the list; skills whose names match come first, and descriptions are searched only when no name matches. Typing or pasting a file's exact path shows it at once, before the folder scan finishes. The path can be relative to the folder, or absolute (`/…` or `~/…`) for any file on your Mac, including one outside the workspace. Choosing a text file captures its current text, including unsaved editor changes; choosing an image file attaches the image. Any other file, such as a PDF, is attached by its path, and the agent opens it with its own tools. The agent always sees an attached file's workspace path, so when a long file is cut off it can read the rest.
 

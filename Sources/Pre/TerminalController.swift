@@ -547,16 +547,23 @@ final class PreTerminalView: LocalProcessTerminalView {
             menu.addItem(ActionMenuItem(hasSelection ? "New Chat with Selection" : "New Chat with Output") {
                 if let attachment = context() { model.newChat(attachments: [attachment]) }
             })
-            let add = ActionMenuItem("Add to Chat") {
-                if let attachment = context() { model.addChatContext(attachment, to: model.chats.active.first?.id) }
+            let attach: (SmartEntry.ID?) -> Void = { id in
+                if let attachment = context() { model.addChatContext(attachment, to: id) }
             }
-            if model.chats.active.count > 1 {
+            let add: NSMenuItem
+            switch model.addToChatTarget {
+            case .chat(let id):
+                add = ActionMenuItem("Add to Chat") { attach(id) }
+            case .choose(let chats, let offerNew):
+                add = NSMenuItem(title: "Add to Chat", action: nil, keyEquivalent: "")
                 let targets = NSMenu()
-                for chat in model.chats.active {
+                for chat in chats {
                     let chatID = chat.id
-                    targets.addItem(ActionMenuItem(chat.title) {
-                        if let attachment = context() { model.addChatContext(attachment, to: chatID) }
-                    })
+                    targets.addItem(ActionMenuItem(chat.title) { attach(chatID) })
+                }
+                if offerNew {
+                    targets.addItem(.separator())
+                    targets.addItem(ActionMenuItem("New Chat") { attach(nil) })
                 }
                 add.submenu = targets
             }

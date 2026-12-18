@@ -518,6 +518,18 @@ extension WorkspaceWindowModel {
         if let attachment = fileChatContext(url) { newChat(attachments: [attachment]) }
     }
 
+    /// Where Add to Chat goes. Chats shown in the main area come first: one goes straight in,
+    /// several offer a choice. With none shown, a chat in the background is never picked silently:
+    /// choose one of the active chats or a new chat. Without any active chat, a new draft opens.
+    var addToChatTarget: AddToChatTarget {
+        let active = chats.active
+        let shownIDs = area.shownEntries
+        let shown = active.filter { shownIDs.contains($0.id) }
+        if shown.count == 1 { return .chat(shown[0].id) }
+        if shown.count > 1 { return .choose(shown, offerNew: false) }
+        return active.isEmpty ? .chat(nil) : .choose(active, offerNew: true)
+    }
+
     func addChatContext(_ attachment: ChatAttachment, to id: SmartEntry.ID?) {
         guard let id, let session = chats.session(id) else {
             newChat(attachments: [attachment])

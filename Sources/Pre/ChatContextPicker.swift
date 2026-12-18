@@ -76,6 +76,12 @@ extension WorkspaceWindowModel {
     }
 }
 
+enum AddToChatTarget {
+    /// Attach straight to this chat; nil opens a new draft.
+    case chat(SmartEntry.ID?)
+    case choose([ChatSession], offerNew: Bool)
+}
+
 struct AddToChatAction: View {
     let window: WorkspaceWindowModel
     var title = "Add to Chat"
@@ -86,32 +92,41 @@ struct AddToChatAction: View {
     var body: some View {
         if let systemImage {
             // Always a plain Button so callers' button styles (hit area, hover) apply;
-            // with several chats, choose one from a menu at the pointer.
+            // when a choice is needed, choose from a menu at the pointer.
             Button {
-                let chats = window.chats.active
-                if chats.count > 1 {
+                switch window.addToChatTarget {
+                case .chat(let id):
+                    attach(to: id)
+                case .choose(let chats, let offerNew):
                     let menu = NSMenu()
                     for chat in chats {
                         menu.addItem(ActionMenuItem(chat.title) { attach(to: chat.id) })
                     }
+                    if offerNew {
+                        menu.addItem(.separator())
+                        menu.addItem(ActionMenuItem("New Chat") { attach(to: nil) })
+                    }
                     menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
-                } else {
-                    attach(to: chats.first?.id)
                 }
             } label: {
                 Label(title, systemImage: systemImage).labelStyle(.iconOnly)
             }
-        } else if window.chats.active.count > 1 {
-            Menu {
-                ForEach(window.chats.active) { chat in
-                    Button(chat.title) { attach(to: chat.id) }
-                }
-            } label: {
-                Text(title)
-            }
         } else {
-            Button(title) {
-                attach(to: window.chats.active.first?.id)
+            switch window.addToChatTarget {
+            case .chat(let id):
+                Button(title) { attach(to: id) }
+            case .choose(let chats, let offerNew):
+                Menu {
+                    ForEach(chats) { chat in
+                        Button(chat.title) { attach(to: chat.id) }
+                    }
+                    if offerNew {
+                        Divider()
+                        Button("New Chat") { attach(to: nil) }
+                    }
+                } label: {
+                    Text(title)
+                }
             }
         }
     }
