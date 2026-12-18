@@ -18,7 +18,9 @@ let package = Package(
         .package(path: "Vendor/SwiftTerm")
     ],
     targets: [
-        .target(name: "EditorCore", path: "Sources/EditorCore"),
+        .target(name: "PreCore"),
+        .target(name: "PreExecution", dependencies: ["PreCore"]),
+        .target(name: "EditorCore", dependencies: ["PreExecution"], path: "Sources/EditorCore"),
         .executableTarget(
             name: "Pre",
             dependencies: ["EditorCore", .product(name: "SwiftTerm", package: "SwiftTerm")],
@@ -31,7 +33,7 @@ let package = Package(
         .executableTarget(name: "PreMCP", dependencies: ["EditorCore"], path: "Sources/PreMCP"),
         .testTarget(
             name: "EditorCoreTests",
-            dependencies: ["EditorCore"],
+            dependencies: ["EditorCore", "PreExecution"],
             resources: [.copy("Fixtures")]
         )
     ]

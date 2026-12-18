@@ -194,10 +194,8 @@ struct CommitSuggestionContextKey: Equatable {
 
 extension WorkspaceWindowModel {
     func gitCommand(_ args: [String], at folder: URL) async -> ProcessOutput {
-        await runProcess("git", arguments: ["--literal-pathspecs", "--no-pager"] + args,
-                         workingDirectory: folder, environmentAdditions: [
-                            "GIT_TERMINAL_PROMPT": "0", "GIT_OPTIONAL_LOCKS": "0", "LC_ALL": "C"
-                         ], refreshStatus: false)
+        await runProcess("git", arguments: GitRead.arguments(args), workingDirectory: folder,
+                         environmentAdditions: GitRead.environment, refreshStatus: false)
     }
 
     /// A Git command the user asked for. Unlike background reads it may take the index lock;

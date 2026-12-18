@@ -172,7 +172,7 @@ extension WorkspaceWindowModel {
             if !preserveHidden { sidebarClose.unhide(configuredID) }
             if let existing = taskRuns.run(configuredID) {
                 if !existing.isRunning {
-                    taskControllers.removeValue(forKey: configuredID)?.close()
+                    closeTaskController(configuredID)
                     taskScanners.removeValue(forKey: configuredID)
                     taskOutputLogs[configuredID] = ""
                     problems.resetRun(configuredID)
@@ -221,7 +221,7 @@ extension WorkspaceWindowModel {
     func stopTaskRun(_ id: SmartEntry.ID) {
         guard let run = taskRuns.run(id), run.isRunning else { return }
         taskRuns.markStopped(id, generation: run.generation)
-        taskControllers[id]?.stop()
+        if let executionID = executionIDs[id] { try? execution.stop(executionID) }
     }
 
     /// Reruns an exited or stopped task in the same build entry with fresh output and problems.
@@ -269,7 +269,7 @@ extension WorkspaceWindowModel {
 
         let performRerun = { [weak self] in
             guard let self else { return }
-            self.taskControllers.removeValue(forKey: id)?.close()
+            self.closeTaskController(id)
             self.taskScanners.removeValue(forKey: id)
             self.taskOutputLogs[id] = ""
             self.problems.resetRun(id)
@@ -299,6 +299,11 @@ extension WorkspaceWindowModel {
         performRerun()
     }
 
+    private func closeTaskController(_ id: SmartEntry.ID) {
+        if let executionID = executionIDs.removeValue(forKey: id) { execution.close(executionID) }
+        taskControllers.removeValue(forKey: id)?.close()
+    }
+
     private func startTaskController(for run: TaskRun, resolved: ResolvedTaskLaunch) {
         let id = run.id
         let generation = run.generation
@@ -314,7 +319,7 @@ extension WorkspaceWindowModel {
         controller.onOpenLink = { [weak self] link in
             self?.openProblemLocation(link.fileURL, line: link.line, column: link.column, showsProblems: true)
         }
-        controller.onDataReceived = { [weak self, weak controller] slice in
+        let receive: @MainActor @Sendable (ArraySlice<UInt8>) -> Void = { [weak self, weak controller] slice in
             guard let self, let controller,
                   self.taskControllers[id] === controller,
                   self.taskRuns.run(id)?.generation == generation else { return }
@@ -330,7 +335,7 @@ extension WorkspaceWindowModel {
                 }
             }
         }
-        controller.exited = { [weak self, weak controller] code in
+        let finish: @MainActor @Sendable (Int32) -> Void = { [weak self, weak controller] code in
             guard let self, let controller,
                   self.taskControllers[id] === controller,
                   self.taskRuns.run(id)?.generation == generation else { return }
@@ -347,7 +352,27 @@ extension WorkspaceWindowModel {
 
         taskControllers[id] = controller
         controller.view.optionAsMetaKey = settings.bool(for: .terminalOptionAsMeta)
-        controller.start(resolved.launch, pollsForeground: false)
+        let folder = run.workingDirectory
+        let tree = directWorktrees[folder] ?? Worktree(workspace: projectID, host: Self.localHost)
+        directWorktrees[folder] = tree
+        do {
+            let executionRun = try execution.start(in: tree, kind: .task) { event in
+                switch event {
+                case .pty(let bytes): receive(Array(bytes)[...])
+                case .finished(let outcome): finish(outcome.exitCode ?? 1)
+                case .output: break
+                }
+            } launch: { _, emit in
+                controller.onDataReceived = { emit(.pty(Data($0))) }
+                controller.exited = { emit(.finished(.exited($0))) }
+                controller.start(resolved.launch, pollsForeground: false)
+                return { [weak controller] in controller?.stop() }
+            }
+            executionIDs[id] = executionRun.id
+        } catch {
+            appendTaskOutputLog(String(describing: error), for: id)
+            finish(1)
+        }
     }
 
     private func appendTaskOutputLog(_ chunk: String, for id: SmartEntry.ID) {
@@ -420,7 +445,7 @@ extension WorkspaceWindowModel {
     /// hide as persistent entries (undoable with ⌘Z and restorable from the unified input box).
     func closeBuildEntryFromSidebar(_ entry: SmartEntry) {
         if SmartEntry.isConfiguredTaskID(entry.id) {
-            taskControllers.removeValue(forKey: entry.id)?.close()
+            closeTaskController(entry.id)
             taskLaunches.removeValue(forKey: entry.id)
             taskScanners.removeValue(forKey: entry.id)
             taskOutputLogs.removeValue(forKey: entry.id)
@@ -434,7 +459,7 @@ extension WorkspaceWindowModel {
 
     /// Stops a configured task and clears its output and problems; its entry stays, ready to run.
     func resetConfiguredTask(_ id: SmartEntry.ID) {
-        taskControllers.removeValue(forKey: id)?.close()
+        closeTaskController(id)
         taskLaunches.removeValue(forKey: id)
         taskScanners.removeValue(forKey: id)
         taskOutputLogs.removeValue(forKey: id)
@@ -444,7 +469,7 @@ extension WorkspaceWindowModel {
 
     /// Closes an ad-hoc build smart entry, terminating its process group if still running and removing its problems.
     func closeTaskRun(_ id: SmartEntry.ID) {
-        taskControllers.removeValue(forKey: id)?.close()
+        closeTaskController(id)
         taskLaunches.removeValue(forKey: id)
         taskScanners.removeValue(forKey: id)
         taskOutputLogs.removeValue(forKey: id)

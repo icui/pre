@@ -198,6 +198,11 @@ final class WorkspaceWindowModel: ObservableObject {
         didSet { intelligence.scheduleSidebarExtrasIfNeeded(in: self) }
     }
     /// Each task run's SwiftTerm view and PTY, kept while the build entry stays open.
+    let execution = ExecutionService()
+    static let localHost = Identity<ExecutionHost>()
+    let projectID = Identity<Workspace>()
+    var directWorktrees: [URL: Worktree] = [:]
+    var executionIDs: [SmartEntry.ID: ProcessRunID] = [:]
     var taskControllers: [SmartEntry.ID: TerminalController] = [:]
     var paneFindControllers: [PaneFindRegistrationKey: any FindBarController] = [:]
     var diffOutlineControllers: [PaneFindRegistrationKey: DiffOutlineController] = [:]

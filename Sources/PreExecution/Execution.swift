@@ -1,0 +1,109 @@
+@_exported import PreCore
+import Foundation
+
+/// One host session. Only the host adapter sees local directories, credentials and PIDs.
+/// Calls and driver callbacks share a serial executor, including synchronous launch failures.
+@MainActor
+public final class ExecutionService {
+    public typealias Observer = @MainActor @Sendable (ExecutionEvent) -> Void
+    public typealias Stop = @MainActor () -> Void
+
+    private final class Record {
+        let run: ExecutionRun
+        var observer: Observer?
+        var stop: Stop?
+        var outcome: ProcessOutcome?
+        var stopping = false
+        var history = ArraySlice<ExecutionEvent?>()
+        var bytes = 0
+
+        init(_ run: ExecutionRun, observer: Observer?) {
+            self.run = run
+            self.observer = observer
+        }
+    }
+
+    public let capabilities: Set<RunKind>
+    private var records: [ProcessRunID: Record] = [:]
+
+    public init(capabilities: Set<RunKind> = [.task]) {
+        self.capabilities = capabilities
+    }
+
+    @discardableResult
+    public func start(in worktree: Worktree, kind: RunKind, observe: Observer? = nil,
+                      launch: (ProcessRunID, @escaping Observer) -> Stop) throws -> ExecutionRun {
+        guard capabilities.contains(kind) else { throw ExecutionError.unsupported(kind) }
+        let run = ExecutionRun(worktree: worktree, kind: kind)
+        let record = Record(run, observer: observe)
+        records[run.id] = record
+        let stop = launch(run.id) { [weak self] event in self?.receive(event, for: run.id) }
+        if record.outcome == nil { record.stop = stop }
+        return run
+    }
+
+    private func receive(_ event: ExecutionEvent, for id: ProcessRunID) {
+        guard let record = records[id], record.outcome == nil else { return }
+        var delivered = event
+        switch event {
+        case .finished(let outcome):
+            let result: ProcessOutcome = record.stopping ? .cancelled : outcome
+            record.outcome = result
+            record.stop = nil
+            delivered = .finished(result)
+        case .output(_, let data), .pty(let data):
+            record.bytes += data.count
+            record.history.append(event)
+            while record.bytes > 2 * 1024 * 1024 || record.history.count > 8192 {
+                if record.history.startIndex >= 8192 { record.history = ArraySlice(Array(record.history)) }
+                // A slice can keep its discarded prefix alive. Release byte buffers immediately.
+                let oldest = record.history.startIndex
+                let dropped = record.history[oldest]
+                record.history[oldest] = nil
+                record.history.removeFirst()
+                switch dropped {
+                case .output(_, let chunk), .pty(let chunk): record.bytes -= chunk.count
+                case .finished, nil: break
+                }
+            }
+        }
+        record.observer?(delivered)
+        if record.outcome != nil { record.observer = nil }
+    }
+
+    private func lookup(_ id: ProcessRunID) throws -> Record {
+        guard let record = records[id] else { throw ExecutionError.unknownRun(id) }
+        return record
+    }
+
+    /// Replace the live consumer, or detach without stopping the process.
+    public func observe(_ id: ProcessRunID, with observer: Observer?) throws {
+        let record = try lookup(id)
+        if record.outcome == nil { record.observer = observer }
+    }
+
+    /// Replay the retained tail before switching to live delivery.
+    public func reattach(_ id: ProcessRunID, observe: @escaping Observer) throws -> ExecutionRun {
+        let record = try lookup(id)
+        for case let event? in record.history { observe(event) }
+        if let outcome = record.outcome { observe(.finished(outcome)) }
+        else { record.observer = observe }
+        return record.run
+    }
+
+    public func result(_ id: ProcessRunID) throws -> ProcessOutcome? {
+        try lookup(id).outcome
+    }
+
+    public func stop(_ id: ProcessRunID) throws {
+        let record = try lookup(id)
+        guard record.outcome == nil, !record.stopping else { return }
+        record.stopping = true
+        record.stop?()
+    }
+
+    public func close(_ id: ProcessRunID) {
+        try? stop(id)
+        records[id] = nil
+    }
+}
