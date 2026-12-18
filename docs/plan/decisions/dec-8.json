@@ -1,0 +1,13 @@
+{
+  "archived" : false,
+  "body" : "Maintain one App Store-compatible iPad feature set to avoid duplicate implementation and testing. Development signing and TestFlight remain available for testing the same app.",
+  "id" : "dec-8",
+  "schemaVersion" : 1,
+  "status" : "decided",
+  "stepIDs" : [
+
+  ],
+  "title" : "A separate non-App-Store iPad version is not planned",
+  "updatedAt" : "2026-12-17T20:01:33.505Z",
+  "updatedBy" : "agent:codex"
+}

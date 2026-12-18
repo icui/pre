@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "The server owns jobs, terminals, agent turns and pending results. Detach on sleep or connection loss. Reauthenticate and recover by host, account, project and run. Preserve explicit close and stop semantics. Bound replay, retain unreviewed results and report interrupted work honestly after process loss. Never blindly repeat side effects.",
+  "id" : "dec-2",
+  "schemaVersion" : 1,
+  "status" : "decided",
+  "stepIDs" : [
+    "1",
+    "4"
+  ],
+  "title" : "Keep remote runs alive independently of SSH",
+  "updatedAt" : "2026-12-18T17:55:41.495Z",
+  "updatedBy" : "agent:codex"
+}

@@ -1,0 +1,18 @@
+{
+  "archived" : false,
+  "blockerNote" : "",
+  "blockerStepIDs" : [
+    "3"
+  ],
+  "completionCheck" : "Compare offline matches and navigation. Rename externally and verify clean buffers reload and dirty ones offer recovery. Human checks iPad provider changes.",
+  "id" : "5",
+  "instruction" : "Share search, navigation, options, counts and file actions. Observe Mac files and reconcile iPad provider changes on resume. Rescan after gaps, discard stale results and identify unavailable content. Keep recoverable deletion where supported.",
+  "notes" : "No Linux watcher or SSH event stream for editor state.",
+  "order" : 50,
+  "priority" : "normal",
+  "schemaVersion" : 1,
+  "status" : "todo",
+  "title" : "Keep local Projects and search current",
+  "updatedAt" : "2026-12-18T17:56:25.867Z",
+  "updatedBy" : "agent:codex"
+}

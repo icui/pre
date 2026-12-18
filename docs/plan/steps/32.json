@@ -1,0 +1,20 @@
+{
+  "archived" : false,
+  "blockerNote" : "",
+  "blockerStepIDs" : [
+    "6",
+    "25",
+    "34"
+  ],
+  "completionCheck" : "Start a build from local iPad, disconnect and edit locally, then retrieve the same run and navigate to the original diagnostic without applying a stale location silently. Verify Stop, Rerun with a fresh snapshot, offline editing and unchanged local Git state. Verify builds can inspect the source commit without a GitHub remote. Check an earlier run cannot change the next build’s inputs. On both host OSes test cancellation, command changes, busy upgrade refusal and lost start replies without duplicate builds. Verify cache reuse, concurrent builds and protection of host edits across reruns. Build an agent edit in place by explicit selection and verify the edit survives. Measure warm LAN startup from dispatch of an approved, prepared run to host process start acknowledgement, aiming for under 500 ms. Compare first, unchanged and one-file rebuilds using compiler output to confirm incremental reuse. Repeat step 25 timing. Record environment, workload, repeated timings and any bottleneck. Treat targets as provisional engineering guidance.",
+  "id" : "32",
+  "instruction" : "Offer explicit remote execution through Tasks. Show the host and command for trust review. Reuse the existing remote runner, cancellation and reconnect behavior. Map Problems and output links to the source workspace and flag diagnostics against changed revisions. Keep generated files remote. Default to a verified clean snapshot. For an explicit build of an existing agent worktree, show that inputs are live, capture the starting revisions and never clean or reset it. Reuse safe caches without carrying source edits across runs. Resolve paths and tool availability in the execution copy. Use client-selected task definitions with explicit trust. Keep secrets out of snapshots.\n\nReuse a stable detached build worktree for compatible incremental builds only when idle and safe to refresh. Preserve verified caches. For snapshot builds allocate a fresh worktree for concurrent jobs, unexpected edits or pending review.",
+  "notes" : "Use the same execution picker and diagnostic mapping on Mac and iPad. Repeat the interrupted build check on Mac and verify local Mac tasks still run offline. On iPad without a host, keep local editing and Git available.",
+  "order" : 76,
+  "priority" : "normal",
+  "schemaVersion" : 1,
+  "status" : "todo",
+  "title" : "Run builds and tests remotely against a local snapshot",
+  "updatedAt" : "2026-12-18T20:11:37.523Z",
+  "updatedBy" : "agent:codex"
+}

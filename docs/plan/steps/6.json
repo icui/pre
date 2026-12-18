@@ -1,0 +1,19 @@
+{
+  "archived" : false,
+  "blockerNote" : "",
+  "blockerStepIDs" : [
+    "2",
+    "17"
+  ],
+  "completionCheck" : "Check local Run, Stop, Rerun and links offline. Use structured run fixtures on both clients to check truncation, stale IDs and authorization. Verify real remote jobs in step 32.",
+  "id" : "6",
+  "instruction" : "Keep Mac local task detection and execution independent of SSH. Share task definitions, argument handling, trust UI, output, cancellation and Problems navigation with iPad. Execute on the selected host only after approval. Store bounded status, exit and diagnostics by run. Use the step 17 lifecycle for direct Mac execution. Bind output and diagnostics to the run ID even when several jobs use one directory.",
+  "notes" : "Scope trust to project, host and resolved command. A detached client does not stop a run. Retain explicit close behavior.",
+  "order" : 73.25,
+  "priority" : "normal",
+  "schemaVersion" : 1,
+  "status" : "todo",
+  "title" : "Share task controls, diagnostics and host execution",
+  "updatedAt" : "2026-12-18T19:47:33.286Z",
+  "updatedBy" : "agent:codex"
+}

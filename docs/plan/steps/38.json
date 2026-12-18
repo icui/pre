@@ -1,0 +1,19 @@
+{
+  "archived" : false,
+  "blockerNote" : "",
+  "blockerStepIDs" : [
+    "1",
+    "20"
+  ],
+  "completionCheck" : "Show a single execution and one applied edit after reconnect. Repeat with rejection and a concurrent local edit. Verify no overwrite, duplicate execution or index and branch changes. Record warm and cold baseline timings and bytes transferred for unchanged and one-file edits using a representative disposable checkout. Document any missing localhost SSH access.",
+  "id" : "38",
+  "instruction" : "Use a disposable Mac Git repository in Pre Dev and the matching locally built server over verified localhost SSH. Preview and approve one tracked text edit, capture the working version and prepare an isolated checkout. Start a fixed fixture command that waits and changes that file. Disconnect while running, reattach by ID, retrieve the result and show the diff. Require explicit Apply and recheck the local revision. Refuse a changed base and preserve both versions for later review.\n\nUse the shared engine and existing Git and diff code. Keep only a narrow first path for real transfer, run recovery and review. Extend it in steps 22, 25, 29, 31, 36 and 37. Document temporary fixture controls in docs/TEMPORARY.md and remove them when ordinary task and review controls cover the flow.",
+  "notes" : "Test the riskiest assumptions before full editor, iPad Git or agent integration. No provider account, external host or Linux build required. Use localhost timings only as a baseline. Re-estimate if the proof reveals a design constraint.",
+  "order" : 17.5,
+  "priority" : "normal",
+  "schemaVersion" : 1,
+  "status" : "todo",
+  "title" : "[Deep] Prove snapshot, disconnect and reviewed apply over localhost SSH",
+  "updatedAt" : "2026-12-18T21:44:06.948Z",
+  "updatedBy" : "agent:codex"
+}

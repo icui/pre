@@ -1,0 +1,19 @@
+{
+  "archived" : false,
+  "blockerNote" : "",
+  "blockerStepIDs" : [
+    "10",
+    "2"
+  ],
+  "completionCheck" : "Repeat prototype checks in splits with search and diagnostics. Confirm TextKit 2 stays active. Check saved bytes, concurrent external changes and offline recovery. Human checks iPad access revocation and draft recovery.",
+  "id" : "3",
+  "instruction" : "Bind native views to shared revision and conflict logic. Replace TextKit 1 highlighting, gutters and scrolling. Remove prototype access. Preserve encoding, permissions, undo and newer edits across saves. Recover dirty drafts locally.",
+  "notes" : "Remote edits return through explicit review. Saves never wait for a server.",
+  "order" : 30,
+  "priority" : "normal",
+  "schemaVersion" : 1,
+  "status" : "todo",
+  "title" : "[Deep] Adopt TextKit 2 and protect local edits",
+  "updatedAt" : "2026-12-18T21:44:12.962Z",
+  "updatedBy" : "agent:codex"
+}

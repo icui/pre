@@ -1,0 +1,19 @@
+{
+  "archived" : false,
+  "blockerNote" : "",
+  "blockerStepIDs" : [
+    "16",
+    "1"
+  ],
+  "completionCheck" : "Agent verifies browse, edit and reopen offline through the filesystem API. Human checks physical Files providers, access revocation and relaunch. Unavailable content survives unchanged.",
+  "id" : "19",
+  "instruction" : "Support app-managed projects and selected Files folders with scoped access, bookmarks and coordinated reads and writes. Handle revoked access, read-only locations and unavailable files.",
+  "notes" : "Separate filesystem access from repository support so provider limitations are visible early.",
+  "order" : 12,
+  "priority" : "normal",
+  "schemaVersion" : 1,
+  "status" : "todo",
+  "title" : "Open an offline iPad folder from Files",
+  "updatedAt" : "2026-12-18T03:54:15.231Z",
+  "updatedBy" : "agent:codex"
+}

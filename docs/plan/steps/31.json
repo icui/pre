@@ -1,0 +1,22 @@
+{
+  "archived" : false,
+  "blockerNote" : "",
+  "blockerStepIDs" : [
+    "5",
+    "13",
+    "22",
+    "23",
+    "37"
+  ],
+  "completionCheck" : "Start on Mac via localhost, then verify both clients against both hosts. Cancel initialization and history transfer without side effects. Test a newly initialized repository, partial staging, renames, deletions, exclusions, drafts and unpushed history. Compare git log, blame, staged and unstaged diffs with the approved source. Interrupt and retry transfer, reject corruption and verify incremental reuse. Check local HEAD, branches, index, remote configuration and upstream remain unchanged. Confirm a dirty host main checkout survives a new run. Inspect Git worktree paths and verify no private state or refs reach the upstream or ordinary branch picker. Verify registration survives restart and host metadata stays out of Git and the client snapshot. Measure incremental snapshot preparation on a disposable Pre-sized checkout from edit to ready snapshot, targeting under 200 ms. Record transferred bytes separately. An unchanged repeat should send negligible control data and no new Git objects. Record environment, workload, repeated timings and any bottleneck. Treat targets as provisional engineering guidance.",
+  "id" : "31",
+  "instruction" : "Gate hybrid execution on a local Git repository and host Git. Offer Initialize Git or Cancel in a non-repository. Support an empty initial history. Preview host, repository scope, selected history including unpushed commits, staged and unstaged changes, deletions and explicitly included untracked files or drafts. Warn that reachable history can contain deleted secrets and files outside the workspace. Require approval for that scope before transfer. Exclude private Pre data, credentials, ignored extras and external symlink targets from the overlay. Block unsafe or unsupported cases clearly.\n\nUse temporary trees and private refs to capture the exact approved baseline separately from HEAD and the staged tree. Transfer missing Git objects over verified SSH into a per-user, per-project repository. Leave local remotes and the live index untouched. Reconstruct the original HEAD, staged state and working changes in an isolated checkout. Verify content before execution. Retain the baseline through review and expire unused refs and working copies.\n\nProvision a persistent ordinary host checkout per project. Keep its current branch and files independent of run setup. Reuse step 37 preparation, snapshot rules and leases on the host. Transfer only when preparing a new baseline. Joining existing work requires explicit selection of its current state and must never overwrite it. Use private refs/pre/snapshots/<id> and refs/pre/results/<id> outside normal branch lists and upstream pushes. Disable copying client .pre data. Keep empty-history support without a visible user commit. Register the host checkout in ~/.pre/workspaces.json. Store only host-local project execution metadata in <project>/.pre/execution.json. Keep the registry and metadata private and outside snapshot transfers.",
+  "notes" : "Reuse Git transfer primitives from step 13 with separate execution host credentials. No visible snapshot commit. Keep the execution transport distinct from origin. Worktrees share refs and configuration, so use stronger isolation for untrusted commands. Do not expose other runs or credentials.",
+  "order" : 74,
+  "priority" : "normal",
+  "schemaVersion" : 1,
+  "status" : "todo",
+  "title" : "[Deep] Transfer approved Git history and working changes to Pre Server",
+  "updatedAt" : "2026-12-18T21:44:15.976Z",
+  "updatedBy" : "agent:codex"
+}

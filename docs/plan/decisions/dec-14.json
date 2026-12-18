@@ -1,0 +1,17 @@
+{
+  "archived" : false,
+  "body" : "Use pre-server serve for the persistent owner, pre-server bridge for SSH and pre-server mcp for agent stdio. Deploy and verify them as one artifact so a missing helper or mismatched version cannot break remote chats. Keep local Mac pre-mcp and share the MCP implementation. Remote MCP connects to the private owner socket with session-scoped authority. No network listener or independent direct-write fallback.",
+  "id" : "dec-14",
+  "schemaVersion" : 1,
+  "status" : "decided",
+  "stepIDs" : [
+    "20",
+    "21",
+    "27",
+    "8",
+    "15"
+  ],
+  "title" : "Deploy one remote executable for the server, SSH bridge and MCP helper",
+  "updatedAt" : "2026-12-18T04:13:53.739Z",
+  "updatedBy" : "agent:codex"
+}

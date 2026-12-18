@@ -1,0 +1,12 @@
+{
+  "archived" : true,
+  "id" : "q-1",
+  "notes" : "Consider personal development installs for private use and on-device testing. Identify any specific feature that would justify maintaining a separate variant beyond ordinary development signing. Compare provisioning, sandbox restrictions and distribution requirements.",
+  "question" : "Would a development-signed iPad build justify its maintenance cost?",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+    "1"
+  ],
+  "updatedAt" : "2026-12-17T20:01:34.264Z",
+  "updatedBy" : "agent:codex"
+}

@@ -1,0 +1,19 @@
+{
+  "archived" : false,
+  "blockerNote" : "",
+  "blockerStepIDs" : [
+    "29",
+    "36"
+  ],
+  "completionCheck" : "Use fixtures on both hosts. Disconnect the client, edit overlapping and unrelated lines, then reconnect. Verify accurate changes, safe merge previews, conflict handling for edits, renames and deletions, and no writes on rejection. Apply once, preserve unrelated edits and the index, and confirm review survives reconnect without duplicate runs. With fixtures inspect an unpushed commit and PR, verify gh targets the intended repository, and confirm Git still works without gh. Test concurrent runs and denial of unauthorized pushes and PR writes.",
+  "id" : "33",
+  "instruction" : "Run the official host CLI with its own profile in an isolated snapshot. Preserve permission modes and approvals. Return changes after finish, stop or failure and reuse the Changed Files card. Compare the exact sent baseline, current local contents including dirty buffers and the remote result. Preview a three-way merge and require explicit application. Surface conflicts and recheck revisions before writing. Leave staging, commits and pushes to the user locally. Use independent agent worktrees by default. Reuse step 36 for application and step 29 for immutable turn review. Support history, blame and branch comparisons against authorized refs. Allow gh to target the confirmed GitHub repository using the host’s authenticated account and existing permissions. Keep private transfer refs separate from GitHub. Never forward local credentials. Require explicit authorization for GitHub mutations and prevent publication of private snapshots.",
+  "notes" : "Run the review checks from both Mac and iPad against each server platform. Verify remote changes cannot overwrite a newer unsaved revision. Use approved snapshots without waiting for the independent native iPad agent experiment.",
+  "order" : 83,
+  "priority" : "normal",
+  "schemaVersion" : 1,
+  "status" : "todo",
+  "title" : "Run subscription CLI agents remotely and review changes locally",
+  "updatedAt" : "2026-12-18T19:47:39.106Z",
+  "updatedBy" : "agent:codex"
+}

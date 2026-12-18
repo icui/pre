@@ -1,0 +1,18 @@
+{
+  "archived" : false,
+  "blockerNote" : "",
+  "blockerStepIDs" : [
+    "19"
+  ],
+  "completionCheck" : "Agent creates and reads a commit without a CLI, verifies it with host Git and records dependency and feature gaps. Human checks a physical writable provider and app storage. Document backend choice, provider limits and revised estimate before integration.",
+  "id" : "11",
+  "instruction" : "Evaluate a candidate such as libgit2 in the proven iPad build. Verify linking and licensing of actual dependencies, TLS and chosen authentication transport, credential storage, locking and atomic updates. Compare supported features with required and optional Git behaviors.",
+  "notes" : "",
+  "order" : 15,
+  "priority" : "normal",
+  "schemaVersion" : 1,
+  "status" : "todo",
+  "title" : "[Deep] Validate embedded Git packaging and repository safety on iPad",
+  "updatedAt" : "2026-12-18T21:44:07.952Z",
+  "updatedBy" : "agent:codex"
+}

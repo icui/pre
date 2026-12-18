@@ -1,0 +1,13 @@
+{
+  "archived" : false,
+  "id" : "design",
+  "note" : "",
+  "path" : "DESIGN.md",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+
+  ],
+  "title" : "Target architecture for Mac and iPad",
+  "updatedAt" : "2026-12-18T03:54:12.054Z",
+  "updatedBy" : "agent:codex"
+}

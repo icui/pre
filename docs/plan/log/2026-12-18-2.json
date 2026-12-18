@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "Reviewed steps 30 and 14, decision 15 and open questions. Added Copilot SDK alongside ChatGPT as a feasibility candidate. Preserved priorities, blockers and release scope. Neither provider has been verified on device. No live account calls made.",
+  "createdAt" : "2026-12-18T20:36:39.617Z",
+  "id" : "2026-12-18-2",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+    "30",
+    "14"
+  ],
+  "title" : "Broaden the deferred local iPad agent evaluation",
+  "updatedAt" : "2026-12-18T20:36:39.617Z",
+  "updatedBy" : "agent:codex"
+}

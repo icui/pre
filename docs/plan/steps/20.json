@@ -1,0 +1,18 @@
+{
+  "archived" : false,
+  "blockerNote" : "",
+  "blockerStepIDs" : [
+    "17"
+  ],
+  "completionCheck" : "Probe capabilities and reject unauthorized peers and foreign run IDs. Verify no TCP listener or arbitrary file API. Closing the bridge leaves the owner alive. Exercise a long home path and reject unsafe ownership, symlink redirection and repository-supplied runtime paths.",
+  "id" : "20",
+  "instruction" : "Launch a per-user server independent of SSH. Use a stdio bridge and private socket with directory, owner and peer checks. Return version, execution capabilities and authorized run metadata. Resolve server paths from the authenticated user’s home independently of the working directory. Use ~/.pre/server/runtime/ for process state and the socket. If the socket path exceeds the platform limit, select a short OS-specific private per-user runtime directory with the same ownership, 0700 directory and peer checks.",
+  "notes" : "Use the same owner for authorized host-side run management.",
+  "order" : 17,
+  "priority" : "normal",
+  "schemaVersion" : 1,
+  "status" : "todo",
+  "title" : "Start a private execution server on macOS",
+  "updatedAt" : "2026-12-18T19:21:27.558Z",
+  "updatedBy" : "agent:codex"
+}

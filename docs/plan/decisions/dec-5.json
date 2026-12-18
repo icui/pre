@@ -1,0 +1,13 @@
+{
+  "archived" : false,
+  "body" : "Prefer standard controls and shared SwiftUI gestures for equivalent interactions on Mac and iPad. Route touch, pointer, trackpad, keyboard and menu commands to the same actions. Separate recognition from animation. Keep input-specific adapters for demonstrated differences such as phased trackpad scrolling, text selection and window integration. Support direct touch on capable Macs while preserving the existing Mac deployment target. Do not require touch or hover to reach commands.",
+  "id" : "dec-5",
+  "schemaVersion" : 1,
+  "status" : "decided",
+  "stepIDs" : [
+    "2"
+  ],
+  "title" : "Share gesture actions across input devices and keep native event handling only where needed",
+  "updatedAt" : "2026-12-17T19:23:37.106Z",
+  "updatedBy" : "agent:codex"
+}

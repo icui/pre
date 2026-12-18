@@ -1,0 +1,19 @@
+{
+  "archived" : false,
+  "blockerNote" : "",
+  "blockerStepIDs" : [
+    "1",
+    "19"
+  ],
+  "completionCheck" : "Open offline fixtures, check previews, splits, popups, command navigation and Recents on each client. Verify one placement per entry. Human checks resizing and focus on device.",
+  "id" : "2",
+  "instruction" : "Use local Mac and iPad roots for Projects, previews, references and Recents. Share sidebar rows, badges, pane headers, settings, help and command routing. Keep placement, history, layout and focus local. Preserve native interaction adapters.",
+  "notes" : "Share presentation rules while isolating device state. Use fixture entries before other features are ready. Step 24 owns gesture parity.\n\n[Light subtask only] Populate fixture entries and check navigation against the existing placement rules. Keep shared state and focus design with the main implementer.",
+  "order" : 20,
+  "priority" : "normal",
+  "schemaVersion" : 1,
+  "status" : "todo",
+  "title" : "[Deep] Share local Projects, panes and command navigation",
+  "updatedAt" : "2026-12-18T21:44:10.961Z",
+  "updatedBy" : "agent:codex"
+}

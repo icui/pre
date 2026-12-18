@@ -1,0 +1,18 @@
+{
+  "archived" : false,
+  "blockerNote" : "",
+  "blockerStepIDs" : [
+    "1"
+  ],
+  "completionCheck" : "With fixtures check local defaults, nested matches, two host profiles, usage isolation and stale approval rejection. Changing profile starts a new session with recent history.",
+  "id" : "28",
+  "instruction" : "Preserve Mac local profile selection by most specific main folder. Bind remote runs to a trusted host profile chosen for the source project and host, independent of temporary directory names. Never accept account overrides from repository settings. Keep provider credentials on the executing machine.",
+  "notes" : "Reattachment cannot switch accounts.",
+  "order" : 78,
+  "priority" : "normal",
+  "schemaVersion" : 1,
+  "status" : "todo",
+  "title" : "Bind CLI profiles to the execution account",
+  "updatedAt" : "2026-12-18T17:56:06.160Z",
+  "updatedBy" : "agent:codex"
+}

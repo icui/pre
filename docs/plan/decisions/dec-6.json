@@ -1,0 +1,13 @@
+{
+  "archived" : false,
+  "body" : "Keep one Git API and common presentation, selection, safety and recovery rules. Use host Git on Mac and Pre Server. Validate an embedded backend for local iPad, with libgit2 as a candidate. Require offline history and writes plus authenticated remote operations when connected. A repository in app-managed storage must support the full required workflow. Support user-selected repositories wherever access and write coordination are safe. Explain provider restrictions and offer an explicit local clone. Never silently move a project or weaken Git safety checks. GitHub PR integration remains separately capability-gated.",
+  "id" : "dec-6",
+  "schemaVersion" : 1,
+  "status" : "decided",
+  "stepIDs" : [
+
+  ],
+  "title" : "Require Git on local iPad independently of GitHub and Pre Server",
+  "updatedAt" : "2026-12-17T19:31:54.890Z",
+  "updatedBy" : "agent:codex"
+}

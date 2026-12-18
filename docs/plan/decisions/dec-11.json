@@ -1,0 +1,15 @@
+{
+  "archived" : false,
+  "body" : "The SSH command bridges standard input and output to a per-user Unix socket inside a verified 0700 directory with owner-only socket access and peer checks. No TCP listener. Enforce trusted workspace and session identity at each request. Treat SSH authentication and permission to perform an operation separately.",
+  "id" : "dec-11",
+  "schemaVersion" : 1,
+  "status" : "decided",
+  "stepIDs" : [
+    "20",
+    "22",
+    "23"
+  ],
+  "title" : "Reach the persistent server only through authenticated SSH",
+  "updatedAt" : "2026-12-18T03:54:55.822Z",
+  "updatedBy" : "agent:codex"
+}

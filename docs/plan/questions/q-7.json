@@ -1,0 +1,12 @@
+{
+  "archived" : false,
+  "id" : "q-7",
+  "notes" : "Evaluate a bundled Clang toolchain and sandboxed runtime on single-file and multi-file projects. Check standard library coverage, console input, workspace access, cancellation, incremental build times and App Store suitability. Compare maintenance cost with diagnostics alone. Consider reusing Tasks and Problems.",
+  "question" : "Should Pre compile and run portable C++ locally on iPad using WebAssembly?",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+    "6"
+  ],
+  "updatedAt" : "2026-12-17T20:07:01.338Z",
+  "updatedBy" : "agent:codex"
+}

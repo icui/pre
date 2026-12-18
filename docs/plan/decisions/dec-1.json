@@ -1,0 +1,13 @@
+{
+  "archived" : false,
+  "body" : "Keep files, drafts, index, history, settings, plans and layout on the client. Share native client behavior across Mac and iPad. Changing execution target never changes workspace identity. Clone a repository to work on it. Only execution and protocol dependencies need Linux support. Remember one default host per workspace on each device. A run can override it. Never switch hosts silently. Keep chat history, proposals and SSH credentials on the client. The host owns CLI credentials, running processes, caches and pending results. Opening its checkout directly has independent Pre settings and history. Never mirror .pre.",
+  "id" : "dec-1",
+  "schemaVersion" : 1,
+  "status" : "decided",
+  "stepIDs" : [
+    "1"
+  ],
+  "title" : "Open local folders only and select execution separately",
+  "updatedAt" : "2026-12-18T19:47:21.510Z",
+  "updatedBy" : "agent:codex"
+}

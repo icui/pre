@@ -1,0 +1,12 @@
+{
+  "archived" : false,
+  "id" : "q-10",
+  "notes" : "Outside the initial release. Evaluate only after clone and reviewed retrieval are proven. Keep local drafts and history under user control. No continuous synchronization.",
+  "question" : "Would explicit publish and resume of an unfinished workspace snapshot across devices be useful later?",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+
+  ],
+  "updatedAt" : "2026-12-18T17:56:50.834Z",
+  "updatedBy" : "agent:codex"
+}

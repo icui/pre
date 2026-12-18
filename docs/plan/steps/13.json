@@ -1,0 +1,18 @@
+{
+  "archived" : false,
+  "blockerNote" : "",
+  "blockerStepIDs" : [
+    "12"
+  ],
+  "completionCheck" : "On iPad without Pre Server or gh, clone a private test repository, fetch and pull another commit, then push an offline commit and verify its remote ID. Verify authentication failure, conflict resolution and rejected pushes preserve local work. Disconnect during push and reconcile the remote ref before retrying.",
+  "id" : "13",
+  "instruction" : "Support clone, fetch, pull and push directly from local iPad repositories. Use secure credential storage and verify server identity. Keep Git authentication independent of execution host sessions. Document supported transports and handle rejected pushes, divergent branches, offline transitions and interrupted writes.",
+  "notes" : "Agent uses controlled test remotes. Human checks physical credential prompts and network interruption.",
+  "order" : 73,
+  "priority" : "normal",
+  "schemaVersion" : 1,
+  "status" : "todo",
+  "title" : "Complete authenticated Git remotes on local iPad",
+  "updatedAt" : "2026-12-18T17:55:54.362Z",
+  "updatedBy" : "agent:codex"
+}

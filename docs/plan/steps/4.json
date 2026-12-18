@@ -1,0 +1,19 @@
+{
+  "archived" : false,
+  "blockerNote" : "",
+  "blockerStepIDs" : [
+    "25",
+    "34"
+  ],
+  "completionCheck" : "Verify hostname, directory, foreground job and resize across detach, iPad sleep and network change on both host OSes. Confirm explicit exit, upgrade refusal while busy and local Mac offline use. Confirm disconnect and shell exit do not erase terminal edits. Open a terminal beside a fixture task on Mac and on a host. Check it sees the task files and closing it leaves the task running.",
+  "id" : "4",
+  "instruction" : "Preserve local Mac shells. Offer remote terminals on both clients inside an approved execution copy. Show target and path, share terminal emulation and keep input and rendering native. Support interrupt, resize, exit and reattachment. Flag truncated output and never replay uncertain input.\n\nUse the shared destination picker. Start in an independent worktree or explicitly join a build or agent worktree without resetting it. Reattach to its original directory. Keep it until explicit release and preserve pending edits after shell exit.",
+  "notes" : "Terminals use host credentials and can change host files. The starting directory is not a sandbox. Retrieve changes explicitly.",
+  "order" : 74.75,
+  "priority" : "normal",
+  "schemaVersion" : 1,
+  "status" : "todo",
+  "title" : "Attach persistent terminals to approved execution copies",
+  "updatedAt" : "2026-12-18T19:47:32.312Z",
+  "updatedBy" : "agent:codex"
+}

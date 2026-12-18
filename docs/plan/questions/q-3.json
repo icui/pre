@@ -1,0 +1,12 @@
+{
+  "archived" : false,
+  "id" : "q-3",
+  "notes" : "Evaluate embedded shell utilities, interpreters, WebAssembly and selected compilers on their individual merits. Assess packaging, cancellation, diagnostics, supported projects and maintenance cost.",
+  "question" : "Which local terminal and build tools, if any, merit iPad support?",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+    "6"
+  ],
+  "updatedAt" : "2026-12-17T19:59:58.748Z",
+  "updatedBy" : "agent:codex"
+}

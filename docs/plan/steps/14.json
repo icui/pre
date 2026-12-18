@@ -1,0 +1,19 @@
+{
+  "archived" : false,
+  "blockerNote" : "",
+  "blockerStepIDs" : [
+    "30",
+    "29"
+  ],
+  "completionCheck" : "Using fixtures without Pre Server or a relay, verify streaming, cancellation, pinned context, permission parity, denial and change review after success, failure and cancellation. Check that shell tools remain unavailable. Simulate exhaustion, uncertain billing, sign-out and revoked access. Inference stops without extra charges or provider fallback. History remains readable and local editing, Git and remote CLI sessions still work.",
+  "id" : "14",
+  "instruction" : "Proceed only after at least one candidate passes step 30 and a separate decision selects one and resumes this step. Reconfirm eligibility and hard spending limits before enabling access. Integrate the selected official route in a small isolated component. Reuse chat history, pinned context, permissions, approvals, workspace services and change review. Allow only authorized local file, search, Git and plan operations. Preserve Ask and Plan restrictions and disable any provider tools that bypass them. Explain what leaves the device and report only provider-confirmed usage.",
+  "notes" : "Deferred beyond release. Cloud inference requires connectivity. Keep workspace tools on iPad. Avoid a general provider framework.",
+  "order" : 100,
+  "priority" : "future",
+  "schemaVersion" : 1,
+  "status" : "deferred",
+  "title" : "Conditionally implement one subscription agent for local iPad workspaces",
+  "updatedAt" : "2026-12-18T20:36:37.614Z",
+  "updatedBy" : "agent:codex"
+}

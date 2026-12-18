@@ -1,0 +1,18 @@
+{
+  "archived" : false,
+  "blockerNote" : "",
+  "blockerStepIDs" : [
+
+  ],
+  "completionCheck" : "Agent runs swift build and launches the shell in an iPad simulator. Record the toolchain and visible result. Human verifies signing and device launch before physical tests. Verify SDK and simctl resolution using process-scoped DEVELOPER_DIR and confirm the Mac build still works with standalone Command Line Tools.",
+  "id" : "16",
+  "instruction" : "Keep the Mac Swift package and CLT build. Use the full Xcode developer directory at /Applications/Xcode.app/Contents/Developer for iPad commands only to build and launch a minimal iPad shell without adding an Xcode project. Document repeatable SDK selection, packaging, launch and capture commands. If packaging fails, identify the precise constraint and resolve the build route before iPad-dependent work.",
+  "notes" : "Simulator checks are independent of signing. Keep Mac builds independent of iPad SDK availability.\n\n[Light] Suitable for a lower-cost model. Follow the specified build route and document reproducible commands. Escalate unexpected packaging or toolchain design issues with the failing command and output.",
+  "order" : 0,
+  "priority" : "normal",
+  "schemaVersion" : 1,
+  "status" : "started",
+  "title" : "[Light] Prove the Mac and iPad simulator build paths",
+  "updatedAt" : "2026-12-18T21:45:30.579Z",
+  "updatedBy" : "human"
+}

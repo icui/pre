@@ -1,0 +1,19 @@
+{
+  "archived" : false,
+  "blockerNote" : "",
+  "blockerStepIDs" : [
+    "26",
+    "2"
+  ],
+  "completionCheck" : "Run step 26 fixtures locally. Stage a hunk, commit, switch branches and test interrupted pushes on Mac. Repeat with embedded Git in steps 12 and 13. Compare hunk selection and line navigation in narrow and split layouts on the same large patch. Drag across hunks and gutters, extend with Shift, select words and lines, and copy on both devices. Check Split stays on the starting side, narrow panes fall back to Unified without changing settings and copied text excludes gaps and headers. Verify Old/New copy and unchanged chat attachments. Use fixtures to verify Git without gh, actionable sign-in guidance and PR status, checks and manual creation with gh but no agent CLI. Keep the draft on failure.",
+  "id" : "7",
+  "instruction" : "Share change selection and staging rules. Keep confirmation presentation native. Define a common Git service independent of CLI output. Keep Git and optional gh commands in Mac adapters using local credentials. Return structured results for status, diffs, staging, commits, branches, worktrees and remote operations. Disable destructive actions when their recovery guarantees are unavailable. Reconcile pending writes with repository and remote state before offering a retry. Share SwiftUI changes, history, staging and commit views. Use one diff presentation model for Git and agent review, including hunk identity, line mapping and navigation. Retain native text and table rendering where it improves selection or large-diff performance. Share selection and copy rules across Split and Unified views. Evaluate replacing the DiffHunk mouse tracking loop with gesture recognizers while retaining native hit testing and drag autoscroll where needed. Keep pane navigation from stealing selection. Discover Git and optional gh capabilities separately on the client. Keep core Git and manual PR editing independent of agent drafting. Offer on-device drafting where supported. Step 8 owns CLI-assisted drafting.",
+  "notes" : "A lost reply can follow a successful commit or push. Inspect repository and remote state before offering another attempt. Use one selection and copy model for every diff consumer so layout changes cannot change the meaning of copied code. Preserve native drag autoscroll if shared recognizers cannot match it. Verify chat attachment behavior locally here and repeat with remote review in step 33.\n\nRun the step 26 fixtures against both adapters as operations become available. Agent compares repository state. Human checks drag selection and autoscroll on device.",
+  "order" : 70,
+  "priority" : "normal",
+  "schemaVersion" : 1,
+  "status" : "todo",
+  "title" : "Share local Git and diff workflows",
+  "updatedAt" : "2026-12-18T17:56:29.914Z",
+  "updatedBy" : "agent:codex"
+}

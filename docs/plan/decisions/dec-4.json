@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "Use NSTextView on Mac and UITextView on iPad with TextKit 2. Keep document revisions, commands, syntax analysis, search and diagnostics portable. Share layout and rendering logic within the Apple clients where practical. Keep UI frameworks out of the workspace engine and avoid a permanent second editor implementation.",
+  "id" : "dec-4",
+  "schemaVersion" : 1,
+  "status" : "decided",
+  "stepIDs" : [
+    "10",
+    "3"
+  ],
+  "title" : "Adopt TextKit 2 for code editing on Mac and iPad after validating parity",
+  "updatedAt" : "2026-12-17T19:23:37.731Z",
+  "updatedBy" : "agent:codex"
+}

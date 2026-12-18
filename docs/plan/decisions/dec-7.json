@@ -1,0 +1,13 @@
+{
+  "archived" : false,
+  "body" : "Exclude both an embedded guest and a separate same-device emulator running Pre Server. Expected compilation overhead, unreliable background execution and maintenance costs outweigh the benefit. Remote Linux hosts over SSH remain supported. Native iPad Git remains required.",
+  "id" : "dec-7",
+  "schemaVersion" : 1,
+  "status" : "decided",
+  "stepIDs" : [
+
+  ],
+  "title" : "Emulated Linux on iPad is not planned",
+  "updatedAt" : "2026-12-17T19:59:56.315Z",
+  "updatedBy" : "agent:codex"
+}

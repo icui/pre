@@ -1,0 +1,19 @@
+{
+  "archived" : false,
+  "blockerNote" : "",
+  "blockerStepIDs" : [
+    "18",
+    "20"
+  ],
+  "completionCheck" : "Agent runs clean install, reuse and damaged artifact checks on Mac and Linux fixtures. Reject unsupported architectures and verify every advertised pair on a matching host. On each host, start serve, probe capabilities via bridge and complete an MCP initialize handshake via mcp with no separate pre-mcp installed. Exercise busy mismatch, idle upgrade and transient versus permanent errors with shared fixtures. On both host systems verify two projects reuse one installation and removing one project leaves the other running.",
+  "id" : "21",
+  "instruction" : "Build a manifest of supported OS and CPU pairs, version and digests. Package matching artifacts for both clients. Detect the target over SSH, reuse a verified installation or upload and verify the appropriate executable under the remote account. Install atomically. Include serve, bridge and mcp entry points in each pre-server artifact. Define the shared bootstrap and reconnect contract here so the Mac and iPad SSH clients can proceed independently. Check version and busy state, serialize per-user activation and preserve a busy or uncertain owner. Detect stalls, retry transient failures with capped backoff and jitter, retry on wake, support Retry and Cancel and stop on identity, authentication or protocol errors. Install verified builds under ~/.pre/server/versions/<version>/ once per execution account. The bridge, owner and MCP helper must use the same trusted installation independent of project paths.",
+  "notes" : "Record actual supported pairs. A cross-build alone does not demonstrate that the artifact runs.",
+  "order" : 18,
+  "priority" : "normal",
+  "schemaVersion" : 1,
+  "status" : "todo",
+  "title" : "[Deep] Package and deploy matching Mac and Linux server builds",
+  "updatedAt" : "2026-12-18T21:44:08.961Z",
+  "updatedBy" : "agent:codex"
+}

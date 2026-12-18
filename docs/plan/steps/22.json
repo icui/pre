@@ -1,0 +1,19 @@
+{
+  "archived" : false,
+  "blockerNote" : "",
+  "blockerStepIDs" : [
+    "21",
+    "38"
+  ],
+  "completionCheck" : "Agent checks both hosts, changed keys, missing credentials, cancellation, reconnect and idle upgrade. Hold a session open during mismatch and confirm no replacement or second writer. Repeat with real jobs later. Verify the shared recovery fixtures through Mac SSH. Verify disconnect does not interrupt editing.",
+  "id" : "22",
+  "instruction" : "Use system SSH aliases, manual destinations and host verification. Apply step 21’s bootstrap and reconnect policy through the Mac transport. Select an execution target without opening a folder. Show identity, capabilities and connection state.",
+  "notes" : "Exercise lost replies with real run operations.",
+  "order" : 19,
+  "priority" : "normal",
+  "schemaVersion" : 1,
+  "status" : "todo",
+  "title" : "Connect Mac to an execution host and handle upgrades",
+  "updatedAt" : "2026-12-18T20:11:32.121Z",
+  "updatedBy" : "agent:codex"
+}

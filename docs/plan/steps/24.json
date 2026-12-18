@@ -1,0 +1,18 @@
+{
+  "archived" : false,
+  "blockerNote" : "",
+  "blockerStepIDs" : [
+    "2"
+  ],
+  "completionCheck" : "Agent checks one action per gesture, cancellation, momentum, vertical and horizontal scrolling, badge peeks, dirty row actions and keyboard equivalents. Human checks trackpad, mouse, touch Mac where available and physical iPad feel.",
+  "id" : "24",
+  "instruction" : "Share hit targets and dispatch for swipes, pinch, dragging and resizing. Audit SwipeController against 35f9799. Remove unused gestureOrigin bookkeeping and replace test-only isPastCommit checks with active triggers. Preserve short flicks, threshold dispatch, sidebar reveals and history hints. Prototype shared recognizers before removing Mac monitors.",
+  "notes" : "Popup animations no longer follow travel. Keep narrow native adapters where scroll routing or hit testing requires them.",
+  "order" : 22,
+  "priority" : "normal",
+  "schemaVersion" : 1,
+  "status" : "todo",
+  "title" : "Unify gesture actions and remove obsolete tracking",
+  "updatedAt" : "2026-12-18T03:54:19.221Z",
+  "updatedBy" : "agent:codex"
+}

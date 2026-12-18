@@ -1,0 +1,18 @@
+{
+  "archived" : false,
+  "blockerNote" : "",
+  "blockerStepIDs" : [
+    "2"
+  ],
+  "completionCheck" : "Check local worktree rules and proposals on disposable folders. Simulate offline client, stale target and duplicate proposal delivery. Defer or reject unavailable calls safely. Verify remote proposal mode cannot write the authoritative plan.",
+  "id" : "27",
+  "instruction" : "Preserve local and committed plan discovery, worktree behavior, custom pointers, .pre/plan-local and chat links. Share SwiftUI steps and review cards. For an authorized remote chat, provide scoped plan reads and route proposed operations to the originating client for validation and review. Do not export private plan folders or make the execution directory a plan owner.",
+  "notes" : "Committed plan files may be present in approved history. Git content and plan tool permissions are distinct.",
+  "order" : 77,
+  "priority" : "normal",
+  "schemaVersion" : 1,
+  "status" : "todo",
+  "title" : "Keep plan storage and proposal review local",
+  "updatedAt" : "2026-12-18T17:56:41.941Z",
+  "updatedBy" : "agent:codex"
+}

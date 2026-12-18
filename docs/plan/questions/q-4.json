@@ -1,0 +1,13 @@
+{
+  "archived" : true,
+  "id" : "q-4",
+  "notes" : "Consider explicit transfer of selected files, conflict handling, unsaved edits, changes made by agents and recovery from interrupted synchronization. Compare the added complexity with opening a remote workspace directly. No automatic upload is assumed.",
+  "question" : "Should local iPad projects optionally use a remote host for builds or agents?",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+    "6",
+    "8"
+  ],
+  "updatedAt" : "2026-12-18T16:24:18.758Z",
+  "updatedBy" : "agent:codex"
+}

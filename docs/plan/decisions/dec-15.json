@@ -1,0 +1,15 @@
+{
+  "archived" : false,
+  "body" : "Keep CLI credentials on the execution machine. Independently evaluate ChatGPT subscription access and GitHub Copilot SDK in-process hosting for local iPad workspaces. Select at most one supported route after device, permission and included-usage checks. Neither is required for release. Preserve history on loss of access. Exclude paid API keys, overage charges, automatic purchases, personal relays and a general multi-provider framework.",
+  "id" : "dec-15",
+  "schemaVersion" : 1,
+  "status" : "decided",
+  "stepIDs" : [
+    "8",
+    "14",
+    "30"
+  ],
+  "title" : "Use subscription CLI agents locally on Mac or in approved execution copies",
+  "updatedAt" : "2026-12-18T20:36:38.635Z",
+  "updatedBy" : "agent:codex"
+}

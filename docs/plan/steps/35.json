@@ -1,0 +1,20 @@
+{
+  "archived" : false,
+  "blockerNote" : "",
+  "blockerStepIDs" : [
+    "13",
+    "22",
+    "23"
+  ],
+  "completionCheck" : "On both hosts verify authorized clone, absent permission, interrupted transfer and existing destination protection. Confirm local editing and history offline. No transfer of uncommitted host files, private execution refs, credentials or unrelated repositories. Verify custom roots resolve after restart and stale or unauthorized entries grant no access.",
+  "id" : "35",
+  "instruction" : "Extend the existing Git Clone flow on both clients. Accept a repository URL or an authorized host and explicit repository path. Suggest only previously registered projects from ~/.pre/workspaces.json and revalidate identity, path and access every time. Preview branch and destination. Remember the execution host separately from upstream only on request. No directory browsing, repository scans or publication settings.",
+  "notes" : "This is limited repository discovery and a one-time Git clone. Avoid a remote file picker. Make omitted working changes clear.",
+  "order" : 73.5,
+  "priority" : "normal",
+  "schemaVersion" : 1,
+  "status" : "todo",
+  "title" : "Clone a repository from an execution host",
+  "updatedAt" : "2026-12-18T19:47:30.360Z",
+  "updatedBy" : "agent:codex"
+}

@@ -1,0 +1,12 @@
+{
+  "needsHumanCheck" : [
+    "Physical iPad signing and device launch before hardware checks.",
+    "Linux host access if an existing runner is unavailable.",
+    "Physical input, gesture feel and device suspension during the relevant milestones."
+  ],
+  "next" : "Start steps 16, 17 and 1 independently. Identify the Linux runner for 18. Follow 17 with the Mac server (20), then run the localhost proof (38) once step 1 is ready.",
+  "schemaVersion" : 1,
+  "summary" : "Implementation has not started. 36 release steps. Step 38 proves the localhost round trip before full Mac transport and isolation. Step 37 then proves local isolation before production transfer in 31. Steps 29 and 36 separate capture and application. Step 9 checks six combinations. Step 30 stays low and 14 deferred. Simulator build script and Linux runner remain unproven.",
+  "updatedAt" : "2026-12-18T20:11:38.602Z",
+  "updatedBy" : "agent:codex"
+}

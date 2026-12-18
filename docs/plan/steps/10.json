@@ -1,0 +1,18 @@
+{
+  "archived" : false,
+  "blockerNote" : "",
+  "blockerStepIDs" : [
+    "16"
+  ],
+  "completionCheck" : "Compare opening time, typing latency, scroll responsiveness and memory against the Mac baseline. Verify gutter alignment and diagnostic navigation after wrapping and resizing. Try Mac shortcuts, iPad touch and hardware keyboard input. Confirm both editors stay on TextKit 2. Record results and any blockers.",
+  "id" : "10",
+  "instruction" : "Measure the current Mac editor on representative files. Build a small working editor on both platforms using the shared model. Exercise syntax highlighting, wrapped line numbers, diagnostic anchors, selection, find, undo, scrolling and input. Compare large files, long lines and Unicode on the same Mac. Record performance and any gaps. Resolve material regressions before switching. Track and remove temporary prototype access per docs/TEMPORARY.md.",
+  "notes" : "Extract only the portable document state needed to run both prototypes here. Use representative files and fixed diagnostics so this experiment can proceed before integrated saves or tasks exist. Compare with the current Mac editor on the same machine. FileBuffer and LineNumberGutter use TextKit 1 glyph APIs that can switch a text view out of TextKit 2. Check the active layout system without invoking those APIs. Record remaining regressions before deciding whether the switch is ready.\n\n[Light subtask only] Collect baseline timings and repeat the prescribed checks once the prototype exists. Keep editor implementation and parity decisions with the main implementer.",
+  "order" : 25,
+  "priority" : "normal",
+  "schemaVersion" : 1,
+  "status" : "todo",
+  "title" : "[Deep] Validate TextKit 2 on Mac and iPad before switching editors",
+  "updatedAt" : "2026-12-18T21:44:11.962Z",
+  "updatedBy" : "agent:codex"
+}

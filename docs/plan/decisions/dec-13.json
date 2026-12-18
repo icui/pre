@@ -1,0 +1,17 @@
+{
+  "archived" : false,
+  "body" : "One contract governs safety, history, staging, commits, branches, conflicts and remotes. Compare index, worktree, refs and commit contents with common fixtures. Host-specific worktrees, hooks, LFS and optional GitHub operations stay available where supported. Report limitations before writes.",
+  "id" : "dec-13",
+  "schemaVersion" : 1,
+  "status" : "decided",
+  "stepIDs" : [
+    "11",
+    "26",
+    "7",
+    "12",
+    "13"
+  ],
+  "title" : "Share required Git semantics and retain additional host features",
+  "updatedAt" : "2026-12-18T03:54:57.367Z",
+  "updatedBy" : "agent:codex"
+}

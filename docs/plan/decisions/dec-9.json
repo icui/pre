@@ -1,0 +1,17 @@
+{
+  "archived" : false,
+  "body" : "UI and deterministic commands call local Swift services. SSH exposes authorized project lookup, approved Git transfer, execution and result retrieval. Enforce permissions at both ends. MCP tools access only authorized session data with no direct path to local files. Preserve bounded on-device suggestions and explicit confirmations. Share one execution engine in process on Mac and behind Pre Server on both hosts. Limit the SSH bridge to bootstrap, project lookup, approved transfer, worktree management, runs, scoped MCP and retrieval. Keep workspace search and editor services client-side. A common lifecycle avoids three recovery implementations while leaving terminal input, task diagnostics and agent approvals distinct.",
+  "id" : "dec-9",
+  "schemaVersion" : 1,
+  "status" : "decided",
+  "stepIDs" : [
+    "1",
+    "6",
+    "8",
+    "9",
+    "14"
+  ],
+  "title" : "Share service rules and expose only selected operations",
+  "updatedAt" : "2026-12-18T19:47:23.463Z",
+  "updatedBy" : "agent:codex"
+}

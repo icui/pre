@@ -1,0 +1,12 @@
+{
+  "archived" : true,
+  "id" : "q-5",
+  "notes" : "Compare a native provider API and an embeddable agent library. Check credentials, billing, data exposure, read-only restrictions, approvals, cancellation, session recovery and change review. Use fixtures first. Cloud inference requires connectivity.",
+  "question" : "Which agent approach, if any, should local iPad workspaces support?",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+    "14"
+  ],
+  "updatedAt" : "2026-12-18T16:09:27.746Z",
+  "updatedBy" : "agent:codex"
+}

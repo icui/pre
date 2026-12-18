@@ -1,0 +1,18 @@
+{
+  "archived" : false,
+  "blockerNote" : "",
+  "blockerStepIDs" : [
+
+  ],
+  "completionCheck" : "Agent builds the portable target on Mac, verifies the Mac app still builds and checks its server dependency graph for Apple-only imports. Linux compilation follows separately. Run and stop a local fixture task offline with streamed output. Verify the local path requires no server or SSH. Do not promise survival of Mac app exit.",
+  "id" : "17",
+  "instruction" : "Start with capabilities, run identity, relative paths and typed errors. Keep previews, inference, file observation and UI on Apple clients. Isolate platform dependencies for hashing and process control.\n\nDefine Workspace as the local project, Host as the executing machine, Worktree as the working directory, Snapshot as immutable file state, Run as one task, terminal or agent execution and Change set as a comparison of recorded states. Separate worktree and run IDs. Direct local runs can use a plain folder.\n\nShare start, observe, stop, reattach and result lookup. Exercise a local task through the in-process service. Keep process-specific events typed. Separate portable models and rules (PreCore), wire messages (PreProtocol), process and Git execution (PreExecution) and Apple UI and connections (PreClient). Treat these as dependency boundaries. Create package targets only where builds or reuse require them.",
+  "notes" : "Port only what execution requires. Keep source identity independent of run paths.",
+  "order" : 5,
+  "priority" : "normal",
+  "schemaVersion" : 1,
+  "status" : "todo",
+  "title" : "[Deep] Share the execution engine between This Mac and Pre Server",
+  "updatedAt" : "2026-12-18T21:44:05.807Z",
+  "updatedBy" : "agent:codex"
+}

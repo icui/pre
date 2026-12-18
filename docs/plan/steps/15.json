@@ -1,0 +1,19 @@
+{
+  "archived" : false,
+  "blockerNote" : "",
+  "blockerStepIDs" : [
+    "8",
+    "32"
+  ],
+  "completionCheck" : "Use fixture-only Claude, Codex and Antigravity sessions on local Mac and both server platforms. Compare authorized results with the same run in Problems. Confirm no new process starts to fetch results. Reject revoked, stale and cross-chat requests, including direct calls after a profile switch. Verify no access through standalone plan mode, no unpinned editor content, no writes in Ask or Plan and unchanged human review of plan proposals. Verify both entry points enforce identical permissions and a missing owner fails closed.",
+  "id" : "15",
+  "instruction" : "Extend the shared handlers behind local pre-mcp and remote pre-server mcp with get_task_status and get_diagnostics for explicitly shared runs. Connect the helper to the run owner on the same host through a private, session-scoped channel. Bind access to the authenticated chat, profile, workspace and allowed run. Recheck access on every call, including after reconnect. Limit discovery and reject unauthorized direct calls. Return bounded structured results with run identity, freshness and omissions. Honor pinned snapshot semantics. Keep raw logs, selections, unsaved buffers and unshared runs private. Preserve existing plan tools and proposal review. Document what sharing discloses and how to revoke it.",
+  "notes" : "A separate helper cannot infer live task state from plan files. Reuse the task service rather than scraping views or running a second build. Start with information that shell tools lack. Broader tools need a concrete use case and permission review. This step works independently of step 14.",
+  "order" : 85,
+  "priority" : "normal",
+  "schemaVersion" : 1,
+  "status" : "todo",
+  "title" : "Expose selected read-only workspace tools to existing CLI chats",
+  "updatedAt" : "2026-12-18T17:56:35.942Z",
+  "updatedBy" : "agent:codex"
+}

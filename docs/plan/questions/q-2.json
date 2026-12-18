@@ -1,0 +1,12 @@
+{
+  "archived" : true,
+  "id" : "q-2",
+  "notes" : "One possible experiment is a separate guest reached over local SSH before considering an embedded emulator. Compare interpreter and JIT-assisted execution where available. Measure startup, battery, memory, file consistency, suspension when switching apps, sleep and reconnection. Test whether terminal jobs, builds and CLI sessions remain usable. Do not assume background execution or hardware virtualization.",
+  "question" : "Could an emulated Linux guest run Pre Server reliably on the same iPad?",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+    "4"
+  ],
+  "updatedAt" : "2026-12-17T19:59:57.157Z",
+  "updatedBy" : "agent:codex"
+}

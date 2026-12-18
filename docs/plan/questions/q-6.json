@@ -1,0 +1,12 @@
+{
+  "archived" : false,
+  "id" : "q-6",
+  "notes" : "Assess embedded Clang for unsaved edits, project headers and standard library support. Measure package size, memory and feedback latency. Check whether diagnostics can reuse Problems and editor navigation without building or running a program.",
+  "question" : "Should Pre offer offline C++ syntax checking and compiler diagnostics on iPad?",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+    "6"
+  ],
+  "updatedAt" : "2026-12-17T20:07:00.548Z",
+  "updatedBy" : "agent:codex"
+}

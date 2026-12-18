@@ -1,0 +1,18 @@
+{
+  "archived" : false,
+  "blockerNote" : "",
+  "blockerStepIDs" : [
+    "31"
+  ],
+  "completionCheck" : "On Mac and Linux locate and edit a disposable copy using ordinary host tools. Check concurrent run isolation, retained paths and cleanup after restart. Confirm active, externally leased, retained, modified and unreviewed copies survive cleanup. Confirm deletion is explicit for changed copies and cannot traverse links or remove unrelated paths. Verify Git still lists linked copies while Pre separates user worktrees. Promote a modified copy and verify cleanup leaves it and all ordinary worktrees intact. Deleting main checkout metadata must never trigger destructive cleanup. Verify deleting project metadata leaves managed copies, shared server files and unrelated registry entries intact. Exit one of two attached runs and verify the other keeps its files and working directory.",
+  "id" : "34",
+  "instruction" : "Reuse the local worktree manager. Resolve a run ID to its worktree and list every attached run. Offer Copy Remote Path and Keep on the client. Provide host-side list, path and shell access by run ID and opening in a local editor on Mac. Support a chosen parent with a dedicated managed child. Keep cached Git objects separate from writable run state.\n\nGroup managed copies under a collapsed Execution Worktrees section. Identify ownership by registered project and stable worktree ID, never by path alone. Offer host-local open, reveal and shell actions where supported, plus Keep, Keep as Regular Worktree and Remove. Promotion preserves edits, creates a regular branch from an approved base without publishing private history and ends automatic management. Protect active, retained, externally opened, modified and unreviewed copies. Fail closed on missing metadata. Keep managed runs under the sibling <project>-worktrees/.pre/<worktree-id>/. Verify registered ownership before cleanup. Never infer permission to delete from a missing checkout or registry entry. Enable Retrieve Changes in step 36. Require all leases released before promotion or removal.",
+  "notes" : "Host edits never feed directly into the client filesystem. Keep externally opened copies until explicitly released. Preserve a stable baseline for retrieval. Document managed directory lifetime.",
+  "order" : 74.25,
+  "priority" : "normal",
+  "schemaVersion" : 1,
+  "status" : "todo",
+  "title" : "Manage private execution worktrees and promote retained work",
+  "updatedAt" : "2026-12-18T19:47:29.386Z",
+  "updatedBy" : "agent:codex"
+}

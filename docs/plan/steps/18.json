@@ -1,0 +1,18 @@
+{
+  "archived" : false,
+  "blockerNote" : "",
+  "blockerStepIDs" : [
+    "17"
+  ],
+  "completionCheck" : "Agent builds and runs a host capability probe on a real Linux host or Linux CI. Record commands, architecture and dependencies. Human supplies host access if unavailable.",
+  "id" : "18",
+  "instruction" : "Prefer a native Linux builder for the portable target. Evaluate a matching swift.org toolchain and Static Linux SDK if cross-building. Document the actual runner, architecture, required libraries and artifact transfer.",
+  "notes" : "Mac work can continue while Linux provisioning is pending.\n\n[Light] Suitable for a lower-cost model. Use the native Linux runner for the build and capability probe. Escalate cross-compilation or portability decisions if the native route fails or is unavailable.",
+  "order" : 7,
+  "priority" : "normal",
+  "schemaVersion" : 1,
+  "status" : "todo",
+  "title" : "[Light] Prove a reproducible Linux build and test host",
+  "updatedAt" : "2026-12-18T20:52:20.747Z",
+  "updatedBy" : "agent:codex"
+}

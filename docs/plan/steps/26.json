@@ -1,0 +1,18 @@
+{
+  "archived" : false,
+  "blockerNote" : "",
+  "blockerStepIDs" : [
+    "1"
+  ],
+  "completionCheck" : "Agent records host Git reference results and runs available embedded operations against the same scenarios. Track unsupported optional features and missing required ones separately. Check both backends can construct trees without changing the live index and prepare private refs. Exercise transport in step 31. Include unborn HEAD, unpushed commits, partial staging and unsupported LFS or submodule cases.",
+  "id" : "26",
+  "instruction" : "Define required behavior for status, history, diffs, hunk and file staging, commits, branches, conflicts and authenticated remotes. Build disposable repositories with partial changes, renames, unusual paths and conflicts. Compare observable repository state.",
+  "notes" : "Keep extra host capabilities. Expand comparison coverage as the embedded backend lands.\n\n[Light subtask only] Create disposable Git fixtures and record reference outputs for agreed cases. Keep the contract and interpretation of backend differences with the main implementer.",
+  "order" : 60,
+  "priority" : "normal",
+  "schemaVersion" : 1,
+  "status" : "todo",
+  "title" : "[Deep] Define the Git contract and shared repository fixtures",
+  "updatedAt" : "2026-12-18T21:44:13.961Z",
+  "updatedBy" : "agent:codex"
+}

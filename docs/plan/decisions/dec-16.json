@@ -1,0 +1,15 @@
+{
+  "archived" : false,
+  "body" : "Require Git at both ends for remote runs. Local folders and Mac tools work without Git. Transfer approved history and working changes via SSH. Require consent to initialize. No GitHub requirement, live .git copying, automatic application, upstream publication or file-sync fallback.",
+  "id" : "dec-16",
+  "schemaVersion" : 1,
+  "status" : "decided",
+  "stepIDs" : [
+    "31",
+    "32",
+    "33"
+  ],
+  "title" : "Require Git for remote execution and keep client files authoritative",
+  "updatedAt" : "2026-12-18T17:55:44.708Z",
+  "updatedBy" : "agent:codex"
+}

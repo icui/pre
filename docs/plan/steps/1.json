@@ -1,0 +1,18 @@
+{
+  "archived" : false,
+  "blockerNote" : "",
+  "blockerStepIDs" : [
+
+  ],
+  "completionCheck" : "Agent opens a fixture offline in Pre Dev without a server or process runner. Compare listings and error behavior, reject forged workspace identity and out-of-root traversal. Verify deterministic input with the model disabled.",
+  "id" : "1",
+  "instruction" : "Use local typed services for browsing and access checks. Separate file permissions from execution capabilities. Avoid introducing network paths into local saves.",
+  "notes" : "Mac browsing must work independently of the execution service.",
+  "order" : 10,
+  "priority" : "normal",
+  "schemaVersion" : 1,
+  "status" : "todo",
+  "title" : "Open local Mac folders independently of execution",
+  "updatedAt" : "2026-12-18T17:56:16.681Z",
+  "updatedBy" : "agent:codex"
+}

@@ -1,0 +1,12 @@
+{
+  "archived" : false,
+  "id" : "q-8",
+  "notes" : "Compare a built-in configuration for portable projects with supporting existing CMake projects. Examine compiler probes, dependencies, generated tools, shell scripts, native execution and tests. Identify workflows that require a Mac or Linux host. Keep Linux emulation and a separate iPad distribution out of scope.",
+  "question" : "How much CMake compatibility should local iPad workspaces offer, and which builds should stay remote?",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+    "6"
+  ],
+  "updatedAt" : "2026-12-17T20:07:02.073Z",
+  "updatedBy" : "agent:codex"
+}

@@ -1,0 +1,17 @@
+{
+  "archived" : false,
+  "body" : "Default to ~/Pre Workspaces/<project>/ with host-only execution metadata in its ignored .pre/ and managed copies in the sibling <project>-worktrees/.pre/<worktree-id>/. Allow a custom parent. Share one installation per host account under ~/.pre/server/ and register project identities and custom locations in ~/.pre/workspaces.json. Keep Mac client data in its existing Application Support location. The main checkout stays usable directly on the host. Never reset it to run a snapshot. Sibling paths keep nested projects out of scans and protect work from removal of checkout metadata. Private means managed and hidden by default in Pre. Git still lists linked worktrees and shares refs and configuration. Enforce isolation separately. Keep client imports explicit. A worktree can outlive many runs. Record its purpose, owner, retention and active users separately from its ID. Use the same convention beside local Mac projects for optional isolation. Never infer that a directory is disposable from its name.",
+  "id" : "dec-17",
+  "schemaVersion" : 1,
+  "status" : "decided",
+  "stepIDs" : [
+    "31",
+    "34",
+    "35",
+    "36",
+    "33"
+  ],
+  "title" : "Keep a normal host checkout and manage private execution worktrees beside it",
+  "updatedAt" : "2026-12-18T19:47:22.478Z",
+  "updatedBy" : "agent:codex"
+}

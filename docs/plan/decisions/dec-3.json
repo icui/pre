@@ -1,0 +1,13 @@
+{
+  "archived" : false,
+  "body" : "Do foundational refactoring early when it removes repeated work across clients. Give each behavior one implementation and one set of checks. Share SwiftUI views where interactions match and use SwiftUI TextEditor for ordinary multiline input where sufficient. Keep platform-specific input, gestures, menus and window integration small and native. Avoid elaborate wrappers that scatter platform conditions. Remove superseded paths as each replacement is verified. Keep local file access simple. Avoid a general remote filesystem or synchronization framework. Share run mechanics while preserving tool-specific behavior. Keep effective native controls. Split packages only for demonstrated portability or reuse needs.",
+  "id" : "dec-3",
+  "schemaVersion" : 1,
+  "status" : "decided",
+  "stepIDs" : [
+    "9"
+  ],
+  "title" : "Prioritize long-term maintainability over initial delivery speed",
+  "updatedAt" : "2026-12-18T20:11:34.280Z",
+  "updatedBy" : "agent:codex"
+}

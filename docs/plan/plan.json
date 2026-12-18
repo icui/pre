@@ -1,0 +1,7 @@
+{
+  "goal" : "Keep every Mac and iPad workspace local and offer Git-based remote execution on macOS and Linux",
+  "intent" : "Prioritize maintainability, native interaction and subscription-only use. Both clients edit, search and use Git locally. Mac retains local execution. Clone from a host or run builds, terminals and agents in approved Git copies on Pre Server. No direct SSH workspace, remote file service or continuous sync. Re-estimate after embedded Git, TextKit 2 and physical reconnect checks. Each feature owns polish, obsolete code removal, help and evidence. Only linked prerequisites block independent work. Step 9 verifies six combinations. Step 30 stays low priority and step 14 deferred.",
+  "schemaVersion" : 1,
+  "updatedAt" : "2026-12-18T17:55:39.352Z",
+  "updatedBy" : "agent:codex"
+}

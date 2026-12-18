@@ -1,0 +1,18 @@
+{
+  "archived" : false,
+  "blockerNote" : "",
+  "blockerStepIDs" : [
+    "31"
+  ],
+  "completionCheck" : "Drop SSH during an approved transfer and lose an acknowledgement. Reconnect without a duplicate copy. Check replay gaps, stale identities and restart. Repeat with real terminal, task and fixture agent runs in their steps. Verify two runs in one worktree recover independently and expired logs show a gap without losing pending results. Time from restored connectivity to authoritative run state on a warm LAN, aiming for under 2 seconds. Repeat with real runs in step 32. Record environment, workload, repeated timings and any bottleneck. Treat targets as provisional engineering guidance.",
+  "id" : "25",
+  "instruction" : "Bind requests to host, account, project, worktree, server instance and run. Support stable operation IDs, reconnect, ordered replay, snapshot of run state when cursors expire and outcome lookup. Ignore stale replies. Do not repeat uncertain commands or keystrokes. Centralize bounded event logs, cursors, capped retry backoff and authoritative status including outstanding approvals and results. Reconcile by operation ID before retry. If the outcome is unknown, show it and require a decision. Distinguish a disconnected client from a stopped process.",
+  "notes" : "Local editing and Git continue during outages. Use an authorized execution copy for recovery checks.",
+  "order" : 74.5,
+  "priority" : "normal",
+  "schemaVersion" : 1,
+  "status" : "todo",
+  "title" : "[Deep] Recover remote runs and reconcile interrupted requests",
+  "updatedAt" : "2026-12-18T21:44:16.978Z",
+  "updatedBy" : "agent:codex"
+}

@@ -1,0 +1,12 @@
+{
+  "archived" : false,
+  "id" : "q-9",
+  "notes" : "Validate an embedded library with device key generation or import, protected storage and server verification. Compare supported algorithms, jump hosts, agent integration and optional alias sharing. Keep the initial direct connection independent of Mac configuration. Never sync private keys implicitly.",
+  "question" : "Which iPad SSH key provisioning and advanced connection options should ship?",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+    "23"
+  ],
+  "updatedAt" : "2026-12-18T03:54:58.132Z",
+  "updatedBy" : "agent:codex"
+}

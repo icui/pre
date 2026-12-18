@@ -1,0 +1,22 @@
+{
+  "archived" : false,
+  "blockerNote" : "",
+  "blockerStepIDs" : [
+    "17",
+    "7",
+    "3",
+    "6",
+    "38"
+  ],
+  "completionCheck" : "Run a local task offline in a non-Git folder and in both modes in Git. Compare staged, unstaged and approved draft inputs. Verify concurrent independent jobs get separate files and indexes. Join an existing worktree explicitly and confirm no reset, removal or refresh while in use or awaiting review. Confirm an unavailable destination never runs elsewhere.",
+  "id" : "37",
+  "instruction" : "Add shared Run on and Isolation controls. Default to This Mac and Current workspace on Mac. Keep direct execution available without Git. Offer Worktree for Git projects. Remote runs always require a worktree. Show the resolved destination and allow a one-run override without changing the device’s workspace preference.\n\nExtract the reusable Git snapshot and worktree preparation used by step 31. Extend IsolatedWorktreeRequest for detached sibling <project>-worktrees/.pre/<worktree-id>/ paths, explicitly disable copying .pre, and protect the live index, branches and drafts. Record the approved baseline and acquire a lease before starting. Separate independent runs by default. Let related runs explicitly join a compatible worktree without refreshing it. Show current users and changed inputs. Reject unsafe sharing. Preserve edits for review and offer Reveal in Finder.",
+  "notes" : "Prove isolation locally before adding transport. A linked checkout shares Git metadata and provides no security boundary.",
+  "order" : 73.75,
+  "priority" : "normal",
+  "schemaVersion" : 1,
+  "status" : "todo",
+  "title" : "[Deep] Run a Mac task in the current folder or an isolated worktree",
+  "updatedAt" : "2026-12-18T21:44:14.973Z",
+  "updatedBy" : "agent:codex"
+}
