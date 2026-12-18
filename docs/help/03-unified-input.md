@@ -2,13 +2,16 @@
 
 Press **⌘L** (**Go → Command Bar**)—or simply start typing when no editor or text field has focus—to open the unified input box in the title bar. Pick a result with the arrow keys and press **Return**, or press **Esc** to return to your work.
 
+A file, folder, or sidebar entry you pick opens in a pane. To open it as a popup instead, turn on **Settings → General → Panes → Open Command Bar Items as Popups**; an entry already in a pane is just focused there.
+
 ## Query prefixes and examples
 
 | What you type | What it does |
 | --- | --- |
 | `WorkspaceWindow.swift` | Fuzzy-open a file or sidebar entry |
 | `Sources/Pre/` | Open a subfolder as its own **Projects** entry (trailing `/`) |
-| `/add reference` | Search commands available in the current window |
+| `Sources/Pre/ChatsUI.swift`, `/Users/me/notes.txt`, `~/notes.txt` | An exact path shows that file (or folder) first, at once, even outside the workspace |
+| `/add reference` | Search commands available in the current window (unless it's an existing absolute path) |
 | `:42:5` (or `42` with a file open) | Jump to line 42, column 5 in the active file |
 | `find in files TODO` | Start a workspace-wide search for `TODO` |
 | `$ git status` | Run a shell command in a new terminal |

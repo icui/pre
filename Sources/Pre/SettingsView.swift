@@ -720,12 +720,6 @@ private struct SettingsContent: View {
                     .foregroundStyle(.paneSecondary)
             }
         }
-
-        if !filtering || matches(key: .utilitiesOpenAsPopups) {
-            Section("Where Entries Open") {
-                SettingToggleRow(key: .utilitiesOpenAsPopups, context: editContext)
-            }
-        }
     }
 
     // MARK: - General Category
@@ -781,6 +775,19 @@ private struct SettingsContent: View {
                             }
                         }
                     }
+                }
+            }
+        }
+
+        let showUtilityPopups = !filtering || matches(key: .utilitiesOpenAsPopups)
+        let showCommandBarPopups = !filtering || matches(key: .commandBarOpensPopups)
+        if showUtilityPopups || showCommandBarPopups {
+            Section("Panes") {
+                if showUtilityPopups {
+                    SettingToggleRow(key: .utilitiesOpenAsPopups, context: editContext)
+                }
+                if showCommandBarPopups {
+                    SettingToggleRow(key: .commandBarOpensPopups, context: editContext)
                 }
             }
         }

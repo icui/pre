@@ -85,7 +85,7 @@ Pre uses a **fixed layout**: your pane splits never change unless you drag to a 
 
 To choose the empty pane's shortcut tiles and how many columns they use (2 to 6), open its **⋯** menu (or right-click it) and pick **Shortcuts** (including **Shortcuts → Columns**). Besides the defaults you can add New Claude Chat, New Codex Chat, New Antigravity Chat, Changes, Worktrees, Plan, Home, Find in Files and History. Tiles that need a folder or a Git repository stay hidden where they can't run. To pin a workspace folder as a tile in the empty pane, right-click it in **Projects**, the sidebar, or a folder pane header and choose **Pin to Empty Pane** (saved per workspace; right-click the tile or the folder again to unpin).
 
-By default, **Utilities** (Find in Files, Settings, Help) open as a **Popup** and everything else opens in a **Pane** (to open utilities in panes too, turn off **Settings → Sidebar → Open Utilities as Popups**).
+By default, **Utilities** (Find in Files, Settings, Help) open as a **Popup** and everything else opens in a **Pane** (to open utilities in panes too, turn off **Settings → General → Panes → Open Utilities as Popups**).
 
 Reopening a utility already in the popup stack brings its card to the front.
 

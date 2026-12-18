@@ -52,6 +52,23 @@ public struct AgentSkill: Identifiable, Hashable, Sendable {
         self.plugin = plugin
     }
 
+    /// Skills matching `query` typed in a picker. Names that start with the query (or whose
+    /// `plugin:` suffix or a hyphenated word does) come first, then names containing it.
+    /// Descriptions are searched only when no name matches, so a few letters narrow the list
+    /// instead of matching nearly every long description.
+    public static func matching(_ query: String, in skills: [AgentSkill]) -> [AgentSkill] {
+        let query = query.trimmingCharacters(in: .whitespaces).lowercased()
+        guard !query.isEmpty else { return skills }
+        func wordPrefix(_ name: String) -> Bool {
+            name.split(whereSeparator: { ":-_ ".contains($0) }).contains { $0.hasPrefix(query) }
+        }
+        let prefixed = skills.filter { $0.key.hasPrefix(query) || wordPrefix($0.key) }
+        let containing = skills.filter { !prefixed.contains($0) && $0.key.contains(query) }
+        let byName = prefixed + containing
+        guard byName.isEmpty else { return byName }
+        return skills.filter { $0.description.localizedCaseInsensitiveContains(query) }
+    }
+
     /// Whether a chat with `provider` can use this skill.
     public func isAvailable(for provider: ChatProvider) -> Bool {
         self.provider == nil || self.provider == provider

@@ -67,6 +67,53 @@ struct QuickOpenFile: Sendable {
         }
         return files
     }
+
+    /// The file (or, with `folders`, folder) named exactly by `text`: relative to a root,
+    /// prefixed with a root's name, or an absolute or `~/…` path anywhere on disk. Checked
+    /// directly, so it doesn't wait for `collect`. Pasted quotes, backslash-escaped spaces and
+    /// trailing newlines are accepted. A path outside every root gets its full path as `path`.
+    static func exact(_ text: String, roots: [URL], folders: Bool = false) -> Self? {
+        var query = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if query.count > 1, let quote = query.first, "\"'".contains(quote), query.last == quote {
+            query = String(query.dropFirst().dropLast())
+        }
+        query = query.replacingOccurrences(of: "\\ ", with: " ")
+        guard !query.isEmpty else { return nil }
+        func match(_ url: URL, root: URL, path: String) -> Self? {
+            var isDirectory: ObjCBool = false
+            guard !path.isEmpty, FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory) else { return nil }
+            if !isDirectory.boolValue { return Self(root: root, url: url, path: path) }
+            guard folders else { return nil }
+            return Self(root: root, url: url, path: path.hasSuffix("/") ? path : path + "/", isFolder: true)
+        }
+        let expanded = (query as NSString).expandingTildeInPath
+        if expanded.hasPrefix("/") {
+            let url = URL(fileURLWithPath: expanded).standardizedFileURL
+            // A lone `/` browses commands in the command bar, so the disk root never matches.
+            guard url.path != "/" else { return nil }
+            let resolved = url.resolvingSymlinksInPath().path
+            for root in roots {
+                let rootPath = root.resolvingSymlinksInPath().standardizedFileURL.path + "/"
+                if resolved.hasPrefix(rootPath) {
+                    return match(url, root: root, path: String(resolved.dropFirst(rootPath.count)))
+                }
+            }
+            return match(url, root: url.deletingLastPathComponent(), path: url.path)
+        }
+        for root in roots {
+            var relatives = [query]
+            let name = root.lastPathComponent + "/"
+            if query.hasPrefix(name) { relatives.append(String(query.dropFirst(name.count))) }
+            let rootPath = root.standardizedFileURL.path + "/"
+            for relative in relatives {
+                let url = root.appendingPathComponent(relative).standardizedFileURL
+                if url.path.hasPrefix(rootPath), let found = match(url, root: root, path: String(url.path.dropFirst(rootPath.count))) {
+                    return found
+                }
+            }
+        }
+        return nil
+    }
 }
 
 extension WorkspaceWindowModel {
@@ -149,7 +196,10 @@ extension WorkspaceWindowModel {
             }]
         }
 
-        let commandsOnly = text.hasPrefix("/")
+        let roots = [mainFolder].compactMap { $0 } + folders.references
+        let exact = QuickOpenFile.exact(text, roots: roots, folders: true)
+        // A leading slash limits matches to commands, unless the text is an existing absolute path.
+        let commandsOnly = text.hasPrefix("/") && exact == nil
         let query = (commandsOnly ? String(text.dropFirst()) : text).trimmingCharacters(in: .whitespaces)
         var ranked: [(Int, UnifiedMatch)] = []
         func add(_ match: UnifiedMatch, bonus: Int = 0) {
@@ -254,7 +304,7 @@ extension WorkspaceWindowModel {
             for history in terminalHistory {
                 let match = UnifiedMatch(id: CommandInvocation("openEntry", ["entryID": history.id]),
                     title: history.command ?? history.title, category: "Terminal History · " + history.closed.formatted()) {
-                        self.open(history.entry)
+                        self.open(history.entry, fromCommandBar: true)
                     }
                 if let score = CommandRegistry.score(query, in: match.title) {
                     ranked.append((score, match))
@@ -264,21 +314,29 @@ extension WorkspaceWindowModel {
                 }
             }
             for entry in list.persistent + list.recent where !historyIDs.contains(entry.id) {
-                add(UnifiedMatch(id: CommandInvocation("openEntry", ["entryID": entry.id]), title: entry.title, category: "Sidebar") { self.open(entry, asConfigured: true) }, bonus: 4)
+                add(UnifiedMatch(id: CommandInvocation("openEntry", ["entryID": entry.id]), title: entry.title, category: "Sidebar") { self.open(entry, asConfigured: true, fromCommandBar: true) }, bonus: 4)
+            }
+            func fileMatch(_ file: QuickOpenFile) -> UnifiedMatch {
+                let outside = file.path.hasPrefix("/")
+                let category = outside ? "Outside Workspace" : file.root.lastPathComponent
+                return file.isFolder
+                    ? UnifiedMatch(id: CommandInvocation("folder.open", ["path": file.url.path]), title: file.path,
+                                   category: "Folder · " + category) {
+                        self.openFolder(file.url, fromCommandBar: true)
+                    }
+                    : UnifiedMatch(id: CommandInvocation("file.open", ["path": file.url.path]), title: file.path,
+                                   category: category) {
+                        self.openFile(file.url, relativeTo: outside ? nil : file.root, fromCommandBar: true)
+                    }
+            }
+            if let exact {
+                // Above every scored match, and shown before the folder scan finishes.
+                ranked.append((Int.max, fileMatch(exact)))
             }
             if !query.isEmpty {
-                for file in files {
+                for file in files where !(file.path == exact?.path && file.root == exact?.root) {
                     guard let score = CommandRegistry.score(query, in: file.path) else { continue }
-                    let match = file.isFolder
-                        ? UnifiedMatch(id: CommandInvocation("folder.open", ["path": file.url.path]), title: file.path,
-                                       category: "Folder · " + file.root.lastPathComponent) {
-                            self.openFolder(file.url, inPane: true)
-                        }
-                        : UnifiedMatch(id: CommandInvocation("file.open", ["path": file.url.path]), title: file.path,
-                                       category: file.root.lastPathComponent) {
-                            self.openFile(file.url, relativeTo: file.root, inPane: true)
-                        }
-                    ranked.append((score, match))
+                    ranked.append((score, fileMatch(file)))
                 }
             }
         }

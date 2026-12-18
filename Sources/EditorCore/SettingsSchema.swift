@@ -298,7 +298,8 @@ public extension SettingKey where Value == Int {
 
 public extension SettingKey where Value == Bool {
     static let sidebarSuggestExtras = SettingKey<Bool>("sidebar.suggestExtraEntries")
-    static let utilitiesOpenAsPopups = SettingKey<Bool>("sidebar.utilitiesOpenAsPopups")
+    static let utilitiesOpenAsPopups = SettingKey<Bool>("mainArea.utilitiesOpenAsPopups")
+    static let commandBarOpensPopups = SettingKey<Bool>("mainArea.commandBarOpensPopups")
     static let editorInsertSpaces = SettingKey<Bool>("editor.insertSpaces")
     static let editorDetectIndentation = SettingKey<Bool>("editor.detectIndentation")
     static let editorWordWrap = SettingKey<Bool>("editor.wordWrap")
@@ -577,7 +578,11 @@ public struct SettingsRegistry: Equatable, Sendable {
             scope: .workspace, agentPolicy: .proposeChange),
         SettingDescriptor(key: SettingKey.utilitiesOpenAsPopups.rawValue, title: "Open Utilities as Popups",
             description: "Find in Files, Settings, and Help open as popups. Turn off to open them in panes.",
-            section: .sidebar, valueType: .bool, defaultValue: .bool(true),
+            section: .workspace, valueType: .bool, defaultValue: .bool(true),
+            scope: .workspace, agentPolicy: .proposeChange),
+        SettingDescriptor(key: SettingKey.commandBarOpensPopups.rawValue, title: "Open Command Bar Items as Popups",
+            description: "Files, folders, and sidebar entries chosen in the command bar (⌘L) open as popups instead of panes. Entries already in a pane are focused there.",
+            section: .workspace, valueType: .bool, defaultValue: .bool(false),
             scope: .workspace, agentPolicy: .proposeChange),
         SettingDescriptor(key: SettingKey.sidebarOrder.rawValue, title: "Dynamic Entry Order",
             description: "Order the sidebar entries below the divider.",

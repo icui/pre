@@ -5,6 +5,7 @@ Press **⌘,** and start typing—the filter field already has focus, so your te
 ## General, editor, and shortcuts
 
 - **Workspace** (**Settings → General → Workspace**): configure whether `.pre/` stays out of Git, the **Default Branch** (`workspace.defaultBranch`) to compare against in **Branch Changes** and target for new pull requests, and the **Plan Folder** (`plan.folder`) for committed plans (such as `docs/plan`). Use **Move Plan…** there or in **Workspace → Plan** to move an existing plan.
+- **Where entries open** (**Settings → General → Panes**): Find in Files, Settings, and Help open as popups; everything else opens in a pane, filling a blank slot or replacing the least recently used pane. Turn off **Open Utilities as Popups** to open those three in panes too. Turn on **Open Command Bar Items as Popups** to open files, folders, and sidebar entries you pick in the command bar (**⌘L**) as popups too. An entry that is already open is simply focused; dragging to a pane edge and **View → Layout** split commands explicitly add or remove splits.
 - **Title bar, pane header, and empty pane buttons**: right-click the title bar, a pane header, or an empty pane to choose what shows.
 - **Editor**: adjust font, tab width, indentation detection, line numbers, word wrap, and **Diff Layout** (**Split** or **Unified**, `editor.diffLayout`).
 - **Keyboard Shortcuts**: rebind commands; shortcuts can be scoped to which pane has focus.
@@ -28,12 +29,6 @@ Under **Settings → Sidebar**, **Dynamic Entry Order** sets how entries below t
 The newest commits, terminals, and chats appear first, along with the most recently used files and folders. The unified input box (**⌘L**) still finds hidden items, including the latest 20 commits.
 
 **Suggest One Extra Entry per Group** (on by default; needs the on-device model) lets AFM show one more entry in a limited group when it relates to your current work. Hover it to see why.
-
-### Where entries open
-
-Find in Files, Settings, and Help open as popups; everything else opens in a pane, filling a blank slot or replacing the least recently used pane. To open those three in panes too, turn off **Settings → Sidebar → Open Utilities as Popups**.
-
-An entry that is already open is simply focused. Dragging to a pane edge and **View → Layout** split commands explicitly add or remove splits.
 
 ## Customize syntax highlighting
 

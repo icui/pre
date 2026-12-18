@@ -68,11 +68,8 @@ extension WorkspaceWindowModel {
         guard !query.contains("/"), !query.contains(where: { $0.isWhitespace }) else { return [] }
         guard let session = chats.session(chatID) else { return [] }
         let pinned = Set(session.pinnedSkills.map { $0.lowercased() })
-        return skillCatalog.skills(for: session.provider).filter { skill in
-            !pinned.contains(skill.key) && (query.isEmpty
-                || skill.name.localizedCaseInsensitiveContains(String(query))
-                || skill.description.localizedCaseInsensitiveContains(String(query)))
-        }
+        return AgentSkill.matching(String(query),
+                                   in: skillCatalog.skills(for: session.provider).filter { !pinned.contains($0.key) })
     }
 
     func chooseSlashSkill(_ skill: AgentSkill, in chatID: SmartEntry.ID) {

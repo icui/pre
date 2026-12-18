@@ -152,12 +152,12 @@ struct ChatContextPicker: View {
     private var matchingSkills: [AgentSkill] {
         guard let session = window.chats.session(chatID) else { return [] }
         let pinned = Set(session.pinnedSkills.map { $0.lowercased() })
-        return window.skillCatalog.skills(for: session.provider).filter { skill in
-            guard !pinned.contains(skill.key) else { return false }
-            guard !state.query.isEmpty else { return true }
-            return skill.name.localizedCaseInsensitiveContains(state.query)
-                || skill.description.localizedCaseInsensitiveContains(state.query)
-        }
+        return AgentSkill.matching(state.query,
+                                   in: window.skillCatalog.skills(for: session.provider).filter { !pinned.contains($0.key) })
+    }
+
+    private var exactFile: QuickOpenFile? {
+        QuickOpenFile.exact(state.query, roots: [window.mainFolder].compactMap { $0 } + window.folders.references)
     }
 
     var body: some View {
@@ -239,14 +239,18 @@ struct ChatContextPicker: View {
                         }
                         Divider()
                     }
-                    let matches = state.files.filter { state.query.isEmpty || $0.path.localizedCaseInsensitiveContains(state.query) }
+                    let exact = exactFile
+                    let matches = (exact.map { [$0] } ?? []) + state.files.filter { file in
+                        (state.query.isEmpty || file.path.localizedCaseInsensitiveContains(state.query))
+                            && !(file.path == exact?.path && file.root == exact?.root)
+                    }
                     if state.loading {
                         ProgressView().controlSize(.small)
                     } else if matches.isEmpty && skills.isEmpty {
                         Text("No matching files or skills").foregroundStyle(.secondary)
                     }
                     ForEach(matches.prefix(100), id: \.url) { file in
-                        Button(window.folders.references.isEmpty ? file.path : file.root.lastPathComponent + "/" + file.path) {
+                        Button(window.folders.references.isEmpty || file.path.hasPrefix("/") ? file.path : file.root.lastPathComponent + "/" + file.path) {
                             if let attachment = window.fileChatContext(file.url) { pick(attachment) }
                         }
                     }

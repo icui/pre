@@ -1161,17 +1161,17 @@ final class WorkspaceWindowModel: ObservableObject {
 
     /// Opens a file from an explorer or view link: lists it in the sidebar and opens it as a pane
     /// (or pushes it onto the popup stack when opened from inside a popup).
-    func openFile(_ url: URL, relativeTo folder: URL?, inPane: Bool = false) {
+    func openFile(_ url: URL, relativeTo folder: URL?, inPane: Bool = false, fromCommandBar: Bool = false) {
         let entry = SmartEntry.file(url, relativeTo: folder)
-        openFromView(entry, inPane: inPane)
+        if fromCommandBar { open(entry, fromCommandBar: true) } else { openFromView(entry, inPane: inPane) }
         saveArea()
     }
 
     /// Opens a folder from an explorer or the unified input box as its own entry, showing its
     /// explorer. The main folder and reference folders open their own entries instead.
-    func openFolder(_ url: URL, inPane: Bool = false) {
+    func openFolder(_ url: URL, inPane: Bool = false, fromCommandBar: Bool = false) {
         let entry = folderEntry(url)
-        openFromView(entry, inPane: inPane)
+        if fromCommandBar { open(entry, fromCommandBar: true) } else { openFromView(entry, inPane: inPane) }
         saveArea()
     }
 
@@ -1390,17 +1390,22 @@ final class WorkspaceWindowModel: ObservableObject {
         area.commitProvisional(pane)
     }
 
-    /// True when choosing `entry` by name opens it as a popup: a utility that isn't in a pane, with Settings › Sidebar › Open Utilities as Popups on.
-    func opensAsPopup(_ entry: SmartEntry) -> Bool {
-        entry.kind.isUtility && settings.bool(for: .utilitiesOpenAsPopups)
-            && area.layout.pane(containing: entry.id) == nil
+    /// True when choosing `entry` by name opens it as a popup: an entry that isn't in a pane and is
+    /// a utility with Settings › General › Panes › Open Utilities as Popups on, or (`fromCommandBar`)
+    /// any entry with Open Command Bar Items as Popups on.
+    func opensAsPopup(_ entry: SmartEntry, fromCommandBar: Bool = false) -> Bool {
+        guard area.layout.pane(containing: entry.id) == nil else { return false }
+        if fromCommandBar && settings.bool(for: .commandBarOpensPopups) { return true }
+        return entry.kind.isUtility && settings.bool(for: .utilitiesOpenAsPopups)
     }
 
     /// Open, Open to the Right/Left/Above/Below: splits the focused pane on that side (a
     /// drop on its edge, by menu), or only focuses an entry that is already in a pane there.
     /// `asConfigured` (a sidebar row, the Go menu, the input box's Sidebar matches, a utility's
-    /// own command) lets utilities open as popups when no edge is given.
-    func open(_ entry: SmartEntry, splitting edge: MainAreaLayout.Edge? = nil, asConfigured: Bool = false, unhide: Bool = true, provisional: Bool = true) {
+    /// own command) lets utilities open as popups when no edge is given; `fromCommandBar` also
+    /// honors Open Command Bar Items as Popups.
+    func open(_ entry: SmartEntry, splitting edge: MainAreaLayout.Edge? = nil, asConfigured: Bool = false,
+              fromCommandBar: Bool = false, unhide: Bool = true, provisional: Bool = true) {
         // Go › Terminal restores a dismissed launcher so it can be used again.
         if unhide, sidebarClose.hidden.contains(entry.id) {
             sidebarClose.unhide(entry.id)
@@ -1411,7 +1416,7 @@ final class WorkspaceWindowModel: ObservableObject {
         ensureListedInSidebar(entry, unhide: unhide)
         sidebarActivity.record(entry.id)
         intelligence.recordEntryOpened(entry.id)
-        if asConfigured, edge == nil, opensAsPopup(entry) {
+        if asConfigured || fromCommandBar, edge == nil, opensAsPopup(entry, fromCommandBar: fromCommandBar) {
             if area.popups.contains(where: { $0.entry == entry.id }) {
                 presentPopup(entry)
             } else {
