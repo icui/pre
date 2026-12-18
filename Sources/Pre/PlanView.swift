@@ -406,6 +406,7 @@ struct PlanView: View {
                     }
                     .font(.callout)
                     .foregroundStyle(.paneSecondary)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 Spacer()
@@ -692,6 +693,7 @@ private struct PlanStepListColumn: View {
                         }
                         .font(.caption)
                         .foregroundStyle(.paneSecondary)
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .help("Open Current State summary and Handoff Log")

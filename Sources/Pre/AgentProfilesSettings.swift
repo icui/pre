@@ -118,7 +118,7 @@ struct AgentProfilesSections: View {
         if !profiles.isEmpty {
             Section("Configured Profiles") {
                 ForEach(Array(profiles.enumerated()), id: \.offset) { index, profile in
-                    DisclosureGroup(isExpanded: expansion.binding(for: profile.name)) {
+                    ClickableDisclosureGroup(isExpanded: expansion.binding(for: profile.name)) {
                         ProfileTextRow(title: "Name", value: profile.name, placeholder: "Name", monospaced: false) { value in
                             let trimmed = value.trimmingCharacters(in: .whitespaces)
                             guard !trimmed.isEmpty, !profiles.enumerated().contains(where: { $0.offset != index && $0.element.name == trimmed })

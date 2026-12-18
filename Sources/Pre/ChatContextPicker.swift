@@ -206,7 +206,7 @@ struct ChatContextPicker: View {
                             }
                         }
                         if !window.gitHub.reviewThreads.isEmpty {
-                            DisclosureGroup("PR Review Comments (\(window.gitHub.reviewThreads.count))", isExpanded: $state.reviewCommentsExpanded) {
+                            ClickableDisclosureGroup("PR Review Comments (\(window.gitHub.reviewThreads.count))", isExpanded: $state.reviewCommentsExpanded) {
                                 ForEach(window.gitHub.reviewThreads) { thread in
                                     Button("\(thread.locationLabel) · \(thread.rootComment?.author ?? "comment")") {
                                         pick(window.reviewCommentChatContext(thread))
@@ -221,7 +221,7 @@ struct ChatContextPicker: View {
                             }
                         }
                         if !window.terminalHistory.isEmpty {
-                            DisclosureGroup("Terminal History (\(window.terminalHistory.count))", isExpanded: $state.historyExpanded) {
+                            ClickableDisclosureGroup("Terminal History (\(window.terminalHistory.count))", isExpanded: $state.historyExpanded) {
                                 ForEach(window.terminalHistory) { record in
                                     Button(record.contextTitle) {
                                         if let attachment = window.outputChatContext(record.entry) { pick(attachment) }

@@ -1258,7 +1258,7 @@ private struct SettingsContent: View {
 
                 providerPrimaryRows(for: provider)
 
-                DisclosureGroup("Advanced", isExpanded: advancedExpandedBinding(for: provider)) {
+                ClickableDisclosureGroup("Advanced", isExpanded: advancedExpandedBinding(for: provider)) {
                     providerAdvancedRows(for: provider)
                 }
             }
