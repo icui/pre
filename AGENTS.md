@@ -1,6 +1,6 @@
 # Working on the editor
 
-The human’s current instruction defines scope. Consult `DESIGN.md` and `docs/archive/DESIGN-history.md` when needed. The completed MVP plan is archived in `docs/archive/plan-mvp/`; there is no active project plan.
+The human’s current instruction defines scope. Consult `DESIGN.md` and `docs/archive/DESIGN-history.md` when needed. The completed MVP plan is archived in `docs/archive/plan-mvp/`. Check Pre for the current workspace plan when working on a planned step.
 
 **Do not create a plan, add steps or log entries, or call `plan_submit` unless the human explicitly instructs you to.** When the human does ask to work with a plan, read and update it only through `pre-mcp` (`plan_summary`, `plan_get_current_state`, `plan_get_step`, `plan_list`, `plan_submit`), never by editing its JSON files; in Pre chats changes go through the normal proposal review, and flag any proposal still pending when you report. `DESIGN.md` and `docs/archive/DESIGN-history.md` stay ordinary repository files; edit them directly rather than copying their text into plan notes.
 
@@ -8,7 +8,7 @@ Use the matching .agents/skills directory when working on the editor, the proces
 
 ## Build and test
 
-Do not install Xcode or add an Xcode project. The app is a Swift package built with the Command Line Tools, following `~/Documents/Popover`.
+Do not install Xcode or add an Xcode project. Keep the Mac Swift package build on standalone Command Line Tools. For iPad SDK and simulator commands, use the existing Xcode installation with process-scoped `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer`. Leave the system toolchain selection unchanged.
 
 - `swift build` for code, and `scripts/test.sh` (not bare `swift test`) for `EditorCore` tests with Swift Testing. It passes the testing macro plugin explicitly, because bare `swift test` fails intermittently with "plugin for module 'TestingMacros' not found".
 - **Skip tests by default.** Don't write or run tests for routine feature work, UI changes, settings, or straightforward wiring; rely on `swift build` and checking in Pre Dev instead. Add or run targeted tests (`scripts/test.sh --filter <names>`, never the full suite unless asked) only when a change touches agent CLI protocol parsers, permission/safety logic, or tricky state machines/refactors—or when the human asks. Wrap any test run in `timeout` (a few minutes at most); if it hangs or times out, don't wait or retry—report that and move on.
@@ -21,7 +21,7 @@ Do not install Xcode or add an Xcode project. The app is a Swift package built w
 
 **Zero backward compatibility.** Pre is in pre-release development with no outside users. Write **no** backward-compatibility code: no legacy file or format parsers, no deprecated key/field aliases or fallback decoders, no schema-migration code, no shims for earlier development builds, and no importers for old formats or this repo's own ad-hoc files. Replace old formats cleanly and delete the obsolete code. If this repo's own working files ever need a one-time conversion, do it outside the app (manually or with a throwaway script deleted immediately after) — never inside `EditorCore` or `Pre`. Don't propose any of this in plan steps, completion checks or designs either. This rule overrides any plan step, log note or skill that asks for compatibility, migration or importing old formats: if you find one, point it out to the human and correct the plan instead of building it.
 
-Work in small increments that someone can try through the app. Before editing, identify the user action and the observable result. Keep non-UI logic in `EditorCore`, but don't add unit tests unless the logic genuinely warrants them (parsers, permissions, tricky state). Exercise the path when warranted, and distinguish tested behavior from anything left untested or still needing a human at the Mac, an account, or human judgment.
+Work in small increments that someone can try through the app. Before editing, identify the user action and the observable result. Keep non-UI logic in `EditorCore` by default. Extract portable code where shared execution or platform dependencies require it. Add unit tests only when the logic genuinely warrants them (parsers, permissions, tricky state). Exercise the path when warranted, and distinguish tested behavior from anything left untested or still needing a human at the Mac, an account, or human judgment.
 
 **Prefer contemporary native macOS controls.** Use a labeled switch for an immediately applied on/off preference. Reserve old-style checkbox lists for interactions that specifically require them. Give scrollable pickers the full panel width and inset their contents so the scrollbar tracks the trailing edge.
 

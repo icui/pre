@@ -19,6 +19,22 @@ Everything the user can look at is a smart entry in one sidebar. A deterministic
 
 **Result lists.** Prioritize modern native controls and follow the existing Find result rows when building or updating result lists. Problems uses compact grouped rows, secondary location text, severity symbols and rounded hover feedback. New task diagnostics surface Problems as a dynamic sidebar entry without taking focus.
 
+## Target architecture for Mac and iPad
+
+Every workspace is a local folder on Mac or iPad. Files, drafts, search, settings, plans, chat history and Git belong to that client. Ordinary folders work without Git. To start from an existing repository on an execution host, clone it locally. Pre does not browse or edit a remote filesystem over SSH.
+
+Mac can run tools locally. Both clients can send a Git snapshot over SSH to Pre Server on macOS or Linux for a build, terminal or subscription CLI agent. Show the destination, history scope and working changes before transfer. Include untracked files and unsaved content only by choice. Preserve local branches, index and remotes. Shared execution services handle both targets. Only execution services and their protocol need Linux support.
+
+SSH carries requests over standard input and output to a bridge on the host. A private per-user Unix socket connects it to the persistent server. Jobs survive disconnection. Reattach by run identity, recover missed events and reconcile uncertain actions before retrying. Incompatible upgrades wait for active work. Authorize each MCP request within its session. Sharing diagnostics grants no permission to run tasks or read other editor content.
+
+Each workspace remembers a default execution host per device. A run can override it. Never silently switch hosts. Mac runs can use the current folder or an isolated Git worktree. Remote runs use managed Git worktrees beside an ordinary host checkout. Keep independent jobs separate by default. A terminal or build can explicitly join an agent’s worktree without resetting its files. Give worktrees and runs separate identities so closing one run leaves the others intact. Protect active, retained and unreviewed work from cleanup.
+
+One execution engine runs in process on Mac and inside Pre Server. Share run identity, output, cancellation and recovery. Keep terminal input, task diagnostics and agent approvals specific to each tool. Add package targets only for concrete build or reuse needs. Local workspace operations need no remote filesystem or synchronization layer.
+
+Use one change set for review. Direct edits are already applied. For isolated work, compare the approved baseline, execution result and current local edits before applying selected changes. Preserve conflicts for review. Keep each agent turn’s before and after snapshots immutable so later manual edits can be retrieved separately.
+
+Share SwiftUI views, pane rules and gesture actions where interactions match. Keep layouts and unsaved drafts per device. Use TextKit 2 with native Mac and iPad text views after verifying editing behavior and performance on both platforms. Keep input and rendering differences in small platform-specific components.
+
 ## Planning, project management and review
 
 Pre should help a developer decide what to build, keep track of the project across sessions, and judge whether the work achieved its goal.
