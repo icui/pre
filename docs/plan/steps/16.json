@@ -11,8 +11,8 @@
   "order" : 0,
   "priority" : "normal",
   "schemaVersion" : 1,
-  "status" : "started",
+  "status" : "done",
   "title" : "[Light] Prove the Mac and iPad simulator build paths",
-  "updatedAt" : "2026-12-18T21:45:30.579Z",
-  "updatedBy" : "human"
+  "updatedAt" : "2026-12-18T22:14:36.763Z",
+  "updatedBy" : "agent:antigravity"
 }

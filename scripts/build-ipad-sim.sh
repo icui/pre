@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT_DIR"
+
+# Process-scoped Xcode developer directory: keeps the system toolchain selection
+# and standalone Command Line Tools Mac builds untouched.
+export DEVELOPER_DIR="${PRE_XCODE_DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
+
+if [ ! -d "$DEVELOPER_DIR" ]; then
+    echo "error: Xcode developer directory not found at $DEVELOPER_DIR" >&2
+    exit 1
+fi
+
+INFO_PLIST="$ROOT_DIR/Resources/iPad/Info.plist"
+MINIMUM_IOS="$(plutil -extract MinimumOSVersion raw "$INFO_PLIST")"
+BUNDLE_ID="$(plutil -extract CFBundleIdentifier raw "$INFO_PLIST")"
+EXECUTABLE_NAME="$(plutil -extract CFBundleExecutable raw "$INFO_PLIST")"
+IOS_SIM_SDK_PATH="$(xcrun --sdk iphonesimulator --show-sdk-path)"
+IOS_SIM_SDK_VERSION="$(xcrun --sdk iphonesimulator --show-sdk-version)"
+CONFIGURATION="${PRE_IPAD_CONFIGURATION:-debug}"
+TRIPLE="arm64-apple-ios${MINIMUM_IOS}-simulator"
+SCRATCH_DIR="$ROOT_DIR/.build/ipad-sim"
+
+echo "Building $EXECUTABLE_NAME ($CONFIGURATION, $TRIPLE, SDK $IOS_SIM_SDK_VERSION)..."
+BUILD_ARGS=(
+    -c "$CONFIGURATION"
+    --product "$EXECUTABLE_NAME"
+    --scratch-path "$SCRATCH_DIR"
+    --triple "$TRIPLE"
+    --sdk "$IOS_SIM_SDK_PATH"
+)
+if [ "${PRE_SWIFTPM_DISABLE_SANDBOX:-0}" = "1" ]; then
+    BUILD_ARGS+=(--disable-sandbox)
+fi
+
+swift build "${BUILD_ARGS[@]}"
+BIN_DIR="$(swift build "${BUILD_ARGS[@]}" --show-bin-path)"
+
+APP_DIR="$ROOT_DIR/build/$EXECUTABLE_NAME.app"
+rm -rf "$APP_DIR"
+mkdir -p "$APP_DIR"
+cp "$BIN_DIR/$EXECUTABLE_NAME" "$APP_DIR/$EXECUTABLE_NAME"
+cp "$INFO_PLIST" "$APP_DIR/Info.plist"
+chmod +x "$APP_DIR/$EXECUTABLE_NAME"
+
+# Simulator apps need only an ad-hoc signature (independent of device signing).
+codesign --force --sign - --identifier "$BUNDLE_ID" "$APP_DIR"
+touch "$APP_DIR"
+echo "Successfully built $APP_DIR"

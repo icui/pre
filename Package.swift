@@ -4,10 +4,12 @@ import PackageDescription
 let package = Package(
     name: "Pre",
     platforms: [
-        .macOS(.v26)
+        .macOS(.v26),
+        .iOS(.v26)
     ],
     products: [
         .executable(name: "Pre", targets: ["Pre"]),
+        .executable(name: "PreiPad", targets: ["PreiPad"]),
         .executable(name: "pre-mcp", targets: ["PreMCP"]),
         .library(name: "EditorCore", targets: ["EditorCore"])
     ],
@@ -21,6 +23,10 @@ let package = Package(
             name: "Pre",
             dependencies: ["EditorCore", .product(name: "SwiftTerm", package: "SwiftTerm")],
             path: "Sources/Pre"
+        ),
+        .executableTarget(
+            name: "PreiPad",
+            path: "Sources/PreiPad"
         ),
         .executableTarget(name: "PreMCP", dependencies: ["EditorCore"], path: "Sources/PreMCP"),
         .testTarget(

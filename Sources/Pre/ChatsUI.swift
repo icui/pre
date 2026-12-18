@@ -1368,7 +1368,7 @@ struct ChatView: View {
     @ObservedObject var composer: ChatComposer
     @ObservedObject var navigator: ChatNavigator
     @ObservedObject private var environment = AppEnvironmentStore.shared
-    @State private var transcriptPosition = ScrollPosition(idType: UUID.self)
+    @StateObject private var transcriptScroll = TranscriptScrollState()
     @FocusState private var composerFocused: Bool
     @StateObject private var modelAnchor = ModelAnchorState()
     @Environment(\.isCardOpenerClone) private var isCardOpenerClone
@@ -1379,6 +1379,11 @@ struct ChatView: View {
         var trailingInset: CGFloat = 0
         var bottomInset: CGFloat = 0
         var size: CGSize = .zero
+    }
+
+    @MainActor
+    private final class TranscriptScrollState: ObservableObject {
+        @Published var position = ScrollPosition(idType: UUID.self)
     }
 
     /// Tracks the model button's frame inside `composerBar` without redrawing while closed;
@@ -1499,8 +1504,8 @@ struct ChatView: View {
         }
         // Observe the visible row without feeding its ID back as a top-aligned scroll
         // request when clicking or selecting text changes focus partway through a long reply.
-        .scrollPosition($transcriptPosition)
-        .onChange(of: transcriptPosition.viewID(type: UUID.self)) { _, id in
+        .scrollPosition($transcriptScroll.position)
+        .onChange(of: transcriptScroll.position.viewID(type: UUID.self)) { _, id in
             if !isCardOpenerClone, let id { navigator.topItemID = id }
         }
         .defaultScrollAnchor(navigator.following ? .bottom : nil, for: .initialOffset)
@@ -1555,8 +1560,8 @@ struct ChatView: View {
     /// Proxy jumps can leave the previous visible row in ScrollPosition. Release it
     /// before a jump so later layout changes cannot pull the transcript back there.
     private func clearTranscriptPosition() {
-        if transcriptPosition.viewID(type: UUID.self) != nil {
-            transcriptPosition = ScrollPosition(idType: UUID.self)
+        if transcriptScroll.position.viewID(type: UUID.self) != nil {
+            transcriptScroll.position = ScrollPosition(idType: UUID.self)
         }
     }
 
