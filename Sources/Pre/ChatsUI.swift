@@ -1368,6 +1368,7 @@ struct ChatView: View {
     @ObservedObject var composer: ChatComposer
     @ObservedObject var navigator: ChatNavigator
     @ObservedObject private var environment = AppEnvironmentStore.shared
+    @State private var transcriptPosition = ScrollPosition(idType: UUID.self)
     @FocusState private var composerFocused: Bool
     @StateObject private var modelAnchor = ModelAnchorState()
     @Environment(\.isCardOpenerClone) private var isCardOpenerClone
@@ -1496,9 +1497,12 @@ struct ChatView: View {
                 window.openChatLink(url) ? .handled : .systemAction
             })
         }
-        // While following, no item is pinned to the top, or growing output would fight the bottom anchor.
-        .scrollPosition(id: Binding(get: { navigator.following ? nil : navigator.topItemID },
-                                    set: { if !isCardOpenerClone { navigator.topItemID = $0 } }), anchor: .top)
+        // Observe the visible row without feeding its ID back as a top-aligned scroll
+        // request when clicking or selecting text changes focus partway through a long reply.
+        .scrollPosition($transcriptPosition)
+        .onChange(of: transcriptPosition.viewID(type: UUID.self)) { _, id in
+            if !isCardOpenerClone, let id { navigator.topItemID = id }
+        }
         .defaultScrollAnchor(navigator.following ? .bottom : nil, for: .initialOffset)
         // While following, keep the end in view as rows arrive or the pane resizes.
         .defaultScrollAnchor(navigator.following ? .bottom : nil, for: .sizeChanges)
@@ -1526,11 +1530,15 @@ struct ChatView: View {
         }
         .onDisappear {
             guard !isCardOpenerClone else { return }
-            if navigator.following { navigator.topItemID = nil }
+            if navigator.following {
+                clearTranscriptPosition()
+                navigator.topItemID = nil
+            }
         }
         .onAppear {
             // Back to where this chat was left, unless it was following the newest output.
             guard !navigator.following, let top = navigator.topItemID else { return }
+            clearTranscriptPosition()
             proxy.scrollTo(top, anchor: .top)
         }
     }
@@ -1544,15 +1552,25 @@ struct ChatView: View {
         session?.messages.count { $0.role.isConversation } ?? 0
     }
 
+    /// Proxy jumps can leave the previous visible row in ScrollPosition. Release it
+    /// before a jump so later layout changes cannot pull the transcript back there.
+    private func clearTranscriptPosition() {
+        if transcriptPosition.viewID(type: UUID.self) != nil {
+            transcriptPosition = ScrollPosition(idType: UUID.self)
+        }
+    }
+
     private func followOutput(_ proxy: ScrollViewProxy) {
         // A programmatic scroll mid-gesture would cut the gesture off.
         guard navigator.following, !navigator.userScrolling else { return }
+        clearTranscriptPosition()
         proxy.scrollTo("bottom", anchor: .bottom)
     }
 
     private func scrollToLatest(_ proxy: ScrollViewProxy) {
         navigator.following = true
         navigator.topItemID = nil
+        clearTranscriptPosition()
         withAnimation(.snappy) { proxy.scrollTo("bottom", anchor: .bottom) }
     }
 
@@ -1640,6 +1658,7 @@ struct ChatView: View {
     /// Scrolls a possibly distant row to the top. A lazy stack estimates the height of rows it
     /// hasn't laid out, so the first jump can land short; repeating it once they're laid out lands it.
     private func scrollFar<ID: Hashable>(to target: ID, _ proxy: ScrollViewProxy) {
+        clearTranscriptPosition()
         DispatchQueue.main.async {
             proxy.scrollTo(target, anchor: .top)
             DispatchQueue.main.async { proxy.scrollTo(target, anchor: .top) }
@@ -1649,7 +1668,7 @@ struct ChatView: View {
     private func scrollToFindMatch(_ proxy: ScrollViewProxy) {
         guard let session, let target = navigator.activeMatchMessage else { return }
         let item = transcriptItems(session).first { $0.messageIDs.contains(target) }
-        // `scrollPosition` holds the top item and would pull the view back to the old one.
+        // Remember the destination for prompt navigation and restoration.
         navigator.topItemID = item?.id
         // A match inside collapsed tool calls opens the group first.
         if case .activity = item, let group = item, !navigator.expandedGroups.contains(group.id) {
@@ -1658,6 +1677,7 @@ struct ChatView: View {
         // Align the match's point in its message with the same point in the view: the match is
         // then on screen even in a reply taller than the pane. Lines in a group carry their own id.
         let anchor = UnitPoint(x: 0, y: navigator.activeMatchFraction)
+        clearTranscriptPosition()
         DispatchQueue.main.async {
             proxy.scrollTo(target, anchor: anchor)
             DispatchQueue.main.async { proxy.scrollTo(target, anchor: anchor) }
