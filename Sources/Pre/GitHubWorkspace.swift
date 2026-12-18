@@ -37,6 +37,10 @@ struct GitHubState: Equatable {
     var conversationComments: [GitHubPRComment] = []
     /// gh's message when reading review comments failed (the PR itself may still be loaded).
     var reviewCommentsError: String?
+    /// Commit messages (subject and body) unique to `branch` (`base..HEAD`).
+    var branchCommitMessages: [String] = []
+    /// Repo-relative file paths changed on `branch` (`base...HEAD`).
+    var branchChangedPaths: [String] = []
     var isLoading = false
     var key = ""
     var refreshedAt: Date?
@@ -91,6 +95,25 @@ extension WorkspaceWindowModel {
         gitHub.canCreatePullRequest(defaultBase: defaultPullRequestBase)
     }
 
+    /// Current branch context (branch name, current PR, branch commits, and changed paths) for
+    /// ranking related GitHub pull requests and issues.
+    var gitHubBranchContext: GitHubBranchContext {
+        var paths = gitHub.branchChangedPaths
+        if let changes = git?.status.changes {
+            for change in changes {
+                paths.append(change.path)
+            }
+        }
+        return GitHubBranchContext(
+            branch: git?.status.branch ?? gitHub.branch,
+            repositoryOwner: gitHub.repository?.owner,
+            defaultBranch: defaultPullRequestBase ?? gitHub.defaultBranch,
+            currentPullRequest: gitHub.pullRequest,
+            commitMessages: gitHub.branchCommitMessages,
+            changedPaths: paths
+        )
+    }
+
     /// `gh`, or a fixture script set with `-PreGHExecutable` (docs/TEMPORARY.md).
     var ghExecutable: String {
         UserDefaults.standard.string(forKey: "PreGHExecutable").flatMap { $0.isEmpty ? nil : $0 } ?? "gh"
@@ -135,8 +158,46 @@ extension WorkspaceWindowModel {
             guard !Task.isCancelled, url.outcome.isSuccess,
                   let repository = GitHubRepository(remote: remote, url: url.stdoutText) else { return }
             state.repository = repository
-            let head = await gitCommand(["symbolic-ref", "--short", "refs/remotes/\(remote)/HEAD"], at: root)
-            state.defaultBranch = repository.defaultBranch(symbolicRef: head.stdoutText)
+            let remoteHeadRef = await gitCommand(["symbolic-ref", "-q", "refs/remotes/\(remote)/HEAD"], at: root)
+                .stdoutText
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let remoteHeadShort = remoteHeadRef.hasPrefix("refs/remotes/")
+                ? String(remoteHeadRef.dropFirst("refs/remotes/".count))
+                : ""
+            state.defaultBranch = repository.defaultBranch(symbolicRef: remoteHeadShort)
+            let configuredBase = GitBranchDiff.normalizedBranchName(
+                configuredDefaultBranch,
+                remote: remote,
+                remotes: git.remotes
+            )
+            let isDefaultBranch: Bool = {
+                if let defaultName = configuredBase ?? state.defaultBranch {
+                    return branch == defaultName
+                }
+                let lower = branch.lowercased()
+                return lower == "main" || lower == "master"
+            }()
+            var branchRefs: [String] = []
+            var historyBaseRef: String?
+            if !branch.isEmpty, branch != "(detached)", !isDefaultBranch {
+                let refOutput = await gitCommand(GitBranchDiff.refArguments, at: root)
+                branchRefs = GitBranchDiff.refs(refOutput.stdout).filter {
+                    $0 != "refs/heads/\(branch)" && $0 != "refs/remotes/\(remote)/\(branch)"
+                }
+                let knownPRBase = gitHub.scope == scope ? gitHub.pullRequest?.baseRefName : nil
+                historyBaseRef = GitBranchDiff.automaticBase(
+                    pullRequestBase: knownPRBase,
+                    configuredDefaultBranch: configuredDefaultBranch,
+                    remote: remote,
+                    remoteHead: remoteHeadRef,
+                    refs: branchRefs
+                )?.ref
+                if let historyBaseRef {
+                    let history = await readBranchHistory(baseRef: historyBaseRef, at: root)
+                    state.branchCommitMessages = history.messages
+                    state.branchChangedPaths = history.paths
+                }
+            }
             // What GitHub has, from local remote-tracking refs, so links never point at local-only work.
             let target = Self.fileLinkTarget(status: status, remote: remote, defaultBranch: state.defaultBranch)
             if let target {
@@ -180,6 +241,21 @@ extension WorkspaceWindowModel {
                 state.conversationComments = gitHub.conversationComments
             }
             if let pr = state.pullRequest {
+                if !isDefaultBranch, !pr.baseRefName.isEmpty, !branchRefs.isEmpty {
+                    let prBaseRef = GitBranchDiff.automaticBase(
+                        pullRequestBase: pr.baseRefName,
+                        configuredDefaultBranch: configuredDefaultBranch,
+                        remote: remote,
+                        remoteHead: remoteHeadRef,
+                        refs: branchRefs
+                    )?.ref
+                    if let prBaseRef, prBaseRef != historyBaseRef {
+                        let history = await readBranchHistory(baseRef: prBaseRef, at: root)
+                        guard !Task.isCancelled else { return }
+                        state.branchCommitMessages = history.messages
+                        state.branchChangedPaths = history.paths
+                    }
+                }
                 switch await fetchPullRequestComments(repository: repository, pullRequestNumber: pr.number) {
                 case .loaded(let threads, let conversationComments):
                     guard !Task.isCancelled else { return }
@@ -196,6 +272,30 @@ extension WorkspaceWindowModel {
                 }
             }
         }
+    }
+
+    private func readBranchHistory(baseRef: String, at root: URL) async -> (messages: [String], paths: [String]) {
+        let branchLog = await gitCommand(
+            ["log", "-z", "--no-merges", "--format=%B", "-50", baseRef + "..HEAD", "--"],
+            at: root
+        )
+        let messages: [String] = branchLog.outcome.isSuccess
+            ? branchLog.stdoutText
+                .split(separator: "\0")
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+            : []
+        let branchFiles = await gitCommand(
+            ["diff", "--name-only", "-z", baseRef + "...HEAD", "--"],
+            at: root
+        )
+        let paths: [String] = branchFiles.outcome.isSuccess
+            ? branchFiles.stdoutText
+                .split(separator: "\0")
+                .map(String.init)
+                .filter { !$0.isEmpty }
+            : []
+        return (messages, paths)
     }
 
     static func ghMessage(_ output: ProcessOutput, fallback: String) -> String {

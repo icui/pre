@@ -345,6 +345,7 @@ struct GitHubPaneView: View {
         let lists = self.lists
         let filter = state.query.trimmingCharacters(in: .whitespacesAndNewlines)
         let rows = lists.pullRequests.filter { matches($0, query: filter) }
+        let partitioned = GitHubBranchRelevance.partitionPullRequests(rows, context: model.gitHubBranchContext)
 
         if !lists.pullRequestsLoaded, lists.isLoading {
             ProgressView("Loading pull requests…")
@@ -375,7 +376,25 @@ struct GitHubPaneView: View {
                             .padding(.horizontal, 8)
                             .padding(.bottom, 4)
                     }
-                    ForEach(rows) { pr in
+                    if !partitioned.related.isEmpty {
+                        sectionHeader("Related to This Branch", count: partitioned.related.count)
+                            .padding(.top, 2)
+                            .padding(.bottom, 4)
+                            .accessibilityIdentifier("PreGitHubRelatedPRsHeader")
+                        ForEach(partitioned.related) { pr in
+                            PullRequestListRow(
+                                pr: pr,
+                                isCurrentBranch: pr.number == gh.pullRequest?.number,
+                                model: model
+                            )
+                        }
+                        if !partitioned.others.isEmpty {
+                            sectionHeader("Other Pull Requests", count: partitioned.others.count)
+                                .padding(.top, 10)
+                                .padding(.bottom, 4)
+                        }
+                    }
+                    ForEach(partitioned.others) { pr in
                         PullRequestListRow(
                             pr: pr,
                             isCurrentBranch: pr.number == gh.pullRequest?.number,
@@ -396,6 +415,7 @@ struct GitHubPaneView: View {
         let lists = self.lists
         let filter = state.query.trimmingCharacters(in: .whitespacesAndNewlines)
         let rows = lists.issues.filter { matches($0, query: filter) }
+        let partitioned = GitHubBranchRelevance.partitionIssues(rows, context: model.gitHubBranchContext)
 
         if !lists.issuesLoaded, lists.isLoading {
             ProgressView("Loading issues…")
@@ -426,7 +446,21 @@ struct GitHubPaneView: View {
                             .padding(.horizontal, 8)
                             .padding(.bottom, 4)
                     }
-                    ForEach(rows) { issue in
+                    if !partitioned.related.isEmpty {
+                        sectionHeader("Related to This Branch", count: partitioned.related.count)
+                            .padding(.top, 2)
+                            .padding(.bottom, 4)
+                            .accessibilityIdentifier("PreGitHubRelatedIssuesHeader")
+                        ForEach(partitioned.related) { issue in
+                            IssueListRow(issue: issue, model: model)
+                        }
+                        if !partitioned.others.isEmpty {
+                            sectionHeader("Other Issues", count: partitioned.others.count)
+                                .padding(.top, 10)
+                                .padding(.bottom, 4)
+                        }
+                    }
+                    ForEach(partitioned.others) { issue in
                         IssueListRow(issue: issue, model: model)
                     }
                 }

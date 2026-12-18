@@ -456,4 +456,154 @@ import Testing
         #expect(page.conversationComments[0].id == "c1" && page.conversationComments[0].reviewStateTitle == nil)
         #expect(page.conversationComments[1].id == "r2" && page.conversationComments[1].reviewStateTitle == "Approved")
     }
+
+    @Test func partitionsRelatedPullRequestsAndIssuesForBranch() {
+        let baseURL = URL(string: "https://github.com/o/r")!
+        let currentPR = GitHubPullRequest(
+            number: 108,
+            title: "Fix sidebar scroll lag",
+            state: .open,
+            isDraft: false,
+            url: baseURL.appending(path: "pull/108"),
+            headRefName: "fix/42-sidebar-scroll",
+            baseRefName: "main",
+            checks: GitHubChecks(),
+            body: "Fixes #42\nFollow-up to #99"
+        )
+        let stackedPR = GitHubPullRequest(
+            number: 110,
+            title: "Add sidebar scroll tests",
+            state: .open,
+            isDraft: true,
+            url: baseURL.appending(path: "pull/110"),
+            headRefName: "test/sidebar-scroll",
+            baseRefName: "fix/42-sidebar-scroll",
+            checks: GitHubChecks()
+        )
+        let referencedPR = GitHubPullRequest(
+            number: 99,
+            title: "Refactor layout engine",
+            state: .open,
+            isDraft: false,
+            url: baseURL.appending(path: "pull/99"),
+            headRefName: "refactor/layout",
+            baseRefName: "main",
+            checks: GitHubChecks()
+        )
+        let unrelatedPR = GitHubPullRequest(
+            number: 105,
+            title: "Update documentation links",
+            state: .open,
+            isDraft: false,
+            url: baseURL.appending(path: "pull/105"),
+            headRefName: "docs/links",
+            baseRefName: "main",
+            checks: GitHubChecks()
+        )
+
+        let context = GitHubBranchContext(
+            branch: "fix/42-sidebar-scroll",
+            defaultBranch: "main",
+            currentPullRequest: currentPR,
+            commitMessages: ["Fix scroll offset in sidebar (#42)"],
+            changedPaths: ["Sources/Pre/SidebarView.swift"]
+        )
+
+        let prPartition = GitHubBranchRelevance.partitionPullRequests(
+            [unrelatedPR, referencedPR, stackedPR, currentPR],
+            context: context
+        )
+        #expect(prPartition.related.map(\.number) == [108, 110, 99])
+        #expect(prPartition.others.map(\.number) == [105])
+
+        let linkedIssue = GitHubIssue(
+            number: 42,
+            title: "Sidebar freezes when scrolling",
+            state: .open,
+            url: baseURL.appending(path: "issues/42"),
+            author: "alice"
+        )
+        let fileIssue = GitHubIssue(
+            number: 77,
+            title: "Crash in SidebarView.swift on resize",
+            state: .open,
+            url: baseURL.appending(path: "issues/77"),
+            author: "bob"
+        )
+        let topicIssue = GitHubIssue(
+            number: 80,
+            title: "Sidebar scroll position resets after filter",
+            state: .open,
+            url: baseURL.appending(path: "issues/80"),
+            author: "carol"
+        )
+        let unrelatedIssue = GitHubIssue(
+            number: 81,
+            title: "Add dark mode theme",
+            state: .open,
+            url: baseURL.appending(path: "issues/81"),
+            author: "dave"
+        )
+
+        let issuePartition = GitHubBranchRelevance.partitionIssues(
+            [unrelatedIssue, topicIssue, fileIssue, linkedIssue],
+            context: context
+        )
+        #expect(issuePartition.related.map(\.number) == [42, 77, 80])
+        #expect(issuePartition.others.map(\.number) == [81])
+
+        // Default branch with no local changes produces no related section.
+        let mainContext = GitHubBranchContext(branch: "main", defaultBranch: "main")
+        #expect(GitHubBranchRelevance.partitionPullRequests([unrelatedPR, currentPR], context: mainContext).related.isEmpty)
+        #expect(GitHubBranchRelevance.partitionIssues([linkedIssue, unrelatedIssue], context: mainContext).related.isEmpty)
+
+        // Single-keyword feature branch still matches items containing that keyword.
+        let singleKeywordContext = GitHubBranchContext(branch: "feat/worktrees", defaultBranch: "main")
+        let worktreeIssue = GitHubIssue(
+            number: 12,
+            title: "Support git worktrees in workspace",
+            state: .open,
+            url: baseURL.appending(path: "issues/12"),
+            author: "alice"
+        )
+        let singlePartition = GitHubBranchRelevance.partitionIssues([unrelatedIssue, worktreeIssue], context: singleKeywordContext)
+        #expect(singlePartition.related.map(\.number) == [12])
+        #expect(singlePartition.others.map(\.number) == [81])
+
+        // Fork PRs sharing a branch name (e.g. contributor's `develop`) must not match the repo's `develop`.
+        let forkDevelopPR = GitHubPullRequest(
+            number: 201,
+            title: "Fix unrelated typos",
+            state: .open,
+            isDraft: false,
+            url: baseURL.appending(path: "pull/201"),
+            headRefName: "develop",
+            headRepositoryOwner: "contributor",
+            baseRefName: "main",
+            checks: GitHubChecks()
+        )
+        let ownDevelopPR = GitHubPullRequest(
+            number: 202,
+            title: "Release candidate",
+            state: .open,
+            isDraft: false,
+            url: baseURL.appending(path: "pull/202"),
+            headRefName: "develop",
+            headRepositoryOwner: "o",
+            baseRefName: "main",
+            checks: GitHubChecks()
+        )
+        let developContext = GitHubBranchContext(branch: "develop", repositoryOwner: "o", defaultBranch: "main")
+        let developPartition = GitHubBranchRelevance.partitionPullRequests([forkDevelopPR, ownDevelopPR], context: developContext)
+        #expect(developPartition.related.map(\.number) == [202])
+        #expect(developPartition.others.map(\.number) == [201])
+
+        // Version numbers in branch names must not match unrelated issues, while leading/explicit numbers still do.
+        #expect(GitHubBranchRelevance.extractBranchNumbers(from: "swift-6-migration").isEmpty)
+        #expect(GitHubBranchRelevance.extractBranchNumbers(from: "bump-node-20").isEmpty)
+        #expect(GitHubBranchRelevance.extractBranchNumbers(from: "release/1.4").isEmpty)
+        #expect(GitHubBranchRelevance.extractBranchNumbers(from: "42-fix-login") == [42])
+        #expect(GitHubBranchRelevance.extractBranchNumbers(from: "fix/42-sidebar-scroll") == [42])
+        #expect(GitHubBranchRelevance.extractBranchNumbers(from: "feat/issue-99-cache") == [99])
+    }
 }

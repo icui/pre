@@ -297,6 +297,7 @@ public struct GitHubPullRequest: Identifiable, Equatable, Hashable, Sendable {
     public let isDraft: Bool
     public let url: URL
     public let headRefName: String
+    public let headRepositoryOwner: String?
     public let baseRefName: String
     public let checks: GitHubChecks
     public let author: String?
@@ -304,7 +305,7 @@ public struct GitHubPullRequest: Identifiable, Equatable, Hashable, Sendable {
     public let updatedAt: String
 
     public init(number: Int, title: String, state: State, isDraft: Bool, url: URL,
-                headRefName: String, baseRefName: String, checks: GitHubChecks,
+                headRefName: String, headRepositoryOwner: String? = nil, baseRefName: String, checks: GitHubChecks,
                 author: String? = nil, body: String = "", updatedAt: String = "") {
         self.number = number
         self.title = title
@@ -312,6 +313,7 @@ public struct GitHubPullRequest: Identifiable, Equatable, Hashable, Sendable {
         self.isDraft = isDraft
         self.url = url
         self.headRefName = headRefName
+        self.headRepositoryOwner = headRepositoryOwner.flatMap { $0.isEmpty ? nil : $0 }
         self.baseRefName = baseRefName
         self.checks = checks
         self.author = author.flatMap { $0.isEmpty ? nil : $0 }
@@ -382,6 +384,7 @@ public struct GitHubPullRequest: Identifiable, Equatable, Hashable, Sendable {
                 isDraft: isDraft ?? false,
                 url: url,
                 headRefName: headRefName ?? "",
+                headRepositoryOwner: headRepositoryOwner?.login,
                 baseRefName: baseRefName ?? "",
                 checks: checks,
                 author: author?.login,
