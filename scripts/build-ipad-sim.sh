@@ -43,6 +43,10 @@ rm -rf "$APP_DIR"
 mkdir -p "$APP_DIR"
 cp "$BIN_DIR/$EXECUTABLE_NAME" "$APP_DIR/$EXECUTABLE_NAME"
 cp "$INFO_PLIST" "$APP_DIR/Info.plist"
+# The same packaged servers as the Mac app, for installing on a host over SSH. Packaging builds
+# for macOS with the Command Line Tools, so it runs outside this script's Xcode selection.
+env -u DEVELOPER_DIR "$ROOT_DIR/scripts/package-server.sh"
+cp -R "$ROOT_DIR/build/server" "$APP_DIR/Server"
 chmod +x "$APP_DIR/$EXECUTABLE_NAME"
 
 # Simulator apps need only an ad-hoc signature (independent of device signing).

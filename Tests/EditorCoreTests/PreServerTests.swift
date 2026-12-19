@@ -209,6 +209,11 @@ extension PreServerTests {
         first.close()
         try await Task.sleep(for: .seconds(1.5))
 
+        // A finished result nobody fetched keeps the owner from retiring.
+        let probe = try Client(runtime)
+        guard case .status(let held)? = try await probe.call(.retire) else { Issue.record("retired with an unfetched result"); return }
+        #expect(held.unfetchedResults == 1 && held.activeRuns == 0 && held.sessions == 0)
+
         let again = try Client(runtime)
         _ = try await again.call(.hello(protocolVersion: ServerProtocol.version, workspace: workspace))
         _ = try await again.call(.attach(run: started.run.id))
@@ -223,6 +228,74 @@ extension PreServerTests {
         #expect(try await git("--git-dir", repo, "diff", "--name-status", result.snapshot.value, result.result.value, in: home)
                 == "A\tadded.txt\nM\tfile.txt\n")
         #expect(!result.bundle.isEmpty)
+        guard case .status(let fetched)? = try await probe.call(.status) else { Issue.record("no status"); return }
+        #expect(fetched.unfetchedResults == 0)
+    }
+}
+
+extension PreServerTests {
+    /// The bootstrap subset: status before hello, retire only when idle, and activation that
+    /// uses a matching owner and never disturbs a busy or silent one.
+    @Test func statusRetireAndActivation() async throws {
+        let home = try scratch()
+        defer { try? FileManager.default.removeItem(atPath: home) }
+        let runtime = try RuntimeDirectory.prepare(home: home)
+        let owner = try #require(try ServerOwner.start(runtime: runtime, home: home, release: "rel-a"))
+        defer { owner.shutdown() }
+        var retired = false
+        owner.onRetire = { retired = true }
+
+        let asking = try Client(runtime)
+        guard case .status(let idle)? = try await asking.call(.status) else { Issue.record("no status"); return }
+        #expect(idle.release == "rel-a" && !idle.isBusy && idle.pid == getpid())
+
+        // A matching release is used as is; the socket comes back ready for hello.
+        let ready = await Task.detached {
+            ServerActivation.activate(runtime: runtime, release: "rel-a", executable: "/usr/bin/false", timeout: 3)
+        }.value
+        #expect(ready.0 == .ready(owner: OwnerStatus(release: "rel-a", version: ServerProtocol.serverVersion,
+                                                     protocolVersion: ServerProtocol.version, pid: getpid(),
+                                                     activeRuns: 0, sessions: 1, pendingWork: 0, unfetchedResults: 0)))
+        let session = try #require(ready.1)
+
+        // Another release while a session is open: left alone.
+        let busy = await Task.detached {
+            ServerActivation.activate(runtime: runtime, release: "rel-b", executable: "/usr/bin/false", timeout: 3)
+        }.value
+        guard case .busy(let running, "rel-b") = busy.0 else { Issue.record("expected busy, got \(busy.0)"); return }
+        #expect(running.release == "rel-a" && running.sessions == 2 && busy.1 == nil)
+        guard case .status(let stillBusy)? = try await asking.call(.retire) else { Issue.record("retire not refused"); return }
+        #expect(stillBusy.sessions == 1 && !retired)
+        #expect(try await asking.call(.hello(protocolVersion: ServerProtocol.version, workspace: .init())) != nil)
+        #expect(try await asking.call(.status) == .failure(reason: .alreadyGreeted))
+
+        // Idle: the owner retires, releasing socket and lock. Activation then starts its own
+        // release; `/usr/bin/false` never listens, which it reports instead of hanging.
+        asking.close()
+        close(session)
+        try await Task.sleep(for: .milliseconds(200))
+        let upgrade = await Task.detached {
+            ServerActivation.activate(runtime: runtime, release: "rel-b", executable: "/usr/bin/false", timeout: 2)
+        }.value
+        #expect(retired)
+        #expect(upgrade.0 == .uncertain(reason: "the new server did not start listening"))
+        let next = try #require(try ServerOwner.start(runtime: runtime, home: home, release: "rel-b"))
+        next.shutdown()
+    }
+
+    /// An owner that accepts but never answers is reported, not replaced.
+    @Test func silentOwnerIsUncertain() async throws {
+        let home = try scratch()
+        defer { try? FileManager.default.removeItem(atPath: home) }
+        let runtime = try RuntimeDirectory.prepare(home: home)
+        let listener = try UnixSocket.listening(at: runtime.socketPath)
+        defer { close(listener); unlink(runtime.socketPath) }
+        let report = await Task.detached {
+            ServerActivation.activate(runtime: runtime, release: "rel-b", executable: "/usr/bin/false", timeout: 1)
+        }.value
+        #expect(report.0 == .uncertain(reason: "the running server did not report its release"))
+        var info = stat()
+        #expect(lstat(runtime.socketPath, &info) == 0)
     }
 }
 

@@ -3,9 +3,13 @@ import Foundation
 /// Newline-delimited JSON over the owner socket (and the bridge's standard input and output).
 /// The operation set is closed: run management and Git snapshot exchange for this session's
 /// workspace. There is no file read, write or listing.
+///
+/// `status` and `retire` (with `OwnerStatus` and `ActivationReport`) are the bootstrap subset:
+/// every release must keep their wire shape unchanged, because a new bridge uses them to judge
+/// an owner from another release before anything else is negotiated.
 public enum ServerProtocol {
-    public static let version = 2
-    public static let serverVersion = "0.2.0-dev"
+    public static let version = 3
+    public static let serverVersion = "0.3.0-dev"
     /// Largest `upload` chunk and `retrieve` bundle, so every line stays under the owner's 4 MB limit.
     public static let maxChunk = 1024 * 1024
 }
@@ -41,6 +45,10 @@ public struct ServerRequest: Codable, Equatable, Sendable {
     public let op: Operation
 
     public enum Operation: Codable, Equatable, Sendable {
+        /// Bootstrap, before `hello` only: the owner's release and whether it is busy.
+        case status
+        /// Bootstrap, before `hello` only: exit if idle (reply `retiring`), else reply `status`.
+        case retire
         case hello(protocolVersion: Int, workspace: Identity<Workspace>)
         /// Snapshot and result commits the host already stores for this workspace, so the
         /// client can send only missing objects.
@@ -71,17 +79,65 @@ public struct ServerRequest: Codable, Equatable, Sendable {
 }
 
 public struct ServerInfo: Codable, Equatable, Sendable {
+    /// The installation the owner runs from (see `ServerManifest.installID`).
+    public let release: String
     public let version: String
     public let protocolVersion: Int
     public let capabilities: [RunKind]
     public let pid: Int32
 
-    public init(version: String, protocolVersion: Int, capabilities: [RunKind], pid: Int32) {
+    public init(release: String, version: String, protocolVersion: Int, capabilities: [RunKind], pid: Int32) {
+        self.release = release
         self.version = version
         self.protocolVersion = protocolVersion
         self.capabilities = capabilities
         self.pid = pid
     }
+}
+
+/// What a running owner reports to `status`. Frozen bootstrap shape: add nothing, rename nothing.
+public struct OwnerStatus: Codable, Equatable, Sendable {
+    public let release: String
+    public let version: String
+    public let protocolVersion: Int
+    public let pid: Int32
+    /// Runs that have not finished.
+    public let activeRuns: Int
+    /// Other open connections (client sessions and MCP helpers), not counting the one asking.
+    public let sessions: Int
+    /// Git operations in flight (snapshot import, checkout, result capture).
+    public let pendingWork: Int
+    /// Finished runs whose captured result no client has fetched yet. The owner keeps run records
+    /// only in memory, so retiring would make them unreachable.
+    public let unfetchedResults: Int
+
+    public init(release: String, version: String, protocolVersion: Int, pid: Int32,
+                activeRuns: Int, sessions: Int, pendingWork: Int, unfetchedResults: Int) {
+        self.release = release
+        self.version = version
+        self.protocolVersion = protocolVersion
+        self.pid = pid
+        self.activeRuns = activeRuns
+        self.sessions = sessions
+        self.pendingWork = pendingWork
+        self.unfetchedResults = unfetchedResults
+    }
+
+    public var isBusy: Bool { activeRuns > 0 || sessions > 0 || pendingWork > 0 || unfetchedResults > 0 }
+}
+
+/// The first line `pre-server bridge` (and `mcp`) writes, before any `ServerMessage`. Frozen
+/// bootstrap shape. Only `ready` is followed by the protocol stream; the others end the session.
+public enum ActivationReport: Codable, Equatable, Sendable {
+    /// Connected to an owner from the bridge's own installation.
+    case ready(owner: OwnerStatus)
+    /// An owner from another release is working; it was left running.
+    case busy(owner: OwnerStatus, requested: String)
+    /// An owner may exist but could not be judged (no answer, unknown reply, stuck lock). It was
+    /// left alone.
+    case uncertain(reason: String)
+    /// The host refused to start an owner (an unsafe runtime folder, say).
+    case failed(reason: String)
 }
 
 public struct RunInfo: Codable, Equatable, Sendable {
@@ -133,6 +189,8 @@ public enum ServerMessage: Codable, Equatable, Sendable {
     case event(run: ProcessRunID, event: ExecutionEvent)
 
     public enum Reply: Codable, Equatable, Sendable {
+        case status(owner: OwnerStatus)
+        case retiring
         case hello(info: ServerInfo)
         case run(info: RunInfo)
         case runs(list: [RunInfo])

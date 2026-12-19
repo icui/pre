@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// Where to reach Pre Server over SSH. Host keys come only from `knownHostsFile`; the user's
@@ -8,20 +9,18 @@ public struct SSHDestination: Equatable, Sendable {
     public var port: Int
     public var identityFile: String
     public var knownHostsFile: String
-    /// Absolute path of `pre-server` on the host.
-    public var serverPath: String
 
-    public init(user: String, host: String, port: Int = 22, identityFile: String, knownHostsFile: String, serverPath: String) {
+    public init(user: String, host: String, port: Int = 22, identityFile: String, knownHostsFile: String) {
         self.user = user
         self.host = host
         self.port = port
         self.identityFile = identityFile
         self.knownHostsFile = knownHostsFile
-        self.serverPath = serverPath
     }
 
-    /// `ssh` arguments that refuse unknown or changed host keys, never prompt and forward nothing.
-    public var arguments: [String] {
+    /// `ssh` arguments that refuse unknown or changed host keys, never prompt and forward nothing,
+    /// then run `command` (one of `ServerBootstrap`'s) through the account's login shell.
+    public func arguments(running command: String) -> [String] {
         [
             "-F", "/dev/null", "-T", "-x", "-a",
             "-o", "BatchMode=yes",
@@ -31,12 +30,16 @@ public struct SSHDestination: Equatable, Sendable {
             "-o", "StrictHostKeyChecking=yes", "-o", "UpdateHostKeys=no",
             "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=15",
             "-p", String(port), "\(user)@\(host)",
-            "--", Self.quoted(serverPath) + " bridge"
+            "--", command
         ]
     }
 
-    private static func quoted(_ text: String) -> String {
-        "'" + text.replacingOccurrences(of: "'", with: "'\\''") + "'"
+    /// ssh quietly falls back to `~/.ssh/id_*` when the `-i` file is missing (observed with
+    /// OpenSSH on macOS 26), so a missing key is refused here instead.
+    public func requireIdentity() throws {
+        guard FileManager.default.isReadableFile(atPath: identityFile) else {
+            throw ServerConnectError.authentication("The SSH key \(identityFile) is missing or unreadable.")
+        }
     }
 
     /// A known-hosts file for this Mac made from its own `/etc/ssh` host keys, which is how a
@@ -81,7 +84,24 @@ public final class HostConnection {
     /// Called once when the SSH process ends, with its last error output.
     public var onClose: ((String) -> Void)?
 
+    /// Stages of `open`, for progress text.
+    public enum Stage: Equatable, Sendable {
+        case connecting
+        case installing(ServerArtifact)
+        case starting
+    }
+
+    private enum Phase {
+        case probe(skipped: Int)
+        case activation
+        case stream
+    }
+
     private var process: ProcessRun?
+    private var phase = Phase.probe(skipped: 0)
+    private var manifest: ServerManifest?
+    private var bootstrap: CheckedContinuation<ServerBootstrap.Probe, Error>?
+    private var stalled = false
     private var buffer = Data()
     private var stderr = Data()
     private var nextID = 0
@@ -89,22 +109,112 @@ public final class HostConnection {
 
     private init() {}
 
-    public static func open(_ destination: SSHDestination, workspace: Identity<Workspace>) async throws -> HostConnection {
-        let connection = HostConnection()
-        let request = ProcessRequest(executable: "/usr/bin/ssh", arguments: destination.arguments,
+    /// Connect, installing the matching packaged server first when the host lacks it, and greet
+    /// for `workspace`. Throws `ServerConnectError`; see `ReconnectController` for what to do next.
+    public static func open(_ destination: SSHDestination, artifacts: ServerArtifacts, workspace: Identity<Workspace>,
+                            policy: ReconnectPolicy = .init(),
+                            progress: @escaping (Stage) -> Void = { _ in }) async throws -> HostConnection {
+        try destination.requireIdentity()
+        var installed = false
+        while true {
+            try Task.checkCancellation()
+            progress(.connecting)
+            let connection = HostConnection()
+            switch try await connection.bootstrap(destination, manifest: artifacts.manifest, stall: policy.stallTimeout) {
+            case .unsupported(let platform):
+                throw ServerConnectError.unsupportedPlatform(platform)
+            case .missing(let artifact, _):
+                guard !installed else {
+                    throw ServerConnectError.damagedArtifact("the host's copy for \(artifact.platform) still differs after installing it")
+                }
+                try Task.checkCancellation()
+                progress(.installing(artifact))
+                try await ServerInstaller.install(artifact, data: try artifacts.data(for: artifact), to: destination)
+                installed = true
+            case .installed(let artifact):
+                try Task.checkCancellation()
+                progress(.starting)
+                try await connection.greet(workspace, expecting: artifact, stall: policy.stallTimeout)
+                return connection
+            }
+        }
+    }
+
+    /// Run the probe command; for an installed copy, wait for the bridge's activation report too.
+    private func bootstrap(_ destination: SSHDestination, manifest: ServerManifest, stall: Duration) async throws -> ServerBootstrap.Probe {
+        self.manifest = manifest
+        let request = ProcessRequest(executable: "/usr/bin/ssh",
+                                     arguments: destination.arguments(running: ServerBootstrap.connectCommand(manifest)),
                                      keepsStdinOpen: true, terminationGracePeriod: 1)
-        connection.process = ProcessRunner.shared.startRaw(request) { [weak connection] stream, data in
-            DispatchQueue.main.async { connection?.receive(stream, data) }
-        } onFinished: { [weak connection] outcome in
-            DispatchQueue.main.async { connection?.finished(outcome) }
+        process = ProcessRunner.shared.startRaw(request) { [weak self] stream, data in
+            DispatchQueue.main.async { self?.receive(stream, data) }
+        } onFinished: { [weak self] outcome in
+            DispatchQueue.main.async { self?.finished(outcome) }
         }
-        let reply = try await connection.call(.hello(protocolVersion: ServerProtocol.version, workspace: workspace))
-        guard case .hello(let info) = reply else {
-            connection.close()
-            throw HostConnectionError.unexpected("\(reply)")
+        let watchdog = Task { [weak self] in
+            try await Task.sleep(for: stall)
+            self?.stall()
         }
-        connection.info = info
-        return connection
+        defer { watchdog.cancel() }
+        // Cancel ends ssh at once instead of waiting for a reply or the stall limit.
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { bootstrap = $0 }
+        } onCancel: {
+            Task { @MainActor [weak self] in self?.cancelAttempt() }
+        }
+    }
+
+    private func cancelAttempt() {
+        resumeBootstrap(throwing: CancellationError())
+        close()
+    }
+
+    private func greet(_ workspace: Identity<Workspace>, expecting artifact: ServerArtifact, stall: Duration) async throws {
+        let watchdog = Task { [weak self] in
+            try await Task.sleep(for: stall)
+            self?.stall()
+        }
+        defer { watchdog.cancel() }
+        let reply: ServerMessage.Reply
+        do {
+            reply = try await withTaskCancellationHandler {
+                try await call(.hello(protocolVersion: ServerProtocol.version, workspace: workspace))
+            } onCancel: {
+                Task { @MainActor [weak self] in self?.close() }
+            }
+        } catch {
+            close()
+            if Task.isCancelled { throw CancellationError() }
+            if case HostConnectionError.failure(.unsupportedProtocol) = error {
+                throw ServerConnectError.incompatible("the server speaks another protocol version")
+            }
+            if case HostConnectionError.closed(let detail) = error {
+                throw stalled ? ServerConnectError.stalled("no greeting from the server") : ServerConnectError.closed(detail)
+            }
+            throw ServerConnectError.incompatible(error.localizedDescription)
+        }
+        guard case .hello(let info) = reply, info.release == artifact.release else {
+            close()
+            throw ServerConnectError.incompatible("the server greeted as another release")
+        }
+        self.info = info
+    }
+
+    private func stall() {
+        guard isOpen, bootstrap != nil || !pending.isEmpty else { return }
+        stalled = true
+        resumeBootstrap(throwing: ServerConnectError.stalled("no answer from the host within the time limit"))
+        close()
+    }
+
+    private func resumeBootstrap(with probe: ServerBootstrap.Probe) {
+        bootstrap?.resume(returning: probe)
+        bootstrap = nil
+    }
+
+    private func resumeBootstrap(throwing error: Error) {
+        bootstrap?.resume(throwing: error)
+        bootstrap = nil
     }
 
     /// Send one request and wait for its reply. A failure reply throws.
@@ -136,23 +246,123 @@ public final class HostConnection {
         guard stream == .stdout else { stderr.append(data); return }
         bytesReceived += data.count
         buffer.append(data)
-        for line in LineCodec.takeLines(&buffer) where !line.isEmpty {
-            guard let message = try? JSONDecoder().decode(ServerMessage.self, from: line) else { continue }
-            switch message {
-            case .reply(let id, let reply): pending.removeValue(forKey: id)?.resume(returning: reply)
-            case .event(let run, let event): onEvent?(run, event)
+        for line in LineCodec.takeLines(&buffer) {
+            switch phase {
+            case .probe(let skipped):
+                let text = String(decoding: line, as: UTF8.self)
+                guard text.hasPrefix(ServerBootstrap.probePrefix), let manifest else {
+                    // A login script's output; only so much of it.
+                    phase = .probe(skipped: skipped + 1)
+                    if skipped >= 50 { fail(ServerConnectError.incompatible("no bootstrap reply from the host")) }
+                    continue
+                }
+                do {
+                    let probe = try ServerBootstrap.parseProbe(text, manifest: manifest)
+                    if case .installed = probe { phase = .activation; probed = probe } else { resumeBootstrap(with: probe) }
+                } catch { fail(error) }
+            case .activation:
+                guard let report = try? JSONDecoder().decode(ActivationReport.self, from: line) else {
+                    fail(ServerConnectError.incompatible("unreadable activation report"))
+                    return
+                }
+                if let error = ServerConnectError.activation(report) { fail(error); return }
+                phase = .stream
+                if let probed { resumeBootstrap(with: probed) }
+            case .stream:
+                guard !line.isEmpty, let message = try? JSONDecoder().decode(ServerMessage.self, from: line) else { continue }
+                switch message {
+                case .reply(let id, let reply): pending.removeValue(forKey: id)?.resume(returning: reply)
+                case .event(let run, let event): onEvent?(run, event)
+                }
             }
         }
+    }
+
+    private var probed: ServerBootstrap.Probe?
+
+    private func fail(_ error: Error) {
+        resumeBootstrap(throwing: error)
+        close()
     }
 
     private func finished(_ outcome: ProcessOutcome) {
         guard isOpen else { return }
         isOpen = false
+        if bootstrap != nil {
+            let error: ServerConnectError
+            if case .exited(let status) = outcome {
+                error = status == 0 ? .incompatible("the host ended the session without a bootstrap reply")
+                    : .ssh(exitStatus: status, stderr: lastError)
+            } else {
+                error = .closed("ssh ended: \(outcome)")
+            }
+            resumeBootstrap(throwing: error)
+        }
         let detail = lastError.isEmpty ? "ssh ended: \(outcome)" : lastError
         for continuation in pending.values { continuation.resume(throwing: HostConnectionError.closed(detail)) }
         pending = [:]
         onClose?(detail)
     }
+}
+
+/// Uploads one packaged server through the bootstrap's install command.
+public enum ServerInstaller {
+    public static func install(_ artifact: ServerArtifact, data: Data, to destination: SSHDestination) async throws {
+        try destination.requireIdentity()
+        let request = ProcessRequest(executable: "/usr/bin/ssh",
+                                     arguments: destination.arguments(running: ServerBootstrap.installCommand(artifact)),
+                                     stdin: data, terminationGracePeriod: 1)
+        // Generous for slow links; a stuck upload is cancelled and counts as a stall.
+        let limit = 60 + TimeInterval(data.count) / (256 * 1024)
+        let output = await ProcessRunner.shared.run(request, timeout: limit)
+        // Cancelling the task ends the upload's ssh; nothing is installed from a partial upload.
+        try Task.checkCancellation()
+        switch output.outcome {
+        case .exited(255):
+            throw ServerConnectError.ssh(exitStatus: 255, stderr: output.stderrText)
+        case .exited(let status):
+            try ServerBootstrap.checkInstall(output.stdoutText, exitStatus: status, artifact: artifact)
+        case .cancelled:
+            throw ServerConnectError.stalled("uploading the server took longer than \(Int(limit)) s")
+        default:
+            throw ServerConnectError.closed("ssh ended: \(output.outcome)")
+        }
+    }
+}
+
+/// The packaged servers a client carries: `manifest.json` and one executable per supported
+/// platform (`scripts/package-server.sh`).
+public struct ServerArtifacts: Sendable {
+    public let folder: URL
+    public let manifest: ServerManifest
+
+    public init(folder: URL, manifest: ServerManifest? = nil) throws {
+        self.folder = folder
+        if let manifest {
+            self.manifest = manifest
+        } else {
+            self.manifest = try ServerManifest.decode(Data(contentsOf: folder.appending(path: ServerManifest.fileName)))
+        }
+    }
+
+    /// The copy inside this app (`Contents/Resources/Server`).
+    public static func bundled(_ bundle: Bundle = .main) throws -> ServerArtifacts {
+        guard let resources = bundle.resourceURL else { throw ServerConnectError.damagedArtifact("this app has no resources folder") }
+        return try ServerArtifacts(folder: resources.appending(path: "Server"))
+    }
+
+    /// The artifact's bytes, refused unless they match the manifest.
+    public func data(for artifact: ServerArtifact) throws -> Data {
+        let data = try Data(contentsOf: folder.appending(path: artifact.file))
+        guard data.count == artifact.size, SHA256.hash(data: data).hexString == artifact.sha256 else {
+            throw ServerConnectError.damagedArtifact("the packaged server for \(artifact.platform) doesn't match its manifest")
+        }
+        return data
+    }
+}
+
+private extension SHA256.Digest {
+    var hexString: String { map { String(format: "%02x", $0) }.joined() }
 }
 
 extension HostConnection {

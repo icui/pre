@@ -4,8 +4,8 @@ import Foundation
 import Testing
 
 /// Opt-in proof over real localhost SSH (`PRE_LIVE_SSH=1`, step 38). Needs Remote Login, the
-/// key `~/.ssh/pre_localhost_ed25519` authorized for localhost, and `swift build` having built
-/// `.build/debug/pre-server`. Sends a snapshot, disconnects while a fixture run edits a file,
+/// key `~/.ssh/pre_localhost_ed25519` authorized for localhost, and `scripts/package-server.sh`
+/// having packaged `build/server`. Sends a snapshot, disconnects while a fixture run edits a file,
 /// reattaches, reviews and applies; then rejection and a concurrent local edit. Prints
 /// `[PROOF]` timing and byte lines on a clone of this repository.
 @MainActor
@@ -27,8 +27,12 @@ struct LiveLocalhostRunProof {
         destination = SSHDestination(
             user: NSUserName(), host: "localhost",
             identityFile: NSHomeDirectory() + "/.ssh/pre_localhost_ed25519",
-            knownHostsFile: knownHosts.path,
-            serverPath: Self.repoRoot.appending(path: ".build/debug/pre-server").path)
+            knownHostsFile: knownHosts.path)
+    }
+
+    /// What `scripts/package-server.sh` packaged.
+    static func artifacts() throws -> ServerArtifacts {
+        try ServerArtifacts(folder: repoRoot.appending(path: "build/server"))
     }
 
     /// A disposable clone of this repository: representative history, files and size.
@@ -100,7 +104,7 @@ struct LiveLocalhostRunProof {
         let snapshot = try await SnapshotTransfer.capture(plan)
         #expect(try await SnapshotTransfer.state(repo) == plan.state)
 
-        var connection = try await HostConnection.open(destination, workspace: workspace)
+        var connection = try await HostConnection.open(destination, artifacts: try Self.artifacts(), workspace: workspace)
         _ = try await connection.sendSnapshot(snapshot, root: repo)
         let worktree = tree(workspace)
         try await connection.call(.prepare(worktree: worktree, snapshot: snapshot))
@@ -110,7 +114,7 @@ struct LiveLocalhostRunProof {
         // Disconnect while it runs. A retried start on the same checkout never runs twice.
         connection.close()
         try await Task.sleep(for: .milliseconds(300))
-        connection = try await HostConnection.open(destination, workspace: workspace)
+        connection = try await HostConnection.open(destination, artifacts: try Self.artifacts(), workspace: workspace)
         await #expect(throws: HostConnectionError.failure(.worktreeInUse)) {
             try await connection.call(.start(worktree: worktree, argv: Self.fixture(file, wait: 0)))
         }
@@ -206,7 +210,7 @@ struct LiveLocalhostRunProof {
 
                 let plan = try await SnapshotTransfer.preview(root: repo); mark("preview")
                 let snapshot = try await SnapshotTransfer.capture(plan); mark("capture")
-                let connection = try await HostConnection.open(destination, workspace: workspace); mark("connect")
+                let connection = try await HostConnection.open(destination, artifacts: try Self.artifacts(), workspace: workspace); mark("connect")
                 let bundle = try await connection.sendSnapshot(snapshot, root: repo); mark("transfer")
                 let worktree = tree(workspace)
                 try await connection.call(.prepare(worktree: worktree, snapshot: snapshot)); mark("prepare")

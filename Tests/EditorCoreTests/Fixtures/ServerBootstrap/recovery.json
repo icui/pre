@@ -1,0 +1,195 @@
+{
+  "_comment": "Shared recovery fixtures for every Pre Server client transport (Mac OpenSSH now, iPad embedded SSH in step 23). ssh samples were recorded from OpenSSH on macOS 26 against nuc and localhost on 2026-12-18.",
+  "activation": [
+    {
+      "expect": null,
+      "name": "ready",
+      "report": {
+        "ready": {
+          "owner": {
+            "activeRuns": 0,
+            "pendingWork": 0,
+            "pid": 4242,
+            "protocolVersion": 3,
+            "release": "0.3.0-dev-aaaaaaaaaaaa",
+            "sessions": 0,
+            "unfetchedResults": 0,
+            "version": "0.3.0-dev"
+          }
+        }
+      }
+    },
+    {
+      "expect": "busy",
+      "name": "busy other release",
+      "report": {
+        "busy": {
+          "owner": {
+            "activeRuns": 1,
+            "pendingWork": 0,
+            "pid": 4242,
+            "protocolVersion": 3,
+            "release": "0.3.0-dev-aaaaaaaaaaaa",
+            "sessions": 0,
+            "unfetchedResults": 0,
+            "version": "0.3.0-dev"
+          },
+          "requested": "0.3.0-dev-bbbbbbbbbbbb"
+        }
+      }
+    },
+    {
+      "expect": "uncertain",
+      "name": "owner did not answer",
+      "report": {
+        "uncertain": {
+          "reason": "the running server did not report its release"
+        }
+      }
+    },
+    {
+      "expect": "serverFailed",
+      "name": "unsafe runtime folder",
+      "report": {
+        "failed": {
+          "reason": "refusing /home/u/.pre/server/runtime: mode 755"
+        }
+      }
+    }
+  ],
+  "reconnect": [
+    {
+      "expectDelays": [
+        1,
+        2,
+        4,
+        8,
+        16,
+        30,
+        30
+      ],
+      "expectFinal": "connected",
+      "jitter": 1.0,
+      "name": "transient failures back off with a cap, then connect",
+      "outcomes": [
+        "network",
+        "stalled",
+        "network",
+        "network",
+        "network",
+        "network",
+        "network",
+        "ok"
+      ]
+    },
+    {
+      "expectDelays": [
+        0.5,
+        1
+      ],
+      "expectFinal": "connected",
+      "jitter": 0.0,
+      "name": "jitter halves the delay at most",
+      "outcomes": [
+        "network",
+        "network",
+        "ok"
+      ]
+    },
+    {
+      "expectDelays": [
+        1
+      ],
+      "expectFinal": "stopped",
+      "jitter": 1.0,
+      "name": "changed host key stops without retrying",
+      "outcomes": [
+        "network",
+        "hostIdentity"
+      ]
+    },
+    {
+      "expectDelays": [],
+      "expectFinal": "stopped",
+      "jitter": 1.0,
+      "name": "refused key stops",
+      "outcomes": [
+        "authentication"
+      ]
+    },
+    {
+      "expectDelays": [],
+      "expectFinal": "stopped",
+      "jitter": 1.0,
+      "name": "protocol mismatch stops",
+      "outcomes": [
+        "incompatible"
+      ]
+    },
+    {
+      "expectDelays": [],
+      "expectFinal": "needsRetry",
+      "jitter": 1.0,
+      "name": "busy owner waits for Retry",
+      "outcomes": [
+        "busy"
+      ]
+    },
+    {
+      "expectDelays": [
+        1
+      ],
+      "expectFinal": "needsRetry",
+      "jitter": 1.0,
+      "name": "uncertain owner waits for Retry",
+      "outcomes": [
+        "closed",
+        "uncertain"
+      ]
+    }
+  ],
+  "ssh": [
+    {
+      "exitStatus": 255,
+      "expect": "hostIdentity",
+      "name": "unknown host key",
+      "stderr": "No ED25519 host key is known for 10.0.0.174 and you have requested strict checking.\nHost key verification failed.\n"
+    },
+    {
+      "exitStatus": 255,
+      "expect": "hostIdentity",
+      "name": "changed host key",
+      "stderr": "@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@\n@    WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!     @\n@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@\nIT IS POSSIBLE THAT SOMEONE IS DOING SOMETHING NASTY!\nSomeone could be eavesdropping on you right now (man-in-the-middle attack)!\nIt is also possible that a host key has just been changed.\nThe fingerprint for the ED25519 key sent by the remote host is\nSHA256:kKiE3ww7/kB47y27T+KpLdaQuLUCEO8AQ8Wpt8qIh6k.\nPlease contact your system administrator.\nAdd correct host key in /tmp/pre-sshrec/nuc_wrong_known to get rid of this message.\nOffending ED25519 key in /tmp/pre-sshrec/nuc_wrong_known:1\nHost key for 10.0.0.174 has changed and you have requested strict checking.\nHost key verification failed.\n"
+    },
+    {
+      "exitStatus": 255,
+      "expect": "authentication",
+      "name": "key refused",
+      "stderr": "widget@10.0.0.174: Permission denied (publickey).\n"
+    },
+    {
+      "exitStatus": 255,
+      "expect": "network",
+      "name": "connection refused",
+      "stderr": "ssh: connect to host localhost port 1: Connection refused\n"
+    },
+    {
+      "exitStatus": 255,
+      "expect": "network",
+      "name": "connect timeout",
+      "stderr": "ssh: connect to host 10.255.255.1 port 22: Operation timed out\n"
+    },
+    {
+      "exitStatus": 255,
+      "expect": "network",
+      "name": "name not resolved",
+      "stderr": "ssh: Could not resolve hostname nonexistent.invalid: nodename nor servname provided, or not known\n"
+    },
+    {
+      "exitStatus": 127,
+      "expect": "incompatible",
+      "name": "remote command missing",
+      "stderr": "sh: /bin/sh: not found\n"
+    }
+  ]
+}

@@ -11,7 +11,6 @@ let package = Package(
         .executable(name: "Pre", targets: ["Pre"]),
         .executable(name: "PreiPad", targets: ["PreiPad"]),
         .executable(name: "pre-mcp", targets: ["PreMCP"]),
-        .executable(name: "pre-host-probe", targets: ["PreHostProbe"]),
         .executable(name: "pre-server", targets: ["PreServerCLI"]),
         .library(name: "EditorCore", targets: ["EditorCore"])
     ],
@@ -36,7 +35,6 @@ let package = Package(
             path: "Sources/PreiPad"
         ),
         .executableTarget(name: "PreMCP", dependencies: ["EditorCore"], path: "Sources/PreMCP"),
-        .executableTarget(name: "PreHostProbe", dependencies: ["PreExecution"], path: "Sources/PreHostProbe"),
         // Per-user execution owner behind a private Unix socket, and the stdio bridge SSH runs.
         .target(name: "PreServer", dependencies: ["PreExecution"]),
         .executableTarget(name: "PreServerCLI", dependencies: ["PreCore", "PreServer"], path: "Sources/PreServerCLI"),

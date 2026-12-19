@@ -61,7 +61,6 @@ public final class PlanMCPServer {
     public static let serverName = "pre"
     /// Every tool this server serves, in `tools/list` order.
     public static let toolNames = ["plan_summary", "plan_get_step", "plan_get_current_state", "plan_list", "plan_submit"]
-    public static let latestProtocolVersion = "2025-06-18"
 
     public let configuration: Configuration
     private let now: () -> Date
@@ -73,42 +72,12 @@ public final class PlanMCPServer {
 
     /// Answers one JSON-RPC line; `nil` for notifications and blank lines.
     public func handle(line: String) -> Data? {
-        guard !line.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
-        guard let message = AgentJSON.parseObject(line) else {
-            return Self.encode(["jsonrpc": "2.0", "id": NSNull(), "error": ["code": -32700, "message": "Parse error"]])
-        }
-        guard let id = message["id"], !(id is NSNull) else { return nil }
-        let method = message["method"] as? String ?? ""
-        let params = message["params"] as? [String: Any] ?? [:]
-        switch method {
-        case "initialize":
-            let requested = params["protocolVersion"] as? String
-            return Self.encode(["jsonrpc": "2.0", "id": id, "result": [
-                "protocolVersion": requested ?? Self.latestProtocolVersion,
-                "capabilities": ["tools": ["listChanged": false]],
-                "serverInfo": ["name": Self.serverName, "version": "1"],
-                "instructions": instructions
-            ]])
-        case "ping":
-            return Self.encode(["jsonrpc": "2.0", "id": id, "result": [String: Any]()])
-        case "tools/list":
-            return Self.encode(["jsonrpc": "2.0", "id": id, "result": ["tools": tools]])
-        case "tools/call":
-            let name = params["name"] as? String ?? ""
-            let arguments = params["arguments"] as? [String: Any] ?? [:]
-            let (text, isError) = call(name, arguments: arguments)
-            return Self.encode(["jsonrpc": "2.0", "id": id, "result": [
-                "content": [["type": "text", "text": text]],
-                "isError": isError
-            ]])
-        default:
-            return Self.encode(["jsonrpc": "2.0", "id": id, "error": ["code": -32601, "message": "Method not found: \(method)"]])
-        }
+        MCPStdio(serverName: Self.serverName, serverVersion: "1").handle(line: line, provider: self)
     }
 
     // MARK: Tools
 
-    private var instructions: String {
+    public var instructions: String {
         switch configuration.mode {
         case .propose:
             return "Read the project plan with the plan_* tools. plan_submit proposes typed changes that the person accepts or rejects one at a time in Pre. A proposal changes nothing by itself, so use plan_submit in read-only and plan modes too. Never edit the plan's JSON files."
@@ -259,10 +228,9 @@ public final class PlanMCPServer {
         }
     }
 
-    private static func encode(_ object: [String: Any]) -> Data? {
-        AgentJSON.encodeLine(object)
-    }
 }
+
+extension PlanMCPServer: MCPToolProvider {}
 
 /// How a Pre chat starts `pre-mcp` in propose mode, in each provider's MCP config shape.
 public struct PlanMCPLaunch: Equatable, Sendable {

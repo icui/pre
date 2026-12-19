@@ -8,7 +8,7 @@ SWIFTLY="${SWIFTLY_HOME_DIR:-$HOME/.swiftly}/bin/swiftly"
 SWIFT_VERSION="${PRE_LINUX_SWIFT_VERSION:-6.4.4}"
 ARCH="${PRE_LINUX_ARCH:-x86_64}"
 CONFIGURATION="${PRE_LINUX_CONFIGURATION:-release}"
-PRODUCT="${PRE_LINUX_PRODUCT:-pre-host-probe}"
+PRODUCT="${PRE_LINUX_PRODUCT:-pre-server}"
 SDK="${ARCH}-swift-linux-musl"
 SCRATCH_DIR="$ROOT_DIR/.build/linux-${ARCH}"
 
@@ -25,6 +25,10 @@ BUILD_ARGS=(
     --scratch-path "$SCRATCH_DIR"
     --swift-sdk "$SDK"
 )
+# Release builds drop the symbol table (about a third of the static binary).
+if [ "$CONFIGURATION" = release ]; then
+    BUILD_ARGS+=(-Xlinker --strip-all)
+fi
 if [ "${PRE_SWIFTPM_DISABLE_SANDBOX:-0}" = "1" ]; then
     BUILD_ARGS+=(--disable-sandbox)
 fi

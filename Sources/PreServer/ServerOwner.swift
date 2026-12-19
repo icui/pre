@@ -14,6 +14,14 @@ import PreExecution
 @MainActor
 public final class ServerOwner {
     public let runtime: RuntimeDirectory
+    /// The installation this owner runs from (`Installation.release`).
+    public let release: String
+    /// Called after the owner retired on request, idle, with its socket and lock released.
+    public var onRetire: (() -> Void)?
+    /// Git operations and result captures in flight; they count as work, so `retire` refuses.
+    private var pendingWork = 0
+    /// Runs whose result was captured and not yet fetched; they keep the owner from retiring.
+    private var unfetched: Set<ProcessRunID> = []
     private let expectedUID: uid_t
     private let store: ProjectStore
     private let service: ExecutionService
@@ -57,7 +65,7 @@ public final class ServerOwner {
     /// Take the runtime lock and start listening. Returns `nil` when another owner holds the lock.
     /// `expectedUID` is the only peer accepted; it defaults to this process's own account.
     /// Projects live under `<home>/.pre/server/projects` (see `ProjectStore`).
-    public static func start(runtime: RuntimeDirectory, home: String,
+    public static func start(runtime: RuntimeDirectory, home: String, release: String = Installation.unpackaged,
                              expectedUID: uid_t = getuid(),
                              log: @escaping (String) -> Void = { _ in }) throws -> ServerOwner? {
         let lock = open(runtime.lockPath, O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0o600)
@@ -79,15 +87,16 @@ public final class ServerOwner {
         }
         let listener: Int32
         do { listener = try UnixSocket.listening(at: runtime.socketPath) } catch { close(lock); throw error }
-        let owner = ServerOwner(runtime: runtime, home: home, expectedUID: expectedUID,
+        let owner = ServerOwner(runtime: runtime, home: home, release: release, expectedUID: expectedUID,
                                 lockFD: lock, listenFD: listener, log: log)
         owner.listen()
         return owner
     }
 
-    private init(runtime: RuntimeDirectory, home: String, expectedUID: uid_t,
+    private init(runtime: RuntimeDirectory, home: String, release: String, expectedUID: uid_t,
                  lockFD: Int32, listenFD: Int32, log: @escaping (String) -> Void) {
         self.runtime = runtime
+        self.release = release
         store = ProjectStore(home: home, uid: expectedUID)
         self.expectedUID = expectedUID
         self.lockFD = lockFD
@@ -101,8 +110,17 @@ public final class ServerOwner {
     }
 
     public var info: ServerInfo {
-        ServerInfo(version: ServerProtocol.serverVersion, protocolVersion: ServerProtocol.version,
+        ServerInfo(release: release, version: ServerProtocol.serverVersion, protocolVersion: ServerProtocol.version,
                    capabilities: service.capabilities.sorted { $0.rawValue < $1.rawValue }, pid: getpid())
+    }
+
+    /// Release and busy state, as seen by `asking` (not counted as a session).
+    func status(asking: Int?) -> OwnerStatus {
+        // A run whose outcome is missing (or unreadable) is still working.
+        let active = runs.keys.filter { (try? service.result($0)) == nil }.count
+        return OwnerStatus(release: release, version: ServerProtocol.serverVersion, protocolVersion: ServerProtocol.version,
+                           pid: getpid(), activeRuns: active, sessions: connections.keys.filter { $0 != asking }.count,
+                           pendingWork: pendingWork, unfetchedResults: unfetched.count)
     }
 
     private func listen() {
@@ -161,11 +179,17 @@ public final class ServerOwner {
             }
             if let workspace = connection.workspace, request.op.isGitOperation {
                 // Git work suspends; replies to later requests may arrive first.
+                pendingWork += 1
                 Task { [weak self] in
                     guard let self else { return }
                     let reply = await Self.reply { try await self.handleGit(request.op, in: workspace) }
+                    self.pendingWork -= 1
                     self.send(.reply(id: request.id, reply: reply), to: connection)
                 }
+                continue
+            }
+            if case .retire = request.op, connection.workspace == nil {
+                retire(request.id, on: connection)
                 continue
             }
             send(.reply(id: request.id, reply: Self.replySync { try handle(request.op, on: connection) }), to: connection)
@@ -203,6 +227,8 @@ public final class ServerOwner {
             let result: CommitID
             do { result = try await capture.value } catch { throw ServerFailure.noResult(message: String(describing: error)) }
             let bundle = try await store.bundle(result: result, run: id, snapshot: checkout.snapshot, in: workspace)
+            // Fetched, or too large for this path to ever deliver: either way it no longer holds the owner.
+            unfetched.remove(id)
             guard bundle.count <= 2 * ServerProtocol.maxChunk else {
                 throw ServerFailure.noResult(message: "the result is larger than this early transfer path allows")
             }
@@ -213,6 +239,10 @@ public final class ServerOwner {
     }
 
     private func handle(_ op: ServerRequest.Operation, on connection: Connection) throws -> ServerMessage.Reply {
+        if case .status = op {
+            guard connection.workspace == nil else { throw ServerFailure.alreadyGreeted }
+            return .status(owner: status(asking: connection.id))
+        }
         if case .hello(let version, let workspace) = op {
             guard connection.workspace == nil else { throw ServerFailure.alreadyGreeted }
             guard version == ServerProtocol.version else { throw ServerFailure.unsupportedProtocol(version: version) }
@@ -221,7 +251,7 @@ public final class ServerOwner {
         }
         guard let workspace = connection.workspace else { throw ServerFailure.helloRequired }
         switch op {
-        case .hello:
+        case .hello, .status, .retire:
             throw ServerFailure.alreadyGreeted
         case .upload(let transfer, let chunk):
             try store.append(chunk, to: transfer, in: workspace)
@@ -276,10 +306,15 @@ public final class ServerOwner {
             } onFinished: { outcome in
                 DispatchQueue.main.async { [weak self] in
                     // Capture starts before anyone hears the run finished, so `retrieve` always finds it.
+                    // It counts as work until done, so an upgrade can't cut it short.
+                    self?.pendingWork += 1
                     self?.captures[id] = Task { [weak self] in
                         guard let self else { throw CancellationError() }
-                        return try await self.store.capture(checkout: path, snapshot: snapshot, run: id,
-                                                            in: worktree.workspace)
+                        defer { self.pendingWork -= 1 }
+                        let result = try await self.store.capture(checkout: path, snapshot: snapshot, run: id,
+                                                                  in: worktree.workspace)
+                        self.unfetched.insert(id)
+                        return result
                     }
                     emit(.finished(outcome))
                 }
@@ -333,6 +368,34 @@ public final class ServerOwner {
         for (run, ids) in watchers where ids.contains(connection.id) { unwatch(run, by: connection.id) }
         connections[connection.id] = nil
         connection.channel.close(flags: discardingOutput ? .stop : [])
+    }
+
+    /// Exit if idle: stop listening, reply, release the lock, then `onRetire`. Otherwise report
+    /// the work that keeps it. Checked and done in one main-queue turn, so nothing slips in.
+    private func retire(_ id: Int, on connection: Connection) {
+        let current = status(asking: connection.id)
+        guard !current.isBusy else {
+            send(.reply(id: id, reply: .status(owner: current)), to: connection)
+            return
+        }
+        log("retiring for another release")
+        acceptSource?.cancel()
+        acceptSource = nil
+        if listenFD >= 0 { close(listenFD); listenFD = -1; unlink(runtime.socketPath) }
+        guard connection.open, let line = try? LineCodec.encode(ServerMessage.reply(id: id, reply: .retiring)) else {
+            finishRetiring()
+            return
+        }
+        connection.channel.write(offset: 0, data: line.withUnsafeBytes { DispatchData(bytes: $0) }, queue: .main) { [weak self] done, _, _ in
+            guard done else { return }
+            MainActor.assumeIsolated { self?.finishRetiring() }
+        }
+    }
+
+    private func finishRetiring() {
+        guard lockFD >= 0 else { return }
+        shutdown()
+        onRetire?()
     }
 
     /// Stop listening and release the lock. Runs are left to the process exiting.

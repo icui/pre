@@ -7,28 +7,11 @@ import Musl
 #endif
 import Foundation
 
-/// `pre-server bridge`: what SSH runs. It copies standard input and output to the owner socket
-/// and starts the owner if none is listening. Closing it leaves the owner and its runs alive.
+/// `pre-server bridge`: what SSH runs. After `ServerActivation` it copies standard input and
+/// output to the owner socket. Closing it leaves the owner and its runs alive.
 public enum ServerBridge {
-    /// Connect to a verified owner socket, starting `serve` from `executable` when none answers.
-    public static func connect(runtime: RuntimeDirectory, starting executable: String?,
-                               timeout: TimeInterval = 5) throws -> Int32 {
-        do { return try connectVerified(runtime) } catch let error as RuntimeDirectoryError {
-            guard case .system(_, let code) = error, code == ENOENT || code == ECONNREFUSED,
-                  executable != nil else { throw error }
-        }
-        try spawnOwner(executable!, runtime: runtime)
-        let deadline = Date().addingTimeInterval(timeout)
-        while true {
-            do { return try connectVerified(runtime) } catch {
-                if Date() >= deadline { throw error }
-                usleep(50_000)
-            }
-        }
-    }
-
     /// The socket must be ours, and so must the process that accepted it.
-    private static func connectVerified(_ runtime: RuntimeDirectory) throws -> Int32 {
+    static func connectVerified(_ runtime: RuntimeDirectory) throws -> Int32 {
         try runtime.verifySocket()
         let fd = try UnixSocket.connected(to: runtime.socketPath)
         guard UnixSocket.peerUID(fd) == getuid() else {
@@ -60,7 +43,7 @@ public enum ServerBridge {
     }
 
     /// Start `serve` in its own session with no inherited descriptors besides /dev/null and the log.
-    private static func spawnOwner(_ executable: String, runtime: RuntimeDirectory) throws {
+    static func spawnOwner(_ executable: String, runtime: RuntimeDirectory) throws {
         #if canImport(Darwin)
         var actions: posix_spawn_file_actions_t? = nil
         var attributes: posix_spawnattr_t? = nil

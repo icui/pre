@@ -12,8 +12,8 @@
   "order" : 18,
   "priority" : "normal",
   "schemaVersion" : 1,
-  "status" : "todo",
+  "status" : "done",
   "title" : "[Deep] Package and deploy matching Mac and Linux server builds",
-  "updatedAt" : "2026-12-18T21:44:08.961Z",
-  "updatedBy" : "agent:codex"
+  "updatedAt" : "2026-12-19T06:04:01.940Z",
+  "updatedBy" : "agent:claude"
 }

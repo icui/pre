@@ -41,8 +41,7 @@ final class RunProofController: ObservableObject, Identifiable {
         destination = SSHDestination(
             user: NSUserName(), host: "localhost",
             identityFile: defaults.string(forKey: "PreRunProofSSHKey") ?? NSHomeDirectory() + "/.ssh/pre_localhost_ed25519",
-            knownHostsFile: AppSupport.folder().appending(path: "localhost_known_hosts").path,
-            serverPath: Bundle.main.bundleURL.appending(path: "Contents/Helpers/pre-server").path)
+            knownHostsFile: AppSupport.folder().appending(path: "localhost_known_hosts").path)
         Task { await refreshPreview() }
     }
 
@@ -162,7 +161,10 @@ final class RunProofController: ObservableObject, Identifiable {
     // MARK: -
 
     private func open() async throws -> HostConnection {
-        let connection = try await HostConnection.open(destination, workspace: workspace)
+        let connection = try await HostConnection.open(destination, artifacts: try ServerArtifacts.bundled(),
+                                                       workspace: workspace) { [weak self] stage in
+            if case .installing(let artifact) = stage { self?.log.append("Installing Pre Server \(artifact.release) for \(artifact.platform)…") }
+        }
         self.connection = connection
         connected = true
         connection.onClose = { [weak self, weak connection] detail in
