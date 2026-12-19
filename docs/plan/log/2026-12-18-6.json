@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "Milestone: Local Mac folders open and browse through a typed local service, independent of ExecutionService, ProcessRunner and any server.\n\nChanges:\n- Added `Sources/EditorCore/LocalWorkspace.swift`:\n  - `LocalWorkspace` holds an `Identity<Workspace>` and a canonical root, and accepts only `file:` URLs.\n  - `children(of:in:)` and `access(to:in:)` reject another workspace ID (`wrongWorkspace`). They also reject paths that leave the root through `..`, an absolute path or a symlink; containment compares symlink-resolved paths, because `/tmp` resolves to `/private/tmp`.\n  - File-system errors pass through unchanged.\n  - `FileAccess` (read/write) comes from file permissions only and is separate from execution capabilities.\n- `WorkspaceWindowModel.localWorkspace` is created in `open(main:)` and replaces the per-window `projectID`. Task-run worktrees use its ID, so choosing an execution host can't change workspace identity.\n- The explorer lists through `LocalWorkspace`; each reference folder gets its own.\n- `TextFile.write` refuses URLs that aren't `file:` URLs.\n- Recorded these rules in the native-editor skill (`references/windows-and-explorer.md`).\n\nVerification:\n- `swift build` succeeded.\n- `timeout 400 scripts/test.sh --filter LocalWorkspaceTests`: 6/6 passed. The tests cover listing parity with `FileTree`, identical error text for a missing folder, rejection of a forged workspace ID, rejection of `..`, absolute and symlink escapes, refusal of `ssh://` for open and save, and permission-based access.\n- Pre Dev check with `intelligence.enabled` false (setting restored afterwards):\n  - A scratch folder opened and the explorer listed docs, Sources, escape, README.md.\n  - Typing Main.swift in the input box (⌘L) opened the file without the model.\n  - An edit saved with ⌘S was written to disk.\n  - Pre Dev was quit and its exit confirmed.\n- The Codex review found no issues that matter.\n\nNeeds a human check: Open a real folder that has reference folders in Pre Dev and confirm their explorers list normally.\n\nNote: Opening a folder still runs `git` for status, and the app still reads the login-shell environment. Neither is needed for browsing, but the completion check's \"without a process runner\" holds only for browsing. The workspace ID is kept in memory only; step 22, which remembers a default host per workspace, will need a persisted ID. In-folder symlinks still show as files.",
+  "createdAt" : "2026-12-19T00:26:29.126Z",
+  "date" : "2026-12-18",
+  "id" : "2026-12-18-6",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+    "1"
+  ],
+  "title" : "Step 1: Local folder browsing separated from execution",
+  "updatedAt" : "2026-12-19T00:26:29.126Z",
+  "updatedBy" : "agent:claude"
+}

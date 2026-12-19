@@ -353,9 +353,10 @@ extension WorkspaceWindowModel {
         taskControllers[id] = controller
         controller.view.optionAsMetaKey = settings.bool(for: .terminalOptionAsMeta)
         let folder = run.workingDirectory
-        let tree = directWorktrees[folder] ?? Worktree(workspace: projectID, host: Self.localHost)
-        directWorktrees[folder] = tree
         do {
+            guard let workspace = localWorkspace else { throw LocalWorkspaceError.wrongWorkspace }
+            let tree = directWorktrees[folder] ?? Worktree(workspace: workspace.id, host: Self.localHost)
+            directWorktrees[folder] = tree
             let executionRun = try execution.start(in: tree, kind: .task) { event in
                 switch event {
                 case .pty(let bytes): receive(Array(bytes)[...])

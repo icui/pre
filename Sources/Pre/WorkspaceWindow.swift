@@ -200,7 +200,8 @@ final class WorkspaceWindowModel: ObservableObject {
     /// Each task run's SwiftTerm view and PTY, kept while the build entry stays open.
     let execution = ExecutionService()
     static let localHost = Identity<ExecutionHost>()
-    let projectID = Identity<Workspace>()
+    /// The main folder as a local workspace: browsing and its identity never go through `execution`.
+    private(set) var localWorkspace: LocalWorkspace?
     var directWorktrees: [URL: Worktree] = [:]
     var executionIDs: [SmartEntry.ID: ProcessRunID] = [:]
     var taskControllers: [SmartEntry.ID: TerminalController] = [:]
@@ -2030,7 +2031,9 @@ final class WorkspaceWindowModel: ObservableObject {
 
     /// Sets the main folder once, loads its references from `.pre/`, and shows its files.
     func open(main url: URL) {
-        guard folders.setMain(url), let main = folders.main else { return }
+        guard let workspace = try? LocalWorkspace(root: url),
+              folders.setMain(workspace.root), let main = folders.main else { return }
+        localWorkspace = workspace
         reloadSettings()
         reloadTasks()
         reloadPlan()
@@ -2575,7 +2578,9 @@ final class WorkspaceWindowModel: ObservableObject {
     func explorer(for folder: URL) -> FileExplorerModel {
         let folder = FileNode.canonical(folder)
         if let explorer = explorers[folder] { return explorer }
-        let explorer = FileExplorerModel(root: folder)
+        // Each reference folder is its own local root; only the main folder's identity runs tasks.
+        let workspace = localWorkspace.flatMap { $0.root == folder ? $0 : nil } ?? LocalWorkspace(path: folder.path)
+        let explorer = FileExplorerModel(workspace: workspace)
         explorers[folder] = explorer
         return explorer
     }

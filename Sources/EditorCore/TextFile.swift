@@ -178,6 +178,8 @@ public enum TextFile {
     /// written, which becomes the buffer's known disk revision.
     @discardableResult
     public static func write(_ text: String, format: TextFormat, to url: URL) throws -> DiskDigest {
+        // Saves stay on this device; a host or network location never becomes a save target.
+        guard url.isFileURL else { throw LocalWorkspaceError.notLocal(url.absoluteString) }
         let data = try encode(text, format: format)
         try data.write(to: url, options: .atomic)
         return DiskDigest(data)

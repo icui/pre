@@ -11,8 +11,8 @@
   "order" : 10,
   "priority" : "normal",
   "schemaVersion" : 1,
-  "status" : "todo",
+  "status" : "done",
   "title" : "Open local Mac folders independently of execution",
-  "updatedAt" : "2026-12-18T17:56:16.681Z",
-  "updatedBy" : "agent:codex"
+  "updatedAt" : "2026-12-19T00:26:28.841Z",
+  "updatedBy" : "agent:claude"
 }

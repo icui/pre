@@ -105,8 +105,9 @@ final class FileExplorerModel: ObservableObject {
         return result
     }
 
-    init(root: URL) {
-        let outline = FileOutline(root: root)
+    init(workspace: LocalWorkspace) {
+        let id = workspace.id
+        let outline = FileOutline(root: workspace.root) { try workspace.children(of: $0, in: id) }
         self.outline = outline
         self.browsedFolder = outline.root
     }
