@@ -564,17 +564,17 @@ extension WorkspaceWindowModel {
 
     /// The step a finished turn of a step-linked CLI chat could mark done, while nothing from
     /// that chat waits for an answer (step 19h's quiet post-turn action).
-    func stepToProposeDone(in session: ChatSession) -> PlanStep? {
+    func stepToMarkDone(in session: ChatSession) -> PlanStep? {
         guard let stepID = session.stepID, !session.isRunning, session.queue.isEmpty, session.provider.agentProvider != nil,
-              PlanMCPExecutable.url != nil, session.messages.last(where: { $0.role.isConversation })?.role == .assistant,
+              session.messages.last(where: { $0.role.isConversation })?.role == .assistant,
               let step = projectPlan?.step(id: stepID), step.status != .done,
               pendingPlanProposals(chatID: session.id).isEmpty else { return nil }
         return step
     }
 
     /// Asks the chat's agent to propose, through `pre-mcp`, marking its step done with a log entry.
-    func proposeStepDone(_ id: SmartEntry.ID) {
-        guard let session = chats.session(id), let step = stepToProposeDone(in: session) else { return }
+    func askAgentToProposeStepDone(_ id: SmartEntry.ID) {
+        guard PlanMCPExecutable.url != nil, let session = chats.session(id), let step = stepToMarkDone(in: session) else { return }
         let text = """
             If step \(step.id) is finished, use the plan_submit tool to propose marking it done \
             (setStepStatus with status done) and a log entry (addLogEntry with stepIDs ["\(step.id)"]) \
@@ -1759,16 +1759,9 @@ struct ChatView: View {
             .padding(10)
             .paneCardSurface(cornerRadius: 8)
         }
-        if let step = window.stepToProposeDone(in: session) {
-            Button {
-                window.proposeStepDone(chatID)
-            } label: {
-                Label("Propose Marking Step \(step.id) Done…", systemImage: "checkmark.circle")
-                    .font(.callout)
-            }
-            .buttonStyle(.borderless)
-            .foregroundStyle(.paneSecondary)
-            .help("Ask the agent to propose marking step \(step.id) done with a log entry, for you to accept or reject")
+        if let step = window.stepToMarkDone(in: session),
+           let reply = session.messages.last(where: { $0.role == .assistant }) {
+            StepDoneButton(window: window, step: step, session: session, reply: reply)
         }
         Color.clear.frame(height: 1).id("bottom")
     }
@@ -3776,3 +3769,86 @@ enum PlanMCPExecutable {
     }()
 }
 
+private struct StepDoneButton: View {
+    @ObservedObject var window: WorkspaceWindowModel
+    let step: PlanStep
+    let session: ChatSession
+    let reply: ChatMessage
+    @State private var editing = false
+    @State private var log = ""
+    @State private var errorMessage: String?
+
+    private var paths: [String] {
+        guard let review = session.reviews.last, let anchor = review.afterMessageID,
+              session.messages.reversed().prefix(while: { $0.role != .user }).contains(where: { $0.id == anchor })
+        else { return [] }
+        return review.changes.map(\.path)
+    }
+
+    var body: some View {
+        Menu {
+            Button("Ask Agent to Check and Propose…") {
+                window.askAgentToProposeStepDone(session.id)
+            }
+            .disabled(PlanMCPExecutable.url == nil)
+            Text("Sends a message to \(session.provider.displayName) and uses tokens.")
+        } label: {
+            Label("Mark Step \(step.id) Done…", systemImage: "checkmark.circle")
+                .font(.callout)
+        } primaryAction: {
+            log = VoiceReplyExtraction.extract(from: reply.text).visible
+            errorMessage = nil
+            editing = true
+        }
+        .menuStyle(.button)
+        .fixedSize()
+        .help("Edit the log entry and mark the step done locally. Use the arrow to ask the agent to check this step.")
+        .sheet(isPresented: $editing) {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Mark Step \(step.id) Done?").font(.headline)
+                Text(step.title).lineLimit(3)
+                Text("Log entry").font(.subheadline.bold())
+                TextEditor(text: $log)
+                    .font(.body)
+                    .frame(height: 220)
+                    .border(.separator)
+                    .accessibilityLabel("Log entry")
+                if !paths.isEmpty {
+                    DisclosureGroup("Changed files (\(paths.count))") {
+                        ScrollView {
+                            Text(paths.joined(separator: "\n"))
+                                .font(.callout.monospaced())
+                                .textSelection(.enabled)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }.frame(maxHeight: 110)
+                    }
+                }
+                if let errorMessage { Text(errorMessage).foregroundStyle(.red) }
+                HStack {
+                    Text("Saves the step and log entry together.").foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Cancel") { editing = false }.keyboardShortcut(.cancelAction)
+                    Button("Mark Done", action: markDone)
+                        .keyboardShortcut(.defaultAction)
+                        .disabled(log.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+            .padding(20)
+            .frame(width: 560)
+        }
+    }
+
+    private func markDone() {
+        guard let current = window.chats.session(session.id),
+              window.stepToMarkDone(in: current)?.id == step.id else {
+            errorMessage = "The chat or step changed. Close this draft and check the step."
+            return
+        }
+        if window.applyPlanOperations([
+            .setStepStatus(id: step.id, status: .done),
+            .addLogEntry(title: step.title, stepIDs: [step.id], body: log)
+        ], label: "Mark Step \(step.id) Done") != nil {
+            editing = false
+        }
+    }
+}

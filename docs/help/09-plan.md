@@ -43,6 +43,8 @@ Click a step to edit its **Title**, **Instruction**, **Completion Check**, and *
 
 Click **Start in Chat** (or **Workspace → Plan → Start Step in Chat**) to open a CLI-agent chat linked to that step; the agent reads the step’s full details and current state through `pre-mcp`. Use the arrow beside **Start in Chat** to pick a specific model for that chat.
 
+After a turn in a step-linked chat, click **Mark Step … Done…** under the reply. Edit the log entry and click **Mark Done** to save both changes immediately. Press ⌘Z in the Plan pane to undo both together. To have the agent check the step first, use the arrow and choose **Ask Agent to Check and Propose…**. This sends a new message and leaves proposed changes for you to accept or reject.
+
 When a **Next** handoff note or **Needs Your Check** items exist, a **Current State** card appears at the top of the **Steps** list. Check off items inline with their checkboxes, or click **Done** to clear **Next** (**⌘Z** undoes either). Click **Handoff Log ›** to edit the full **Summary** or add dated log entries.
 
 ## Docs, Decisions, Log and Archive
@@ -63,7 +65,6 @@ Claude Code, Codex, and Antigravity chats can read the plan and propose changes 
 
 - Click **Accept** or **Reject** per operation, or **Accept All** / **Reject All** (**⌘Z** undoes an accepted change).
 - An operation whose target item changed since it was proposed is marked **Out of date** and can only be rejected.
-- After a turn in a step-linked chat, click **Propose Marking Step … Done…** under the reply to ask the agent to propose marking the step done with a log entry.
 
 ## Agents outside Pre
 
