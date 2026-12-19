@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "Changed: new pre-server executable (Sources/PreServer, Sources/PreServerCLI) with serve and bridge; mcp follows in step 21. It takes no options. The runtime folder comes from getpwuid, not $HOME, the working directory or arguments. RuntimeDirectory walks ~/.pre/server/runtime with O_NOFOLLOW and checks owner and mode on each level, refusing rather than repairing. When the socket path would pass sun_path (103 bytes), it uses pre-<uid>-<hash> in the account's private temporary folder. An flock on server.lock picks the owner, which listens only on a 0600 Unix socket and checks each peer's uid with getpeereid. Both ends of the bridge check. The newline-JSON protocol is closed: hello (version, protocol, capabilities, pid), start task, runs, attach, detach, stop. There is no file API. A connection is bound to one workspace, and a foreign run gets the same unknownRun as a missing one. Review fixes: attach now reaches every connection attached to a run, and a client that stops reading is dropped once 8 MB is queued for it. Linux cross-build compiles (musl SOCK_STREAM and environ fixes).\n\nVerified: swift build is clean. timeout 300 scripts/test.sh --filter PreServerTests passes 4/4: refusal of loosened mode, a foreign owner and a symlink; a long home using the short folder; a dropped peer from an unexpected uid; foreign runs; runs outliving connections; two attachments; slow-reader drop. The real binary was driven over bridge with HOME=/tmp/evil from a folder holding a planted .pre/server/runtime symlink. It used the real ~/.pre/server/runtime with a srw------- socket and refused requests before hello, an unknown file-read op and foreign run IDs. The owner stayed alive after the bridge closed and replayed output on reattach. lsof showed only the Unix socket. A second serve exits with 'already running'.\n\nNote: tasks run in the account's home until step 38 provides isolated checkouts (human decision; don't accept a client-supplied folder). Another account's peer and folder ownership were simulated by passing a different expected uid, not tested with a real second account. The Linux binary was not run (step 21). The owner never exits on its own; upgrades and idle handling are step 21. Finished run records stay in memory until the owner exits. Nothing needs a human check.",
+  "createdAt" : "2026-12-19T03:00:38.673Z",
+  "date" : "2026-12-18",
+  "id" : "2026-12-18-8",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+    "20"
+  ],
+  "title" : "Private execution server on macOS",
+  "updatedAt" : "2026-12-19T03:00:38.673Z",
+  "updatedBy" : "agent:claude"
+}

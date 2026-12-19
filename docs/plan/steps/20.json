@@ -11,8 +11,8 @@
   "order" : 17,
   "priority" : "normal",
   "schemaVersion" : 1,
-  "status" : "todo",
+  "status" : "done",
   "title" : "Start a private execution server on macOS",
-  "updatedAt" : "2026-12-18T19:21:27.558Z",
-  "updatedBy" : "agent:codex"
+  "updatedAt" : "2026-12-19T03:00:38.446Z",
+  "updatedBy" : "agent:claude"
 }
