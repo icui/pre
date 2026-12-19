@@ -11,8 +11,8 @@
   "order" : 7,
   "priority" : "normal",
   "schemaVersion" : 1,
-  "status" : "todo",
+  "status" : "done",
   "title" : "[Light] Prove a reproducible Linux build and test host",
-  "updatedAt" : "2026-12-18T23:26:17.443Z",
-  "updatedBy" : "agent:codex"
+  "updatedAt" : "2026-12-19T00:06:07.690Z",
+  "updatedBy" : "agent:antigravity"
 }

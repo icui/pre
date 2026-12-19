@@ -1,0 +1,15 @@
+{
+  "archived" : false,
+  "body" : "Milestone: Proved a reproducible Linux build and bare-metal host capability probe on nuc.\n\nChanges:\n- Added portable `pre-host-probe` target (`Sources/PreHostProbe/PreHostProbe.swift`, `Package.swift`) exercising `PreCore` and `PreExecution` (`ExecutionService`, `ChangeSet`, `LineStreamDecoder`, `GitRead`).\n- Added `scripts/build-linux.sh` and `scripts/probe-linux.sh` to cross-build with user-space `swift.org` 6.4.4 (`~/.swiftly`, `--no-modify-profile`) + `swift-6.4.4-RELEASE_static-linux-0.1.0` (`x86_64-swift-linux-musl`), transfer via `scp` + atomic `mv`, verify `sha256sum`, check `ldd`, and run the probe on `nuc`.\n- Documented setup, architecture, zero runtime library deps, and transfer in `.agents/skills/native-editor/references/toolchain-and-titlebar.md` and listed `pre-host-probe` in `docs/TEMPORARY.md`.\n\nVerification:\n- `./scripts/probe-linux.sh nuc`: built `x86_64-swift-linux-musl` release binary in 6.90s, `ldd` reported `not a dynamic executable`, verified SHA-256 on `nuc` (`Linux Nuc15 7.3.6-3-cachyos x86_64`, 14 CPUs), and probe exited 0 with all `selfCheck` flags true.\n- Mac standalone CLT `swift build` passed (41.15s); default `swift --version` remains Apple Swift 6.4.4.\n\nNote: Unstripped release static binary is ~133 MiB; strip symbols when packaging `pre-server` in Step 21. Replace `pre-host-probe` once `pre-server` capability probing lands in Steps 20–21.",
+  "createdAt" : "2026-12-19T00:06:08.227Z",
+  "date" : "2026-12-18",
+  "id" : "2026-12-18-5",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+    "18",
+    "21"
+  ],
+  "title" : "Step 18: Proved Linux static cross-build and bare-metal probe on nuc",
+  "updatedAt" : "2026-12-19T00:06:08.227Z",
+  "updatedBy" : "agent:antigravity"
+}

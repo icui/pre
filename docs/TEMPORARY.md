@@ -32,6 +32,7 @@ Set with `open "build/Pre Dev.app" --args -Key value` or `defaults write dev.ccu
 | `fake-claude.sh` (`FAKE_CLAUDE_FIXTURE`, `FAKE_CLAUDE_ARGS_LOG`, `FAKE_CLAUDE_STDIN_LOG`, `FAKE_CLAUDE_DELAY`) | `Tests/EditorCoreTests/Fixtures/AgentSpike/fake-claude.sh` | Keep. Stands in for `claude` in tests and in app checks (`-PreSettingsPath` with `agent.claude.binary` pointing at it) so no real CLI runs. |
 | `fake-gh.sh` (state in `/tmp/pre-fake-gh` or `FAKE_GH_DIR`: `auth`, `prs.json`, `review-threads.json`, `reviews`, `create`, `delay`, `logs/<job id>.txt`; logs `args.log`, `body.txt`) | `Tests/EditorCoreTests/Fixtures/gh/fake-gh.sh` | Keep. Stands in for `gh` (auth status, pr list, pr create, run view --log-failed, api graphql reviewThreads) in Pre Dev checks via `-PreGHExecutable`. |
 | `PRE_LIVE_AFM3=1` | `Tests/EditorCoreTests/InterfaceIntelligenceTests.swift`, `Tests/EditorCoreTests/LiveGroundingBenchmark.swift` | Keep. Opt-in live on-device model benchmarks (intent and search grounding); off by default so tests never depend on the model. |
+| `pre-host-probe` (`scripts/build-linux.sh`, `scripts/probe-linux.sh`) | `Sources/PreHostProbe/PreHostProbe.swift`, `Package.swift` | Proves portable `PreCore`/`PreExecution` cross-build and bare-metal Linux execution on `nuc` for Step 18. Replace with `pre-server` capability probe in Steps 20–21. |
 
 `ChatProvider.fixture` and `FixtureChatAdapter` (`Sources/EditorCore/ChatAdapters.swift`) replay a scripted reply for tests; the model picker no longer offers them (human, 2026-12-07). Keep for tests.
 

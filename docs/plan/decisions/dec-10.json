@@ -1,6 +1,6 @@
 {
   "archived" : false,
-  "body" : "Agents can use existing SDKs and simulator tools on this Mac once the scripted build works. No Xcode installation or Xcode project. Keep the Mac CLT path intact. Use Linux CI or a provisioned host for Linux evidence. Human checks signing, physical inputs, provider behavior and suspension. Record missing hardware explicitly.",
+  "body" : "Agents can use existing SDKs and simulator tools on this Mac once the scripted build works. No Xcode installation or Xcode project. Keep the Mac CLT path intact. Cross-build Linux targets from macOS with a user-space swift.org toolchain (~/.swiftly, --no-modify-profile) and the Static Linux SDK (musl), then execute and verify artifacts on bare-metal nuc (CachyOS x86_64) or Linux CI. Human checks signing, physical inputs, provider behavior and suspension. Record missing hardware explicitly.",
   "id" : "dec-10",
   "schemaVersion" : 1,
   "status" : "decided",
@@ -10,6 +10,6 @@
     "9"
   ],
   "title" : "Use the installed toolchain for simulator checks and independent Linux builds",
-  "updatedAt" : "2026-12-18T03:54:55.042Z",
-  "updatedBy" : "agent:codex"
+  "updatedAt" : "2026-12-19T00:06:07.979Z",
+  "updatedBy" : "agent:antigravity"
 }

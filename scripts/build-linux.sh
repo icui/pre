@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT_DIR"
+
+SWIFTLY="${SWIFTLY_HOME_DIR:-$HOME/.swiftly}/bin/swiftly"
+SWIFT_VERSION="${PRE_LINUX_SWIFT_VERSION:-6.4.4}"
+ARCH="${PRE_LINUX_ARCH:-x86_64}"
+CONFIGURATION="${PRE_LINUX_CONFIGURATION:-release}"
+PRODUCT="${PRE_LINUX_PRODUCT:-pre-host-probe}"
+SDK="${ARCH}-swift-linux-musl"
+SCRATCH_DIR="$ROOT_DIR/.build/linux-${ARCH}"
+
+if [ ! -x "$SWIFTLY" ]; then
+    echo "error: swiftly not found at $SWIFTLY" >&2
+    echo "Install swiftly and Swift $SWIFT_VERSION + Static Linux SDK (see .agents/skills/native-editor/references/toolchain-and-titlebar.md)." >&2
+    exit 1
+fi
+
+echo "Building $PRODUCT ($CONFIGURATION, $SDK, Swift $SWIFT_VERSION)..."
+BUILD_ARGS=(
+    -c "$CONFIGURATION"
+    --product "$PRODUCT"
+    --scratch-path "$SCRATCH_DIR"
+    --swift-sdk "$SDK"
+)
+if [ "${PRE_SWIFTPM_DISABLE_SANDBOX:-0}" = "1" ]; then
+    BUILD_ARGS+=(--disable-sandbox)
+fi
+
+"$SWIFTLY" run "+${SWIFT_VERSION}" swift build "${BUILD_ARGS[@]}"
+BIN_DIR="$("$SWIFTLY" run "+${SWIFT_VERSION}" swift build "${BUILD_ARGS[@]}" --show-bin-path)"
+
+OUT_DIR="$ROOT_DIR/build/linux-${ARCH}"
+mkdir -p "$OUT_DIR"
+cp "$BIN_DIR/$PRODUCT" "$OUT_DIR/$PRODUCT"
+chmod +x "$OUT_DIR/$PRODUCT"
+
+echo "Built $OUT_DIR/$PRODUCT"
+shasum -a 256 "$OUT_DIR/$PRODUCT"
+ls -lh "$OUT_DIR/$PRODUCT"

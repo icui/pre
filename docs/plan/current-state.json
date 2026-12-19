@@ -4,7 +4,7 @@
   ],
   "next" : "",
   "schemaVersion" : 1,
-  "summary" : "Implementation has not started. 36 release steps. Step 38 proves the localhost round trip before full Mac transport and isolation. Step 37 then proves local isolation before production transfer in 31. Steps 29 and 36 separate capture and application. Step 9 checks six combinations. Step 30 stays low and 14 deferred. Simulator build script and Linux runner remain unproven.",
-  "updatedAt" : "2026-12-18T22:25:31.375Z",
-  "updatedBy" : "human"
+  "summary" : "Steps 16, 17 and 18 are done: Mac CLT, iPad simulator, shared PreExecution service, and Linux Static Linux SDK (musl) cross-build + bare-metal nuc probe are proven. 33 release steps remain. Step 38 proves the localhost round trip before full Mac transport and isolation. Step 37 then proves local isolation before production transfer in 31. Steps 29 and 36 separate capture and application. Step 9 checks six combinations. Step 30 stays low and 14 deferred.",
+  "updatedAt" : "2026-12-19T00:06:08.480Z",
+  "updatedBy" : "agent:antigravity"
 }

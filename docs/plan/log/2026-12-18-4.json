@@ -1,0 +1,13 @@
+{
+  "archived" : false,
+  "body" : "Added PreCore and PreExecution with distinct worktree and run IDs, validated relative paths, snapshots and change sets, capabilities, typed errors and process events. Routed Mac tasks through the in-process service while retaining the SwiftTerm UI. Isolated macOS process control.\n\nUsing DEVELOPER_DIR=/Library/Developer/CommandLineTools, swift build --target PreExecution and swift build passed. swift package dump-package and import inspection showed PreExecution depends only on PreCore, with Darwin imports guarded by #if os(macOS). timeout 180 scripts/test.sh --filter 'ExecutionServiceTests|ProcessRunnerTests' passed all 22 tests. The offline fixture streamed stdout and stderr, detached, reattached, stopped and returned a cancelled result without Pre Server or SSH.\n\nManual check remaining in Pre Dev. Run an interactive task, confirm input and output, then try Stop and Rerun. Local runs depend on Pre staying open. Linux compilation follows in Step 18.",
+  "createdAt" : "2026-12-18T23:37:57.427Z",
+  "id" : "2026-12-18-4",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+    "17"
+  ],
+  "title" : "Shared execution service verified on Mac",
+  "updatedAt" : "2026-12-18T23:37:57.427Z",
+  "updatedBy" : "agent:codex"
+}
