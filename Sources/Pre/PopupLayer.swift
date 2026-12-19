@@ -476,18 +476,7 @@ struct EntryCardContent: View {
     }
 
     private var title: some View {
-        Label {
-            Text(entry?.title ?? "Pane")
-                .italic(isProvisionalPane)
-        } icon: {
-            EntryIconView(entry: entry, isInPane: false, size: 13)
-                .symbolRenderingMode(.monochrome)
-                .foregroundStyle(Color(nsColor: .paneSecondaryLabel))
-        }
-            .lineLimit(1)
-            .font(.headline)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-            .contentShape(Rectangle())
+        PaneTitle(entry: entry, provisional: isProvisionalPane, iconColor: Color(nsColor: .paneSecondaryLabel))
     }
 }
 

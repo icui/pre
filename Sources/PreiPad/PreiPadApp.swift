@@ -42,12 +42,17 @@ struct IPadCommands: Commands {
     @ObservedObject var model: IPadModel
 
     var body: some Commands {
+        CommandGroup(replacing: .appSettings) {
+            button(.settings)
+        }
         CommandGroup(replacing: .saveItem) {
             button(.save)
             button(.close)
         }
         CommandGroup(after: .sidebar) {
             Divider()
+            button(.unifiedInput)
+            button(.togglePreview)
             button(.splitRight)
             button(.splitLeft)
             button(.splitAbove)

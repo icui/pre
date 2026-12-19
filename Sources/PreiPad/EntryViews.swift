@@ -88,8 +88,23 @@ private struct ExplorerRow: View {
         let entry = model.entry(for: node.url, isDirectory: node.isDirectory)
         Button("Open", systemImage: "arrow.up.forward.square") { model.openFromView(entry, inPopup: inPopup) }
         Button("Open in Pane", systemImage: "rectangle.inset.filled") { model.open(entry) }
-        Button("Open to the Right", systemImage: "rectangle.righthalf.inset.filled") { model.open(entry, splitting: .right) }
-        Button("Open Below", systemImage: "rectangle.bottomhalf.inset.filled") { model.open(entry, splitting: .bottom) }
+        OpenInSplitButtons(entry: entry)
+    }
+}
+
+struct OpenInSplitButtons: View {
+    @EnvironmentObject private var model: IPadModel
+    let entry: SmartEntry
+
+    var body: some View {
+        action(.openRight, .right, "rectangle.righthalf.inset.filled")
+        action(.openLeft, .left, "rectangle.lefthalf.inset.filled")
+        action(.openAbove, .top, "rectangle.tophalf.inset.filled")
+        action(.openBelow, .bottom, "rectangle.bottomhalf.inset.filled")
+    }
+
+    private func action(_ command: EditorCommand, _ edge: MainAreaLayout.Edge, _ symbol: String) -> some View {
+        Button(command.descriptor.title, systemImage: symbol) { model.open(entry, splitting: edge) }
     }
 }
 
@@ -137,7 +152,9 @@ struct FileContent: View {
             }
         case .open?:
             if let buffer = model.buffers[url] {
-                if buffer.canWrite {
+                if model.previews.contains(url) {
+                    MarkdownPreview(text: buffer.text)
+                } else if buffer.canWrite {
                     TextEditor(text: model.binding(for: url))
                         .font(.system(.body, design: .monospaced))
                         .autocorrectionDisabled()
@@ -161,6 +178,27 @@ struct FileContent: View {
                     }
                 }
             }
+        }
+    }
+}
+
+private struct MarkdownPreview: View {
+    let text: String
+    @State private var blocks: [ChatMarkdownBlock] = []
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 10) {
+                ForEach(blocks.indices, id: \.self) { index in
+                    MarkdownBlockView(block: blocks[index], index: index)
+                }
+            }
+            .textSelection(.enabled)
+            .padding()
+        }
+        .task(id: text) {
+            let parsed = await Task.detached { [text] in ChatMarkdownBlock.parse(text) }.value
+            if !Task.isCancelled { blocks = parsed }
         }
     }
 }

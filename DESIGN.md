@@ -21,6 +21,8 @@ Everything the user can look at is a smart entry in one sidebar. A deterministic
 
 ## Target architecture for Mac and iPad
 
+**Use the current Mac Pre workspace as the iPad UX reference.** Keep the same layout, visual hierarchy, labels, commands, defaults and placement rules for supported features. Share SwiftUI components and behavior. Adapt controls where touch targets, available space, keyboard handling or system services such as Files require it. Check each feature side by side on both clients before calling it complete.
+
 Every workspace is a local folder on Mac or iPad. Files, drafts, search, settings, plans, chat history and Git belong to that client. Ordinary folders work without Git. To start from an existing repository on an execution host, clone it locally. Pre does not browse or edit a remote filesystem over SSH.
 
 Mac can run tools locally. Both clients can send a Git snapshot over SSH to Pre Server on macOS or Linux for a build, terminal or subscription CLI agent. Show the destination, history scope and working changes before transfer. Include untracked files and unsaved content only by choice. Preserve local branches, index and remotes. Shared execution services handle both targets. Only execution services and their protocol need Linux support.

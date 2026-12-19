@@ -2,9 +2,9 @@
   "needsHumanCheck" : [
 
   ],
-  "next" : "",
+  "next" : "Verify step 2 with offline fixtures in Pre Dev and the iPad simulator. Check previews, splits, popups, command navigation and Recents. Reopen an entry from another location and confirm it appears only once. Check resizing and keyboard focus in the simulator. Record results before closing step 2. Repeat on hardware in step 43.",
   "schemaVersion" : 1,
-  "summary" : "Steps 16, 17, 18, 1 and 19 are done. Mac and simulator builds, shared execution, Linux build and host probe, local Mac folders and offline iPad folder support are verified. Hardware checks remain separate. Step 39 covers installation and Files. Step 40 validates Git storage before 12, step 41 measures TextKit before 3 and step 42 verifies SSH reconnect. Steps 43–45 cover interaction, Git workflows and final hardware verification. Step 46 is optional and low priority. Keep 14 deferred pending a pass and separate decision. Preserve the localhost proof in 38 and local isolation in 37 before production transfer in 31. Step 29 captures changes and 36 applies them.",
-  "updatedAt" : "2026-12-19T02:15:07.386Z",
-  "updatedBy" : "human"
+  "summary" : "Steps 16, 17, 18, 1 and 19 are done for builds, shared execution and local folders. Steps 20, 38, 21, 22, 11 and 23 are also done for server deployment, localhost SSH, Mac and iPad connections and simulator Git validation.\n\nStep 2 is started. Both prerequisites are done. Shared workspace UI, command routing and iPad pane navigation are committed. Cross-client interaction checks remain unconfirmed. Step 24 owns gesture parity.\n\nHardware checks remain separate. Step 39 covers installation and Files, 40 Git storage before 12, 41 TextKit measurements before 3, 42 SSH reconnect and 43–45 interaction, Git and release checks. Step 46 is optional. Keep 14 deferred pending a pass and separate decision. Preserve the localhost proof in 38 and local isolation in 37 before production transfer in 31. Step 29 captures changes and 36 applies them.",
+  "updatedAt" : "2026-12-19T20:58:41.348Z",
+  "updatedBy" : "agent:codex"
 }

@@ -160,20 +160,23 @@ private struct EntrySidebar: View {
             } else {
                 let list = model.sidebar
                 List {
-                    Section {
-                        ForEach(list.visiblePersistent) { row($0) }
-                    }
-                    Section {
+                    ForEach(list.visiblePersistent) { row($0) }
+                    if !list.recent.isEmpty {
+                        Rectangle()
+                            .fill(.separator)
+                            .frame(height: 1)
+                            .listRowInsets(EdgeInsets(top: 0, leading: 12, bottom: 0, trailing: 12))
+                            .listRowSeparator(.hidden)
+                            .accessibilityHidden(true)
                         ForEach(list.recent) { row($0) }
                     }
                 }
                 .listStyle(.sidebar)
+                .environment(\.defaultMinListRowHeight, 8)
             }
         }
         .navigationTitle(model.selectedProject.flatMap { model.library.project($0)?.name } ?? "Project")
-        .toolbar {
-            Button("Pre User Guide", systemImage: "book") { model.perform(.userGuide) }
-        }
+        .navigationBarTitleDisplayMode(.inline)
     }
 
     private func row(_ entry: SmartEntry) -> some View {
@@ -183,19 +186,40 @@ private struct EntrySidebar: View {
             model.open(entry)
         } label: {
             SmartEntryLabel(entry: entry, selected: selected, emphasized: false,
-                            isInPane: model.area.layout.pane(containing: entry.id) != nil)
+                            isInPane: model.area.layout.pane(containing: entry.id) != nil,
+                            modeSymbol: entry.url.map { model.previews.contains($0) } == true ? "eye" : nil)
+                .frame(minHeight: 36)
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel(entry.accessibilityLabel(modeLabel: nil, outsideLocation: nil, rankingReason: nil))
         }
-        .listRowBackground(selected ? Color.accentColor.opacity(0.15) : nil)
+        .listRowBackground(
+            RoundedRectangle(cornerRadius: 12)
+                .fill(selected ? Color.secondary.opacity(0.16) : .clear)
+        )
+        .swipeActions(edge: .leading) {
+            if entry.kind != .mainFolder { pinAction(entry) }
+        }
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            if let url = entry.url, model.buffers[url]?.isEdited == true {
+                Button("Save", systemImage: "square.and.arrow.down") { model.save(url) }
+            } else if !entry.isPersistent {
+                Button("Close", systemImage: "xmark") { model.closeEntry(entry.id) }
+            }
+        }
         .foregroundStyle(.primary)
         .contextMenu {
-            Button("Open to the Right", systemImage: "rectangle.righthalf.inset.filled") { model.open(entry, splitting: .right) }
-            Button("Open Below", systemImage: "rectangle.bottomhalf.inset.filled") { model.open(entry, splitting: .bottom) }
+            if entry.kind != .mainFolder { pinAction(entry) }
+            OpenInSplitButtons(entry: entry)
             if !entry.isPersistent {
                 Divider()
                 Button("Close", systemImage: "xmark", role: .destructive) { model.closeEntry(entry.id) }
             }
+        }
+    }
+
+    private func pinAction(_ entry: SmartEntry) -> some View {
+        Button(entry.isPersistent ? "Unpin" : "Pin", systemImage: entry.isPersistent ? "pin.slash" : "pin") {
+            model.togglePin(entry)
         }
     }
 }

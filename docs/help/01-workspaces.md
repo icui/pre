@@ -122,9 +122,17 @@ On iPad, the **Projects** list has two kinds of folders:
 
 Tap a project to open it. The sidebar then lists its entries, as on the Mac: the project's folder at the top, then the files, folders and guide you opened, most recent first. Tap **‹** to go back to Projects. A file with unsaved edits shows a dot.
 
-Entries open where they would on the Mac. A file or folder opens in a pane, and the **Pre User Guide** opens as a popup over the panes. Tap **Expand to Pane** to dock it, or tap outside it to dismiss it. In a folder's explorer, tap a file to open it in that pane's layout. From a popup, it opens as another popup in front. Touch and hold a row for **Open in Pane**, **Open to the Right** and **Open Below**.
+Swipe right on a recent entry to **Pin** it above the divider. Swipe right again to **Unpin**. Swipe left to save an edited file or close an unpinned entry. Touch and hold a sidebar entry to open it in a split to the left, right, above or below.
 
-Each pane's header has **‹ ›** for its history, **⋯** to split it right or below or close the split, and **×** to close it. Tap a pane to focus it; with a hardware keyboard, the Mac shortcuts work (**⌘D** Split Right, **⇧⌘D** Split Below, **⌘W** Close Pane, **⌘Return** Expand Popup, **⌘S** Save). Drag the gap between two panes to resize them, or double-tap it to make them even. An empty pane offers the project's entries to open there.
+Tap the command bar or press **⌘L** to search recent entries, files and folders in the project root or folders already browsed, and available commands. Use ↑ and ↓ to select a match and Return to open it. The **⋯** workspace menu opens **Settings** (**⌘,**), **Quick Start** and the **Pre User Guide**. In Settings, choose whether utilities and command bar entries open as popups. These switches apply across projects on this iPad.
+
+Entries open where they would on the Mac by default. A file or folder opens in a pane, and the **Pre User Guide** opens as a popup over the panes. Tap **Expand to Pane** to dock it, or tap outside it to dismiss it. In a folder's explorer, tap a file to open it in that pane's layout. From a popup, it opens as another popup in front. Touch and hold an explorer row to choose **Open in Pane** or any of the four split directions.
+
+For Markdown, switch between **File** and **Preview** in the header or press **⇧⌘P**. Preview includes unsaved edits. Press Escape to dismiss a popup.
+
+An italic pane title marks a provisional entry. Double-tap the title to keep it. Tap **Save** in an edited file’s header to write it to disk.
+
+Each pane's header has **‹ ›** for its history, **⋯** to split it in any direction or close the split, and **×** to close it. In a narrow pane, tap **⋯** for the header actions. Tap a pane to focus it; with a hardware keyboard, the Mac shortcuts work (**⌘D** Split Right, **⇧⌘D** Split Below, **⌘W** Close Pane, **⌘Return** Expand Popup, **⌘S** Save). Drag the gap between two panes to resize them, or double-tap it to make them even. An empty pane offers the project's entries to open there.
 
 The iPad remembers each project's panes and recent entries for itself, separately from the Mac and outside the project folder, and restores them when you reopen the project. Edits you haven't saved stay in place while Pre is open, even if you switch files or projects. Press **⌘S** to save the focused file.
 

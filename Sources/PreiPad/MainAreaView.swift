@@ -39,7 +39,19 @@ struct MainAreaView: View {
                 }
                 .animation(.snappy(duration: 0.2), value: model.area.popups.map(\.entry))
             }
-            .toolbar(.hidden, for: .navigationBar)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .principal) { WorkspaceCommandBar() }
+                ToolbarItem(placement: .primaryAction) {
+                    Menu {
+                        Button("Settings…", systemImage: "gearshape") { model.perform(.settings) }
+                        Button("Pre User Guide", systemImage: "book") { model.perform(.userGuide) }
+                        Button("Quick Start", systemImage: "lightbulb") { model.perform(.quickStart) }
+                    } label: {
+                        Label("Workspace", systemImage: "ellipsis.circle")
+                    }
+                }
+            }
             .confirmationDialog(model.conflict.map { "“\($0.lastPathComponent)” changed since you opened it." } ?? "",
                                 isPresented: Binding(get: { model.conflict != nil }, set: { if !$0 { model.conflict = nil } }),
                                 titleVisibility: .visible) {
@@ -93,14 +105,7 @@ private struct PaneView: View {
         VStack(spacing: 0) {
             if let entryID {
                 let entry = model.entry(id: entryID)
-                PaneHeader(entry: entry, title: entry?.title ?? "Unavailable", focused: focused && showsFocus) {
-                    let layout = model.area.layout
-                    let back = layout.destinations(in: pane, forward: false)
-                    let forward = layout.destinations(in: pane, forward: true)
-                    Button("Back", systemImage: "chevron.left") { model.navigate(in: pane, offset: -1) }
-                        .disabled(back.isEmpty)
-                    Button("Forward", systemImage: "chevron.right") { model.navigate(in: pane, offset: 1) }
-                        .disabled(forward.isEmpty)
+                PaneHeader(entry: entry, pane: pane) {
                     LayoutMenu(pane: pane)
                     Button("Close Pane", systemImage: "xmark") { model.close(pane) }
                 }
@@ -127,29 +132,71 @@ private struct PaneView: View {
 
 /// The shared pane header: icon, title and trailing actions.
 private struct PaneHeader<Actions: View>: View {
+    @EnvironmentObject private var model: IPadModel
     let entry: SmartEntry?
-    let title: String
-    let focused: Bool
+    let pane: MainAreaLayout.PaneID?
     @ViewBuilder let actions: () -> Actions
 
     var body: some View {
-        HStack(spacing: 6) {
-            if let entry {
-                SmartEntryIcon(entry: entry, isInPane: true, emphasized: false)
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) {
+                history
+                title.frame(minWidth: 94, idealWidth: 94)
+                fileActions
+                actions()
             }
-            Text(title)
-                .font(.headline)
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .foregroundStyle(focused ? Color.primary : Color.secondary)
-            Spacer(minLength: 8)
-            actions()
-                .labelStyle(.iconOnly)
-                .buttonStyle(.borderless)
-                .foregroundStyle(.secondary)
+            HStack(spacing: 6) {
+                title
+                Menu {
+                    history
+                    fileActions
+                    actions()
+                } label: {
+                    Label("Pane Actions", systemImage: "ellipsis.circle")
+                }
+            }
         }
+        .labelStyle(.iconOnly)
+        .buttonStyle(.borderless)
+        .foregroundStyle(.secondary)
         .padding(.horizontal, 10)
-        .frame(height: 40)
+        .frame(height: 44)
+    }
+
+    private var title: some View {
+        PaneTitle(entry: entry, provisional: pane.map { model.area.layout.isProvisional($0) } ?? false)
+            .foregroundStyle(.primary)
+            .labelStyle(.titleAndIcon)
+            .onTapGesture(count: 2) { if let pane { model.commitProvisional(pane) } }
+    }
+
+    @ViewBuilder private var history: some View {
+        if let pane {
+            let layout = model.area.layout
+            Button("Back", systemImage: "chevron.left") { model.navigate(in: pane, offset: -1) }
+                .disabled(layout.destinations(in: pane, forward: false).isEmpty)
+            Button("Forward", systemImage: "chevron.right") { model.navigate(in: pane, offset: 1) }
+                .disabled(layout.destinations(in: pane, forward: true).isEmpty)
+        }
+    }
+
+    @ViewBuilder private var fileActions: some View {
+        if let url = entry?.url, model.canPreview(url) {
+            Picker("File view", selection: Binding(
+                get: { model.previews.contains(url) },
+                set: { preview in
+                    if preview { model.previews.insert(url) } else { model.previews.remove(url) }
+                }
+            )) {
+                Label("File", systemImage: "doc.text").tag(false)
+                Label("Preview", systemImage: "eye").tag(true)
+            }
+            .pickerStyle(.segmented)
+            .frame(width: 84)
+        }
+        if let url = entry?.url, model.buffers[url]?.isEdited == true {
+            Button("Save", systemImage: "square.and.arrow.down") { model.save(url) }
+        }
     }
 }
 
@@ -160,6 +207,8 @@ private struct LayoutMenu: View {
     var body: some View {
         Menu {
             Button("Split Right", systemImage: "rectangle.righthalf.inset.filled") { split(.right) }
+            Button("Split Left", systemImage: "rectangle.lefthalf.inset.filled") { split(.left) }
+            Button("Split Above", systemImage: "rectangle.tophalf.inset.filled") { split(.top) }
             Button("Split Below", systemImage: "rectangle.bottomhalf.inset.filled") { split(.bottom) }
             if model.area.layout.slots.count > 1 {
                 Divider()
@@ -183,6 +232,17 @@ private struct BlankPane: View {
 
     var body: some View {
         VStack(spacing: 12) {
+            if let pane {
+                HStack {
+                    Spacer()
+                    LayoutMenu(pane: pane)
+                    if model.area.layout.slots.count > 1 {
+                        Button("Close Split", systemImage: "xmark") { model.close(pane, collapseSlot: true) }
+                    }
+                }
+                .labelStyle(.iconOnly)
+                .foregroundStyle(.secondary)
+            }
             Spacer(minLength: 0)
             let entries = Array(model.sidebar.visibleEntries.prefix(6))
             ForEach(entries) { entry in
@@ -195,11 +255,6 @@ private struct BlankPane: View {
                 }
                 .buttonStyle(.bordered)
                 .foregroundStyle(.primary)
-            }
-            if let pane, model.area.layout.slots.count > 1 {
-                Button("Close Split", systemImage: "xmark.rectangle") { model.close(pane, collapseSlot: true) }
-                    .buttonStyle(.borderless)
-                    .padding(.top, 4)
             }
             Spacer(minLength: 0)
         }
@@ -229,9 +284,10 @@ private struct PopupCard: View {
                 .accessibilityLabel("Dismiss popup")
                 .accessibilityAddTraits(.isButton)
             VStack(spacing: 0) {
-                PaneHeader(entry: entry, title: entry?.title ?? "Unavailable", focused: true) {
+                PaneHeader(entry: entry, pane: nil) {
                     Button("Expand to Pane", systemImage: "arrow.up.left.and.arrow.down.right") { model.expandPopup() }
                     Button("Close", systemImage: "xmark") { model.closePopup() }
+                        .keyboardShortcut(.cancelAction)
                 }
                 Divider()
                 EntryContent(entryID: entryID, pane: nil, inPopup: true)
@@ -265,6 +321,8 @@ private struct EntryContent: View {
                 if let url = entry.url { ExplorerView(root: url, inPopup: inPopup) }
             case .file:
                 if let url = entry.url { FileContent(url: url, pane: pane) }
+            case .settings:
+                WorkspaceSettings()
             case .help:
                 GuideView(library: model.guide)
             default:

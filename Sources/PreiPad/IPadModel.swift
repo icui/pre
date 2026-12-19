@@ -50,7 +50,29 @@ final class IPadModel: ObservableObject {
     /// Files, folders and utilities opened in this project, most recent first: the sidebar's
     /// dynamic entries.
     @Published private(set) var recent = RecentFiles() { didSet { saveLayout() } }
-    let settings: ResolvedSettings
+    @Published private(set) var settings: ResolvedSettings
+    @Published var showingCommands = false
+    @Published var previews: Set<URL> = []
+
+    func canPreview(_ url: URL) -> Bool {
+        buffers[url] != nil && FilePreviewCatalog.builtIn.descriptor(for: url)?.id == "markdown"
+    }
+
+    private var activeURL: URL? {
+        area.activeEntry.flatMap { entry(id: $0)?.url }
+    }
+
+
+    func set(_ key: SettingKey<Bool>, to value: Bool) {
+        let url = SettingsFile.globalURL()
+        do {
+            try SettingsFile.update(key: key.rawValue, value: .bool(value), in: url)
+            settings = ResolvedSettings(global: SettingsFile.load(url: url, kind: .global))
+        } catch {
+            message = error.localizedDescription
+        }
+    }
+
     let commands = CommandRegistry()
     let guide = GuideLibrary()
     private let layoutsFolder: URL
@@ -138,12 +160,20 @@ final class IPadModel: ObservableObject {
     /// The project's own folder, pinned at the top of the sidebar.
     var mainEntry: SmartEntry? { workspace.map { .mainFolder($0.root) } }
 
+    @Published private(set) var pins = SidebarPins() { didSet { saveLayout() } }
+
+    func togglePin(_ entry: SmartEntry) {
+        guard entry.id != mainEntry?.id else { return }
+        pins.toggle(entry.id, defaultPersistent: false)
+    }
+
     var sidebar: SidebarList {
-        SidebarList(entries: [mainEntry].compactMap { $0 } + recent.entries)
+        SidebarList(entries: pins.apply(to: [mainEntry].compactMap { $0 } + recent.entries))
     }
 
     func entry(id: SmartEntry.ID) -> SmartEntry? {
         if id == mainEntry?.id { return mainEntry }
+        if id == SmartEntry.settingsID { return .settings() }
         if id == SmartEntry.userGuide.id { return .userGuide }
         if let entry = recent.entries.first(where: { $0.id == id }) { return entry }
         // Closed from the sidebar but still in a pane's history.
@@ -171,9 +201,9 @@ final class IPadModel: ObservableObject {
 
     /// A sidebar row or a menu command: utilities open as popups when Settings say so,
     /// everything else in a pane, by the same rule as the Mac.
-    func open(_ entry: SmartEntry, splitting edge: MainAreaLayout.Edge? = nil) {
+    func open(_ entry: SmartEntry, splitting edge: MainAreaLayout.Edge? = nil, fromCommandBar: Bool = false) {
         record(entry)
-        if edge == nil, EntryPlacement.opensAsPopup(entry, in: area.layout, settings: settings) {
+        if edge == nil, EntryPlacement.opensAsPopup(entry, in: area.layout, settings: settings, fromCommandBar: fromCommandBar) {
             if !area.popups.contains(where: { $0.entry == entry.id }) { area.closeAllPopups() }
             area.openPopup(entry)
             return
@@ -233,13 +263,18 @@ final class IPadModel: ObservableObject {
 
     /// Takes an entry out of the sidebar and the main area (a row's Close).
     func closeEntry(_ id: SmartEntry.ID) {
+        if let url = entry(id: id)?.url { previews.remove(url) }
         area.remove(id)
         recent.remove(id)
     }
 
     private func record(_ entry: SmartEntry) {
         guard entry.id != mainEntry?.id else { return }
-        recent.record(entry, preserving: area.shownEntries)
+        // Store the raw entry. Only the sidebar applies pin overrides and live badges.
+        var raw = entry
+        raw.isPersistent = false
+        raw.badge = nil
+        recent.record(raw, preserving: area.shownEntries.union(pins.pinned))
         if entry.kind == .file, let url = entry.url { load(url) }
     }
 
@@ -247,13 +282,14 @@ final class IPadModel: ObservableObject {
 
     /// Window commands the iPad offers, with the Mac's titles and shortcuts.
     static let menuCommands: [EditorCommand] = [
-        .save, .close, .closeSplit, .expandPopup, .splitRight, .splitLeft, .splitAbove, .splitBelow,
-        .resetSplitSizes, .userGuide, .quickStart
+        .save, .togglePreview, .close, .closeSplit, .expandPopup, .splitRight, .splitLeft, .splitAbove, .splitBelow,
+        .resetSplitSizes, .settings, .userGuide, .quickStart
     ]
 
     func available(_ command: EditorCommand) -> Bool {
         let layout = area.layout
         switch command {
+        case .togglePreview: return activeURL.map { canPreview($0) } ?? false
         case .save:
             guard let id = area.activeEntry, let url = entry(id: id)?.url else { return false }
             return buffers[url]?.isEdited == true && buffers[url]?.canWrite == true
@@ -262,7 +298,7 @@ final class IPadModel: ObservableObject {
         case .expandPopup: return area.popup != nil
         case .splitRight, .splitLeft, .splitAbove, .splitBelow: return workspace != nil
         case .resetSplitSizes: return !layout.splitFractions.isEmpty
-        case .userGuide, .quickStart: return workspace != nil
+        case .settings, .unifiedInput, .userGuide, .quickStart: return workspace != nil
         default: return false
         }
     }
@@ -270,6 +306,8 @@ final class IPadModel: ObservableObject {
     func perform(_ command: EditorCommand) {
         guard available(command) else { return }
         switch command {
+        case .togglePreview:
+            if let activeURL { previews.formSymmetricDifference([activeURL]) }
         case .save:
             if let id = area.activeEntry, let url = entry(id: id)?.url { save(url) }
         case .close:
@@ -282,6 +320,8 @@ final class IPadModel: ObservableObject {
         case .splitAbove: split(.top)
         case .splitBelow: split(.bottom)
         case .resetSplitSizes: area.resetAllSplitFractions()
+        case .unifiedInput: showingCommands = true
+        case .settings: open(.settings())
         case .userGuide, .quickStart:
             guide.selectQuickStart(command == .quickStart)
             open(.userGuide)
@@ -302,12 +342,16 @@ final class IPadModel: ObservableObject {
         var area: MainAreaState
         /// Recent entry IDs, most recent first.
         var recent: [String]
+        var pinned: [String]
     }
 
     /// Reads this device's layout for the project, keeping only entries that still exist.
     private func restoreLayout(_ id: Identity<Workspace>?) {
         isRestoring = true
         defer { isRestoring = false }
+        previews.removeAll()
+        pins = SidebarPins()
+        showingCommands = false
         fileStates = [:]
         listings = [:]
         guard let id, let workspace,
@@ -319,9 +363,10 @@ final class IPadModel: ObservableObject {
         var restored = RecentFiles()
         for id in stored.recent.reversed() {
             if let entry = Self.entry(fromStoredID: id, root: workspace.root) {
-                restored.record(entry, preserving: stored.area.shownEntries)
+                restored.record(entry, preserving: stored.area.shownEntries.union(stored.pinned))
             }
         }
+        pins = SidebarPins(pinned: stored.pinned.filter { restored.index(of: $0) != nil })
         recent = restored
         var area = stored.area
         area.prune { id in id == mainEntry?.id || restored.entries.contains { $0.id == id } }
@@ -345,6 +390,7 @@ final class IPadModel: ObservableObject {
     }
 
     private static func entry(fromStoredID id: String, root: URL) -> SmartEntry? {
+        if id == SmartEntry.settingsID { return .settings() }
         if id == SmartEntry.userGuide.id { return .userGuide }
         let isFolder = id.hasPrefix("folder:")
         guard isFolder || id.hasPrefix("file:") else { return nil }
@@ -357,7 +403,7 @@ final class IPadModel: ObservableObject {
     private func saveLayout() {
         guard !isRestoring, let id = selectedProject, folder != nil else { return }
         guard let root = workspace.map({ FileNode.canonical($0.root).path }) else { return }
-        let stored = StoredLayout(root: root, area: area, recent: recent.entries.map(\.id))
+        let stored = StoredLayout(root: root, area: area, recent: recent.entries.map(\.id), pinned: pins.pinned)
         let encoder = JSONEncoder()
         encoder.outputFormatting = .withoutEscapingSlashes
         do {
