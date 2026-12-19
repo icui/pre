@@ -1,4 +1,5 @@
 import Foundation
+import PreCore
 
 /// What a person may do with a local file. File access is separate from execution:
 /// `ExecutionService.capabilities` says which runs a host offers, and neither implies the other.
@@ -58,13 +59,13 @@ public struct LocalWorkspace: Sendable {
         guard url.isFileURL else { throw LocalWorkspaceError.notLocal(url.absoluteString) }
         let target = FileNode.canonical(url)
         if target == root { return nil }
-        guard let relative = FileOperations.relativePath(of: target, from: root),
+        guard let relative = FileNode.relativePath(of: target, from: root),
               let path = try? RelativePath(relative) else {
             throw LocalWorkspaceError.outsideRoot(target.path)
         }
         let resolvedRoot = FileNode.canonical(root.resolvingSymlinksInPath())
         let resolved = FileNode.canonical(target.resolvingSymlinksInPath())
-        guard resolved == resolvedRoot || FileOperations.relativePath(of: resolved, from: resolvedRoot) != nil else {
+        guard resolved == resolvedRoot || FileNode.relativePath(of: resolved, from: resolvedRoot) != nil else {
             throw LocalWorkspaceError.outsideRoot(target.path)
         }
         return path

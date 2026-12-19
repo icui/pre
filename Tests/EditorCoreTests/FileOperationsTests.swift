@@ -245,18 +245,18 @@ import Testing
 
     @Test func relativePathInsideAndOutsideRoot() {
         let root = URL(filePath: "/Users/dev/project")
-        #expect(FileOperations.relativePath(
+        #expect(FileNode.relativePath(
             of: URL(filePath: "/Users/dev/project/Sources/Pre/PopupLayer.swift"),
             from: root
         ) == "Sources/Pre/PopupLayer.swift")
-        #expect(FileOperations.relativePath(
+        #expect(FileNode.relativePath(
             of: URL(filePath: "/Users/dev/project/Sources/", directoryHint: .isDirectory),
             from: root
         ) == "Sources")
-        #expect(FileOperations.relativePath(of: root, from: root) == nil)
-        #expect(FileOperations.relativePath(of: URL(filePath: "/Users/dev/project-other/a.swift"), from: root) == nil)
-        #expect(FileOperations.relativePath(of: URL(filePath: "/Users/dev"), from: root) == nil)
-        #expect(FileOperations.relativePath(of: URL(filePath: "/Users/dev/project"), from: URL(filePath: "/")) == "Users/dev/project")
-        #expect(FileOperations.relativePath(of: URL(filePath: "/"), from: URL(filePath: "/")) == nil)
+        #expect(FileNode.relativePath(of: root, from: root) == nil)
+        #expect(FileNode.relativePath(of: URL(filePath: "/Users/dev/project-other/a.swift"), from: root) == nil)
+        #expect(FileNode.relativePath(of: URL(filePath: "/Users/dev"), from: root) == nil)
+        #expect(FileNode.relativePath(of: URL(filePath: "/Users/dev/project"), from: URL(filePath: "/")) == "Users/dev/project")
+        #expect(FileNode.relativePath(of: URL(filePath: "/"), from: URL(filePath: "/")) == nil)
     }
 }

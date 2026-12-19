@@ -1,29 +1,49 @@
 #if os(iOS)
+import PreCore
+import PreFiles
 import SwiftUI
 
 @main
 struct PreiPadApp: App {
+    @StateObject private var model: IPadModel
+
+    init() {
+        SampleFixture.installIfRequested()
+        let library = ProjectLibrary(documents: .documentsDirectory,
+                                     listURL: .applicationSupportDirectory.appending(path: "Projects.json"))
+        _model = StateObject(wrappedValue: IPadModel(library: library))
+    }
+
     var body: some Scene {
         WindowGroup {
-            ContentView()
+            RootView()
+                .environmentObject(model)
         }
     }
 }
 
-private struct ContentView: View {
-    var body: some View {
-        NavigationSplitView {
-            List {
-                Label("Projects", systemImage: "folder")
-                Label("Local Workspace", systemImage: "doc.text")
-            }
-            .navigationTitle("Pre")
-        } detail: {
-            ContentUnavailableView(
-                "Pre for iPad",
-                systemImage: "ipad.landscape",
-                description: Text("Minimal iPad simulator shell.")
-            )
+/// `-PreiPadFixture sample` (simulator checks only, see docs/TEMPORARY.md): writes a small
+/// app-managed project and reopens its README, so a launch shows browsing and editing at once.
+enum SampleFixture {
+    static func installIfRequested() {
+        guard UserDefaults.standard.string(forKey: "PreiPadFixture") == "sample" else { return }
+        let root = URL.documentsDirectory.appending(path: "Sample", directoryHint: .isDirectory)
+        let files = [
+            "README.md": "# Sample\n\nAn app-managed project in On My iPad › Pre.\n",
+            "Sources/App.swift": "import SwiftUI\n\n@main\nstruct App {}\n",
+            "Notes/todo.txt": "Edit me, then press ⌘S.\n"
+        ]
+        for (path, text) in files {
+            let url = root.appending(path: path)
+            guard !FileManager.default.fileExists(atPath: url.path) else { continue }
+            try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? text.write(to: url, atomically: true, encoding: .utf8)
+        }
+        var library = ProjectLibrary(documents: .documentsDirectory,
+                                     listURL: .applicationSupportDirectory.appending(path: "Projects.json"))
+        if let sample = library.projects.first(where: { $0.location == .appManaged(name: "Sample") }) {
+            library.lastOpened = OpenedPlace(project: sample.id, file: try? RelativePath("README.md"))
+            try? library.save()
         }
     }
 }

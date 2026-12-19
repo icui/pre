@@ -572,19 +572,6 @@ public enum FileOperations {
         return result
     }
 
-    /// Returns `url`'s path relative to `root` when `url` lies strictly inside `root`, else `nil`.
-    public static func relativePath(of url: URL, from root: URL) -> String? {
-        let target = FileNode.canonical(url)
-        let base = FileNode.canonical(root)
-        guard target != base else { return nil }
-        if base.path == "/" {
-            return target.path.hasPrefix("/") ? String(target.path.dropFirst()) : nil
-        }
-        let prefix = base.path + "/"
-        guard target.path.hasPrefix(prefix) else { return nil }
-        return String(target.path.dropFirst(prefix.count))
-    }
-
     // MARK: - Helpers
 
     private static func resolveCreationTarget(relative: String, in folder: URL,

@@ -21,6 +21,7 @@ Set with `open "build/Pre Dev.app" --args -Key value` or `defaults write dev.ccu
 | `PreSidebarFixture` (`midTask`, `overflow`, `minimal`, `workspace`) | `WorkspaceWindow.swift`, `PreApp.swift` | Same as Prototype › Sidebar Contents; used by agents for quick looks. | Keep. |
 | `PreIntelligenceFixture` (any name, or `unavailable`) | `Sources/Pre/IntelligenceCoordinator.swift` | Replaces the on-device model with recorded intent and ranking answers, or simulates it being unavailable. | Keep. |
 | `PreGHExecutable` (absolute path) | `ghExecutable` in `Sources/Pre/GitHubWorkspace.swift` | Runs this script instead of `gh`, for GitHub checks with `Tests/EditorCoreTests/Fixtures/gh/fake-gh.sh`. | Keep (agent tool). |
+| `PreiPadFixture` (`sample`) | `SampleFixture` in `Sources/PreiPad/PreiPadApp.swift`; pass after the bundle path to `scripts/launch-ipad-sim.sh` | Writes an app-managed `Sample` project into the simulator app's Documents and reopens its README, for iPad simulator checks without tapping. | Keep while the iPad app has no UI automation. |
 | `PreSwipeDebug` | `Sources/Pre/SwipeController.swift` | Logs swipe frames and state. | Keep. |
 | `PreAnimationScale` | `SwipeController.swift` | Slows or speeds swipe animation for frame-by-frame captures. | Keep. |
 | `PreIntelligenceDebug` | `IntelligenceCoordinator.swift` | Logs on-device model decisions and timing. | Keep. |

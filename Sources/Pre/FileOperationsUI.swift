@@ -463,7 +463,7 @@ extension WorkspaceWindowModel {
     func relativePath(for url: URL) -> String? {
         let canonical = FileNode.canonical(url)
         guard let root = containingFolder(of: canonical) else { return nil }
-        return FileOperations.relativePath(of: canonical, from: root)
+        return FileNode.relativePath(of: canonical, from: root)
     }
 
     func copyToPasteboard(_ string: String) {

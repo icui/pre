@@ -113,6 +113,22 @@ The sidebar shows only the newest past chats and closed terminals. Press **⌘Y*
 
 You can also right-click any past chat or closed terminal in the sidebar and choose **Show All in History**. For commit history, open **Changes** (or right-click a commit in the sidebar and choose **Show Commit History in Changes**).
 
+## Projects on iPad
+
+On iPad, the **Projects** list has two kinds of folders:
+
+- **On This iPad**: folders in Pre's own folder (**On My iPad › Pre** in Files). Tap **+ › New Project…** to create one. Folders you add, rename or delete there in Files show up in Pre the next time you switch back to it.
+- **From Files**: any folder you pick with **+ › Open Folder from Files…**, such as iCloud Drive or another provider. Pre remembers it, so it reopens after a relaunch without picking it again. Touch and hold it to choose the folder again or remove it from the list. Removing it leaves its files alone.
+
+Tap a folder to look inside, and a file to edit it. Press **⌘S** or tap Save to write it. Pre reopens the last project and file when it launches. Edits you haven't saved stay in place while Pre is open, even if you switch files or projects.
+
+Pre won't overwrite something it didn't read:
+
+- If a file changed elsewhere since you opened it, saving asks whether to replace it with your version or discard your changes and reload.
+- A file that isn't downloaded shows **Download** and **Try Again** instead of opening.
+- A file you can't write opens as **Read Only**.
+- If Pre can no longer reach a Files folder (access was removed or the folder moved), the project stays in the list. Choose **Choose Folder Again…** to reconnect it.
+
 ## Install a local build
 
 Run `scripts/install.sh` to build and install Pre locally. It quits Pre, replaces `~/Applications/Pre.app`, and opens it, moving the release app out of `build/`.

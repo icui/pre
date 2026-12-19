@@ -21,7 +21,9 @@ let package = Package(
     targets: [
         .target(name: "PreCore"),
         .target(name: "PreExecution", dependencies: ["PreCore"]),
-        .target(name: "EditorCore", dependencies: ["PreExecution"], path: "Sources/EditorCore"),
+        // Local file access shared by Mac and iPad: listing, text files, folder access and bookmarks.
+        .target(name: "PreFiles", dependencies: ["PreCore"]),
+        .target(name: "EditorCore", dependencies: ["PreExecution", "PreFiles"], path: "Sources/EditorCore"),
         .executableTarget(
             name: "Pre",
             dependencies: ["EditorCore", .product(name: "SwiftTerm", package: "SwiftTerm")],
@@ -29,13 +31,14 @@ let package = Package(
         ),
         .executableTarget(
             name: "PreiPad",
+            dependencies: ["PreCore", "PreFiles"],
             path: "Sources/PreiPad"
         ),
         .executableTarget(name: "PreMCP", dependencies: ["EditorCore"], path: "Sources/PreMCP"),
         .executableTarget(name: "PreHostProbe", dependencies: ["PreExecution"], path: "Sources/PreHostProbe"),
         .testTarget(
             name: "EditorCoreTests",
-            dependencies: ["EditorCore", "PreExecution"],
+            dependencies: ["EditorCore", "PreExecution", "PreFiles"],
             resources: [.copy("Fixtures")]
         )
     ]

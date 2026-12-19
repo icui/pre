@@ -7,6 +7,8 @@ cd "$ROOT_DIR"
 export DEVELOPER_DIR="${PRE_XCODE_DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
 
 APP_DIR="${1:-$ROOT_DIR/build/PreiPad.app}"
+# Anything after the bundle path is passed to the app (e.g. -PreiPadFixture sample).
+APP_ARGS=("${@:2}")
 if [ ! -d "$APP_DIR" ]; then
     echo "error: iPad simulator app bundle not found at $APP_DIR (run scripts/build-ipad-sim.sh first)" >&2
     exit 1
@@ -65,6 +67,6 @@ xcrun simctl boot "$UDID" >/dev/null 2>&1 || true
 xcrun simctl bootstatus "$UDID" -b
 xcrun simctl terminate "$UDID" "$BUNDLE_ID" >/dev/null 2>&1 || true
 xcrun simctl install "$UDID" "$APP_DIR"
-LAUNCH_OUT="$(xcrun simctl launch "$UDID" "$BUNDLE_ID")"
+LAUNCH_OUT="$(xcrun simctl launch "$UDID" "$BUNDLE_ID" ${APP_ARGS[@]+"${APP_ARGS[@]}"})"
 echo "Launched: $LAUNCH_OUT"
 echo "UDID=$UDID"

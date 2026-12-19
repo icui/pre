@@ -12,8 +12,8 @@
   "order" : 12,
   "priority" : "normal",
   "schemaVersion" : 1,
-  "status" : "todo",
+  "status" : "started",
   "title" : "Open an offline iPad folder from Files",
-  "updatedAt" : "2026-12-18T03:54:15.231Z",
-  "updatedBy" : "agent:codex"
+  "updatedAt" : "2026-12-19T00:27:14.890Z",
+  "updatedBy" : "human"
 }

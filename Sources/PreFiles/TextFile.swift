@@ -73,6 +73,12 @@ public struct DiskText: Equatable, Sendable {
     public var text: String
     public var format: TextFormat
     public var digest: DiskDigest
+
+    public init(text: String, format: TextFormat, digest: DiskDigest) {
+        self.text = text
+        self.format = format
+        self.digest = digest
+    }
 }
 
 /// A digest of a file's exact bytes, to tell whether it changed since the buffer last saw it.

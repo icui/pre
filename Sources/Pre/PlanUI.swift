@@ -461,7 +461,7 @@ extension WorkspaceWindowModel {
         panel.allowsMultipleSelection = false
         let finish: (NSApplication.ModalResponse) -> Void = { [weak self] response in
             guard let self, response == .OK, let url = panel.url else { return }
-            guard let relative = FileOperations.relativePath(of: url, from: mainFolder) else {
+            guard let relative = FileNode.relativePath(of: url, from: mainFolder) else {
                 let alert = NSAlert()
                 alert.alertStyle = .warning
                 alert.messageText = "Choose a File Inside This Workspace"
@@ -660,7 +660,7 @@ extension WorkspaceWindowModel {
         panel.allowsMultipleSelection = false
         let finish: (NSApplication.ModalResponse) -> Void = { [weak self] response in
             guard let self, response == .OK, let url = panel.url else { return }
-            guard let relative = FileOperations.relativePath(of: url, from: mainFolder) else {
+            guard let relative = FileNode.relativePath(of: url, from: mainFolder) else {
                 let alert = NSAlert()
                 alert.alertStyle = .warning
                 alert.messageText = "Choose a Folder Inside This Workspace"
