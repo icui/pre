@@ -151,7 +151,7 @@
   "ssh": [
     {
       "exitStatus": 255,
-      "expect": "hostIdentity",
+      "expect": "unknownHostKey",
       "name": "unknown host key",
       "stderr": "No ED25519 host key is known for 10.0.0.174 and you have requested strict checking.\nHost key verification failed.\n"
     },

@@ -1,44 +1,94 @@
 import CryptoKit
 import Foundation
 
-/// Where to reach Pre Server over SSH. Host keys come only from `knownHostsFile`; the user's
-/// own `~/.ssh/config` and known hosts are not read.
+/// Where to reach Pre Server over SSH: an alias from the user's own `~/.ssh/config` (its host
+/// name, user, port, keys, jump hosts and known hosts apply) or a manual destination that reads
+/// no SSH configuration. Either way Pre forces batch mode, strict host key checking and no
+/// forwarding, and never writes to `~/.ssh` itself. A jump host (`ProxyJump`) runs with the
+/// user's own configuration, so its checks are theirs; the destination is still verified strictly.
 public struct SSHDestination: Equatable, Sendable {
-    public var user: String
-    public var host: String
-    public var port: Int
-    public var identityFile: String
-    public var knownHostsFile: String
+    public enum Address: Codable, Hashable, Sendable {
+        case alias(String)
+        case manual(user: String, host: String, port: Int, identityFile: String)
+    }
+
+    /// Which known-hosts files verify the host.
+    public enum KnownHosts: Equatable, Sendable {
+        /// The user's files (from their SSH configuration, or `~/.ssh/known_hosts` for a manual
+        /// destination), the system's, then Pre's own file of keys trusted in Pre.
+        case system(trusted: String)
+        /// Only this file (tests and the localhost proof).
+        case only(String)
+    }
+
+    public var address: Address
+    public var knownHosts: KnownHosts
+
+    public init(address: Address, knownHosts: KnownHosts) {
+        self.address = address
+        self.knownHosts = knownHosts
+    }
 
     public init(user: String, host: String, port: Int = 22, identityFile: String, knownHostsFile: String) {
-        self.user = user
-        self.host = host
-        self.port = port
-        self.identityFile = identityFile
-        self.knownHostsFile = knownHostsFile
+        self.init(address: .manual(user: user, host: host, port: port, identityFile: identityFile), knownHosts: .only(knownHostsFile))
     }
 
     /// `ssh` arguments that refuse unknown or changed host keys, never prompt and forward nothing,
-    /// then run `command` (one of `ServerBootstrap`'s) through the account's login shell.
-    public func arguments(running command: String) -> [String] {
-        [
-            "-F", "/dev/null", "-T", "-x", "-a",
+    /// then run `command` (one of `ServerBootstrap`'s) through the account's login shell. ssh keeps
+    /// the first value it sees for an option, so `overrides` win over everything after them.
+    public func arguments(running command: String, overrides: [String] = []) -> [String] {
+        var arguments: [String] = []
+        if case .manual = address { arguments += ["-F", "/dev/null"] }
+        arguments += overrides
+        arguments += [
+            "-T", "-x", "-a",
             "-o", "BatchMode=yes",
-            "-o", "IdentitiesOnly=yes", "-i", identityFile,
-            // ssh splits this option's value on whitespace (it takes several files) unless quoted.
-            "-o", "UserKnownHostsFile=\"\(knownHostsFile)\"", "-o", "GlobalKnownHostsFile=/dev/null",
             "-o", "StrictHostKeyChecking=yes", "-o", "UpdateHostKeys=no",
             "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=15",
-            "-p", String(port), "\(user)@\(host)",
-            "--", command
+            // From an alias's configuration: no forwards, local commands or remote command, and
+            // never use a shared connection: reusing one would skip this host key check.
+            "-o", "ClearAllForwardings=yes", "-o", "PermitLocalCommand=no", "-o", "RemoteCommand=none",
+            "-o", "ControlMaster=no", "-o", "ControlPath=none"
         ]
+        // ssh splits these options' values on whitespace (they take several files) unless quoted.
+        switch knownHosts {
+        case .only(let file):
+            arguments += ["-o", "UserKnownHostsFile=\"\(file)\"", "-o", "GlobalKnownHostsFile=/dev/null"]
+        case .system(let trusted):
+            arguments += ["-o", "GlobalKnownHostsFile=\"/etc/ssh/ssh_known_hosts\" \"/etc/ssh/ssh_known_hosts2\" \"\(trusted)\""]
+        }
+        switch address {
+        case .alias(let alias):
+            arguments += ["--", alias]
+        case .manual(let user, let host, let port, let identityFile):
+            arguments += ["-o", "IdentitiesOnly=yes", "-i", identityFile, "-p", String(port), "--", "\(user)@\(host)"]
+        }
+        return arguments + [command]
     }
 
-    /// ssh quietly falls back to `~/.ssh/id_*` when the `-i` file is missing (observed with
-    /// OpenSSH on macOS 26), so a missing key is refused here instead.
-    public func requireIdentity() throws {
-        guard FileManager.default.isReadableFile(atPath: identityFile) else {
-            throw ServerConnectError.authentication("The SSH key \(identityFile) is missing or unreadable.")
+    /// Refuse what ssh would misread or silently replace. ssh quietly falls back to `~/.ssh/id_*`
+    /// when the `-i` file is missing (observed with OpenSSH on macOS 26), so a manual destination's
+    /// missing key is refused here instead.
+    public func validate() throws {
+        switch address {
+        case .alias(let alias):
+            guard Self.isSafeName(alias) else { throw ServerConnectError.incompatible("“\(alias)” isn't a usable SSH alias.") }
+        case .manual(let user, let host, let port, let identityFile):
+            guard Self.isSafeName(user), Self.isSafeName(host), (1...65535).contains(port) else {
+                throw ServerConnectError.incompatible("\(user)@\(host):\(port) isn't a usable SSH destination.")
+            }
+            guard FileManager.default.isReadableFile(atPath: identityFile) else {
+                throw ServerConnectError.authentication("The SSH key \(identityFile) is missing or unreadable.")
+            }
+        }
+    }
+
+    /// Letters, digits and `. _ - @ : % + [ ]`, not starting with `-`: never an ssh option or a
+    /// shell word.
+    public static func isSafeName(_ text: String) -> Bool {
+        guard let first = text.utf8.first, first != UInt8(ascii: "-") else { return false }
+        return text.utf8.allSatisfy { byte in
+            ServerManifest.isSafeByte(byte) || "@:%+[]".utf8.contains(byte)
         }
     }
 
@@ -80,6 +130,8 @@ public final class HostConnection {
     public private(set) var bytesReceived = 0
     public private(set) var isOpen = true
     public private(set) var info: ServerInfo?
+    /// The installed server this connection runs: its platform and release.
+    public private(set) var artifact: ServerArtifact?
     public var onEvent: ((ProcessRunID, ExecutionEvent) -> Void)?
     /// Called once when the SSH process ends, with its last error output.
     public var onClose: ((String) -> Void)?
@@ -114,7 +166,7 @@ public final class HostConnection {
     public static func open(_ destination: SSHDestination, artifacts: ServerArtifacts, workspace: Identity<Workspace>,
                             policy: ReconnectPolicy = .init(),
                             progress: @escaping (Stage) -> Void = { _ in }) async throws -> HostConnection {
-        try destination.requireIdentity()
+        try destination.validate()
         var installed = false
         while true {
             try Task.checkCancellation()
@@ -135,6 +187,7 @@ public final class HostConnection {
                 try Task.checkCancellation()
                 progress(.starting)
                 try await connection.greet(workspace, expecting: artifact, stall: policy.stallTimeout)
+                connection.artifact = artifact
                 return connection
             }
         }
@@ -308,7 +361,7 @@ public final class HostConnection {
 /// Uploads one packaged server through the bootstrap's install command.
 public enum ServerInstaller {
     public static func install(_ artifact: ServerArtifact, data: Data, to destination: SSHDestination) async throws {
-        try destination.requireIdentity()
+        try destination.validate()
         let request = ProcessRequest(executable: "/usr/bin/ssh",
                                      arguments: destination.arguments(running: ServerBootstrap.installCommand(artifact)),
                                      stdin: data, terminationGracePeriod: 1)

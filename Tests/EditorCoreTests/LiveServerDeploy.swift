@@ -50,7 +50,7 @@ struct LiveServerDeploy {
 
     /// A second build of the same artifacts with different digests: re-signed on macOS, padded on
     /// Linux (an ELF ignores trailing bytes).
-    private func variant(of artifacts: ServerArtifacts) async throws -> ServerArtifacts {
+    static func variant(of artifacts: ServerArtifacts) async throws -> ServerArtifacts {
         let folder = URL(fileURLWithPath: NSTemporaryDirectory()).resolvingSymlinksInPath().appending(path: "pre-variant-\(UUID().uuidString.prefix(6))")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         var entries: [ServerArtifact] = []
@@ -106,7 +106,7 @@ struct LiveServerDeploy {
         let clock = ContinuousClock()
         let packaged = try ServerArtifacts(folder: Self.repoRoot.appending(path: "build/server"))
         let a = try #require(packaged.manifest.artifact(for: host.platform))
-        let other = try await variant(of: packaged)
+        let other = try await Self.variant(of: packaged)
         let b = try #require(other.manifest.artifact(for: host.platform))
         let uname = await shell(host, "uname -sm").stdoutText.trimmingCharacters(in: .whitespacesAndNewlines)
         #expect(uname == "\(host.platform.os) \(host.platform.arch)")
@@ -250,14 +250,13 @@ struct LiveServerDeploy {
         log(host, "concurrent activation shared pid \(cx.info?.pid ?? 0); pre-server processes now: \(owners.trimmingCharacters(in: .newlines))")
 
         // Permanent SSH errors stop the controller; a refused port retries with backoff.
-        var wrongHost = host.destination
-        wrongHost.knownHostsFile = "/dev/null"
-        var wrongKey = host.destination
+        guard case .manual(let user, let hostName, _, let identity) = host.destination.address,
+              case .only(let known) = host.destination.knownHosts else { return }
+        let wrongHost = SSHDestination(user: user, host: hostName, identityFile: identity, knownHostsFile: "/dev/null")
         let key = URL(fileURLWithPath: NSTemporaryDirectory()).appending(path: "pre-wrong-\(UUID().uuidString.prefix(6))")
         _ = await ProcessRunner.shared.run(ProcessRequest(executable: "/usr/bin/ssh-keygen", arguments: ["-q", "-t", "ed25519", "-N", "", "-f", key.path]), timeout: 30)
-        wrongKey.identityFile = key.path
-        var refused = host.destination
-        refused.port = 1
+        let wrongKey = SSHDestination(user: user, host: hostName, identityFile: key.path, knownHostsFile: known)
+        let refused = SSHDestination(user: user, host: hostName, port: 1, identityFile: identity, knownHostsFile: known)
         for (name, destination, expected) in [("changed host", wrongHost, "stopped"), ("wrong key", wrongKey, "stopped"),
                                               ("refused port", refused, "waiting")] where host.name == "localhost" || name != "refused port" {
             let controller = ReconnectController<HostConnection>(

@@ -9,12 +9,13 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
     case editor
     case keyboard
     case environment
+    case hosts
     case agents
     case profiles
     case skills
     case voice
 
-    static let appCategories: [SettingsCategory] = [.general, .sidebar, .editor, .keyboard, .environment]
+    static let appCategories: [SettingsCategory] = [.general, .sidebar, .editor, .keyboard, .environment, .hosts]
     static let agentCategories: [SettingsCategory] = [.agents, .profiles, .skills, .voice]
 
     var id: String { rawValue }
@@ -26,6 +27,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
         case .editor: "Editor"
         case .keyboard: "Keyboard"
         case .environment: "Environment"
+        case .hosts: "Hosts"
         case .agents: "Agents"
         case .profiles: "Profiles"
         case .skills: "Skills"
@@ -40,6 +42,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
         case .editor: "text.alignleft"
         case .keyboard: "keyboard"
         case .environment: "terminal"
+        case .hosts: "server.rack"
         case .agents: "cpu"
         case .profiles: "person.crop.rectangle.stack"
         case .skills: "wand.and.stars"
@@ -596,6 +599,10 @@ private struct SettingsContent: View {
             keyboardSections(filtering: filtering)
         case .environment:
             environmentSections(filtering: filtering)
+        case .hosts:
+            if !filtering || matchesKeywords(Self.hostsSearchKeywords) {
+                ExecutionHostsSections()
+            }
         case .agents:
             agentsSections(filtering: filtering)
         case .profiles:
@@ -1562,6 +1569,8 @@ private struct SettingsContent: View {
         return keywords.contains { $0.contains(q) || q.contains($0) }
     }
 
+    private static let hostsSearchKeywords = ["host", "hosts", "ssh", "execution", "server", "remote", "run on"]
+
     /// Settings changed from right-click menus, with no row here, so a search doesn't count them.
     private static let menuOnlyKeys: Set<String> = [
         SettingKey<[String]>.emptyPaneShortcuts.rawValue,
@@ -1586,6 +1595,9 @@ private struct SettingsContent: View {
             if matchesKeywords(["tools", "command-line", "cli", "git", "gh", "claude", "codex", "agy", "antigravity"]) {
                 count += 1
             }
+        }
+        if category == .hosts, matchesKeywords(Self.hostsSearchKeywords) {
+            count += 1
         }
         if category == .agents, matchesKeywords(Self.usageSearchKeywords) {
             count += 1

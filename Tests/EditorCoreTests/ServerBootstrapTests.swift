@@ -29,6 +29,7 @@ import Testing
 
     private static func kind(_ error: ServerConnectError) -> String {
         switch error {
+        case .unknownHostKey: "unknownHostKey"
         case .hostIdentity: "hostIdentity"
         case .authentication: "authentication"
         case .unsupportedPlatform: "unsupportedPlatform"
@@ -46,6 +47,7 @@ import Testing
     private static func error(_ kind: String) -> ServerConnectError {
         let owner = OwnerStatus(release: "r", version: "v", protocolVersion: 3, pid: 1, activeRuns: 1, sessions: 0, pendingWork: 0, unfetchedResults: 0)
         return switch kind {
+        case "unknownHostKey": .unknownHostKey("")
         case "hostIdentity": .hostIdentity("")
         case "authentication": .authentication("")
         case "incompatible": .incompatible("")

@@ -31,6 +31,8 @@ final class RunProofController: ObservableObject, Identifiable {
     private var snapshot: CommitID?
     private var result: RunResult?
 
+    static let knownHostsURL = AppSupport.folder().appending(path: "localhost_known_hosts")
+
     /// The fixture waits this long before editing, leaving time to disconnect.
     static let fixtureDelay = 12
 
@@ -41,7 +43,7 @@ final class RunProofController: ObservableObject, Identifiable {
         destination = SSHDestination(
             user: NSUserName(), host: "localhost",
             identityFile: defaults.string(forKey: "PreRunProofSSHKey") ?? NSHomeDirectory() + "/.ssh/pre_localhost_ed25519",
-            knownHostsFile: AppSupport.folder().appending(path: "localhost_known_hosts").path)
+            knownHostsFile: Self.knownHostsURL.path)
         Task { await refreshPreview() }
     }
 
@@ -75,7 +77,7 @@ final class RunProofController: ObservableObject, Identifiable {
             let snapshot = try await SnapshotTransfer.capture(plan)
             self.snapshot = snapshot
             lap("Captured snapshot \(snapshot.value.prefix(9)) in a temporary index")
-            try SSHDestination.writeLocalhostKnownHosts(to: URL(fileURLWithPath: destination.knownHostsFile))
+            try SSHDestination.writeLocalhostKnownHosts(to: Self.knownHostsURL)
             let connection = try await open()
             lap("Connected to Pre Server \(connection.info?.version ?? "") (pid \(connection.info?.pid ?? 0)) over SSH")
             let bytes = try await connection.sendSnapshot(snapshot, root: root)
@@ -209,7 +211,7 @@ struct RunProofSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Localhost Run Proof").font(.headline)
-            Text("\(proof.destination.user)@\(proof.destination.host) · host key from /etc/ssh · \(proof.root.path)")
+            Text("\(NSUserName())@localhost · host key from /etc/ssh · \(proof.root.path)")
                 .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
             if proof.stage == .preview { preview } else { progress }
             if let problem = proof.problem {

@@ -53,6 +53,8 @@
     <string>26.0</string>
     <key>LSApplicationCategoryType</key>
     <string>public.app-category.developer-tools</string>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>Pre connects over SSH to execution hosts on your local network.</string>
     <key>NSHighResolutionCapable</key>
     <true/>
     <key>NSMicrophoneUsageDescription</key>

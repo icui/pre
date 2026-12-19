@@ -73,7 +73,7 @@ public struct ServerManifest: Codable, Equatable, Sendable {
     }
 
     /// Letters, digits, `.`, `_` and `-`: nothing a shell or path would interpret.
-    static func isSafeByte(_ byte: UInt8) -> Bool {
+    public static func isSafeByte(_ byte: UInt8) -> Bool {
         (0x30...0x39).contains(byte) || (0x41...0x5A).contains(byte) || (0x61...0x7A).contains(byte)
             || byte == 0x2E || byte == 0x5F || byte == 0x2D
     }
@@ -203,7 +203,9 @@ public enum ServerBootstrap {
 /// Why connecting to Pre Server failed, and what to do about it. Shared by the Mac and iPad
 /// transports so both recover the same way.
 public enum ServerConnectError: Error, Equatable, Sendable, CustomStringConvertible {
-    /// The host key is unknown or changed.
+    /// No known key for the host yet: Pre can show the key it offers for the person to trust.
+    case unknownHostKey(String)
+    /// The host offered a key other than the one known for it.
     case hostIdentity(String)
     case authentication(String)
     case unsupportedPlatform(String)
@@ -228,13 +230,16 @@ public enum ServerConnectError: Error, Equatable, Sendable, CustomStringConverti
         switch self {
         case .network, .stalled, .closed: .retryAutomatically
         case .busy, .uncertain: .waitForRetry
-        case .hostIdentity, .authentication, .unsupportedPlatform, .incompatible, .damagedArtifact, .serverFailed: .stop
+        case .unknownHostKey, .hostIdentity, .authentication, .unsupportedPlatform, .incompatible, .damagedArtifact, .serverFailed: .stop
         }
     }
 
     public var description: String {
         switch self {
-        case .hostIdentity(let detail): "The host's identity could not be verified. \(detail)"
+        case .unknownHostKey(let detail): "This host's key isn't known yet, so its identity can't be verified. \(detail)"
+        case .hostIdentity(let detail):
+            "The host's key doesn't match the one known for it, so Pre won't connect. If the host was reinstalled, "
+                + "remove the old key from the known hosts file that holds it (yours, or the key trusted in Pre) and connect again. \(detail)"
         case .authentication(let detail): "The host refused the SSH key. \(detail)"
         case .unsupportedPlatform(let platform): "Pre Server isn't available for \(platform)."
         case .incompatible(let detail): "The host answered in a way this version of Pre doesn't understand. \(detail)"
@@ -270,13 +275,23 @@ public enum ServerConnectError: Error, Equatable, Sendable, CustomStringConverti
             return text.isEmpty ? .closed("ssh ended (\(exitStatus.map(String.init) ?? "signal"))") : .incompatible(detail)
         }
         let lower = text.lowercased()
-        if lower.contains("host key verification failed") || lower.contains("remote host identification has changed")
+        if lower.contains("remote host identification has changed") || lower.contains("has changed and you have requested strict checking") {
+            return .hostIdentity(detail)
+        }
+        if lower.contains("host key is known for") && lower.contains("requested strict checking") {
+            return .unknownHostKey(detail)
+        }
+        if lower.contains("host key verification failed")
             || lower.contains("no matching host key") {
             return .hostIdentity(detail)
         }
         if lower.contains("permission denied") || lower.contains("too many authentication failures")
             || lower.contains("load key") || lower.contains("no such identity") {
             return .authentication(detail)
+        }
+        if lower.contains("no route to host") {
+            // Also what macOS reports when Local Network access is denied to the app running ssh.
+            return .network(detail + ". If the host is on your local network, check that Pre is allowed under System Settings › Privacy & Security › Local Network.")
         }
         return .network(detail.isEmpty ? "ssh failed" : detail)
     }

@@ -366,6 +366,7 @@ final class PreAppDelegate: NSObject, NSApplicationDelegate {
             AppEnvironmentStore.shared.startIfNeeded()
             KeybindingDispatch.install()
             RichTextCopy.install()
+            ExecutionHostsModel.shared.connectSelected()
             // Marks the agents' test build (`Pre Dev.app`) in the Dock next to the installed Pre.
             if AppSupport.folderName != "Pre" { NSApp.dockTile.badgeLabel = "Dev" }
         }

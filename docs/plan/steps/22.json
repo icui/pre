@@ -12,8 +12,8 @@
   "order" : 19,
   "priority" : "normal",
   "schemaVersion" : 1,
-  "status" : "todo",
+  "status" : "done",
   "title" : "Connect Mac to an execution host and handle upgrades",
-  "updatedAt" : "2026-12-18T20:11:32.121Z",
-  "updatedBy" : "agent:codex"
+  "updatedAt" : "2026-12-19T06:52:53.820Z",
+  "updatedBy" : "agent:claude"
 }

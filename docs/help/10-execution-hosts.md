@@ -1,0 +1,39 @@
+# Execution hosts
+
+An execution host is a Mac or Linux computer you reach over SSH where Pre can run work. Your files stay on this Mac; Pre never browses or edits the host's files. Manage hosts in **Settings → Hosts**. Hosts belong to this Mac, so they work with no folder open.
+
+## Add a host
+
+- **Add SSH Alias** lists the hosts in `~/.ssh/config` (and the files it includes). Pre uses that configuration: host name, user, port, keys, the SSH agent and jump hosts. Pre doesn't use shared SSH connections (`ControlMaster`), so a host that needs one to get past two-factor sign-in can't be used yet.
+- **Add Manually…** asks for a user, host, port and private key. A manual host reads no SSH configuration and uses only that key.
+
+Pre never asks for a password or passphrase. Use a key that's in the SSH agent or has no passphrase.
+
+## Choose where to run
+
+Pick a host under **Run on**. Pre connects (and reconnects when it next opens), installs the matching Pre Server in `~/.pre/server` on the host the first time, and shows:
+
+- **Reaches**: the user, host name and port the address resolves to, and any jump host.
+- **Host key**: the fingerprints Pre checks the host against.
+- **Pre Server**: its version, platform, release and what it can run.
+
+Choosing **This Mac** disconnects the previous host. Tasks, terminals and chats still run on this Mac for now.
+
+## Host keys
+
+Pre refuses a host whose key it can't verify. If the key isn't in your known hosts yet, click **Show Host Key…**, compare the fingerprint with the host's own key, then click **Trust and Connect**. Pre remembers it in its own known-hosts file and doesn't change `~/.ssh` itself.
+
+If the key changed, Pre won't connect. If you know the host was reinstalled:
+
+- For a key you trusted in Pre, click **Forget Trusted Key**. Pre then shows the new key to check and trust.
+- For a key in your own known hosts, remove it (for example `ssh-keygen -R host`) and click **Retry**.
+
+Jump hosts (`ProxyJump`) are checked by your own SSH configuration, which may add their keys to `~/.ssh/known_hosts`. The host you connect to is always checked by Pre.
+
+## Connection problems
+
+- Lost connections and unreachable hosts are retried automatically, waiting a little longer each time, and at once when the Mac wakes or the network returns. **Cancel** stops trying; **Retry Now** skips the wait.
+- If another version of Pre Server is busy on the host (for example another copy of Pre still connected or running work), Pre leaves it alone and says what it's doing. Finish that work or disconnect the other copy, then click **Retry**. Pre never stops work to upgrade.
+- An idle older Pre Server is replaced automatically.
+
+Losing a connection never affects editing.
