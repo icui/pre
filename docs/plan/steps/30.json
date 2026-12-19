@@ -4,15 +4,15 @@
   "blockerStepIDs" : [
     "16"
   ],
-  "completionCheck" : "Record supported, unsupported or unverified per requirement for each candidate with evidence. A pass requires physical iPad sign-in, an included-plan request and a harmless authorized local tool round trip without an API key or extra charge. Verify cancellation and sign-out. Simulate denied tools, exhausted allowance and revoked access. Compare viable candidates on maintainability and usage limits. One can pass independently. If neither passes, leave step 14 deferred.",
+  "completionCheck" : "Record supported, unsupported or unverified per requirement for each candidate with evidence. Use fixtures to check cancellation and sign-out. Record viable candidates for step 46. Only that physical check can establish a pass. Simulate denied tools, exhausted allowance and revoked access. Compare viable candidates on maintainability and usage limits. One can pass independently. If neither passes, leave step 14 deferred.",
   "id" : "30",
-  "instruction" : "Evaluate each candidate independently against current official support for Pre’s account and distribution. For ChatGPT, distinguish sign-in from permission to use included inference with custom tools. For GitHub Copilot SDK, first verify a supported, redistributable iPadOS in-process runtime and Swift integration path. Confirm built-in tools can be restricted to Pre’s permissions. Neither route may require a CLI child process, Pre Server, personal relay or remote checkout.\n\nCheck secure authentication and sign-out, models, streaming, cancellation, structured local tools, usage reporting and exhaustion. Require verified prevention of extra charges, including Copilot credit overages. Use fixtures first. Obtain explicit confirmation before any live account check. Use only disposable data and confirmed included usage. Stop testing that candidate if eligibility or billing is unclear.",
+  "instruction" : "Evaluate each candidate independently against current official support for Pre’s account and distribution. For ChatGPT, distinguish sign-in from permission to use included inference with custom tools. For GitHub Copilot SDK, first verify a supported, redistributable iPadOS in-process runtime and Swift integration path. Confirm built-in tools can be restricted to Pre’s permissions. Neither route may require a CLI child process, Pre Server, personal relay or remote checkout.\n\nCheck secure authentication and sign-out, models, streaming, cancellation, structured local tools, usage reporting and exhaustion. Require verified prevention of extra charges, including Copilot credit overages. Use fixtures first. Reserve all live account verification for step 46.",
   "notes" : "Low-priority feasibility only. Cloud inference is allowed. Workspace operations stay on iPad. No production agent loop, new distribution variant or release dependency.\n\n[Light subtask only] Collect official documentation and fill the evidence table. Leave eligibility, spending controls, permission review and live checks to the main implementer with the required confirmation.",
   "order" : 11,
   "priority" : "low",
   "schemaVersion" : 1,
   "status" : "todo",
   "title" : "Evaluate ChatGPT and GitHub Copilot SDK for local iPad workspaces",
-  "updatedAt" : "2026-12-18T20:52:24.735Z",
+  "updatedAt" : "2026-12-19T01:43:46.421Z",
   "updatedBy" : "agent:codex"
 }

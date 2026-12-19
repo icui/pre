@@ -1,0 +1,18 @@
+{
+  "archived" : false,
+  "blockerNote" : "",
+  "blockerStepIDs" : [
+    "16"
+  ],
+  "completionCheck" : "Install and launch PreiPad from the script. Record a pass or linked fix for each setup and Files check. Feature-specific checks belong to steps 40–46.",
+  "id" : "39",
+  "instruction" : "Register the iPad, create an Apple Development certificate and an iOS development profile for the iPad bundle ID, and add a device build and install script (iphoneos SDK, embedded profile, devicectl install and launch) without an Xcode project. Run the setup and Files checklist below. Record failures against their owning steps.",
+  "notes" : "Arrival checklist\n- 16: Signing, provisioning and device launch of PreiPad.\n- 19: Pick a folder from iCloud Drive and from one other Files provider. Browse, edit and save offline (Airplane Mode). Relaunch and confirm the last project and file reopen. Remove the folder's access or move it and confirm the project shows Choose Folder Again…, then reconnect it. Open a file that isn't downloaded while offline and confirm it shows Download and is left unchanged. Confirm On My iPad › Pre appears in Files and folders added there show up in Pre.",
+  "order" : 13,
+  "priority" : "normal",
+  "schemaVersion" : 1,
+  "status" : "deferred",
+  "title" : "Set up the physical iPad and verify Files access",
+  "updatedAt" : "2026-12-19T01:43:42.255Z",
+  "updatedBy" : "agent:codex"
+}

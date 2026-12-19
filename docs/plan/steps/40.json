@@ -1,0 +1,19 @@
+{
+  "archived" : false,
+  "blockerNote" : "",
+  "blockerStepIDs" : [
+    "39",
+    "11"
+  ],
+  "completionCheck" : "Create, read and reopen a commit in each supported location. Compare with host Git. Document provider limits, backend choice and revised estimate before offline Git integration.",
+  "id" : "40",
+  "instruction" : "Repeat step 11 in app storage and a writable Files provider. Check locking, atomic updates, interrupted writes and credential storage.",
+  "notes" : "",
+  "order" : 110,
+  "priority" : "normal",
+  "schemaVersion" : 1,
+  "status" : "deferred",
+  "title" : "Physical iPad · Validate embedded Git storage",
+  "updatedAt" : "2026-12-19T01:43:37.920Z",
+  "updatedBy" : "agent:codex"
+}

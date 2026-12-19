@@ -1,0 +1,19 @@
+{
+  "archived" : false,
+  "blockerNote" : "",
+  "blockerStepIDs" : [
+    "39",
+    "10"
+  ],
+  "completionCheck" : "Record opening time, typing latency, scrolling and memory. Confirm TextKit 2 remains active, resolve material regressions and update the estimate before switching editors.",
+  "id" : "41",
+  "instruction" : "Run step 10’s representative files on hardware. Check touch, hardware keyboard, wrapping, gutter alignment and navigation.",
+  "notes" : "",
+  "order" : 120,
+  "priority" : "normal",
+  "schemaVersion" : 1,
+  "status" : "deferred",
+  "title" : "Physical iPad · Measure the TextKit 2 prototype",
+  "updatedAt" : "2026-12-19T01:43:38.294Z",
+  "updatedBy" : "agent:codex"
+}

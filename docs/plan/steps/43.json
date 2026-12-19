@@ -1,0 +1,21 @@
+{
+  "archived" : false,
+  "blockerNote" : "",
+  "blockerStepIDs" : [
+    "39",
+    "24",
+    "5",
+    "7"
+  ],
+  "completionCheck" : "Dirty edits survive loss of access. Search reflects provider changes. Verify drag selection and autoscroll across hunks, Split side selection, narrow Unified fallback and copied text on hardware.",
+  "id" : "43",
+  "instruction" : "Check pane resizing and focus (2), gesture feel and cancellation (24), access revocation and draft recovery (3), provider changes on resume (5) and diff selection (7).",
+  "notes" : "",
+  "order" : 140,
+  "priority" : "normal",
+  "schemaVersion" : 1,
+  "status" : "deferred",
+  "title" : "Physical iPad · Check editing, gestures and Files recovery",
+  "updatedAt" : "2026-12-19T01:43:38.931Z",
+  "updatedBy" : "agent:codex"
+}

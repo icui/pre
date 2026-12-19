@@ -4,7 +4,7 @@
   "blockerStepIDs" : [
     "3"
   ],
-  "completionCheck" : "Compare offline matches and navigation. Rename externally and verify clean buffers reload and dirty ones offer recovery. Human checks iPad provider changes.",
+  "completionCheck" : "Compare offline matches and navigation. Rename externally and verify clean buffers reload and dirty ones offer recovery. Simulate provider changes on resume. Step 43 checks real providers.",
   "id" : "5",
   "instruction" : "Share search, navigation, options, counts and file actions. Observe Mac files and reconcile iPad provider changes on resume. Rescan after gaps, discard stale results and identify unavailable content. Keep recoverable deletion where supported.",
   "notes" : "No Linux watcher or SSH event stream for editor state.",
@@ -13,6 +13,6 @@
   "schemaVersion" : 1,
   "status" : "todo",
   "title" : "Keep local Projects and search current",
-  "updatedAt" : "2026-12-18T17:56:25.867Z",
+  "updatedAt" : "2026-12-19T01:43:44.376Z",
   "updatedBy" : "agent:codex"
 }

@@ -1,0 +1,19 @@
+{
+  "archived" : false,
+  "blockerNote" : "",
+  "blockerStepIDs" : [
+    "39",
+    "30"
+  ],
+  "completionCheck" : "For each passing candidate verify sign-in, an included request and a harmless authorized local tool round trip without an API key or extra charges. Verify cancellation and sign-out. Record evidence and keep 14 deferred unless a candidate passes and a separate decision selects it.",
+  "id" : "46",
+  "instruction" : "Only test viable candidates from step 30. Obtain explicit confirmation before each live account check. Use disposable data and verified included usage. Stop if eligibility or billing is unclear.",
+  "notes" : "",
+  "order" : 170,
+  "priority" : "low",
+  "schemaVersion" : 1,
+  "status" : "deferred",
+  "title" : "Physical iPad · Confirm subscription eligibility and tool access",
+  "updatedAt" : "2026-12-19T01:43:39.869Z",
+  "updatedBy" : "agent:codex"
+}

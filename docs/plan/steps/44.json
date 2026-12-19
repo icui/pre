@@ -1,0 +1,19 @@
+{
+  "archived" : false,
+  "blockerNote" : "",
+  "blockerStepIDs" : [
+    "39",
+    "13"
+  ],
+  "completionCheck" : "Check partial staging, commits, reopen, branches, conflict recovery and interrupted writes against host Git. Verify credential prompts and interrupt a push by switching networks. Reconcile the remote before retrying and preserve local work.",
+  "id" : "44",
+  "instruction" : "Repeat step 12 in Airplane Mode in app storage and a supported writable Files folder. Repeat step 13 with a controlled private remote.",
+  "notes" : "",
+  "order" : 150,
+  "priority" : "normal",
+  "schemaVersion" : 1,
+  "status" : "deferred",
+  "title" : "Physical iPad · Verify offline Git and authenticated remotes",
+  "updatedAt" : "2026-12-19T01:43:39.244Z",
+  "updatedBy" : "agent:codex"
+}

@@ -1,0 +1,22 @@
+{
+  "archived" : false,
+  "blockerNote" : "",
+  "blockerStepIDs" : [
+    "39",
+    "9",
+    "42",
+    "43",
+    "44"
+  ],
+  "completionCheck" : "Record separate hardware evidence for each row. Verify terminal directory, resize, foreground job and edits survive reconnect. Recover one valid approval without replay, reject stale replies and busy upgrades. Confirm no duplicate jobs or overwritten work. Resolve release failures before sign-off.",
+  "id" : "45",
+  "instruction" : "Repeat the iPad rows of step 9 offline and against macOS and Linux. Test input, sleep and network changes during a terminal job (4) and a pending fixture chat approval (8).",
+  "notes" : "",
+  "order" : 160,
+  "priority" : "normal",
+  "schemaVersion" : 1,
+  "status" : "deferred",
+  "title" : "Physical iPad · Verify terminals, chats and release workflows",
+  "updatedAt" : "2026-12-19T01:43:39.556Z",
+  "updatedBy" : "agent:codex"
+}

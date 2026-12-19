@@ -3,17 +3,19 @@
   "blockerNote" : "",
   "blockerStepIDs" : [
     "11",
-    "7"
+    "7",
+    "39",
+    "40"
   ],
-  "completionCheck" : "In airplane mode without a server, initialize a project, stage one of two hunks, commit, reopen and verify the other edit remains. Create and switch branches, resolve a fixture conflict and compare index, history and working files against host Git. Repeat with a writable Files repository where supported. Verify interruption leaves a recoverable repository.",
+  "completionCheck" : "In the offline simulator without a server, initialize a project, stage one of two hunks, commit, reopen and verify the other edit remains. Create and switch branches, resolve a fixture conflict and compare index, history and working files against host Git. Verify interruption leaves a recoverable repository.",
   "id" : "12",
-  "instruction" : "Connect the validated embedded backend to the shared Git UI. Support repository creation and opening, status, history, diffs, whole-file and hunk staging and unstaging, commits, branch creation and switching, and conflict inspection and resolution. Preserve staged changes and confirm destructive actions. Detect unsupported repository features before unsafe writes.",
-  "notes" : "Agent checks the same fixtures against both backends. Human verifies physical offline storage. Require common operations while retaining host-specific features.",
+  "instruction" : "Confirm step 40 has validated provider limits before integration. Connect the validated embedded backend to the shared Git UI. Support repository creation and opening, status, history, diffs, whole-file and hunk staging and unstaging, commits, branch creation and switching, and conflict inspection and resolution. Preserve staged changes and confirm destructive actions. Detect unsupported repository features before unsafe writes.",
+  "notes" : "Agent checks the same fixtures against both backends. Step 44 verifies physical offline storage. Require common operations while retaining host-specific features.",
   "order" : 72,
   "priority" : "normal",
   "schemaVersion" : 1,
   "status" : "todo",
   "title" : "Complete required offline Git on local iPad",
-  "updatedAt" : "2026-12-18T03:54:51.989Z",
+  "updatedAt" : "2026-12-19T01:57:08.237Z",
   "updatedBy" : "agent:codex"
 }

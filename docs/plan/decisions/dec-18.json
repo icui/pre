@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "Run Mac, simulator and fixture checks in their feature steps. Steps 10 and 11 can proceed before the iPad arrives. Use step 39 only for setup and Files access. Record each hardware check in the matching step for Git storage (40), TextKit measurements (41), SSH reconnect (42), interaction and recovery (43), Git workflows (44), release verification (45) or optional subscription eligibility (46). Keep simulator and device evidence separate. Step 3 requires passing measurements from 41. Step 12 requires provider validation from 40. Step 14 requires a candidate to pass 46 and a separate decision to select it and resume work.",
+  "id" : "dec-18",
+  "schemaVersion" : 1,
+  "status" : "decided",
+  "stepIDs" : [
+    "39",
+    "19"
+  ],
+  "title" : "Separate simulator work from physical iPad verification",
+  "updatedAt" : "2026-12-19T01:57:09.164Z",
+  "updatedBy" : "agent:codex"
+}

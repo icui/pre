@@ -1,0 +1,19 @@
+{
+  "archived" : false,
+  "blockerNote" : "",
+  "blockerStepIDs" : [
+    "39",
+    "23"
+  ],
+  "completionCheck" : "Reconnect securely to the intended host, reject changed keys and busy upgrades, record recovery behavior and revise the estimate.",
+  "id" : "42",
+  "instruction" : "Use both execution hosts. Check key access, fingerprint rejection, sleep, suspension and network changes.",
+  "notes" : "",
+  "order" : 130,
+  "priority" : "normal",
+  "schemaVersion" : 1,
+  "status" : "deferred",
+  "title" : "Physical iPad · Verify SSH credentials and reconnect",
+  "updatedAt" : "2026-12-19T01:43:38.616Z",
+  "updatedBy" : "agent:codex"
+}

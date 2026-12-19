@@ -6,7 +6,7 @@
     "20",
     "21"
   ],
-  "completionCheck" : "Agent compares capabilities and structured errors on both hosts in simulator. Verify changed host keys fail closed. Human checks device key access, suspension, network switch and reconnect. Re-estimate after this check. Exercise the same recovery fixtures through embedded SSH, including busy-version refusal.",
+  "completionCheck" : "Agent compares capabilities and structured errors on both hosts in simulator. Verify changed host keys fail closed. Step 42 covers physical reconnect and the revised estimate. Exercise the same recovery fixtures through embedded SSH, including busy-version refusal.",
   "id" : "23",
   "instruction" : "Share connection views and typed transport. Validate a library with manual host, port, username, supported key authentication, secure device storage, verified host fingerprints and saved device profiles. Keep device credentials private. Document any differences from Mac aliases. Develop the client against a test host in parallel with Mac SSH. Use the shared step 21 bootstrap and reconnect contract independently of the Mac transport.",
   "notes" : "Advanced alias sharing, key provisioning and jump hosts remain separate choices.",
@@ -15,6 +15,6 @@
   "schemaVersion" : 1,
   "status" : "todo",
   "title" : "[Deep] Connect iPad to an execution host over embedded SSH",
-  "updatedAt" : "2026-12-18T21:44:09.961Z",
+  "updatedAt" : "2026-12-19T01:43:43.196Z",
   "updatedBy" : "agent:codex"
 }
