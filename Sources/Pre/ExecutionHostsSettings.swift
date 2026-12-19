@@ -6,7 +6,12 @@ import SwiftUI
 /// Hosts belong to the device, so this always edits `execution-hosts.json`, never a workspace.
 struct ExecutionHostsSections: View {
     @ObservedObject var model: ExecutionHostsModel = .shared
-    @State private var addingManual = false
+    // No `@State`: the Command Line Tools lack the SwiftUI macro plugin (see the native-editor skill).
+    @StateObject private var sheet = SheetState()
+
+    private final class SheetState: ObservableObject {
+        @Published var addingManual = false
+    }
 
     var body: some View {
         Section {
@@ -44,7 +49,7 @@ struct ExecutionHostsSections: View {
                 }
                 .fixedSize()
                 .accessibilityIdentifier("PreAddSSHAliasMenu")
-                Button("Add Manually…") { addingManual = true }
+                Button("Add Manually…") { sheet.addingManual = true }
                     .accessibilityIdentifier("PreAddManualHostButton")
                 Spacer(minLength: 0)
             }
@@ -54,7 +59,7 @@ struct ExecutionHostsSections: View {
         } header: {
             Text("Add a Host")
         }
-        .sheet(isPresented: $addingManual) {
+        .sheet(isPresented: $sheet.addingManual) {
             ManualHostSheet { model.add($0) }
         }
     }
@@ -200,30 +205,34 @@ private extension RunKind {
 private struct ManualHostSheet: View {
     let add: (ExecutionHostProfile) -> Void
     @Environment(\.dismiss) private var dismiss
-    @State private var name = ""
-    @State private var user = NSUserName()
-    @State private var host = ""
-    @State private var port = "22"
-    @State private var key = NSHomeDirectory() + "/.ssh/id_ed25519"
+    @StateObject private var draft = Draft()
+
+    private final class Draft: ObservableObject {
+        @Published var name = ""
+        @Published var user = NSUserName()
+        @Published var host = ""
+        @Published var port = "22"
+        @Published var key = NSHomeDirectory() + "/.ssh/id_ed25519"
+    }
 
     private var address: SSHDestination.Address? {
-        let host = host.trimmingCharacters(in: .whitespaces)
-        let user = user.trimmingCharacters(in: .whitespaces)
-        guard let port = Int(port), (1...65535).contains(port), SSHDestination.isSafeName(host), SSHDestination.isSafeName(user),
-              !key.isEmpty else { return nil }
-        return .manual(user: user, host: host, port: port, identityFile: (key as NSString).expandingTildeInPath)
+        let host = draft.host.trimmingCharacters(in: .whitespaces)
+        let user = draft.user.trimmingCharacters(in: .whitespaces)
+        guard let port = Int(draft.port), (1...65535).contains(port), SSHDestination.isSafeName(host), SSHDestination.isSafeName(user),
+              !draft.key.isEmpty else { return nil }
+        return .manual(user: user, host: host, port: port, identityFile: (draft.key as NSString).expandingTildeInPath)
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Add a Host").font(.headline)
             Form {
-                TextField("Name", text: $name, prompt: Text(host.isEmpty ? "Build server" : host))
-                TextField("User", text: $user)
-                TextField("Host", text: $host, prompt: Text("server.example.com"))
-                TextField("Port", text: $port)
+                TextField("Name", text: $draft.name, prompt: Text(draft.host.isEmpty ? "Build server" : draft.host))
+                TextField("User", text: $draft.user)
+                TextField("Host", text: $draft.host, prompt: Text("server.example.com"))
+                TextField("Port", text: $draft.port)
                 HStack {
-                    TextField("Key", text: $key)
+                    TextField("Key", text: $draft.key)
                     Button("Choose…", action: chooseKey)
                 }
             }
@@ -235,8 +244,8 @@ private struct ManualHostSheet: View {
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("Add") {
                     guard let address else { return }
-                    let trimmed = name.trimmingCharacters(in: .whitespaces)
-                    add(ExecutionHostProfile(name: trimmed.isEmpty ? host : trimmed, address: address))
+                    let trimmed = draft.name.trimmingCharacters(in: .whitespaces)
+                    add(ExecutionHostProfile(name: trimmed.isEmpty ? draft.host : trimmed, address: address))
                     dismiss()
                 }
                 .keyboardShortcut(.defaultAction)
@@ -254,6 +263,6 @@ private struct ManualHostSheet: View {
         panel.showsHiddenFiles = true
         panel.directoryURL = URL(fileURLWithPath: NSHomeDirectory()).appending(path: ".ssh")
         panel.message = "Choose the private key for this host."
-        if panel.runModal() == .OK, let url = panel.url { key = url.path }
+        if panel.runModal() == .OK, let url = panel.url { draft.key = url.path }
     }
 }

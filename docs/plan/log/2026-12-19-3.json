@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "Milestone: Completed the iPad simulator evaluation of embedded Git (commit 399ef3b) and selected static libgit2 1.9.8 as the provisional backend (HTTPS via SecureTransport, Keychain credentials, no SSH in v1).\n\nChanges:\n- Added `scripts/build-libgit2.sh` to build static `libgit2` 1.9.8 (`build/libgit2/libgit2.xcframework`, iOS simulator arm64 + macOS arm64) with SecureTransport, CollisionDetection SHA-1, CommonCrypto SHA-256, system zlib/iconv, and no SSH/NTLM/GSSAPI.\n- Updated `Package.swift` (`PRE_EMBEDDED_GIT=1`) and `scripts/build-ipad-sim.sh` to link `libgit2`, `PreGitShim` (`GIT_OPT_ENABLE_FSYNC_GITDIR`), and `PreGit` into `PreiPad`, embedding `Resources/iPad/Simulator.entitlements` for simulator Keychain access.\n- Added `Sources/PreGit/EmbeddedGit.swift`, `Sources/PreiPad/GitProbe.swift`, and `scripts/verify-ipad-git.sh` (plus temporary launch flags in `docs/TEMPORARY.md`).\n- Recorded full linking, licensing (including LGPL-2.1+ `xdiff` obligations and fallbacks), TLS, authentication, Keychain, locking, atomic-update/kill-test results, unsupported repo refusals, feature gaps, and estimates (step 12: ~2–3 weeks; step 13: ~1 week; optional SSH: +1 week) in `.agents/skills/source-control/references/embedded-git.md`.\n\nVerification:\n- Verified in the iPad simulator via `scripts/verify-ipad-git.sh` (including `--network`) and host Git 2.54 (`fsck --full --strict`, log/tree/index/worktree checks, host-to-iPad-to-host commit round-trip), lockfile contention (`index.lock`, `refs/heads/main.lock`), unsupported repo refusals (`reftable`, `sha256`, unknown extensions, `split-index`), Keychain add/read/delete, HTTPS TLS/self-signed rejection/401 auth, and 6 `kill -9` stress kills (all recorded in `.agents/skills/source-control/references/embedded-git.md`).\n\nNeeds human check:\n- Step 40: repeat storage and writable Files provider checks on a physical iPad, and decide whether to patch libgit2's `fsync()` to `F_FULLFSYNC` after timing on hardware.\n- Before any public release: legal review of statically linked LGPL-2.1+ `xdiff` on the App Store (or switch to dynamic framework / custom diff fallback) and LGPL-2.1 §6 notices/source/relink deliverables.",
+  "createdAt" : "2026-12-19T14:43:51.993Z",
+  "date" : "2026-12-19",
+  "id" : "2026-12-19-3",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+    "11"
+  ],
+  "title" : "Validate embedded Git packaging and repository safety in the iPad simulator",
+  "updatedAt" : "2026-12-19T14:43:51.993Z",
+  "updatedBy" : "agent:antigravity"
+}
