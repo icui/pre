@@ -1,5 +1,6 @@
 import AppKit
 import EditorCore
+import PreWorkspaceUI
 import SwiftUI
 
 extension SmartEntry {

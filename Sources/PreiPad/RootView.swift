@@ -1,7 +1,7 @@
 #if os(iOS)
-import PreCore
-import PreFiles
+import EditorCore
 import PreHostUI
+import PreWorkspaceUI
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -16,39 +16,55 @@ struct RootView: View {
     @State private var isPicking = false
     /// The project being pointed at a newly chosen folder, nil when adding a new one.
     @State private var reconnecting: Identity<Workspace>?
+    /// The sidebar shows the open project's entries; Back returns to the project list.
+    @State private var sidebarPath: [Identity<Workspace>] = []
 
     var body: some View {
         NavigationSplitView {
-            ProjectList(chooseFolder: chooseFolder)
-                .toolbar {
-                    Menu {
-                        Button("New Project…", systemImage: "folder.badge.plus") {
-                            newName = ""
-                            isNaming = true
+            NavigationStack(path: $sidebarPath) {
+                ProjectList(chooseFolder: chooseFolder, open: openProject)
+                    .toolbar {
+                        Menu {
+                            Button("New Project…", systemImage: "folder.badge.plus") {
+                                newName = ""
+                                isNaming = true
+                            }
+                            Button("Open Folder from Files…", systemImage: "folder") { chooseFolder(nil) }
+                        } label: {
+                            Label("Add", systemImage: "plus")
                         }
-                        Button("Open Folder from Files…", systemImage: "folder") { chooseFolder(nil) }
-                    } label: {
-                        Label("Add", systemImage: "plus")
+                        Button("Hosts", systemImage: "server.rack") { isShowingHosts = true }
+                            .accessibilityIdentifier("PreHostsButton")
                     }
-                    Button("Hosts", systemImage: "server.rack") { isShowingHosts = true }
-                        .accessibilityIdentifier("PreHostsButton")
-                }
-        } content: {
-            ProjectContent(chooseFolder: chooseFolder)
+                    .navigationDestination(for: Identity<Workspace>.self) { _ in
+                        EntrySidebar(chooseFolder: chooseFolder)
+                    }
+            }
         } detail: {
-            EditorView()
+            MainAreaView()
+        }
+        .onAppear {
+            if let id = model.selectedProject, sidebarPath.isEmpty { sidebarPath = [id] }
+        }
+        .onChange(of: sidebarPath) { _, path in
+            if path.isEmpty { model.select(nil) }
         }
         .alert("New Project", isPresented: $isNaming) {
             TextField("Name", text: $newName)
                 .textInputAutocapitalization(.never)
             Button("Cancel", role: .cancel) {}
-            Button("Create") { model.createProject(named: newName) }
+            Button("Create") {
+                model.createProject(named: newName)
+                if let id = model.selectedProject { sidebarPath = [id] }
+            }
         } message: {
             Text("Creates a folder in On My iPad › Pre.")
         }
         .fileImporter(isPresented: $isPicking, allowedContentTypes: [.folder]) { result in
             switch result {
-            case .success(let url): model.addFolder(url, reconnecting: reconnecting)
+            case .success(let url):
+                model.addFolder(url, reconnecting: reconnecting)
+                if let id = model.selectedProject { sidebarPath = [id] }
             case .failure(let error): model.message = error.localizedDescription
             }
         }
@@ -69,6 +85,11 @@ struct RootView: View {
         }
     }
 
+    private func openProject(_ id: Identity<Workspace>) {
+        model.select(id)
+        sidebarPath = [id]
+    }
+
     private func chooseFolder(_ project: Identity<Workspace>?) {
         reconnecting = project
         isPicking = true
@@ -78,15 +99,18 @@ struct RootView: View {
 private struct ProjectList: View {
     @EnvironmentObject private var model: IPadModel
     let chooseFolder: (Identity<Workspace>?) -> Void
+    let open: (Identity<Workspace>) -> Void
 
     var body: some View {
-        let selection = Binding<Identity<Workspace>?>(get: { model.selectedProject }, set: { model.select($0) })
         let local = model.library.projects.filter(\.isAppManaged)
         let external = model.library.projects.filter { !$0.isAppManaged }
-        List(selection: selection) {
+        List {
             Section("On This iPad") {
                 ForEach(local) { project in
-                    Label(project.name, systemImage: "folder").tag(project.id)
+                    Button { open(project.id) } label: {
+                        Label(project.name, systemImage: "folder")
+                    }
+                    .foregroundStyle(.primary)
                 }
                 if local.isEmpty {
                     Text("Use + to create a project.").foregroundStyle(.secondary)
@@ -95,14 +119,16 @@ private struct ProjectList: View {
             if !external.isEmpty {
                 Section("From Files") {
                     ForEach(external) { project in
-                        Label(project.name, systemImage: "folder.badge.person.crop")
-                            .tag(project.id)
-                            .contextMenu {
-                                Button("Choose Folder Again…", systemImage: "folder") { chooseFolder(project.id) }
-                                Button("Remove from List", systemImage: "minus.circle", role: .destructive) {
-                                    model.remove(project.id)
-                                }
+                        Button { open(project.id) } label: {
+                            Label(project.name, systemImage: "folder.badge.person.crop")
+                        }
+                        .foregroundStyle(.primary)
+                        .contextMenu {
+                            Button("Choose Folder Again…", systemImage: "folder") { chooseFolder(project.id) }
+                            Button("Remove from List", systemImage: "minus.circle", role: .destructive) {
+                                model.remove(project.id)
                             }
+                        }
                     }
                 }
             }
@@ -111,103 +137,66 @@ private struct ProjectList: View {
     }
 }
 
-/// The selected project's folders, one level per pushed list.
-private struct ProjectContent: View {
+/// The open project's smart entries: its folder pinned on top, then what was opened here,
+/// most recent first. Rows use the same label as the Mac sidebar.
+private struct EntrySidebar: View {
     @EnvironmentObject private var model: IPadModel
     let chooseFolder: (Identity<Workspace>?) -> Void
 
     var body: some View {
-        if let error = model.projectError, let id = model.selectedProject {
-            ContentUnavailableView {
-                Label(model.library.project(id)?.name ?? "Project", systemImage: "folder.badge.questionmark")
-            } description: {
-                Text(error.localizedDescription)
-            } actions: {
-                if case .accessLost = error {
-                    Button("Choose Folder Again…") { chooseFolder(id) }
-                        .buttonStyle(.borderedProminent)
-                }
-                Button("Try Again") { model.select(id) }
-            }
-        } else if let workspace = model.workspace {
-            NavigationStack(path: $model.folderPath) {
-                FolderView(url: workspace.root)
-                    .navigationDestination(for: URL.self) { FolderView(url: $0) }
-            }
-            .id(workspace.id)
-        } else {
-            ContentUnavailableView("No Project Selected", systemImage: "folder",
-                                   description: Text("Choose a project, or use + to add one."))
-        }
-    }
-}
-
-private struct FolderView: View {
-    @EnvironmentObject private var model: IPadModel
-    let url: URL
-    @State private var items: [(node: FileNode, availability: FileAvailability)] = []
-    @State private var error: String?
-    @State private var isLoaded = false
-
-    var body: some View {
         Group {
-            if let error {
+            if let error = model.projectError, let id = model.selectedProject {
                 ContentUnavailableView {
-                    Label("Can’t Show This Folder", systemImage: "exclamationmark.triangle")
+                    Label(model.library.project(id)?.name ?? "Project", systemImage: "folder.badge.questionmark")
                 } description: {
-                    Text(error)
+                    Text(error.localizedDescription)
                 } actions: {
-                    Button("Try Again") { Task { await load() } }
+                    if case .accessLost = error {
+                        Button("Choose Folder Again…") { chooseFolder(id) }
+                            .buttonStyle(.borderedProminent)
+                    }
+                    Button("Try Again") { model.select(id) }
                 }
-            } else if isLoaded, items.isEmpty {
-                ContentUnavailableView("Empty Folder", systemImage: "folder")
             } else {
-                List(items, id: \.node.url) { item in
-                    row(item.node, availability: item.availability)
+                let list = model.sidebar
+                List {
+                    Section {
+                        ForEach(list.visiblePersistent) { row($0) }
+                    }
+                    Section {
+                        ForEach(list.recent) { row($0) }
+                    }
                 }
-                .refreshable { await load() }
+                .listStyle(.sidebar)
             }
         }
-        .navigationTitle(url.lastPathComponent)
-        .task(id: url) { await load() }
-    }
-
-    @ViewBuilder
-    private func row(_ node: FileNode, availability: FileAvailability) -> some View {
-        if node.isDirectory {
-            NavigationLink(value: node.url) {
-                Label(node.name, systemImage: "folder")
-            }
-        } else {
-            Button {
-                model.open(node.url)
-            } label: {
-                HStack {
-                    Label(node.name, systemImage: "doc.text")
-                    Spacer()
-                    if model.buffers[node.url]?.isEdited == true {
-                        Image(systemName: "circle.fill").font(.system(size: 7)).foregroundStyle(.secondary)
-                            .accessibilityLabel("Edited")
-                    }
-                    if availability == .notDownloaded {
-                        Image(systemName: "icloud.and.arrow.down").foregroundStyle(.secondary)
-                            .accessibilityLabel("Not downloaded")
-                    }
-                }
-            }
-            .foregroundStyle(.primary)
-            .listRowBackground(model.selectedFile == node.url ? Color.accentColor.opacity(0.15) : nil)
+        .navigationTitle(model.selectedProject.flatMap { model.library.project($0)?.name } ?? "Project")
+        .toolbar {
+            Button("Pre User Guide", systemImage: "book") { model.perform(.userGuide) }
         }
     }
 
-    private func load() async {
-        do {
-            items = try await model.children(of: url)
-            error = nil
-        } catch {
-            self.error = error.localizedDescription
+    private func row(_ entry: SmartEntry) -> some View {
+        let entry = model.decorated(entry)
+        let selected = model.area.activeEntry == entry.id
+        return Button {
+            model.open(entry)
+        } label: {
+            SmartEntryLabel(entry: entry, selected: selected, emphasized: false,
+                            isInPane: model.area.layout.pane(containing: entry.id) != nil)
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel(entry.accessibilityLabel(modeLabel: nil, outsideLocation: nil, rankingReason: nil))
         }
-        isLoaded = true
+        .listRowBackground(selected ? Color.accentColor.opacity(0.15) : nil)
+        .foregroundStyle(.primary)
+        .contextMenu {
+            Button("Open to the Right", systemImage: "rectangle.righthalf.inset.filled") { model.open(entry, splitting: .right) }
+            Button("Open Below", systemImage: "rectangle.bottomhalf.inset.filled") { model.open(entry, splitting: .bottom) }
+            if !entry.isPersistent {
+                Divider()
+                Button("Close", systemImage: "xmark", role: .destructive) { model.closeEntry(entry.id) }
+            }
+        }
     }
 }
 #endif

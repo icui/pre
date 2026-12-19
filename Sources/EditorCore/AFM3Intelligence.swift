@@ -165,7 +165,7 @@ public final class AFM3InterfaceIntelligence: InterfaceIntelligenceProvider, @un
     private static let modelDetails: (variant: String?, contextSize: Int) = {
         let model = SystemLanguageModel.default
         let variantName: String?
-        if #available(macOS 27, *) {
+        if #available(macOS 27, iOS 27, *) {
             variantName = model.variant.displayName
         } else {
             variantName = "AFM 3"

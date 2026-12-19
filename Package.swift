@@ -46,14 +46,16 @@ let package = Package(
             .product(name: "NIOTransportServices", package: "swift-nio-transport-services")
         ]),
         .target(name: "EditorCore", dependencies: ["PreExecution", "PreFiles", "PreHostClient"], path: "Sources/EditorCore"),
+        // SwiftUI presentation both apps share: entry icons, badges, sidebar rows and pane chrome.
+        .target(name: "PreWorkspaceUI", dependencies: ["EditorCore"]),
         .executableTarget(
             name: "Pre",
-            dependencies: ["EditorCore", "PreHostUI", .product(name: "SwiftTerm", package: "SwiftTerm")],
+            dependencies: ["EditorCore", "PreHostUI", "PreWorkspaceUI", .product(name: "SwiftTerm", package: "SwiftTerm")],
             path: "Sources/Pre"
         ),
         .executableTarget(
             name: "PreiPad",
-            dependencies: ["PreCore", "PreFiles", "PreHostClient", "PreHostUI", "PreSSH"] + (hasLibgit2 ? ["PreGit"] : []),
+            dependencies: ["EditorCore", "PreCore", "PreFiles", "PreHostClient", "PreHostUI", "PreSSH", "PreWorkspaceUI"] + (hasLibgit2 ? ["PreGit"] : []),
             path: "Sources/PreiPad"
         ),
         .executableTarget(name: "PreMCP", dependencies: ["EditorCore"], path: "Sources/PreMCP"),

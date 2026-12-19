@@ -6,7 +6,7 @@ import Foundation
 /// `enabledPlugins` turns on (user, project and local settings), found through
 /// `~/.claude/plugins/installed_plugins.json` (Claude Code 2.1.329).
 public enum ClaudeNativeSkills {
-    public static func scan(claudeHome: URL = FileManager.default.homeDirectoryForCurrentUser
+    public static func scan(claudeHome: URL = URL.homeDirectory
                                 .appendingPathComponent(".claude", isDirectory: true),
                             workspace: URL?) -> [AgentSkill] {
         var skills: [AgentSkill] = []

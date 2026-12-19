@@ -1,4 +1,4 @@
-#if os(macOS)
+#if canImport(Darwin)
 import Darwin
 import Foundation
 import PreCore
@@ -630,6 +630,10 @@ private func spawnProcess(
     stdinData: Data?,
     keepsStdinOpen: Bool = false
 ) -> Result<SpawnedProcess, SpawnError> {
+    #if !os(macOS)
+    // The iPad runs nothing locally: builds, terminals and agents go to an execution host.
+    return .failure(SpawnError(message: "Local processes aren’t available on iPad."))
+    #else
     guard let stdoutPipe = makePipe() else {
         return .failure(SpawnError(message: "Failed to create stdout pipe: \(String(cString: strerror(errno)))"))
     }
@@ -734,6 +738,7 @@ private func spawnProcess(
 
     return .success(SpawnedProcess(pid: childPID, stdoutReadFD: stdoutPipe.readFD, stderrReadFD: stderrPipe.readFD,
                                    stdinWriteFD: keptStdin))
+    #endif
 }
 
 private func closePipes(

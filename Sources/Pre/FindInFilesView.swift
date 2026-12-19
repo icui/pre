@@ -1,5 +1,6 @@
 import AppKit
 import EditorCore
+import PreWorkspaceUI
 import SwiftUI
 
 /// Per-window state for the Find in Files smart entry (`⇧⌘F`), including streaming results,

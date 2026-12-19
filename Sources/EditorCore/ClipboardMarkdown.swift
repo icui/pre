@@ -10,6 +10,7 @@ public enum ClipboardMarkdown {
 
     // MARK: - HTML
 
+    #if os(macOS) // XMLDocument is Mac-only.
     public static func markdown(fromHTML html: String) -> String? {
         let source = html.range(of: "<html", options: .caseInsensitive) == nil
             ? "<html><body>\(html)</body></html>" : html
@@ -23,6 +24,7 @@ public enum ClipboardMarkdown {
         let markdown = render(blocks)
         return markdown.isEmpty ? nil : markdown
     }
+    #endif
 
     // MARK: - URLs
 
@@ -251,6 +253,7 @@ public enum ClipboardMarkdown {
 
     // MARK: - HTML walking
 
+    #if os(macOS)
     private struct HTMLWalker {
         var significant = false
         /// The copy came from a code editor (VS Code, a web IDE): one `white-space: pre` block of
@@ -479,6 +482,7 @@ public enum ClipboardMarkdown {
             return result
         }
     }
+    #endif
 
     // MARK: - Text helpers
 

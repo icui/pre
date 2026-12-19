@@ -234,7 +234,7 @@ public extension SmartEntry {
     /// Where a file or folder outside `folders` lives, as its parent folder with `~` for the home
     /// folder (`~/Downloads`); nil when it is inside one of `folders`.
     static func outsideLocation(of url: URL, folders: [URL],
-                                home: URL = FileManager.default.homeDirectoryForCurrentUser) -> String? {
+                                home: URL = URL.homeDirectory) -> String? {
         let file = FileNode.canonical(url)
         if folders.contains(where: { DiskChanges.url(file, isAtOrUnder: FileNode.canonical($0)) }) { return nil }
         let parent = file.deletingLastPathComponent().path
@@ -255,5 +255,30 @@ public extension SmartEntry {
     static func worktrees(count: Int) -> SmartEntry {
         SmartEntry(id: worktreesID, kind: .worktrees, title: "Worktrees",
                    badge: count > 1 ? .count(count) : nil, isPersistent: count > 1)
+    }
+}
+
+public extension SmartEntry {
+    /// Only kinds whose title is ambiguous without it show detail inline; the rest show it on hover.
+    /// `outsideLocation` is where a file or folder outside the main folder lives.
+    func inlineDetail(outsideLocation: String?) -> String? {
+        switch kind {
+        case .terminal: detail.map { "· \($0)" }
+        case .file, .referenceFolder, .folder: outsideLocation.map { "· \($0)" }
+        default: nil
+        }
+    }
+}
+
+/// Where choosing an entry by name opens it, shared by every client so an entry has one placement.
+public enum EntryPlacement {
+    /// True when the entry opens as a popup: it isn't already in a pane, and it is a utility
+    /// with Open Utilities as Popups on, or (`fromCommandBar`) any entry with Open Command Bar
+    /// Items as Popups on. Otherwise it opens in a pane.
+    public static func opensAsPopup(_ entry: SmartEntry, in layout: MainAreaLayout, settings: ResolvedSettings,
+                                    fromCommandBar: Bool = false) -> Bool {
+        guard layout.pane(containing: entry.id) == nil else { return false }
+        if fromCommandBar && settings.bool(for: .commandBarOpensPopups) { return true }
+        return entry.kind.isUtility && settings.bool(for: .utilitiesOpenAsPopups)
     }
 }

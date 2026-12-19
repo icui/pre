@@ -1,5 +1,6 @@
 import AppKit
 import EditorCore
+import PreWorkspaceUI
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -1270,70 +1271,35 @@ struct SmartEntryRow: View {
     var body: some View {
         let selected = isSelected ?? ((window.area.popup?.entry ?? window.selection) == entry.id)
         let emphasized = selected && (selectionIsEmphasized ?? (prominence == .increased))
-        HStack(spacing: 5) {
+        SmartEntryLabel(entry: entry, selected: selected, emphasized: emphasized,
+                        modeSymbol: nonDefaultFileMode?.symbol, outsideLocation: outsideLocation) {
             if let pinInteraction {
                 LeadingEntryIcon(entry: entry, isInPane: isInPane,
                                  emphasized: emphasized,
                                  interaction: pinInteraction)
             } else {
-                EntryIconView(entry: entry, isInPane: isInPane, size: 17)
-                    .frame(width: 24)
-                    .foregroundStyle(emphasized ? AnyShapeStyle(Color.white) : AnyShapeStyle(.secondary))
+                SmartEntryIcon(entry: entry, isInPane: isInPane, emphasized: emphasized)
             }
-            HStack(spacing: 5) {
-                Text(entry.title)
-                    .font(.body.weight(selected ? .bold : .regular))
-                    .foregroundStyle(emphasized ? Color.white : Color(nsColor: .labelColor))
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .layoutPriority(nonDefaultFileMode == nil ? 1 : 0)
-                if entry.isUnread {
-                    Circle()
-                        .fill(emphasized ? AnyShapeStyle(Color.white) : AnyShapeStyle(Color.accentColor))
-                        .frame(width: 7, height: 7)
-                        .fixedSize()
-                }
-                if let mode = nonDefaultFileMode {
-                    Image(systemName: mode.symbol)
-                        .font(.system(size: 11, weight: .regular))
-                        .foregroundStyle(emphasized ? AnyShapeStyle(Color.white.opacity(0.75)) : AnyShapeStyle(.secondary))
-                        .fixedSize()
-                }
-                if let inlineDetail {
-                    Text(inlineDetail)
-                        .font(.body)
-                        .foregroundStyle(emphasized ? AnyShapeStyle(Color.white.opacity(0.75)) : AnyShapeStyle(.secondary))
-                        .lineLimit(1)
-                        .truncationMode(.head)
-                        // Keep the nearest folder of an outside entry visible beside a long name.
-                        .frame(minWidth: outsideLocation != nil ? 64 : nil, alignment: .leading)
-                }
-            }
-            Spacer(minLength: 4)
+        } trailing: {
             if let buildActionInteraction {
                 TrailingBuildAction(badge: entry.badge, isRunning: isBuildRunning,
                                     emphasized: emphasized, interaction: buildActionInteraction)
-            } else if let badge = entry.badge {
-                SmartEntryBadge(badge: badge, emphasized: emphasized, interaction: badgeInteraction)
+            } else if case .git(let code)? = entry.badge, let badgeInteraction {
+                InteractiveGitBadge(code: code, emphasized: emphasized, interaction: badgeInteraction)
+            } else {
+                SmartEntryBadgeSlot(badge: entry.badge, emphasized: emphasized)
             }
         }
-        .help(helpText)
+        .help(entry.helpText(modeLabel: nonDefaultFileMode?.sidebarLabel, outsideLocation: outsideLocation,
+                             rankingReason: rankingReason))
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(accessibilityLabel)
+        .accessibilityLabel(entry.accessibilityLabel(modeLabel: nonDefaultFileMode?.sidebarLabel,
+                                                     outsideLocation: outsideLocation, rankingReason: rankingReason))
     }
 
     private var nonDefaultFileMode: FileViewMode? {
         guard entry.kind == .file, let mode = window.fileModes[entry.id], mode != .file else { return nil }
         return mode
-    }
-
-    /// Only kinds whose title is ambiguous without it show detail inline; the rest show it on hover.
-    private var inlineDetail: String? {
-        switch entry.kind {
-        case .terminal: entry.detail.map { "· \($0)" }
-        case .file, .referenceFolder, .folder: outsideLocation.map { "· \($0)" }
-        default: nil
-        }
     }
 
     /// Where a file or reference folder outside the main folder lives.
@@ -1348,29 +1314,6 @@ struct SmartEntryRow: View {
         guard let reason = window.sidebarRankingReason(for: entry.id), !reason.isEmpty else { return nil }
         if let detail = entry.detail, detail.caseInsensitiveCompare(reason) == .orderedSame { return nil }
         return reason
-    }
-
-    private var helpText: String {
-        var base = (entry.detail ?? outsideLocation).map { "\(entry.title) — \($0)" } ?? entry.title
-        if let modeLabel = nonDefaultFileMode?.sidebarLabel {
-            base += " (\(modeLabel))"
-        }
-        if entry.isUnread { base += entry.kind == .chat ? " · Unread reply" : " · Not opened yet" }
-        if let reason = rankingReason {
-            base += " · \(reason)"
-        }
-        return base
-    }
-
-    private var accessibilityLabel: String {
-        var parts = [entry.title]
-        if let mode = nonDefaultFileMode?.sidebarLabel { parts.append(mode) }
-        if let detail = entry.detail { parts.append(detail) }
-        if let location = outsideLocation { parts.append(location) }
-        if entry.isUnread { parts.append("Unread") }
-        if let badge = entry.badge { parts.append(badge.accessibilityText(for: entry.kind)) }
-        if let reason = rankingReason { parts.append(reason) }
-        return parts.joined(separator: ", ")
     }
 }
 
@@ -1471,56 +1414,6 @@ private struct TrailingBuildAction: View {
     }
 }
 
-struct SmartEntryBadge: View {
-    let badge: SmartEntry.Badge
-    var emphasized = false
-    var interaction: BadgeInteractionState? = nil
-
-    var body: some View {
-        switch badge {
-        case .count(let count):
-            Text(count, format: .number)
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(emphasized ? AnyShapeStyle(Color.white.opacity(0.8)) : AnyShapeStyle(.secondary))
-        case .git(let status):
-            if let interaction {
-                InteractiveGitBadge(code: status, emphasized: emphasized, interaction: interaction)
-            } else {
-                GitStatusLabel(code: status, emphasized: emphasized)
-            }
-        case .modified:
-            Text("M")
-                .font(.caption.weight(.semibold).monospaced())
-                .foregroundStyle(.orange)
-        case .unsaved:
-            Image(systemName: "circle.fill")
-                .imageScale(.small)
-                .font(.system(size: 7))
-                .foregroundStyle(emphasized ? AnyShapeStyle(Color.white.opacity(0.85)) : AnyShapeStyle(.secondary))
-        case .running:
-            ProgressView().controlSize(.mini)
-        case .backgroundWork:
-            Image(systemName: "clock")
-                .foregroundStyle(emphasized ? AnyShapeStyle(Color.white.opacity(0.8)) : AnyShapeStyle(.secondary))
-        case .needsYou:
-            Image(systemName: "exclamationmark.bubble.fill")
-                .foregroundStyle(emphasized ? AnyShapeStyle(Color.white) : AnyShapeStyle(.tint))
-        case .exited(let code):
-            Image(systemName: code == 0 ? "checkmark.circle" : "xmark.octagon.fill")
-                .foregroundStyle(code == 0 ? (emphasized ? Color.white.opacity(0.8) : Color.secondary) : Color.red)
-        case .stopped:
-            Image(systemName: "stop.circle")
-                .foregroundStyle(emphasized ? AnyShapeStyle(Color.white.opacity(0.8)) : AnyShapeStyle(.secondary))
-        case .review:
-            Image(systemName: "plusminus.circle.fill")
-                .foregroundStyle(emphasized ? AnyShapeStyle(Color.white) : AnyShapeStyle(.tint))
-        case .failed:
-            Image(systemName: "exclamationmark.triangle.fill")
-                .foregroundStyle(emphasized ? Color.white : Color.red)
-        }
-    }
-}
-
 private struct InteractiveGitBadge: View {
     let code: String
     let emphasized: Bool
@@ -1545,62 +1438,6 @@ private struct InteractiveGitBadge: View {
         if interaction.isPressed { return .primary.opacity(0.16) }
         if interaction.isHovered { return .primary.opacity(0.08) }
         return .clear
-    }
-}
-
-extension SmartEntry.Badge {
-    var accessibilityText: String { accessibilityText(for: .changes) }
-
-    func accessibilityText(for kind: SmartEntry.Kind) -> String {
-        switch self {
-        case .count(let count):
-            switch kind {
-            case .worktrees: count == 1 ? "1 worktree" : "\(count) worktrees"
-            case .github: count == 1 ? "1 unresolved comment" : "\(count) unresolved comments"
-            case .problems: count == 1 ? "1 problem" : "\(count) problems"
-            default: "\(count) changes"
-            }
-        case .git(let status): GitStatusColors.badge(for: status).accessibilityDescription
-        case .modified: "modified"
-        case .unsaved: "unsaved"
-        case .running: "running"
-        case .needsYou: "needs you"
-        case .backgroundWork: "background work running"
-        case .exited(let code): code == 0 ? "succeeded" : "failed with exit code \(code)"
-        case .stopped: "stopped"
-        case .review: "ready for review"
-        case .failed: "failed"
-        }
-    }
-}
-
-extension SmartEntry.Kind {
-    /// Every symbol that can show in a pane needs a `.fill` variant: the sidebar fills the
-    /// icon of an entry that is open in a pane.
-    var symbolName: String {
-        switch self {
-        case .home: "house"
-        case .mainFolder: "square.grid.2x2"
-        case .referenceFolder: "folder.badge.gearshape"
-        case .changes: "plusminus.circle"
-        case .worktrees: "square.stack.3d.up"
-        case .github: "cloud"
-        case .chat: "bubble.left.and.bubble.right"
-        case .plan: "list.bullet.clipboard"
-        case .terminal: "terminal"
-        case .build: "hammer"
-        case .tasksEditor: "wrench.and.screwdriver"
-        case .problems: "exclamationmark.triangle"
-        case .help: "book"
-        case .settings: "gearshape"
-        case .find: "magnifyingglass.circle"
-        case .history: "clock"
-        case .file: "doc.text"
-        case .folder: "folder"
-        case .diff: "rectangle.split.2x1"
-        case .commit: "smallcircle.filled.circle"
-        case .recentlyClosed: "clock.arrow.circlepath"
-        }
     }
 }
 

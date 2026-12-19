@@ -77,6 +77,7 @@ public struct DiskChanges: Equatable, Sendable {
     }
 }
 
+#if os(macOS)
 /// Watches folders recursively with FSEvents (file-level events, about 100 ms latency) and
 /// reports each batch on the main queue. Paths are reported under the folder as it was given,
 /// even when FSEvents reports the resolved path (`/tmp` is `/private/tmp`).
@@ -176,3 +177,14 @@ public final class FolderWatcher: @unchecked Sendable {
         return nil
     }
 }
+#else
+/// No live watching on iPad yet (plan step 5 keeps local Projects current there), so there is
+/// never a watcher; callers already treat a nil watcher as "refresh on demand".
+public final class FolderWatcher: Sendable {
+    public init?(folders: [URL], latency: TimeInterval = 0.1, handler: @escaping @MainActor ([DiskEvent]) -> Void) {
+        return nil
+    }
+
+    public func stop() {}
+}
+#endif

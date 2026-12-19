@@ -1,7 +1,7 @@
 #if os(iOS)
+import EditorCore
+import PreWorkspaceUI
 import Foundation
-import PreCore
-import PreFiles
 import SwiftUI
 
 /// A file's text as edited, and the disk version it was read from. Kept while the app runs,
@@ -14,8 +14,18 @@ struct Buffer {
     var isEdited: Bool { text != saved.text }
 }
 
+struct FolderItem {
+    var node: FileNode
+    var availability: FileAvailability
+}
+
+enum FolderListing {
+    case loading
+    case loaded([FolderItem])
+    case failed(String)
+}
+
 enum FileState {
-    case none
     case loading
     case open
     /// Not on this device or can't be read. Nothing is written while in this state.
@@ -28,23 +38,30 @@ final class IPadModel: ObservableObject {
     @Published private(set) var selectedProject: Identity<Workspace>?
     @Published private(set) var folder: ProjectFolder?
     @Published private(set) var projectError: ProjectAccessError?
-    @Published var folderPath: [URL] = []
-    @Published private(set) var selectedFile: URL?
-    @Published private(set) var fileState: FileState = .none
+    @Published private(set) var fileStates: [URL: FileState] = [:]
     @Published private(set) var buffers: [URL: Buffer] = [:]
     @Published var message: String?
     /// The file whose save found newer contents on disk, waiting for Overwrite or Reload.
     @Published var conflict: URL?
 
-    init(library: ProjectLibrary) {
+    /// This device's main area for the open project: panes, splits, popups and focus. Shared
+    /// placement rules (EditorCore) decide where entries open; the layout itself stays local.
+    @Published private(set) var area = MainAreaState() { didSet { saveLayout() } }
+    /// Files, folders and utilities opened in this project, most recent first: the sidebar's
+    /// dynamic entries.
+    @Published private(set) var recent = RecentFiles() { didSet { saveLayout() } }
+    let settings: ResolvedSettings
+    let commands = CommandRegistry()
+    let guide = GuideLibrary()
+    private let layoutsFolder: URL
+    private var isRestoring = false
+
+    init(library: ProjectLibrary, layoutsFolder: URL = .applicationSupportDirectory.appending(path: "Layouts")) {
         self.library = library
+        self.layoutsFolder = layoutsFolder
+        settings = ResolvedSettings(global: SettingsFile.load(url: SettingsFile.globalURL(), kind: .global))
         if let place = library.lastOpened, library.project(place.project) != nil {
             select(place.project)
-            if let file = place.file, let workspace = folder?.workspace {
-                let url = workspace.url(for: file)
-                folderPath = Self.folders(from: workspace.root, to: url)
-                open(url)
-            }
         }
     }
 
@@ -63,8 +80,7 @@ final class IPadModel: ObservableObject {
         selectedProject = id
         folder = nil
         projectError = nil
-        folderPath = []
-        closeFile()
+        restoreLayout(nil)
         guard let id else { return }
         do {
             folder = try library.open(id)
@@ -75,6 +91,7 @@ final class IPadModel: ObservableObject {
         }
         library.lastOpened = OpenedPlace(project: id, file: nil)
         persist()
+        if folder != nil { restoreLayout(id) }
     }
 
     func createProject(named name: String) {
@@ -108,6 +125,7 @@ final class IPadModel: ObservableObject {
     func remove(_ id: Identity<Workspace>) {
         if id == selectedProject { select(nil) }
         library.remove(id)
+        try? FileManager.default.removeItem(at: layoutURL(id))
         persist()
     }
 
@@ -115,58 +133,289 @@ final class IPadModel: ObservableObject {
         do { try library.save() } catch { message = "Couldn’t save the project list: \(error.localizedDescription)" }
     }
 
-    // MARK: Folders
+    // MARK: Entries
 
-    func children(of url: URL) async throws -> [(node: FileNode, availability: FileAvailability)] {
-        guard let workspace else { return [] }
-        return try await Task.detached {
-            try CoordinatedFiles.children(of: url, in: workspace).map { ($0, CoordinatedFiles.availability(of: $0.url)) }
-        }.value
+    /// The project's own folder, pinned at the top of the sidebar.
+    var mainEntry: SmartEntry? { workspace.map { .mainFolder($0.root) } }
+
+    var sidebar: SidebarList {
+        SidebarList(entries: [mainEntry].compactMap { $0 } + recent.entries)
     }
 
-    private static func folders(from root: URL, to file: URL) -> [URL] {
-        var folders: [URL] = []
-        var current = FileNode.canonical(file.deletingLastPathComponent())
-        while current != root, current.path.hasPrefix(root.path + "/") {
-            folders.insert(current, at: 0)
-            current = FileNode.canonical(current.deletingLastPathComponent())
+    func entry(id: SmartEntry.ID) -> SmartEntry? {
+        if id == mainEntry?.id { return mainEntry }
+        if id == SmartEntry.userGuide.id { return .userGuide }
+        if let entry = recent.entries.first(where: { $0.id == id }) { return entry }
+        // Closed from the sidebar but still in a pane's history.
+        return workspace.flatMap { Self.entry(fromStoredID: id, root: $0.root) }
+    }
+
+    /// The entry for a file or folder in the project, by URL.
+    func entry(for url: URL, isDirectory: Bool) -> SmartEntry {
+        let root = workspace?.root
+        if isDirectory {
+            if let mainEntry, SmartEntry.folderID(url) == mainEntry.id { return mainEntry }
+            return .folder(url, relativeTo: root)
         }
-        return folders
+        return .file(url, relativeTo: root)
+    }
+
+    /// The sidebar badge: unsaved edits.
+    func decorated(_ entry: SmartEntry) -> SmartEntry {
+        var entry = entry
+        if entry.kind == .file, let url = entry.url { entry.badge = buffers[url]?.isEdited == true ? .unsaved : nil }
+        return entry
+    }
+
+    // MARK: Placement
+
+    /// A sidebar row or a menu command: utilities open as popups when Settings say so,
+    /// everything else in a pane, by the same rule as the Mac.
+    func open(_ entry: SmartEntry, splitting edge: MainAreaLayout.Edge? = nil) {
+        record(entry)
+        if edge == nil, EntryPlacement.opensAsPopup(entry, in: area.layout, settings: settings) {
+            if !area.popups.contains(where: { $0.entry == entry.id }) { area.closeAllPopups() }
+            area.openPopup(entry)
+            return
+        }
+        if !area.popups.isEmpty, area.popup?.entry != entry.id { area.closeAllPopups() }
+        if let edge, let focused = area.layout.focusedPane {
+            area.open(entry, at: .split(focused, edge))
+        } else if area.popup?.entry == entry.id {
+            area.expandPopup()
+        } else {
+            area.open(entry, provisional: true)
+        }
+    }
+
+    /// A row inside a view (an explorer): in a popup it stacks another popup, so dismissing
+    /// returns to the source; in a pane it opens in the layout.
+    func openFromView(_ entry: SmartEntry, inPopup: Bool) {
+        guard inPopup, let current = area.popup?.entry, current != entry.id else { return open(entry) }
+        record(entry)
+        area.openPopup(entry)
+    }
+
+    func closePopup() { area.closePopup() }
+
+    func expandPopup() { area.expandPopup() }
+
+    func focus(_ pane: MainAreaLayout.PaneID) {
+        guard area.layout.focusedPane != pane else { return }
+        area.focus(pane)
+    }
+
+    func commitProvisional(_ pane: MainAreaLayout.PaneID) {
+        guard area.layout.isProvisional(pane) else { return }
+        area.commitProvisional(pane)
+    }
+
+    func close(_ pane: MainAreaLayout.PaneID, collapseSlot: Bool = false) {
+        area.close(pane, collapseSlot: collapseSlot)
+    }
+
+    func split(_ edge: MainAreaLayout.Edge) {
+        area.splitBlank(edge: edge)
+    }
+
+    func setSplitFraction(_ fraction: Double, for divider: SplitGeometry.Divider.ID) {
+        area.setSplitFraction(fraction, for: divider)
+    }
+
+    func resetSplitFraction(for divider: SplitGeometry.Divider.ID) {
+        area.resetSplitFraction(for: divider)
+    }
+
+    func navigate(in pane: MainAreaLayout.PaneID, offset: Int) {
+        area.navigate(in: pane, offset: offset)
+        if let id = area.layout.entry(in: pane), let entry = entry(id: id) { record(entry) }
+    }
+
+    /// Takes an entry out of the sidebar and the main area (a row's Close).
+    func closeEntry(_ id: SmartEntry.ID) {
+        area.remove(id)
+        recent.remove(id)
+    }
+
+    private func record(_ entry: SmartEntry) {
+        guard entry.id != mainEntry?.id else { return }
+        recent.record(entry, preserving: area.shownEntries)
+        if entry.kind == .file, let url = entry.url { load(url) }
+    }
+
+    // MARK: Commands
+
+    /// Window commands the iPad offers, with the Mac's titles and shortcuts.
+    static let menuCommands: [EditorCommand] = [
+        .save, .close, .closeSplit, .expandPopup, .splitRight, .splitLeft, .splitAbove, .splitBelow,
+        .resetSplitSizes, .userGuide, .quickStart
+    ]
+
+    func available(_ command: EditorCommand) -> Bool {
+        let layout = area.layout
+        switch command {
+        case .save:
+            guard let id = area.activeEntry, let url = entry(id: id)?.url else { return false }
+            return buffers[url]?.isEdited == true && buffers[url]?.canWrite == true
+        case .close: return area.popup != nil || layout.focusedPane.map { !layout.isBlank($0) || layout.slots.count > 1 } == true
+        case .closeSplit: return layout.focusedPane != nil && layout.slots.count > 1
+        case .expandPopup: return area.popup != nil
+        case .splitRight, .splitLeft, .splitAbove, .splitBelow: return workspace != nil
+        case .resetSplitSizes: return !layout.splitFractions.isEmpty
+        case .userGuide, .quickStart: return workspace != nil
+        default: return false
+        }
+    }
+
+    func perform(_ command: EditorCommand) {
+        guard available(command) else { return }
+        switch command {
+        case .save:
+            if let id = area.activeEntry, let url = entry(id: id)?.url { save(url) }
+        case .close:
+            if area.popup != nil { area.closePopup() } else if let pane = area.layout.focusedPane { close(pane) }
+        case .closeSplit:
+            if let pane = area.layout.focusedPane { close(pane, collapseSlot: true) }
+        case .expandPopup: expandPopup()
+        case .splitRight: split(.right)
+        case .splitLeft: split(.left)
+        case .splitAbove: split(.top)
+        case .splitBelow: split(.bottom)
+        case .resetSplitSizes: area.resetAllSplitFractions()
+        case .userGuide, .quickStart:
+            guide.selectQuickStart(command == .quickStart)
+            open(.userGuide)
+        default: break
+        }
+    }
+
+    // MARK: Layout (per device)
+
+    private func layoutURL(_ id: Identity<Workspace>) -> URL {
+        layoutsFolder.appending(path: "\(id.value.uuidString).json")
+    }
+
+    private struct StoredLayout: Codable {
+        /// The project folder's path when saved. iPadOS can move the app's container (a
+        /// reinstall), so entries saved under another root are moved under the current one.
+        var root: String
+        var area: MainAreaState
+        /// Recent entry IDs, most recent first.
+        var recent: [String]
+    }
+
+    /// Reads this device's layout for the project, keeping only entries that still exist.
+    private func restoreLayout(_ id: Identity<Workspace>?) {
+        isRestoring = true
+        defer { isRestoring = false }
+        fileStates = [:]
+        listings = [:]
+        guard let id, let workspace,
+              let stored = Self.readLayout(layoutURL(id), root: FileNode.canonical(workspace.root).path) else {
+            area = MainAreaState()
+            recent = RecentFiles()
+            return
+        }
+        var restored = RecentFiles()
+        for id in stored.recent.reversed() {
+            if let entry = Self.entry(fromStoredID: id, root: workspace.root) {
+                restored.record(entry, preserving: stored.area.shownEntries)
+            }
+        }
+        recent = restored
+        var area = stored.area
+        area.prune { id in id == mainEntry?.id || restored.entries.contains { $0.id == id } }
+        self.area = area
+        for entry in recent.entries where area.shownEntries.contains(entry.id) {
+            if entry.kind == .file, let url = entry.url { load(url) }
+        }
+    }
+
+    private static func readLayout(_ url: URL, root: String) -> StoredLayout? {
+        guard let data = try? Data(contentsOf: url),
+              var stored = try? JSONDecoder().decode(StoredLayout.self, from: data) else { return nil }
+        if stored.root != root, var text = String(data: data, encoding: .utf8) {
+            for kind in ["file:", "folder:"] {
+                text = text.replacingOccurrences(of: "\"\(kind)\(stored.root)", with: "\"\(kind)\(root)")
+            }
+            guard let moved = try? JSONDecoder().decode(StoredLayout.self, from: Data(text.utf8)) else { return nil }
+            stored = moved
+        }
+        return stored
+    }
+
+    private static func entry(fromStoredID id: String, root: URL) -> SmartEntry? {
+        if id == SmartEntry.userGuide.id { return .userGuide }
+        let isFolder = id.hasPrefix("folder:")
+        guard isFolder || id.hasPrefix("file:") else { return nil }
+        let url = URL(filePath: String(id.drop { $0 != ":" }.dropFirst()))
+        guard url.path.hasPrefix(FileNode.canonical(root).path + "/"),
+              FileManager.default.fileExists(atPath: url.path) else { return nil }
+        return isFolder ? .folder(url, relativeTo: root) : .file(url, relativeTo: root)
+    }
+
+    private func saveLayout() {
+        guard !isRestoring, let id = selectedProject, folder != nil else { return }
+        guard let root = workspace.map({ FileNode.canonical($0.root).path }) else { return }
+        let stored = StoredLayout(root: root, area: area, recent: recent.entries.map(\.id))
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .withoutEscapingSlashes
+        do {
+            try FileManager.default.createDirectory(at: layoutsFolder, withIntermediateDirectories: true)
+            try encoder.encode(stored).write(to: layoutURL(id), options: .atomic)
+        } catch {
+            message = "Couldn’t save the layout: \(error.localizedDescription)"
+        }
+    }
+
+    // MARK: Folders
+
+    /// Folder contents shown in explorers, read on demand and kept while the project is open.
+    @Published private(set) var listings: [URL: FolderListing] = [:]
+
+    /// Reads a folder's children unless they're already read; `force` reads again (pull to refresh).
+    func loadFolder(_ url: URL, force: Bool = false) {
+        guard let workspace, force || listings[url] == nil else { return }
+        if listings[url] == nil { listings[url] = .loading }
+        Task {
+            let result = await Task.detached {
+                Result { try CoordinatedFiles.children(of: url, in: workspace).map { FolderItem(node: $0, availability: CoordinatedFiles.availability(of: $0.url)) } }
+            }.value
+            guard self.workspace?.id == workspace.id else { return }
+            switch result {
+            case .success(let items): listings[url] = .loaded(items)
+            case .failure(let error): listings[url] = .failed(error.localizedDescription)
+            }
+        }
     }
 
     // MARK: Files
 
-    func open(_ url: URL) {
-        guard let workspace, let id = selectedProject else { return }
-        selectedFile = url
-        if let relative = try? workspace.relativePath(of: url) {
-            library.lastOpened = OpenedPlace(project: id, file: relative)
-            persist()
-        }
-        if buffers[url] != nil {
-            fileState = .open
+    func retry(_ url: URL) { load(url, force: true) }
+
+    /// A file pane appearing (a restored layout, Back or Forward): reads the file unless it is
+    /// already read or loading.
+    func ensureLoaded(_ url: URL) {
+        if fileStates[url] == nil { load(url) }
+    }
+
+    func download(_ url: URL) {
+        do { try CoordinatedFiles.startDownloading(url) } catch { message = error.localizedDescription }
+    }
+
+    private func load(_ url: URL, force: Bool = false) {
+        guard let workspace else { return }
+        if buffers[url] != nil, !force {
+            fileStates[url] = .open
             return
         }
-        load(url)
-    }
-
-    func retry() {
-        if let selectedFile { load(selectedFile) }
-    }
-
-    func download() {
-        guard let selectedFile else { return }
-        do { try CoordinatedFiles.startDownloading(selectedFile) } catch { message = error.localizedDescription }
-    }
-
-    private func load(_ url: URL) {
-        guard let workspace else { return }
+        if case .loading? = fileStates[url], !force { return }
         if CoordinatedFiles.availability(of: url) == .notDownloaded {
             // Reading would wait for a download that can't happen offline.
-            fileState = .unavailable(message: "“\(url.lastPathComponent)” isn’t downloaded to this iPad.", canDownload: true)
+            fileStates[url] = .unavailable(message: "“\(url.lastPathComponent)” isn’t downloaded to this iPad.", canDownload: true)
             return
         }
-        fileState = .loading
+        fileStates[url] = .loading
         Task {
             let result = await Task.detached { () -> Result<(DiskText, Bool), Error> in
                 Result {
@@ -175,22 +424,17 @@ final class IPadModel: ObservableObject {
                     return (text, access.contains(.write))
                 }
             }.value
-            guard selectedFile == url else { return }
+            guard self.workspace?.id == workspace.id else { return }
             switch result {
             case .success(let (text, canWrite)):
                 buffers[url] = Buffer(text: text.text, saved: text, canWrite: canWrite)
-                fileState = .open
+                fileStates[url] = .open
             case .failure(TextFile.ReadError.unsupportedEncoding):
-                fileState = .unavailable(message: "“\(url.lastPathComponent)” isn’t a text file Pre can open.", canDownload: false)
+                fileStates[url] = .unavailable(message: "“\(url.lastPathComponent)” isn’t a text file Pre can open.", canDownload: false)
             case .failure(let error):
-                fileState = .unavailable(message: error.localizedDescription, canDownload: false)
+                fileStates[url] = .unavailable(message: error.localizedDescription, canDownload: false)
             }
         }
-    }
-
-    private func closeFile() {
-        selectedFile = nil
-        fileState = .none
     }
 
     func binding(for url: URL) -> Binding<String> {
@@ -198,9 +442,9 @@ final class IPadModel: ObservableObject {
                 set: { self.buffers[url]?.text = $0 })
     }
 
-    /// Saves the open file. `force` replaces whatever is on disk (after a conflict).
-    func save(force: Bool = false) {
-        guard let url = selectedFile, let buffer = buffers[url], buffer.isEdited || force else { return }
+    /// Saves a file. `force` replaces whatever is on disk (after a conflict).
+    func save(_ url: URL, force: Bool = false) {
+        guard let buffer = buffers[url], buffer.isEdited || force else { return }
         let text = buffer.text
         let format = buffer.saved.format
         let expected = force ? nil : buffer.saved.digest
@@ -220,10 +464,9 @@ final class IPadModel: ObservableObject {
     }
 
     /// Drops the draft and reads the file again.
-    func reload() {
-        guard let url = selectedFile else { return }
+    func reload(_ url: URL) {
         buffers[url] = nil
-        load(url)
+        load(url, force: true)
     }
 }
 #endif

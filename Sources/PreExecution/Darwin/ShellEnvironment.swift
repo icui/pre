@@ -1,4 +1,4 @@
-#if os(macOS)
+#if canImport(Darwin)
 import Darwin
 import Foundation
 
@@ -50,6 +50,7 @@ public struct ShellEnvironment: Equatable, Sendable {
         return "/bin/zsh"
     }
 
+    #if os(macOS)
     /// Captures the user's login-shell environment by running `<shell> -l -i -c` with `/dev/null`
     /// on stdin and unique start/end sentinel markers around `/usr/bin/env -0`. Falls back to the
     /// inherited environment plus common bin directories if the shell fails or times out.
@@ -123,6 +124,7 @@ public struct ShellEnvironment: Equatable, Sendable {
         }
         return fallback(shell: shellPath, inherited: inherited, homeDirectory: homeDirectory, reason: reason)
     }
+    #endif
 
     /// Builds a fallback environment from `inherited` plus common bin directories (`~/.local/bin`,
     /// `/opt/homebrew/bin`, `/usr/local/bin`, system bin dirs) ahead of system defaults.

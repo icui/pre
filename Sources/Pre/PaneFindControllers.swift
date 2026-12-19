@@ -1,5 +1,6 @@
 import AppKit
 import EditorCore
+import PreWorkspaceUI
 import PDFKit
 import SwiftUI
 
@@ -726,47 +727,7 @@ final class PDFFindController: ObservableObject, FindBarController {
     }
 }
 
-/// Scroll and highlight target inside Markdown Preview and User Guide articles.
-enum MarkdownFindTarget: Hashable {
-    case block(Int)
-    case codeChunk(block: Int, chunk: Int)
-    case tableHeader(block: Int, col: Int)
-    case tableCell(block: Int, row: Int, col: Int)
-}
-
-/// Splits tall code blocks into screen-sized display/scroll chunks while preserving their
-/// UTF-16 ranges in the full code string so multiline regex matches crossing chunk boundaries
-/// are still found and highlighted.
-enum MarkdownCodeChunks {
-    struct Chunk {
-        let index: Int
-        let text: String
-        let utf16Range: NSRange
-    }
-
-    static let maxSingleBlockLines = 20
-    static let linesPerChunk = 15
-
-    static func chunks(for code: String) -> [Chunk] {
-        let lines = code.split(separator: "\n", omittingEmptySubsequences: false)
-        guard lines.count > maxSingleBlockLines else {
-            return [Chunk(index: 0, text: code, utf16Range: NSRange(location: 0, length: code.utf16.count))]
-        }
-        var result: [Chunk] = []
-        result.reserveCapacity((lines.count + linesPerChunk - 1) / linesPerChunk)
-        var start = 0
-        var utf16Offset = 0
-        while start < lines.count {
-            let end = min(start + linesPerChunk, lines.count)
-            let text = lines[start..<end].joined(separator: "\n")
-            let length = text.utf16.count
-            result.append(Chunk(index: result.count, text: text, utf16Range: NSRange(location: utf16Offset, length: length)))
-            utf16Offset += length + 1 // +1 for the '\n' separator between chunks
-            start = end
-        }
-        return result
-    }
-
+extension MarkdownCodeChunks {
     @MainActor
     static func segment(for code: String, blockIndex: Int) -> SegmentedFindController.Segment {
         let ranges = chunks(for: code).map(\.utf16Range)

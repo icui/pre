@@ -108,7 +108,7 @@ public struct AgentProfile: Equatable, Hashable, Sendable, Identifiable {
 
     static func expand(_ path: String) -> String {
         guard path == "~" || path.hasPrefix("~/") else { return path }
-        return FileManager.default.homeDirectoryForCurrentUser.path + path.dropFirst()
+        return URL.homeDirectory.path + path.dropFirst()
     }
 
     // MARK: Settings value

@@ -1,6 +1,7 @@
 import AppKit
 import Combine
 import EditorCore
+import PreWorkspaceUI
 import SwiftUI
 import UniformTypeIdentifiers
 

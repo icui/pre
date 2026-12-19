@@ -1,4 +1,5 @@
 import EditorCore
+import PreWorkspaceUI
 import AppKit
 import SwiftUI
 
@@ -2370,28 +2371,13 @@ private enum GitIndexAction {
 
 /// Git's default terminal colors, adapted so each stays readable in light and dark mode.
 enum GitColors {
-    static let added = adaptive(light: .systemGreen, dark: .systemGreen)
-    static let removed = adaptive(light: .systemRed, dark: .systemRed)
-    static let fragment = adaptive(light: NSColor(srgbRed: 0, green: 0.52, blue: 0.62, alpha: 1), dark: .systemCyan)
-    static let commit = adaptive(light: NSColor(srgbRed: 0.62, green: 0.48, blue: 0, alpha: 1), dark: .systemYellow)
-    static let renamed = adaptive(light: .systemBlue, dark: .systemBlue)
+    static let added = GitToneColors.added
+    static let removed = GitToneColors.removed
+    static let fragment = GitToneColors.fragment
+    static let commit = GitToneColors.commit
+    static let renamed = GitToneColors.renamed
 
-    private static func adaptive(light: NSColor, dark: NSColor) -> Color {
-        Color(nsColor: NSColor(name: nil) { appearance in
-            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light
-        })
-    }
-
-    static func color(_ tone: GitTone) -> Color? {
-        switch tone {
-        case .added: added
-        case .removed: removed
-        case .fragment: fragment
-        case .commit, .modified: commit
-        case .renamed: renamed
-        case .plain, .meta: nil
-        }
-    }
+    static func color(_ tone: GitTone) -> Color? { GitToneColors.color(tone) }
 
     static let gutterNumber = Color(nsColor: .paneSecondaryLabel)
     static let gutterSeparator = Color(nsColor: .paneTertiaryLabel)
@@ -2451,38 +2437,6 @@ struct GitLineStatLabel: View {
     }
 }
 
-/// A single right-aligned status letter with a leading staging annotation (`✓` when staged,
-/// half-filled circle when partially staged), colored by letter.
-struct GitStatusLabel: View {
-    let code: String
-    var emphasized = false
-
-    /// Drops staging annotations, for rows in Changes that already group by side.
-    var compact = false
-
-    var body: some View {
-        let badge = GitStatusColors.badge(for: code)
-        let color = emphasized ? Color.white : (GitColors.color(badge.tone) ?? .secondary)
-        HStack(spacing: 2) {
-            if !compact {
-                switch badge.staging {
-                case .staged:
-                    Image(systemName: "checkmark")
-                        .font(.system(size: 8.5, weight: .bold))
-                case .partial:
-                    Image(systemName: "circle.lefthalf.filled")
-                        .font(.system(size: 8.5, weight: .semibold))
-                case .unstaged:
-                    EmptyView()
-                }
-            }
-            Text(verbatim: String(badge.letter))
-                .font(.caption.weight(.semibold).monospaced())
-                .frame(minWidth: 11, alignment: .center)
-        }
-        .foregroundStyle(color)
-    }
-}
 
 extension CommitOptions {
     private static let scopeKey = "PreCommitScope"

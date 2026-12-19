@@ -120,7 +120,13 @@ On iPad, the **Projects** list has two kinds of folders:
 - **On This iPad**: folders in Pre's own folder (**On My iPad › Pre** in Files). Tap **+ › New Project…** to create one. Folders you add, rename or delete there in Files show up in Pre the next time you switch back to it.
 - **From Files**: any folder you pick with **+ › Open Folder from Files…**, such as iCloud Drive or another provider. Pre remembers it, so it reopens after a relaunch without picking it again. Touch and hold it to choose the folder again or remove it from the list. Removing it leaves its files alone.
 
-Tap a folder to look inside, and a file to edit it. Press **⌘S** or tap Save to write it. Pre reopens the last project and file when it launches. Edits you haven't saved stay in place while Pre is open, even if you switch files or projects.
+Tap a project to open it. The sidebar then lists its entries, as on the Mac: the project's folder at the top, then the files, folders and guide you opened, most recent first. Tap **‹** to go back to Projects. A file with unsaved edits shows a dot.
+
+Entries open where they would on the Mac. A file or folder opens in a pane, and the **Pre User Guide** opens as a popup over the panes. Tap **Expand to Pane** to dock it, or tap outside it to dismiss it. In a folder's explorer, tap a file to open it in that pane's layout. From a popup, it opens as another popup in front. Touch and hold a row for **Open in Pane**, **Open to the Right** and **Open Below**.
+
+Each pane's header has **‹ ›** for its history, **⋯** to split it right or below or close the split, and **×** to close it. Tap a pane to focus it; with a hardware keyboard, the Mac shortcuts work (**⌘D** Split Right, **⇧⌘D** Split Below, **⌘W** Close Pane, **⌘Return** Expand Popup, **⌘S** Save). Drag the gap between two panes to resize them, or double-tap it to make them even. An empty pane offers the project's entries to open there.
+
+The iPad remembers each project's panes and recent entries for itself, separately from the Mac and outside the project folder, and restores them when you reopen the project. Edits you haven't saved stay in place while Pre is open, even if you switch files or projects. Press **⌘S** to save the focused file.
 
 Pre won't overwrite something it didn't read:
 

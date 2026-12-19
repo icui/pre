@@ -1,5 +1,6 @@
 import Combine
 import EditorCore
+import PreWorkspaceUI
 import SwiftUI
 
 /// Where a link or list row inside a view opens its destination.
@@ -1402,9 +1403,7 @@ final class WorkspaceWindowModel: ObservableObject {
     /// a utility with Settings › General › Panes › Open Utilities as Popups on, or (`fromCommandBar`)
     /// any entry with Open Command Bar Items as Popups on.
     func opensAsPopup(_ entry: SmartEntry, fromCommandBar: Bool = false) -> Bool {
-        guard area.layout.pane(containing: entry.id) == nil else { return false }
-        if fromCommandBar && settings.bool(for: .commandBarOpensPopups) { return true }
-        return entry.kind.isUtility && settings.bool(for: .utilitiesOpenAsPopups)
+        EntryPlacement.opensAsPopup(entry, in: area.layout, settings: settings, fromCommandBar: fromCommandBar)
     }
 
     /// Open, Open to the Right/Left/Above/Below: splits the focused pane on that side (a

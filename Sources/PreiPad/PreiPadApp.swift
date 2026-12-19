@@ -1,8 +1,8 @@
 #if os(iOS)
-import PreCore
-import PreFiles
+import EditorCore
 import PreHostClient
 import PreHostUI
+import PreWorkspaceUI
 import SwiftUI
 
 @main
@@ -18,7 +18,9 @@ struct PreiPadApp: App {
         HostProbe.runIfRequested()
         let library = ProjectLibrary(documents: .documentsDirectory,
                                      listURL: .applicationSupportDirectory.appending(path: "Projects.json"))
-        _model = StateObject(wrappedValue: IPadModel(library: library))
+        let model = IPadModel(library: library)
+        LayoutFixture.applyIfRequested(to: model)
+        _model = StateObject(wrappedValue: model)
         let hosts = HostsModel(listURL: ExecutionHostList.url(in: .applicationSupportDirectory), backend: IPadHostBackend(), localTarget: nil)
         hosts.connectSelected()
         _hosts = StateObject(wrappedValue: hosts)
@@ -30,6 +32,41 @@ struct PreiPadApp: App {
                 .environmentObject(model)
                 .environmentObject(hosts)
         }
+        .commands { IPadCommands(model: model) }
+    }
+}
+
+/// The iPad's menu bar and key commands: the Mac's command titles, shortcuts and availability
+/// rules, routed to the same placement actions as taps.
+struct IPadCommands: Commands {
+    @ObservedObject var model: IPadModel
+
+    var body: some Commands {
+        CommandGroup(replacing: .saveItem) {
+            button(.save)
+            button(.close)
+        }
+        CommandGroup(after: .sidebar) {
+            Divider()
+            button(.splitRight)
+            button(.splitLeft)
+            button(.splitAbove)
+            button(.splitBelow)
+            button(.closeSplit)
+            button(.resetSplitSizes)
+            Divider()
+            button(.expandPopup)
+        }
+        CommandGroup(replacing: .help) {
+            button(.quickStart)
+            button(.userGuide)
+        }
+    }
+
+    private func button(_ command: EditorCommand) -> some View {
+        Button(command.descriptor.title) { model.perform(command) }
+            .commandShortcut(command, model.commands)
+            .disabled(!model.available(command))
     }
 }
 
@@ -56,6 +93,21 @@ enum SampleFixture {
             library.lastOpened = OpenedPlace(project: sample.id, file: try? RelativePath("README.md"))
             try? library.save()
         }
+    }
+}
+/// `-PreiPadLayout split` (simulator checks only, see docs/TEMPORARY.md): with the sample project
+/// open, shows README in a pane, the project folder split to its right, and the guide as a popup,
+/// so one launch shows panes, a split and a popup without tapping.
+enum LayoutFixture {
+    @MainActor
+    static func applyIfRequested(to model: IPadModel) {
+        guard UserDefaults.standard.string(forKey: "PreiPadLayout") == "split",
+              let root = model.workspace?.root, let main = model.mainEntry else { return }
+        for pane in model.area.layout.slots.map(\.pane) { model.close(pane, collapseSlot: true) }
+        if let pane = model.area.layout.slots.first?.pane { model.close(pane) }
+        model.open(model.entry(for: root.appending(path: "README.md"), isDirectory: false))
+        model.open(main, splitting: .right)
+        model.perform(.userGuide)
     }
 }
 #else

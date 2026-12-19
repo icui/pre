@@ -35,7 +35,7 @@ public struct ChatFileLink: Equatable, Sendable {
             }
         }
         if text.hasPrefix("~/") {
-            text = FileManager.default.homeDirectoryForCurrentUser.path + text.dropFirst()
+            text = URL.homeDirectory.path + text.dropFirst()
         }
         guard !text.isEmpty else { return nil }
         if text.hasPrefix("/") {

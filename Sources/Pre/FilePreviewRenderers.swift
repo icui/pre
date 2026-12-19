@@ -1,5 +1,6 @@
 import AppKit
 import EditorCore
+import PreWorkspaceUI
 import PDFKit
 import QuickLookUI
 import SwiftUI
