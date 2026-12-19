@@ -11,8 +11,8 @@
   "order" : 19.25,
   "priority" : "normal",
   "schemaVersion" : 1,
-  "status" : "todo",
+  "status" : "started",
   "title" : "[Deep] Validate embedded Git packaging and repository safety in the iPad simulator",
-  "updatedAt" : "2026-12-19T01:43:47.288Z",
-  "updatedBy" : "agent:codex"
+  "updatedAt" : "2026-12-19T13:13:56.220Z",
+  "updatedBy" : "human"
 }

@@ -1,6 +1,13 @@
 // swift-tools-version: 6.2
 import PackageDescription
 
+// Embedded Git for local iPad (plan step 11): libgit2 as a static xcframework that
+// scripts/build-libgit2.sh builds. scripts/build-ipad-sim.sh sets PRE_EMBEDDED_GIT=1 after building
+// it; other builds leave PreGit out. SwiftPM re-evaluates the manifest when the environment
+// changes, but not when a file appears or disappears, so this can't be a file check.
+let libgit2Path = "build/libgit2/libgit2.xcframework"
+let hasLibgit2 = Context.environment["PRE_EMBEDDED_GIT"] == "1"
+
 let package = Package(
     name: "Pre",
     platforms: [
@@ -31,7 +38,7 @@ let package = Package(
         ),
         .executableTarget(
             name: "PreiPad",
-            dependencies: ["PreCore", "PreFiles"],
+            dependencies: ["PreCore", "PreFiles"] + (hasLibgit2 ? ["PreGit"] : []),
             path: "Sources/PreiPad"
         ),
         .executableTarget(name: "PreMCP", dependencies: ["EditorCore"], path: "Sources/PreMCP"),
@@ -45,3 +52,11 @@ let package = Package(
         )
     ]
 )
+
+if hasLibgit2 {
+    package.targets += [
+        .binaryTarget(name: "libgit2", path: libgit2Path),
+        .target(name: "PreGitShim", dependencies: ["libgit2"]),
+        .target(name: "PreGit", dependencies: ["libgit2", "PreGitShim"])
+    ]
+}

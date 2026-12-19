@@ -23,6 +23,10 @@ CONFIGURATION="${PRE_IPAD_CONFIGURATION:-debug}"
 TRIPLE="arm64-apple-ios${MINIMUM_IOS}-simulator"
 SCRATCH_DIR="$ROOT_DIR/.build/ipad-sim"
 
+# Embedded Git (libgit2) for local repositories; Package.swift adds PreGit only with this set.
+"$ROOT_DIR/scripts/build-libgit2.sh"
+export PRE_EMBEDDED_GIT=1
+
 echo "Building $EXECUTABLE_NAME ($CONFIGURATION, $TRIPLE, SDK $IOS_SIM_SDK_VERSION)..."
 BUILD_ARGS=(
     -c "$CONFIGURATION"
@@ -30,6 +34,10 @@ BUILD_ARGS=(
     --scratch-path "$SCRATCH_DIR"
     --triple "$TRIPLE"
     --sdk "$IOS_SIM_SDK_PATH"
+    # Simulated entitlements, as Xcode embeds them for the simulator: a Keychain access group,
+    # without which every SecItem call fails with -34018. Signing them in kills the launch.
+    -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __entitlements
+    -Xlinker "$ROOT_DIR/Resources/iPad/Simulator.entitlements"
 )
 if [ "${PRE_SWIFTPM_DISABLE_SANDBOX:-0}" = "1" ]; then
     BUILD_ARGS+=(--disable-sandbox)

@@ -1,0 +1,9 @@
+#ifndef PRE_GIT_SHIM_H
+#define PRE_GIT_SHIM_H
+
+// Swift cannot call the variadic git_libgit2_opts, so the options Pre sets go through here.
+
+/// Flush object, index and ref writes to storage before renaming them into place.
+int pre_git_set_fsync_gitdir(int enabled);
+
+#endif

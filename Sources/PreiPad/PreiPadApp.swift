@@ -9,6 +9,9 @@ struct PreiPadApp: App {
 
     init() {
         SampleFixture.installIfRequested()
+        #if canImport(PreGit)
+        GitProbe.runIfRequested()
+        #endif
         let library = ProjectLibrary(documents: .documentsDirectory,
                                      listURL: .applicationSupportDirectory.appending(path: "Projects.json"))
         _model = StateObject(wrappedValue: IPadModel(library: library))

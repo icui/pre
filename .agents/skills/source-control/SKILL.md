@@ -9,6 +9,10 @@ Run every Git command with `GIT_TERMINAL_PROMPT=0` and no stdin so a credential 
 
 Keep GitHub state specific to the selected remote and host. Probe gh presence and `gh auth status --hostname <host>` separately. Use `--json` output for PR data, surface actionable command failures, and preserve the typed title and body if submission fails. Without gh, or when signed out, local Git must work unchanged. Exercise remote writes with a local bare Git remote or a fixture gh.
 
+## Embedded Git on iPad
+
+Local iPad repositories have no `git` executable. The provisional backend is libgit2 (`Sources/PreGit`, built by `scripts/build-libgit2.sh`). Its build, verification script, results (linking, licensing, TLS, authentication, Keychain, locking, atomic updates), gaps against host Git and estimates are in [references/embedded-git.md](references/embedded-git.md).
+
 ## In the sidebar and main area
 
 `Changes` is a persistent smart entry with a change-count badge; file entries carry state badges; recent commits are non-persistent entries. The Git view, individual diffs and commits open as panes or popups like any entry. Keep Git Changes (everything available to stage) distinct from an agent run's review (against the run's pre-run snapshot). Commit, push and PR actions are the human's: the on-device model may prefill a commit message or propose an action in the unified input box, but nothing runs without the user's confirmation. Pre never commits, pushes or opens a PR on an agent's or the model's behalf.
