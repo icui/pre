@@ -82,7 +82,7 @@ public struct RuntimeDirectory: Sendable, Equatable {
 
     /// Walk `components` below `base` with `O_NOFOLLOW`, creating each as 0700. Every created
     /// level must belong to `uid` and be unwritable by others; the last must be exactly private.
-    private static func ensurePrivate(base: String, components: [String], uid: uid_t, verifyBase: Bool) throws {
+    static func ensurePrivate(base: String, components: [String], uid: uid_t, verifyBase: Bool) throws {
         var fd = open(base, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
         guard fd >= 0 else { throw RuntimeDirectoryError.system("open \(base)", errno: errno) }
         defer { close(fd) }

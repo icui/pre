@@ -68,6 +68,13 @@ struct PrototypeCommands: Commands {
                 Text("Gap with Line").tag(SidebarSeparator.gapLine.rawValue)
             }
             .pickerStyle(.inline)
+            Divider()
+            // Step 38: snapshot, disconnect and reviewed apply over localhost SSH.
+            Button("Localhost Run Proof…") {
+                guard let window = WorkspaceRegistry.shared.activeWindow, let root = window.git?.root,
+                      let workspace = window.localWorkspace?.id else { return }
+                window.runProof = RunProofController(root: root, workspace: workspace)
+            }
         }
     }
 }

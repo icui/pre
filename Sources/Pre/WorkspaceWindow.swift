@@ -202,6 +202,8 @@ final class WorkspaceWindowModel: ObservableObject {
     static let localHost = Identity<ExecutionHost>()
     /// The main folder as a local workspace: browsing and its identity never go through `execution`.
     private(set) var localWorkspace: LocalWorkspace?
+    /// Temporary step 38 proof sheet (Prototype › Localhost Run Proof).
+    @Published var runProof: RunProofController?
     var directWorktrees: [URL: Worktree] = [:]
     var executionIDs: [SmartEntry.ID: ProcessRunID] = [:]
     var taskControllers: [SmartEntry.ID: TerminalController] = [:]
@@ -2760,6 +2762,7 @@ struct WorkspaceWindow: View {
         .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         .focusedSceneObject(model)
         .focusedSceneObject(swipe.commandState)
+        .sheet(item: $model.runProof) { RunProofSheet(proof: $0) }
         // Selecting an entry opens it at its kind's default location.
         .onChange(of: model.selection) {
             if let id = model.selection, let entry = model.entry(id: id) {

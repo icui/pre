@@ -6,6 +6,7 @@ import Glibc
 import Musl
 #endif
 import Foundation
+import PreCore
 import PreServer
 
 // pre-server serve | bridge | version
@@ -36,7 +37,7 @@ case "serve":
     let (home, directory) = runtime()
     let started = MainActor.assumeIsolated {
         do {
-            return try ServerOwner.start(runtime: directory, workingDirectory: home) {
+            return try ServerOwner.start(runtime: directory, home: home) {
                 FileHandle.standardError.write(Data("pre-server: \($0)\n".utf8))
             }
         } catch { fail(String(describing: error)) }

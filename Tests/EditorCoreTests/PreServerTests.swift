@@ -60,9 +60,9 @@ import Testing
         #expect(!defaultRuntime.path.hasPrefix(home))
 
         // The owner binds and serves there.
-        let owner = try #require(try ServerOwner.start(runtime: runtime, workingDirectory: home))
+        let owner = try #require(try ServerOwner.start(runtime: runtime, home: home))
         defer { owner.shutdown() }
-        #expect(try ServerOwner.start(runtime: runtime, workingDirectory: home) == nil)
+        #expect(try ServerOwner.start(runtime: runtime, home: home) == nil)
         let client = try Client(runtime)
         let hello = try await client.call(.hello(protocolVersion: ServerProtocol.version, workspace: .init()))
         #expect(hello == .hello(info: owner.info))
@@ -74,19 +74,19 @@ import Testing
         let runtime = try RuntimeDirectory.prepare(home: home)
 
         // Expecting another uid, the owner drops this test's connection before replying.
-        let strict = try #require(try ServerOwner.start(runtime: runtime, workingDirectory: home, expectedUID: getuid() + 1))
+        let strict = try #require(try ServerOwner.start(runtime: runtime, home: home, expectedUID: getuid() + 1))
         let refused = try Client(runtime)
-        #expect(try await refused.call(.hello(protocolVersion: 1, workspace: .init())) == nil)
+        #expect(try await refused.call(.hello(protocolVersion: ServerProtocol.version, workspace: .init())) == nil)
         strict.shutdown()
 
-        let owner = try #require(try ServerOwner.start(runtime: runtime, workingDirectory: home))
+        let owner = try #require(try ServerOwner.start(runtime: runtime, home: home))
         defer { owner.shutdown() }
         let mine = Identity<Workspace>(), theirs = Identity<Workspace>()
-        let tree = Worktree(workspace: mine, host: .init())
 
         let first = try Client(runtime)
         #expect(try await first.call(.runs) == .failure(reason: .helloRequired))
-        _ = try await first.call(.hello(protocolVersion: 1, workspace: mine))
+        _ = try await first.call(.hello(protocolVersion: ServerProtocol.version, workspace: mine))
+        let tree = try await prepared(first, workspace: mine, scratch: home)
         #expect(try await first.call(.start(worktree: Worktree(workspace: theirs, host: .init()), argv: ["/bin/echo"]))
                 == .failure(reason: .wrongWorkspace))
         guard case .run(let started)? = try await first.call(.start(worktree: tree, argv: ["/bin/sleep", "5"])) else {
@@ -97,14 +97,14 @@ import Testing
 
         // Another workspace sees nothing and cannot address the run.
         let other = try Client(runtime)
-        _ = try await other.call(.hello(protocolVersion: 1, workspace: theirs))
+        _ = try await other.call(.hello(protocolVersion: ServerProtocol.version, workspace: theirs))
         #expect(try await other.call(.runs) == .runs(list: []))
         #expect(try await other.call(.stop(run: id)) == .failure(reason: .unknownRun(run: id)))
         #expect(try await other.call(.attach(run: id)) == .failure(reason: .unknownRun(run: id)))
 
         // The run outlived the first connection and is still running for its own workspace.
         let again = try Client(runtime)
-        _ = try await again.call(.hello(protocolVersion: 1, workspace: mine))
+        _ = try await again.call(.hello(protocolVersion: ServerProtocol.version, workspace: mine))
         #expect(try await again.call(.runs) == .runs(list: [RunInfo(run: started.run, outcome: nil)]))
         #expect(try await again.call(.stop(run: id)) == .ok)
     }
@@ -115,18 +115,18 @@ extension PreServerTests {
         let home = try scratch()
         defer { try? FileManager.default.removeItem(atPath: home) }
         let runtime = try RuntimeDirectory.prepare(home: home)
-        let owner = try #require(try ServerOwner.start(runtime: runtime, workingDirectory: home))
+        let owner = try #require(try ServerOwner.start(runtime: runtime, home: home))
         defer { owner.shutdown() }
         let workspace = Identity<Workspace>()
-        let tree = Worktree(workspace: workspace, host: .init())
         func client() async throws -> Client {
             let client = try Client(runtime)
-            _ = try await client.call(.hello(protocolVersion: 1, workspace: workspace))
+            _ = try await client.call(.hello(protocolVersion: ServerProtocol.version, workspace: workspace))
             return client
         }
 
         // Two attachments both stream; closing one leaves the other with completion.
         let a = try await client(), b = try await client()
+        let tree = try await prepared(a, workspace: workspace, scratch: home)
         guard case .run(let started)? = try await a.call(.start(worktree: tree, argv: ["/bin/sh", "-c", "sleep 0.5; echo end"])) else {
             Issue.record("start failed"); return
         }
@@ -139,12 +139,90 @@ extension PreServerTests {
 
         // A client that never reads is cut off once its queue passes the limit.
         let slow = try await client()
-        guard case .run(let loud)? = try await slow.call(.start(worktree: tree, argv: ["/bin/sh", "-c", "sleep 0.2; head -c 30000000 /dev/zero"])) else {
+        let loudTree = try await prepared(slow, workspace: workspace, scratch: home)
+        guard case .run(let loud)? = try await slow.call(.start(worktree: loudTree, argv: ["/bin/sh", "-c", "sleep 0.2; head -c 30000000 /dev/zero"])) else {
             Issue.record("start failed"); return
         }
         _ = try await slow.call(.attach(run: loud.run.id))
         try await Task.sleep(for: .seconds(2))
         #expect(await slow.drainsToEnd())
+    }
+}
+
+extension PreServerTests {
+    @discardableResult
+    private func git(_ args: String..., in folder: String) async throws -> String {
+        let output = await ProcessRunner.shared.run(ProcessRequest(
+            executable: "/usr/bin/git", arguments: Array(args), workingDirectory: URL(fileURLWithPath: folder),
+            environmentAdditions: ["GIT_AUTHOR_NAME": "T", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "T",
+                                   "GIT_COMMITTER_EMAIL": "t@t"]))
+        guard output.outcome.isSuccess else { throw ServerFailure.git(message: output.stderrText) }
+        return output.stdoutText
+    }
+
+    /// A one-commit repository in `scratch`, sent as a snapshot and checked out for a new worktree.
+    private func prepared(_ client: Client, workspace: Identity<Workspace>, scratch: String) async throws -> Worktree {
+        let repo = scratch + "/src-" + UUID().uuidString.prefix(6)
+        try FileManager.default.createDirectory(atPath: repo, withIntermediateDirectories: false)
+        try await git("init", "--quiet", in: repo)
+        try Data("one\n".utf8).write(to: URL(fileURLWithPath: repo + "/file.txt"))
+        try await git("add", "file.txt", in: repo)
+        try await git("commit", "--quiet", "-m", "one", in: repo)
+        let commit = try CommitID(try await git("rev-parse", "HEAD", in: repo))
+        try await git("update-ref", "refs/pre/snapshots/\(commit)", commit.value, in: repo)
+        try await git("bundle", "create", "--quiet", "b.bundle", "refs/pre/snapshots/\(commit)", in: repo)
+        let transfer = UUID()
+        #expect(try await client.call(.upload(transfer: transfer, chunk: Data(contentsOf: URL(fileURLWithPath: repo + "/b.bundle"))))
+                == .ok)
+        #expect(try await client.call(.importSnapshot(transfer: transfer, snapshot: commit)) == .ok)
+        let tree = Worktree(workspace: workspace, host: .init())
+        #expect(try await client.call(.prepare(worktree: tree, snapshot: commit)) == .ok)
+        return tree
+    }
+
+    /// Runs only in a checkout the owner prepared, once per checkout, and leave a result the
+    /// host captures even with nobody attached.
+    @Test func checkoutsRunOnceAndCaptureResultsWhileDetached() async throws {
+        let home = try scratch()
+        defer { try? FileManager.default.removeItem(atPath: home) }
+        let runtime = try RuntimeDirectory.prepare(home: home)
+        let owner = try #require(try ServerOwner.start(runtime: runtime, home: home))
+        defer { owner.shutdown() }
+        let workspace = Identity<Workspace>()
+        let first = try Client(runtime)
+        _ = try await first.call(.hello(protocolVersion: ServerProtocol.version, workspace: workspace))
+
+        #expect(try await first.call(.start(worktree: Worktree(workspace: workspace, host: .init()), argv: ["/bin/pwd"]))
+                == .failure(reason: .notPrepared))
+        #expect(try await first.call(.importSnapshot(transfer: UUID(), snapshot: CommitID(String(repeating: "a", count: 40))))
+                == .failure(reason: .invalidRequest(message: "unknown transfer")))
+        let tree = try await prepared(first, workspace: workspace, scratch: home)
+        let checkout = home + "/.pre/server/projects/\(workspace.value.uuidString)/checkouts/\(tree.id.value.uuidString)"
+        guard case .run(let started)? = try await first.call(.start(worktree: tree, argv: [
+            "/bin/sh", "-c", "pwd; sleep 0.5; echo two >> file.txt; echo new > added.txt"])) else {
+            Issue.record("start failed"); return
+        }
+        #expect(try await first.call(.start(worktree: tree, argv: ["/bin/pwd"])) == .failure(reason: .worktreeInUse))
+        #expect(try await first.call(.prepare(worktree: tree, snapshot: CommitID(String(repeating: "a", count: 40))))
+                == .failure(reason: .worktreeInUse))
+        #expect(try await first.call(.retrieve(run: started.run.id)) == .failure(reason: .noResult(message: "the run has not finished")))
+        first.close()
+        try await Task.sleep(for: .seconds(1.5))
+
+        let again = try Client(runtime)
+        _ = try await again.call(.hello(protocolVersion: ServerProtocol.version, workspace: workspace))
+        _ = try await again.call(.attach(run: started.run.id))
+        let replay = await again.readUntilFinished(started.run.id)
+        #expect(replay.first == .output(.stdout, Data((checkout + "\n").utf8)))
+        guard case .result(let result)? = try await again.call(.retrieve(run: started.run.id)) else {
+            Issue.record("retrieve failed"); return
+        }
+        let repo = home + "/.pre/server/projects/\(workspace.value.uuidString)/repo.git"
+        #expect(try await git("--git-dir", repo, "rev-parse", result.result.value + "^", in: home)
+                .hasPrefix(result.snapshot.value))
+        #expect(try await git("--git-dir", repo, "diff", "--name-status", result.snapshot.value, result.result.value, in: home)
+                == "A\tadded.txt\nM\tfile.txt\n")
+        #expect(!result.bundle.isEmpty)
     }
 }
 
@@ -154,6 +232,8 @@ private final class Client: @unchecked Sendable {
     private let fd: Int32
     private var buffer = Data()
     private var nextID = 0
+    /// Event lines that arrived while waiting for a reply (attach replays before replying).
+    private var early: [Data] = []
 
     init(_ runtime: RuntimeDirectory) throws {
         fd = try UnixSocket.connected(to: runtime.socketPath)
@@ -167,8 +247,12 @@ private final class Client: @unchecked Sendable {
     func readUntilFinished(_ run: ProcessRunID) async -> [ExecutionEvent] {
         await Task.detached { [self] in
             var events: [ExecutionEvent] = []
+            var lines = early
+            early = []
             while true {
-                for data in LineCodec.takeLines(&buffer) {
+                lines += LineCodec.takeLines(&buffer)
+                defer { lines = [] }
+                for data in lines {
                     guard case .event(run, let event)? = try? JSONDecoder().decode(ServerMessage.self, from: data) else { continue }
                     events.append(event)
                     if case .finished = event { return events }
@@ -202,6 +286,7 @@ private final class Client: @unchecked Sendable {
             while true {
                 for data in LineCodec.takeLines(&buffer) {
                     if case .reply(id, let reply)? = try? JSONDecoder().decode(ServerMessage.self, from: data) { return reply }
+                    early.append(data)
                 }
                 var chunk = [UInt8](repeating: 0, count: 4096)
                 let count = read(fd, &chunk, chunk.count)

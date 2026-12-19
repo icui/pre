@@ -39,7 +39,7 @@ let package = Package(
         .executableTarget(name: "PreHostProbe", dependencies: ["PreExecution"], path: "Sources/PreHostProbe"),
         // Per-user execution owner behind a private Unix socket, and the stdio bridge SSH runs.
         .target(name: "PreServer", dependencies: ["PreExecution"]),
-        .executableTarget(name: "PreServerCLI", dependencies: ["PreServer"], path: "Sources/PreServerCLI"),
+        .executableTarget(name: "PreServerCLI", dependencies: ["PreCore", "PreServer"], path: "Sources/PreServerCLI"),
         .testTarget(
             name: "EditorCoreTests",
             dependencies: ["EditorCore", "PreExecution", "PreFiles", "PreServer"],

@@ -15,7 +15,7 @@ import PreExecution
 public final class ServerOwner {
     public let runtime: RuntimeDirectory
     private let expectedUID: uid_t
-    private let workingDirectory: String
+    private let store: ProjectStore
     private let service: ExecutionService
     private var lockFD: Int32
     private var listenFD: Int32
@@ -27,7 +27,17 @@ public final class ServerOwner {
     private var watchers: [ProcessRunID: Set<Int>] = [:]
     /// While attach replays history, events go only to the attaching connection.
     private var replayTarget: Int?
+    /// Prepared checkouts by worktree, and the single run each may hold.
+    private var checkouts: [Identity<Worktree>: Checkout] = [:]
+    /// Result capture, started on the host when a run ends whether or not anyone is attached.
+    private var captures: [ProcessRunID: Task<CommitID, Error>] = [:]
     private let log: (String) -> Void
+
+    private struct Checkout {
+        let path: String
+        let snapshot: CommitID
+        var run: ProcessRunID?
+    }
 
     @MainActor private final class Connection {
         let id: Int
@@ -46,7 +56,8 @@ public final class ServerOwner {
 
     /// Take the runtime lock and start listening. Returns `nil` when another owner holds the lock.
     /// `expectedUID` is the only peer accepted; it defaults to this process's own account.
-    public static func start(runtime: RuntimeDirectory, workingDirectory: String,
+    /// Projects live under `<home>/.pre/server/projects` (see `ProjectStore`).
+    public static func start(runtime: RuntimeDirectory, home: String,
                              expectedUID: uid_t = getuid(),
                              log: @escaping (String) -> Void = { _ in }) throws -> ServerOwner? {
         let lock = open(runtime.lockPath, O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0o600)
@@ -68,16 +79,16 @@ public final class ServerOwner {
         }
         let listener: Int32
         do { listener = try UnixSocket.listening(at: runtime.socketPath) } catch { close(lock); throw error }
-        let owner = ServerOwner(runtime: runtime, workingDirectory: workingDirectory, expectedUID: expectedUID,
+        let owner = ServerOwner(runtime: runtime, home: home, expectedUID: expectedUID,
                                 lockFD: lock, listenFD: listener, log: log)
         owner.listen()
         return owner
     }
 
-    private init(runtime: RuntimeDirectory, workingDirectory: String, expectedUID: uid_t,
+    private init(runtime: RuntimeDirectory, home: String, expectedUID: uid_t,
                  lockFD: Int32, listenFD: Int32, log: @escaping (String) -> Void) {
         self.runtime = runtime
-        self.workingDirectory = workingDirectory
+        store = ProjectStore(home: home, uid: expectedUID)
         self.expectedUID = expectedUID
         self.lockFD = lockFD
         self.listenFD = listenFD
@@ -137,6 +148,8 @@ public final class ServerOwner {
             disconnect(connection)
             return
         }
+        // A large upload line arrives in many reads; look for line ends only when one came in.
+        guard bytes.contains(0x0A) else { return }
         for line in LineCodec.takeLines(&connection.buffer) where connection.open && !line.isEmpty {
             guard let request = try? JSONDecoder().decode(ServerRequest.self, from: line) else {
                 // Unknown operations (a file read, say) fail here. Echo the id when it is readable.
@@ -146,13 +159,56 @@ public final class ServerOwner {
                      to: connection)
                 continue
             }
-            let reply: ServerMessage.Reply
-            do { reply = try handle(request.op, on: connection) } catch let failure as ServerFailure {
-                reply = .failure(reason: failure)
-            } catch {
-                reply = .failure(reason: .invalidRequest(message: String(describing: error)))
+            if let workspace = connection.workspace, request.op.isGitOperation {
+                // Git work suspends; replies to later requests may arrive first.
+                Task { [weak self] in
+                    guard let self else { return }
+                    let reply = await Self.reply { try await self.handleGit(request.op, in: workspace) }
+                    self.send(.reply(id: request.id, reply: reply), to: connection)
+                }
+                continue
             }
-            send(.reply(id: request.id, reply: reply), to: connection)
+            send(.reply(id: request.id, reply: Self.replySync { try handle(request.op, on: connection) }), to: connection)
+        }
+    }
+
+    private static func replySync(_ body: () throws -> ServerMessage.Reply) -> ServerMessage.Reply {
+        do { return try body() } catch let failure as ServerFailure { return .failure(reason: failure) }
+        catch { return .failure(reason: .invalidRequest(message: String(describing: error))) }
+    }
+
+    private static func reply(_ body: () async throws -> ServerMessage.Reply) async -> ServerMessage.Reply {
+        do { return try await body() } catch let failure as ServerFailure { return .failure(reason: failure) }
+        catch { return .failure(reason: .invalidRequest(message: String(describing: error))) }
+    }
+
+    private func handleGit(_ op: ServerRequest.Operation, in workspace: Identity<Workspace>) async throws -> ServerMessage.Reply {
+        switch op {
+        case .haves:
+            return .commits(list: try await store.haves(workspace))
+        case .importSnapshot(let transfer, let snapshot):
+            try await store.importSnapshot(transfer, snapshot: snapshot, in: workspace)
+            return .ok
+        case .prepare(let worktree, let snapshot):
+            guard worktree.workspace == workspace else { throw ServerFailure.wrongWorkspace }
+            guard checkouts[worktree.id] == nil else { throw ServerFailure.worktreeInUse }
+            let path = try await store.prepare(worktree, snapshot: snapshot)
+            checkouts[worktree.id] = Checkout(path: path, snapshot: snapshot)
+            return .ok
+        case .retrieve(let id):
+            let run = try authorized(id, in: workspace)
+            guard let capture = captures[id], let checkout = checkouts[run.worktree.id] else {
+                throw ServerFailure.noResult(message: "the run has not finished")
+            }
+            let result: CommitID
+            do { result = try await capture.value } catch { throw ServerFailure.noResult(message: String(describing: error)) }
+            let bundle = try await store.bundle(result: result, run: id, snapshot: checkout.snapshot, in: workspace)
+            guard bundle.count <= 2 * ServerProtocol.maxChunk else {
+                throw ServerFailure.noResult(message: "the result is larger than this early transfer path allows")
+            }
+            return .result(RunResult(snapshot: checkout.snapshot, result: result, bundle: bundle))
+        default:
+            throw ServerFailure.invalidRequest(message: "not a Git operation")
         }
     }
 
@@ -167,6 +223,11 @@ public final class ServerOwner {
         switch op {
         case .hello:
             throw ServerFailure.alreadyGreeted
+        case .upload(let transfer, let chunk):
+            try store.append(chunk, to: transfer, in: workspace)
+            return .ok
+        case .haves, .importSnapshot, .prepare, .retrieve:
+            throw ServerFailure.invalidRequest(message: "not a synchronous operation")
         case .start(let worktree, let argv):
             guard worktree.workspace == workspace else { throw ServerFailure.wrongWorkspace }
             return .run(info: try start(worktree, argv: argv))
@@ -202,12 +263,31 @@ public final class ServerOwner {
         guard let executable = argv.first, executable.hasPrefix("/") else {
             throw ServerFailure.invalidRequest(message: "argv[0] must be an absolute path")
         }
+        // Only a checkout this owner prepared, never a client-supplied folder (human, 2026-12-18).
+        guard var checkout = checkouts[worktree.id] else { throw ServerFailure.notPrepared }
+        guard checkout.run == nil else { throw ServerFailure.worktreeInUse }
         #if os(macOS)
-        // Placeholder: tasks run in the account's home until step 38 gives each worktree its own
-        // isolated checkout. Don't accept a client-supplied folder here (human, 2026-12-18).
         let request = ProcessRequest(executable: executable, arguments: Array(argv.dropFirst()),
-                                     workingDirectory: URL(fileURLWithPath: workingDirectory, isDirectory: true))
-        let run = try service.startTask(request, in: worktree)
+                                     workingDirectory: URL(fileURLWithPath: checkout.path, isDirectory: true))
+        let snapshot = checkout.snapshot, path = checkout.path
+        let run = try service.start(in: worktree, kind: .task) { id, emit in
+            let process = ProcessRunner.shared.startRaw(request, runID: id) { stream, bytes in
+                DispatchQueue.main.async { emit(.output(stream, bytes)) }
+            } onFinished: { outcome in
+                DispatchQueue.main.async { [weak self] in
+                    // Capture starts before anyone hears the run finished, so `retrieve` always finds it.
+                    self?.captures[id] = Task { [weak self] in
+                        guard let self else { throw CancellationError() }
+                        return try await self.store.capture(checkout: path, snapshot: snapshot, run: id,
+                                                            in: worktree.workspace)
+                    }
+                    emit(.finished(outcome))
+                }
+            }
+            return { process.cancel() }
+        }
+        checkout.run = run.id
+        checkouts[worktree.id] = checkout
         runs[run.id] = run
         return RunInfo(run: run, outcome: try service.result(run.id))
         #else
@@ -262,5 +342,15 @@ public final class ServerOwner {
         for connection in connections.values { disconnect(connection) }
         if listenFD >= 0 { close(listenFD); listenFD = -1; unlink(runtime.socketPath) }
         if lockFD >= 0 { close(lockFD); lockFD = -1 }
+    }
+}
+
+extension ServerRequest.Operation {
+    /// Operations that run Git and reply asynchronously.
+    var isGitOperation: Bool {
+        switch self {
+        case .haves, .importSnapshot, .prepare, .retrieve: true
+        default: false
+        }
     }
 }
