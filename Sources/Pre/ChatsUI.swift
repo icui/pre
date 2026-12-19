@@ -2169,6 +2169,7 @@ private struct RunReviewCard: View {
         @Published var revert: RunRevertRequest?
         @Published var showCommitPopover = false
         @Published var isAgentReviewExpanded = true
+        @Published var explicitReviewSelection: AgentModelStore.ReviewModelChoice?
     }
 
     var body: some View {
@@ -2274,7 +2275,23 @@ private struct RunReviewCard: View {
     }
 
     private var reviewInSelection: (provider: ChatProvider, model: AgentModelOption)? {
-        models.reviewInSelection(defaultProvider: window.defaultChatProvider) { window.modelSetting($0) }
+        let avoiding: AgentModelStore.ReviewModelChoice? = window.chats.session(chatID).map { session in
+            let effectiveModel = AgentModelChoice.resolve(
+                chat: session.model,
+                setting: window.modelSetting(session.provider)
+            ) ?? AgentModelOption.defaultValue
+            return AgentModelStore.ReviewModelChoice(provider: session.provider, model: effectiveModel)
+        }
+        return models.reviewInSelection(
+            avoiding: avoiding,
+            explicit: state.explicitReviewSelection
+        )
+    }
+
+    private var hasVisibleReviewModel: Bool {
+        [ChatProvider.claude, .codex, .antigravity].contains { provider in
+            models.models(for: provider).contains { models.shows($0, for: provider) }
+        }
     }
 
     private func reviewButtonLabel(_ selection: (provider: ChatProvider, model: AgentModelOption)?) -> String {
@@ -2306,42 +2323,69 @@ private struct RunReviewCard: View {
         }
     }
 
-    private var reviewInMenu: some View {
-        let selection = reviewInSelection
-        return Menu {
-            if !isChatFinished {
-                Toggle("Auto-send back to this chat", isOn: $models.reviewInAutoSendBack)
-                Toggle("Auto-approve commands", isOn: $models.reviewInAutoApproveCommands)
-                    .disabled(!models.reviewInAutoSendBack)
-                Divider()
-            }
-            ForEach([ChatProvider.claude, .codex, .antigravity], id: \.self) { provider in
-                let choices = models.models(for: provider).filter { models.shows($0, for: provider) }
-                if !choices.isEmpty {
-                    Section(provider.shortName) {
-                        ForEach(choices) { model in
+    @ViewBuilder
+    private func reviewInMenuItems(selection: (provider: ChatProvider, model: AgentModelOption)?) -> some View {
+        if !isChatFinished {
+            Toggle("Auto-send back to this chat", isOn: $models.reviewInAutoSendBack)
+            Toggle("Auto-approve commands", isOn: $models.reviewInAutoApproveCommands)
+                .disabled(!models.reviewInAutoSendBack)
+            Divider()
+        }
+        ForEach([ChatProvider.claude, .codex, .antigravity], id: \.self) { provider in
+            let choices = models.models(for: provider).filter { models.shows($0, for: provider) }
+            if !choices.isEmpty {
+                Section(provider.shortName) {
+                    ForEach(choices) { model in
+                        if let selection {
                             Toggle(model.displayName, isOn: Binding(
-                                get: { selection?.provider == provider && selection?.model.value == model.value },
+                                get: { selection.provider == provider && selection.model.value == model.value },
                                 set: { _ in
+                                    state.explicitReviewSelection = AgentModelStore.ReviewModelChoice(
+                                        provider: provider, model: model.value
+                                    )
                                     models.setReviewInSelection(provider: provider, model: model.value)
                                 }
                             ))
+                        } else {
+                            Button(model.displayName) {
+                                state.explicitReviewSelection = AgentModelStore.ReviewModelChoice(
+                                    provider: provider, model: model.value
+                                )
+                                runReview((provider, model))
+                            }
                         }
                     }
                 }
             }
-        } label: {
-            Text(reviewButtonLabel(selection))
-                .lineLimit(1)
-                .truncationMode(.tail)
-        } primaryAction: {
+        }
+    }
+
+    private var reviewInMenu: some View {
+        let selection = reviewInSelection
+        return Group {
             if let selection {
-                runReview(selection)
+                Menu {
+                    reviewInMenuItems(selection: selection)
+                } label: {
+                    Text(reviewButtonLabel(selection))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                } primaryAction: {
+                    runReview(selection)
+                }
+            } else {
+                Menu {
+                    reviewInMenuItems(selection: nil)
+                } label: {
+                    Text(reviewButtonLabel(nil))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
             }
         }
         .menuStyle(.button)
         .fixedSize()
-        .disabled(selection == nil)
+        .disabled(selection == nil && !hasVisibleReviewModel)
         .help(reviewButtonHelp(selection))
         .accessibilityIdentifier("PreRunReviewButton")
         .task { await models.refreshCodexCatalog(codexHome: window.agentProfile?.configFolder(for: .codex)) }
@@ -3191,64 +3235,55 @@ final class AgentModelStore: ObservableObject {
     @Published var reviewInAutoApproveCommands: Bool {
         didSet { UserDefaults.standard.set(reviewInAutoApproveCommands, forKey: Self.reviewInAutoApproveCommandsKey) }
     }
-    /// Last-selected provider for the Review split button.
-    @Published var reviewInProvider: ChatProvider? {
-        didSet {
-            if let reviewInProvider {
-                UserDefaults.standard.set(reviewInProvider.rawValue, forKey: Self.reviewInProviderKey)
-            } else {
-                UserDefaults.standard.removeObject(forKey: Self.reviewInProviderKey)
-            }
-        }
+    struct ReviewModelChoice: Codable, Equatable, Sendable {
+        var provider: ChatProvider
+        var model: String
     }
-    /// Last-selected model value for the Review split button.
-    @Published var reviewInModel: String? {
+
+    /// Up to the two most recently used selections for the Review split button, most recent first.
+    @Published var reviewInRecent: [ReviewModelChoice] {
         didSet {
-            if let reviewInModel {
-                UserDefaults.standard.set(reviewInModel, forKey: Self.reviewInModelKey)
-            } else {
-                UserDefaults.standard.removeObject(forKey: Self.reviewInModelKey)
+            if let data = try? JSONEncoder().encode(reviewInRecent) {
+                UserDefaults.standard.set(data, forKey: Self.reviewInRecentKey)
             }
         }
     }
 
     private static let reviewInAutoKey = "PreReviewInAutoSendBack"
     private static let reviewInAutoApproveCommandsKey = "PreReviewInAutoApproveCommands"
-    private static let reviewInProviderKey = "PreReviewInProvider"
-    private static let reviewInModelKey = "PreReviewInModel"
+    private static let reviewInRecentKey = "PreReviewInRecentModels"
 
     func setReviewInSelection(provider: ChatProvider, model: String) {
-        reviewInProvider = provider
-        reviewInModel = model
+        let choice = ReviewModelChoice(provider: provider, model: model)
+        let updated = Array(([choice] + reviewInRecent.filter { $0 != choice }).prefix(2))
+        guard updated != reviewInRecent else { return }
+        reviewInRecent = updated
     }
 
-    /// Resolves the saved Review button provider/model against visible catalog entries,
-    /// falling back to the window's default chat provider and its configured or first visible model.
-    func reviewInSelection(defaultProvider: ChatProvider,
-                           defaultModelFor: (ChatProvider) -> String?) -> (provider: ChatProvider, model: AgentModelOption)? {
+    /// Resolves the Review button's provider/model against visible catalog entries.
+    /// Respects an explicit card override; otherwise returns the most recent of the last two
+    /// saved review models that differs from `avoiding`, or `nil` until the user picks one.
+    func reviewInSelection(avoiding: ReviewModelChoice? = nil,
+                           explicit: ReviewModelChoice? = nil) -> (provider: ChatProvider, model: AgentModelOption)? {
         let providers: [ChatProvider] = [.claude, .codex, .antigravity]
-        if let savedProvider = reviewInProvider, providers.contains(savedProvider) {
-            let visible = models(for: savedProvider).filter { shows($0, for: savedProvider) }
-            if let savedModel = reviewInModel, let match = visible.first(where: { $0.value == savedModel }) {
-                return (savedProvider, match)
-            }
-            if let first = visible.first {
-                return (savedProvider, first)
+
+        func visibleMatch(for choice: ReviewModelChoice) -> (provider: ChatProvider, model: AgentModelOption)? {
+            guard providers.contains(choice.provider) else { return nil }
+            let visible = models(for: choice.provider).filter { shows($0, for: choice.provider) }
+            guard let match = visible.first(where: { $0.value == choice.model }) else { return nil }
+            return (choice.provider, match)
+        }
+
+        if let explicit, let match = visibleMatch(for: explicit) {
+            return match
+        }
+
+        for saved in reviewInRecent where saved != avoiding {
+            if let match = visibleMatch(for: saved) {
+                return match
             }
         }
-        let preferred = providers.contains(defaultProvider) ? defaultProvider : .claude
-        let ordered = [preferred] + providers.filter { $0 != preferred }
-        for provider in ordered {
-            let visible = models(for: provider).filter { shows($0, for: provider) }
-            guard !visible.isEmpty else { continue }
-            let configured = AgentModelChoice.resolve(chat: nil, setting: defaultModelFor(provider))
-            if let configured, let match = visible.first(where: { $0.value == configured }) {
-                return (provider, match)
-            }
-            if let first = visible.first {
-                return (provider, first)
-            }
-        }
+
         return nil
     }
 
@@ -3279,9 +3314,12 @@ final class AgentModelStore: ObservableObject {
     private init() {
         reviewInAutoSendBack = UserDefaults.standard.bool(forKey: Self.reviewInAutoKey)
         reviewInAutoApproveCommands = UserDefaults.standard.bool(forKey: Self.reviewInAutoApproveCommandsKey)
-        reviewInProvider = UserDefaults.standard.string(forKey: Self.reviewInProviderKey)
-            .flatMap(ChatProvider.init(rawValue:))
-        reviewInModel = UserDefaults.standard.string(forKey: Self.reviewInModelKey)
+        if let data = UserDefaults.standard.data(forKey: Self.reviewInRecentKey),
+           let decoded = try? JSONDecoder().decode([ReviewModelChoice].self, from: data) {
+            reviewInRecent = Array(decoded.prefix(2))
+        } else {
+            reviewInRecent = []
+        }
         for provider in ChatProvider.allCases {
             hidden[provider] = Set(UserDefaults.standard.stringArray(forKey: "PreHiddenModels." + provider.rawValue) ?? [])
             if let data = UserDefaults.standard.data(forKey: Self.key(provider)),
@@ -3788,11 +3826,13 @@ private struct StepDoneButton: View {
 
     var body: some View {
         Menu {
-            Button("Ask Agent to Check and Propose…") {
+            Button {
                 window.askAgentToProposeStepDone(session.id)
+            } label: {
+                Text("Ask Agent to Check and Propose…")
+                Text("Sends a message to \(session.provider.displayName) and uses tokens.")
             }
             .disabled(PlanMCPExecutable.url == nil)
-            Text("Sends a message to \(session.provider.displayName) and uses tokens.")
         } label: {
             Label("Mark Step \(step.id) Done…", systemImage: "checkmark.circle")
                 .font(.callout)
