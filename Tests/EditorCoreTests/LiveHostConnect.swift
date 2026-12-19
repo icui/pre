@@ -73,7 +73,7 @@ struct LiveHostConnect {
         try FileManager.default.createDirectory(at: Self.scratch, withIntermediateDirectories: true)
         let trusted = Self.scratch.appending(path: "known_hosts")
         try? FileManager.default.removeItem(at: trusted)
-        let address = SSHDestination.Address.manual(user: NSUserName(), host: "localhost", port: 22,
+        let address = HostAddress.manual(user: NSUserName(), host: "localhost", port: 22,
                                                     identityFile: NSHomeDirectory() + "/.ssh/pre_localhost_ed25519")
         let destination = SSHDestination(address: address, knownHosts: .system(trusted: trusted.path))
         let packaged = try ServerArtifacts(folder: Self.repoRoot.appending(path: "build/server"))
@@ -146,7 +146,7 @@ struct LiveHostConnect {
 
     /// Credentials, cancellation, reconnect, busy hold and idle upgrade against one host.
     private func exercise(_ name: String, _ destination: SSHDestination, platform: ServerPlatform, packaged: ServerArtifacts,
-                          wrongKeyAddress: SSHDestination.Address, knownForWrongKey: SSHDestination.KnownHosts? = nil) async throws {
+                          wrongKeyAddress: HostAddress, knownForWrongKey: SSHDestination.KnownHosts? = nil) async throws {
         let known = knownForWrongKey ?? destination.knownHosts
         await shell(destination, "pkill -x pre-server; sleep 0.5; true")
 

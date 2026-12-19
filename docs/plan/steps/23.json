@@ -13,8 +13,8 @@
   "order" : 19.5,
   "priority" : "normal",
   "schemaVersion" : 1,
-  "status" : "todo",
+  "status" : "done",
   "title" : "[Deep] Connect iPad to an execution host over embedded SSH",
-  "updatedAt" : "2026-12-19T01:43:43.196Z",
-  "updatedBy" : "agent:codex"
+  "updatedAt" : "2026-12-19T16:05:25.167Z",
+  "updatedBy" : "agent:claude"
 }

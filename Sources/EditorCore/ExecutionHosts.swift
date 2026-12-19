@@ -1,55 +1,5 @@
+@_exported import PreHostClient
 import Foundation
-
-/// One execution host this device can connect to.
-public struct ExecutionHostProfile: Codable, Equatable, Identifiable, Sendable {
-    public var id: UUID
-    public var name: String
-    public var address: SSHDestination.Address
-
-    public init(id: UUID = UUID(), name: String, address: SSHDestination.Address) {
-        self.id = id
-        self.name = name
-        self.address = address
-    }
-}
-
-/// This device's execution hosts and the one it runs on (`nil` is This Mac), kept in
-/// `execution-hosts.json` beside the device's settings. Hosts are per device, never per repository.
-public struct ExecutionHostList: Codable, Equatable, Sendable {
-    public var hosts: [ExecutionHostProfile] = []
-    public var selected: UUID?
-    /// Identifies this device to Pre Server when no workspace is involved (connection checks).
-    public var device = Identity<Workspace>()
-
-    public init() {}
-
-    public static func url(in folder: URL = AppSupport.folder()) -> URL {
-        folder.appending(path: "execution-hosts.json")
-    }
-
-    /// Pre's own known-hosts file: keys the person trusted in Pre, used after their own files.
-    public static func trustedKeysURL(in folder: URL = AppSupport.folder()) -> URL {
-        folder.appending(path: "known_hosts")
-    }
-
-    public static func load(from url: URL = url()) -> ExecutionHostList {
-        guard let data = try? Data(contentsOf: url), let list = try? JSONDecoder().decode(ExecutionHostList.self, from: data) else {
-            return ExecutionHostList()
-        }
-        return list
-    }
-
-    public func save(to url: URL = url()) throws {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try encoder.encode(self).write(to: url, options: .atomic)
-    }
-
-    public var selectedHost: ExecutionHostProfile? {
-        hosts.first { $0.id == selected }
-    }
-}
 
 /// Host aliases named in the user's SSH configuration.
 public enum SSHConfigAliases {
@@ -71,7 +21,7 @@ public enum SSHConfigAliases {
                 }
                 switch key {
                 case "host":
-                    for word in words where !word.contains(where: { "*?!".contains($0) }) && SSHDestination.isSafeName(word) {
+                    for word in words where !word.contains(where: { "*?!".contains($0) }) && HostAddress.isSafeName(word) {
                         if seen.insert(word).inserted { names.append(word) }
                     }
                 case "include":
@@ -118,14 +68,16 @@ public struct SSHHostIdentity: Equatable, Sendable {
     }
 
     /// Ask `ssh -G` (which reads configuration only and never connects) how an alias resolves.
-    public static func resolve(_ address: SSHDestination.Address) async throws -> SSHHostIdentity {
+    public static func resolve(_ address: HostAddress) async throws -> SSHHostIdentity {
         switch address {
+        case .device:
+            throw ServerConnectError.authentication("This host signs in with an iPad's own key, which this Mac doesn't have.")
         case .manual(let user, let host, let port, _):
             let home = NSHomeDirectory()
-            return SSHHostIdentity(user: user, hostname: host, port: port, jump: nil, keyName: keyName(host, port: port),
+            return SSHHostIdentity(user: user, hostname: host, port: port, jump: nil, keyName: HostAddress.keyName(host, port: port),
                                    userKnownHostsFiles: [home + "/.ssh/known_hosts", home + "/.ssh/known_hosts2"])
         case .alias(let alias):
-            guard SSHDestination.isSafeName(alias) else { throw ServerConnectError.incompatible("“\(alias)” isn't a usable SSH alias.") }
+            guard HostAddress.isSafeName(alias) else { throw ServerConnectError.incompatible("“\(alias)” isn't a usable SSH alias.") }
             let output = await ProcessRunner.shared.run(ProcessRequest(executable: "/usr/bin/ssh", arguments: ["-G", "--", alias]), timeout: 10)
             guard output.outcome.isSuccess else {
                 throw ServerConnectError.incompatible("Your SSH configuration for “\(alias)” can't be read: \(output.stderrText.trimmingCharacters(in: .whitespacesAndNewlines))")
@@ -151,11 +103,7 @@ public struct SSHHostIdentity: Equatable, Sendable {
         // fingerprint shown, never verification (ssh reads its own configuration for that).
         let files = values["userknownhostsfile"].map { $0.split(separator: " ").map(String.init) } ?? []
         return SSHHostIdentity(user: user, hostname: hostname, port: port, jump: jump,
-                               keyName: alias ?? keyName(hostname, port: port), userKnownHostsFiles: files)
-    }
-
-    static func keyName(_ host: String, port: Int) -> String {
-        port == 22 ? host : "[\(host)]:\(port)"
+                               keyName: alias ?? HostAddress.keyName(hostname, port: port), userKnownHostsFiles: files)
     }
 }
 
@@ -182,16 +130,9 @@ public enum HostKeys {
         }
     }
 
-    /// A key the host offered, not yet trusted.
-    public struct Offered: Equatable, Sendable {
-        /// `known_hosts` lines as ssh recorded them.
-        public let lines: String
-        public let fingerprints: [String]
-    }
-
     /// Connect only far enough to receive the host's key (every authentication method off, so no
     /// credential is offered), recording it in a scratch file rather than any known-hosts file.
-    public static func fetch(_ destination: SSHDestination) async throws -> Offered {
+    public static func fetch(_ destination: SSHDestination) async throws -> HostKeyOffer {
         try destination.validate()
         let folder = FileManager.default.temporaryDirectory.appending(path: "pre-hostkey-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -213,7 +154,7 @@ public enum HostKeys {
             guard words.count >= 2, let type = words.last else { return nil }
             return "\(type.trimmingCharacters(in: CharacterSet(charactersIn: "()"))) \(words[1])"
         }
-        return Offered(lines: lines, fingerprints: fingerprints)
+        return HostKeyOffer(lines: lines, fingerprints: fingerprints)
     }
 
     /// Whether Pre's own file holds a key for the host.
@@ -230,7 +171,7 @@ public enum HostKeys {
     }
 
     /// Add an offered key to Pre's own known-hosts file.
-    public static func trust(_ offered: Offered, in file: URL) throws {
+    public static func trust(_ offered: HostKeyOffer, in file: URL) throws {
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         var existing = (try? String(contentsOf: file, encoding: .utf8)) ?? ""
         if !existing.isEmpty && !existing.hasSuffix("\n") { existing += "\n" }

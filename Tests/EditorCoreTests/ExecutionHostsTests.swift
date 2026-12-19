@@ -20,9 +20,9 @@ struct ExecutionHostsTests {
     }
 
     @Test func namesThatSSHWouldReadAsOptionsAreRefused() {
-        #expect(SSHDestination.isSafeName("nuc") && SSHDestination.isSafeName("build-1.example.com") && SSHDestination.isSafeName("[::1]"))
+        #expect(HostAddress.isSafeName("nuc") && HostAddress.isSafeName("build-1.example.com") && HostAddress.isSafeName("[::1]"))
         for bad in ["-oProxyCommand=x", "a b", "a;b", "$(x)", "", "a\"b"] {
-            #expect(!SSHDestination.isSafeName(bad), "\(bad)")
+            #expect(!HostAddress.isSafeName(bad), "\(bad)")
             #expect(throws: ServerConnectError.self) { try SSHDestination(address: .alias(bad), knownHosts: .only("/dev/null")).validate() }
         }
     }
@@ -70,5 +70,31 @@ struct ExecutionHostsTests {
         try list.save(to: url)
         let loaded = ExecutionHostList.load(from: url)
         #expect(loaded == list && loaded.selectedHost?.name == "local")
+    }
+
+    /// Pre's own known-hosts file as the iPad reads it: exact names only, hashed names, markers and
+    /// wildcards never verify a host, and fingerprints match `ssh-keygen -l`.
+    @Test func knownHostsFileMatchesOnlyPlainNames() throws {
+        let url = FileManager.default.temporaryDirectory.appending(path: "pre-known-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let key = "AAAAC3NzaC1lZDI1NTE5AAAAIF362UkIUtAkOL2oGqeUNKZyUnaij617S0ULWpJSD0K8"
+        try Data("""
+        # comment
+        |1|abc=|def= ssh-ed25519 \(key)
+        @cert-authority box ssh-ed25519 \(key)
+        *.example.com ssh-ed25519 \(key)
+        box,[box]:2222 ssh-ed25519 \(key)
+        other ssh-ed25519 not-base64!
+        """.utf8).write(to: url)
+        let file = KnownHostsFile(url: url)
+        #expect(file.entries(for: "box").count == 1 && file.entries(for: "[box]:2222").count == 1)
+        #expect(file.entries(for: "x.example.com").isEmpty && file.entries(for: "other").isEmpty)
+        // ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub on the Mac that recorded this key.
+        #expect(file.entries(for: "box").first?.fingerprint == "ED25519 SHA256:VgVgBMXOqVedL1IPn3Xl0JKh1l1RWsEZaKAEQnTYSiI")
+        try file.forget("box")
+        #expect(file.entries(for: "box").isEmpty)
+        try file.trust(HostKeyOffer(lines: "box ssh-ed25519 \(key)", fingerprints: []))
+        #expect(file.entries(for: "box").count == 1)
+        #expect(HostAddress.keyName("box", port: 22) == "box" && HostAddress.keyName("box", port: 2222) == "[box]:2222")
     }
 }

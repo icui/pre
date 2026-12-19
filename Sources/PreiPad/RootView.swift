@@ -1,12 +1,16 @@
 #if os(iOS)
 import PreCore
 import PreFiles
+import PreHostUI
 import SwiftUI
 import UniformTypeIdentifiers
 
 struct RootView: View {
     @EnvironmentObject private var model: IPadModel
+    @EnvironmentObject private var hosts: HostsModel
     @Environment(\.scenePhase) private var scenePhase
+    /// `-PreiPadHosts YES` (simulator checks only, see docs/TEMPORARY.md) opens Hosts at launch.
+    @State private var isShowingHosts = UserDefaults.standard.bool(forKey: "PreiPadHosts")
     @State private var isNaming = false
     @State private var newName = ""
     @State private var isPicking = false
@@ -26,6 +30,8 @@ struct RootView: View {
                     } label: {
                         Label("Add", systemImage: "plus")
                     }
+                    Button("Hosts", systemImage: "server.rack") { isShowingHosts = true }
+                        .accessibilityIdentifier("PreHostsButton")
                 }
         } content: {
             ProjectContent(chooseFolder: chooseFolder)
@@ -51,9 +57,15 @@ struct RootView: View {
         } message: {
             Text(model.message ?? "")
         }
+        .sheet(isPresented: $isShowingHosts) {
+            HostsView(model: hosts)
+                .presentationSizing(.page)
+        }
         .onChange(of: scenePhase) { _, phase in
             // Folders may have been added, renamed or deleted in Files meanwhile.
             if phase == .active { model.refreshProjects() }
+            // Back in the foreground: retry a host connection now instead of after its backoff.
+            if phase == .active { hosts.noteWake() }
         }
     }
 

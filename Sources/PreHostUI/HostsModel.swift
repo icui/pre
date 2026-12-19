@@ -1,0 +1,303 @@
+import Foundation
+import Network
+import PreCore
+import PreHostClient
+
+/// What differs between the Mac and the iPad when reaching a host: the transport, who an address
+/// reaches and where trusted keys live. Everything else in Settings › Hosts is shared.
+@MainActor
+public protocol HostBackend: AnyObject {
+    /// Who the address really reaches, shown as the host's identity (`user@host`, `via` a jump).
+    func reaches(_ profile: ExecutionHostProfile) async throws -> String
+    /// Host key fingerprints already known for the profile's host.
+    func knownFingerprints(_ profile: ExecutionHostProfile) async -> [String]
+    func open(_ profile: ExecutionHostProfile, workspace: Identity<Workspace>,
+              progress: @escaping (HostConnection.Stage) -> Void) async throws -> HostConnection
+    /// Connect only far enough to receive the host's key, offering no credential.
+    func fetchHostKey(_ profile: ExecutionHostProfile) async throws -> HostKeyOffer
+    func trust(_ offer: HostKeyOffer) throws
+    /// Whether Pre's own file holds a key for the profile's host.
+    func isTrustedInPre(_ profile: ExecutionHostProfile) async -> Bool
+    /// Remove the host's keys from Pre's own file.
+    func forgetTrustedKey(_ profile: ExecutionHostProfile) async throws
+    /// Where to check the host's own key before trusting it, in the trust prompt.
+    var hostKeyHint: String { get }
+}
+
+/// This device's execution hosts (Settings › Hosts) and the connection to each. App-wide, so a
+/// host can be chosen and checked with no folder open. Losing a connection never touches editing.
+@MainActor
+public final class HostsModel: ObservableObject {
+    @Published public private(set) var list: ExecutionHostList
+    @Published public private(set) var saveError: String?
+    public let backend: any HostBackend
+    /// The choice that runs nowhere remote: "This Mac", or nil on iPad (no local execution).
+    public let localTarget: String?
+    private let listURL: URL
+    private var sessions: [UUID: HostSession] = [:]
+    private let pathMonitor = NWPathMonitor()
+
+    public init(listURL: URL, backend: any HostBackend, localTarget: String?) {
+        self.listURL = listURL
+        self.backend = backend
+        self.localTarget = localTarget
+        list = ExecutionHostList.load(from: listURL)
+        if !FileManager.default.fileExists(atPath: listURL.path) { save() }
+        pathMonitor.pathUpdateHandler = { [weak self] path in
+            let satisfied = path.status == .satisfied
+            DispatchQueue.main.async {
+                // The network came back or moved to another interface: don't sit out the backoff.
+                if satisfied { self?.noteWake() }
+            }
+        }
+        pathMonitor.start(queue: .global(qos: .utility))
+    }
+
+    public var selected: ExecutionHostProfile? { list.selectedHost }
+
+    /// At launch: reconnect to the host this device runs on.
+    public func connectSelected() {
+        if let host = list.selectedHost { session(host).connect() }
+    }
+
+    public func session(_ profile: ExecutionHostProfile) -> HostSession {
+        if let session = sessions[profile.id] {
+            if session.profile != profile { session.profile = profile }
+            return session
+        }
+        let session = HostSession(profile: profile, device: list.device, backend: backend)
+        sessions[profile.id] = session
+        return session
+    }
+
+    /// Run on `id` (nil: the local target). Connects to the chosen host and disconnects the
+    /// previous one, so only the host shown as the target holds a session.
+    public func select(_ id: UUID?) {
+        guard id != list.selected else { return }
+        if let previous = list.selectedHost { sessions[previous.id]?.disconnect() }
+        list.selected = id
+        save()
+        if let host = list.selectedHost { session(host).connect() }
+    }
+
+    public func add(_ profile: ExecutionHostProfile) {
+        list.hosts.append(profile)
+        save()
+    }
+
+    public func remove(_ id: UUID) {
+        sessions.removeValue(forKey: id)?.disconnect()
+        list.hosts.removeAll { $0.id == id }
+        if list.selected == id { list.selected = nil }
+        save()
+    }
+
+    /// The device woke or the app came back to the foreground: retry waiting connections now.
+    public func noteWake() {
+        for session in sessions.values { session.noteWake() }
+    }
+
+    private func save() {
+        do {
+            try list.save(to: listURL)
+            saveError = nil
+        } catch {
+            saveError = "Couldn't save the host list: \(error.localizedDescription)"
+        }
+    }
+}
+
+/// One host's connection: Pre Server installed and started through the shared bootstrap, kept
+/// by `ReconnectController` (backoff, wake, Retry after a busy or uncertain owner).
+@MainActor
+public final class HostSession: ObservableObject {
+    public typealias State = ReconnectController<HostConnection>.State
+
+    @Published public var profile: ExecutionHostProfile
+    @Published public private(set) var state: State = .idle
+    @Published public private(set) var stage: String?
+    /// Who the address reaches, once resolved.
+    @Published public private(set) var reaches: String?
+    @Published public private(set) var fingerprints: [String] = []
+    @Published public private(set) var info: ServerInfo?
+    @Published public private(set) var artifact: ServerArtifact?
+    /// A key fetched for the person to check before trusting it.
+    @Published public private(set) var offered: HostKeyOffer?
+    @Published public private(set) var keyProblem: String?
+    @Published public private(set) var fetchingKey = false
+    /// After a changed key: Pre's own file holds the old key, which Forget removes.
+    @Published public private(set) var changedKeyTrustedInPre = false
+
+    public let backend: any HostBackend
+    private let device: Identity<Workspace>
+    private var controller: ReconnectController<HostConnection>?
+
+    public init(profile: ExecutionHostProfile, device: Identity<Workspace>, backend: any HostBackend) {
+        self.profile = profile
+        self.device = device
+        self.backend = backend
+    }
+
+    /// The open connection, for work on the host.
+    public var connection: HostConnection? { controller?.connection }
+
+    public var isActive: Bool {
+        switch state {
+        case .connecting, .waiting, .connected: true
+        default: false
+        }
+    }
+
+    public func connect() {
+        disconnect()
+        offered = nil
+        keyProblem = nil
+        let controller = ReconnectController<HostConnection>(
+            connect: { [weak self] in
+                guard let self else { throw CancellationError() }
+                return try await self.open()
+            },
+            discard: { connection in
+                connection.onClose = nil
+                connection.close()
+            },
+            classify: Self.classify)
+        controller.onStateChange = { [weak self, weak controller] state in
+            guard let self else { return }
+            self.state = state
+            if state == .connected, let connection = controller?.connection {
+                info = connection.info
+                artifact = connection.artifact
+                stage = nil
+            } else if case .connecting = state {
+                // Keep the last stage text until the attempt reports its own.
+            } else {
+                stage = nil
+            }
+            if state != .connected { info = nil }
+            changedKeyTrustedInPre = false
+            if case .stopped(.hostIdentity) = state {
+                let profile = self.profile
+                Task { [weak self] in
+                    guard let self else { return }
+                    let held = await backend.isTrustedInPre(profile)
+                    if case .stopped(.hostIdentity) = self.state { changedKeyTrustedInPre = held }
+                }
+            }
+        }
+        self.controller = controller
+        controller.start()
+    }
+
+    /// Close the session. Work on the host keeps running.
+    public func disconnect() {
+        if let connection = controller?.connection {
+            connection.onClose = nil
+            connection.close()
+        }
+        controller?.onStateChange = nil
+        controller?.cancel()
+        controller = nil
+        state = .idle
+        stage = nil
+        info = nil
+    }
+
+    /// Stop trying (while connecting or waiting to retry).
+    public func cancel() {
+        controller?.cancel()
+    }
+
+    public func retry() {
+        if let controller { controller.retry() } else { connect() }
+    }
+
+    public func noteWake() {
+        controller?.noteWake()
+    }
+
+    private func open() async throws -> HostConnection {
+        stage = "Connecting…"
+        reaches = try await backend.reaches(profile)
+        fingerprints = await backend.knownFingerprints(profile)
+        let connection = try await backend.open(profile, workspace: device) { [weak self] stage in
+            switch stage {
+            case .connecting: self?.stage = "Connecting…"
+            case .installing(let artifact): self?.stage = "Installing Pre Server for \(artifact.platform)…"
+            case .starting: self?.stage = "Starting Pre Server…"
+            }
+        }
+        connection.onClose = { [weak self] detail in
+            self?.controller?.connectionLost(HostConnectionError.closed(detail))
+        }
+        return connection
+    }
+
+    public static func classify(_ error: Error) -> ServerConnectError {
+        if let error = error as? ServerConnectError { return error }
+        if case HostConnectionError.closed(let detail) = error { return .closed(detail) }
+        return .incompatible(error.localizedDescription)
+    }
+
+    /// Fetch the key the host offers, for an unknown host.
+    public func fetchKey() async {
+        fetchingKey = true
+        keyProblem = nil
+        defer { fetchingKey = false }
+        do {
+            offered = try await backend.fetchHostKey(profile)
+        } catch {
+            keyProblem = "Couldn't get the host's key: \(error.localizedDescription)"
+        }
+    }
+
+    public func trustOffered() {
+        guard let offered else { return }
+        do {
+            try backend.trust(offered)
+            self.offered = nil
+            connect()
+        } catch {
+            keyProblem = "Couldn't save the key: \(error.localizedDescription)"
+        }
+    }
+
+    /// Remove the old key trusted in Pre, then connect again: the host's new key is then shown
+    /// for the person to check.
+    public func forgetTrustedKey() async {
+        do {
+            try await backend.forgetTrustedKey(profile)
+            connect()
+        } catch {
+            keyProblem = "Couldn't remove the key: \(error.localizedDescription)"
+        }
+    }
+
+    public func dismissOffered() {
+        offered = nil
+    }
+
+    /// One line for the state, with the error when there is one.
+    public var statusText: String {
+        switch state {
+        case .idle: "Not connected"
+        case .connecting(let attempt): (stage ?? "Connecting…") + (attempt > 1 ? " (attempt \(attempt))" : "")
+        case .waiting(_, let delay, let error):
+            "\(Self.sentence(error.description)) Trying again in \(max(Int(delay.components.seconds), 1)) s."
+        case .connected: "Connected"
+        case .needsRetry(let error), .stopped(let error): error.description
+        case .cancelled: "Cancelled"
+        }
+    }
+
+    private static func sentence(_ text: String) -> String {
+        text.hasSuffix(".") || text.hasSuffix(")") ? text : text + "."
+    }
+
+    public var stoppedError: ServerConnectError? {
+        switch state {
+        case .stopped(let error), .needsRetry(let error): error
+        default: nil
+        }
+    }
+}

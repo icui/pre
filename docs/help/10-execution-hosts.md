@@ -37,3 +37,19 @@ Jump hosts (`ProxyJump`) are checked by your own SSH configuration, which may ad
 - An idle older Pre Server is replaced automatically.
 
 Losing a connection never affects editing.
+
+## On iPad
+
+Tap **Hosts** (the server icon above the project list). Execution hosts on iPad work the same way, with these differences from the Mac:
+
+- **This iPad's SSH Key** is made on the iPad the first time you open Hosts and stays in its Keychain; it is never copied, synced or backed up to another device. Tap **Copy Public Key** and add the line to `~/.ssh/authorized_keys` on each host, for example from a Mac:
+
+  ```
+  ssh host 'cat >> ~/.ssh/authorized_keys' <<< 'ssh-ed25519 AAAA… pre-ipad'
+  ```
+
+- **Add Host…** asks for a host, user and port. The iPad has no SSH configuration, agent or jump hosts, so a Mac's SSH aliases don't carry over; enter the host name or address the alias points to (`ssh -G alias` on the Mac shows it). A host behind a jump host can't be reached from the iPad yet.
+- Host keys are checked only against the keys you trusted on the iPad. The first connection shows **Show Host Key…** and **Trust and Connect**, as on the Mac.
+- The host must offer an Ed25519 or ECDSA host key and AES-GCM encryption, which current OpenSSH servers do by default. RSA keys aren't supported on iPad.
+- **Run on** starts at **None**: the iPad has no local execution. Nothing runs on the host from the iPad yet.
+- Connections retry when Pre comes back to the foreground.

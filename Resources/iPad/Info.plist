@@ -24,6 +24,8 @@
     </array>
     <key>CFBundleVersion</key>
     <string>1</string>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>Pre connects over SSH to execution hosts on your local network.</string>
     <key>LSRequiresIPhoneOS</key>
     <true/>
     <key>LSSupportsOpeningDocumentsInPlace</key>

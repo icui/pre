@@ -23,22 +23,37 @@ let package = Package(
     ],
     dependencies: [
         // Vendored: the upstream package needs Xcode (plugins, Metal). See Vendor/SwiftTerm/README.md.
-        .package(path: "Vendor/SwiftTerm")
+        .package(path: "Vendor/SwiftTerm"),
+        // Embedded SSH for the iPad (plan step 23): Apple's pure-Swift SSH over Network.framework.
+        .package(url: "https://github.com/apple/swift-nio-ssh.git", from: "0.15.5"),
+        .package(url: "https://github.com/apple/swift-nio-transport-services.git", from: "1.28.1"),
+        .package(url: "https://github.com/apple/swift-nio.git", from: "2.106.1")
     ],
     targets: [
         .target(name: "PreCore"),
         .target(name: "PreExecution", dependencies: ["PreCore"]),
         // Local file access shared by Mac and iPad: listing, text files, folder access and bookmarks.
         .target(name: "PreFiles", dependencies: ["PreCore"]),
-        .target(name: "EditorCore", dependencies: ["PreExecution", "PreFiles"], path: "Sources/EditorCore"),
+        // The Pre Server client both apps share: bootstrap, sessions and host profiles over any SSH transport.
+        .target(name: "PreHostClient", dependencies: ["PreCore"]),
+        // Shared Settings › Hosts model and views (Mac and iPad).
+        .target(name: "PreHostUI", dependencies: ["PreHostClient"]),
+        // Embedded SSH transport and the device's own key (iPad; also built on Mac for live checks).
+        .target(name: "PreSSH", dependencies: [
+            "PreHostClient",
+            .product(name: "NIOSSH", package: "swift-nio-ssh"),
+            .product(name: "NIOCore", package: "swift-nio"),
+            .product(name: "NIOTransportServices", package: "swift-nio-transport-services")
+        ]),
+        .target(name: "EditorCore", dependencies: ["PreExecution", "PreFiles", "PreHostClient"], path: "Sources/EditorCore"),
         .executableTarget(
             name: "Pre",
-            dependencies: ["EditorCore", .product(name: "SwiftTerm", package: "SwiftTerm")],
+            dependencies: ["EditorCore", "PreHostUI", .product(name: "SwiftTerm", package: "SwiftTerm")],
             path: "Sources/Pre"
         ),
         .executableTarget(
             name: "PreiPad",
-            dependencies: ["PreCore", "PreFiles"] + (hasLibgit2 ? ["PreGit"] : []),
+            dependencies: ["PreCore", "PreFiles", "PreHostClient", "PreHostUI", "PreSSH"] + (hasLibgit2 ? ["PreGit"] : []),
             path: "Sources/PreiPad"
         ),
         .executableTarget(name: "PreMCP", dependencies: ["EditorCore"], path: "Sources/PreMCP"),
@@ -47,7 +62,7 @@ let package = Package(
         .executableTarget(name: "PreServerCLI", dependencies: ["PreCore", "PreServer"], path: "Sources/PreServerCLI"),
         .testTarget(
             name: "EditorCoreTests",
-            dependencies: ["EditorCore", "PreExecution", "PreFiles", "PreServer"],
+            dependencies: ["EditorCore", "PreExecution", "PreFiles", "PreServer", "PreSSH"],
             resources: [.copy("Fixtures")]
         )
     ]

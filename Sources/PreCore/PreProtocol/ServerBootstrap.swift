@@ -269,11 +269,9 @@ public enum ServerConnectError: Error, Equatable, Sendable, CustomStringConverti
     /// Classify an `ssh` exit. 255 is ssh's own failure; its message says which. Anything else is
     /// the remote command's status, which the bootstrap commands never produce on their own.
     public static func ssh(exitStatus: Int32?, stderr: String) -> ServerConnectError {
+        guard exitStatus == 255 else { return remoteExit(exitStatus, stderr: stderr) }
         let text = stderr.trimmingCharacters(in: .whitespacesAndNewlines)
         let detail = String(text.split(separator: "\n").last ?? "")
-        guard exitStatus == 255 else {
-            return text.isEmpty ? .closed("ssh ended (\(exitStatus.map(String.init) ?? "signal"))") : .incompatible(detail)
-        }
         let lower = text.lowercased()
         if lower.contains("remote host identification has changed") || lower.contains("has changed and you have requested strict checking") {
             return .hostIdentity(detail)
@@ -294,6 +292,13 @@ public enum ServerConnectError: Error, Equatable, Sendable, CustomStringConverti
             return .network(detail + ". If the host is on your local network, check that Pre is allowed under System Settings › Privacy & Security › Local Network.")
         }
         return .network(detail.isEmpty ? "ssh failed" : detail)
+    }
+
+    /// The remote command ended before the bootstrap answered, with this status (nil: a signal).
+    public static func remoteExit(_ status: Int32?, stderr: String) -> ServerConnectError {
+        let text = stderr.trimmingCharacters(in: .whitespacesAndNewlines)
+        let detail = String(text.split(separator: "\n").last ?? "")
+        return text.isEmpty ? .closed("the remote command ended (\(status.map(String.init) ?? "signal"))") : .incompatible(detail)
     }
 
     /// The bridge's first line, as an error unless `ready`.

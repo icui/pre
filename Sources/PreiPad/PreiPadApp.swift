@@ -1,26 +1,34 @@
 #if os(iOS)
 import PreCore
 import PreFiles
+import PreHostClient
+import PreHostUI
 import SwiftUI
 
 @main
 struct PreiPadApp: App {
     @StateObject private var model: IPadModel
+    @StateObject private var hosts: HostsModel
 
     init() {
         SampleFixture.installIfRequested()
         #if canImport(PreGit)
         GitProbe.runIfRequested()
         #endif
+        HostProbe.runIfRequested()
         let library = ProjectLibrary(documents: .documentsDirectory,
                                      listURL: .applicationSupportDirectory.appending(path: "Projects.json"))
         _model = StateObject(wrappedValue: IPadModel(library: library))
+        let hosts = HostsModel(listURL: ExecutionHostList.url(in: .applicationSupportDirectory), backend: IPadHostBackend(), localTarget: nil)
+        hosts.connectSelected()
+        _hosts = StateObject(wrappedValue: hosts)
     }
 
     var body: some Scene {
         WindowGroup {
             RootView()
                 .environmentObject(model)
+                .environmentObject(hosts)
         }
     }
 }
