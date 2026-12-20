@@ -68,6 +68,37 @@ public struct LineIndex: Equatable, Sendable {
         starts[lineNumber(at: offset) - 1] == offset
     }
 
+    /// Display columns of the widest line touching `range` (every line when nil). A tab advances
+    /// to the next multiple of `tabSize` and characters from U+1100 up count as two columns, so
+    /// a monospaced rendering is never wider than the result.
+    public func widestColumns(in text: NSString, touching range: NSRange? = nil, tabSize: Int) -> Int {
+        var lower = 0, upper = text.length
+        if let range {
+            lower = starts[lineNumber(at: range.location) - 1]
+            let last = lineNumber(at: min(NSMaxRange(range), text.length))
+            upper = last < starts.count ? starts[last] : text.length
+        }
+        let tab = max(1, tabSize)
+        var widest = 0, column = 0
+        var buffer = [unichar](repeating: 0, count: 4096)
+        var p = lower
+        while p < upper {
+            let n = min(buffer.count, upper - p)
+            text.getCharacters(&buffer, range: NSRange(location: p, length: n))
+            for c in buffer[..<n] {
+                switch c {
+                case 0x0A, 0x0D: widest = max(widest, column); column = 0
+                case 0x09: column += tab - column % tab
+                case 0xDC00...0xDFFF: break
+                case ..<0x1100: column += 1
+                default: column += 2
+                }
+            }
+            p += n
+        }
+        return max(widest, column)
+    }
+
     /// Updates for an edit, in `NSTextStorage` terms: `editedRange` is the replaced text's range
     /// in `text` (already edited) and `delta` the change in length.
     public mutating func apply(editedRange: NSRange, changeInLength delta: Int, in text: NSString) {

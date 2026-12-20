@@ -20,7 +20,7 @@ final class SplitHunkNSView: NSView {
         var heights = Array(repeating: minimum, count: count)
         let sides: [DiffColumn.Side] = split ? [.old, .new] : [.unified]
         columns = sides.map { side in
-            let code = DiffCodeView(frame: .zero)
+            let code = DiffCodeView(usingTextLayoutManager: true)
             code.owner = owner
             code.file = file
             code.hunk = hunk
@@ -104,23 +104,27 @@ final class DiffCodeView: NSTextView, PopupOccludableView {
         bands.append(band)
     }
 
+    /// Lays out the whole hunk (one paragraph per source line) to find each line's wrapped height.
     func measure(_ heights: inout [CGFloat]) {
-        guard let layoutManager, let textContainer, let textStorage else { return }
+        guard let manager = textLayoutManager, let textStorage else { return }
         let style = NSMutableParagraphStyle()
         style.lineBreakMode = .byCharWrapping
         let text = column.lines.map { $0.source.text + "\n" }.joined()
         textStorage.setAttributedString(NSAttributedString(string: text, attributes: [
             .font: codeFont, .foregroundColor: NSColor.labelColor, .paragraphStyle: style
         ]))
-        layoutManager.ensureLayout(for: textContainer)
+        var natural: [Int: CGFloat] = [:]
+        manager.enumerateTextLayoutFragments(from: manager.documentRange.location, options: [.ensuresLayout]) { fragment in
+            let offset = manager.offset(of: fragment.rangeInElement.location)
+            if let first = fragment.textLineFragments.first, let last = fragment.textLineFragments.last {
+                natural[offset] = last.typographicBounds.maxY - first.typographicBounds.minY
+            }
+            return offset < textStorage.length
+        }
         for i in bands.indices {
-            guard let index = bands[i].line else { continue }
-            let glyphs = layoutManager.glyphRange(forCharacterRange: column.lines[index].range, actualCharacterRange: nil)
-            guard glyphs.length > 0 else { continue }
-            let first = layoutManager.lineFragmentRect(forGlyphAt: glyphs.location, effectiveRange: nil)
-            let last = layoutManager.lineFragmentRect(forGlyphAt: NSMaxRange(glyphs) - 1, effectiveRange: nil)
-            bands[i].natural = last.maxY - first.minY
-            heights[i] = max(heights[i], ceil(bands[i].natural) + 2)
+            guard let index = bands[i].line, let height = natural[column.lines[index].range.location] else { continue }
+            bands[i].natural = height
+            heights[i] = max(heights[i], ceil(height) + 2)
         }
     }
 
@@ -148,11 +152,14 @@ final class DiffCodeView: NSTextView, PopupOccludableView {
 
     private var activeMatch: NSRange?
     func refresh() {
-        guard let owner, let layoutManager else { return }
+        guard let owner, let manager = textLayoutManager else { return }
         isOccludedByPopup = owner.patch.occluded
         isSelectable = !isOccludedByPopup && column.length > 0
         let find = owner.patch.findController
-        layoutManager.removeTemporaryAttribute(.backgroundColor, forCharacterRange: NSRange(location: 0, length: column.length))
+        manager.removeRenderingAttribute(.backgroundColor, for: manager.documentRange)
+        func mark(_ range: NSRange, _ color: NSColor) {
+            if let textRange = manager.textRange(for: range) { manager.addRenderingAttribute(.backgroundColor, value: color, for: textRange) }
+        }
         activeMatch = nil
         var offsets: [SplitDiffSegmentID: Int] = [:]
         for (i, band) in bands.enumerated() {
@@ -162,7 +169,7 @@ final class DiffCodeView: NSTextView, PopupOccludableView {
                 var range = NSRange(highlight, in: line.source.text)
                 range.location += line.range.location
                 let color = line.source.kind == .removed ? SplitDiffColors.NS.removedHighlight : SplitDiffColors.NS.addedHighlight
-                layoutManager.addTemporaryAttribute(.backgroundColor, value: color, forCharacterRange: range)
+                mark(range, color)
             }
             if find.isHighlighting && side != .unified {
                 offsets[.cell(file: file, hunk: hunk, row: i, isRight: side == .new)] = line.range.location
@@ -177,11 +184,11 @@ final class DiffCodeView: NSTextView, PopupOccludableView {
                 guard NSMaxRange(range) <= column.length else { continue }
                 let active = i == find.findState.activeMatchIndex
                 if active { activeMatch = range }
-                layoutManager.addTemporaryAttribute(.backgroundColor, value: NSColor.findHighlightColor.withAlphaComponent(active ? 0.62 : 0.26), forCharacterRange: range)
+                mark(range, NSColor.findHighlightColor.withAlphaComponent(active ? 0.62 : 0.26))
             }
         }
         restore()
-        needsDisplay = true
+        redisplayTextSurfaces()
     }
 
     func reveal() {

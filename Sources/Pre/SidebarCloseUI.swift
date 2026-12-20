@@ -115,7 +115,7 @@ extension WorkspaceWindowModel {
                         withAnimation(Motion.spring) { self.close(target) }
                     }
                 case .discard:
-                    buffer.revert()
+                    self.discardEdits(buffer)
                     withAnimation(Motion.spring) { self.close(entry) }
                 case .cancel: break
                 }
@@ -158,7 +158,7 @@ extension WorkspaceWindowModel {
     func discardAndCloseFromSidebar(_ entry: SmartEntry) {
         if entry.kind == .file,
            let buffer = unsavedBuffers.first(where: { $0.entryID == entry.id }) {
-            buffer.revert()
+            discardEdits(buffer)
         }
         withAnimation(Motion.spring) { close(entry) }
     }

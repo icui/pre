@@ -49,7 +49,7 @@ struct ChatProseText: NSViewRepresentable {
     @Environment(\.chatReplyMarkdown) private var replyMarkdown
 
     func makeNSView(context: Context) -> ProseTextView {
-        let view = ProseTextView(usingTextLayoutManager: false)
+        let view = ProseTextView(usingTextLayoutManager: true)
         view.isEditable = false
         view.isSelectable = true
         view.isRichText = true
@@ -84,14 +84,9 @@ struct ChatProseText: NSViewRepresentable {
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView view: ProseTextView, context: Context) -> CGSize? {
-        guard let container = view.textContainer, let layout = view.layoutManager else { return nil }
         let proposed = proposal.width.flatMap { $0.isFinite ? $0 : nil }
         view.fitAttachments(to: proposed)
-        let size = NSSize(width: proposed ?? .greatestFiniteMagnitude, height: .greatestFiniteMagnitude)
-        // Every reply is measured on each layout pass, so only a new width should invalidate layout.
-        if container.containerSize != size { container.containerSize = size }
-        layout.ensureLayout(for: container)
-        let used = layout.usedRect(for: container)
+        guard let used = view.usedSize(width: proposed ?? .greatestFiniteMagnitude) else { return nil }
         return CGSize(width: proposed ?? ceil(used.width), height: ceil(used.height))
     }
 
@@ -127,13 +122,8 @@ struct ChatProseText: NSViewRepresentable {
 
         /// Marks each occurrence of the Find in Chat query, without changing the text.
         func highlight(_ highlight: ChatFindHighlight?) {
-            guard let layout = layoutManager else { return }
-            let all = NSRange(location: 0, length: string.utf16.count)
-            layout.removeTemporaryAttribute(.backgroundColor, forCharacterRange: all)
-            for range in highlight?.ranges(in: string) ?? [] {
-                layout.addTemporaryAttribute(.backgroundColor, value: NSColor.findHighlightColor.withAlphaComponent(0.55),
-                                             forCharacterRange: range)
-            }
+            setBackgroundHighlights(highlight?.ranges(in: string) ?? [],
+                                    color: NSColor.findHighlightColor.withAlphaComponent(0.55))
         }
 
         /// Scales equation images wider than `width` down to fit it.
@@ -145,7 +135,9 @@ struct ChatProseText: NSViewRepresentable {
                       size.width > 0 else { return }
                 let scale = width.map { min(1, $0 / size.width) } ?? 1
                 attachment.bounds = CGRect(x: 0, y: 0, width: size.width * scale, height: size.height * scale)
-                layoutManager?.invalidateLayout(forCharacterRange: range, actualCharacterRange: nil)
+                if let manager = textLayoutManager, let textRange = manager.textRange(for: range) {
+                    manager.invalidateLayout(for: textRange)
+                }
             }
         }
 
@@ -292,12 +284,13 @@ struct ChatProseText: NSViewRepresentable {
         /// Draws the bars beside block quotes.
         override func drawBackground(in rect: NSRect) {
             super.drawBackground(in: rect)
-            guard let storage = textStorage, let layout = layoutManager, let container = textContainer else { return }
+            guard let storage = textStorage, let manager = textLayoutManager else { return }
             NSColor.separatorColor.setFill()
+            let origin = textContainerOrigin
             storage.enumerateAttribute(ChatProseText.quoteDepth, in: NSRange(location: 0, length: storage.length)) { value, range, _ in
-                guard let depth = value as? Int, depth > 0 else { return }
-                let glyphs = layout.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
-                let bounds = layout.boundingRect(forGlyphRange: glyphs, in: container)
+                guard let depth = value as? Int, depth > 0, let lines = manager.lineBounds(for: range) else { return }
+                let bounds = lines.offsetBy(dx: origin.x, dy: origin.y)
+                guard bounds.intersects(rect) else { return }
                 for level in 0..<depth {
                     let bar = NSRect(x: CGFloat(level) * ChatProseText.quoteIndent, y: bounds.minY,
                                      width: 3, height: bounds.height)
@@ -647,7 +640,7 @@ enum ChatTableCopy {
     }
 }
 
-/// A Markdown table rendered in a single read-only `NSTextView` using `NSTextTable`, so the user
+/// A Markdown table rendered in a single read-only `NSTextView` (columns on tab stops), so the user
 /// can drag-select across cells and rows and copy any part (or the whole table) as Markdown, HTML,
 /// and rich text.
 struct ChatTableText: NSViewRepresentable {
@@ -659,7 +652,7 @@ struct ChatTableText: NSViewRepresentable {
     @Environment(\.colorScheme) private var colorScheme
 
     func makeNSView(context: Context) -> TableTextView {
-        let view = TableTextView(usingTextLayoutManager: false)
+        let view = TableTextView(usingTextLayoutManager: true)
         view.isEditable = false
         view.isSelectable = true
         view.isRichText = true
@@ -684,8 +677,10 @@ struct ChatTableText: NSViewRepresentable {
         if context.coordinator.shown != shown {
             context.coordinator.shown = shown
             context.coordinator.highlighted = nil
-            let (attributed, width) = Self.appKitTable(header: header, rows: rows)
+            let (attributed, width, headerLine, cells) = Self.appKitTable(header: header, rows: rows)
             view.tableWidth = width
+            view.headerLine = headerLine
+            view.cellTexts = cells
             view.textStorage?.setAttributedString(attributed)
             view.invalidateIntrinsicContentSize()
         }
@@ -696,12 +691,8 @@ struct ChatTableText: NSViewRepresentable {
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView view: TableTextView, context: Context) -> CGSize? {
-        guard let container = view.textContainer, let layout = view.layoutManager else { return nil }
         let width = max(1, view.tableWidth)
-        let size = NSSize(width: width, height: .greatestFiniteMagnitude)
-        if container.containerSize != size { container.containerSize = size }
-        layout.ensureLayout(for: container)
-        let used = layout.usedRect(for: container)
+        guard let used = view.usedSize(width: width) else { return nil }
         return CGSize(width: ceil(max(width, used.width)), height: ceil(used.height))
     }
 
@@ -752,15 +743,32 @@ struct ChatTableText: NSViewRepresentable {
         var tableHeader: [AttributedString] = []
         var tableRows: [[AttributedString]] = []
         var tableWidth: CGFloat = 1
+        /// Where the header's last line starts; a separator is drawn below it.
+        var headerLine: Int?
+        var cellTexts: [CellText] = []
+
+        override func drawBackground(in rect: NSRect) {
+            super.drawBackground(in: rect)
+            guard let headerLine, let lines = textLayoutManager?.lineBounds(for: NSRange(location: headerLine, length: 0)) else { return }
+            NSColor.separatorColor.setFill()
+            NSRect(x: textContainerOrigin.x, y: textContainerOrigin.y + lines.maxY + ChatTableText.headerGap,
+                   width: tableWidth, height: 1).fill()
+        }
 
         func highlight(_ highlight: ChatFindHighlight?) {
-            guard let layout = layoutManager else { return }
-            let all = NSRange(location: 0, length: string.utf16.count)
-            layout.removeTemporaryAttribute(.backgroundColor, forCharacterRange: all)
-            for range in highlight?.ranges(in: string) ?? [] {
-                layout.addTemporaryAttribute(.backgroundColor, value: NSColor.findHighlightColor.withAlphaComponent(0.55),
-                                             forCharacterRange: range)
+            // Each cell is searched whole, then matches are mapped onto its wrapped pieces.
+            var ranges: [NSRange] = []
+            for cell in highlight == nil ? [] : cellTexts {
+                for match in highlight?.ranges(in: cell.text) ?? [] {
+                    var offset = 0
+                    for piece in cell.pieces {
+                        let lower = max(match.location, offset), upper = min(NSMaxRange(match), offset + piece.length)
+                        if upper > lower { ranges.append(NSRange(location: piece.location + lower - offset, length: upper - lower)) }
+                        offset += piece.length
+                    }
+                }
             }
+            setBackgroundHighlights(ranges, color: NSColor.findHighlightColor.withAlphaComponent(0.55))
         }
 
         override func copy(_ sender: Any?) {
@@ -806,7 +814,9 @@ struct ChatTableText: NSViewRepresentable {
             }
 
             let orderedRows = Array(Set(active.keys.map(\.row))).sorted()
-            let orderedCols = Array(Set(active.keys.map(\.col))).sorted()
+            // Empty cells carry no `cellKey`, so fill the columns between the outermost ones.
+            let cols = active.keys.map(\.col)
+            let orderedCols = Array(cols.min()!...cols.max()!)
             let firstRowIsHeader = orderedRows.first.map { headerRows.contains($0) } ?? false
             let grid: [[NSAttributedString]] = orderedRows.map { r in
                 orderedCols.map { c in
@@ -877,11 +887,18 @@ struct ChatTableText: NSViewRepresentable {
         }
     }
 
-    private static func appKitTable(header: [AttributedString], rows: [[AttributedString]]) -> (NSAttributedString, CGFloat) {
+    /// A cell's whole text and where its wrapped pieces are in the displayed string, so Find
+    /// matches a phrase that wraps.
+    struct CellText {
+        var text = ""
+        var pieces: [NSRange] = []
+    }
+
+    private static func appKitTable(header: [AttributedString], rows: [[AttributedString]]) -> (NSAttributedString, CGFloat, Int?, [CellText]) {
         let allRows: [(cells: [AttributedString], isHeader: Bool)] =
             (header.isEmpty ? [] : [(header, true)]) + rows.map { ($0, false) }
         let columnCount = allRows.map(\.cells.count).max() ?? 0
-        guard columnCount > 0 else { return (NSAttributedString(), 1) }
+        guard columnCount > 0 else { return (NSAttributedString(), 1, nil, []) }
 
         var widths = Array(repeating: CGFloat(24), count: columnCount)
         for row in allRows {
@@ -892,43 +909,89 @@ struct ChatTableText: NSViewRepresentable {
             }
         }
 
-        let table = NSTextTable()
-        table.numberOfColumns = columnCount
-        table.collapsesBorders = true
-        table.hidesEmptyCells = false
-        table.layoutAlgorithm = .fixedLayoutAlgorithm
-
-        let halfGap = columnGap / 2
+        // TextKit 2 doesn't lay out `NSTextTable`, so each row is a run of lines with a tab stop
+        // per column. Cells are wrapped here (Core Text line breaks at the column width), and
+        // line i of a row holds line i of every cell. Only cell text carries `cellKey`, so Copy
+        // puts a wrapped cell back together.
+        var stops: [NSTextTab] = []
+        var x: CGFloat = 0
+        for col in 0..<columnCount {
+            if col > 0 { stops.append(NSTextTab(textAlignment: .left, location: x)) }
+            x += widths[col] + columnGap
+        }
         let result = NSMutableAttributedString()
+        var headerLine: Int?
+        var cellTexts: [CellText] = []
         for (rowIndex, row) in allRows.enumerated() {
             let isFirstBodyAfterHeader = !header.isEmpty && rowIndex == 1
             let isLastRow = rowIndex == allRows.count - 1
-            let topPad: CGFloat = row.isHeader ? 0 : (isFirstBodyAfterHeader ? 6 : 3)
-            let bottomPad: CGFloat = row.isHeader ? 6 : (isLastRow ? 0 : 3)
+            let topPad: CGFloat = row.isHeader ? 0 : (isFirstBodyAfterHeader ? headerGap * 2 + 1 : 3)
+            let bottomPad: CGFloat = row.isHeader || isLastRow ? 0 : 3
             let baseFont = row.isHeader ? NSFont.boldSystemFont(ofSize: NSFont.systemFontSize) : ChatProseText.bodyFont
+            var cells: [[NSAttributedString]] = []
             for col in 0..<columnCount {
-                let block = NSTextTableBlock(table: table, startingRow: rowIndex, rowSpan: 1, startingColumn: col, columnSpan: 1)
-                block.setContentWidth(widths[col], type: .absoluteValueType)
-                block.setWidth(col == 0 ? 0 : halfGap, type: .absoluteValueType, for: .padding, edge: .minX)
-                block.setWidth(col == columnCount - 1 ? 0 : halfGap, type: .absoluteValueType, for: .padding, edge: .maxX)
-                block.setWidth(topPad, type: .absoluteValueType, for: .padding, edge: .minY)
-                block.setWidth(bottomPad, type: .absoluteValueType, for: .padding, edge: .maxY)
-                if row.isHeader {
-                    block.setWidth(1, type: .absoluteValueType, for: .border, edge: .maxY)
-                    block.setBorderColor(.separatorColor, for: .maxY)
-                }
-                let style = NSMutableParagraphStyle()
-                style.textBlocks = [block]
-                let cellAttr = col < row.cells.count ? row.cells[col] : AttributedString()
-                let piece = NSMutableAttributedString(attributedString: ChatProseText.inline(cellAttr, base: baseFont))
-                piece.append(NSAttributedString(string: "\n", attributes: [.font: baseFont]))
-                let fullRange = NSRange(location: 0, length: piece.length)
-                piece.addAttribute(.paragraphStyle, value: style, range: fullRange)
-                piece.addAttribute(cellKey, value: CellCoord(row: rowIndex, col: col, isHeader: row.isHeader), range: fullRange)
-                result.append(piece)
+                let cell = col < row.cells.count ? row.cells[col] : AttributedString()
+                cells.append(wrap(ChatProseText.inline(cell, base: baseFont), width: widths[col]))
             }
+            let lineCount = max(1, cells.map(\.count).max() ?? 1)
+            var rowTexts = Array(repeating: CellText(), count: columnCount)
+            for line in 0..<lineCount {
+                let style = NSMutableParagraphStyle()
+                style.tabStops = stops
+                style.lineBreakMode = .byClipping
+                if line == 0 { style.paragraphSpacingBefore = topPad }
+                if line == lineCount - 1 { style.paragraphSpacing = bottomPad }
+                let start = result.length
+                if row.isHeader { headerLine = start }
+                for col in 0..<columnCount {
+                    if col > 0 { result.append(NSAttributedString(string: "\t", attributes: [.font: baseFont])) }
+                    guard line < cells[col].count else { continue }
+                    let piece = NSMutableAttributedString(attributedString: cells[col][line])
+                    piece.addAttribute(cellKey, value: CellCoord(row: rowIndex, col: col, isHeader: row.isHeader),
+                                       range: NSRange(location: 0, length: piece.length))
+                    rowTexts[col].text += piece.string
+                    rowTexts[col].pieces.append(NSRange(location: result.length, length: piece.length))
+                    result.append(piece)
+                }
+                if !(isLastRow && line == lineCount - 1) {
+                    result.append(NSAttributedString(string: "\n", attributes: [.font: baseFont]))
+                }
+                result.addAttribute(.paragraphStyle, value: style, range: NSRange(location: start, length: result.length - start))
+            }
+            cellTexts += rowTexts
         }
         let totalWidth = widths.reduce(0, +) + CGFloat(max(columnCount - 1, 0)) * columnGap + 2
-        return (result, totalWidth)
+        return (result, totalWidth, headerLine, cellTexts)
+    }
+
+    /// The gap between the header and the separator below it, and between that and the body.
+    fileprivate static let headerGap: CGFloat = 6
+
+    /// `text` split where Core Text would break its lines at `width`. Hard line breaks inside a
+    /// cell become spaces, since each piece must stay on one line.
+    private static func wrap(_ text: NSAttributedString, width: CGFloat) -> [NSAttributedString] {
+        guard text.length > 0 else { return [] }
+        let typesetter = CTTypesetterCreateWithAttributedString(text)
+        let string = text.string as NSString
+        var pieces: [NSAttributedString] = []
+        var start = 0
+        while start < text.length {
+            var count = CTTypesetterSuggestLineBreak(typesetter, start, Double(width))
+            if count <= 0 { count = string.rangeOfComposedCharacterSequence(at: start).length }
+            let range = NSRange(location: start, length: count)
+            let piece = NSMutableAttributedString(attributedString: text.attributedSubstring(from: range))
+            let breaks = CharacterSet.newlines
+            var index = 0
+            for unit in string.substring(with: range).utf16 {
+                if let scalar = Unicode.Scalar(unit), breaks.contains(scalar) {
+                    piece.replaceCharacters(in: NSRange(location: index, length: 1), with: " ")
+                }
+                index += 1
+            }
+            pieces.append(piece)
+            start += count
+        }
+        return pieces
     }
 }
+

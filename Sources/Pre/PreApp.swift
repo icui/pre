@@ -22,16 +22,7 @@ struct PreApp: App {
         // One window per folder: the value is the folder, so opening a folder that already has
         // a window brings that window forward, and restoration reopens each window's folder.
         WindowGroup(id: WorkspaceWindow.sceneID, for: URL.self) { $folder in
-            if TextKitLab.enabled, Bundle.main.bundleIdentifier == "dev.ccui.pre.dev" {
-                TextKitLab { url in
-                    let buffer = FileBuffer(url: url)
-                    let view = buffer.editorView
-                    if !buffer.wordWrap { buffer.toggleWordWrap() }
-                    return (buffer, view, view.scrollView)
-                }
-            } else {
-                WorkspaceWindow(folder: $folder)
-            }
+            WorkspaceWindow(folder: $folder)
         }
         .defaultSize(width: 1100, height: 720)
         // A thin title bar, about the height of Zed's.

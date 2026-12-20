@@ -6,65 +6,35 @@ import SwiftUI
 
 // MARK: - Shared NSTextView Find Match Highlighting
 
-/// Draws passive and active in-page Find match backgrounds inside any TextKit 1 `NSLayoutManager`,
-/// shared by `SyntaxLayoutManager` (code editor) and `FindHighlightLayoutManager` (diffs, commits,
-/// past terminal output) so match highlighting looks identical across panes.
+/// Draws passive and active in-page Find match backgrounds in TextKit 2 text views, shared by
+/// the code editor and `FindHighlightTextView` (diffs, commits, past terminal output) so match
+/// highlighting looks identical across panes.
 enum FindMatchHighlighter {
-    static func collectRects(
-        matches: [NSRange],
-        activeIndex: Int?,
-        in layoutManager: NSLayoutManager,
-        glyphsToShow: NSRange,
-        origin: NSPoint
-    ) -> (passive: [NSRect], active: [NSRect]) {
-        let textLength = layoutManager.textStorage?.length ?? 0
-        guard !matches.isEmpty, glyphsToShow.length > 0,
-              let container = layoutManager.textContainers.first, textLength > 0 else {
-            return ([], [])
-        }
-        let visibleChars = layoutManager.characterRange(forGlyphRange: glyphsToShow, actualGlyphRange: nil)
-        let visibleStart = visibleChars.location
-        let visibleEnd = NSMaxRange(visibleChars)
-
-        var low = 0
-        var high = matches.count
+    /// Draws the matches (sorted by location) inside the viewport that intersect `dirtyRect`.
+    @MainActor
+    static func draw(_ matches: [NSRange], activeIndex: Int?, in textView: NSTextView, dirtyRect: NSRect) {
+        guard !matches.isEmpty, let manager = textView.textLayoutManager, let viewport = manager.viewportOffsets else { return }
+        var low = 0, high = matches.count
         while low < high {
             let mid = (low + high) / 2
-            if NSMaxRange(matches[mid]) <= visibleStart {
-                low = mid + 1
-            } else {
-                high = mid
-            }
+            if NSMaxRange(matches[mid]) <= viewport.lowerBound { low = mid + 1 } else { high = mid }
         }
-
-        var passive: [NSRect] = []
-        var active: [NSRect] = []
-        var index = low
-        while index < matches.count {
+        let origin = textView.textContainerOrigin
+        var passive: [NSRect] = [], active: [NSRect] = []
+        for index in low..<matches.count {
             let match = matches[index]
-            if match.location >= visibleEnd { break }
-            if match.location >= 0, match.length > 0, NSMaxRange(match) <= textLength {
-                let clipped = NSIntersectionRange(match, visibleChars)
-                if clipped.length > 0 {
-                    let glyphRange = layoutManager.glyphRange(forCharacterRange: clipped, actualCharacterRange: nil)
-                    let isActive = index == activeIndex
-                    layoutManager.enumerateEnclosingRects(
-                        forGlyphRange: glyphRange,
-                        withinSelectedGlyphRange: NSRange(location: NSNotFound, length: 0),
-                        in: container
-                    ) { rect, _ in
-                        let shifted = rect.offsetBy(dx: origin.x, dy: origin.y)
-                        if isActive {
-                            active.append(shifted)
-                        } else {
-                            passive.append(shifted)
-                        }
-                    }
+            if match.location >= viewport.upperBound { break }
+            guard match.length > 0, let range = manager.textRange(for: match) else { continue }
+            manager.enumerateTextSegments(in: range, type: .highlight, options: [.rangeNotRequired]) { _, frame, _, _ in
+                let shifted = frame.offsetBy(dx: origin.x, dy: origin.y)
+                if shifted.intersects(dirtyRect) {
+                    if index == activeIndex { active.append(shifted) } else { passive.append(shifted) }
                 }
+                return true
             }
-            index += 1
         }
-        return (passive, active)
+        drawPassive(passive)
+        drawActive(active, focused: textView.window?.firstResponder === textView)
     }
 
     static func drawPassive(_ rects: [NSRect]) {
@@ -75,11 +45,9 @@ enum FindMatchHighlighter {
         }
     }
 
-    static func drawActive(_ rects: [NSRect], in layoutManager: NSLayoutManager) {
+    static func drawActive(_ rects: [NSRect], focused: Bool) {
         guard !rects.isEmpty else { return }
-        let textView = layoutManager.firstTextView
-        let editorFocused = MainActor.assumeIsolated { textView?.window?.firstResponder === textView }
-        let fillColor = NSColor.findHighlightColor.withAlphaComponent(editorFocused ? 0.30 : 0.48)
+        let fillColor = NSColor.findHighlightColor.withAlphaComponent(focused ? 0.30 : 0.48)
         let strokeColor = NSColor.findHighlightColor.withAlphaComponent(0.85)
         for rect in rects {
             let path = NSBezierPath(roundedRect: rect.insetBy(dx: -1, dy: 0), xRadius: 2.5, yRadius: 2.5)
@@ -92,32 +60,22 @@ enum FindMatchHighlighter {
     }
 }
 
-/// TextKit 1 layout manager for read-only `NSTextView` panes (diffs, commits, terminal history)
-/// that renders passive and active Find match highlights identically to `SyntaxLayoutManager`.
-final class FindHighlightLayoutManager: NSLayoutManager {
+/// TextKit 2 text view for read-only panes (diffs, commits, terminal history) that draws
+/// passive and active Find match highlights identically to the code editor.
+class FindHighlightTextView: NSTextView {
     private var findMatches: [NSRange] = []
     private var activeFindMatchIndex: Int?
 
-    @MainActor
     func setFindMatches(_ matches: [NSRange], activeIndex: Int?) {
+        guard matches != findMatches || activeIndex != activeFindMatchIndex else { return }
         findMatches = matches
         activeFindMatchIndex = activeIndex
-        if let view = firstTextView {
-            view.setNeedsDisplay(view.visibleRect)
-        }
+        setNeedsDisplay(visibleRect)
     }
 
-    override func drawBackground(forGlyphRange glyphsToShow: NSRange, at origin: NSPoint) {
-        let rects = FindMatchHighlighter.collectRects(
-            matches: findMatches,
-            activeIndex: activeFindMatchIndex,
-            in: self,
-            glyphsToShow: glyphsToShow,
-            origin: origin
-        )
-        FindMatchHighlighter.drawPassive(rects.passive)
-        super.drawBackground(forGlyphRange: glyphsToShow, at: origin)
-        FindMatchHighlighter.drawActive(rects.active, in: self)
+    override func drawBackground(in rect: NSRect) {
+        super.drawBackground(in: rect)
+        FindMatchHighlighter.draw(findMatches, activeIndex: activeFindMatchIndex, in: self, dirtyRect: rect)
     }
 }
 
@@ -131,16 +89,14 @@ final class ReadOnlyTextFindController: ObservableObject, FindBarController {
     var supportsUseSelectionForFind: Bool { true }
     var findDisplayName: String?
 
-    weak var textView: NSTextView?
-    weak var layoutManager: FindHighlightLayoutManager?
+    weak var textView: FindHighlightTextView?
 
     init(displayName: String? = nil) {
         self.findDisplayName = displayName
     }
 
-    func attach(textView: NSTextView, layoutManager: FindHighlightLayoutManager) {
+    func attach(textView: FindHighlightTextView) {
         self.textView = textView
-        self.layoutManager = layoutManager
         syncHighlights()
     }
 
@@ -312,9 +268,9 @@ final class ReadOnlyTextFindController: ObservableObject, FindBarController {
 
     private func syncHighlights() {
         if findState.isPresented && !findState.matches.isEmpty {
-            layoutManager?.setFindMatches(findState.matches, activeIndex: findState.activeMatchIndex)
+            textView?.setFindMatches(findState.matches, activeIndex: findState.activeMatchIndex)
         } else {
-            layoutManager?.setFindMatches([], activeIndex: nil)
+            textView?.setFindMatches([], activeIndex: nil)
         }
     }
 }
@@ -516,13 +472,13 @@ final class SegmentedFindController: ObservableObject, FindBarController {
     }
 
     /// Highlights all matches in `attributed` belonging to `segmentIndex`, distinguishing the
-    /// active match with a stronger yellow highlight matching `SyntaxLayoutManager`.
+    /// active match with a stronger yellow highlight matching the editor's find highlights.
     func highlighted(_ attributed: AttributedString, segment segmentIndex: Int) -> AttributedString {
         highlighted(attributed, id: AnyHashable(segmentIndex))
     }
 
     /// Highlights all matches in `attributed` belonging to `id`, distinguishing the active match
-    /// with a stronger yellow highlight matching `SyntaxLayoutManager`. When `sliceUTF16Range` is
+    /// with a stronger yellow highlight matching the editor's find highlights. When `sliceUTF16Range` is
     /// provided (for a chunked view of a larger searched block), matches are clipped and shifted
     /// into the slice's local coordinates so multiline matches crossing chunk boundaries still render.
     func highlighted(_ attributed: AttributedString, id: AnyHashable, sliceUTF16Range: NSRange? = nil) -> AttributedString {

@@ -50,4 +50,4 @@ Set with `open "build/Pre Dev.app" --args -Key value` or `defaults write dev.ccu
 
 ## TextKit 2 validation
 
-**Remove** the `-PreTextKit` sample editor, Mac `-PreBaseline YES` comparison, `TextKitLab`, `TextKitSample`, temporary PreProbe files and launch branches after the physical iPad comparison in step 41 and the editor decision. Keep them available until then. See [measurements and launch commands](textkit-validation.md).
+**Remove** the iPad `-PreTextKit` sample editor (`TextKitLab`, iOS only), `TextKitSample`, temporary PreProbe files and the iPad launch branch after the physical iPad comparison in step 41 and the iPad editor switch. The Mac editor runs on TextKit 2 and has no prototype access (step 3). See [measurements and launch commands](textkit-validation.md).

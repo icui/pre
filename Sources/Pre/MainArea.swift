@@ -284,6 +284,7 @@ struct DiskBanner: View {
     private var symbol: String {
         switch buffer.diskState {
         case .recovered: "clock.arrow.circlepath"
+        case .restoredDraft: "arrow.uturn.backward.circle"
         case .deleted: "trash"
         default: "exclamationmark.triangle"
         }
@@ -296,6 +297,8 @@ struct DiskBanner: View {
         case .deleted: "\(name) was deleted on disk. Save to recreate it."
         case .unreadable: "\(name) changed on disk and is no longer readable text. Saving replaces it."
         case let .recovered(copy): "The other version on disk was kept as “\(copy.lastPathComponent)”."
+        case let .restoredDraft(date):
+            "Restored unsaved changes from \(date.formatted(.relative(presentation: .named)))."
         }
     }
 
@@ -312,6 +315,16 @@ struct DiskBanner: View {
             Button("Save") { _ = model.save([buffer]) }
             Button("Close") { model.discardDeletedFile(buffer.url) }
                 .help("Close the file without saving it.")
+        case .restoredDraft:
+            Button("Discard Changes") { buffer.discardRestoredDraft() }
+                .help(buffer.isUntitled ? "Clear the restored text." : "Go back to the file on disk.")
+            Button {
+                buffer.dismissRecovered()
+            } label: {
+                Image(systemName: "xmark")
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel("Dismiss")
         case let .recovered(copy):
             Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([copy]) }
             Button {

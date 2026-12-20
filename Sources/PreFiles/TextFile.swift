@@ -88,6 +88,14 @@ public struct DiskDigest: Hashable, Sendable {
     public init(_ data: Data) { value = Data(SHA256.hash(data: data)) }
 }
 
+extension DiskDigest: Codable {
+    public init(from decoder: Decoder) throws { value = try decoder.singleValueContainer().decode(Data.self) }
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(value)
+    }
+}
+
 /// Reading and writing a buffer's file, preserving its encoding and line endings byte for byte.
 public enum TextFile {
     public enum ReadError: Error, Equatable {
@@ -181,13 +189,14 @@ public enum TextFile {
     }
 
     /// Atomic, so a failed write leaves the old file in place. Returns the digest of what was
-    /// written, which becomes the buffer's known disk revision.
+    /// written, which becomes the buffer's known disk revision. A symbolic link stays a link:
+    /// the file it points to is replaced (an atomic write to the link would replace the link).
     @discardableResult
     public static func write(_ text: String, format: TextFormat, to url: URL) throws -> DiskDigest {
         // Saves stay on this device; a host or network location never becomes a save target.
         guard url.isFileURL else { throw LocalWorkspaceError.notLocal(url.absoluteString) }
         let data = try encode(text, format: format)
-        try data.write(to: url, options: .atomic)
+        try data.write(to: url.resolvingSymlinksInPath(), options: .atomic)
         return DiskDigest(data)
     }
 

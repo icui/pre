@@ -37,6 +37,14 @@ In **Projects** (or any folder pane), a live preview column appears automaticall
 
 When a file changes on disk while you have no unsaved edits, Pre reloads it automatically (press **⌘Z** to undo back to the previous contents). If you have unsaved edits, a banner lets you choose **Keep Mine** to keep your buffer or **Use Disk Version** to load the external changes.
 
+Saving a file you opened through a symbolic link writes the file the link points to, and the link stays a link.
+
+## Unsaved changes after a crash
+
+While a file has unsaved edits, Pre keeps a copy of them on this Mac. If Pre quits unexpectedly, reopening the folder brings those files back as unsaved, including untitled ones, with a **Restored unsaved changes** banner. Save to keep them, or click **Discard Changes** to go back to the file on disk. If the file changed on disk in the meantime, the conflict banner appears instead, so you can choose **Keep Mine** or **Use Disk Version**.
+
+Choosing **Don't Save** when you close a window or quit throws the copy away.
+
 ## Pasting formatted text into Markdown
 
 In a Markdown file, **⌘V** turns formatted text copied from a web page, Google Docs, Pages, TextEdit or Notes into Markdown. Headings, bold, italic, code, links, lists, quotes, rules and simple tables are kept, and colors and fonts are dropped. Web images become `![alt](url)` links; embedded images are left out (paste images into a chat instead). **⌘Z** undoes the whole paste.
@@ -72,4 +80,4 @@ Press **⇧⌘F** to open **Find in Files** and search across the workspace:
 
 ## Developer preview
 
-Launch Pre Dev or the iPad build with `-PreTextKit unicode` to open a disposable sample. Wait for the timing results before typing. **Next** selects the next search match, **Diagnostic** cycles through the red-numbered lines and **Resize** changes the wrap width. Relaunch normally to return to the workspace. Sample edits are discarded.
+Launch the iPad build with `-PreTextKit unicode` to open a disposable sample. Wait for the timing results before typing. **Next** selects the next search match, **Diagnostic** cycles through the red-numbered lines and **Resize** changes the wrap width. Relaunch normally to return to the workspace. Sample edits are discarded.

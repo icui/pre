@@ -868,6 +868,8 @@ final class WorkspaceWindowModel: ObservableObject {
         buffer.syntaxRegistry = registry
         applySettings(to: buffer)
         buffer.dirtyChanged = { [weak self] in self?.bufferDirtyChanged($0) }
+        // A draft restored when the buffer was created makes it unsaved from the start.
+        if buffer.isDirty { bufferDirtyChanged(buffer) }
         buffer.escape = { [weak self] in self?.escape() }
         buffer.chatSelectionChanged = { [weak self] in
             guard let self, !self.chatComposers.isEmpty else { return }
@@ -911,11 +913,13 @@ final class WorkspaceWindowModel: ObservableObject {
     /// File › New File (⌥⌘N, or ⌘N in a file pane): opens a blank unsaved file immediately
     /// without prompting for a name; saving asks where to put it.
     func newUntitledFile() {
+        // Windows without a folder share one draft namespace, so their untitled numbers differ.
+        let taken = mainFolder != nil ? [self] : WorkspaceRegistry.shared.windows.filter { $0.mainFolder == nil } + [self]
         var number = 1
-        while untitledBuffers[SmartEntry.untitled(number: number).id] != nil { number += 1 }
+        while taken.contains(where: { $0.untitledBuffers[SmartEntry.untitled(number: number).id] != nil }) { number += 1 }
         let entry = SmartEntry.untitled(number: number)
         let buffer = FileBuffer(untitledID: entry.id, title: entry.title,
-                                defaultSaveDirectory: newItemTargetFolder ?? mainFolder)
+                                defaultSaveDirectory: newItemTargetFolder ?? mainFolder, workspace: mainFolder)
         configureBuffer(buffer)
         untitledBuffers[entry.id] = buffer
         openFromView(entry, replacingSameKind: true)
@@ -958,6 +962,7 @@ final class WorkspaceWindowModel: ObservableObject {
 
     /// Removes a closed untitled buffer and its sidebar/recent state.
     func discardUntitledFile(_ id: SmartEntry.ID) {
+        untitledBuffers[id]?.discardDraft()
         untitledBuffers[id] = nil
         fileModes.removeValue(forKey: id)
         sidebarPins.remove(id)
@@ -2045,10 +2050,42 @@ final class WorkspaceWindowModel: ObservableObject {
         restoreWorkspaceSize()
         refreshGit()
         restoreArea(main: main)
+        restoreDrafts(main: main)
         reconcileChatAutoArchive()
         let mainID = SmartEntry.folderID(main)
         let defaultSelection = sidebarClose.hidden.contains(mainID) ? nil : mainID
         selection = area.focusedEntry ?? defaultSelection
+    }
+
+    /// Unsaved edits a previous session left in drafts come back as unsaved files in the sidebar:
+    /// files in this window's folders, and the main folder's untitled files.
+    private func restoreDrafts(main: URL) {
+        let folderURLs = [main] + folders.references
+        for folder in folderURLs {
+            for url in FileBuffer.draftFiles(in: folder) {
+                let buffer = buffer(for: url)
+                guard buffer.isDirty else { continue }
+                let entry = SmartEntry.file(FileNode.canonical(url), relativeTo: folder)
+                if recentFiles.index(of: entry.id) == nil { recentFiles.record(entry) }
+            }
+        }
+        restoreUntitledDrafts(workspace: main)
+    }
+
+    /// Untitled files a previous session left in drafts. A window without a folder takes the
+    /// folderless drafts when it is the only such window.
+    func restoreUntitledDrafts(workspace main: URL?) {
+        if main == nil, WorkspaceRegistry.shared.windows.contains(where: { $0 !== self && $0.mainFolder == nil }) { return }
+        for draft in FileBuffer.untitledDrafts(workspace: main) {
+            guard case let .untitled(_, id) = draft.owner, untitledBuffers[id] == nil,
+                  let number = Int(id.dropFirst(SmartEntry.untitledPrefix.count)) else { continue }
+            let entry = SmartEntry.untitled(number: number)
+            let buffer = FileBuffer(untitledID: entry.id, title: draft.title ?? entry.title,
+                                    defaultSaveDirectory: main, workspace: main, draft: draft)
+            untitledBuffers[entry.id] = buffer
+            configureBuffer(buffer)
+            recentFiles.record(entry)
+        }
     }
 
     private func restoreArea(main: URL) {
@@ -2421,6 +2458,12 @@ final class WorkspaceWindowModel: ObservableObject {
 
     /// Close on a deleted file's banner: the file and its entry go, with no prompt (the
     /// banner already said it is gone; Save would have recreated it).
+    /// Don't Save: back to the file on disk, or, for a file deleted on disk, drop it, so Save
+    /// All can't recreate it later.
+    func discardEdits(_ buffer: FileBuffer) {
+        if !buffer.isUntitled, buffer.diskState == .deleted { discardDeletedFile(buffer.url) } else { buffer.revert() }
+    }
+
     func discardDeletedFile(_ url: URL) {
         let url = FileNode.canonical(url)
         let id = SmartEntry.file(url, relativeTo: nil).id
@@ -2428,6 +2471,7 @@ final class WorkspaceWindowModel: ObservableObject {
         fileModes.removeValue(forKey: id)
         sidebarPins.remove(id)
         recentFiles.remove(id)
+        buffers[url]?.discardDraft()
         buffers[url] = nil
         unsavedEntries.remove(id)
         window?.isDocumentEdited = !unsavedEntries.isEmpty
@@ -2478,6 +2522,7 @@ final class WorkspaceWindowModel: ObservableObject {
         }
         for url in buffers.keys where DiskChanges.url(url, isAtOrUnder: target) {
             candidateIDs.insert(SmartEntry.file(url, relativeTo: nil).id)
+            buffers[url]?.discardDraft()
             buffers[url] = nil
         }
         for id in candidateIDs {
@@ -2842,7 +2887,12 @@ struct WorkspaceWindow: View {
         }
         .onAppear {
             model.persistsArea = sourceName == SidebarSource.workspace
-            if let folder { model.open(main: folder) } else { model.selection = SmartEntry.homeID }
+            if let folder {
+                model.open(main: folder)
+            } else {
+                model.selection = SmartEntry.homeID
+                model.restoreUntitledDrafts(workspace: nil)
+            }
             WorkspaceRegistry.shared.window(model, holds: model.mainFolder)
             refreshEntries()
             model.refreshKeyResponder()

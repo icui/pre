@@ -91,6 +91,20 @@ import Testing
         #expect(read.format.encoding == .utf32LittleEndian)
     }
 
+    @Test func savingThroughASymbolicLinkKeepsTheLinkAndPermissions() throws {
+        let target = try temporaryFile("target.sh")
+        defer { try? FileManager.default.removeItem(at: target.deletingLastPathComponent()) }
+        let link = target.deletingLastPathComponent().appending(path: "link.sh")
+        try Data("old\n".utf8).write(to: target)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: target.path)
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: target)
+        try TextFile.write("new\n", format: .standard, to: link)
+        #expect(try FileManager.default.destinationOfSymbolicLink(atPath: link.path) == target.path)
+        #expect(try String(contentsOf: target, encoding: .utf8) == "new\n")
+        let permissions = try FileManager.default.attributesOfItem(atPath: target.path)[.posixPermissions] as? Int
+        #expect(permissions == 0o755)
+    }
+
     @Test func emptyFileIsUTF8() throws {
         let read = try roundTrip([])
         #expect(read.text == "")

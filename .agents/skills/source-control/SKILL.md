@@ -25,7 +25,7 @@ Patches use git's `color.diff.*` defaults (added green, removed red, hunk header
 
 ## Diff selection
 
-For TextKit 1 wrapped diffs, measure line fragments before applying paragraph spacing. The fragment rect includes paragraph spacing and the used rect excludes it. On macOS, `characterIndexForInsertion(at:)` inside that padding returns a position on the preceding line at the pointer’s x coordinate. Use the measured row boundary for alignment gaps. Assign a distinct paragraph style for each spacing value because mutating a style after insertion can change other paragraphs sharing it.
+Wrapped diffs (`DiffCodeView`, TextKit 2) measure each paragraph's text line fragments before applying paragraph spacing; a layout fragment's frame grows with paragraph spacing, its line fragments' typographic bounds don't. On macOS, `characterIndexForInsertion(at:)` inside that padding returns a position on the preceding line at the pointer’s x coordinate. Use the measured row boundary for alignment gaps. Assign a distinct paragraph style for each spacing value because mutating a style after insertion can change other paragraphs sharing it.
 
 ## Worktrees
 

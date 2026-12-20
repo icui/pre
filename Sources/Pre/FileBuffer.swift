@@ -48,6 +48,8 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
         case unreadable
         /// A disk version was overwritten; a copy was kept here first.
         case recovered(URL)
+        /// Unsaved edits from a draft (Pre quit or crashed before they were saved).
+        case restoredDraft(Date)
     }
     @Published private(set) var diskState = DiskState.inSync
     /// Called when `isDirty` changes, so the window can update its badge and edited dot.
@@ -71,7 +73,12 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
     /// Line starts for the gutter and Go to Line, kept current on every edit.
     private(set) var lineIndex = LineIndex()
     private var gutter: LineNumberGutter? { hasBuiltScrollView ? editorView.gutter : nil }
-    private var bracketHighlightRanges: [NSRange] = []
+    private let syntax = SyntaxColorer()
+    /// Display columns of the widest line, for the text width without word wrap. Grows with
+    /// edits; recomputed when the whole text or the tab size changes.
+    private var widestColumns = 0
+    private var widthRemeasure: Task<Void, Never>?
+    private var hasBracketHighlight = false
     /// Per-buffer in-page Find & Replace state (`⌘F` / `⌥⌘F`), owned here so queries and
     /// match highlights persist when switching panes or popping out.
     let findState = EditorFindState()
@@ -109,34 +116,79 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
     init(url: URL) {
         self.url = url
         super.init()
+        defer { Self.liveBuffers.add(self) }
         do {
             let disk = try TextFile.read(url)
             storage.replace(with: disk.text, attributes: currentEditorAttributes)
             saved.markSaved(disk.text)
             format = disk.format
             knownDigest = disk.digest
+            restoreDraft(over: disk)
         } catch TextFile.ReadError.unsupportedEncoding {
             isUnsupportedTextEncoding = true
             failure = "This file isn't text in UTF-8, UTF-16 or UTF-32."
+        } catch where !FileManager.default.fileExists(atPath: url.path) && restoreDraftOfDeletedFile() {
+            // The file was deleted (a branch switch, say) after the draft was written.
         } catch {
             failure = error.localizedDescription
         }
         lineIndex = LineIndex(storage.mutableString)
         detectIndentation()
+        measureWidestLine()
         storage.delegate = self
     }
 
     /// A blank unsaved file buffer with no path on disk yet.
-    init(untitledID: SmartEntry.ID, title: String, defaultSaveDirectory: URL?) {
+    /// `draft` is the untitled buffer's text from a previous session, restored as unsaved edits.
+    init(untitledID: SmartEntry.ID, title: String, defaultSaveDirectory: URL?, workspace: URL?, draft: Draft? = nil) {
         self.url = URL(filePath: "/\(title)")
         self.untitledID = untitledID
         self.untitledTitle = title
         self.defaultSaveDirectory = defaultSaveDirectory
+        self.untitledWorkspace = workspace.map { FileNode.canonical($0).path } ?? ""
         super.init()
+        // Save As turns it into a file buffer, which other windows must see.
+        Self.liveBuffers.add(self)
         saved.markSaved("")
+        if let draft {
+            storage.replace(with: draft.text, attributes: currentEditorAttributes)
+            hasDraft = true
+            isDirty = saved.isDirty(draft.text)
+            diskState = .restoredDraft(draft.savedAt)
+        }
         lineIndex = LineIndex(storage.mutableString)
         detectIndentation()
+        measureWidestLine()
         storage.delegate = self
+    }
+
+    /// Any edit can shorten the widest line (a deletion, a line break). Measuring the whole file
+    /// costs a few ms on 50,000 rows, so it waits until editing pauses instead of every keystroke.
+    private func scheduleWidthRemeasure() {
+        widthRemeasure?.cancel()
+        widthRemeasure = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(500))
+            guard !Task.isCancelled, let self else { return }
+            measureWidestLine()
+            if hasBuiltScrollView { editorView.textWidth = noWrapWidth }
+        }
+    }
+
+    private func measureWidestLine() {
+        widestColumns = lineIndex.widestColumns(in: storage.mutableString, tabSize: indentation.tabSize)
+    }
+
+    /// Without word wrap the text view is as wide as the widest line, because TextKit 2 lays out
+    /// the whole document whenever the text container is wider than the view.
+    private var noWrapWidth: CGFloat? {
+        guard !wordWrap else { return nil }
+        let font = Self.resolveFont(family: editorSettings.fontFamily, size: editorSettings.fontSize)
+        // A proportional font's widest glyph sets the column, so no line can wrap.
+        let column = font.isFixedPitch
+            ? max(("M" as NSString).size(withAttributes: [.font: font]).width,
+                  (" " as NSString).size(withAttributes: [.font: font]).width)
+            : font.maximumAdvancement.width
+        return ceil(CGFloat(widestColumns + 2) * column) + 2 * (Self.textInset.width + 5)
     }
 
     private func detectIndentation() {
@@ -148,12 +200,20 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
                                  range editedRange: NSRange, changeInLength delta: Int) {
         guard editedMask.contains(.editedCharacters) else { return }
         MainActor.assumeIsolated {
-            (storage.layoutManagers.first as? SyntaxLayoutManager)?.edited(at: editedRange.location)
+            syntax.edited(at: editedRange.location)
             charactersChanged.send()
             lineIndex.apply(editedRange: editedRange, changeInLength: delta, in: storage.mutableString)
+            let columns = lineIndex.widestColumns(in: storage.mutableString, touching: editedRange,
+                                                  tabSize: indentation.tabSize)
+            if columns > widestColumns {
+                widestColumns = columns
+                if hasBuiltScrollView { editorView.textWidth = noWrapWidth }
+            }
+            scheduleWidthRemeasure()
             gutter?.updateThickness()
             gutter?.needsDisplay = true
             updateDirty()
+            scheduleDraft()
             if findState.isPresented && !findState.queryText.isEmpty {
                 refreshFindMatchesAfterEdit()
             }
@@ -163,9 +223,118 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
     /// A deleted file counts as unsaved: its text exists only here now.
     private func updateDirty() {
         let dirty = saved.isDirty(storage.string) || diskState == .deleted
+        if !dirty { removeDraft() }
         guard dirty != isDirty else { return }
         isDirty = dirty
         dirtyChanged?(self)
+    }
+
+    // MARK: Drafts
+
+    private static let drafts = DraftStore()
+    /// Every file buffer in any window, so a second window's buffer for the same file doesn't
+    /// take the first one's live draft as a previous session's.
+    private static let liveBuffers = NSHashTable<FileBuffer>.weakObjects()
+
+    private static func isOpenElsewhere(_ path: String, besides buffer: FileBuffer) -> Bool {
+        liveBuffers.allObjects.contains { $0 !== buffer && $0.untitledID == nil && $0.url.path == path }
+    }
+    /// The main folder of the window an untitled buffer belongs to (part of its draft's key).
+    private var untitledWorkspace = ""
+    private var draftWrite: Task<Void, Never>?
+    private var hasDraft = false
+
+    private var draftOwner: Draft.Owner {
+        if let untitledID { return .untitled(workspace: untitledWorkspace, id: untitledID) }
+        return .file(path: url.path)
+    }
+
+    /// Writes the unsaved text to the drafts folder a second after the last edit.
+    private func scheduleDraft() {
+        guard isDirty, failure == nil else { return }
+        draftWrite?.cancel()
+        draftWrite = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1))
+            guard !Task.isCancelled, let self, self.isDirty else { return }
+            let draft = Draft(owner: self.draftOwner, text: self.storage.string, title: self.untitledTitle,
+                              base: self.isUntitled ? nil : self.knownDigest)
+            do {
+                try Self.drafts.save(draft)
+                self.hasDraft = true
+            } catch {
+                NSLog("Pre: couldn't keep a draft of \(self.displayName): \(error)")
+            }
+        }
+    }
+
+    private func removeDraft() {
+        draftWrite?.cancel()
+        draftWrite = nil
+        guard hasDraft else { return }
+        Self.drafts.remove(draftOwner)
+        hasDraft = false
+    }
+
+    /// The person chose not to save (closing a window or quitting): the edits aren't kept.
+    func discardDraft() {
+        removeDraft()
+    }
+
+    /// Puts back unsaved edits a previous session left in a draft. When the file changed on disk
+    /// since, the conflict banner offers both versions; saving keeps the disk version in the
+    /// Recovered folder.
+    private func restoreDraft(over disk: DiskText) {
+        let owner = draftOwner
+        // Another window editing this file owns the draft; its edits aren't a previous session's.
+        guard !Self.isOpenElsewhere(url.path, besides: self),
+              let draft = Self.drafts.draft(for: owner) else { return }
+        guard draft.text != disk.text else { return Self.drafts.remove(owner) }
+        storage.replace(with: draft.text, attributes: currentEditorAttributes)
+        hasDraft = true
+        isDirty = true
+        if let base = draft.base, base != disk.digest {
+            knownDigest = base
+            diskState = .conflict(disk)
+        } else {
+            diskState = .restoredDraft(draft.savedAt)
+        }
+    }
+
+    /// A draft for a file that's gone comes back as a deleted file: Save recreates it, Close
+    /// drops it. False when there is no draft.
+    private func restoreDraftOfDeletedFile() -> Bool {
+        guard !Self.isOpenElsewhere(url.path, besides: self),
+              let draft = Self.drafts.draft(for: draftOwner) else { return false }
+        storage.replace(with: draft.text, attributes: currentEditorAttributes)
+        // Nothing is saved: if the file comes back (a branch switch), the conflict banner offers both.
+        saved.markSaved("")
+        knownDigest = nil
+        hasDraft = true
+        isDirty = true
+        diskState = .deleted
+        return true
+    }
+
+    /// Banner: Discard Changes, back to the file on disk.
+    func discardRestoredDraft() {
+        revert()
+    }
+
+    /// Untitled drafts of the window whose main folder is `workspace` (nil: windows without a
+    /// folder), oldest first.
+    static func untitledDrafts(workspace: URL?) -> [Draft] {
+        let path = workspace.map { FileNode.canonical($0).path } ?? ""
+        return drafts.all().filter {
+            if case let .untitled(owner, _) = $0.owner { owner == path } else { false }
+        }.sorted { $0.savedAt < $1.savedAt }
+    }
+
+    /// Paths of files with drafts below `folder`.
+    static func draftFiles(in folder: URL) -> [URL] {
+        let prefix = FileNode.canonical(folder).path + "/"
+        return drafts.all().compactMap {
+            if case let .file(path) = $0.owner, path.hasPrefix(prefix) { URL(filePath: path) } else { nil }
+        }
     }
 
     /// Writes the text to disk. Throws, leaving the buffer dirty, if the write fails. A disk
@@ -187,6 +356,7 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
         let destination = FileNode.canonical(destination)
         let text = storage.string
         knownDigest = try TextFile.write(text, format: format, to: destination)
+        removeDraft()
         url = destination
         untitledID = nil
         untitledTitle = nil
@@ -260,7 +430,10 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
     }
 
     func dismissRecovered() {
-        if case .recovered = diskState { diskState = .inSync }
+        switch diskState {
+        case .recovered, .restoredDraft: diskState = .inSync
+        default: break
+        }
     }
 
     private func take(_ disk: DiskText) {
@@ -301,6 +474,8 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
         storage.replace(with: text, attributes: currentEditorAttributes)
         undoManager.removeAllActions()
         detectIndentation()
+        measureWidestLine()
+        if hasBuiltScrollView { editorView.textWidth = noWrapWidth }
         syncIndentationToTextView()
         updateBracketHighlight()
         if diskState != .deleted { diskState = .inSync }
@@ -309,23 +484,20 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
 
     /// The file was renamed or moved on disk; the buffer, its edits and undo follow it.
     func moved(to url: URL) {
+        removeDraft()
         self.url = url
+        scheduleDraft()
         refreshLanguage()
     }
 
     func refreshLanguage() {
-        if let manager = storage.layoutManagers.first as? SyntaxLayoutManager {
-            manager.setLanguage(language, registry: syntaxRegistry)
-            manager.invalidateDisplay(forCharacterRange: NSRange(location: 0, length: storage.length))
-        }
+        syntax.setLanguage(language, registry: syntaxRegistry)
     }
 
     func applySyntaxPalette(_ palette: [SyntaxKind: NSColor]) {
         syntaxPalette = palette
-        if let manager = storage.layoutManagers.first as? SyntaxLayoutManager {
-            manager.palette = palette
-            manager.recolorVisible()
-        }
+        syntax.palette = palette
+        syntax.recolorAll()
     }
 
     func applyEditorSettings(_ newSettings: EditorSettings) {
@@ -346,6 +518,7 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
         let typographyChanged = oldSettings.fontFamily != newSettings.fontFamily
             || oldSettings.fontSize != newSettings.fontSize
             || oldIndent.tabSize != newIndent.tabSize
+        if typographyChanged { measureWidestLine() }
         if storage.length > 0 && typographyChanged {
             storage.beginEditing()
             storage.addAttributes([.font: font, .paragraphStyle: paragraph],
@@ -359,6 +532,7 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
         textView.defaultParagraphStyle = paragraph
         textView.typingAttributes = attrs
         applyWordWrap(wordWrap, textView: textView, scrollView: scrollView)
+        editorView.textWidth = noWrapWidth
         editorView.showsGutter = newSettings.lineNumbers
         gutter?.updateThickness()
         gutter?.needsDisplay = true
@@ -437,35 +611,28 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
         }
     }
 
+    /// Scrolls `offset` into view, or to `lineFraction` of the visible height. TextKit 2 lays out
+    /// only around the viewport, so the native scroll moves the viewport there first and the rect
+    /// is read once that paragraph is laid out.
     private func scrollOffsetIntoView(_ offset: Int, in textView: NSTextView, lineFraction: CGFloat? = nil) {
-        guard let layoutManager = textView.layoutManager, let container = textView.textContainer else {
-            textView.scrollRangeToVisible(NSRange(location: offset, length: 0))
+        let clamped = max(0, min(storage.length, offset))
+        textView.scrollRangeToVisible(NSRange(location: clamped, length: 0))
+        guard let manager = textView.textLayoutManager,
+              let segment = manager.segmentRect(for: NSRange(location: clamped, length: 0)) else { return }
+        let rect = segment.offsetBy(dx: textView.textContainerOrigin.x, dy: textView.textContainerOrigin.y)
+        let visible = textView.visibleRect
+        guard visible.height > 0 else { return }
+        let fraction: CGFloat
+        if let lineFraction {
+            fraction = lineFraction
+        } else if !visible.insetBy(dx: 0, dy: min(visible.height * 0.15, 40)).contains(rect.origin) {
+            fraction = 0.4
+        } else {
             return
         }
-        let clamped = max(0, min(storage.length, offset))
-        let rect: NSRect
-        if clamped == storage.length && !layoutManager.extraLineFragmentRect.isEmpty {
-            rect = layoutManager.extraLineFragmentRect
-                .offsetBy(dx: textView.textContainerOrigin.x, dy: textView.textContainerOrigin.y)
-        } else {
-            let charRange = NSRange(location: min(clamped, max(0, storage.length - 1)),
-                                    length: storage.length > 0 ? 1 : 0)
-            let glyphRange = layoutManager.glyphRange(forCharacterRange: charRange, actualCharacterRange: nil)
-            layoutManager.ensureLayout(forGlyphRange: glyphRange)
-            rect = layoutManager.boundingRect(forGlyphRange: glyphRange, in: container)
-                .offsetBy(dx: textView.textContainerOrigin.x, dy: textView.textContainerOrigin.y)
-        }
-        let visible = textView.visibleRect
-        if let lineFraction, visible.height > 0 {
-            let maxY = max(0, textView.bounds.height - visible.height)
-            let targetY = max(0, min(maxY, rect.midY - visible.height * lineFraction))
-            textView.scroll(NSPoint(x: visible.origin.x, y: targetY))
-        } else if visible.height > 0 && !visible.insetBy(dx: 0, dy: min(visible.height * 0.15, 40)).contains(rect.origin) {
-            let maxY = max(0, textView.bounds.height - visible.height)
-            let targetY = max(0, min(maxY, rect.midY - visible.height * 0.4))
-            textView.scroll(NSPoint(x: visible.origin.x, y: targetY))
-        }
-        textView.scrollRangeToVisible(NSRange(location: clamped, length: 0))
+        let maxY = max(0, textView.bounds.height - visible.height)
+        let targetY = max(0, min(maxY, rect.midY - visible.height * fraction))
+        textView.scroll(NSPoint(x: visible.origin.x, y: targetY))
     }
 
     /// True when this file's language defines line or block comment tokens.
@@ -512,6 +679,7 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
         wordWrapOverride = !wordWrap
         guard hasBuiltScrollView, let textView = scrollView.documentView as? EditorTextView else { return }
         applyWordWrap(wordWrap, textView: textView, scrollView: scrollView)
+        editorView.textWidth = noWrapWidth
         gutter?.needsDisplay = true
         textView.needsDisplay = true
     }
@@ -611,7 +779,7 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
         deferredFindRefreshTask = nil
         guard findState.isPresented else { return }
         findState.isPresented = false
-        syncFindHighlightsToLayoutManager()
+        syncFindHighlights()
         if restoreEditorFocus, let textView, let window = textView.window {
             window.makeFirstResponder(textView)
         }
@@ -636,7 +804,7 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
         let pattern = findState.queryText
         guard !pattern.isEmpty else {
             findState.updateResults(matches: [], wasTruncated: false, activeIndex: nil, error: nil)
-            syncFindHighlightsToLayoutManager()
+            syncFindHighlights()
             return
         }
 
@@ -663,14 +831,14 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
             if jumpToNearest, let activeIndex, result.ranges.indices.contains(activeIndex) {
                 selectAndScrollToMatch(result.ranges[activeIndex], showIndicator: false)
             } else {
-                syncFindHighlightsToLayoutManager()
+                syncFindHighlights()
             }
         } catch let error as SearchError {
             findState.updateResults(matches: [], wasTruncated: false, activeIndex: nil, error: error.message)
-            syncFindHighlightsToLayoutManager()
+            syncFindHighlights()
         } catch {
             findState.updateResults(matches: [], wasTruncated: false, activeIndex: nil, error: error.localizedDescription)
-            syncFindHighlightsToLayoutManager()
+            syncFindHighlights()
         }
     }
 
@@ -696,7 +864,7 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
         updateFindMatches(jumpToNearest: false)
         if let exact = DocumentSearch.exactMatchIndex(in: findState.matches, selection: range) {
             findState.activeMatchIndex = exact
-            syncFindHighlightsToLayoutManager()
+            syncFindHighlights()
         }
     }
 
@@ -806,9 +974,7 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
         }
         // On huge files (e.g. 50k lines), clear stale ranges immediately and debounce re-scan
         // so typing stays responsive.
-        if hasBuiltScrollView, let manager = storage.layoutManagers.first as? SyntaxLayoutManager {
-            manager.setFindMatches([], activeIndex: nil)
-        }
+        (textView as? EditorTextView)?.setFindMatches([], activeIndex: nil)
         scheduleDeferredFindRefresh(jumpToNearest: false)
     }
 
@@ -835,7 +1001,7 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
         textView.scrollRangeToVisible(target)
         gutter?.needsDisplay = true
         updateBracketHighlight()
-        syncFindHighlightsToLayoutManager()
+        syncFindHighlights()
         if showIndicator && target.length > 0 {
             textView.showFindIndicator(for: target)
         }
@@ -848,16 +1014,16 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
         let exact = DocumentSearch.exactMatchIndex(in: findState.matches, selection: selection)
         if findState.activeMatchIndex != exact {
             findState.activeMatchIndex = exact
-            syncFindHighlightsToLayoutManager()
+            syncFindHighlights()
         }
     }
 
-    private func syncFindHighlightsToLayoutManager() {
-        guard hasBuiltScrollView, let manager = storage.layoutManagers.first as? SyntaxLayoutManager else { return }
+    private func syncFindHighlights() {
+        guard let textView = textView as? EditorTextView else { return }
         if findState.isPresented && !findState.matches.isEmpty {
-            manager.setFindMatches(findState.matches, activeIndex: findState.activeMatchIndex)
+            textView.setFindMatches(findState.matches, activeIndex: findState.activeMatchIndex)
         } else {
-            manager.setFindMatches([], activeIndex: nil)
+            textView.setFindMatches([], activeIndex: nil)
         }
     }
 
@@ -875,38 +1041,28 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
     // MARK: - Matching Bracket Highlight
 
     private func updateBracketHighlight() {
-        guard hasBuiltScrollView, let textView, let layoutManager = textView.layoutManager else { return }
+        guard hasBuiltScrollView, let textView, let manager = textView.textLayoutManager else { return }
         let length = storage.length
-        var dirtyRanges: [NSRange] = []
-
-        for old in bracketHighlightRanges {
-            let clampedLoc = max(0, min(length, old.location))
-            let clampedLen = max(0, min(length - clampedLoc, old.length))
-            if clampedLen > 0 {
-                let clamped = NSRange(location: clampedLoc, length: clampedLen)
-                layoutManager.removeTemporaryAttribute(.backgroundColor, forCharacterRange: clamped)
-                dirtyRanges.append(clamped)
-            }
+        // Rendering attributes follow edits, so stored ranges can be stale: clear the document.
+        if hasBracketHighlight, let document = manager.textContentManager?.documentRange {
+            manager.removeRenderingAttribute(.backgroundColor, for: document)
+            hasBracketHighlight = false
+            textView.redisplayTextSurfaces()
         }
-        bracketHighlightRanges = []
 
         let selection = textView.selectedRange()
-        if !textView.hasMarkedText(), selection.length == 0,
-           let match = BracketMatcher.match(in: storage.mutableString, caret: selection.location) {
-            let color = NSColor.controlAccentColor.withAlphaComponent(0.24)
-            let openRange = NSRange(location: match.open, length: 1)
-            let closeRange = NSRange(location: match.close, length: 1)
-            if NSMaxRange(openRange) <= length && NSMaxRange(closeRange) <= length {
-                layoutManager.addTemporaryAttribute(.backgroundColor, value: color, forCharacterRange: openRange)
-                layoutManager.addTemporaryAttribute(.backgroundColor, value: color, forCharacterRange: closeRange)
-                bracketHighlightRanges = [openRange, closeRange]
-                dirtyRanges.append(contentsOf: bracketHighlightRanges)
+        guard !textView.hasMarkedText(), selection.length == 0,
+              let match = BracketMatcher.match(in: storage.mutableString, caret: selection.location) else { return }
+        let color = NSColor.controlAccentColor.withAlphaComponent(0.24)
+        let ranges = [NSRange(location: match.open, length: 1), NSRange(location: match.close, length: 1)]
+        guard ranges.allSatisfy({ NSMaxRange($0) <= length }) else { return }
+        for range in ranges {
+            if let textRange = manager.textRange(for: range) {
+                manager.addRenderingAttribute(.backgroundColor, value: color, for: textRange)
             }
         }
-
-        for range in dirtyRanges where NSMaxRange(range) <= length {
-            layoutManager.invalidateDisplay(forCharacterRange: range)
-        }
+        hasBracketHighlight = true
+        textView.redisplayTextSurfaces()
     }
 
     // MARK: - NSTextViewDelegate
@@ -932,6 +1088,14 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
         MainActor.assumeIsolated {
             updateBracketHighlight()
         }
+    }
+
+    fileprivate func viewportPlaces(_ fragment: NSTextLayoutFragment) {
+        syntax.placed(fragment)
+    }
+
+    fileprivate func viewportDidLayout() {
+        syntax.colorPlaced()
     }
 
     fileprivate func textViewDidFocus() {
@@ -989,54 +1153,52 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
         [.font: font, .foregroundColor: NSColor.textColor, .paragraphStyle: paragraphStyle]
     }
 
+    /// The container always tracks the view's width: TextKit 2 lays out the whole document when
+    /// the container is wider than the view. `EditorContainer` sizes the view (`textWidth`).
     private func applyWordWrap(_ wrap: Bool, textView: NSTextView, scrollView: NSScrollView) {
-        guard let container = textView.textContainer else { return }
-        if wrap {
-            let width = max(scrollView.contentSize.width, 1)
-            container.widthTracksTextView = true
-            container.containerSize = NSSize(width: width, height: CGFloat.greatestFiniteMagnitude)
-            textView.isHorizontallyResizable = false
-            textView.autoresizingMask = [.width]
-            var frame = textView.frame
-            frame.size.width = width
-            textView.frame = frame
-            scrollView.hasHorizontalScroller = false
-        } else {
-            container.widthTracksTextView = false
-            container.containerSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
-            textView.isHorizontallyResizable = true
-            textView.autoresizingMask = [.width, .height]
-            scrollView.hasHorizontalScroller = true
-        }
-        // Only lay out the visible region so toggling wrap on a 50k-line file stays instant.
-        textView.layoutManager?.ensureLayout(forBoundingRect: textView.visibleRect, in: container)
+        textView.textContainer?.widthTracksTextView = true
+        textView.isHorizontallyResizable = false
+        textView.autoresizingMask = []
+        scrollView.hasHorizontalScroller = !wrap
     }
 
-    private func makeEditorView() -> EditorContainer {
-        // TextKit 1 with non-contiguous layout: predictable performance on 50k-line files (even
-        // with word wrap on) and clean temporary attributes for syntax & bracket highlighting.
-        let layoutManager = SyntaxLayoutManager()
-        layoutManager.allowsNonContiguousLayout = true
-        layoutManager.palette = syntaxPalette
-        layoutManager.setLanguage(language, registry: syntaxRegistry)
-        storage.addLayoutManager(layoutManager)
-        let container = NSTextContainer(size: NSSize(width: CGFloat.greatestFiniteMagnitude,
-                                                     height: CGFloat.greatestFiniteMagnitude))
-        container.widthTracksTextView = false // adjusted below by `applyWordWrap`
-        layoutManager.addTextContainer(container)
+    private static let textInset = NSSize(width: 6, height: 6)
 
+    private func makeEditorView() -> EditorContainer {
+        // TextKit 2 over the buffer's own storage. Layout and coloring happen only around the
+        // viewport. Never read `textView.layoutManager`: that switches the view to TextKit 1.
         let indent = indentation
         let font = Self.resolveFont(family: editorSettings.fontFamily, size: editorSettings.fontSize)
         let paragraph = Self.makeParagraphStyle(font: font, tabSize: indent.tabSize)
         let attrs = Self.editorAttributes(font: font, paragraphStyle: paragraph)
+        // Before TextKit 2 sees the storage, so this isn't processed as an edit of every paragraph.
+        if storage.length > 0 {
+            storage.beginEditing()
+            storage.addAttributes([.font: font, .paragraphStyle: paragraph],
+                                  range: NSRange(location: 0, length: storage.length))
+            storage.endEditing()
+        }
 
-        let textView = EditorTextView(frame: .zero, textContainer: container)
+        let content = NSTextContentStorage()
+        content.textStorage = storage
+        let layoutManager = NSTextLayoutManager()
+        content.addTextLayoutManager(layoutManager)
+        let container = NSTextContainer(size: NSSize(width: CGFloat.greatestFiniteMagnitude,
+                                                     height: CGFloat.greatestFiniteMagnitude))
+        container.widthTracksTextView = true
+        layoutManager.textContainer = container
+        syntax.palette = syntaxPalette
+        syntax.attach(layoutManager, storage: storage)
+        syntax.setLanguage(language, registry: syntaxRegistry)
+
+        let textView = EditorTextView(frame: NSRect(x: 0, y: 0, width: max(noWrapWidth ?? 0, 600), height: 0),
+                                      textContainer: container)
+        textView.content = content
+        syntax.view = textView
         textView.indentation = indent
         textView.minSize = .zero
         textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
-        textView.isHorizontallyResizable = true
         textView.isVerticallyResizable = true
-        textView.autoresizingMask = [.width, .height]
         textView.font = font
         textView.defaultParagraphStyle = paragraph
         textView.typingAttributes = attrs
@@ -1054,14 +1216,7 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
         textView.isAutomaticDashSubstitutionEnabled = false
         textView.isAutomaticTextReplacementEnabled = false
         textView.isAutomaticLinkDetectionEnabled = false
-        textView.textContainerInset = NSSize(width: 6, height: 6)
-
-        if storage.length > 0 {
-            storage.beginEditing()
-            storage.addAttributes([.font: font, .paragraphStyle: paragraph],
-                                  range: NSRange(location: 0, length: storage.length))
-            storage.endEditing()
-        }
+        textView.textContainerInset = Self.textInset
 
         let scroll = EditorScrollView()
         scroll.documentCursor = nil
@@ -1073,83 +1228,111 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
         let gutter = LineNumberGutter(scrollView: scroll, textView: textView) { [unowned self] in self.lineIndex }
         let editor = EditorContainer(scrollView: scroll, gutter: gutter)
         editor.showsGutter = editorSettings.lineNumbers
+        editor.textWidth = noWrapWidth
         return editor
     }
 }
 
-/// Colors the lines TextKit paints with temporary (display-only) attributes, so the text,
-/// selection, marked text and undo are untouched. `colored` remembers which characters carry
-/// current colors; an edit forgets everything after it, because an opened comment or string
-/// can recolor the rest of the file.
-private final class SyntaxLayoutManager: NSLayoutManager {
-    private var highlighter: SyntaxHighlighter?
-    private var colored = IndexSet()
-    var palette: [SyntaxKind: NSColor] = SyntaxColors.defaultPalette
-    private var findMatches: [NSRange] = []
-    private var activeFindMatchIndex: Int?
-
-    @MainActor
-    func setFindMatches(_ matches: [NSRange], activeIndex: Int?) {
-        findMatches = matches
-        activeFindMatchIndex = activeIndex
-        if let view = firstTextView {
-            view.setNeedsDisplay(view.visibleRect)
+/// Colors paragraphs with rendering (display-only) attributes, so the text, selection, marked
+/// text and undo are untouched. The text view passes every fragment its viewport places
+/// (`configureRenderingSurfaceFor`) and they are colored once that layout finishes, so the walk
+/// is bounded by the viewport. `colored` remembers which characters carry current colors; an
+/// edit forgets everything after it, because an opened comment or string can recolor the rest.
+///
+/// TextKit 2 quirks (macOS 27): `renderingAttributesValidator` runs only when a fragment is
+/// created and `invalidateRenderingAttributes` doesn't bring it back. Attributes changed during
+/// layout show on a fragment's first draw but don't redraw one already drawn; changed outside
+/// layout, they do. So a fragment seen before whose colors changed is recolored on the next turn.
+@MainActor
+private final class SyntaxColorer {
+    private struct Span: Equatable {
+        let kind: SyntaxKind
+        let location: Int
+        let length: Int
+    }
+    private final class Applied {
+        let generation: Int
+        let spans: [Span]
+        init(generation: Int, spans: [Span]) {
+            self.generation = generation
+            self.spans = spans
         }
     }
+    private var highlighter: SyntaxHighlighter?
+    private weak var manager: NSTextLayoutManager?
+    private weak var storage: NSTextStorage?
+    weak var view: NSTextView?
+    private var colored = IndexSet()
+    private var placed: [NSTextLayoutFragment] = []
+    private let applied = NSMapTable<NSTextLayoutFragment, Applied>.weakToStrongObjects()
+    /// Bumped when the palette or language changes, so equal spans still recolor.
+    private var generation = 0
+    var palette: [SyntaxKind: NSColor] = SyntaxColors.defaultPalette
 
-    override func drawBackground(forGlyphRange glyphsToShow: NSRange, at origin: NSPoint) {
-        let rects = FindMatchHighlighter.collectRects(
-            matches: findMatches,
-            activeIndex: activeFindMatchIndex,
-            in: self,
-            glyphsToShow: glyphsToShow,
-            origin: origin
-        )
-        FindMatchHighlighter.drawPassive(rects.passive)
-        super.drawBackground(forGlyphRange: glyphsToShow, at: origin)
-        FindMatchHighlighter.drawActive(rects.active, in: self)
+    func attach(_ manager: NSTextLayoutManager, storage: NSTextStorage) {
+        self.manager = manager
+        self.storage = storage
     }
 
     func setLanguage(_ language: SyntaxLanguage?, registry: SyntaxRegistry) {
         highlighter = language.map { SyntaxHighlighter(language: $0, registry: registry) }
-        if let textStorage { removeTemporaryAttribute(.foregroundColor, forCharacterRange: NSRange(location: 0, length: textStorage.length)) }
-        colored = IndexSet()
+        recolorAll()
     }
 
-    @MainActor
-    func recolorVisible() {
-        if let textStorage {
-            removeTemporaryAttribute(.foregroundColor, forCharacterRange: NSRange(location: 0, length: textStorage.length))
-        }
+    func recolorAll() {
+        generation += 1
         colored = IndexSet()
-        if let view = firstTextView {
-            view.setNeedsDisplay(view.visibleRect)
-        }
+        manager?.textViewportLayoutController.layoutViewport()
     }
 
-    @MainActor
+    /// Called while the storage processes an edit; the viewport layout that follows recolors.
     func edited(at location: Int) {
-        guard let highlighter else { return }
-        highlighter.edited(at: location)
-        if let last = colored.last, last >= location { colored.remove(integersIn: location...last) }
-        // TextKit redraws only the edited lines; the ones below may change color too.
-        if let view = firstTextView { view.setNeedsDisplay(view.visibleRect) }
+        highlighter?.edited(at: location)
+        // From the character before the edit too: a deletion at the end of the text leaves
+        // nothing after `location`, and its shortened line would otherwise look colored.
+        let from = max(0, location - 1)
+        if let last = colored.last, last >= from { colored.remove(integersIn: from...last) }
     }
 
-    override func drawGlyphs(forGlyphRange glyphs: NSRange, at origin: NSPoint) {
-        if let highlighter, let storage = textStorage, glyphs.length > 0 {
-            let characters = characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
-            if !colored.contains(integersIn: characters.location..<NSMaxRange(characters)) {
-                let (range, tokens) = highlighter.highlight(storage.mutableString, range: characters)
-                removeTemporaryAttribute(.foregroundColor, forCharacterRange: range)
-                for token in tokens {
-                    let color = palette[token.kind] ?? token.kind.defaultColor
-                    addTemporaryAttribute(.foregroundColor, value: color, forCharacterRange: token.range)
-                }
-                colored.insert(integersIn: range.location..<NSMaxRange(range))
-            }
+    func placed(_ fragment: NSTextLayoutFragment) {
+        placed.append(fragment)
+    }
+
+    /// After the viewport's layout: colors the fragments it placed that aren't current.
+    func colorPlaced() {
+        let fragments = placed
+        placed = []
+        guard let manager, let storage else { return }
+        var redraw = false
+        for fragment in fragments {
+            guard let content = manager.textContentManager else { return }
+            let range = fragment.rangeInElement
+            let start = manager.offset(of: range.location)
+            let end = start + content.offset(from: range.location, to: range.endLocation)
+            guard end > start, end <= storage.length, !colored.contains(integersIn: start..<end) else { continue }
+            colored.insert(integersIn: start..<end)
+            let tokens = highlighter?.highlight(storage.mutableString, range: NSRange(location: start, length: end - start)).tokens ?? []
+            let spans = tokens.map { Span(kind: $0.kind, location: $0.range.location - start, length: $0.range.length) }
+            let previous = applied.object(forKey: fragment)
+            if let previous, previous.generation == generation, previous.spans == spans { continue }
+            applied.setObject(Applied(generation: generation, spans: spans), forKey: fragment)
+            apply(spans, to: fragment, in: manager)
+            redraw = redraw || previous != nil
         }
-        super.drawGlyphs(forGlyphRange: glyphs, at: origin)
+        // A new fragment draws after this layout anyway.
+        if redraw { view?.redisplayTextSurfaces() }
+    }
+
+    private func apply(_ spans: [Span], to fragment: NSTextLayoutFragment, in manager: NSTextLayoutManager) {
+        guard let content = manager.textContentManager else { return }
+        let range = fragment.rangeInElement
+        manager.removeRenderingAttribute(.foregroundColor, for: range)
+        for span in spans {
+            guard let a = content.location(range.location, offsetBy: span.location),
+                  let b = content.location(a, offsetBy: span.length),
+                  let textRange = NSTextRange(location: a, end: b) else { continue }
+            manager.addRenderingAttribute(.foregroundColor, value: palette[span.kind] ?? span.kind.defaultColor, for: textRange)
+        }
     }
 }
 
@@ -1177,6 +1360,34 @@ extension SyntaxKind {
 private final class EditorTextView: NSTextView, CodeEditorTextView {
     private var pointerArea: NSTrackingArea?
     var indentation = IndentationStyle()
+    /// The view holds its TextKit 2 content storage; the layout manager references it weakly.
+    var content: NSTextContentStorage?
+    private var findMatches: [NSRange] = []
+    private var activeFindMatchIndex: Int?
+
+    func setFindMatches(_ matches: [NSRange], activeIndex: Int?) {
+        guard matches != findMatches || activeIndex != activeFindMatchIndex else { return }
+        findMatches = matches
+        activeFindMatchIndex = activeIndex
+        setNeedsDisplay(visibleRect)
+    }
+
+    override func textViewportLayoutController(_ controller: NSTextViewportLayoutController,
+                                               configureRenderingSurfaceFor fragment: NSTextLayoutFragment) {
+        (delegate as? FileBuffer)?.viewportPlaces(fragment)
+        super.textViewportLayoutController(controller, configureRenderingSurfaceFor: fragment)
+    }
+
+    override func textViewportLayoutControllerDidLayout(_ controller: NSTextViewportLayoutController) {
+        super.textViewportLayoutControllerDidLayout(controller)
+        (delegate as? FileBuffer)?.viewportDidLayout()
+    }
+
+    /// Find matches are drawn under the text, only for those inside the viewport.
+    override func drawBackground(in rect: NSRect) {
+        super.drawBackground(in: rect)
+        FindMatchHighlighter.draw(findMatches, activeIndex: activeFindMatchIndex, in: self, dirtyRect: rect)
+    }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()

@@ -2,13 +2,13 @@
 
 ## Repeating the comparison
 
-Quit Pre Dev between Mac runs. Use the same window size. Replace `unicode` with `large` or `long` for the other samples.
+The Mac launch arguments below were removed in step 3, when the Mac editor moved to TextKit 2. Only the iPad sample remains, for step 41. Replace `unicode` with `large` or `long` for the other samples.
 
 ```sh
-open "build/Pre Dev.app" --args -PreTextKit unicode -PreBaseline YES
-open "build/Pre Dev.app" --args -PreTextKit unicode
 scripts/launch-ipad-sim.sh build/PreiPad.app -PreTextKit unicode
 ```
+
+The Mac commands were `open "build/Pre Dev.app" --args -PreTextKit unicode`, adding `-PreBaseline YES` for FileBuffer.
 
 Each launch generates a Swift file in the app's temporary directory. The first line contains a 180-character string (30,000 in the long sample). Two unresolved references surround 500 rows of code or 50,000 in the large sample. Unicode rows include emoji with modifiers, a combining accent, Japanese and Arabic. The baseline uses FileBuffer with wrapping enabled. The prototypes share LineIndex, SyntaxHighlighter and UTF-16 search. Both mark literal `missing` tokens as fixed diagnostics.
 
@@ -95,3 +95,26 @@ All nine original runs restored the leading `let` on undo and selected the expec
 In Device Hub with the debug build, keyboard input replaced the selection, touch Undo restored it, and taps on Resize, Next and Diagnostic returned to the first issue. A downward drag showed a single line number for the two-row first line and a red 2 aligned with the selected diagnostic. Syntax colors were visible on both platforms. The prototype has a limited palette and literal search. It does not exercise integrated saves, task results or composition with an input method.
 
 For step 41, repeat on hardware with a physical keyboard, touch selection and scrolling. Check the long-line memory spike and input feel. Simulator process memory cannot establish device memory pressure.
+
+## Ported Mac editor (step 3)
+
+FileBuffer now runs on TextKit 2 and the TextKit 1 paths are gone. These figures come from the step 10 probe's FileBuffer path on the large sample, measured just before the Mac probe was removed. Release build, Apple M3, macOS 27.2.1. TextKit 1 was rebuilt from the previous commit and measured the same day under the same conditions. Three launches each.
+
+| Editor | Wrap | Open (ms) | Type (ms) | Request (ms) | Max excess pause (ms) | Gaps > 25 ms | RSS after Find (MiB) |
+|---|---|---:|---:|---:|---:|---:|---:|
+| TextKit 1 | on | 119.1–119.3 | 2.4–3.0 | 0.1–0.2 | 4.2–10.7 | 0 | 127, 127, 157 |
+| TextKit 1 | off | 116.4–119.3 | 2.2–2.3 | 0.1 | 3.3–11.7 | 0 | 127 |
+| TextKit 2 | on | 122.6–136.3 | 2.9–3.1 | 2.8–3.2 | 4.6–15.0 | 3–5 | 134–140 |
+| TextKit 2 | off | 115.8–124.0 | 5.0–6.3 | 2.8–2.9 | 5.8–7.0 | 3–5 | 135–138 |
+
+The TextKit 2 wrap row predates the final coloring change (coloring after viewport layout instead of through the validator). The no-wrap row is the final code. Scroll pauses stay far under 50 ms. RSS is 7–13 MiB above TextKit 1, about the 10 MiB limit. The per-step trace shows TextKit 2 at 130–131 MiB before the first scroll and 137 MiB after it, then flat. Ablations (two launches each): without coloring, 132–133 MiB; without the gutter or the surface redraws, unchanged. Coloring stays bounded at about 49 fragments per viewport layout.
+
+### What the port had to work around
+
+- **Word wrap off.** TextKit 2 lays out the whole document whenever the text container is wider than the text view. The old setup used an infinite container and a horizontally resizable view, and took 676 ms to attach and about 190 ms per keystroke on 50,000 rows. The container now always tracks the view, and without wrap the view is as wide as the widest line (`LineIndex.widestColumns`). That gives 1.5 ms to attach and 1.3 ms per keystroke.
+- **Coloring.** `renderingAttributesValidator` runs only when a fragment is created, during layout, and `invalidateRenderingAttributes` doesn't bring it back. Colors therefore come from the fragments the viewport places (`configureRenderingSurfaceFor`, overridable on `NSTextView` from macOS 27), applied in `textViewportLayoutControllerDidLayout`.
+- **Redraw.** Changing rendering attributes (syntax colors, bracket highlights) doesn't redraw a fragment that is already drawn, inside or outside layout, and neither does `invalidateLayout`. Marking the text view's subviews for display does (`NSTextView.redisplayTextSurfaces`). This happens only when an on-screen fragment's colors actually change.
+
+### Read-only views (step 3)
+
+Diffs, patches, terminal history, chat replies and chat tables moved to TextKit 2 in the same step, so Pre has no TextKit 1 text view left. TextKit 2 stacks `NSTextTable` cells vertically, so chat tables now put cells on tab stops and wrap them with Core Text. Checked in Pre Dev: split diff rows with wrapped lines stay aligned, change and Find highlights draw in diffs and terminal history, chat tables wrap long cells and Copy rebuilds them, quote bars and equations show, and no view logged a switch to TextKit 1.

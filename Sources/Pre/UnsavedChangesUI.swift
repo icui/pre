@@ -125,7 +125,7 @@ extension WorkspaceWindowModel {
                 guard let self else { return }
                 switch decision {
                 case .save: if self.save([buffer]) { self.closePane(pane, collapseSlot: collapseSlot) }
-                case .discard: buffer.revert(); self.closePane(pane, collapseSlot: collapseSlot)
+                case .discard: self.discardEdits(buffer); self.closePane(pane, collapseSlot: collapseSlot)
                 case .cancel: break
                 }
             }
@@ -223,7 +223,7 @@ extension WorkspaceWindowModel {
         let busy = busyTerminals.map(\.id) + runningTaskRuns.map(\.id) + chatsWithBackgroundTasks.map(\.id)
         guard !unsaved.isEmpty || !busy.isEmpty else { return true }
         // Then running terminal commands and tasks, once the files are dealt with.
-        let confirmTerminals = { [weak self] in
+        let confirmTerminals = { [weak self] (proceed: @escaping () -> Void) in
             guard let self else { return }
             // The unsaved-changes sheet is still attached while its handler runs.
             DispatchQueue.main.async {
@@ -237,8 +237,15 @@ extension WorkspaceWindowModel {
         ask(about: unsaved, scope: .window) { [weak self] decision in
             guard let self else { return }
             switch decision {
-            case .save: if self.save(unsaved) { busy.isEmpty ? proceed() : confirmTerminals() }
-            case .discard: busy.isEmpty ? proceed() : confirmTerminals()
+            case .save: if self.save(unsaved) { busy.isEmpty ? proceed() : confirmTerminals(proceed) }
+            case .discard:
+                // Drafts go only once the window really closes; cancelling at the terminal
+                // prompt leaves the edits open, and their drafts with them.
+                let discard = {
+                    unsaved.forEach { $0.discardDraft() }
+                    proceed()
+                }
+                busy.isEmpty ? discard() : confirmTerminals(discard)
             case .cancel: break
             }
         }
@@ -366,6 +373,12 @@ final class PreAppDelegate: NSObject, NSApplicationDelegate {
             AppEnvironmentStore.shared.startIfNeeded()
             KeybindingDispatch.install()
             RichTextCopy.install()
+            // Every Pre text view runs on TextKit 2; reading `layoutManager` or showing content
+            // TextKit 2 can't lay out switches a view back for good. Logged so it's caught.
+            NotificationCenter.default.addObserver(forName: NSTextView.willSwitchToNSLayoutManagerNotification,
+                                                   object: nil, queue: nil) { note in
+                NSLog("Pre: a text view (%@) is switching to TextKit 1", String(describing: note.object.map { type(of: $0) }))
+            }
             ExecutionHostsModel.shared.connectSelected()
             // Marks the agents' test build (`Pre Dev.app`) in the Dock next to the installed Pre.
             if AppSupport.folderName != "Pre" { NSApp.dockTile.badgeLabel = "Dev" }
@@ -394,12 +407,13 @@ final class PreAppDelegate: NSObject, NSApplicationDelegate {
             }
             let windows = WorkspaceRegistry.shared.windows
             let unsaved = windows.flatMap { window in window.unsavedBuffers.map { (window, $0) } }
+            var discarded: [FileBuffer] = []
             if let alert = WorkspaceWindowModel.alert(for: unsaved.map(\.1), scope: .app) {
                 switch WorkspaceWindowModel.decision(alert.runModal()) {
                 case .save:
                     for window in windows where !window.save(window.unsavedBuffers) { return .terminateCancel }
                 case .discard:
-                    break
+                    discarded = unsaved.map(\.1)
                 case .cancel:
                     return .terminateCancel
                 }
@@ -410,6 +424,8 @@ final class PreAppDelegate: NSObject, NSApplicationDelegate {
                WorkspaceWindowModel.terminateAlert(for: busy, scope: .app).runModal() != .alertFirstButtonReturn {
                 return .terminateCancel
             }
+            // Only now is quitting certain; a cancel above keeps the edits and their drafts.
+            discarded.forEach { $0.discardDraft() }
             for window in windows {
                 window.closeAllTerminals()
                 window.closeAllTaskRuns()

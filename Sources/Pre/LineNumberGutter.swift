@@ -32,14 +32,20 @@ final class EditorContainer: NSView {
         }
     }
 
+    /// The text view's width without word wrap; nil wraps to the visible width.
+    var textWidth: CGFloat? {
+        didSet { if textWidth != oldValue { needsLayout = true } }
+    }
+
     override func layout() {
         super.layout()
         let width = showsGutter ? gutter.width : 0
         gutter.frame = NSRect(x: 0, y: 0, width: width, height: bounds.height)
         scrollView.frame = NSRect(x: width, y: 0, width: max(bounds.width - width, 0), height: bounds.height)
-        // Keep wrapped text views synced to the clip view's width after gutter/pane resizes.
-        if let textView = scrollView.documentView as? NSTextView, !textView.isHorizontallyResizable {
-            let contentWidth = max(scrollView.contentSize.width, 1)
+        // The text view is never horizontally resizable (see `FileBuffer.applyWordWrap`): it fills
+        // the visible width, or `textWidth` when that is wider.
+        if let textView = scrollView.documentView as? NSTextView {
+            let contentWidth = max(scrollView.contentSize.width, textWidth ?? 0, 1)
             if abs(textView.frame.width - contentWidth) > 0.5 {
                 var frame = textView.frame
                 frame.size.width = contentWidth
@@ -131,18 +137,17 @@ final class LineNumberGutter: NSView {
 
     override func mouseDown(with event: NSEvent) {
         guard !reviewThreads.isEmpty || !problems.isEmpty,
-              let textView, let layoutManager = textView.layoutManager,
-              let container = textView.textContainer else {
+              let textView, let manager = textView.textLayoutManager else {
             super.mouseDown(with: event)
             return
         }
-        let point = convert(event.locationInWindow, from: nil)
-        let textPoint = textView.convert(point, from: self)
-        let inset = textView.textContainerOrigin
-        let containerPoint = NSPoint(x: 0, y: max(0, textPoint.y - inset.y))
-        let glyphIndex = layoutManager.glyphIndex(for: containerPoint, in: container)
-        let charIndex = layoutManager.characterIndexForGlyph(at: glyphIndex)
-        let line = lines().lineNumber(at: charIndex)
+        let point = textView.convert(convert(event.locationInWindow, from: nil), from: self)
+        let containerPoint = CGPoint(x: 0, y: max(0, point.y - textView.textContainerOrigin.y))
+        guard let fragment = manager.textLayoutFragment(for: containerPoint) else {
+            super.mouseDown(with: event)
+            return
+        }
+        let line = lines().lineNumber(at: manager.offset(of: fragment.rangeInElement.location))
         if let thread = reviewThreads.first(where: { $0.lineRange?.contains(line) == true && !$0.isResolved })
             ?? reviewThreads.first(where: { $0.lineRange?.contains(line) == true }) {
             onSelectReviewThread?(thread)
@@ -158,17 +163,14 @@ final class LineNumberGutter: NSView {
     func showProblems(atLine line: Int) -> Bool {
         let matching = problems.filter { $0.line == line }.sorted { $0.severity.rank < $1.severity.rank }
         guard !matching.isEmpty, let textView, textView.window != nil,
-              let layoutManager = textView.layoutManager else { return false }
-        let text = textView.string as NSString
-        guard text.length > 0 else { return false }
-        let offset = lines().offset(line: line, column: 1, in: text)
-        let character = min(offset, text.length - 1)
-        // Lay out through the line first; with noncontiguous layout its rect is only an estimate.
-        layoutManager.ensureLayout(forCharacterRange: NSRange(location: 0, length: character + 1))
-        let glyph = layoutManager.glyphIndexForCharacter(at: character)
-        var rect = layoutManager.lineFragmentUsedRect(forGlyphAt: glyph, effectiveRange: nil)
+              let manager = textView.textLayoutManager, let text = textView.textStorage?.mutableString,
+              let location = manager.location(at: lines().offset(line: line, column: 1, in: text)) else { return false }
+        manager.ensureLayout(for: NSTextRange(location: location))
+        guard let fragment = manager.textLayoutFragment(for: location),
+              let first = fragment.textLineFragments.first else { return false }
         let origin = textView.textContainerOrigin
-        rect = rect.offsetBy(dx: origin.x, dy: origin.y)
+        var rect = first.typographicBounds.offsetBy(dx: fragment.layoutFragmentFrame.minX + origin.x,
+                                                    dy: fragment.layoutFragmentFrame.minY + origin.y)
         rect.size.width = max(min(rect.width, textView.visibleRect.maxX - rect.minX), 1)
         guard textView.visibleRect.intersects(rect) else { return false }
 
@@ -206,19 +208,20 @@ final class LineNumberGutter: NSView {
         }
     }
 
+    /// Numbers the first line of each paragraph in the viewport. The walk stops at the viewport
+    /// end; see `NSTextLayoutManager.viewportOffsets`.
     private func drawNumbers() {
-        guard let textView, let layoutManager = textView.layoutManager,
-              let container = textView.textContainer else { return }
+        guard let textView, let manager = textView.textLayoutManager,
+              let storage = textView.textStorage else { return }
         let index = lines()
-        let text = textView.string as NSString
+        let length = storage.length
         let font = numberFont
         let inset = textView.textContainerOrigin
-        let visible = textView.visibleRect
         let current = index.lineNumber(at: textView.selectedRange().location)
         let width = bounds.width - Self.trailing
 
-        func draw(_ number: Int, fragmentRect: NSRect, baseline: CGFloat) {
-            drawReviewMarker(for: number, fragmentRect: fragmentRect, insetY: inset.y, textView: textView)
+        func draw(_ number: Int, lineRect: NSRect, baseline: CGFloat) {
+            drawReviewMarker(for: number, fragmentRect: lineRect, insetY: inset.y, textView: textView)
             let severity = problems.lazy.filter { $0.line == number }.map(\.severity).min { $0.rank < $1.rank }
             let color: NSColor = switch severity {
             case .error: .systemRed
@@ -231,23 +234,37 @@ final class LineNumberGutter: NSView {
             ]
             let label = String(number) as NSString
             let size = label.size(withAttributes: attributes)
-            let y = convert(NSPoint(x: 0, y: fragmentRect.minY + inset.y), from: textView).y + baseline - font.ascender
+            let y = convert(NSPoint(x: 0, y: lineRect.minY + inset.y), from: textView).y + baseline - font.ascender
             label.draw(at: NSPoint(x: width - size.width, y: y), withAttributes: attributes)
         }
 
-        let glyphs = layoutManager.glyphRange(forBoundingRect: visible.offsetBy(dx: -inset.x, dy: -inset.y),
-                                              in: container)
-        layoutManager.enumerateLineFragments(forGlyphRange: glyphs) { fragment, _, _, range, _ in
-            let start = layoutManager.characterIndexForGlyph(at: range.location)
-            guard index.isLineStart(start) else { return }
-            let baseline = layoutManager.location(forGlyphAt: range.location).y
-            draw(index.lineNumber(at: start), fragmentRect: fragment, baseline: baseline)
+        guard length > 0 else {
+            let height = textView.font.map { ceil($0.ascender - $0.descender + $0.leading) } ?? 16
+            draw(1, lineRect: NSRect(x: 0, y: 0, width: 1, height: height), baseline: textView.font?.ascender ?? font.ascender)
+            return
         }
-        // The empty last line after a trailing line break has no glyphs.
-        let extra = layoutManager.extraLineFragmentRect
-        if !extra.isEmpty, extra.maxY + inset.y >= visible.minY, extra.minY + inset.y <= visible.maxY {
-            draw(index.lineNumber(at: text.length), fragmentRect: extra,
-                 baseline: textView.font?.ascender ?? font.ascender)
+        guard let viewport = manager.textViewportLayoutController.viewportRange else { return }
+        let end = manager.offset(of: viewport.endLocation)
+        let bottom = convert(NSPoint(x: 0, y: bounds.maxY), to: textView).y - inset.y
+        manager.enumerateTextLayoutFragments(from: viewport.location, options: [.ensuresLayout]) { fragment in
+            let start = manager.offset(of: fragment.rangeInElement.location)
+            if start >= end && start < length { return false }
+            let frame = fragment.layoutFragmentFrame
+            if frame.minY > bottom { return false }
+            for (position, line) in fragment.textLineFragments.enumerated() {
+                let number: Int
+                if position == 0, index.isLineStart(start) {
+                    number = index.lineNumber(at: start)
+                } else if line.characterRange.length == 0, line.characterRange.location > 0 {
+                    // The empty last line after a trailing line break.
+                    number = index.lineNumber(at: length)
+                } else {
+                    continue
+                }
+                let rect = line.typographicBounds.offsetBy(dx: frame.minX, dy: frame.minY)
+                draw(number, lineRect: rect, baseline: line.glyphOrigin.y)
+            }
+            return start < length
         }
     }
 }

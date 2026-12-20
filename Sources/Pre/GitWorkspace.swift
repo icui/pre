@@ -1329,39 +1329,39 @@ struct PatchText: NSViewRepresentable {
         scroll.autohidesScrollers = true
         scroll.drawsBackground = false
 
-        let storage = NSTextStorage()
-        let layoutManager = FindHighlightLayoutManager()
-        storage.addLayoutManager(layoutManager)
-        let container = NSTextContainer(size: NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude))
-        container.widthTracksTextView = false
-        layoutManager.addTextContainer(container)
-
-        let textView = ReadOnlyTextView(frame: .zero, textContainer: container)
+        // TextKit 2 lays out the whole text when the container is wider than the view, so the
+        // container tracks the view and the view is as wide as the widest line (`textWidth`).
+        let textView = ReadOnlyTextView(usingTextLayoutManager: true)
         textView.isEditable = false
         textView.isSelectable = true
         textView.drawsBackground = false
         textView.isRichText = true
         textView.textContainerInset = NSSize(width: 16, height: 16)
-        textView.isHorizontallyResizable = true
+        textView.textContainer?.widthTracksTextView = true
+        textView.isHorizontallyResizable = false
         textView.isVerticallyResizable = true
-        textView.autoresizingMask = [.width]
+        textView.autoresizingMask = []
         textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         scroll.documentView = textView
 
-        context.coordinator.layoutManager = layoutManager
-        findController?.attach(textView: textView, layoutManager: layoutManager)
+        findController?.attach(textView: textView)
         return scroll
     }
 
     func updateNSView(_ scroll: ScrollView, context: Context) {
         scroll.isOccludedByPopup = isOccluded
-        guard let textView = scroll.documentView as? NSTextView else { return }
-        if let layoutManager = context.coordinator.layoutManager, findController?.textView !== textView {
-            findController?.attach(textView: textView, layoutManager: layoutManager)
+        guard let textView = scroll.documentView as? ReadOnlyTextView else { return }
+        if findController?.textView !== textView {
+            findController?.attach(textView: textView)
         }
         guard context.coordinator.shown != text else { return }
         context.coordinator.shown = text
-        textView.textStorage?.setAttributedString(Self.appKitString(text))
+        let string = Self.appKitString(text)
+        textView.textStorage?.setAttributedString(string)
+        let columns = LineIndex().widestColumns(in: string.string as NSString, tabSize: 8)
+        let column = ("M" as NSString).size(withAttributes: [.font: Self.regularFont]).width
+        let padding = 2 * (textView.textContainerInset.width + (textView.textContainer?.lineFragmentPadding ?? 0))
+        scroll.textWidth = ceil(CGFloat(columns + 2) * column) + padding
         findController?.textDidChange()
     }
 
@@ -1369,15 +1369,27 @@ struct PatchText: NSViewRepresentable {
 
     final class Coordinator {
         var shown: AttributedString?
-        var layoutManager: FindHighlightLayoutManager?
     }
 
     final class ScrollView: NSScrollView, PopupOccludableView {
         var isOccludedByPopup = false
+        /// The width of the widest line; the text view is at least as wide as the visible area.
+        var textWidth: CGFloat = 0 {
+            didSet { if textWidth != oldValue { tile() } }
+        }
+
+        override func tile() {
+            super.tile()
+            guard let textView = documentView else { return }
+            let width = max(contentSize.width, textWidth, 1)
+            if abs(textView.frame.width - width) > 0.5 { textView.setFrameSize(NSSize(width: width, height: textView.frame.height)) }
+        }
     }
 
+    private static let regularFont = NSFont.monospacedSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
+
     /// Typing in a patch goes to the window's input box, as it does elsewhere.
-    final class ReadOnlyTextView: NSTextView {
+    final class ReadOnlyTextView: FindHighlightTextView {
         override func keyDown(with event: NSEvent) {
             if !event.forwardToUnifiedInput() { super.keyDown(with: event) }
         }
@@ -1385,9 +1397,8 @@ struct PatchText: NSViewRepresentable {
 
     /// Converts `GitColors.patch` output (SwiftUI colors, bold meta lines) to AppKit attributes.
     private static func appKitString(_ text: AttributedString) -> NSAttributedString {
-        let size = NSFont.systemFontSize
-        let regular = NSFont.monospacedSystemFont(ofSize: size, weight: .regular)
-        let bold = NSFont.monospacedSystemFont(ofSize: size, weight: .bold)
+        let regular = regularFont
+        let bold = NSFont.monospacedSystemFont(ofSize: NSFont.systemFontSize, weight: .bold)
         let result = NSMutableAttributedString()
         for run in text.runs {
             let strong = run.inlinePresentationIntent?.contains(.stronglyEmphasized) == true
