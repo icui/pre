@@ -540,14 +540,9 @@ extension WorkspaceWindowModel {
             self.isNavigatingHistory = false
             self.recordNavigation(url: canonical, line: line, column: column ?? 1, forceNew: true)
             guard showsProblems else { return }
-            // An opening popup shows its editor once the animation ends.
-            let delay = self.area.popup == nil ? 0 : Motion.duration + 0.1
-            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
-                guard let self else { return }
-                let gutter = targetBuffer.editorView.gutter
-                gutter.problems = self.problems.all.filter { $0.fileURL == canonical }
-                gutter.showProblems(atLine: line)
-            }
+            let gutter = targetBuffer.editorView.gutter
+            gutter.problems = self.problems.all.filter { $0.fileURL == canonical }
+            gutter.showProblemsWhenSettled(atLine: line)
         }
     }
 

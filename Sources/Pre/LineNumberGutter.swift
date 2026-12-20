@@ -84,6 +84,35 @@ final class LineNumberGutter: NSView {
         }
     }
     private var problemPopover: NSPopover?
+    private var pendingProblemLine: Int?
+
+    /// Shows the problems on `line` once the editor sits in its final container. After a jump
+    /// from Problems the editor first rides in the opening animation's copy, then moves to the
+    /// real pane or popup, and AppKit closes a popover whose anchor moves.
+    func showProblemsWhenSettled(atLine line: Int) {
+        pendingProblemLine = line
+        showPendingProblems()
+    }
+
+    private func showPendingProblems() {
+        guard let line = pendingProblemLine, window != nil,
+              let container = enclosingFillView, !container.isOpenerClone else { return }
+        pendingProblemLine = nil
+        showProblems(atLine: line)
+    }
+
+    private var enclosingFillView: FillView? {
+        var view = superview
+        while let current = view, !(current is FillView) { view = current.superview }
+        return view as? FillView
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        guard window != nil, pendingProblemLine != nil else { return }
+        // Once the new container has laid the editor out.
+        DispatchQueue.main.async { [weak self] in self?.showPendingProblems() }
+    }
 
     init(scrollView: NSScrollView, textView: NSTextView, lines: @escaping () -> LineIndex) {
         self.textView = textView

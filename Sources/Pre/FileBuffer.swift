@@ -1630,9 +1630,11 @@ struct TextEditorView: NSViewRepresentable {
     var problems: [TaskProblem] = []
     var onSelectReviewThread: ((GitHubReviewThread) -> Void)? = nil
     @Environment(\.isOccludedByPopup) private var isOccluded
+    @Environment(\.isCardOpenerClone) private var isOpenerClone
 
     func makeNSView(context: Context) -> NSView {
         let view = FillView(content: buffer.editorView)
+        view.isOpenerClone = isOpenerClone
         view.isOccluded = isOccluded
         buffer.editorView.gutter.reviewThreads = reviewThreads
         buffer.editorView.gutter.onSelectReviewThread = onSelectReviewThread
@@ -1656,6 +1658,8 @@ struct TextEditorView: NSViewRepresentable {
 final class FillView: NSView, PopupOccludableView {
     let content: NSView
     let contentInsets: NSEdgeInsets
+    /// The copy a popup or pane animates while it opens; the editor moves to the real card after.
+    var isOpenerClone = false
     var isOccludedByPopup: Bool { isOccluded }
     var isOccluded: Bool = false {
         didSet {

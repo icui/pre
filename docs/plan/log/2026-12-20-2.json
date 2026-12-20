@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "Committed as d420821. FileBuffer, gutter, find highlights, scroll-to-offset and every read-only text view (diffs, patches, terminal history, chat prose and tables) run on TextKit 2; SyntaxLayoutManager and the Mac -PreTextKit/-PreBaseline prototype are removed, and the iPad TextKitLab stays for step 41. Saves keep symlinks and permissions; DraftStore recovers unsaved edits after a crash.\n\nChecked in Pre Dev (scratch folder, 50,000-row Swift file): coloring and line numbers at the end of the file; bracket pair highlights and clears; split with Find (1 of 1) beside task diagnostics (red/orange line numbers, message popover); kill -9 restores the draft with the Restored banner; a disk change during the crash shows the conflict banner, Keep Mine + Save writes exact bytes (xxd) and removes the draft; read-only folder/file shows Couldn't save, keeps disk and draft, and saving works once access returns; Use Disk Version loads an outside change. No TextKit 1 switch logged.\n\nMemory, two launches each, after paging through the file: TextKit 1 (8bc6f0d) 209 and 227 MiB RSS, TextKit 2 216 and 216 MiB (footprint 134 MB vs 144–159 MB). Right after opening TextKit 2 is about 48 MiB higher, then drops on scrolling. Human checked input-method composition, trackpad feel and the popover after jumping from Problems (2026-12-20).\n\n**Note:** the iPad editor switch still waits for step 41's physical measurements; hardware repeat is in step 43.",
+  "createdAt" : "2026-12-20T21:30:49.995Z",
+  "date" : "2026-12-20",
+  "id" : "2026-12-20-2",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+    "3"
+  ],
+  "title" : "Step 3: Mac editor on TextKit 2, drafts recovered",
+  "updatedAt" : "2026-12-20T21:30:49.995Z",
+  "updatedBy" : "agent:claude"
+}

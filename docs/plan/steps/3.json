@@ -12,8 +12,8 @@
   "order" : 30,
   "priority" : "normal",
   "schemaVersion" : 1,
-  "status" : "started",
+  "status" : "done",
   "title" : "[Deep] Adopt TextKit 2 and protect local edits",
-  "updatedAt" : "2026-12-20T05:05:06.608Z",
+  "updatedAt" : "2026-12-20T21:30:49.723Z",
   "updatedBy" : "agent:claude"
 }
