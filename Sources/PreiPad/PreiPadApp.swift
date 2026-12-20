@@ -22,15 +22,19 @@ struct PreiPadApp: App {
         LayoutFixture.applyIfRequested(to: model)
         _model = StateObject(wrappedValue: model)
         let hosts = HostsModel(listURL: ExecutionHostList.url(in: .applicationSupportDirectory), backend: IPadHostBackend(), localTarget: nil)
-        hosts.connectSelected()
+        if !TextKitLab.enabled { hosts.connectSelected() }
         _hosts = StateObject(wrappedValue: hosts)
     }
 
     var body: some Scene {
         WindowGroup {
-            RootView()
-                .environmentObject(model)
-                .environmentObject(hosts)
+            if TextKitLab.enabled {
+                TextKitLab()
+            } else {
+                RootView()
+                    .environmentObject(model)
+                    .environmentObject(hosts)
+            }
         }
         .commands { IPadCommands(model: model) }
     }

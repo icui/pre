@@ -1,6 +1,6 @@
 {
   "archived" : false,
-  "body" : "Use NSTextView on Mac and UITextView on iPad with TextKit 2. Keep document revisions, commands, syntax analysis, search and diagnostics portable. Share layout and rendering logic within the Apple clients where practical. Keep UI frameworks out of the workspace engine and avoid a permanent second editor implementation.",
+  "body" : "Use NSTextView on Mac and UITextView on iPad with TextKit 2. Keep document revisions, commands, syntax analysis, search and diagnostics portable. Share layout and rendering logic within the Apple clients where practical. Keep UI frameworks out of the workspace engine and avoid a permanent second editor implementation. Step 10 found no reason to keep TextKit 1 on Mac: the 5.8 s scroll stall was an unbounded gutter fragment walk in the prototype, and with it bounded TextKit 2 matches TextKit 1 on memory and pauses (human, 2026-12-19).",
   "id" : "dec-4",
   "schemaVersion" : 1,
   "status" : "decided",
@@ -9,6 +9,6 @@
     "3"
   ],
   "title" : "Adopt TextKit 2 for code editing on Mac and iPad after validating parity",
-  "updatedAt" : "2026-12-17T19:23:37.731Z",
-  "updatedBy" : "agent:codex"
+  "updatedAt" : "2026-12-20T03:42:52.430Z",
+  "updatedBy" : "agent:claude"
 }

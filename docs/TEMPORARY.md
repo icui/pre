@@ -47,3 +47,7 @@ Set with `open "build/Pre Dev.app" --args -Key value` or `defaults write dev.ccu
 `ChatProvider.fixture` and `FixtureChatAdapter` (`Sources/EditorCore/ChatAdapters.swift`) replay a scripted reply for tests; the model picker no longer offers them (human, 2026-12-07). Keep for tests.
 
 `Tests/EditorCoreTests/Fixtures/AgentSpike/fake-codex-server.sh` is a synthetic `codex app-server` holding several threads (`wait`, `run` and `crash` in the prompt; `FAKE_CODEX_LAUNCH_LOG`, `FAKE_CODEX_STDIN_LOG`). `fake-claude-server.sh`, `fake-agy.sh` and `fake-agy-server.sh` in the same folder stand in for the persistent Claude process and Antigravity. Keep all of them for offline adapter tests and bundled-app checks.
+
+## TextKit 2 validation
+
+**Remove** the `-PreTextKit` sample editor, Mac `-PreBaseline YES` comparison, `TextKitLab`, `TextKitSample`, temporary PreProbe files and launch branches after the physical iPad comparison in step 41 and the editor decision. Keep them available until then. See [measurements and launch commands](textkit-validation.md).

@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "A stack captured during the burst showed the prototype gutter's enumerateTextLayoutFragments walk running past the laid-out region and laying out and coloring all 49,857 fragments (5.8 s, +90 MiB). With coloring disabled the burst still took 688 ms. The gutter now stops at viewportRange.endLocation with .ensuresLayout, and the probe reports frame gaps via a display link. Large sample medians: TK2 type 3.6 ms, pause 5.3 ms, RSS 129 MiB, 4 one-frame misses across 37 frames, against TK1 2.8 ms, 4.8 ms, 127 MiB and none. On Unicode, TK1 missed 9 frames, TK2 4. On long lines, TK2 typed faster (3.5 vs 9.8 ms). The human agreed to drop TextKit 1 on Mac. **Note:** a by-feel trackpad check moves to step 3, and the physical iPad check stays in step 41.",
+  "createdAt" : "2026-12-20T03:42:52.654Z",
+  "date" : "2026-12-19",
+  "id" : "2026-12-19-7",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+
+  ],
+  "title" : "Step 10: found the TextKit 2 stall and closed the Mac comparison",
+  "updatedAt" : "2026-12-20T03:42:52.654Z",
+  "updatedBy" : "agent:claude"
+}

@@ -11,8 +11,8 @@
   "order" : 25,
   "priority" : "normal",
   "schemaVersion" : 1,
-  "status" : "todo",
+  "status" : "done",
   "title" : "[Deep] Validate TextKit 2 on Mac and in the iPad simulator",
-  "updatedAt" : "2026-12-19T01:43:47.003Z",
-  "updatedBy" : "agent:codex"
+  "updatedAt" : "2026-12-20T03:42:52.879Z",
+  "updatedBy" : "agent:claude"
 }

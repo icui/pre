@@ -2,9 +2,9 @@
   "needsHumanCheck" : [
 
   ],
-  "next" : "Verify step 2 with offline fixtures in Pre Dev and the iPad simulator. Check previews, splits, popups, command navigation and Recents. Reopen an entry from another location and confirm it appears only once. Check resizing and keyboard focus in the simulator. Record results before closing step 2. Repeat on hardware in step 43.",
+  "next" : "",
   "schemaVersion" : 1,
   "summary" : "Steps 16, 17, 18, 1 and 19 are done for builds, shared execution and local folders. Steps 20, 38, 21, 22, 11 and 23 are also done for server deployment, localhost SSH, Mac and iPad connections and simulator Git validation.\n\nStep 2 is started. Both prerequisites are done. Shared workspace UI, command routing and iPad pane navigation are committed. Cross-client interaction checks remain unconfirmed. Step 24 owns gesture parity.\n\nHardware checks remain separate. Step 39 covers installation and Files, 40 Git storage before 12, 41 TextKit measurements before 3, 42 SSH reconnect and 43–45 interaction, Git and release checks. Step 46 is optional. Keep 14 deferred pending a pass and separate decision. Preserve the localhost proof in 38 and local isolation in 37 before production transfer in 31. Step 29 captures changes and 36 applies them.",
-  "updatedAt" : "2026-12-19T20:58:41.348Z",
-  "updatedBy" : "agent:codex"
+  "updatedAt" : "2026-12-20T03:45:53.111Z",
+  "updatedBy" : "human"
 }

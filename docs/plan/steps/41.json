@@ -5,7 +5,7 @@
     "39",
     "10"
   ],
-  "completionCheck" : "Record opening time, typing latency, scrolling and memory. Confirm TextKit 2 remains active, resolve material regressions and update the estimate before switching editors.",
+  "completionCheck" : "Record opening time, typing latency, scrolling and memory. Repeat the 30,000-character string sample on a physical iPad and record whether the memory spike seen in the simulator (419 MiB RSS after Find) recurs or causes memory pressure. Confirm TextKit 2 remains active, resolve material regressions and update the estimate before switching editors.",
   "id" : "41",
   "instruction" : "Run step 10’s representative files on hardware. Check touch, hardware keyboard, wrapping, gutter alignment and navigation.",
   "notes" : "",
@@ -14,6 +14,6 @@
   "schemaVersion" : 1,
   "status" : "deferred",
   "title" : "Physical iPad · Measure the TextKit 2 prototype",
-  "updatedAt" : "2026-12-19T01:43:38.294Z",
+  "updatedAt" : "2026-12-20T03:47:53.849Z",
   "updatedBy" : "agent:codex"
 }

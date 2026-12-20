@@ -69,3 +69,7 @@ Press **⇧⌘F** to open **Find in Files** and search across the workspace:
 3. Click any result to open that file and line as a popup, **⌥-click** to open it in a pane, or **⌘-click** to open it in a split to the right. If Find is in a pane and the file is already in another pane, a click goes to that pane. Right-click a result for more, such as **Add to Chat**.
 4. If a plain (non-regex) search finds nothing and a word of five or more letters looks like a misspelled name from your workspace, **No Results** offers **Search for “…”** with the corrected spelling, but only when that spelling has matches with your current options and filters. For example, `TaskDefinitoin` offers `TaskDefinition`. Click it to search again. This works without the on-device model.
 5. To compare a tracked file with its last committed version, choose **Git → Compare with Last Commit**.
+
+## Developer preview
+
+Launch Pre Dev or the iPad build with `-PreTextKit unicode` to open a disposable sample. Wait for the timing results before typing. **Next** selects the next search match, **Diagnostic** cycles through the red-numbered lines and **Resize** changes the wrap width. Relaunch normally to return to the workspace. Sample edits are discarded.
