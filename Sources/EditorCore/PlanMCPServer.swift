@@ -94,7 +94,7 @@ public final class PlanMCPServer {
         return [
             ["name": "plan_summary", "description": "The plan's goal, intent, steps with status, linked docs and next action.",
              "inputSchema": empty, "annotations": ["readOnlyHint": true]],
-            ["name": "plan_get_step", "description": "One step's full detail: instruction, completion check, notes, blockers, linked decisions, docs and log entries.",
+            ["name": "plan_get_step", "description": "One step's full detail: instruction, completion check, notes, blockers, linked decisions, docs and log entries with their text.",
              "inputSchema": ["type": "object", "properties": ["id": ["type": "string"]], "required": ["id"]],
              "annotations": ["readOnlyHint": true]],
             ["name": "plan_get_current_state", "description": "The plan's current state summary, next instruction and items that need a human check.",
@@ -164,7 +164,12 @@ public final class PlanMCPServer {
         text += "\n\nStatus: \(step.status.rawValue), priority: \(step.priority.rawValue)\(step.archived ? ", archived" : "")"
         let log = doc.logEntries(forStep: id)
         if !log.isEmpty {
-            text += "\n\nLog entries:\n" + log.map { "- \($0.id) \($0.date ?? "") \($0.title)" }.joined(separator: "\n")
+            text += "\n\nLog entries:\n" + log.map { entry in
+                let heading = "- \(entry.id) \(entry.date ?? "") \(entry.title)"
+                let body = entry.body.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !body.isEmpty else { return heading }
+                return heading + "\n" + body.split(separator: "\n", omittingEmptySubsequences: false).map { "  \($0)" }.joined(separator: "\n")
+            }.joined(separator: "\n")
         }
         return text
     }

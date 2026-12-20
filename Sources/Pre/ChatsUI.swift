@@ -3846,12 +3846,12 @@ private struct StepDoneButton: View {
         }
         .menuStyle(.button)
         .fixedSize()
-        .help("Edit the log entry and mark the step done locally. Use the arrow to ask the agent to check this step.")
+        .help("Mark the step done locally, with an optional log entry. Use the arrow to ask the agent to check this step.")
         .sheet(isPresented: $draft.editing) {
             VStack(alignment: .leading, spacing: 12) {
                 Text("Mark Step \(step.id) Done?").font(.headline)
                 Text(step.title).lineLimit(3)
-                Text("Log entry").font(.subheadline.bold())
+                Text("Log entry (optional)").font(.subheadline.bold())
                 TextEditor(text: $draft.log)
                     .font(.body)
                     .frame(height: 220)
@@ -3869,12 +3869,11 @@ private struct StepDoneButton: View {
                 }
                 if let errorMessage = draft.errorMessage { Text(errorMessage).foregroundStyle(.red) }
                 HStack {
-                    Text("Saves the step and log entry together.").foregroundStyle(.secondary)
+                    Text("Leave the log empty to mark the step done without an entry.").foregroundStyle(.secondary)
                     Spacer()
                     Button("Cancel") { draft.editing = false }.keyboardShortcut(.cancelAction)
                     Button("Mark Done", action: markDone)
                         .keyboardShortcut(.defaultAction)
-                        .disabled(draft.log.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
             .padding(20)
@@ -3888,10 +3887,10 @@ private struct StepDoneButton: View {
             draft.errorMessage = "The chat or step changed. Close this draft and check the step."
             return
         }
-        if window.applyPlanOperations([
-            .setStepStatus(id: step.id, status: .done),
-            .addLogEntry(title: step.title, stepIDs: [step.id], body: draft.log)
-        ], label: "Mark Step \(step.id) Done") != nil {
+        let log = draft.log.trimmingCharacters(in: .whitespacesAndNewlines)
+        var operations: [PlanOperation] = [.setStepStatus(id: step.id, status: .done)]
+        if !log.isEmpty { operations.append(.addLogEntry(title: step.title, stepIDs: [step.id], body: draft.log)) }
+        if window.applyPlanOperations(operations, label: "Mark Step \(step.id) Done") != nil {
             draft.editing = false
         }
     }
