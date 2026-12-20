@@ -11,8 +11,8 @@
   "order" : 22,
   "priority" : "normal",
   "schemaVersion" : 1,
-  "status" : "todo",
+  "status" : "done",
   "title" : "Unify gesture actions and remove obsolete tracking",
-  "updatedAt" : "2026-12-19T01:43:43.788Z",
-  "updatedBy" : "agent:codex"
+  "updatedAt" : "2026-12-20T00:58:40.677Z",
+  "updatedBy" : "human"
 }

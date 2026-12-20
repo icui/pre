@@ -264,15 +264,9 @@ struct MainAreaTree: View {
                     .contentShape(Rectangle())
                     .allowsHitTesting(allowDividerHits)
                     .pointerStyle(divider.horizontal ? .columnResize : .rowResize)
-                    .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named("splitArea"))
-                        .onChanged { drag in
-                            let point = CGPoint(x: drag.location.x - area.minX, y: drag.location.y - area.minY)
-                            model.setSplitFraction(divider.fraction(at: point), for: divider.id, persist: false)
-                        }
-                        .onEnded { drag in
-                            let point = CGPoint(x: drag.location.x - area.minX, y: drag.location.y - area.minY)
-                            model.setSplitFraction(divider.fraction(at: point), for: divider.id, persist: true)
-                        })
+                    .gesture(divider.resizeGesture(in: "splitArea", origin: area.origin, minimumDistance: 0) { fraction, finished in
+                        model.setSplitFraction(fraction, for: divider.id, persist: finished)
+                    })
                     .accessibilityElement()
                     .accessibilityLabel(divider.horizontal ? "Horizontal split divider" : "Vertical split divider")
                     .accessibilityAdjustableAction { direction in

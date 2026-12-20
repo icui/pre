@@ -202,12 +202,11 @@ final class IPadModel: ObservableObject {
     /// A sidebar row or a menu command: utilities open as popups when Settings say so,
     /// everything else in a pane, by the same rule as the Mac.
     func open(_ entry: SmartEntry, splitting edge: MainAreaLayout.Edge? = nil, fromCommandBar: Bool = false) {
-        record(entry)
         if edge == nil, EntryPlacement.opensAsPopup(entry, in: area.layout, settings: settings, fromCommandBar: fromCommandBar) {
-            if !area.popups.contains(where: { $0.entry == entry.id }) { area.closeAllPopups() }
-            area.openPopup(entry)
+            showPopup(entry)
             return
         }
+        record(entry)
         if !area.popups.isEmpty, area.popup?.entry != entry.id { area.closeAllPopups() }
         if let edge, let focused = area.layout.focusedPane {
             area.open(entry, at: .split(focused, edge))
@@ -224,6 +223,20 @@ final class IPadModel: ObservableObject {
         guard inPopup, let current = area.popup?.entry, current != entry.id else { return open(entry) }
         record(entry)
         area.openPopup(entry)
+    }
+
+    func showPopup(_ entry: SmartEntry) {
+        record(entry)
+        if !area.popups.contains(where: { $0.entry == entry.id }) { area.closeAllPopups() }
+        area.openPopup(entry)
+    }
+
+    func drop(_ id: String, on pane: MainAreaLayout.PaneID?, at point: CGPoint, size: CGSize) -> Bool {
+        guard let entry = entry(id: id) else { return false }
+        let zone = pane.map { DropZone.zone(dragging: id, over: $0, in: area.layout, at: point, size: size) } ?? .replace
+        record(entry)
+        area.drop(entry, on: pane, zone: zone)
+        return true
     }
 
     func closePopup() { area.closePopup() }

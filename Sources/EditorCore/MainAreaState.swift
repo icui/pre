@@ -83,6 +83,11 @@ public struct MainAreaState: Equatable, Sendable, Codable {
     /// What keyboard commands such as Save act on: the top popup, else the focused pane's entry.
     public var activeEntry: String? { popup?.entry ?? layout.focusedEntry }
 
+    public mutating func drop(_ entry: SmartEntry, on pane: MainAreaLayout.PaneID?, zone: DropZone) {
+        closeAllPopups()
+        open(entry, at: pane.map { zone.location(in: $0) })
+    }
+
     /// Pushes `entry` onto the popup stack. If `entry` is already earlier in the stack, pops back
     /// to it instead of duplicating. Unless `keepsPane` is true (a read-only peek such as a Git
     /// diff), an entry shown in a pane leaves it: the split collapses and focus moves to its

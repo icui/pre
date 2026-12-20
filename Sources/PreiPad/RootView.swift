@@ -5,6 +5,14 @@ import PreWorkspaceUI
 import SwiftUI
 import UniformTypeIdentifiers
 
+struct PaneDrag: Codable, Transferable {
+    let id: String
+    static var transferRepresentation: some TransferRepresentation {
+        CodableRepresentation(contentType: UTType(exportedAs: "dev.ccui.pre.pane-entry"))
+            .visibility(.ownProcess)
+    }
+}
+
 struct RootView: View {
     @EnvironmentObject private var model: IPadModel
     @EnvironmentObject private var hosts: HostsModel
@@ -196,7 +204,11 @@ private struct EntrySidebar: View {
             RoundedRectangle(cornerRadius: 12)
                 .fill(selected ? Color.secondary.opacity(0.16) : .clear)
         )
+        .draggable(PaneDrag(id: entry.id))
         .swipeActions(edge: .leading) {
+            if model.area.layout.pane(containing: entry.id) == nil {
+                Button("Popup", systemImage: "rectangle.on.rectangle") { model.showPopup(entry) }
+            }
             if entry.kind != .mainFolder { pinAction(entry) }
         }
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
@@ -209,6 +221,7 @@ private struct EntrySidebar: View {
         .foregroundStyle(.primary)
         .contextMenu {
             if entry.kind != .mainFolder { pinAction(entry) }
+            Button("Open as Popup", systemImage: "rectangle.on.rectangle") { model.showPopup(entry) }
             OpenInSplitButtons(entry: entry)
             if !entry.isPersistent {
                 Divider()

@@ -1460,8 +1460,7 @@ final class WorkspaceWindowModel: ObservableObject {
         if let mode = committingMode {
             fileModes[entryID] = mode == .file ? nil : mode
         }
-        if !area.popups.isEmpty { area.closeAllPopups() }
-        area.open(entry, at: pane.map { zone.location(in: $0) })
+        area.drop(entry, on: pane, zone: zone)
         activatePaneFocus(resignResponder: true)
         syncSelection()
         intelligence.scheduleSidebarExtrasIfNeeded(in: self)

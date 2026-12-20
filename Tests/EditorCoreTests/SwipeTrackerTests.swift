@@ -143,18 +143,30 @@ import Testing
     @Test func pullingBackPastCommitCancels() {
         var tracker = SwipeTracker()
         for _ in 0..<12 { tracker.move(dx: 10, dy: 0) }
-        #expect(tracker.isPastCommit)
+        #expect(tracker.isPastRightTrigger)
         for _ in 0..<3 { tracker.move(dx: -5, dy: 0) }
-        #expect(tracker.isPastCommit)
+        #expect(tracker.isPastRightTrigger)
         #expect(tracker.end() == .cancel)
     }
 
     @Test func quickFlickCommitsEarly() {
         var tracker = SwipeTracker()
-        tracker.move(dx: 15, dy: 0)
-        tracker.move(dx: 20, dy: 0)
-        #expect(!tracker.isPastCommit)
+        tracker.move(dx: 10, dy: 0)
+        tracker.move(dx: 16, dy: 0)
+        #expect(!tracker.isPastRightTrigger)
         #expect(tracker.end() == .openPopup)
+    }
+
+    @Test func cardDispatchDistinguishesTravelFromRelease() {
+        var swipe = SwipeTracker()
+        swipe.move(dx: -24, dy: 0)
+        #expect(CardSwipeTarget.popup.action(for: swipe, releasing: false) == nil)
+        #expect(CardSwipeTarget.popup.action(for: swipe, releasing: true) == .dismiss)
+        swipe.move(dx: -10, dy: 0)
+        #expect(CardSwipeTarget.paneTitle("a").action(for: swipe, releasing: false) == .floatPane("a"))
+        #expect(CardSwipeTarget.paneBody("a").action(for: swipe, releasing: false) == nil)
+        #expect(CardSwipeTarget.paneBody("a").action(for: swipe, releasing: true) == .history("a", forward: true))
+        #expect(CardSwipeTarget.sidebar("a", hasPane: false).action(for: swipe, releasing: false) == nil)
     }
 
     @Test func triggerThresholdsFireInBothDirections() {

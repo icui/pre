@@ -110,10 +110,6 @@ public struct SwipeTracker: Sendable, Equatable {
         axis == .horizontal && travelX <= -configuration.triggerDistance
     }
 
-    public var isPastCommit: Bool {
-        axis == .horizontal && travelX >= configuration.commitDistance
-    }
-
     /// The decision when the fingers lift.
     public func end() -> Outcome {
         guard axis == .horizontal else { return .cancel }
@@ -134,6 +130,27 @@ public enum CardSwipeTarget: Equatable, Sendable {
     case popup, paneBody(String), paneTitle(String), sidebar(String, hasPane: Bool, peekMode: FileViewMode? = nil)
     /// A row currently showing trailing Save / Discard swipe actions (swipe right cancels).
     case revealedClose(String)
+
+    public enum Action: Equatable, Sendable {
+        case expand, dismiss, floatPane(String), peek(String, FileViewMode?), history(String, forward: Bool)
+    }
+
+    /// Card transitions fire during travel or on a short flick. History waits for lift.
+    /// Row closing and revealed buttons have their own release and resistance rules.
+    public func action(for tracker: SwipeTracker, releasing: Bool) -> Action? {
+        let direction: SwipeTracker.Outcome = releasing ? tracker.end()
+            : tracker.isPastRightTrigger ? .openPopup : tracker.isPastLeftTrigger ? .close : .cancel
+        guard direction != .cancel else { return nil }
+        let left = direction == .close
+        switch self {
+        case .popup: return left ? .dismiss : .expand
+        case .paneTitle(let id): return left ? .floatPane(id) : nil
+        case .paneBody(let id): return releasing ? .history(id, forward: left) : nil
+        case let .sidebar(id, hasPane, mode):
+            return !left && (!hasPane || mode != nil) ? .peek(id, mode) : nil
+        case .revealedClose: return nil
+        }
+    }
 
     public static func at(_ point: CGPoint, popup: CGRect?, popupEntry: String? = nil,
                           panes: [String: CGRect],

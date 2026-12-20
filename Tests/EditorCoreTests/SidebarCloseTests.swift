@@ -21,9 +21,12 @@ import Testing
     @Test func closingAFileClosesItsPaneAndDismissesItsRowImmediately() {
         var (area, recents) = tokensAndLexer()
         var close = SidebarClose()
+        let focused = area.layout.focusedPane
         close.close(file("Lexer.swift"), area: &area, recents: &recents)
         #expect(area.layout.leaves.map(\.entry) == ["file:/Tokens.swift"])
-        #expect(area.focusedEntry == "file:/Tokens.swift")
+        #expect(area.layout.focusedPane == focused)
+        #expect(area.layout.slots.count == 2)
+        #expect(area.focusedEntry == nil)
         #expect(recents.entries.map(\.title) == ["Tokens.swift"])
         #expect(close.hidden.isEmpty)
         let list = SidebarList(entries: [folder] + recents.entries, close: close)
@@ -67,11 +70,12 @@ import Testing
 
     @Test func closingAPersistentEntryHidesItAndUndoShowsIt() {
         var area = MainAreaState()
-        area.open(folder)
+        let slot = area.open(folder)
         var recents = RecentFiles()
         var close = SidebarClose()
         close.close(folder, area: &area, recents: &recents)
-        #expect(area.layout.isEmpty)
+        #expect(area.layout.slots.count == 1)
+        #expect(area.layout.isBlank(slot))
         #expect(close.hidden == [folder.id])
         close.undo(area: &area, recents: &recents)
         #expect(close.hidden.isEmpty)

@@ -19,10 +19,18 @@ struct MainAreaView: View {
                 ZStack(alignment: .topLeading) {
                     if geometry.panes.isEmpty {
                         BlankPane(pane: nil)
+                            .dropDestination(for: PaneDrag.self) { items, point in
+                                guard let item = items.first else { return false }
+                                return model.drop(item.id, on: nil, at: point, size: proxy.size)
+                            }
                     }
                     ForEach(geometry.panes) { pane in
                         PaneView(pane: pane.id, entryID: pane.entry, showsFocus: geometry.panes.count > 1)
                             .frame(width: pane.frame.width, height: pane.frame.height)
+                            .dropDestination(for: PaneDrag.self) { items, point in
+                                guard let item = items.first else { return false }
+                                return model.drop(item.id, on: pane.id, at: point, size: pane.frame.size)
+                            }
                             .offset(x: pane.frame.minX, y: pane.frame.minY)
                     }
                     ForEach(geometry.dividers) { divider in
@@ -79,12 +87,9 @@ private struct DividerHandle: View {
                    height: divider.horizontal ? divider.frame.height : max(divider.frame.height, 20))
             .offset(x: divider.frame.midX - (divider.horizontal ? max(divider.frame.width, 20) : divider.frame.width) / 2,
                     y: divider.frame.midY - (divider.horizontal ? divider.frame.height : max(divider.frame.height, 20)) / 2)
-            .gesture(
-                DragGesture(minimumDistance: 2, coordinateSpace: .named(MainAreaView.space))
-                    .onChanged { value in
-                        model.setSplitFraction(Double(divider.fraction(at: value.location)), for: divider.id)
-                    }
-            )
+            .gesture(divider.resizeGesture(in: MainAreaView.space, minimumDistance: 2) { fraction, _ in
+                model.setSplitFraction(Double(fraction), for: divider.id)
+            })
             .onTapGesture(count: 2) { model.resetSplitFraction(for: divider.id) }
             .hoverEffect(.highlight)
             .accessibilityLabel(divider.horizontal ? "Vertical split divider" : "Horizontal split divider")
@@ -124,9 +129,54 @@ private struct PaneView: View {
                               lineWidth: focused && showsFocus ? 1.5 : 0.5)
         }
         .padding(4)
+        .modifier(MinimizePinch { if let entryID, model.area.layout.entry(in: pane) == entryID { model.close(pane) } })
         .simultaneousGesture(TapGesture().onEnded { model.focus(pane) })
         .accessibilityElement(children: .contain)
         .accessibilityLabel(focused ? "Focused pane" : "Pane")
+    }
+}
+
+/// Leave body drags to text selection and native scroll views.
+private struct HeaderSwipe: ViewModifier {
+    let target: CardSwipeTarget?
+    let perform: (CardSwipeTarget.Action) -> Void
+    @GestureState private var active = false
+    @State private var tracker = SwipeTracker()
+    @State private var fired = false
+
+    func body(content: Content) -> some View {
+        content.simultaneousGesture(DragGesture(minimumDistance: 6)
+            .updating($active) { _, active, _ in active = true }
+            .onChanged { value in
+                guard !fired else { return }
+                tracker.move(dx: value.translation.width - tracker.travelX,
+                             dy: value.translation.height - tracker.travelY)
+                if let action = target?.action(for: tracker, releasing: false) {
+                    fired = true
+                    perform(action)
+                }
+            }
+            .onEnded { _ in
+                if !fired, let action = target?.action(for: tracker, releasing: true) { perform(action) }
+            })
+            .onChange(of: active) {
+                if !active { tracker = SwipeTracker(); fired = false }
+            }
+    }
+}
+
+private struct MinimizePinch: ViewModifier {
+    let minimize: () -> Void
+    @GestureState private var active = false
+    @State private var tracker = PinchTracker()
+
+    func body(content: Content) -> some View {
+        content.simultaneousGesture(MagnifyGesture()
+            .updating($active) { _, active, _ in active = true }
+            .onChanged { value in
+                if tracker.move(value.magnification - 1 - tracker.magnification) { minimize() }
+            })
+            .onChange(of: active) { if !active { tracker = PinchTracker() } }
     }
 }
 
@@ -161,6 +211,16 @@ private struct PaneHeader<Actions: View>: View {
         .foregroundStyle(.secondary)
         .padding(.horizontal, 10)
         .frame(height: 44)
+        .contentShape(Rectangle())
+        .modifier(HeaderSwipe(target: pane == nil ? .popup : entry.map { .paneTitle($0.id) }) { action in
+            switch action {
+            case .expand: model.expandPopup()
+            case .dismiss: model.closePopup()
+            case .floatPane(let id):
+                if let entry, entry.id == id { model.showPopup(entry) }
+            default: break
+            }
+        })
     }
 
     private var title: some View {
@@ -303,6 +363,7 @@ private struct PopupCard: View {
             .shadow(color: .black.opacity(0.18), radius: 24, y: 8)
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Popup")
+            .modifier(MinimizePinch { if model.area.popup?.entry == entryID { model.closePopup() } })
         }
     }
 }

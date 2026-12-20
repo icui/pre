@@ -128,6 +128,10 @@ Tap the command bar or press **⌘L** to search recent entries, files and folder
 
 Entries open where they would on the Mac by default. A file or folder opens in a pane, and the **Pre User Guide** opens as a popup over the panes. Tap **Expand to Pane** to dock it, or tap outside it to dismiss it. In a folder's explorer, tap a file to open it in that pane's layout. From a popup, it opens as another popup in front. Touch and hold an explorer row to choose **Open in Pane** or any of the four split directions.
 
+Swipe right on a sidebar entry that isn’t in a pane and choose **Popup**, or touch and hold an entry and choose **Open as Popup**. Swipe left on a pane header to float it. On a popup header, swipe right to expand or left to dismiss. Pinch in on a pane or popup to minimize it.
+
+Drag a sidebar entry to the center of a pane to replace its contents or to an edge to split it.
+
 For Markdown, switch between **File** and **Preview** in the header or press **⇧⌘P**. Preview includes unsaved edits. Press Escape to dismiss a popup.
 
 An italic pane title marks a provisional entry. Double-tap the title to keep it. Tap **Save** in an edited file’s header to write it to disk.
