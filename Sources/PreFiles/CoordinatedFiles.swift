@@ -25,6 +25,17 @@ public enum CoordinatedFileError: LocalizedError, Equatable, Sendable {
 /// others in Files) see each access and other apps' writes don't interleave with Pre's.
 /// Synchronous: call off the main actor, since a provider may download before returning.
 public enum CoordinatedFiles {
+    public static func searchData(_ url: URL) throws -> Data {
+        #if os(iOS)
+        guard availability(of: url) == .local else {
+            throw CoordinatedFileError.unreadable(name: url.lastPathComponent)
+        }
+        return try coordinate(reading: url) { try Data(contentsOf: $0) }
+        #else
+        return try Data(contentsOf: url, options: .mappedIfSafe)
+        #endif
+    }
+
     public static func read(_ url: URL) throws -> DiskText {
         try coordinate(reading: url) { try TextFile.read($0) }
     }

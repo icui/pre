@@ -10,6 +10,7 @@ struct Buffer {
     var text: String
     var saved: DiskText
     var canWrite: Bool
+    var bookmark: Data?
 
     var isEdited: Bool { text != saved.text }
 }
@@ -91,14 +92,31 @@ final class IPadModel: ObservableObject {
 
     // MARK: Projects
 
+    @Published private(set) var revision = 0
+    @Published var searchTarget: (url: URL, match: SearchMatch)?
+    @Published var query = SearchQuery()
+    private var reads: [URL: UUID] = [:]
+
+    func refreshContents() {
+        revision += 1
+        for url in listings.keys { loadFolder(url, force: true) }
+        for url in fileStates.keys { load(url, force: true) }
+    }
+
     func refreshProjects() {
         library.reconcile()
+        refreshContents()
         if let selectedProject, library.project(selectedProject) == nil { select(nil) }
         persist()
     }
 
     func select(_ id: Identity<Workspace>?) {
         guard id != selectedProject || folder == nil else { return }
+        query = SearchQuery()
+        searchTarget = nil
+        conflict = nil
+        reads.removeAll()
+        buffers = buffers.filter { $0.value.isEdited }
         selectedProject = id
         folder = nil
         projectError = nil
@@ -173,6 +191,7 @@ final class IPadModel: ObservableObject {
 
     func entry(id: SmartEntry.ID) -> SmartEntry? {
         if id == mainEntry?.id { return mainEntry }
+        if id == SmartEntry.findID { return .find() }
         if id == SmartEntry.settingsID { return .settings() }
         if id == SmartEntry.userGuide.id { return .userGuide }
         if let entry = recent.entries.first(where: { $0.id == id }) { return entry }
@@ -296,7 +315,7 @@ final class IPadModel: ObservableObject {
     /// Window commands the iPad offers, with the Mac's titles and shortcuts.
     static let menuCommands: [EditorCommand] = [
         .save, .togglePreview, .close, .closeSplit, .expandPopup, .splitRight, .splitLeft, .splitAbove, .splitBelow,
-        .resetSplitSizes, .settings, .userGuide, .quickStart
+        .resetSplitSizes, .findInFiles, .settings, .userGuide, .quickStart
     ]
 
     func available(_ command: EditorCommand) -> Bool {
@@ -311,7 +330,7 @@ final class IPadModel: ObservableObject {
         case .expandPopup: return area.popup != nil
         case .splitRight, .splitLeft, .splitAbove, .splitBelow: return workspace != nil
         case .resetSplitSizes: return !layout.splitFractions.isEmpty
-        case .settings, .unifiedInput, .userGuide, .quickStart: return workspace != nil
+        case .findInFiles, .settings, .unifiedInput, .userGuide, .quickStart: return workspace != nil
         default: return false
         }
     }
@@ -334,6 +353,7 @@ final class IPadModel: ObservableObject {
         case .splitBelow: split(.bottom)
         case .resetSplitSizes: area.resetAllSplitFractions()
         case .unifiedInput: showingCommands = true
+        case .findInFiles: open(.find())
         case .settings: open(.settings())
         case .userGuide, .quickStart:
             guide.selectQuickStart(command == .quickStart)
@@ -403,6 +423,7 @@ final class IPadModel: ObservableObject {
     }
 
     private static func entry(fromStoredID id: String, root: URL) -> SmartEntry? {
+        if id == SmartEntry.findID { return .find() }
         if id == SmartEntry.settingsID { return .settings() }
         if id == SmartEntry.userGuide.id { return .userGuide }
         let isFolder = id.hasPrefix("folder:")
@@ -427,6 +448,67 @@ final class IPadModel: ObservableObject {
         }
     }
 
+    @Published var fileAction: ProjectFileAction?
+    var actionURL: URL?
+    @Published var actionName = ""
+
+    func begin(_ action: ProjectFileAction, at url: URL) {
+        actionURL = url
+        actionName = action == .rename ? url.lastPathComponent : ""
+        if action == .duplicate { apply(action) }
+        else { fileAction = action }
+    }
+
+    func apply(_ action: ProjectFileAction) {
+        guard let url = actionURL, let workspace else { return }
+        let name = actionName
+        if action == .trash, buffers.contains(where: { DiskChanges.url($0.key, isAtOrUnder: url) && $0.value.isEdited }) {
+            message = "Save your edits before moving this item to the Trash."
+            return
+        }
+        Task {
+            let result = await Task.detached {
+                Result { try action.perform(at: url, name: name, in: workspace) }
+            }.value
+            guard self.workspace?.id == workspace.id else { return }
+            do {
+                let destination = try result.get()
+                if action == .rename {
+                    followRename(from: url, to: destination)
+                } else if action == .trash {
+                    for entry in recent.entries {
+                        guard let path = entry.url, DiskChanges.url(path, isAtOrUnder: url),
+                              buffers[path]?.isEdited != true else { continue }
+                        closeEntry(entry.id)
+                        buffers[path] = nil
+                        fileStates[path] = nil
+                        reads[path] = nil
+                    }
+                }
+                refreshContents()
+                if action == .file { open(entry(for: destination, isDirectory: false)) }
+            } catch { message = error.localizedDescription }
+        }
+    }
+
+    private func followRename(from url: URL, to destination: URL) {
+        let changes = FileOperations.renameChanges(from: url, to: destination)
+        for old in recent.entries {
+            guard let path = old.url, let moved = changes.destination(of: path), moved != path else { continue }
+            let new = entry(for: moved, isDirectory: old.kind == .folder)
+            recent.replace(old.id, with: new)
+            pins.rename(entry: old.id, to: new.id)
+            area.rename(entry: old.id, to: new.id)
+        }
+        for path in Set(fileStates.keys).union(buffers.keys).union(listings.keys) {
+            guard let moved = changes.destination(of: path), moved != path else { continue }
+            reads[path] = nil
+            if buffers[moved]?.isEdited != true { buffers[moved] = buffers.removeValue(forKey: path) }
+            fileStates[moved] = fileStates.removeValue(forKey: path)
+            listings[moved] = listings.removeValue(forKey: path)
+        }
+    }
+
     // MARK: Folders
 
     /// Folder contents shown in explorers, read on demand and kept while the project is open.
@@ -436,11 +518,14 @@ final class IPadModel: ObservableObject {
     func loadFolder(_ url: URL, force: Bool = false) {
         guard let workspace, force || listings[url] == nil else { return }
         if listings[url] == nil { listings[url] = .loading }
+        let request = UUID()
+        reads[url] = request
         Task {
             let result = await Task.detached {
                 Result { try CoordinatedFiles.children(of: url, in: workspace).map { FolderItem(node: $0, availability: CoordinatedFiles.availability(of: $0.url)) } }
             }.value
-            guard self.workspace?.id == workspace.id else { return }
+            guard reads[url] == request else { return }
+            reads[url] = nil
             switch result {
             case .success(let items): listings[url] = .loaded(items)
             case .failure(let error): listings[url] = .failed(error.localizedDescription)
@@ -464,33 +549,73 @@ final class IPadModel: ObservableObject {
 
     private func load(_ url: URL, force: Bool = false) {
         guard let workspace else { return }
-        if buffers[url] != nil, !force {
+        if buffers[url] != nil, !force, fileStates[url] != nil {
             fileStates[url] = .open
             return
         }
         if case .loading? = fileStates[url], !force { return }
+        reads[url] = nil
         if CoordinatedFiles.availability(of: url) == .notDownloaded {
+            if buffers[url]?.isEdited == true {
+                fileStates[url] = .open
+                message = "“\(url.lastPathComponent)” isn’t downloaded. Your draft is still open."
+                return
+            }
+            buffers[url] = nil
             // Reading would wait for a download that can't happen offline.
             fileStates[url] = .unavailable(message: "“\(url.lastPathComponent)” isn’t downloaded to this iPad.", canDownload: true)
             return
         }
-        fileStates[url] = .loading
+        if buffers[url] == nil { fileStates[url] = .loading }
+        let request = UUID()
+        reads[url] = request
+        let bookmark = buffers[url]?.bookmark
         Task {
-            let result = await Task.detached { () -> Result<(DiskText, Bool), Error> in
+            let result = await Task.detached { () -> Result<(URL, Buffer), Error> in
                 Result {
-                    let text = try CoordinatedFiles.read(url)
-                    let access = try workspace.access(to: url, in: workspace.id)
-                    return (text, access.contains(.write))
+                    var target = url
+                    var stale = false
+                    if let bookmark, !FileManager.default.fileExists(atPath: url.path),
+                       let resolved = try? URL(resolvingBookmarkData: bookmark, options: .withoutUI,
+                                               relativeTo: nil, bookmarkDataIsStale: &stale),
+                       (try? workspace.relativePath(of: resolved)) != nil {
+                        target = FileNode.canonical(resolved)
+                    }
+                    let access = try workspace.access(to: target, in: workspace.id)
+                    let disk = try CoordinatedFiles.read(target)
+                    return (target, Buffer(text: disk.text, saved: disk, canWrite: access.contains(.write),
+                                           bookmark: try? target.bookmarkData()))
                 }
             }.value
-            guard self.workspace?.id == workspace.id else { return }
-            switch result {
-            case .success(let (text, canWrite)):
-                buffers[url] = Buffer(text: text.text, saved: text, canWrite: canWrite)
+            guard reads[url] == request else { return }
+            reads[url] = nil
+            if case .failure = result, buffers[url]?.isEdited == true {
                 fileStates[url] = .open
+                message = "“\(url.lastPathComponent)” is unavailable. Your draft is still open. Copy it or save to restore the file."
+                return
+            }
+            switch result {
+            case .success(let (target, fresh)):
+                if target != url {
+                    guard buffers[target]?.isEdited != true else {
+                        message = "The new location also has unsaved edits. Both drafts were kept."
+                        return
+                    }
+                    followRename(from: url, to: target)
+                }
+                fileStates[target] = .open
+                if let draft = buffers[target],
+                   case .conflict = DiskSync.reconcile(known: draft.saved.digest, text: draft.text,
+                                                       hasUnsavedEdits: draft.isEdited, disk: .text(fresh.saved)) {
+                    conflict = target
+                } else if buffers[target]?.isEdited != true || buffers[target]?.text == fresh.text {
+                    buffers[target] = fresh
+                }
             case .failure(TextFile.ReadError.unsupportedEncoding):
+                buffers[url] = nil
                 fileStates[url] = .unavailable(message: "“\(url.lastPathComponent)” isn’t a text file Pre can open.", canDownload: false)
             case .failure(let error):
+                buffers[url] = nil
                 fileStates[url] = .unavailable(message: error.localizedDescription, canDownload: false)
             }
         }
@@ -513,6 +638,8 @@ final class IPadModel: ObservableObject {
             }.value
             switch result {
             case .success(let digest):
+                reads[url] = nil
+                revision += 1
                 buffers[url]?.saved = DiskText(text: text, format: format, digest: digest)
             case .failure(CoordinatedFileError.changedOnDisk):
                 conflict = url

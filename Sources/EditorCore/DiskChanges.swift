@@ -141,6 +141,12 @@ public final class FolderWatcher: @unchecked Sendable {
     private func deliver(_ items: [[String: Any]], flags: [FSEventStreamEventFlags]) {
         guard !isStopped else { return }
         var events: [DiskEvent] = []
+        // A dropped batch may report a common ancestor outside the watched roots.
+        let gaps = UInt32(kFSEventStreamEventFlagUserDropped | kFSEventStreamEventFlagKernelDropped
+                          | kFSEventStreamEventFlagEventIdsWrapped)
+        if flags.contains(where: { $0 & gaps != 0 }) {
+            events = roots.map { DiskEvent(url: $0.given, mustRescan: true) }
+        }
         for (item, flag) in zip(items, flags) {
             guard let path = item[kFSEventStreamEventExtendedDataPathKey as String] as? String,
                   let url = map(path) else { continue }

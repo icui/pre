@@ -3813,9 +3813,12 @@ private struct StepDoneButton: View {
     let step: PlanStep
     let session: ChatSession
     let reply: ChatMessage
-    @State private var editing = false
-    @State private var log = ""
-    @State private var errorMessage: String?
+    private final class Draft: ObservableObject {
+        @Published var editing = false
+        @Published var log = ""
+        @Published var errorMessage: String?
+    }
+    @StateObject private var draft = Draft()
 
     private var paths: [String] {
         guard let review = session.reviews.last, let anchor = review.afterMessageID,
@@ -3837,19 +3840,19 @@ private struct StepDoneButton: View {
             Label("Mark Step \(step.id) Done…", systemImage: "checkmark.circle")
                 .font(.callout)
         } primaryAction: {
-            log = VoiceReplyExtraction.extract(from: reply.text).visible
-            errorMessage = nil
-            editing = true
+            draft.log = VoiceReplyExtraction.extract(from: reply.text).visible
+            draft.errorMessage = nil
+            draft.editing = true
         }
         .menuStyle(.button)
         .fixedSize()
         .help("Edit the log entry and mark the step done locally. Use the arrow to ask the agent to check this step.")
-        .sheet(isPresented: $editing) {
+        .sheet(isPresented: $draft.editing) {
             VStack(alignment: .leading, spacing: 12) {
                 Text("Mark Step \(step.id) Done?").font(.headline)
                 Text(step.title).lineLimit(3)
                 Text("Log entry").font(.subheadline.bold())
-                TextEditor(text: $log)
+                TextEditor(text: $draft.log)
                     .font(.body)
                     .frame(height: 220)
                     .border(.separator)
@@ -3864,14 +3867,14 @@ private struct StepDoneButton: View {
                         }.frame(maxHeight: 110)
                     }
                 }
-                if let errorMessage { Text(errorMessage).foregroundStyle(.red) }
+                if let errorMessage = draft.errorMessage { Text(errorMessage).foregroundStyle(.red) }
                 HStack {
                     Text("Saves the step and log entry together.").foregroundStyle(.secondary)
                     Spacer()
-                    Button("Cancel") { editing = false }.keyboardShortcut(.cancelAction)
+                    Button("Cancel") { draft.editing = false }.keyboardShortcut(.cancelAction)
                     Button("Mark Done", action: markDone)
                         .keyboardShortcut(.defaultAction)
-                        .disabled(log.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        .disabled(draft.log.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
             .padding(20)
@@ -3882,14 +3885,14 @@ private struct StepDoneButton: View {
     private func markDone() {
         guard let current = window.chats.session(session.id),
               window.stepToMarkDone(in: current)?.id == step.id else {
-            errorMessage = "The chat or step changed. Close this draft and check the step."
+            draft.errorMessage = "The chat or step changed. Close this draft and check the step."
             return
         }
         if window.applyPlanOperations([
             .setStepStatus(id: step.id, status: .done),
-            .addLogEntry(title: step.title, stepIDs: [step.id], body: log)
+            .addLogEntry(title: step.title, stepIDs: [step.id], body: draft.log)
         ], label: "Mark Step \(step.id) Done") != nil {
-            editing = false
+            draft.editing = false
         }
     }
 }

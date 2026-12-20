@@ -56,6 +56,7 @@ struct IPadCommands: Commands {
         CommandGroup(after: .sidebar) {
             Divider()
             button(.unifiedInput)
+            button(.findInFiles)
             button(.togglePreview)
             button(.splitRight)
             button(.splitLeft)

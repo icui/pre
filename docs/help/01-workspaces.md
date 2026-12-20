@@ -147,6 +147,16 @@ Pre won't overwrite something it didn't read:
 - A file you can't write opens as **Read Only**.
 - If Pre can no longer reach a Files folder (access was removed or the folder moved), the project stays in the list. Choose **Choose Folder Again…** to reconnect it.
 
+Use **New** in a folder to add a file or folder. Touch and hold an item to rename, duplicate or move it to Trash. Save edits first. If the provider doesn’t support Trash, Pre won’t delete the item permanently.
+
+Switch back to Pre or pull down in a folder to refresh open files and expanded folders. Saved files reload automatically. If you edited a file that changed elsewhere, keep your draft, replace the disk copy or reload it.
+
+## Find in Files on Mac and iPad
+
+Press **⇧⌘F** or choose **Find in Files** from the iPad workspace menu. Search includes unsaved edits. Use the options for case, whole words, regular expressions and symbols. Filter by file type or include and exclude patterns. Choose a match to open its location.
+
+Editing a match keeps your place in the list. Save to refresh the results. Search also refreshes after external changes on Mac and when you return to Pre on iPad. Unavailable files are counted separately. Download missing content in Files and refresh to search it.
+
 ## Install a local build
 
 Run `scripts/install.sh` to build and install Pre locally. It quits Pre, replaces `~/Applications/Pre.app`, and opens it, moving the release app out of `build/`.

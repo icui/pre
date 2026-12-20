@@ -52,6 +52,7 @@ struct MainAreaView: View {
                 ToolbarItem(placement: .principal) { WorkspaceCommandBar() }
                 ToolbarItem(placement: .primaryAction) {
                     Menu {
+                        Button("Find in Files…", systemImage: "magnifyingglass") { model.perform(.findInFiles) }
                         Button("Settings…", systemImage: "gearshape") { model.perform(.settings) }
                         Button("Pre User Guide", systemImage: "book") { model.perform(.userGuide) }
                         Button("Quick Start", systemImage: "lightbulb") { model.perform(.quickStart) }
@@ -59,6 +60,15 @@ struct MainAreaView: View {
                         Label("Workspace", systemImage: "ellipsis.circle")
                     }
                 }
+            }
+            .alert(model.fileAction?.rawValue ?? "",
+                   isPresented: Binding(get: { model.fileAction != nil }, set: { if !$0 { model.fileAction = nil } }),
+                   presenting: model.fileAction) { action in
+                if action != .trash { TextField("Name", text: $model.actionName) }
+                Button(action.rawValue, role: action == .trash ? .destructive : nil) { model.apply(action) }
+                Button("Cancel", role: .cancel) {}
+            } message: { action in
+                if action == .trash { Text(model.actionURL?.lastPathComponent ?? "") }
             }
             .confirmationDialog(model.conflict.map { "“\($0.lastPathComponent)” changed since you opened it." } ?? "",
                                 isPresented: Binding(get: { model.conflict != nil }, set: { if !$0 { model.conflict = nil } }),
@@ -382,6 +392,8 @@ private struct EntryContent: View {
                 if let url = entry.url { ExplorerView(root: url, inPopup: inPopup) }
             case .file:
                 if let url = entry.url { FileContent(url: url, pane: pane) }
+            case .find:
+                ProjectFind(inPopup: inPopup)
             case .settings:
                 WorkspaceSettings()
             case .help:

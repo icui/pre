@@ -339,12 +339,74 @@ public struct SearchFileResult: Identifiable, Equatable, Hashable, Sendable, Cod
     }
 }
 
-/// Summary reported when a search run completes.
+/// A match in the displayed order of the result groups.
+public struct SearchTarget: Identifiable, Sendable {
+    public let file: SearchFileResult
+    public let match: SearchMatch
+    public var id: String { "\(file.fileURL.path)#\(match.id)" }
+
+    public init(file: SearchFileResult, match: SearchMatch) {
+        self.file = file
+        self.match = match
+    }
+
+    /// Concurrent scans can finish in a different order. Keep surviving groups in place.
+    /// If the selected match disappeared, anchor just before it so Next continues from there.
+    public static func refreshed(_ incoming: [SearchFileResult], replacing old: [SearchFileResult],
+                                 selected: String?, collapsed: Set<URL> = []) -> (files: [SearchFileResult], selection: String?) {
+        var byURL = Dictionary(uniqueKeysWithValues: incoming.map { ($0.fileURL, $0) })
+        var files = old.compactMap { byURL.removeValue(forKey: $0.fileURL) }
+        files.append(contentsOf: incoming.filter { byURL[$0.fileURL] != nil })
+        guard let selected else { return (files, nil) }
+        let surviving = Set(files.flatMap { file in file.matches.map { SearchTarget(file: file, match: $0).id } })
+        if surviving.contains(selected) { return (files, selected) }
+        var previous: String?
+        for file in old {
+            for match in file.matches {
+                let id = SearchTarget(file: file, match: match).id
+                if id == selected { return (files, previous) }
+                if !collapsed.contains(file.fileURL), surviving.contains(id) { previous = id }
+            }
+        }
+        return (files, nil)
+    }
+
+    /// Walk the displayed order, wrapping at either end.
+    public static func adjacent(in results: [SearchFileResult], collapsed: Set<URL> = [],
+                                current: String?, backwards: Bool) -> SearchTarget? {
+        var first: SearchTarget?
+        var previous: SearchTarget?
+        for file in results where !collapsed.contains(file.fileURL) {
+            for match in file.matches {
+                let target = SearchTarget(file: file, match: match)
+                if first == nil { first = target }
+                if backwards {
+                    if target.id == current, let previous { return previous }
+                } else if previous?.id == current { return target }
+                previous = target
+            }
+        }
+        return backwards ? previous : first
+    }
+}
+
 public struct SearchSummary: Equatable, Sendable, Codable {
     public let filesMatched: Int
     public let totalMatches: Int
     public let filesScanned: Int
     public let skippedBinaryFiles: Int
+    public var statusLabel: String {
+        let skipped = unavailableItems == 0 ? "" : " · \(unavailableItems) unavailable"
+        if totalMatches == 0 {
+            return "No matches" + skipped
+        }
+        let matchWord = totalMatches == 1 ? "match" : "matches"
+        let fileWord = filesMatched == 1 ? "file" : "files"
+        let suffix = wasTruncated ? "+" : ""
+        return "\(totalMatches)\(suffix) \(matchWord) in \(filesMatched) \(fileWord)" + skipped
+    }
+
+    public let unavailableItems: Int
     public let skippedLargeFiles: Int
     public let wasTruncated: Bool
     public let durationMilliseconds: Double
@@ -356,6 +418,7 @@ public struct SearchSummary: Equatable, Sendable, Codable {
         filesScanned: Int,
         skippedBinaryFiles: Int,
         skippedLargeFiles: Int,
+        unavailableItems: Int = 0,
         wasTruncated: Bool,
         durationMilliseconds: Double,
         timeToFirstResultMilliseconds: Double?
@@ -364,6 +427,7 @@ public struct SearchSummary: Equatable, Sendable, Codable {
         self.totalMatches = totalMatches
         self.filesScanned = filesScanned
         self.skippedBinaryFiles = skippedBinaryFiles
+        self.unavailableItems = unavailableItems
         self.skippedLargeFiles = skippedLargeFiles
         self.wasTruncated = wasTruncated
         self.durationMilliseconds = durationMilliseconds
@@ -792,7 +856,7 @@ public enum WorkspaceSearchEngine {
             respectGitignore: respectGitignore,
             gitExecutable: gitExecutable,
             environment: environment
-        ).map { ListedFile(rootURL: $0.root.url, fileURL: $0.fileURL, relativePath: $0.relativePath) }
+        ).files.map { ListedFile(rootURL: $0.root.url, fileURL: $0.fileURL, relativePath: $0.relativePath) }
     }
 
     /// Lightweight, language-agnostic check for whether a line declares a symbol/type/function.
@@ -1029,7 +1093,7 @@ public enum WorkspaceSearchEngine {
             return
         }
 
-        let candidates = await discoverCandidates(
+        let (candidates, inaccessible) = await discoverCandidates(
             roots: roots,
             includeGlobs: query.includeGlobs,
             excludeGlobs: query.excludeGlobs,
@@ -1047,6 +1111,7 @@ public enum WorkspaceSearchEngine {
         var filesScanned = 0
         var skippedBinary = 0
         var skippedLarge = 0
+        var unavailable = inaccessible
         var wasTruncated = false
         var firstResultMs: Double?
 
@@ -1110,7 +1175,9 @@ public enum WorkspaceSearchEngine {
                     skippedBinary += 1
                 case .skippedLarge:
                     skippedLarge += 1
-                case .noMatch, .unreadable:
+                case .unreadable:
+                    unavailable += 1
+                case .noMatch:
                     break
                 }
 
@@ -1130,6 +1197,7 @@ public enum WorkspaceSearchEngine {
             filesScanned: filesScanned,
             skippedBinaryFiles: skippedBinary,
             skippedLargeFiles: skippedLarge,
+            unavailableItems: unavailable,
             wasTruncated: wasTruncated,
             durationMilliseconds: elapsedMs,
             timeToFirstResultMilliseconds: firstResultMs
@@ -1153,7 +1221,7 @@ public enum WorkspaceSearchEngine {
             if let size = values?.fileSize, size > maxFileSizeBytes {
                 return .skippedLarge
             }
-            guard let data = try? Data(contentsOf: candidate.fileURL, options: .mappedIfSafe) else {
+            guard let data = try? CoordinatedFiles.searchData(candidate.fileURL) else {
                 return .unreadable
             }
             if data.count > maxFileSizeBytes {
@@ -1281,7 +1349,7 @@ public enum WorkspaceSearchEngine {
             return
         }
 
-        let candidates = await discoverCandidates(
+        let (candidates, inaccessible) = await discoverCandidates(
             roots: roots,
             includeGlobs: plan.includeGlobs,
             excludeGlobs: plan.excludeGlobs,
@@ -1297,6 +1365,7 @@ public enum WorkspaceSearchEngine {
         var filesScanned = 0
         var skippedBinary = 0
         var skippedLarge = 0
+        var unavailable = inaccessible
 
         let concurrency = max(2, min(ProcessInfo.processInfo.activeProcessorCount, 8))
         var nextIndex = 0
@@ -1335,7 +1404,9 @@ public enum WorkspaceSearchEngine {
                     skippedBinary += 1
                 case .skippedLarge:
                     skippedLarge += 1
-                case .noMatch, .unreadable:
+                case .unreadable:
+                    unavailable += 1
+                case .noMatch:
                     break
                 }
                 if filesScanned.isMultiple(of: 100) {
@@ -1413,6 +1484,7 @@ public enum WorkspaceSearchEngine {
             filesScanned: filesScanned,
             skippedBinaryFiles: skippedBinary,
             skippedLargeFiles: skippedLarge,
+            unavailableItems: unavailable,
             wasTruncated: wasTruncated,
             durationMilliseconds: elapsedMs,
             timeToFirstResultMilliseconds: firstResultMs
@@ -1457,7 +1529,7 @@ public enum WorkspaceSearchEngine {
             if let size = values?.fileSize, size > maxFileSizeBytes {
                 return .skippedLarge
             }
-            guard let data = try? Data(contentsOf: candidate.fileURL, options: .mappedIfSafe) else {
+            guard let data = try? CoordinatedFiles.searchData(candidate.fileURL) else {
                 return .unreadable
             }
             if data.count > maxFileSizeBytes {
@@ -1677,7 +1749,8 @@ public enum WorkspaceSearchEngine {
         respectGitignore: Bool,
         gitExecutable: String?,
         environment: [String: String]?
-    ) async -> [CandidateFile] {
+    ) async -> (files: [CandidateFile], inaccessible: Int) {
+        var inaccessible = 0
         let includeMatchers = includeGlobs.compactMap { GlobMatcher(pattern: $0) }
         let excludeMatchers = excludeGlobs.compactMap { GlobMatcher(pattern: $0) }
 
@@ -1685,14 +1758,14 @@ public enum WorkspaceSearchEngine {
         var seenFiles = Set<URL>()
 
         for root in roots {
-            if Task.isCancelled { return [] }
+            if Task.isCancelled { return ([], 0) }
             let gitAllowed: Set<String>? = await gitScopedPaths(
                 in: root.url,
                 scope: gitScope,
                 gitExecutable: gitExecutable,
                 environment: environment
             )
-            if Task.isCancelled { return [] }
+            if Task.isCancelled { return ([], 0) }
             if let gitAllowed, gitAllowed.isEmpty {
                 continue
             }
@@ -1703,8 +1776,9 @@ public enum WorkspaceSearchEngine {
                 gitExecutable: gitExecutable,
                 environment: environment
             )
-            if Task.isCancelled { return [] }
-            for rel in discovered {
+            if Task.isCancelled { return ([], 0) }
+            inaccessible += discovered.inaccessible
+            for rel in discovered.files {
                 if let gitAllowed, !gitAllowed.contains(rel) {
                     continue
                 }
@@ -1723,7 +1797,7 @@ public enum WorkspaceSearchEngine {
                 }
             }
         }
-        return candidates
+        return (candidates, inaccessible)
     }
 
     private static func gitScopedPaths(
@@ -1798,13 +1872,13 @@ public enum WorkspaceSearchEngine {
         respectGitignore: Bool,
         gitExecutable: String?,
         environment: [String: String]?
-    ) async -> [String] {
+    ) async -> (files: [String], inaccessible: Int) {
         if respectGitignore, let gitPath = gitExecutable, !gitPath.isEmpty {
             if let gitFiles = await discoverWithGit(root: root.url, gitExecutable: gitPath, environment: environment) {
-                return gitFiles
+                return (gitFiles, 0)
             }
         }
-        return discoverWithWalk(root: root.url, respectGitignore: respectGitignore)
+        return walkFiles(root: root.url, respectGitignore: respectGitignore)
     }
 
     private static func discoverWithGit(
@@ -1830,12 +1904,17 @@ public enum WorkspaceSearchEngine {
     }
 
     static func discoverWithWalk(root: URL, respectGitignore: Bool) -> [String] {
+        walkFiles(root: root, respectGitignore: respectGitignore).files
+    }
+
+    private static func walkFiles(root: URL, respectGitignore: Bool) -> (files: [String], inaccessible: Int) {
+        var inaccessible = 0
         let fileManager = FileManager.default
         let resolvedRoot = root.resolvingSymlinksInPath().standardizedFileURL
         var rootFilter = GitIgnoreFilter()
         if respectGitignore {
             let rootIgnore = resolvedRoot.appending(path: ".gitignore", directoryHint: .notDirectory)
-            if let content = try? String(contentsOf: rootIgnore, encoding: .utf8) {
+            if let data = try? CoordinatedFiles.searchData(rootIgnore), let content = String(data: data, encoding: .utf8) {
                 rootFilter.addRules(from: content, relativeDirectory: "")
             }
         }
@@ -1845,6 +1924,7 @@ public enum WorkspaceSearchEngine {
             if Task.isCancelled { return }
             let keys: [URLResourceKey] = [.isDirectoryKey, .isRegularFileKey, .isPackageKey, .isSymbolicLinkKey]
             guard let children = try? fileManager.contentsOfDirectory(at: directory, includingPropertiesForKeys: keys) else {
+                inaccessible += 1
                 return
             }
             let sorted = children.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
@@ -1865,7 +1945,7 @@ public enum WorkspaceSearchEngine {
                     var childFilter = filter
                     if respectGitignore {
                         let nestedIgnore = child.appending(path: ".gitignore", directoryHint: .notDirectory)
-                        if let content = try? String(contentsOf: nestedIgnore, encoding: .utf8) {
+                        if let data = try? CoordinatedFiles.searchData(nestedIgnore), let content = String(data: data, encoding: .utf8) {
                             childFilter.addRules(from: content, relativeDirectory: relPath)
                         }
                     }
@@ -1876,10 +1956,10 @@ public enum WorkspaceSearchEngine {
             }
         }
         walk(directory: resolvedRoot, relativeDir: "", filter: rootFilter)
-        return results
+        return (results, inaccessible)
     }
 
-    private static func hasExcludedComponent(_ relativePath: String) -> Bool {
+    public static func hasExcludedComponent(_ relativePath: String) -> Bool {
         relativePath.split(separator: "/").contains { alwaysExcludedComponents.contains(String($0)) }
     }
 

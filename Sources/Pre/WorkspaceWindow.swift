@@ -2454,6 +2454,16 @@ final class WorkspaceWindowModel: ObservableObject {
         where changes.changed.contains(url) || changes.rescans.contains(where: { DiskChanges.url(url, isAtOrUnder: $0) }) {
             buffer.diskChanged()
         }
+        if !findViewState.queryText.isEmpty, events.contains(where: { event in
+            event.mustRescan || searchRoots.contains { root in
+                guard let path = FileNode.relativePath(of: event.url, from: root.url) else {
+                    return event.url == root.url
+                }
+                return !WorkspaceSearchEngine.hasExcludedComponent(path)
+            }
+        }) {
+            findViewState.filesChanged(in: self)
+        }
     }
 
     /// Close on a deleted file's banner: the file and its entry go, with no prompt (the

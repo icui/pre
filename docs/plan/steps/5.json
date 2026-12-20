@@ -11,8 +11,8 @@
   "order" : 50,
   "priority" : "normal",
   "schemaVersion" : 1,
-  "status" : "todo",
+  "status" : "done",
   "title" : "Keep local Projects and search current",
-  "updatedAt" : "2026-12-19T01:43:44.376Z",
-  "updatedBy" : "agent:codex"
+  "updatedAt" : "2026-12-20T23:00:41.540Z",
+  "updatedBy" : "human"
 }

@@ -38,6 +38,7 @@ final class WorkspaceFindState: ObservableObject {
     @Published private(set) var activeSearchPlan: SearchPlan?
     @Published private(set) var isProposingSearch: Bool = false
 
+    private var refreshTask: Task<Void, Never>?
     private var searchTask: Task<Void, Never>?
     private var suggestionTask: Task<Void, Never>?
     private var prewarmTask: Task<Void, Never>?
@@ -74,38 +75,17 @@ final class WorkspaceFindState: ObservableObject {
     }
 
     func matchRowID(file: SearchFileResult, match: SearchMatch) -> String {
-        "\(file.fileURL.path)#\(match.id)"
-    }
-
-    /// Visible matches in display order, respecting collapsed file groups.
-    var visibleMatches: [(file: SearchFileResult, match: SearchMatch, id: String)] {
-        var list: [(SearchFileResult, SearchMatch, String)] = []
-        for file in results where !collapsedFiles.contains(file.fileURL) {
-            for match in file.matches {
-                list.append((file, match, matchRowID(file: file, match: match)))
-            }
-        }
-        return list
+        SearchTarget(file: file, match: match).id
     }
 
     func selectNextMatch() {
-        let items = visibleMatches
-        guard !items.isEmpty else { selectedMatchID = nil; return }
-        if let current = selectedMatchID, let idx = items.firstIndex(where: { $0.id == current }) {
-            selectedMatchID = items[(idx + 1) % items.count].id
-        } else {
-            selectedMatchID = items[0].id
-        }
+        selectedMatchID = SearchTarget.adjacent(in: results, collapsed: collapsedFiles,
+                                               current: selectedMatchID, backwards: false)?.id
     }
 
     func selectPreviousMatch() {
-        let items = visibleMatches
-        guard !items.isEmpty else { selectedMatchID = nil; return }
-        if let current = selectedMatchID, let idx = items.firstIndex(where: { $0.id == current }) {
-            selectedMatchID = items[(idx - 1 + items.count) % items.count].id
-        } else {
-            selectedMatchID = items[items.count - 1].id
-        }
+        selectedMatchID = SearchTarget.adjacent(in: results, collapsed: collapsedFiles,
+                                               current: selectedMatchID, backwards: true)?.id
     }
 
     func selectedTarget() -> (file: SearchFileResult, match: SearchMatch)? {
@@ -203,7 +183,7 @@ final class WorkspaceFindState: ObservableObject {
         scheduleSearch(in: window, immediate: true)
     }
 
-    private func executeSearchPlan(_ plan: SearchPlan, in window: WorkspaceWindowModel) {
+    private func executeSearchPlan(_ plan: SearchPlan, in window: WorkspaceWindowModel, refreshing: Bool = false) {
         searchGeneration += 1
         let generation = searchGeneration
         searchTask?.cancel(); searchTask = nil
@@ -230,11 +210,13 @@ final class WorkspaceFindState: ObservableObject {
         searchTask = Task { @MainActor [weak self] in
             guard let self else { return }
             self.isSearching = true
-            self.results = []
-            self.summary = nil
             self.filesScanned = 0
-            self.collapsedFiles = []
-            self.selectedMatchID = nil
+            if !refreshing {
+                self.results = []
+                self.summary = nil
+                self.collapsedFiles = []
+                self.selectedMatchID = nil
+            }
 
             let env = await AppEnvironmentStore.shared.environment()
             guard !Task.isCancelled, self.searchGeneration == generation else { return }
@@ -248,10 +230,12 @@ final class WorkspaceFindState: ObservableObject {
                 environment: env
             )
 
+            var pending: [SearchFileResult] = []
             for await event in stream {
                 guard !Task.isCancelled, self.searchGeneration == generation else { return }
                 switch event {
                 case .fileMatched(let file):
+                    if refreshing { pending.append(file); continue }
                     self.results.append(file)
                     if self.selectedMatchID == nil,
                        let firstMatch = file.matches.first {
@@ -260,6 +244,7 @@ final class WorkspaceFindState: ObservableObject {
                 case .progress(let scanned):
                     self.filesScanned = scanned
                 case .finished(let summary):
+                    if refreshing { self.swapResults(pending) }
                     self.isSearching = false
                     self.filesScanned = summary.filesScanned
                     self.summary = summary
@@ -459,7 +444,7 @@ final class WorkspaceFindState: ObservableObject {
         isProposingSearch = false
     }
 
-    func scheduleSearch(in window: WorkspaceWindowModel, immediate: Bool = false) {
+    func scheduleSearch(in window: WorkspaceWindowModel, immediate: Bool = false, refreshing: Bool = false) {
         searchGeneration += 1
         let generation = searchGeneration
         searchTask?.cancel()
@@ -472,31 +457,29 @@ final class WorkspaceFindState: ObservableObject {
         modelProposal = nil
         errorMessage = nil
 
-        let query = currentQuery
-        guard !query.pattern.isEmpty else {
+        if !refreshing {
             results = []
             summary = nil
+            selectedMatchID = nil
+        }
+        let query = currentQuery
+        guard !query.pattern.isEmpty else {
             isSearching = false
             filesScanned = 0
-            selectedMatchID = nil
             lastExecutedQuery = nil
             return
         }
 
         let roots = window.searchRoots
         guard !roots.isEmpty else {
-            results = []
-            summary = nil
             isSearching = false
             filesScanned = 0
-            selectedMatchID = nil
             return
         }
 
-        let openOverrides = window.dirtyBufferTexts
         lastExecutedQuery = query
 
-        if window.intelligenceAvailability.isAvailable,
+        if !refreshing, window.intelligenceAvailability.isAvailable,
            window.settings.bool(for: .intelligenceIntentAutoTrigger),
            WorkspaceSearchEngine.looksLikeNaturalLanguageQuery(query.pattern, isRegex: query.isRegex) {
             requestSearchProposal(in: window, immediate: false)
@@ -510,12 +493,15 @@ final class WorkspaceFindState: ObservableObject {
             }
 
             self.isSearching = true
-            self.results = []
-            self.summary = nil
             self.filesScanned = 0
-            self.collapsedFiles = []
-            self.selectedMatchID = nil
+            if !refreshing {
+                self.results = []
+                self.summary = nil
+                self.collapsedFiles = []
+                self.selectedMatchID = nil
+            }
 
+            let openOverrides = window.dirtyBufferTexts
             let env = await AppEnvironmentStore.shared.environment()
             guard !Task.isCancelled, self.searchGeneration == generation else { return }
             let gitPath = ShellEnvironment.resolveExecutable(named: "git", in: env)?.path ?? "/usr/bin/git"
@@ -552,14 +538,15 @@ final class WorkspaceFindState: ObservableObject {
                     pending.append(file)
                     let elapsed = lastFlush.duration(to: clock.now)
                     let elapsedMs = Double(elapsed.components.seconds) * 1000.0 + Double(elapsed.components.attoseconds) / 1e15
-                    if !flushedFirst || pending.count >= 16 || elapsedMs >= 32 {
+                    if !refreshing && (!flushedFirst || pending.count >= 16 || elapsedMs >= 32) {
                         flushedFirst = true
                         flushPending()
                     }
                 case .progress(let scanned):
                     self.filesScanned = scanned
                 case .finished(let summary):
-                    flushPending()
+                    if refreshing { self.swapResults(pending) }
+                    else { flushPending() }
                     self.isSearching = false
                     self.filesScanned = summary.filesScanned
                     self.summary = summary
@@ -583,8 +570,40 @@ final class WorkspaceFindState: ObservableObject {
         scheduleSearch(in: window, immediate: true)
     }
 
+    private func swapResults(_ pending: [SearchFileResult]) {
+        (results, selectedMatchID) = SearchTarget.refreshed(pending, replacing: results,
+                                                            selected: selectedMatchID, collapsed: collapsedFiles)
+    }
+
+    func filesChanged(in window: WorkspaceWindowModel) {
+        guard !queryText.isEmpty else { return }
+        refreshTask?.cancel()
+        guard window.area.shownEntries.contains(SmartEntry.findID) else {
+            cancelSearch()
+            results = []
+            summary = nil
+            selectedMatchID = nil
+            return
+        }
+
+        // Coalesce filesystem bursts without cancelling a search that is still streaming.
+        let generation = searchGeneration
+        refreshTask = Task { [weak self, weak window, searchTask] in
+            do { try await Task.sleep(for: .milliseconds(600)) } catch { return }
+            await searchTask?.value
+            guard !Task.isCancelled, let self, let window, self.searchGeneration == generation else { return }
+            if let plan = self.activeSearchPlan {
+                self.executeSearchPlan(plan, in: window, refreshing: true)
+            } else {
+                self.scheduleSearch(in: window, immediate: true, refreshing: true)
+            }
+        }
+    }
+
     func refreshIfNeeded(in window: WorkspaceWindowModel) {
-        if !queryText.isEmpty && (lastExecutedQuery != currentQuery || (results.isEmpty && !isSearching && errorMessage == nil && summary == nil)) {
+        if let plan = activeSearchPlan {
+            if !isSearching && summary == nil { executeSearchPlan(plan, in: window) }
+        } else if !queryText.isEmpty && (lastExecutedQuery != currentQuery || (results.isEmpty && !isSearching && errorMessage == nil && summary == nil)) {
             scheduleSearch(in: window, immediate: true)
         }
     }
@@ -615,7 +634,7 @@ struct FindHeaderControls: View {
                         .monospacedDigit()
                 }
             } else if let summary = state.summary, !state.queryText.isEmpty {
-                Text(statusLabel(summary))
+                Text(summary.statusLabel)
                     .font(.caption)
                     .foregroundStyle(.paneSecondary)
                     .monospacedDigit()
@@ -642,16 +661,6 @@ struct FindHeaderControls: View {
             .help("Refresh Search")
             .accessibilityLabel("Refresh Search")
         }
-    }
-
-    private func statusLabel(_ summary: SearchSummary) -> String {
-        if summary.totalMatches == 0 {
-            return "No matches"
-        }
-        let matchWord = summary.totalMatches == 1 ? "match" : "matches"
-        let fileWord = summary.filesMatched == 1 ? "file" : "files"
-        let suffix = summary.wasTruncated ? "+" : ""
-        return "\(summary.totalMatches)\(suffix) \(matchWord) in \(summary.filesMatched) \(fileWord)"
     }
 }
 

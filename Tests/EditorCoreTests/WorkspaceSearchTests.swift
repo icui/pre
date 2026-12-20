@@ -42,6 +42,43 @@ struct WorkspaceSearchTests {
         return (files, summary, failure)
     }
 
+    @Test func refreshKeepsPositionWhenSelectedMatchIsFixed() async throws {
+        let root = try makeTempDir("refresh")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let a = root.appending(path: "a.txt")
+        let b = root.appending(path: "b.txt")
+        try write("foo", to: a)
+        try write(Array(repeating: "foo", count: 8).joined(separator: "\n"), to: b)
+        let query = SearchQuery(pattern: "foo")
+        let roots = [SearchRoot(url: root)]
+        let old = await collect(query: query, roots: roots, gitExecutable: nil).files
+        let file = try #require(old.last)
+        let selected = SearchTarget(file: file, match: try #require(file.matches.first { $0.line == 7 }))
+        let unchanged = SearchTarget.refreshed(old.reversed(), replacing: old, selected: selected.id)
+        #expect(unchanged.files == old)
+        #expect(unchanged.selection == selected.id)
+
+        try write("foo\nfoo\nfoo\nfoo\nfoo\nfoo\nfixed\nfoo", to: b)
+        let new = await collect(query: query, roots: roots, gitExecutable: nil).files
+        let refreshed = SearchTarget.refreshed(new.reversed(), replacing: old, selected: selected.id, collapsed: [a])
+        let next = SearchTarget.adjacent(in: refreshed.files, collapsed: [a], current: refreshed.selection, backwards: false)
+        #expect(next?.match.line == 8)
+    }
+
+    @Test func offlineNavigationAndMissingRoot() async throws {
+        let root = try makeTempDir("offline")
+        defer { try? FileManager.default.removeItem(at: root) }
+        try write("a\nneedle", to: root.appending(path: "note.txt"))
+        let roots = [SearchRoot(url: root), SearchRoot(url: root.appending(path: "missing"))]
+        let result = await collect(query: SearchQuery(pattern: "needle"), roots: roots, gitExecutable: nil)
+        #expect(result.summary?.statusLabel == "1 match in 1 file · 1 unavailable")
+        let first = try #require(SearchTarget.adjacent(in: result.files, current: nil, backwards: false))
+        #expect(first.match.line == 2)
+        #expect(SearchTarget.adjacent(in: result.files, current: first.id, backwards: true)?.id == first.id)
+        #expect(SearchTarget.adjacent(in: result.files, collapsed: [first.file.fileURL],
+                                      current: nil, backwards: false) == nil)
+    }
+
     @Test("Literal, case sensitivity, whole word, and regex matching options")
     func matchingOptions() throws {
         let text = """

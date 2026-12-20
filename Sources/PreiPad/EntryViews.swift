@@ -14,11 +14,15 @@ struct ExplorerView: View {
 
     var body: some View {
         List {
+            Menu("New", systemImage: "plus") {
+                Button("New File") { model.begin(.file, at: root) }
+                Button("New Folder") { model.begin(.folder, at: root) }
+            }
             FolderChildren(url: root, inPopup: inPopup)
         }
         .listStyle(.plain)
         .onAppear { model.loadFolder(root) }
-        .refreshable { model.loadFolder(root, force: true) }
+        .refreshable { model.refreshContents() }
     }
 }
 
@@ -89,6 +93,14 @@ private struct ExplorerRow: View {
         Button("Open", systemImage: "arrow.up.forward.square") { model.openFromView(entry, inPopup: inPopup) }
         Button("Open in Pane", systemImage: "rectangle.inset.filled") { model.open(entry) }
         OpenInSplitButtons(entry: entry)
+        Divider()
+        if node.isDirectory {
+            Button("New File") { model.begin(.file, at: node.url) }
+            Button("New Folder") { model.begin(.folder, at: node.url) }
+        }
+        Button("Rename") { model.begin(.rename, at: node.url) }
+        Button("Duplicate") { model.begin(.duplicate, at: node.url) }
+        Button("Move to Trash", role: .destructive) { model.begin(.trash, at: node.url) }
     }
 }
 
@@ -129,9 +141,25 @@ struct FileContent: View {
     @EnvironmentObject private var model: IPadModel
     let url: URL
     let pane: MainAreaLayout.PaneID?
+    @State private var selection: TextSelection?
+    @State private var readOnlyRange: NSRange?
 
     var body: some View {
         content.task(id: url) { model.ensureLoaded(url) }
+            .onChange(of: model.searchTarget?.match, initial: true) { revealMatch() }
+            .onChange(of: model.buffers[url] != nil) { revealMatch() }
+    }
+
+    private func revealMatch() {
+        guard let target = model.searchTarget, target.url == url, let buffer = model.buffers[url] else { return }
+        model.searchTarget = nil
+        let text = buffer.text as NSString
+        let match = target.match
+        let line = LineIndex(text).contentRange(forLine: match.line, in: text)
+        let range = NSRange(location: line.location + match.column - 1, length: match.utf16Length)
+        guard let indices = Range(range, in: buffer.text) else { return }
+        if buffer.canWrite { selection = TextSelection(range: indices) }
+        else { readOnlyRange = range }
     }
 
     @ViewBuilder
@@ -155,7 +183,7 @@ struct FileContent: View {
                 if model.previews.contains(url) {
                     MarkdownPreview(text: buffer.text)
                 } else if buffer.canWrite {
-                    TextEditor(text: model.binding(for: url))
+                    TextEditor(text: model.binding(for: url), selection: $selection)
                         .font(.system(.body, design: .monospaced))
                         .autocorrectionDisabled()
                         .textInputAutocapitalization(.never)
@@ -168,16 +196,35 @@ struct FileContent: View {
                             .font(.callout).foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity).padding(.vertical, 6)
                             .background(.bar)
-                        ScrollView {
-                            Text(buffer.text)
-                                .font(.system(.body, design: .monospaced))
-                                .textSelection(.enabled)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding()
-                        }
+                        ReadOnlyText(text: buffer.text, range: readOnlyRange)
                     }
                 }
             }
+        }
+    }
+}
+
+private struct ReadOnlyText: UIViewRepresentable {
+    let text: String
+    let range: NSRange?
+
+    final class Coordinator { var shown: NSRange? }
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeUIView(context: Context) -> UITextView {
+        let view = UITextView()
+        view.isEditable = false
+        view.font = .monospacedSystemFont(ofSize: UIFont.preferredFont(forTextStyle: .body).pointSize, weight: .regular)
+        view.adjustsFontForContentSizeCategory = true
+        return view
+    }
+
+    func updateUIView(_ view: UITextView, context: Context) {
+        if view.text != text { view.text = text }
+        if let range, range != context.coordinator.shown, NSMaxRange(range) <= view.textStorage.length {
+            context.coordinator.shown = range
+            view.selectedRange = range
+            view.scrollRangeToVisible(range)
         }
     }
 }
