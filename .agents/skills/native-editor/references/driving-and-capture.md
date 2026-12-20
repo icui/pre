@@ -38,3 +38,9 @@ System Events can't see an open context menu (neither `UI elements` of the proce
 ## The `pre` shell command
 
 `Resources/pre` (bundled as `Contents/Resources/pre`) is a `/bin/sh` script that resolves its own symlink to find the app and runs `open -a <app> <absolute paths>`; the app routes them in `WorkspaceRegistry.openFromOutside`. Pre Dev's command is `pre-dev` (Settings › Environment › Shell Command), so it never replaces the human's `pre`. To test without the admin prompt, link it from a scratch folder (`ln -s "…/build/Pre Dev.app/Contents/Resources/pre" /tmp/x/bin/pre-dev`) and never write to `/usr/local/bin`.
+
+## iPad simulator keyboard navigation
+
+With the iPadOS 27.3 simulator, use `open -a DeviceHub` after launching the fixture. System Events sees process `DeviceHub` and Core Graphics reports window owner `Device Hub`. Enable Device › Keyboard › Keyboard Capture before testing ⌘L. Otherwise Device Hub can take the shortcut for Lock. Restore the original capture setting afterward.
+
+Run `scripts/launch-ipad-sim.sh build/PreiPad.app -PreiPadFixture sample -PreiPadLayout split` to start with Help over README and the project folder. Close Help, toggle README preview, then use ⌘L to select README from the other pane. Check that Return focuses the existing pane. Drag the divider and relaunch with just `-PreiPadFixture sample` to check the saved proportions and recent entries. Passing `-PreiPadLayout split` again rebuilds the split.

@@ -12,8 +12,8 @@
   "order" : 20,
   "priority" : "normal",
   "schemaVersion" : 1,
-  "status" : "started",
+  "status" : "done",
   "title" : "[Deep] Share local Projects, panes and command navigation",
-  "updatedAt" : "2026-12-19T16:23:36.761Z",
-  "updatedBy" : "human"
+  "updatedAt" : "2026-12-19T23:59:43.864Z",
+  "updatedBy" : "agent:codex"
 }

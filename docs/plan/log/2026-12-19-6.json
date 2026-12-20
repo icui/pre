@@ -1,0 +1,13 @@
+{
+  "archived" : false,
+  "body" : "Mac and iPad share workspace presentation and command routing while keeping pane placement, history, layout and focus local. Documented Device Hub keyboard capture and fixture checks in the native-editor skill. scripts/build-app.sh and scripts/build-ipad-sim.sh passed. In Pre Dev and the iPad simulator, offline fixtures showed Markdown previews, splits, utility popups and command navigation. Reopening README focused its existing pane without duplicating it. Recents survived relaunch on both clients. On iPad, dragging the divider changed pane widths and the saved proportions survived relaunch. Verified keyboard focus with ⌘L, typing and Return. Repeat interaction checks on a physical iPad in step 43.",
+  "createdAt" : "2026-12-19T23:59:44.154Z",
+  "id" : "2026-12-19-6",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+    "2"
+  ],
+  "title" : "Verified shared local workspace navigation on both clients",
+  "updatedAt" : "2026-12-19T23:59:44.154Z",
+  "updatedBy" : "agent:codex"
+}
