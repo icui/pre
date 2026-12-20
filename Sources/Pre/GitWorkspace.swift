@@ -474,7 +474,7 @@ extension WorkspaceWindowModel {
 
         let diffBudget = 8000
         var files: [CommitMessageFileSummary]
-        var diffParts: [String] = []
+        var rawDiffParts: [String] = []
         if amend {
             let hasParent = await gitCommand(["rev-parse", "--verify", "-q", "HEAD~1"], at: git.root).outcome.isSuccess
             let base = hasParent ? "HEAD~1" : "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
@@ -491,7 +491,7 @@ extension WorkspaceWindowModel {
             }
             let diffOutput = await gitCommand(["diff"] + cachedFlag + ["--no-ext-diff", "--unified=1", base], at: git.root)
             if !diffOutput.stdoutText.isEmpty {
-                diffParts.append(CommitDiffBudgeter.budget(diffOutput.stdoutText, maxTotalChars: diffBudget))
+                rawDiffParts.append(diffOutput.stdoutText)
             }
         } else {
             files = includedChanges.map { change in
@@ -529,7 +529,7 @@ extension WorkspaceWindowModel {
             if plan.scope == .staged {
                 let output = await gitCommand(["diff", "--cached", "--no-ext-diff", "--unified=1"], at: git.root)
                 if !output.stdoutText.isEmpty {
-                    diffParts.append(CommitDiffBudgeter.budget(output.stdoutText, maxTotalChars: diffBudget))
+                    rawDiffParts.append(output.stdoutText)
                 }
             } else {
                 let diffArgs = git.head != nil
@@ -537,45 +537,30 @@ extension WorkspaceWindowModel {
                     : ["diff", "--cached", "--no-ext-diff", "--unified=1"]
                 let output = await gitCommand(diffArgs, at: git.root)
                 if !output.stdoutText.isEmpty {
-                    diffParts.append(CommitDiffBudgeter.budget(output.stdoutText, maxTotalChars: diffBudget))
+                    rawDiffParts.append(output.stdoutText)
                 }
             }
         }
 
         if plan.scope == .all {
             let untracked = includedChanges.filter { $0.worktree == "?" }
-            var remaining = max(0, diffBudget - diffParts.joined(separator: "\n").count)
-            for change in untracked.prefix(6) where remaining > 120 {
+            for change in untracked.prefix(6) {
                 let url = git.root.appending(path: change.path)
                 guard let data = try? Data(contentsOf: url, options: .mappedIfSafe),
-                      !data.prefix(1024).contains(0),
-                      let text = String(data: data.prefix(min(remaining, 800)), encoding: .utf8) else { continue }
-                let snippet = "New file \(change.path):\n\(text)"
-                diffParts.append(snippet)
-                remaining -= snippet.count
+                      !data.prefix(1024).contains(0) else { continue }
+                let text = String(decoding: data.prefix(2000), as: UTF8.self)
+                rawDiffParts.append("New file \(change.path):\n\(text)")
             }
         }
 
+        let diffExcerpt = CommitDiffBudgeter.budget(rawDiffParts.joined(separator: "\n"), maxTotalChars: diffBudget)
         let recentSubjects = (amend ? git.commits.dropFirst() : git.commits[...]).prefix(5).map(\.title)
-        let includedPaths = Set(files.map(\.path))
-        let contextHint: String? = {
-            // The most recently used chat that edited these files, not the first one started.
-            let touching = chats.sessions.filter { session in
-                session.reviews.flatMap(\.changes).contains { includedPaths.contains($0.path) }
-            }
-            guard let session = touching.max(by: { ($0.lastUsedAt ?? 0) < ($1.lastUsedAt ?? 0) }) else { return nil }
-            if let stepID = session.stepID, let step = planStore?.document?.step(id: stepID) {
-                return "Plan step \(step.id): \(step.title)"
-            }
-            return "Recent chat: \(session.title)"
-        }()
         return CommitMessageRequest(
             branch: git.status.branch,
             files: files,
-            diffExcerpt: diffParts.joined(separator: "\n"),
+            diffExcerpt: diffExcerpt,
             recentCommitSubjects: recentSubjects,
-            isAmend: amend,
-            contextHint: contextHint
+            isAmend: amend
         )
     }
 

@@ -1256,31 +1256,25 @@ public struct CommitMessageRequest: Equatable, Hashable, Sendable {
     public let diffExcerpt: String
     public let recentCommitSubjects: [String]
     public let isAmend: Bool
-    /// Optional 1-line background hint (e.g. linked plan step or agent chat title that edited these files).
-    public let contextHint: String?
 
     public init(
         branch: String? = nil,
         files: [CommitMessageFileSummary],
         diffExcerpt: String,
         recentCommitSubjects: [String] = [],
-        isAmend: Bool = false,
-        contextHint: String? = nil
+        isAmend: Bool = false
     ) {
         self.branch = branch
         self.files = files
         self.diffExcerpt = diffExcerpt
         self.recentCommitSubjects = recentCommitSubjects
         self.isAmend = isAmend
-        self.contextHint = contextHint?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == true
-            ? nil : contextHint?.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     public var cacheKey: String {
         var parts: [String] = [
             branch ?? "-",
             isAmend ? "amend" : "commit",
-            contextHint ?? "-",
             recentCommitSubjects.prefix(5).joined(separator: ";")
         ]
         for file in files {
@@ -1312,12 +1306,12 @@ public enum CommitDiffBudgeter {
     public static func budget(
         _ rawDiff: String,
         maxTotalChars: Int = 6000,
-        minPerFileChars: Int = 600
+        minPerFileChars: Int = 160
     ) -> String {
         let trimmed = rawDiff.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, maxTotalChars > 0 else { return "" }
 
-        // Split into per-file sections starting at `diff --git `.
+        // Split into per-file sections starting at `diff --git ` or `New file `.
         var sections: [(path: String, lines: [Substring])] = []
         var currentPath = ""
         var currentLines: [Substring] = []
@@ -1333,6 +1327,12 @@ public enum CommitDiffBudgeter {
                 } else {
                     currentPath = String(line)
                 }
+            } else if line.hasPrefix("New file "), line.hasSuffix(":") {
+                if !currentLines.isEmpty {
+                    sections.append((currentPath, currentLines))
+                }
+                currentLines = [line]
+                currentPath = String(line.dropFirst("New file ".count).dropLast())
             } else {
                 currentLines.append(line)
             }
@@ -1344,23 +1344,46 @@ public enum CommitDiffBudgeter {
 
         let signalSections = sections.filter { !isNoisyPath($0.path) }
         let chosen = signalSections.isEmpty ? sections : signalSections
-        let perFileCap = max(minPerFileChars, maxTotalChars / max(1, chosen.count))
+
+        // Strip low-signal diff header lines first so water-filling knows each file's real size.
+        let cleanedSections: [[Substring]] = chosen.map { section in
+            section.lines.filter { line in
+                !(line.hasPrefix("index ") || line.hasPrefix("--- ") || line.hasPrefix("+++ "))
+            }
+        }
+        let sectionLengths = cleanedSections.map { lines in
+            lines.reduce(0) { $0 + $1.count + 1 }
+        }
+
+        // Water-fill budget: short files take only what they need, leaving extra room for larger files.
+        var caps = Array(repeating: 0, count: cleanedSections.count)
+        let orderBySize = sectionLengths.indices.sorted { sectionLengths[$0] < sectionLengths[$1] }
+        var remainingBudget = maxTotalChars
+        var remainingCount = orderBySize.count
+        for idx in orderBySize {
+            let fairShare = max(minPerFileChars, remainingBudget / max(1, remainingCount))
+            let allocated = min(sectionLengths[idx], fairShare)
+            caps[idx] = allocated
+            remainingBudget = max(0, remainingBudget - allocated)
+            remainingCount -= 1
+        }
 
         var outputParts: [String] = []
         var used = 0
-        for section in chosen {
+        for (idx, lines) in cleanedSections.enumerated() {
             let remaining = maxTotalChars - used
             if remaining < 80 { break }
-            let fileCap = min(perFileCap, remaining)
+            let fileCap = min(caps[idx], remaining)
             var kept: [Substring] = []
             var fileLen = 0
             var truncatedFile = false
-            for line in section.lines {
-                if line.hasPrefix("index ") || line.hasPrefix("--- ") || line.hasPrefix("+++ ") {
-                    continue
-                }
+            for line in lines {
                 let cost = line.count + 1
                 if fileLen + cost > fileCap, !kept.isEmpty {
+                    let room = fileCap - fileLen - 1
+                    if kept.count == 1, room > 0 {
+                        kept.append(line.prefix(room))
+                    }
                     truncatedFile = true
                     break
                 }
@@ -1369,7 +1392,6 @@ public enum CommitDiffBudgeter {
             }
             if truncatedFile {
                 kept.append("  [file diff truncated]")
-                fileLen += 24
             }
             let block = kept.joined(separator: "\n")
             outputParts.append(block)

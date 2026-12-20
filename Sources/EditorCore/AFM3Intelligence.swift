@@ -666,9 +666,6 @@ public final class AFM3InterfaceIntelligence: InterfaceIntelligenceProvider, @un
         if request.isAmend {
             promptLines.append("Amending last commit: yes")
         }
-        if let hint = request.contextHint, !hint.isEmpty {
-            promptLines.append("Context: \(sanitizeSingleLine(hint, maxLength: 100))")
-        }
         if !request.recentCommitSubjects.isEmpty {
             promptLines.append("Recent commit subjects (for style reference):")
             for subject in request.recentCommitSubjects.prefix(5) {
@@ -676,8 +673,11 @@ public final class AFM3InterfaceIntelligence: InterfaceIntelligenceProvider, @un
             }
         }
         if !request.files.isEmpty {
+            let listedFiles: [CommitMessageFileSummary] = request.files.count > maxFiles
+                ? Array(request.files.sorted { ($0.addedLines + $0.removedLines) > ($1.addedLines + $1.removedLines) }.prefix(maxFiles))
+                : request.files
             promptLines.append("Changed files (\(request.files.count)):")
-            for file in request.files.prefix(maxFiles) {
+            for file in listedFiles {
                 var statParts: [String] = []
                 if file.addedLines > 0 { statParts.append("+\(file.addedLines)") }
                 if file.removedLines > 0 { statParts.append("-\(file.removedLines)") }
@@ -716,7 +716,8 @@ public final class AFM3InterfaceIntelligence: InterfaceIntelligenceProvider, @un
             let session = LanguageModelSession(
                 model: SystemLanguageModel.default,
                 instructions: """
-                Write a concise, accurate Git commit message based strictly on the provided file list and diff.
+                Write a concise, accurate Git commit message that summarizes the entire commit based strictly on the provided file list and diff.
+                Cover the overall change across all listed files rather than focusing on a single file or minor tweak.
                 Use imperative mood for the subject line (for example: "Add commit message generator", "Fix sidebar scroll offset").
                 Keep the subject under 72 characters with no trailing period, quotes, or markdown.
                 Leave body empty for small or single-purpose changes; only add a short body when multiple distinct changes need summarizing.
