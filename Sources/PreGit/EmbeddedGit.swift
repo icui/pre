@@ -123,6 +123,11 @@ public final class GitRepository {
         return GitRepository(repository!)
     }
 
+    /// The Git directory, such as `<root>/.git`.
+    public var gitDirectory: URL {
+        URL(fileURLWithPath: String(cString: git_repository_path(pointer)), isDirectory: true)
+    }
+
     public var workingDirectory: URL? {
         git_repository_workdir(pointer).map { URL(fileURLWithPath: String(cString: $0), isDirectory: true) }
     }

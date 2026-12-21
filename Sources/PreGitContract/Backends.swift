@@ -43,6 +43,14 @@ struct ServiceBackend: GitContractBackend {
                 return try await git.branches().map { branch in
                     "\(branch.isHead ? "*" : " ") \(branch.name)" + (branch.upstream.map { " -> \($0)" } ?? "")
                 }.sorted { byteOrder(String($0.dropFirst(2)), String($1.dropFirst(2))) }
+            case .lineStats:
+                return try await [true, false].asyncFlatMap { staged in
+                    try await git.lineStats(staged: staged).sorted { byteOrder($0.key, $1.key) }.map { path, stat in
+                        "\(staged ? "staged" : "unstaged") \(escaped(path)) +\(stat.added) -\(stat.removed)"
+                    }
+                }
+            case .mergeMessage:
+                return try await git.mergeMessage().map { $0.split(separator: "\n", omittingEmptySubsequences: false).map(String.init) } ?? ["(none)"]
             case .conflicts:
                 return try await git.conflicts().map { conflict in
                     "\(escaped(conflict.path)) " + conflict.sides.map { "\($0.stage):\($0.mode):\($0.id)" }.joined(separator: " ")
@@ -67,6 +75,8 @@ struct ServiceBackend: GitContractBackend {
                 try await git.discardHunk(try await hunk(path, index, staged: false, git))
             case .commit(let message, let scope):
                 _ = try await git.commit(message, GitCommitRequest(scope: scope))
+            case .takeSide(let path, let ours):
+                try await git.takeConflictSide(try await changes([path], git)[0], ours ? .ours : .theirs)
             case .createBranch(let name):
                 try await git.createBranch(name)
             case .switchBranch(let name):
@@ -91,7 +101,7 @@ struct ServiceBackend: GitContractBackend {
         do { return try await body() } catch let error as GitServiceError {
             switch error {
             case .refused(let m): throw ContractError.refused(m)
-            case .failed(let m), .unmerged(let m), .pushRejected(let m): throw ContractError.failed(m)
+            case .failed(let m), .unmerged(let m), .pushRejected(let m), .dirty(let m): throw ContractError.failed(m)
             case .unsupported(let m): throw ContractError.notImplemented(m)
             }
         }
@@ -168,4 +178,12 @@ extension ServiceBackend {
         })
     }
 #endif
+}
+
+extension Array {
+    func asyncFlatMap<T>(_ transform: (Element) async throws -> [T]) async rethrows -> [T] {
+        var result: [T] = []
+        for element in self { result += try await transform(element) }
+        return result
+    }
 }

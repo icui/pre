@@ -22,6 +22,17 @@ import Testing
         return await ProcessRunner.shared.startBuffered(request).wait()
     }
 
+    /// The worktree service on `dir`, running Git with the same fixed environment.
+    private func service(_ dir: URL) -> HostGitService {
+        HostGitService(root: dir) { args, stdin, environment in
+            await git(Array(args.dropFirst(2)), in: dir)
+        }
+    }
+
+    private func failure(_ body: () async throws -> Void) async -> GitServiceError? {
+        do { try await body(); return nil } catch { return error as? GitServiceError ?? .failed("\(error)") }
+    }
+
     @Test func parsesPorcelainZAndNewlineFormats() {
         let porcelain = """
         worktree /tmp/my repo
@@ -244,12 +255,7 @@ import Testing
         #expect(req.branchName == "pre/agent/run-01")
         #expect(req.destination.path == "/Users/dev/project-worktrees/run-01")
         #expect(req.lockReason == "Pre agent run run-01")
-        #expect(
-            req.addArguments == [
-                "worktree", "add", "--lock", "--reason", "Pre agent run run-01",
-                "-b", "pre/agent/run-01", "--", "/Users/dev/project-worktrees/run-01", "main",
-            ]
-        )
+        #expect(req.baseRef == "main")
     }
 
     @Test func mergeCherryPickAndWorktreeCommands() {
@@ -335,29 +341,29 @@ import Testing
         #expect(await git(addDirty, in: mainRepo).outcome.isSuccess)
         try "unsaved\n".write(to: dirtyURL.appending(path: "scratch.txt"), atomically: true, encoding: .utf8)
 
-        let refused = await git(GitWorktree.removeArguments(path: dirtyURL.path), in: mainRepo)
-        #expect(!refused.outcome.isSuccess)
-        #expect(GitWorktree.failedAsDirty(refused.stderrText))
-
-        let forced = await git(GitWorktree.removeArguments(path: dirtyURL.path, force: true), in: mainRepo)
-        #expect(forced.outcome.isSuccess, "\(forced.stderrText)")
+        let worktrees = service(mainRepo)
+        let refused = await failure { try await worktrees.removeWorktree(path: dirtyURL.path, force: false) }
+        guard case .dirty = refused else { Issue.record("expected dirty, got \(String(describing: refused))"); return }
+        #expect(await failure { try await worktrees.removeWorktree(path: dirtyURL.path, force: true) } == nil)
 
         // 5. Step 20 hook: isolated agent worktree is created locked, refuses remove until unlocked.
         let isolated = IsolatedWorktreeRequest.make(runID: "agent-1", mainCheckout: mainRepo)
         try FileManager.default.createDirectory(at: isolated.destination.deletingLastPathComponent(), withIntermediateDirectories: true)
-        let isoAdd = try #require(isolated.addArguments)
-        #expect(await git(isoAdd, in: mainRepo).outcome.isSuccess)
+        #expect(await failure {
+            try await worktrees.addWorktree(destination: isolated.destination.path,
+                                            mode: .newBranch(name: isolated.branchName, startPoint: isolated.baseRef),
+                                            lockReason: isolated.lockReason)
+        } == nil)
 
-        let isoList = GitWorktree.parse(porcelainZ: await git(GitWorktree.listArguments, in: mainRepo).stdout)
+        let isoList = try await worktrees.worktrees()
         let isoTree = try #require(isoList.first { $0.matches(folder: isolated.destination) })
         #expect(isoTree.isLocked)
         #expect(isoTree.lockedReason == "Pre agent run agent-1")
 
-        let lockedRemove = await git(isolated.removeArguments(force: true), in: mainRepo)
-        #expect(!lockedRemove.outcome.isSuccess)
-        #expect(GitWorktree.failedAsLocked(lockedRemove.stderrText))
+        let lockedRemove = await failure { try await worktrees.removeWorktree(path: isolated.destination.path, force: true) }
+        #expect(lockedRemove.map { GitWorktree.failedAsLocked($0.message) } == true)
 
-        #expect(await git(isolated.unlockArguments, in: mainRepo).outcome.isSuccess)
-        #expect(await git(isolated.removeArguments(), in: mainRepo).outcome.isSuccess)
+        #expect(await failure { try await worktrees.unlockWorktree(path: isolated.destination.path) } == nil)
+        #expect(await failure { try await worktrees.removeWorktree(path: isolated.destination.path, force: false) } == nil)
     }
 }

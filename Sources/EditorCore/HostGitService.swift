@@ -4,7 +4,7 @@ import PreExecution
 /// `GitService` on the host's `git` executable (Mac, and later Pre Server). Builds every
 /// argument list itself and parses Git's machine-readable output; the caller only runs the
 /// process, so the Mac app keeps its own process runner and login-shell environment.
-public struct HostGitService: GitService {
+public struct HostGitService: GitService, GitWorktrees {
     /// Runs `git` in `root` with these arguments (already including `--literal-pathspecs`),
     /// `stdin` and environment additions.
     public typealias Run = @Sendable (_ arguments: [String], _ stdin: Data?, _ environment: [String: String]) async -> ProcessOutput
@@ -166,6 +166,28 @@ public struct HostGitService: GitService {
         return result
     }
 
+    public func lineStats(staged: Bool) async throws -> [String: GitLineStat] {
+        GitLineStat.parse(numstatZ: try await read(["diff"] + (staged ? ["--cached"] : []) + ["--numstat", "-z"]))
+    }
+
+    public func mergeMessage() async throws -> String? {
+        let path = String(decoding: try await read(["rev-parse", "--git-path", "MERGE_MSG"]), as: UTF8.self)
+            .trimmingCharacters(in: .newlines)
+        let file = path.hasPrefix("/") ? URL(fileURLWithPath: path) : root.appending(path: path)
+        return (try? String(contentsOf: file, encoding: .utf8)).map(GitOperation.mergeMessage)
+    }
+
+    /// The repository whose working tree contains `folder`, or nil when there is none. `run`
+    /// runs Git in `folder`. Other failures throw Git's message.
+    public static func repositoryRoot(containing folder: URL, run: Run) async throws -> URL? {
+        let output = await run(GitRead.arguments(["rev-parse", "--show-toplevel"]), nil, readEnvironment)
+        guard output.outcome.isSuccess else {
+            if output.stderrText.contains("not a git repository") { return nil }
+            throw GitServiceError.failed(message(output))
+        }
+        return URL(filePath: output.stdoutText.trimmingCharacters(in: .newlines))
+    }
+
     // MARK: Writes
 
     public func stage(_ changes: [GitChange]) async throws {
@@ -203,9 +225,9 @@ public struct HostGitService: GitService {
 
     public func undoCommit(previous: String?) async throws {
         if let previous {
-            try await write(["reset", "--soft", try GitName.checked(previous, "commit")])
+            try await write(["reset", "--soft", try GitName.checked(previous, "commit")], checked: false)
         } else {
-            try await write(["update-ref", "-d", "HEAD"])
+            try await write(["update-ref", "-d", "HEAD"], checked: false)
         }
     }
 
@@ -221,7 +243,7 @@ public struct HostGitService: GitService {
 
     public func deleteBranch(_ name: String, force: Bool) async throws {
         do {
-            try await write(["branch", force ? "-D" : "-d", "--", name])
+            try await write(["branch", force ? "-D" : "-d", "--", name], checked: false)
         } catch GitServiceError.failed(let message) where !force && message.contains("is not fully merged") {
             throw GitServiceError.unmerged(message)
         }
@@ -251,16 +273,55 @@ public struct HostGitService: GitService {
         try await write(operation.abortArguments)
     }
 
+    public func takeConflictSide(_ change: GitChange, _ choice: GitConflictChoice) async throws {
+        let deleted = (choice == .ours ? change.index : change.worktree) == "D"
+        try await write(deleted ? ["rm", "--quiet", "--", change.path]
+                                : ["checkout", choice == .ours ? "--ours" : "--theirs", "--", change.path])
+    }
+
     public func continueOperation() async throws {
         guard let operation = try await operation() else { throw GitServiceError.failed("No rebase or cherry-pick is in progress.") }
         guard let args = operation.continueArguments else { throw GitServiceError.failed("A merge concludes with Commit.") }
         try await write(args)
     }
 
+    // MARK: Worktrees
+
+    public func worktrees() async throws -> [GitWorktree] {
+        GitWorktree.parse(porcelainZ: try await read(GitWorktree.listArguments))
+    }
+
+    public func addWorktree(destination: String, mode: GitWorktree.CreateMode, lockReason: String?) async throws {
+        guard let args = GitWorktree.addArguments(destination: destination, mode: mode, lockReason: lockReason) else {
+            throw GitServiceError.failed("Enter a valid branch name and folder path.")
+        }
+        try await write(args)
+    }
+
+    public func removeWorktree(path: String, force: Bool) async throws {
+        do {
+            try await write(GitWorktree.removeArguments(path: path, force: force))
+        } catch GitServiceError.failed(let message) where !force && GitWorktree.failedAsDirty(message) {
+            throw GitServiceError.dirty(message)
+        }
+    }
+
+    public func lockWorktree(path: String, reason: String?) async throws {
+        try await write(GitWorktree.lockArguments(path: path, reason: reason), checked: false)
+    }
+
+    public func unlockWorktree(path: String) async throws {
+        try await write(GitWorktree.unlockArguments(path: path), checked: false)
+    }
+
+    public func pruneWorktrees() async throws {
+        try await write(GitWorktree.pruneArguments, checked: false)
+    }
+
     // MARK: Remotes
 
     public func fetch() async throws {
-        try await write(GitRemote.fetchArguments, remote: true)
+        try await write(GitRemote.fetchArguments, checked: false, remote: true)
     }
 
     public func pull() async throws {
@@ -275,7 +336,7 @@ public struct HostGitService: GitService {
                                          : "There’s no remote to push to: none is named origin.")
         }
         do {
-            try await write(args, remote: true)
+            try await write(args, checked: false, remote: true)
         } catch GitServiceError.failed(let message) {
             if !force, GitRemote.rejectedAsBehind(message) { throw GitServiceError.pushRejected(message) }
             guard try await destinationHasHead(status) else { throw GitServiceError.failed(message) }
@@ -294,8 +355,8 @@ public struct HostGitService: GitService {
         guard listed.outcome.isSuccess, listed.stdoutText.split(separator: "\n").contains(where: { $0 == "\(head)\t\(ref)" }) else {
             return false
         }
-        try await write(["update-ref", "refs/remotes/\(remote)/\(branch)", head])
-        if status.upstream.isEmpty { try await write(["branch", "--set-upstream-to=\(remote)/\(branch)"]) }
+        try await write(["update-ref", "refs/remotes/\(remote)/\(branch)", head], checked: false)
+        if status.upstream.isEmpty { try await write(["branch", "--set-upstream-to=\(remote)/\(branch)"], checked: false) }
         return true
     }
 
@@ -329,7 +390,9 @@ public struct HostGitService: GitService {
         return output.stdout
     }
 
-    /// `checked: false` skips the limitation check when the same write already made it.
+    /// The filter check runs before writes that read or write file contents. `checked: false`
+    /// skips it for writes that only touch refs, configuration or worktree records (fetch, push,
+    /// branch delete, soft reset, worktree lock, unlock and prune), and when the same write already made it.
     /// `remote` adds batch-mode SSH for commands that reach a remote.
     private func write(_ args: [String], stdin: Data? = nil, checked: Bool = true, remote: Bool = false) async throws {
         if checked { try await refuseIfLimited() }

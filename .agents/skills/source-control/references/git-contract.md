@@ -67,16 +67,16 @@ Host Git also lacks a feature when the filter program is missing. With `filter.l
 
 ## Results (2026-12-20)
 
-Git 2.54.0 (Apple Git-157), libgit2 1.9.8 macOS slice, 75 cases, run through the `GitService` adapters (step 7 added `partial.commit-tracked`, `renames.commit-all` and `partial.discard-hunk`).
+Git 2.54.0 (Apple Git-157), libgit2 1.9.8 macOS slice, 81 cases, run through the `GitService` adapters (step 7 added `partial.commit-tracked`, `renames.commit-all`, `partial.discard-hunk`, `merge-conflict.take-sides`, two merge-message reads and three line-count reads).
 
 | | pass | missing required | unsupported optional | deferred | fail or differs |
 |---|---|---|---|---|---|
-| Host | 69 | 1 | 2 | 3 | 0 |
-| Embedded | 61 | 3 | 8 | 3 | 0 |
+| Host | 75 | 1 | 2 | 3 | 0 |
+| Embedded | 66 | 4 | 8 | 3 | 0 |
 
 - **Host, missing required:** `unborn.snapshot`. `SnapshotTransfer.preview` needs a commit, and step 31 must add empty history.
 - **Host, unsupported optional:** `lfs.status` and `lfs.stage-commit`, because git-lfs isn't installed here.
-- **Embedded, missing required:** `merge-conflict.abort`, `rebase-conflict.continue` and `rebase-conflict.abort`. PreGit has no abort or rebase yet (step 12).
+- **Embedded, missing required:** `merge-conflict.abort`, `rebase-conflict.continue`, `rebase-conflict.abort` and `merge-conflict.take-sides`. PreGit has no abort, rebase or whole-file side yet (step 12).
 - **Embedded, unsupported optional:** hooks commit, LFS commit (configured and clone-style), submodule commit, and reftable and SHA-256 status and commit, all reported before writing.
 - **Embedded matches host byte for byte** on these: every status (including all unusual paths and conflict kinds), history, diff, branch and conflict read, all staging and hunk cases, commits (equal commit IDs, so message cleanup and merge parents agree), discard, branch create and switch, the refused switch, the locked index, merge resolution, and the snapshot commit IDs and staged trees. Embedded also passes `unborn.snapshot`.
 - Embedded reads status in the LFS fixture without the filter. That fixture holds pointer files, so it's correct there. With smudged content, embedded status would show modified files, so the UI must show the filters limitation in Changes too.

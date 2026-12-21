@@ -82,6 +82,17 @@ public struct EmbeddedGitService: GitService {
         }
     }
 
+    public func lineStats(staged: Bool) async throws -> [String: GitLineStat] {
+        try withRepository { try $0.lineStats(staged: staged).mapValues { GitLineStat(added: $0.added, removed: $0.removed) } }
+    }
+
+    public func mergeMessage() async throws -> String? {
+        try withRepository { repository in
+            (try? String(contentsOf: repository.gitDirectory.appending(path: "MERGE_MSG"), encoding: .utf8))
+                .map(GitOperation.mergeMessage)
+        }
+    }
+
     public func conflicts() async throws -> [GitConflict] {
         try withRepository { try $0.conflicts() }
     }
@@ -146,6 +157,10 @@ public struct EmbeddedGitService: GitService {
             .flatMap { $0.paths(side: $0.worktree) }
         guard !paths.isEmpty else { return }
         try write(.discard) { try $0.discard(paths) }
+    }
+
+    public func takeConflictSide(_ change: GitChange, _ choice: GitConflictChoice) async throws {
+        throw Self.later("Taking one side of a conflicted file")
     }
 
     public func abortOperation() async throws {

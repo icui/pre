@@ -267,6 +267,38 @@ extension GitRepository {
         return files
     }
 
+    /// Added and removed lines per path, as `git diff [--cached] --numstat` reports them: renames
+    /// detected (keyed by the new path, as status shows them) and binary files left out.
+    public func lineStats(staged: Bool) throws -> [String: (added: Int, removed: Int)] {
+        var options = git_diff_options()
+        try GitError.check(git_diff_options_init(&options, UInt32(GIT_DIFF_OPTIONS_VERSION)))
+        var diff: OpaquePointer?
+        if staged {
+            let tree = try headTree()
+            defer { if tree != nil { git_tree_free(tree) } }
+            try GitError.check(git_diff_tree_to_index(&diff, pointer, tree, nil, &options))
+        } else {
+            try GitError.check(git_diff_index_to_workdir(&diff, pointer, nil, &options))
+        }
+        defer { git_diff_free(diff) }
+        var find = git_diff_find_options()
+        try GitError.check(git_diff_find_options_init(&find, UInt32(GIT_DIFF_FIND_OPTIONS_VERSION)))
+        find.flags = GIT_DIFF_FIND_RENAMES.rawValue
+        try GitError.check(git_diff_find_similar(diff, &find))
+        var result: [String: (added: Int, removed: Int)] = [:]
+        for i in 0..<git_diff_num_deltas(diff) {
+            var patch: OpaquePointer?
+            try GitError.check(git_patch_from_diff(&patch, diff, i))
+            defer { git_patch_free(patch) }
+            guard let delta = git_patch_get_delta(patch)?.pointee, delta.flags & GIT_DIFF_FLAG_BINARY.rawValue == 0,
+                  let path = delta.new_file.path ?? delta.old_file.path else { continue }
+            var context = 0, added = 0, removed = 0
+            try GitError.check(git_patch_line_stats(&context, &added, &removed, patch))
+            result[String(cString: path)] = (added, removed)
+        }
+        return result
+    }
+
     /// One file's staged or unstaged patch as `git diff` prints it, for building hunk patches.
     /// `path` is literal. Empty when the file has no change on that side.
     public func patchText(for path: String, staged: Bool) throws -> Data {

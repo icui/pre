@@ -160,6 +160,12 @@ import Testing
         let refused = await failure { try await repo.stage([await change("assets/x.bin", in: dir)]) }
         #expect(refused?.contains("pre-no-such-filter-program") == true)
         #expect(await status(dir)["assets/x.bin"] == ".?")
+
+        // Writes that only touch refs or worktree records don't depend on the filter.
+        _ = await git(["commit", "-qm", "base"], in: dir)
+        _ = await git(["branch", "spare"], in: dir)
+        #expect(await failure { try await repo.deleteBranch("spare", force: false) } == nil)
+        #expect(await failure { try await repo.pruneWorktrees() } == nil)
     }
 
     @Test func discardsOneUnstagedHunk() async throws {

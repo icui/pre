@@ -201,9 +201,11 @@ extension WorkspaceWindowModel {
 
     /// Git for this window's repository: host Git through the window's process runner and
     /// login-shell environment.
-    var gitService: (any GitService)? {
-        guard let root = git?.root else { return nil }
-        return HostGitService(root: root, environment: { await AppEnvironmentStore.shared.environment() }) { args, stdin, environment in
+    var gitService: (any GitService)? { git.map { hostGit(at: $0.root) } }
+
+    /// Host Git for `root` (this repository, or one of its worktrees).
+    func hostGit(at root: URL) -> HostGitService {
+        HostGitService(root: root, environment: { await AppEnvironmentStore.shared.environment() }) { args, stdin, environment in
             await self.runProcess("git", arguments: args, workingDirectory: root,
                                   environmentAdditions: environment, stdin: stdin, refreshStatus: false)
         }
@@ -213,10 +215,23 @@ extension WorkspaceWindowModel {
     /// shows Git's message, or the limitation that refused the write, when it fails. `handle`
     /// may take over an error (returning true), such as offering a forced retry.
     @discardableResult
-    func runGitWrite<T>(handle: (GitServiceError) -> Bool = { _ in false },
+    func runGitWrite<T>(refreshStatus: Bool = true, handle: (GitServiceError) -> Bool = { _ in false },
                         _ body: (any GitService) async throws -> T) async -> T? {
-        guard let service = gitService else { return nil }
-        defer { refreshGit() }
+        guard let root = git?.root else { return nil }
+        return await performGitWrite(hostGit(at: root), refreshStatus: refreshStatus, handle: handle, body)
+    }
+
+    /// `runGitWrite` for worktree operations, which only host Git has.
+    @discardableResult
+    func runWorktreeWrite<T>(refreshStatus: Bool = true, handle: (GitServiceError) -> Bool = { _ in false },
+                             _ body: (any GitWorktrees) async throws -> T) async -> T? {
+        guard let root = git?.root else { return nil }
+        return await performGitWrite(hostGit(at: root), refreshStatus: refreshStatus, handle: handle, body)
+    }
+
+    private func performGitWrite<S: Sendable, T>(_ service: S, refreshStatus: Bool, handle: (GitServiceError) -> Bool,
+                                       _ body: (S) async throws -> T) async -> T? {
+        defer { if refreshStatus { refreshGit() } }
         do {
             let result = try await body(service)
             gitActionError = nil
@@ -228,27 +243,6 @@ extension WorkspaceWindowModel {
             gitActionError = error.localizedDescription
             return nil
         }
-    }
-
-    /// A Git command the user asked for. Unlike background reads it may take the index lock;
-    /// it refreshes status when done and reports Git's message if it fails.
-    @discardableResult
-    func runGitAction(_ args: [String], stdin: Data? = nil, environment: [String: String] = [:], refreshStatus: Bool = true) async -> Bool {
-        guard let root = git?.root else { return false }
-        // No editor can open without a terminal; `true` accepts Git's prepared message.
-        let output = await runProcess("git", arguments: ["--literal-pathspecs", "--no-pager"] + args,
-                                      workingDirectory: root, environmentAdditions: [
-                                        "GIT_TERMINAL_PROMPT": "0", "LC_ALL": "C", "GIT_EDITOR": "true"
-                                      ].merging(environment) { $1 }, stdin: stdin, refreshStatus: refreshStatus)
-        if output.outcome.isSuccess {
-            gitActionError = nil
-        } else {
-            let message = [output.stderrText, output.stdoutText]
-                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-                .first { !$0.isEmpty }
-            gitActionError = message ?? "git \(args.first ?? "") failed (\(output.outcome))."
-        }
-        return output.outcome.isSuccess
     }
 
     var autoGenerateCommitMessageEnabled: Bool {
@@ -1050,44 +1044,45 @@ extension WorkspaceWindowModel {
                 try? await Task.sleep(for: .milliseconds(200))
             }
             guard !Task.isCancelled else { return }
-            let probe = await gitCommand(["rev-parse", "--show-toplevel"], at: mainFolder)
-            guard !Task.isCancelled else { return }
-            guard probe.outcome.isSuccess else {
+            let root: URL
+            do {
+                let found = try await HostGitService.repositoryRoot(containing: mainFolder) { args, stdin, environment in
+                    await self.runProcess("git", arguments: args, workingDirectory: mainFolder,
+                                          environmentAdditions: environment, stdin: stdin, refreshStatus: false)
+                }
+                guard !Task.isCancelled else { return }
+                guard let found else {
+                    git = nil
+                    gitProblem = ""
+                    pruneUnavailableGitEntries()
+                    refreshGitHub()
+                    return
+                }
+                root = found
+            } catch {
+                guard !Task.isCancelled else { return }
                 git = nil
-                gitProblem = probe.stderrText.contains("not a git repository") ? "" : probe.stderrText
+                gitProblem = (error as? GitServiceError)?.message ?? error.localizedDescription
                 pruneUnavailableGitEntries()
                 refreshGitHub()
                 return
             }
-            let root = URL(filePath: String(probe.stdoutText.dropLast()))
-            let result = await gitCommand(["status", "--porcelain=v2", "-z", "--branch", "-uall"], at: root)
-            guard !Task.isCancelled else { return }
-            guard result.outcome.isSuccess else {
-                gitProblem = result.stderrText
+            let service = hostGit(at: root)
+            let status: GitStatus
+            do { status = try await service.status() } catch {
+                guard !Task.isCancelled else { return }
+                gitProblem = (error as? GitServiceError)?.message ?? error.localizedDescription
                 pendingAutoCommitMessageAfterAgentEdit = false
                 return
             }
-            let status = GitStatus(porcelain: result.stdout)
-            var commits: [SmartEntry] = []
-            if status.oid != "(initial)" {
-                let log = await gitCommand(["log", "-\(SettingKey.loadedCommitCount)", "-z", "--format=%H%x00%s"], at: root)
-                var fields = log.stdout.split(separator: 0, omittingEmptySubsequences: false).makeIterator()
-                while let hash = fields.next(), let subject = fields.next() {
-                    let sha = String(decoding: hash, as: UTF8.self)
-                    commits.append(.init(id: "git-commit/" + sha, kind: .commit,
-                                         title: subject.isEmpty ? "Untitled commit" : String(decoding: subject, as: UTF8.self)))
-                }
+            guard !Task.isCancelled else { return }
+            let commits: [SmartEntry] = ((try? await service.history(limit: SettingKey.loadedCommitCount)) ?? []).map { entry in
+                SmartEntry(id: "git-commit/" + entry.id, kind: .commit, title: entry.subject.isEmpty ? "Untitled commit" : entry.subject)
             }
-            let refs = await gitCommand(GitBranch.listArguments, at: root)
-            let branches = refs.outcome.isSuccess ? GitBranch.names(refs.stdout) : []
-            let remotes = GitRemote.remotes(await gitCommand(["remote"], at: root).stdoutText)
-            let paths = await gitCommand(GitOperation.probeArguments, at: root).stdoutText
-                .split(separator: "\n").map(String.init)
-            let operation = GitOperation.inProgress(paths: paths) {
-                FileManager.default.fileExists(atPath: $0.hasPrefix("/") ? $0 : root.appending(path: $0).path)
-            }
-            let wtOutput = await gitCommand(GitWorktree.listArguments, at: root)
-            let worktrees = wtOutput.outcome.isSuccess ? GitWorktree.parse(porcelainZ: wtOutput.stdout) : []
+            let branches = ((try? await service.branches()) ?? []).map(\.name)
+            let remotes = (try? await service.remotes()) ?? []
+            let operation = try? await service.operation()
+            let worktrees = (try? await service.worktrees()) ?? []
             let removing = worktreeCreationState.removingPaths
             var worktreeChangeCounts: [String: Int] = [:]
             var othersToCheck: [GitWorktree] = []
@@ -1102,9 +1097,7 @@ extension WorkspaceWindowModel {
                 let counts = await withTaskGroup(of: (String, Int?).self) { group in
                     for wt in othersToCheck {
                         group.addTask {
-                            let wtStatus = await self.gitCommand(["status", "--porcelain=v2", "-z", "-uall"], at: wt.url)
-                            guard wtStatus.outcome.isSuccess else { return (wt.path, nil) }
-                            return (wt.path, GitStatus(porcelain: wtStatus.stdout).changes.count)
+                            (wt.path, try? await self.hostGit(at: wt.url).status().changes.count)
                         }
                     }
                     var result: [String: Int] = [:]
@@ -1116,17 +1109,13 @@ extension WorkspaceWindowModel {
                 for (path, count) in counts { worktreeChangeCounts[path] = count }
             }
             var mergeMessage: String?
-            if operation == .merge, git?.operation != .merge, GitCommit.isBlank(commitMessage),
-               let file = paths.first.map({ $0.hasPrefix("/") ? URL(filePath: $0) : root.appending(path: $0) }),
-               let text = try? String(contentsOf: file.deletingLastPathComponent().appending(path: "MERGE_MSG"), encoding: .utf8) {
-                mergeMessage = GitOperation.mergeMessage(text)
+            if operation == .merge, git?.operation != .merge, GitCommit.isBlank(commitMessage) {
+                mergeMessage = (try? await service.mergeMessage()) ?? nil
             }
             let hasStaged = status.changes.contains { !$0.conflicted && $0.index != "." }
             let hasUnstaged = status.changes.contains { !$0.conflicted && $0.worktree != "." && $0.worktree != "?" }
-            let stagedStatsOutput = hasStaged ? await gitCommand(["diff", "--cached", "--numstat", "-z"], at: root) : nil
-            let unstagedStatsOutput = hasUnstaged ? await gitCommand(["diff", "--numstat", "-z"], at: root) : nil
-            let stagedLineStats = stagedStatsOutput.flatMap { $0.outcome.isSuccess ? GitLineStat.parse(numstatZ: $0.stdout) : nil } ?? [:]
-            let unstagedLineStats = unstagedStatsOutput.flatMap { $0.outcome.isSuccess ? GitLineStat.parse(numstatZ: $0.stdout) : nil } ?? [:]
+            let stagedLineStats = hasStaged ? (try? await service.lineStats(staged: true)) ?? [:] : [:]
+            let unstagedLineStats = hasUnstaged ? (try? await service.lineStats(staged: false)) ?? [:] : [:]
             let untrackedPaths = status.changes.filter { $0.worktree == "?" }.prefix(500).map(\.path)
             let untrackedLineStats: [String: GitLineStat] = untrackedPaths.isEmpty ? [:] : await Task.detached(priority: .utility) {
                 var stats: [String: GitLineStat] = [:]

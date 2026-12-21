@@ -489,22 +489,6 @@ public struct IsolatedWorktreeRequest: Equatable, Sendable {
             lockReason: "Pre agent run \(slug)"
         )
     }
-
-    public var addArguments: [String]? {
-        GitWorktree.addArguments(
-            destination: destination.path,
-            mode: .newBranch(name: branchName, startPoint: baseRef),
-            lockReason: lockReason
-        )
-    }
-
-    public var unlockArguments: [String] {
-        GitWorktree.unlockArguments(path: destination.path)
-    }
-
-    public func removeArguments(force: Bool = false) -> [String] {
-        GitWorktree.removeArguments(path: destination.path, force: force)
-    }
 }
 
 /// Host hook so PLAN step 20 (Change review / isolated agent runs) can provision and tear down

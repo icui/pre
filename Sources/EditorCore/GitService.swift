@@ -117,6 +117,14 @@ public struct GitConflict: Equatable, Sendable {
     }
 }
 
+/// Which side of a conflict to take for a whole file.
+public enum GitConflictChoice: Sendable {
+    /// Index stage 2: the current branch (in a rebase, the history being rebased onto).
+    case ours
+    /// Index stage 3: the branch being merged (in a rebase, the commit being replayed).
+    case theirs
+}
+
 /// What a commit takes in, resolved from the commit box (`CommitPlan.request`).
 public struct GitCommitRequest: Equatable, Sendable {
     /// `staged`, `tracked` (edits and deletions to tracked files) or `all` (new files too); never `automatic`.
@@ -144,10 +152,12 @@ public enum GitServiceError: Error, Equatable, LocalizedError, CustomStringConve
     case unmerged(String)
     /// `push` without `force`: the remote has commits this branch lacks, so Pull or Force Push.
     case pushRejected(String)
+    /// `removeWorktree` without `force`: the worktree has modified or untracked files.
+    case dirty(String)
 
     public var message: String {
         switch self {
-        case .refused(let m), .failed(let m), .unsupported(let m), .unmerged(let m), .pushRejected(let m): m
+        case .refused(let m), .failed(let m), .unsupported(let m), .unmerged(let m), .pushRejected(let m), .dirty(let m): m
         }
     }
 
@@ -180,6 +190,10 @@ public protocol GitService: Sendable {
     /// A commit's parents and message; `id` may be any revision, such as `HEAD`.
     func commitDetail(_ id: String) async throws -> GitCommitDetail
     func conflicts() async throws -> [GitConflict]
+    /// Added and removed lines per path for staged or unstaged changes; binary files are left out.
+    func lineStats(staged: Bool) async throws -> [String: GitLineStat]
+    /// The message Git prepared for a merge in progress (`MERGE_MSG` without `#` lines), if any.
+    func mergeMessage() async throws -> String?
 
     /// Stages whole files as they are on disk, deletions and untracked files included.
     /// Staging a conflicted file marks it resolved.
@@ -214,6 +228,9 @@ public protocol GitService: Sendable {
     /// are skipped: callers move them to the Trash themselves.
     func discard(_ changes: [GitChange]) async throws
     func abortOperation() async throws
+    /// Replaces a conflicted file with one side's version. Taking the side that deleted the
+    /// file removes it. The file stays unmerged until it's staged (Mark Resolved).
+    func takeConflictSide(_ change: GitChange, _ choice: GitConflictChoice) async throws
     /// Continues a rebase or cherry-pick. A merge concludes with `commit`.
     func continueOperation() async throws
 
@@ -226,6 +243,20 @@ public protocol GitService: Sendable {
     /// uses `--force-with-lease`. When Git reports a failure but the remote already has HEAD
     /// (an interrupted run), the push counts as done.
     func push(force: Bool) async throws
+}
+
+/// Linked worktrees: a host Git feature outside the contract, so only `HostGitService` has it.
+/// Paths are absolute.
+public protocol GitWorktrees: Sendable {
+    /// The main checkout first, then linked worktrees.
+    func worktrees() async throws -> [GitWorktree]
+    func addWorktree(destination: String, mode: GitWorktree.CreateMode, lockReason: String?) async throws
+    /// Throws `dirty` when the worktree has modified or untracked files and `force` is off.
+    func removeWorktree(path: String, force: Bool) async throws
+    func lockWorktree(path: String, reason: String?) async throws
+    func unlockWorktree(path: String) async throws
+    /// Removes administrative files left by worktrees deleted outside Git.
+    func pruneWorktrees() async throws
 }
 
 extension GitService {

@@ -156,11 +156,6 @@ extension WorkspaceWindowModel {
             destPath = (rawDest as NSString).expandingTildeInPath
         }
 
-        guard let args = GitWorktree.addArguments(destination: destPath, mode: mode) else {
-            state.validationError = "Enter a valid branch name and folder path."
-            return
-        }
-
         let destinationURL = FileNode.canonical(URL(filePath: destPath, directoryHint: .notDirectory))
         let copyOptions = state.dotPreCopyOptions
         let shouldOpen = state.openInNewWindow
@@ -170,8 +165,10 @@ extension WorkspaceWindowModel {
         state.isCreating = true
         Task {
             defer { state.isCreating = false }
-            let ok = await runGitAction(args, refreshStatus: false)
-            guard ok else {
+            let added: Void? = await runWorktreeWrite(refreshStatus: false) {
+                try await $0.addWorktree(destination: destPath, mode: mode, lockReason: nil)
+            }
+            guard added != nil else {
                 state.validationError = gitActionError
                 return
             }
@@ -251,9 +248,13 @@ extension WorkspaceWindowModel {
                 openWin.findViewState.cancelSearch()
                 openWin.window?.close()
             }
-            let ok = await runGitAction(GitWorktree.removeArguments(path: worktree.path, force: force), refreshStatus: false)
+            var dirty = false
+            let removed: Void? = await runWorktreeWrite(refreshStatus: false, handle: { error in
+                if case .dirty = error { dirty = true }
+                return dirty
+            }) { try await $0.removeWorktree(path: worktree.path, force: force) }
             worktreeCreationState.removingPaths.remove(worktree.path)
-            if ok {
+            if removed != nil {
                 if let mainURL = mainPath.map({ URL(filePath: $0, directoryHint: .isDirectory) }) ?? self.git?.root {
                     GitWorktree.removeEmptyWorktreesDirectoryIfNeeded(
                         forRemovedWorktree: worktree.url,
@@ -278,8 +279,7 @@ extension WorkspaceWindowModel {
                 refreshRelatedRepoWindows(mainWorktreePath: mainPath, immediate: true)
                 return
             }
-            if !force, GitWorktree.failedAsDirty(gitActionError ?? "") {
-                gitActionError = nil
+            if dirty {
                 confirmDestructive(
                     message: "Worktree “\(worktree.name)” has uncommitted changes.",
                     information: "Removing it anyway permanently deletes modified and untracked files in \(worktree.path). Commits on its branch remain in the repository.",
@@ -295,7 +295,7 @@ extension WorkspaceWindowModel {
         guard let git, !worktree.isMain, !worktree.isLocked else { return }
         let mainPath = git.mainWorktree?.path
         Task {
-            if await runGitAction(GitWorktree.lockArguments(path: worktree.path, reason: reason)) {
+            if await runWorktreeWrite({ try await $0.lockWorktree(path: worktree.path, reason: reason) }) != nil {
                 refreshRelatedRepoWindows(mainWorktreePath: mainPath)
             }
         }
@@ -305,7 +305,7 @@ extension WorkspaceWindowModel {
         guard let git, worktree.isLocked else { return }
         let mainPath = git.mainWorktree?.path
         Task {
-            if await runGitAction(GitWorktree.unlockArguments(path: worktree.path)) {
+            if await runWorktreeWrite({ try await $0.unlockWorktree(path: worktree.path) }) != nil {
                 refreshRelatedRepoWindows(mainWorktreePath: mainPath)
             }
         }
@@ -315,7 +315,7 @@ extension WorkspaceWindowModel {
         guard let git else { return }
         let mainPath = git.mainWorktree?.path
         Task {
-            if await runGitAction(GitWorktree.pruneArguments) {
+            if await runWorktreeWrite({ try await $0.pruneWorktrees() }) != nil {
                 refreshRelatedRepoWindows(mainWorktreePath: mainPath)
             }
         }
@@ -338,12 +338,14 @@ extension WorkspaceWindowModel {
     /// Creates a locked worktree for an isolated agent run (PLAN step 20 hook), copying selected
     /// personal `.pre/` files and returning the newly created `GitWorktree`.
     func provisionIsolatedWorktree(_ request: IsolatedWorktreeRequest) async throws -> GitWorktree {
-        guard let git, let mainFolder, let args = request.addArguments else {
-            throw IsolatedWorktreeError.invalidRequest
-        }
+        guard let git, let mainFolder else { throw IsolatedWorktreeError.invalidRequest }
         let parent = request.destination.deletingLastPathComponent()
         try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
-        guard await runGitAction(args) else {
+        guard await runWorktreeWrite({
+            try await $0.addWorktree(destination: request.destination.path,
+                                     mode: .newBranch(name: request.branchName, startPoint: request.baseRef),
+                                     lockReason: request.lockReason)
+        }) != nil else {
             throw IsolatedWorktreeError.gitFailed(gitActionError ?? "Failed to create isolated worktree.")
         }
         _ = try GitWorktreeDotPreCopy.copyPersonalFiles(
@@ -352,8 +354,7 @@ extension WorkspaceWindowModel {
             options: request.copyDotPre,
             keepOutOfGit: keepsDotPreOutOfGit
         )
-        let listOut = await gitCommand(GitWorktree.listArguments, at: git.root)
-        let parsed = GitWorktree.parse(porcelainZ: listOut.stdout)
+        let parsed = (try? await hostGit(at: git.root).worktrees()) ?? []
         refreshRelatedRepoWindows(mainWorktreePath: git.mainWorktree?.path)
         return parsed.first { $0.matches(folder: request.destination) }
             ?? GitWorktree(path: request.destination.path, branch: request.branchName, lockedReason: request.lockReason)
@@ -363,8 +364,8 @@ extension WorkspaceWindowModel {
     func removeIsolatedWorktree(at destination: URL, force: Bool = false) async throws {
         guard let git else { throw IsolatedWorktreeError.invalidRequest }
         let mainPath = git.mainWorktree?.path
-        _ = await runGitAction(GitWorktree.unlockArguments(path: destination.path))
-        guard await runGitAction(GitWorktree.removeArguments(path: destination.path, force: force)) else {
+        _ = await runWorktreeWrite { try await $0.unlockWorktree(path: destination.path) }
+        guard await runWorktreeWrite({ try await $0.removeWorktree(path: destination.path, force: force) }) != nil else {
             throw IsolatedWorktreeError.gitFailed(gitActionError ?? "Failed to remove isolated worktree.")
         }
         let mainURL = mainPath.map { URL(filePath: $0, directoryHint: .isDirectory) } ?? git.root

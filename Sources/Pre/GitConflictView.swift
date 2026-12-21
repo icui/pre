@@ -151,8 +151,11 @@ struct GitConflictView: View {
             alert.addButton(withTitle: "Take " + name)
             guard alert.runModal() == .alertSecondButtonReturn else { return }
             Task {
-                let args = deleted ? ["rm", "--"] : ["checkout", "--" + name.lowercased(), "--"]
-                if await model.runGitAction(args + [change.path]), !deleted { buffer.reloadFromDisk(actionName: "Take " + name); refresh() }
+                let choice: GitConflictChoice = name == "Ours" ? .ours : .theirs
+                if await model.runGitWrite({ try await $0.takeConflictSide(change, choice) }) != nil, !deleted {
+                    buffer.reloadFromDisk(actionName: "Take " + name)
+                    refresh()
+                }
             }
         }
     }

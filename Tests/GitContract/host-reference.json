@@ -278,6 +278,13 @@
         "ff1d02aa50aef9b7ad4639857127af706ec3db9f [] Base"
       ]
     },
+    "merge-conflict.merge-message" : {
+      "detail" : "",
+      "status" : "pass",
+      "value" : [
+        "Merge branch 'feature'"
+      ]
+    },
     "merge-conflict.resolve-commit" : {
       "detail" : "",
       "state" : [
@@ -314,6 +321,31 @@
         "DU conflict delete-modify.txt",
         "A. feature-only.txt",
         "UD conflict modify-delete.txt"
+      ]
+    },
+    "merge-conflict.take-sides" : {
+      "detail" : "",
+      "state" : [
+        "HEAD -> refs/heads/main",
+        "ref refs/heads/feature 28cc1641133e7d73a48ecaef356838ff56420a18",
+        "ref refs/heads/main 3c785ab7f49e0813812699e36f99f4a94b68c302",
+        "index 100644 ba2906d0666cf726c7eaadd2cd3db615dedfdf3a 2 added-both.txt",
+        "index 100644 a7453f07505c42ea8d6fdda75fa91710c81c53d6 3 added-both.txt",
+        "index 100644 f98585722413e2775399bf49fd987a837d5aad5a 1 both.txt",
+        "index 100644 65362552078580ab2abf1350e245dfd7f61de63a 2 both.txt",
+        "index 100644 5700514e12adfde48dd85b29024da5d9f545f91b 3 both.txt",
+        "index 100644 b2a9486c8f7109e96a64ba5b692bdadf2a77d75b 0 clean.txt",
+        "index 100644 82022cdde5ee19fc648b738994b23844def2e0d9 0 feature-only.txt",
+        "file added-both.txt file 85629c82ec29143c",
+        "file both.txt file ed56f1b4c0f6017f",
+        "file clean.txt file 4c2f6334e0efdcad",
+        "file feature-only.txt file 8ce22fb02882d219",
+        "operation merge",
+        "fsck ok"
+      ],
+      "status" : "pass",
+      "value" : [
+
       ]
     },
     "partial.commit-staged" : {
@@ -390,6 +422,23 @@
       "status" : "pass",
       "value" : [
 
+      ]
+    },
+    "partial.line-stats" : {
+      "detail" : "",
+      "status" : "pass",
+      "value" : [
+        "staged file.txt +1 -1",
+        "staged staged.txt +1 -1",
+        "unstaged file.txt +1 -1",
+        "unstaged other.txt +1 -1"
+      ]
+    },
+    "partial.merge-message" : {
+      "detail" : "",
+      "status" : "pass",
+      "value" : [
+        "(none)"
       ]
     },
     "partial.snapshot" : {
@@ -571,6 +620,22 @@
       "status" : "pass",
       "value" : [
 
+      ]
+    },
+    "paths.line-stats" : {
+      "detail" : "",
+      "status" : "pass",
+      "value" : [
+        "unstaged -dash.txt +2 -1",
+        "unstaged café.txt +2 -1",
+        "unstaged deep/a/b/c/d.txt +2 -1",
+        "unstaged glob*[x]?.txt +2 -1",
+        "unstaged link +1 -1",
+        "unstaged new\\nline.txt +2 -1",
+        "unstaged quote\"and\\\\back.txt +2 -1",
+        "unstaged tab\\there.txt +2 -1",
+        "unstaged with space.txt +2 -1",
+        "unstaged 日本語/ファイル.txt +2 -1"
       ]
     },
     "paths.snapshot" : {
@@ -1078,6 +1143,19 @@
       "status" : "pass",
       "value" : [
 
+      ]
+    },
+    "renames.line-stats" : {
+      "detail" : "",
+      "status" : "pass",
+      "value" : [
+        "staged added.txt +1 -0",
+        "staged gone.txt +0 -1",
+        "staged moved/renamed.txt +0 -0",
+        "staged new-name.txt +0 -0",
+        "unstaged kept-deleted.txt +0 -1",
+        "unstaged mode.sh +0 -0",
+        "unstaged moved/renamed.txt +1 -0"
       ]
     },
     "renames.snapshot" : {

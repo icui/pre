@@ -8,7 +8,7 @@ import Foundation
 // Cases and their reasoning: .agents/skills/source-control/references/git-contract.md.
 
 enum ReadKind: String, Sendable {
-    case status, history, stagedDiff, unstagedDiff, branches, conflicts
+    case status, history, stagedDiff, unstagedDiff, branches, conflicts, lineStats, mergeMessage
 }
 
 indirect enum WriteOp: Sendable {
@@ -18,6 +18,8 @@ indirect enum WriteOp: Sendable {
     case unstageHunk(String, Int)
     /// Reverses one unstaged hunk in the worktree; the index stays.
     case discardHunk(String, Int)
+    /// Takes one side of a conflicted file (true for ours).
+    case takeSide(String, Bool)
     case commit(String, CommitScope)
     case createBranch(String)
     case switchBranch(String)
@@ -207,6 +209,17 @@ let contractCases: [ContractCase] = [
         .commit("Merge feature\n", .staged)
     ]))),
     .init("merge-conflict.abort", "merge-conflict", .write(.abort)),
+    // Whole-file sides; taking the side that deleted a file removes it.
+    .init("merge-conflict.take-sides", "merge-conflict", .write(.sequence([
+        .takeSide("both.txt", true), .takeSide("delete-modify.txt", true), .takeSide("modify-delete.txt", false)
+    ]))),
+    .init("merge-conflict.merge-message", "merge-conflict", .read(.mergeMessage)),
+    .init("partial.merge-message", "partial", .read(.mergeMessage)),
+
+    // Per-file line counts for the Changes list.
+    .init("partial.line-stats", "partial", .read(.lineStats)),
+    .init("renames.line-stats", "renames", .read(.lineStats)),
+    .init("paths.line-stats", "paths", .read(.lineStats)),
     .init("rebase-conflict.continue", "rebase-conflict", .write(.sequence([
         .writeFile("shared.txt", lines(6, replacing: [4: "line 4 resolved"])),
         .stage(["shared.txt"]),
