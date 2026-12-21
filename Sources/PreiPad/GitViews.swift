@@ -1,0 +1,315 @@
+#if os(iOS)
+import EditorCore
+import PreWorkspaceUI
+import SwiftUI
+
+// MARK: - Changes & Commit History
+
+struct IPadChangesView: View {
+    @EnvironmentObject private var model: IPadModel
+    let inPopup: Bool
+    @State private var tab = 0
+    @State private var historyQuery = ""
+
+    var body: some View {
+        if let error = model.gitRepositoryError {
+            ContentUnavailableView {
+                Label("Repository Not Supported", systemImage: "exclamationmark.triangle")
+            } description: {
+                Text(error)
+            } actions: {
+                Button("Retry") { model.refreshGit() }
+            }
+        } else if let repo = model.git {
+            GeometryReader { proxy in
+                let sideBySide = proxy.size.width >= 720 && proxy.size.width > proxy.size.height
+                if sideBySide {
+                    HStack(spacing: 0) {
+                        workingChanges(repo)
+                            .frame(width: proxy.size.width * 0.58)
+                        Divider()
+                        commitHistory(repo)
+                    }
+                } else {
+                    VStack(spacing: 0) {
+                        Picker("Section", selection: $tab) {
+                            Text("Changes").tag(0)
+                            Text("History").tag(1)
+                        }
+                        .pickerStyle(.segmented)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        Divider()
+                        if tab == 0 {
+                            workingChanges(repo)
+                        } else {
+                            commitHistory(repo)
+                        }
+                    }
+                }
+            }
+        } else {
+            ContentUnavailableView {
+                Label("Not a Git Repository", systemImage: "arrow.triangle.branch")
+            } description: {
+                Text("Initialize a local Git repository in this project folder to track changes, stage hunks, commit and switch branches offline.")
+            } actions: {
+                Button("Initialize Git Repository") { model.initializeRepository() }
+                    .buttonStyle(.borderedProminent)
+            }
+        }
+    }
+
+    private func workingChanges(_ repo: GitWorkspace) -> some View {
+        GitWorkingChangesList(model: model, repo: repo) {
+            EmptyView()
+        } banner: {
+            if !model.gitStaleLocks.isEmpty {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Label("Stale Git lock found: \(model.gitStaleLocks.joined(separator: ", "))",
+                          systemImage: "lock.trianglebadge.exclamationmark")
+                        .foregroundStyle(.orange)
+                    Spacer()
+                    Button("Remove Lock…") { model.requestRemoveStaleLocks() }
+                        .buttonStyle(.borderless)
+                }
+            }
+            ForEach(model.gitLimitations, id: \.self) { limitation in
+                Label(limitation, systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(.orange)
+            }
+        } rowMenu: { diff, change, group in
+            let url = repo.root.appending(path: diff.title)
+            if FileManager.default.fileExists(atPath: url.path) {
+                Button("Open File", systemImage: "doc.text") {
+                    model.openFromView(model.entry(for: url, isDirectory: false), inPopup: inPopup)
+                }
+            }
+            Button("Open Diff", systemImage: "plusminus") {
+                model.openFromView(diff, inPopup: inPopup)
+            }
+            if let change {
+                Divider()
+                if group == "Staged" {
+                    Button("Unstage", systemImage: "minus.circle") { model.unstage([change]) }
+                } else {
+                    Button(group == "Conflicts" ? "Mark Resolved" : "Stage", systemImage: "plus.circle") {
+                        model.stage([change])
+                    }
+                }
+                if GitFileCommand.available(in: group, canTrashUntracked: repo.canTrashUntracked).contains(.discard) {
+                    Button("Discard Changes…", systemImage: "arrow.uturn.backward.circle", role: .destructive) {
+                        model.discard([change])
+                    }
+                }
+            }
+        }
+        .refreshable { model.refreshGit() }
+    }
+
+    private func commitHistory(_ repo: GitWorkspace) -> some View {
+        CommitHistoryView(state: model.commitHistory, git: repo, service: model.gitService,
+                          query: $historyQuery, open: { entry in
+            model.openFromView(entry, inPopup: inPopup)
+        }) { commit in
+            Button("Open Commit", systemImage: SmartEntry.Kind.commit.symbolName) {
+                model.openFromView(commit.entry, inPopup: inPopup)
+            }
+        }
+    }
+}
+
+// MARK: - Git Diff & Commit View
+
+struct IPadGitDiffView: View {
+    @EnvironmentObject private var model: IPadModel
+    let entry: SmartEntry
+    @State private var document: SplitDiffDocument?
+    @State private var hunkPatch: GitHunkPatch?
+    @State private var loadedRevision = -1
+
+    private var prefersSplit: Bool {
+        model.settings.string(for: .editorDiffLayout) != "unified"
+    }
+
+    var body: some View {
+        if entry.detail == "Conflicts",
+           let repo = model.git,
+           let change = repo.status.changes.first(where: { $0.path == entry.title && $0.conflicted }) {
+            IPadConflictView(change: change, fileURL: repo.root.appending(path: change.path))
+                .id(entry.id)
+        } else {
+            VStack(spacing: 0) {
+                if let error = model.gitActionError {
+                    HStack {
+                        Label(error, systemImage: "exclamationmark.triangle")
+                            .foregroundStyle(.red)
+                        Spacer()
+                        Button("Dismiss") { model.gitActionError = nil }
+                            .buttonStyle(.borderless)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(.bar)
+                    Divider()
+                }
+                if let document {
+                    if document.files.contains(where: { !$0.hunks.isEmpty || $0.displayPath != nil }) || !document.preamble.isEmpty {
+                        DiffDocumentView(document: document, prefersSplit: prefersSplit, hunkActions: actions)
+                    } else {
+                        ContentUnavailableView("No Changes to Show", systemImage: "plusminus",
+                                               description: Text("This item has no diff hunks."))
+                    }
+                } else {
+                    ProgressView()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            }
+            .task(id: "\(entry.id)-\(model.gitRevision)") {
+                let (text, hunks) = await model.loadPatch(for: entry)
+                guard !Task.isCancelled else { return }
+                hunkPatch = hunks
+                document = await Task.detached { [text] in
+                    let headed = text.split(separator: "\n", omittingEmptySubsequences: false).contains { $0.hasPrefix("diff ") }
+                    return SplitDiffDocument.parse(text, insideFile: !headed && !text.hasPrefix("commit "))
+                }.value
+                loadedRevision = model.gitRevision
+            }
+        }
+    }
+
+    private var actions: DiffHunkActions? {
+        guard let hunks = hunkPatch, entry.kind == .diff else { return nil }
+        if entry.detail == "Staged" {
+            return DiffHunkActions(primaryTitle: "Unstage Hunk", primarySystemImage: "minus.circle", onPrimary: { index in
+                guard index < hunks.hunks.count else { return }
+                model.applyHunk(hunks.patch(for: index), reverse: true)
+            }, onDiscard: nil)
+        }
+        if entry.detail == "Unstaged" {
+            return DiffHunkActions(primaryTitle: "Stage Hunk", primarySystemImage: "plus.circle", onPrimary: { index in
+                guard index < hunks.hunks.count else { return }
+                model.applyHunk(hunks.patch(for: index), reverse: false)
+            }, onDiscard: { index in
+                guard index < hunks.hunks.count else { return }
+                model.requestDiscardHunk(path: entry.title, patch: hunks.patch(for: index))
+            })
+        }
+        return nil
+    }
+}
+
+// MARK: - Conflict Resolver
+
+struct IPadConflictView: View {
+    @EnvironmentObject private var model: IPadModel
+    let change: GitChange
+    let fileURL: URL
+
+    private var text: String { model.buffers[fileURL]?.text ?? "" }
+    private var regions: [GitConflictRegion] { GitConflictMarkers(text).regions }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Menu("Take Entire File") {
+                    wholeSideButton("Ours", choice: .ours, deleted: change.index == "D")
+                    wholeSideButton("Theirs", choice: .theirs, deleted: change.worktree == "D")
+                }
+                if !regions.isEmpty {
+                    Text("\(regions.count) \(regions.count == 1 ? "conflict" : "conflicts") remaining")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button("Mark Resolved") {
+                    Task {
+                        if model.buffers[fileURL]?.isEdited == true {
+                            guard await model.saveAsync(fileURL) else { return }
+                        }
+                        model.stage([change])
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+            }
+            .padding(.horizontal, 12)
+            .padding(.top, 8)
+
+            if let error = model.gitActionError {
+                Label(error, systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(.red)
+                    .padding(.horizontal, 12)
+            }
+
+            if !regions.isEmpty {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 8) {
+                        ForEach(Array(regions.enumerated()), id: \.offset) { index, region in
+                            GroupBox("Conflict \(index + 1)") {
+                                VStack(alignment: .leading, spacing: 6) {
+                                    side("Ours", region.oursLabel, region.ours)
+                                    if let base = region.base { side("Base", region.baseLabel, base) }
+                                    side("Theirs", region.theirsLabel, region.theirs)
+                                    HStack(spacing: 8) {
+                                        takeButton("Take Ours", value: region.ours, region: region)
+                                        takeButton("Take Theirs", value: region.theirs, region: region)
+                                        takeButton("Take Both", value: region.ours + region.theirs, region: region)
+                                    }
+                                    .buttonStyle(.bordered)
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 12)
+                }
+                .frame(maxHeight: 280)
+            }
+
+            Divider()
+
+            if model.buffers[fileURL] != nil {
+                TextEditor(text: model.binding(for: fileURL))
+                    .font(.system(.body, design: .monospaced))
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+                    .padding(.horizontal, 8)
+            } else {
+                ProgressView()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .task(id: fileURL) { model.ensureLoaded(fileURL) }
+    }
+
+    private func side(_ label: String, _ markerLabel: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(markerLabel.isEmpty ? label : "\(label) (\(markerLabel))")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Text(verbatim: value)
+                .font(.system(.callout, design: .monospaced))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(6)
+                .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
+        }
+    }
+
+    private func takeButton(_ title: String, value: String, region: GitConflictRegion) -> some View {
+        Button(title) {
+            guard let buffer = model.buffers[fileURL] else { return }
+            let current = buffer.text as NSString
+            guard NSMaxRange(region.range) <= current.length else { return }
+            let updated = current.replacingCharacters(in: region.range, with: value)
+            model.binding(for: fileURL).wrappedValue = updated
+            model.save(fileURL)
+        }
+    }
+
+    private func wholeSideButton(_ name: String, choice: GitConflictChoice, deleted: Bool) -> some View {
+        Button("Take " + name + (deleted ? " (Delete File)…" : "…")) {
+            model.requestTakeConflictSide(change, choice)
+        }
+    }
+}
+#endif

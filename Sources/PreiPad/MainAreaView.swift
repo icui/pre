@@ -52,6 +52,12 @@ struct MainAreaView: View {
                 ToolbarItem(placement: .principal) { WorkspaceCommandBar() }
                 ToolbarItem(placement: .primaryAction) {
                     Menu {
+                        if model.git != nil || model.gitRepositoryError != nil {
+                            Button("Changes", systemImage: "arrow.triangle.branch") { model.open(model.git?.changes ?? .changes(count: 0)) }
+                        } else if !model.hasGitDirectory {
+                            Button("Initialize Git Repository", systemImage: "arrow.triangle.branch") { model.initializeRepository() }
+                        }
+                        Divider()
                         Button("Find in Files…", systemImage: "magnifyingglass") { model.perform(.findInFiles) }
                         Button("Settings…", systemImage: "gearshape") { model.perform(.settings) }
                         Button("Pre User Guide", systemImage: "book") { model.perform(.userGuide) }
@@ -78,6 +84,25 @@ struct MainAreaView: View {
                     Button("Discard My Changes and Reload") { model.reload(url) }
                 }
                 Button("Cancel", role: .cancel) {}
+            }
+            .alert("New Branch", isPresented: $model.isCreatingBranch) {
+                TextField("Branch name", text: $model.newBranchName)
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+                Button("Cancel", role: .cancel) {}
+                Button("Create") { model.confirmCreateBranch() }
+            } message: {
+                Text("Creates a new local branch at HEAD and switches to it.")
+            }
+            .confirmationDialog(model.gitConfirmation?.title ?? "",
+                                isPresented: Binding(get: { model.gitConfirmation != nil },
+                                                     set: { if !$0 { model.gitConfirmation = nil } }),
+                                titleVisibility: .visible,
+                                presenting: model.gitConfirmation) { confirmation in
+                Button(confirmation.actionTitle, role: .destructive) { model.confirmGitAction(confirmation) }
+                Button("Cancel", role: .cancel) {}
+            } message: { confirmation in
+                Text(confirmation.message)
             }
         }
     }
@@ -394,6 +419,10 @@ private struct EntryContent: View {
                 if let url = entry.url { FileContent(url: url, pane: pane) }
             case .find:
                 ProjectFind(inPopup: inPopup)
+            case .changes:
+                IPadChangesView(inPopup: inPopup)
+            case .diff, .commit:
+                IPadGitDiffView(entry: entry)
             case .settings:
                 WorkspaceSettings()
             case .help:

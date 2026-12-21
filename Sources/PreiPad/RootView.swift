@@ -209,7 +209,7 @@ private struct EntrySidebar: View {
             if model.area.layout.pane(containing: entry.id) == nil {
                 Button("Popup", systemImage: "rectangle.on.rectangle") { model.showPopup(entry) }
             }
-            if entry.kind != .mainFolder { pinAction(entry) }
+            if entry.kind != .mainFolder && entry.kind != .changes { pinAction(entry) }
         }
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             if let url = entry.url, model.buffers[url]?.isEdited == true {
@@ -220,7 +220,7 @@ private struct EntrySidebar: View {
         }
         .foregroundStyle(.primary)
         .contextMenu {
-            if entry.kind != .mainFolder { pinAction(entry) }
+            if entry.kind != .mainFolder && entry.kind != .changes { pinAction(entry) }
             Button("Open as Popup", systemImage: "rectangle.on.rectangle") { model.showPopup(entry) }
             OpenInSplitButtons(entry: entry)
             if !entry.isPersistent {

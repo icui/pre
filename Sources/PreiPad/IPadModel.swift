@@ -55,6 +55,23 @@ final class IPadModel: ObservableObject {
     @Published var showingCommands = false
     @Published var previews: Set<URL> = []
 
+    // MARK: Git state (implemented in IPadGit.swift)
+    @Published var git: GitWorkspace?
+    @Published var gitRepositoryError: String?
+    @Published var gitLimitations: [String] = []
+    @Published var gitStaleLocks: [String] = []
+    @Published var gitRevision = 0
+    @Published var commitMessage = ""
+    @Published var commitOptions = CommitOptions()
+    @Published var gitActionError: String?
+    @Published var isCommitting = false
+    @Published var lastCommit: MadeCommit?
+    @Published var gitConfirmation: IPadGitConfirmation?
+    @Published var isCreatingBranch = false
+    @Published var newBranchName = ""
+    let commitHistory = CommitHistoryState()
+    var gitRefreshToken: UUID?
+
     func canPreview(_ url: URL) -> Bool {
         buffers[url] != nil && (FilePreviewCatalog.builtIn.descriptor(for: url)?.id == "markdown" || isPatch(url))
     }
@@ -106,6 +123,7 @@ final class IPadModel: ObservableObject {
         revision += 1
         for url in listings.keys { loadFolder(url, force: true) }
         for url in fileStates.keys { load(url, force: true) }
+        refreshGit()
     }
 
     func refreshProjects() {
@@ -136,7 +154,12 @@ final class IPadModel: ObservableObject {
         }
         library.lastOpened = OpenedPlace(project: id, file: nil)
         persist()
-        if folder != nil { restoreLayout(id) }
+        if folder != nil {
+            restoreLayout(id)
+            refreshGit()
+        } else {
+            clearGitState()
+        }
     }
 
     func createProject(named name: String) {
@@ -191,14 +214,35 @@ final class IPadModel: ObservableObject {
     }
 
     var sidebar: SidebarList {
-        SidebarList(entries: pins.apply(to: [mainEntry].compactMap { $0 } + recent.entries))
+        var base: [SmartEntry] = [mainEntry].compactMap { $0 }
+        if let git {
+            base.append(git.changes)
+        } else if gitRepositoryError != nil {
+            base.append(.changes(count: 0))
+        }
+        return SidebarList(entries: pins.apply(to: base + recent.entries))
     }
 
     func entry(id: SmartEntry.ID) -> SmartEntry? {
         if id == mainEntry?.id { return mainEntry }
+        if id == "persistent.changes" { return git?.changes ?? .changes(count: 0) }
         if id == SmartEntry.findID { return .find() }
         if id == SmartEntry.settingsID { return .settings() }
         if id == SmartEntry.userGuide.id { return .userGuide }
+        if let commit = commitHistory.commitEntry(id) { return commit }
+        if let commit = git?.commits.first(where: { $0.id == id }) { return commit }
+        if id.hasPrefix("git-diff/") {
+            let rest = id.dropFirst("git-diff/".count)
+            if let slash = rest.firstIndex(of: "/") {
+                let group = String(rest[..<slash])
+                let path = String(rest[rest.index(after: slash)...])
+                return .gitDiff(group: group, path: path)
+            }
+        }
+        if id.hasPrefix("git-commit/") {
+            let hash = String(id.dropFirst("git-commit/".count))
+            return SmartEntry(id: id, kind: .commit, title: String(hash.prefix(7)), detail: hash)
+        }
         if let entry = recent.entries.first(where: { $0.id == id }) { return entry }
         // Closed from the sidebar but still in a pane's history.
         return workspace.flatMap { Self.entry(fromStoredID: id, root: $0.root) }
@@ -214,10 +258,18 @@ final class IPadModel: ObservableObject {
         return .file(url, relativeTo: root)
     }
 
-    /// The sidebar badge: unsaved edits.
+    /// The sidebar badge: unsaved edits take precedence, otherwise the Git status badge.
     func decorated(_ entry: SmartEntry) -> SmartEntry {
         var entry = entry
-        if entry.kind == .file, let url = entry.url { entry.badge = buffers[url]?.isEdited == true ? .unsaved : nil }
+        if entry.kind == .file, let url = entry.url {
+            if buffers[url]?.isEdited == true {
+                entry.badge = .unsaved
+            } else if let code = git?.badge(for: url) {
+                entry.badge = .git(code)
+            } else {
+                entry.badge = nil
+            }
+        }
         return entry
     }
 
@@ -306,7 +358,7 @@ final class IPadModel: ObservableObject {
     }
 
     private func record(_ entry: SmartEntry) {
-        guard entry.id != mainEntry?.id else { return }
+        guard entry.id != mainEntry?.id, entry.id != "persistent.changes" else { return }
         // Store the raw entry. Only the sidebar applies pin overrides and live badges.
         var raw = entry
         raw.isPersistent = false
@@ -407,7 +459,9 @@ final class IPadModel: ObservableObject {
         pins = SidebarPins(pinned: stored.pinned.filter { restored.index(of: $0) != nil })
         recent = restored
         var area = stored.area
-        area.prune { id in id == mainEntry?.id || restored.entries.contains { $0.id == id } }
+        area.prune { id in
+            id == mainEntry?.id || id == "persistent.changes" || restored.entries.contains { $0.id == id }
+        }
         self.area = area
         for entry in recent.entries where area.shownEntries.contains(entry.id) {
             if entry.kind == .file, let url = entry.url { load(url) }
@@ -428,9 +482,20 @@ final class IPadModel: ObservableObject {
     }
 
     private static func entry(fromStoredID id: String, root: URL) -> SmartEntry? {
+        if id == "persistent.changes" { return .changes(count: 0) }
         if id == SmartEntry.findID { return .find() }
         if id == SmartEntry.settingsID { return .settings() }
         if id == SmartEntry.userGuide.id { return .userGuide }
+        if id.hasPrefix("git-diff/") {
+            let rest = id.dropFirst("git-diff/".count)
+            if let slash = rest.firstIndex(of: "/") {
+                return .gitDiff(group: String(rest[..<slash]), path: String(rest[rest.index(after: slash)...]))
+            }
+        }
+        if id.hasPrefix("git-commit/") {
+            let hash = String(id.dropFirst("git-commit/".count))
+            return SmartEntry(id: id, kind: .commit, title: String(hash.prefix(7)), detail: hash)
+        }
         let isFolder = id.hasPrefix("folder:")
         guard isFolder || id.hasPrefix("file:") else { return nil }
         let url = URL(filePath: String(id.drop { $0 != ":" }.dropFirst()))
@@ -633,24 +698,32 @@ final class IPadModel: ObservableObject {
 
     /// Saves a file. `force` replaces whatever is on disk (after a conflict).
     func save(_ url: URL, force: Bool = false) {
-        guard let buffer = buffers[url], buffer.isEdited || force else { return }
+        Task { _ = await saveAsync(url, force: force) }
+    }
+
+    /// Saves a file and returns true once the write succeeds (or nothing needed saving).
+    @discardableResult
+    func saveAsync(_ url: URL, force: Bool = false) async -> Bool {
+        guard let buffer = buffers[url], buffer.isEdited || force else { return true }
         let text = buffer.text
         let format = buffer.saved.format
         let expected = force ? nil : buffer.saved.digest
-        Task {
-            let result = await Task.detached {
-                Result { try CoordinatedFiles.write(text, format: format, to: url, replacing: expected) }
-            }.value
-            switch result {
-            case .success(let digest):
-                reads[url] = nil
-                revision += 1
-                buffers[url]?.saved = DiskText(text: text, format: format, digest: digest)
-            case .failure(CoordinatedFileError.changedOnDisk):
-                conflict = url
-            case .failure(let error):
-                message = "Couldn’t save “\(url.lastPathComponent)”. Your changes are still here. \(error.localizedDescription)"
-            }
+        let result = await Task.detached {
+            Result { try CoordinatedFiles.write(text, format: format, to: url, replacing: expected) }
+        }.value
+        switch result {
+        case .success(let digest):
+            reads[url] = nil
+            revision += 1
+            buffers[url]?.saved = DiskText(text: text, format: format, digest: digest)
+            refreshGit()
+            return true
+        case .failure(CoordinatedFileError.changedOnDisk):
+            conflict = url
+            return false
+        case .failure(let error):
+            message = "Couldn’t save “\(url.lastPathComponent)”. Your changes are still here. \(error.localizedDescription)"
+            return false
         }
     }
 
@@ -658,6 +731,12 @@ final class IPadModel: ObservableObject {
     func reload(_ url: URL) {
         buffers[url] = nil
         load(url, force: true)
+    }
+
+    func dropFileState(at url: URL) {
+        buffers[url] = nil
+        fileStates[url] = nil
+        reads[url] = nil
     }
 }
 #endif

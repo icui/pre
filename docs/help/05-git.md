@@ -130,3 +130,13 @@ Open a file under **Changes → Conflicts**, or choose the **Conflicts** view in
 Git’s marker labels appear beside Ours, Base, and Theirs when available. Click a conflict heading to select its whole region in the editor. With the text selected, ⌘K includes that region in a new chat draft.
 
 Use **Next Conflict** (⌃⌘↓) or **Previous Conflict** (⌃⌘↑) from the Go menu, command bar, or resolver arrows. Navigation wraps within the file. The counter shows your position among the remaining conflicts.
+
+## Offline Git on iPad
+
+Local iPad projects use embedded Git without needing a Git CLI or a server:
+
+- **Initialize a repository** from the workspace `…` menu or the project folder's **New** menu.
+- **Changes & History** appears in the sidebar once a project is a Git repository, showing staged, unstaged, untracked, and conflicted files along with Commit History.
+- **Stage or discard hunks** directly from each hunk header in a file's diff; discarding files or hunks, aborting an operation, and taking an entire conflict side always confirm first with Cancel as the default.
+- **Author identity** can be set under **Settings › Git** (used when the repository has no local `user.name` and `user.email`).
+- **Limitations and recovery**: repositories using features embedded Git cannot honor (hooks, clean/smudge filters such as Git LFS, submodules, reftable, or SHA-256) show a banner in Changes and refuse unsafe writes before touching anything. If a prior interruption leaves a stale `.lock` file, Changes offers a confirmed **Remove Lock…** action.

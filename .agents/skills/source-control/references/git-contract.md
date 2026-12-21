@@ -74,11 +74,11 @@ Git 2.54.0 (Apple Git-157), libgit2 1.9.8 macOS slice, 99 cases, run through the
 | | pass | missing required | unsupported optional | deferred | fail or differs |
 |---|---|---|---|---|---|
 | Host | 93 | 1 | 2 | 3 | 0 |
-| Embedded | 84 | 4 | 8 | 3 | 0 |
+| Embedded | 88 | 0 | 8 | 3 | 0 |
 
 - **Host, missing required:** `unborn.snapshot`. `SnapshotTransfer.preview` needs a commit, and step 31 must add empty history.
 - **Host, unsupported optional:** `lfs.status` and `lfs.stage-commit`, because git-lfs isn't installed here.
-- **Embedded, missing required:** `merge-conflict.abort`, `rebase-conflict.continue`, `rebase-conflict.abort` and `merge-conflict.take-sides`. PreGit has no abort, rebase or whole-file side yet (step 12).
+- **Embedded, missing required:** none (step 12 completed `merge-conflict.abort`, `rebase-conflict.continue`, `rebase-conflict.abort`, and `merge-conflict.take-sides`, including host Git's `rebase-merge` state with `interactive` marker).
 - **Embedded, unsupported optional:** hooks commit, LFS commit (configured and clone-style), submodule commit, and reftable and SHA-256 status and commit, all reported before writing.
 - **Embedded matches host byte for byte** on these: every status (including all unusual paths and conflict kinds), history, diff, change-set summary (including `--unified=1` hunk-header context), branch and conflict read, all staging and hunk cases, commits (equal commit IDs, so message cleanup and merge parents agree), discard, branch create and switch, the refused switch, the locked index, merge resolution, and the snapshot commit IDs and staged trees. Embedded also passes `unborn.snapshot`.
 - Embedded reads status in the LFS fixture without the filter. That fixture holds pointer files, so it's correct there. With smudged content, embedded status would show modified files, so the UI must show the filters limitation in Changes too.

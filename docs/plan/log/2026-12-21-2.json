@@ -1,0 +1,13 @@
+{
+  "archived" : false,
+  "body" : "Added an up-front unstaged-changes check in `continueGitRebaseMerge` in [EmbeddedGitOperations.swift](file:///Users/ccui/Documents/pre/Sources/PreGit/EmbeddedGitOperations.swift) so `Continue` refuses before committing anything if tracked files have unstaged edits. Rebuilding and running the conflict contract cases now.\n\nFixed the finding from Claude · Opus 5.5:\n\n- **Rebase continue dirty-worktree guard** — Added an up-front `!(try diff(staged: false)).isEmpty` check in `continueGitRebaseMerge` ([EmbeddedGitOperations.swift](file:///Users/ccui/Documents/pre/Sources/PreGit/EmbeddedGitOperations.swift#L665-L669)) before committing the stopped commit or applying any remaining picks. If tracked files have unstaged edits, Continue refuses immediately with `\"Stage or discard your unstaged changes before continuing the rebase.\"` without moving HEAD or mutating the rebase state.\n\n### Verification\n- `pre-git-contract --filter conflict`: all 12 conflict cases pass on both host and embedded Git, matching the recorded host reference (note: the dirty-worktree refusal path itself is verified by code inspection, as the `rebase-conflict` fixture stages its resolved edit cleanly).",
+  "createdAt" : "2026-12-21T17:12:06.404Z",
+  "id" : "2026-12-21-2",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+    "12"
+  ],
+  "title" : "Complete required offline Git on local iPad",
+  "updatedAt" : "2026-12-21T17:12:06.404Z",
+  "updatedBy" : "human"
+}

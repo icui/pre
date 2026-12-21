@@ -36,14 +36,22 @@ struct DiffPreview: View {
     }
 }
 
+struct DiffHunkActions {
+    let primaryTitle: String
+    let primarySystemImage: String
+    let onPrimary: (Int) -> Void
+    let onDiscard: ((Int) -> Void)?
+}
+
 struct DiffDocumentView: UIViewRepresentable {
     let document: SplitDiffDocument
     let prefersSplit: Bool
+    var hunkActions: DiffHunkActions? = nil
 
     func makeUIView(context: Context) -> DiffTableView { DiffTableView() }
 
     func updateUIView(_ view: DiffTableView, context: Context) {
-        view.update(document: document, prefersSplit: prefersSplit)
+        view.update(document: document, prefersSplit: prefersSplit, hunkActions: hunkActions)
     }
 }
 
@@ -76,6 +84,7 @@ final class DiffTableView: UITableView, UITableViewDataSource, UITableViewDelega
 
     private(set) var document = SplitDiffDocument(preamble: [], files: [], hasSplitContent: false)
     private var prefersSplit = true
+    private var hunkActions: DiffHunkActions?
     private(set) var split = false
     private var items: [Item] = []
     private var layouts: [Int: DiffHunkLayout] = [:]
@@ -100,6 +109,7 @@ final class DiffTableView: UITableView, UITableViewDataSource, UITableViewDelega
         allowsSelection = false
         estimatedRowHeight = 80
         register(UITableViewCell.self, forCellReuseIdentifier: "label")
+        register(DiffHunkHeaderCell.self, forCellReuseIdentifier: "hunkHeader")
         register(DiffHunkCell.self, forCellReuseIdentifier: "hunk")
         addInteraction(editMenu)
 
@@ -132,8 +142,10 @@ final class DiffTableView: UITableView, UITableViewDataSource, UITableViewDelega
 
     // MARK: Content
 
-    func update(document next: SplitDiffDocument, prefersSplit prefers: Bool) {
-        guard next != document || prefers != prefersSplit else { return }
+    func update(document next: SplitDiffDocument, prefersSplit prefers: Bool, hunkActions actions: DiffHunkActions? = nil) {
+        let actionsChanged = (actions == nil) != (hunkActions == nil) || actions?.primaryTitle != hunkActions?.primaryTitle
+        hunkActions = actions
+        guard next != document || prefers != prefersSplit || actionsChanged else { return }
         if next != document, let current = selection,
            !next.files.indices.contains(current.fileID) || !document.files.indices.contains(current.fileID)
             || next.files[current.fileID] != document.files[current.fileID] {
@@ -202,6 +214,19 @@ final class DiffTableView: UITableView, UITableViewDataSource, UITableViewDelega
         if case .hunk = item, let layout = layout(at: indexPath.row),
            let cell = dequeueReusableCell(withIdentifier: "hunk", for: indexPath) as? DiffHunkCell {
             cell.show(layout)
+            return cell
+        }
+        if case .header(let file, let hunk) = item, let actions = hunkActions,
+           let cell = dequeueReusableCell(withIdentifier: "hunkHeader", for: indexPath) as? DiffHunkHeaderCell {
+            let section = document.files[file].hunks[hunk]
+            let text = NSMutableAttributedString(string: String(section.header.prefix(section.fragmentLength)), attributes: [
+                .font: codeFont, .foregroundColor: UIColor(GitToneColors.fragment)
+            ])
+            text.append(NSAttributedString(string: String(section.header.dropFirst(section.fragmentLength)), attributes: [
+                .font: codeFont, .foregroundColor: UIColor.secondaryLabel
+            ]))
+            let omitted = document.files[file].omittedLines(before: hunk).map { "\($0) \($0 == 1 ? "line" : "lines") omitted" }
+            cell.configure(header: text, omitted: omitted, hunkIndex: hunk, actions: actions)
             return cell
         }
         let cell = dequeueReusableCell(withIdentifier: "label", for: indexPath)
@@ -740,5 +765,87 @@ final class DiffColumnView: UIView {
             return true
         }
     }
+}
+
+private final class DiffHunkHeaderCell: UITableViewCell {
+    private let headerLabel = UILabel()
+    private let omittedLabel = UILabel()
+    private let primaryButton = UIButton(type: .system)
+    private let discardButton = UIButton(type: .system)
+    private var hunkIndex = 0
+    private var actions: DiffHunkActions?
+
+    override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
+        super.init(style: style, reuseIdentifier: reuseIdentifier)
+        selectionStyle = .none
+        backgroundColor = DiffColors.hunkHeader
+        contentView.backgroundColor = DiffColors.hunkHeader
+
+        headerLabel.numberOfLines = 1
+        headerLabel.lineBreakMode = .byTruncatingTail
+        headerLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+        omittedLabel.font = .preferredFont(forTextStyle: .caption1)
+        omittedLabel.textColor = .secondaryLabel
+        omittedLabel.numberOfLines = 1
+
+        var primaryConfig = UIButton.Configuration.plain()
+        primaryConfig.contentInsets = NSDirectionalEdgeInsets(top: 4, leading: 8, bottom: 4, trailing: 8)
+        primaryConfig.imagePadding = 4
+        primaryButton.configuration = primaryConfig
+        primaryButton.setContentHuggingPriority(.required, for: .horizontal)
+        primaryButton.setContentCompressionResistancePriority(.required, for: .horizontal)
+        primaryButton.addTarget(self, action: #selector(primaryTapped), for: .touchUpInside)
+
+        var discardConfig = UIButton.Configuration.plain()
+        discardConfig.contentInsets = NSDirectionalEdgeInsets(top: 4, leading: 6, bottom: 4, trailing: 6)
+        discardConfig.image = UIImage(systemName: "arrow.uturn.backward.circle")
+        discardConfig.baseForegroundColor = .systemRed
+        discardButton.configuration = discardConfig
+        discardButton.accessibilityLabel = "Discard Hunk"
+        discardButton.setContentHuggingPriority(.required, for: .horizontal)
+        discardButton.setContentCompressionResistancePriority(.required, for: .horizontal)
+        discardButton.addTarget(self, action: #selector(discardTapped), for: .touchUpInside)
+
+        let textStack = UIStackView(arrangedSubviews: [headerLabel, omittedLabel])
+        textStack.axis = .vertical
+        textStack.spacing = 2
+
+        let row = UIStackView(arrangedSubviews: [textStack, primaryButton, discardButton])
+        row.axis = .horizontal
+        row.alignment = .center
+        row.spacing = 6
+        row.translatesAutoresizingMaskIntoConstraints = false
+        contentView.addSubview(row)
+        NSLayoutConstraint.activate([
+            row.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 10),
+            row.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -8),
+            row.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 4),
+            row.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -4),
+        ])
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    func configure(header: NSAttributedString, omitted: String?, hunkIndex: Int, actions: DiffHunkActions) {
+        self.hunkIndex = hunkIndex
+        self.actions = actions
+        headerLabel.attributedText = header
+        omittedLabel.text = omitted
+        omittedLabel.isHidden = omitted == nil
+        var config = primaryButton.configuration ?? .plain()
+        config.title = actions.primaryTitle
+        config.image = UIImage(systemName: actions.primarySystemImage)
+        config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
+            var out = incoming
+            out.font = UIFont.preferredFont(forTextStyle: .caption1)
+            return out
+        }
+        primaryButton.configuration = config
+        discardButton.isHidden = actions.onDiscard == nil
+    }
+
+    @objc private func primaryTapped() { actions?.onPrimary(hunkIndex) }
+    @objc private func discardTapped() { actions?.onDiscard?(hunkIndex) }
 }
 #endif

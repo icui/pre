@@ -303,6 +303,13 @@ extension GitRepository {
         return buffer.ptr.map { Data(bytes: $0, count: buffer.size) } ?? Data()
     }
 
+    public func remotes() throws -> [String] {
+        var list = git_strarray()
+        try GitError.check(git_remote_list(&list, pointer))
+        defer { git_strarray_dispose(&list) }
+        return (0..<list.count).compactMap { list.strings[$0].map { String(cString: $0) } }.sorted()
+    }
+
     public func branches() throws -> [GitBranchInfo] {
         var iterator: OpaquePointer?
         try GitError.check(git_branch_iterator_new(&iterator, pointer, GIT_BRANCH_LOCAL))
@@ -417,6 +424,389 @@ extension GitRepository {
         options.checkout_strategy = GIT_CHECKOUT_SAFE.rawValue
         try GitError.check(git_checkout_tree(pointer, target, &options))
         try GitError.check(git_repository_set_head(pointer, git_reference_name(ref)))
+    }
+
+    /// Replaces a conflicted file with one side's version. Taking the side that deleted the
+    /// file removes it from the worktree and index. Taking a present side writes its blob to
+    /// the worktree and leaves the unmerged index entries until the file is staged.
+    public func takeConflictSide(_ path: String, ours: Bool) throws {
+        guard let workdir = workingDirectory else {
+            throw GitError(code: -1, message: "Repository has no working directory.")
+        }
+        let index = try self.index()
+        defer { git_index_free(index) }
+        var ancestor: UnsafePointer<git_index_entry>?
+        var oursEntry: UnsafePointer<git_index_entry>?
+        var theirsEntry: UnsafePointer<git_index_entry>?
+        try GitError.check(git_index_conflict_get(&ancestor, &oursEntry, &theirsEntry, index, path))
+        let chosen = ours ? oursEntry : theirsEntry
+        let fileURL = workdir.appending(path: path)
+        let fm = FileManager.default
+        guard let entry = chosen?.pointee else {
+            try? fm.removeItem(at: fileURL)
+            let conflictCode = git_index_conflict_remove(index, path)
+            if conflictCode != 0 && conflictCode != GIT_ENOTFOUND.rawValue { try GitError.check(conflictCode) }
+            let removeCode = git_index_remove_bypath(index, path)
+            if removeCode != 0 && removeCode != GIT_ENOTFOUND.rawValue { try GitError.check(removeCode) }
+            try GitError.check(git_index_write(index))
+            return
+        }
+        var oid = entry.id
+        var blob: OpaquePointer?
+        try GitError.check(git_blob_lookup(&blob, pointer, &oid))
+        defer { git_blob_free(blob) }
+        let data = Data(bytes: git_blob_rawcontent(blob), count: Int(git_blob_rawsize(blob)))
+        try fm.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if entry.mode == GIT_FILEMODE_LINK.rawValue {
+            try? fm.removeItem(at: fileURL)
+            let target = String(decoding: data, as: UTF8.self)
+            try fm.createSymbolicLink(atPath: fileURL.path, withDestinationPath: target)
+        } else {
+            var st = stat()
+            if lstat(fileURL.path, &st) == 0, (st.st_mode & S_IFMT) == S_IFLNK {
+                try? fm.removeItem(at: fileURL)
+            }
+            try data.write(to: fileURL, options: .atomic)
+            let perms: Int = entry.mode == GIT_FILEMODE_BLOB_EXECUTABLE.rawValue ? 0o755 : 0o644
+            try fm.setAttributes([.posixPermissions: perms], ofItemAtPath: fileURL.path)
+        }
+    }
+
+    /// Aborts a merge, rebase or cherry-pick in progress.
+    public func abortOperation() throws {
+        switch operation() {
+        case "merge", "cherry-pick":
+            guard let head = try headCommitObject() else {
+                throw GitError(code: -1, message: "HEAD has no commit to reset to.")
+            }
+            defer { git_commit_free(head) }
+            // Restore only paths touched by the merge/cherry-pick so unrelated unstaged edits survive.
+            var touched = Set<String>()
+            var addedInIndex = Set<String>()
+            let headTreeObj = try headTree()
+            defer { if headTreeObj != nil { git_tree_free(headTreeObj) } }
+            var diffOpts = git_diff_options()
+            try GitError.check(git_diff_options_init(&diffOpts, UInt32(GIT_DIFF_OPTIONS_VERSION)))
+            var headToIndex: OpaquePointer?
+            try GitError.check(git_diff_tree_to_index(&headToIndex, pointer, headTreeObj, nil, &diffOpts))
+            defer { git_diff_free(headToIndex) }
+            for i in 0..<git_diff_num_deltas(headToIndex) {
+                guard let delta = git_diff_get_delta(headToIndex, i)?.pointee else { continue }
+                if let p = delta.new_file.path {
+                    let path = String(cString: p)
+                    touched.insert(path)
+                    if delta.status == GIT_DELTA_ADDED { addedInIndex.insert(path) }
+                }
+                if let p = delta.old_file.path { touched.insert(String(cString: p)) }
+            }
+            for conflict in try conflicts() {
+                touched.insert(conflict.path)
+                var entry: OpaquePointer?
+                if let headTreeObj, git_tree_entry_bypath(&entry, headTreeObj, conflict.path) == 0 {
+                    git_tree_entry_free(entry)
+                } else {
+                    addedInIndex.insert(conflict.path)
+                }
+            }
+            try GitError.check(git_reset(pointer, head, GIT_RESET_MIXED, nil))
+            if let workdir = workingDirectory {
+                for path in addedInIndex {
+                    try? FileManager.default.removeItem(at: workdir.appending(path: path))
+                }
+            }
+            let restorePaths = touched.subtracting(addedInIndex).sorted()
+            if !restorePaths.isEmpty {
+                var options = git_checkout_options()
+                try GitError.check(git_checkout_options_init(&options, UInt32(GIT_CHECKOUT_OPTIONS_VERSION)))
+                options.checkout_strategy = GIT_CHECKOUT_FORCE.rawValue | GIT_CHECKOUT_DISABLE_PATHSPEC_MATCH.rawValue
+                try Self.withStrarray(restorePaths) { array in
+                    options.paths = array.pointee
+                    try GitError.check(git_checkout_head(pointer, &options))
+                }
+            }
+            try GitError.check(git_repository_state_cleanup(pointer))
+        case "rebase":
+            var options = git_rebase_options()
+            try GitError.check(git_rebase_options_init(&options, UInt32(GIT_REBASE_OPTIONS_VERSION)))
+            var rebase: OpaquePointer?
+            if git_rebase_open(&rebase, pointer, &options) == 0 {
+                defer { git_rebase_free(rebase) }
+                try GitError.check(git_rebase_abort(rebase))
+            } else {
+                try abortGitRebaseState()
+            }
+        default:
+            throw GitError(code: -1, message: "No merge, rebase or cherry-pick is in progress.")
+        }
+    }
+
+    /// Continues a rebase or cherry-pick in progress after conflicts are resolved.
+    public func continueOperation(committer: GitSignature) throws {
+        switch operation() {
+        case "rebase":
+            let index = try self.index()
+            defer { git_index_free(index) }
+            guard git_index_has_conflicts(index) == 0 else {
+                throw GitError(code: GIT_EUNMERGED.rawValue, message: "Resolve conflicts before continuing the rebase.")
+            }
+            var options = git_rebase_options()
+            try GitError.check(git_rebase_options_init(&options, UInt32(GIT_REBASE_OPTIONS_VERSION)))
+            var rebase: OpaquePointer?
+            if git_rebase_open(&rebase, pointer, &options) == 0 {
+                defer { git_rebase_free(rebase) }
+                let committerSig = try committer.make()
+                defer { git_signature_free(committerSig) }
+                var commitID = git_oid()
+                let firstCode = git_rebase_commit(&commitID, rebase, nil, committerSig, nil, nil)
+                if firstCode != 0 && firstCode != GIT_EAPPLIED.rawValue {
+                    try GitError.check(firstCode)
+                }
+                while true {
+                    var op: UnsafeMutablePointer<git_rebase_operation>?
+                    let nextCode = git_rebase_next(&op, rebase)
+                    if nextCode == GIT_ITEROVER.rawValue { break }
+                    try GitError.check(nextCode)
+                    try GitError.check(git_index_read(index, 1))
+                    if git_index_has_conflicts(index) != 0 {
+                        throw GitError(code: GIT_ECONFLICT.rawValue, message: "Conflicts occurred while applying the next commit.")
+                    }
+                    let commitCode = git_rebase_commit(&commitID, rebase, nil, committerSig, nil, nil)
+                    if commitCode != 0 && commitCode != GIT_EAPPLIED.rawValue {
+                        try GitError.check(commitCode)
+                    }
+                }
+                try GitError.check(git_rebase_finish(rebase, committerSig))
+            } else {
+                try continueGitRebaseMerge(committer: committer)
+            }
+        case "cherry-pick":
+            let message = (try? String(contentsOf: gitDirectory.appending(path: "MERGE_MSG"), encoding: .utf8)) ?? ""
+            let pickedAuthor: GitSignature
+            if let hex = try? String(contentsOf: gitDirectory.appending(path: "CHERRY_PICK_HEAD"), encoding: .utf8)
+                .trimmingCharacters(in: .whitespacesAndNewlines),
+               !hex.isEmpty,
+               let picked = try? commit(hex) {
+                pickedAuthor = picked.author
+            } else {
+                pickedAuthor = committer
+            }
+            _ = try commit(message: message, author: pickedAuthor, committer: committer)
+            try GitError.check(git_repository_state_cleanup(pointer))
+        case "merge":
+            throw GitError(code: -1, message: "A merge concludes with Commit.")
+        default:
+            throw GitError(code: -1, message: "No rebase or cherry-pick is in progress.")
+        }
+    }
+
+    /// Aborts a host-Git `rebase-merge` / `rebase-apply` state that libgit2's `git_rebase_open`
+    /// declines because Git 2.26+ writes `rebase-merge/interactive` for ordinary rebases too.
+    private func abortGitRebaseState() throws {
+        let fm = FileManager.default
+        let rebaseDir = [gitDirectory.appending(path: "rebase-merge"), gitDirectory.appending(path: "rebase-apply")]
+            .first { fm.fileExists(atPath: $0.path) }
+        guard let rebaseDir else {
+            throw GitError(code: -1, message: "No rebase state found.")
+        }
+        let origHex = try String(contentsOf: rebaseDir.appending(path: "orig-head"), encoding: .utf8)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let headName = try String(contentsOf: rebaseDir.appending(path: "head-name"), encoding: .utf8)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        var origOID = git_oid()
+        try GitError.check(git_oid_fromstr(&origOID, origHex))
+        var origCommit: OpaquePointer?
+        try GitError.check(git_commit_lookup(&origCommit, pointer, &origOID))
+        defer { git_commit_free(origCommit) }
+        var checkoutOpts = git_checkout_options()
+        try GitError.check(git_checkout_options_init(&checkoutOpts, UInt32(GIT_CHECKOUT_OPTIONS_VERSION)))
+        checkoutOpts.checkout_strategy = GIT_CHECKOUT_FORCE.rawValue
+        try GitError.check(git_reset(pointer, origCommit, GIT_RESET_HARD, &checkoutOpts))
+        if headName.hasPrefix("refs/") {
+            var ref: OpaquePointer?
+            try GitError.check(git_reference_create(&ref, pointer, headName, &origOID, 1, nil))
+            git_reference_free(ref)
+            try GitError.check(git_repository_set_head(pointer, headName))
+        } else {
+            try GitError.check(git_repository_set_head_detached(pointer, &origOID))
+        }
+        try? fm.removeItem(at: rebaseDir)
+        try? fm.removeItem(at: gitDirectory.appending(path: "REBASE_HEAD"))
+        try? fm.removeItem(at: gitDirectory.appending(path: "AUTO_MERGE"))
+        try GitError.check(git_repository_state_cleanup(pointer))
+    }
+
+    /// Continues a host-Git `rebase-merge` state (ordinary pick sequence).
+    private func continueGitRebaseMerge(committer: GitSignature) throws {
+        let fm = FileManager.default
+        let rebaseDir = gitDirectory.appending(path: "rebase-merge")
+        guard fm.fileExists(atPath: rebaseDir.path) else {
+            throw GitError(code: -1, message: "Unsupported rebase state.")
+        }
+        let headName = try String(contentsOf: rebaseDir.appending(path: "head-name"), encoding: .utf8)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let stoppedHex = try String(contentsOf: rebaseDir.appending(path: "stopped-sha"), encoding: .utf8)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let rawMessage = try String(contentsOf: rebaseDir.appending(path: "message"), encoding: .utf8)
+        let todoText = (try? String(contentsOf: rebaseDir.appending(path: "git-rebase-todo"), encoding: .utf8)) ?? ""
+
+        // Parse remaining todo instructions before mutating anything; refuse unsupported interactive verbs.
+        let todoLines = todoText.split(separator: "\n", omittingEmptySubsequences: true)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty && !$0.hasPrefix("#") }
+        var picks: [String] = []
+        for line in todoLines {
+            let parts = line.split(whereSeparator: { $0 == " " || $0 == "\t" })
+            guard parts.count >= 2, parts[0] == "pick" || parts[0] == "p" else {
+                throw GitError(code: -1, message: "Interactive rebase instruction ‘\(line)’ is not supported in embedded Git.")
+            }
+            picks.append(String(parts[1]))
+        }
+
+        // Refuse before committing anything if tracked files have unstaged changes, so a later
+        // pick can't fail mid-sequence and leave HEAD ahead of the rebase todo state.
+        if !(try diff(staged: false)).isEmpty {
+            throw GitError(code: GIT_ECONFLICT.rawValue, message: "Stage or discard your unstaged changes before continuing the rebase.")
+        }
+
+        // Commit the resolved index using the stopped commit's author and cleaned message.
+        let stoppedInfo = try commit(stoppedHex)
+        var cleaned = git_buf()
+        defer { git_buf_dispose(&cleaned) }
+        try GitError.check(git_message_prettify(&cleaned, rawMessage, 1, CChar(UInt8(ascii: "#"))))
+        let index = try self.index()
+        defer { git_index_free(index) }
+        var treeID = git_oid()
+        try GitError.check(git_index_write_tree(&treeID, index))
+        var tree: OpaquePointer?
+        try GitError.check(git_tree_lookup(&tree, pointer, &treeID))
+        defer { git_tree_free(tree) }
+        let parent = try headCommitObject()
+        defer { if parent != nil { git_commit_free(parent) } }
+        var currentHeadOID = try createCommit(updating: "HEAD", author: stoppedInfo.author, committer: committer,
+                                              message: String(cString: cleaned.ptr), tree: tree,
+                                              parents: parent.map { [$0] } ?? [])
+
+        // Apply remaining picks in order.
+        for (idx, hex) in picks.enumerated() {
+            var pickOID = git_oid()
+            try GitError.check(git_oid_fromstr(&pickOID, hex))
+            var pickCommit: OpaquePointer?
+            try GitError.check(git_commit_lookup(&pickCommit, pointer, &pickOID))
+            defer { git_commit_free(pickCommit) }
+            var headCommitObj: OpaquePointer?
+            try GitError.check(git_commit_lookup(&headCommitObj, pointer, &currentHeadOID))
+            defer { git_commit_free(headCommitObj) }
+            var mergedIndex: OpaquePointer?
+            try GitError.check(git_cherrypick_commit(&mergedIndex, pointer, pickCommit, headCommitObj, 0, nil))
+            defer { git_index_free(mergedIndex) }
+
+            if git_index_has_conflicts(mergedIndex) != 0 {
+                // Leave the repository in the rebase conflict state for this pick.
+                var checkoutOpts = git_checkout_options()
+                try GitError.check(git_checkout_options_init(&checkoutOpts, UInt32(GIT_CHECKOUT_OPTIONS_VERSION)))
+                checkoutOpts.checkout_strategy = GIT_CHECKOUT_FORCE.rawValue | GIT_CHECKOUT_ALLOW_CONFLICTS.rawValue
+                try GitError.check(git_checkout_index(pointer, mergedIndex, &checkoutOpts))
+                // Copy the in-memory merged entries (including conflict stages) into the repository's on-disk index.
+                try GitError.check(git_index_clear(index))
+                for entryIndex in 0..<git_index_entrycount(mergedIndex) {
+                    if let entry = git_index_get_byindex(mergedIndex, entryIndex) {
+                        try GitError.check(git_index_add(index, entry))
+                    }
+                }
+                try GitError.check(git_index_write(index))
+                let pickInfo = try commit(hex)
+                try (hex + "\n").write(to: rebaseDir.appending(path: "stopped-sha"), atomically: true, encoding: .utf8)
+                try (hex + "\n").write(to: gitDirectory.appending(path: "REBASE_HEAD"), atomically: true, encoding: .utf8)
+                try pickInfo.message.write(to: rebaseDir.appending(path: "message"), atomically: true, encoding: .utf8)
+                let remaining = picks.dropFirst(idx + 1).map { "pick \($0)" }.joined(separator: "\n") + "\n"
+                try remaining.write(to: rebaseDir.appending(path: "git-rebase-todo"), atomically: true, encoding: .utf8)
+                throw GitError(code: GIT_ECONFLICT.rawValue, message: "Conflicts occurred while applying \(hex.prefix(7)).")
+            }
+
+            var pickTreeID = git_oid()
+            try GitError.check(git_index_write_tree_to(&pickTreeID, mergedIndex, pointer))
+            var pickTree: OpaquePointer?
+            try GitError.check(git_tree_lookup(&pickTree, pointer, &pickTreeID))
+            defer { git_tree_free(pickTree) }
+            var checkoutOpts = git_checkout_options()
+            try GitError.check(git_checkout_options_init(&checkoutOpts, UInt32(GIT_CHECKOUT_OPTIONS_VERSION)))
+            checkoutOpts.checkout_strategy = GIT_CHECKOUT_SAFE.rawValue
+            try GitError.check(git_checkout_tree(pointer, pickTree, &checkoutOpts))
+            let pickInfo = try commit(hex)
+            currentHeadOID = try createCommit(updating: "HEAD", author: pickInfo.author, committer: committer,
+                                              message: pickInfo.message, tree: pickTree, parents: [headCommitObj])
+            try GitError.check(git_index_read_tree(index, pickTree))
+            try GitError.check(git_index_write(index))
+        }
+
+        // Finish rebase: update branch ref and clean up rebase-merge state.
+        if headName.hasPrefix("refs/") {
+            var ref: OpaquePointer?
+            try GitError.check(git_reference_create(&ref, pointer, headName, &currentHeadOID, 1, nil))
+            git_reference_free(ref)
+            try GitError.check(git_repository_set_head(pointer, headName))
+        }
+        try? fm.removeItem(at: rebaseDir)
+        try? fm.removeItem(at: gitDirectory.appending(path: "REBASE_HEAD"))
+        try? fm.removeItem(at: gitDirectory.appending(path: "AUTO_MERGE"))
+        try GitError.check(git_repository_state_cleanup(pointer))
+    }
+
+    /// Moves HEAD back to `previous` keeping changes staged, or back to unborn when `previous` is nil.
+    public func undoCommit(previous: String?) throws {
+        if let previous {
+            var oid = git_oid()
+            try GitError.check(git_oid_fromstr(&oid, previous))
+            var commit: OpaquePointer?
+            try GitError.check(git_commit_lookup(&commit, pointer, &oid))
+            defer { git_commit_free(commit) }
+            try GitError.check(git_reset(pointer, commit, GIT_RESET_SOFT, nil))
+        } else {
+            var head: OpaquePointer?
+            try GitError.check(git_reference_lookup(&head, pointer, "HEAD"))
+            defer { git_reference_free(head) }
+            guard let target = git_reference_symbolic_target(head) else {
+                throw GitError(code: -1, message: "Cannot undo the initial commit on a detached HEAD.")
+            }
+            try GitError.check(git_reference_remove(pointer, String(cString: target)))
+        }
+    }
+
+    /// Deletes local branch `name`. Refuses with `unmerged` when `force` is false and the branch
+    /// has commits not reachable from HEAD.
+    public func deleteBranch(_ name: String, force: Bool) throws -> Bool {
+        var ref: OpaquePointer?
+        try GitError.check(git_branch_lookup(&ref, pointer, name, GIT_BRANCH_LOCAL))
+        defer { git_reference_free(ref) }
+        if !force, let branchOID = git_reference_target(ref) {
+            var headOID = git_oid()
+            let headCode = git_reference_name_to_id(&headOID, pointer, "HEAD")
+            if headCode == 0 {
+                var target = branchOID.pointee
+                let same = git_oid_equal(&headOID, &target) == 1
+                let merged = same || git_graph_descendant_of(pointer, &headOID, &target) == 1
+                if !merged { return false }
+            }
+        }
+        try GitError.check(git_branch_delete(ref))
+        return true
+    }
+
+    /// Sets a local repository configuration string.
+    public func setConfigString(_ name: String, value: String) throws {
+        var config: OpaquePointer?
+        try GitError.check(git_repository_config(&config, pointer))
+        defer { git_config_free(config) }
+        try GitError.check(git_config_set_string(config, name, value))
+    }
+
+    /// Removes `.lock` files under the Git directory after explicit user confirmation.
+    public func removeStaleLocks() throws {
+        let fm = FileManager.default
+        guard let walker = fm.enumerator(at: gitDirectory, includingPropertiesForKeys: nil) else { return }
+        for case let url as URL in walker where url.pathExtension == "lock" {
+            try fm.removeItem(at: url)
+        }
     }
 
     /// Puts worktree files back to their index content, like `git restore --worktree`.

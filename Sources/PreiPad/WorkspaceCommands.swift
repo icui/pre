@@ -147,6 +147,21 @@ struct WorkspaceSettings: View {
                 preference(.utilitiesOpenAsPopups)
                 preference(.commandBarOpensPopups)
             }
+            Section("Git") {
+                TextField("Author Name", text: Binding(
+                    get: { model.gitAuthorName },
+                    set: { model.gitAuthorName = $0 }
+                ))
+                .textContentType(.name)
+                .autocorrectionDisabled()
+                TextField("Author Email", text: Binding(
+                    get: { model.gitAuthorEmail },
+                    set: { model.gitAuthorEmail = $0 }
+                ))
+                .textContentType(.emailAddress)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+            }
         }
     }
 

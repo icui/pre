@@ -17,6 +17,12 @@ struct ExplorerView: View {
             Menu("New", systemImage: "plus") {
                 Button("New File") { model.begin(.file, at: root) }
                 Button("New Folder") { model.begin(.folder, at: root) }
+                if root == model.workspace?.root, !model.hasGitDirectory {
+                    Divider()
+                    Button("Initialize Git Repository", systemImage: "arrow.triangle.branch") {
+                        model.initializeRepository()
+                    }
+                }
             }
             FolderChildren(url: root, inPopup: inPopup)
         }
@@ -75,6 +81,8 @@ private struct ExplorerRow: View {
                     if model.buffers[node.url]?.isEdited == true {
                         SmartEntryBadge(badge: .unsaved)
                             .accessibilityLabel("Edited")
+                    } else if let code = model.git?.badge(for: node.url) {
+                        GitStatusLabel(code: code, compact: false)
                     }
                     if availability == .notDownloaded {
                         Image(systemName: "icloud.and.arrow.down").foregroundStyle(.secondary)

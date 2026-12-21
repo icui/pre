@@ -291,7 +291,8 @@ public final class GitRepository {
             id: Self.hex(oid),
             message: String(cString: git_commit_message(commit)),
             author: GitSignature(name: String(cString: author.name), email: String(cString: author.email),
-                                 date: Date(timeIntervalSince1970: TimeInterval(author.when.time))),
+                                 date: Date(timeIntervalSince1970: TimeInterval(author.when.time)),
+                                 timeZone: TimeZone(secondsFromGMT: Int(author.when.offset) * 60)),
             parents: parents,
             files: box.takeUnretainedValue().paths
         )

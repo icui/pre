@@ -74,7 +74,7 @@ public struct EmbeddedGitService: GitService {
     }
 
     public func remotes() async throws -> [String] {
-        throw Self.later("Listing remotes")
+        try withRepository { try $0.remotes() }
     }
 
     public func branchRefs() async throws -> [GitBranchRef] {
@@ -153,7 +153,9 @@ public struct EmbeddedGitService: GitService {
         }
     }
 
-    public func undoCommit(previous: String?) async throws { throw Self.later("Undoing a commit") }
+    public func undoCommit(previous: String?) async throws {
+        try write(.branch) { try $0.undoCommit(previous: previous) }
+    }
     public func revertTo(_ commit: String) async throws { throw Self.later("Reverting to a commit") }
 
     public func createBranch(_ name: String, at startPoint: String?) async throws {
@@ -162,7 +164,12 @@ public struct EmbeddedGitService: GitService {
         try write(.branch) { try $0.createBranch(name) }
     }
 
-    public func deleteBranch(_ name: String, force: Bool) async throws { throw Self.later("Deleting a branch") }
+    public func deleteBranch(_ name: String, force: Bool) async throws {
+        let deleted = try write(.branch) { try $0.deleteBranch(name, force: force) }
+        if !deleted {
+            throw GitServiceError.unmerged("The branch ‘\(name)’ is not fully merged.")
+        }
+    }
     public func merge(_ branch: String) async throws { throw Self.later("Merging") }
     public func cherryPick(_ ref: String) async throws { throw Self.later("Cherry-picking") }
     public func fetch() async throws { throw Self.later("Fetching") }
@@ -181,15 +188,18 @@ public struct EmbeddedGitService: GitService {
     }
 
     public func takeConflictSide(_ change: GitChange, _ choice: GitConflictChoice) async throws {
-        throw Self.later("Taking one side of a conflicted file")
+        try write(.checkout) { try $0.takeConflictSide(change.path, ours: choice == .ours) }
     }
 
     public func abortOperation() async throws {
-        throw GitServiceError.unsupported("Aborting a merge, rebase or cherry-pick isn’t available in embedded Git yet.")
+        try write(.checkout) { try $0.abortOperation() }
     }
 
     public func continueOperation() async throws {
-        throw GitServiceError.unsupported("Continuing a rebase or cherry-pick isn’t available in embedded Git yet.")
+        try write(.commit) { repository in
+            let committer = try signature(repository)
+            try repository.continueOperation(committer: committer)
+        }
     }
 
     // MARK: Helpers

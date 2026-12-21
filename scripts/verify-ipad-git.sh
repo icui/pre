@@ -38,6 +38,7 @@ make_repo reftable --ref-format=reftable
 make_repo sha256 --object-format=sha256
 make_repo split-index && git -C "$HOST_REPOS/split-index" update-index --split-index
 make_repo index-v4 && git -C "$HOST_REPOS/index-v4" update-index --index-version 4
+"$ROOT_DIR/scripts/git-fixtures.sh" "$HOST_REPOS" merge-conflict >/dev/null
 
 # A commit host Git adds on top of the probe repository, which the probe must read.
 if [ -d "$REPO/.git" ]; then
@@ -64,6 +65,13 @@ echo "== Host Git ($(git --version))"
 git -C "$REPO" fsck --full --strict --no-dangling
 git -C "$REPO" log -3 --format='%h %an: %s'
 git -C "$REPO" diff --quiet && git -C "$REPO" diff --cached --quiet && echo "index and worktree match HEAD"
+STEP12="$DATA/Documents/GitStep12"
+if [ -d "$STEP12/.git" ]; then
+    echo "== Step 12 repository"
+    git -C "$STEP12" fsck --full --strict --no-dangling
+    git -C "$STEP12" log --all --oneline
+    git -C "$STEP12" status --short --branch
+fi
 for dir in "$HOST_REPOS"/*; do
     printf '%s: %s; fsck: ' "$(basename "$dir")" "$(git -C "$dir" log -1 --format='%an: %s' 2>&1)"
     git -C "$dir" fsck --no-dangling >/dev/null 2>&1 && echo ok || echo FAILED

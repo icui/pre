@@ -1,4 +1,5 @@
 #if os(iOS) && canImport(PreGit)
+import EditorCore
 import Foundation
 import PreGit
 import Security
@@ -171,6 +172,87 @@ enum GitProbe {
                 } catch {
                     return (true, "read HEAD \(head?.id ?? "none"), write refused: \(error)")
                 }
+            }
+        }
+
+        // Step 12 offline workflow: init, two-hunk partial staging, commit, reopen, branches,
+        // conflict resolution, and stale-lock recovery.
+        let step12Root = URL.documentsDirectory.appending(path: "GitStep12", directoryHint: .isDirectory)
+        record("step12 init, hunk stage, commit and reopen") {
+            try? FileManager.default.removeItem(at: step12Root)
+            _ = try GitRepository.create(at: step12Root, initialBranch: "main")
+            let fileURL = step12Root.appending(path: "notes.txt")
+            let baseLines = (1...20).map { "line \($0)" }.joined(separator: "\n") + "\n"
+            try write(baseLines, to: fileURL)
+            let repo = try GitRepository.open(at: step12Root)
+            try repo.stage(["notes.txt"])
+            _ = try repo.commit(message: "Initial commit", author: signature)
+
+            // Edit two separated hunks (line 2 and line 19).
+            let editedLines = (1...20).map { i -> String in
+                if i == 2 { return "line 2 edited" }
+                if i == 19 { return "line 19 edited" }
+                return "line \(i)"
+            }.joined(separator: "\n") + "\n"
+            try write(editedLines, to: fileURL)
+
+            let patchData = try repo.patchText(for: "notes.txt", staged: false)
+            guard let hunks = GitHunkPatch(patchData), hunks.hunks.count == 2 else {
+                return (false, "expected 2 hunks, got \(GitHunkPatch(patchData)?.hunks.count ?? 0)")
+            }
+            try repo.applyToIndex(hunks.patch(for: 0), reverse: false)
+            let commitID = try repo.commit(message: "Commit first hunk only", author: signature)
+
+            // Reopen from scratch and verify line 2 is committed while line 19 remains unstaged.
+            let reopened = try GitRepository.open(at: step12Root)
+            let headBlob = String(decoding: try reopened.file("notes.txt", in: commitID), as: UTF8.self)
+            let diskText = try String(contentsOf: fileURL, encoding: .utf8)
+            let status = try reopened.status()
+            let ok = headBlob.contains("line 2 edited") && !headBlob.contains("line 19 edited")
+                && diskText.contains("line 19 edited")
+                && status.entries.count == 1 && status.entries[0].index == "." && status.entries[0].worktree == "M"
+            return (ok, "commit \(commitID.prefix(7)); head has hunk 1 only, worktree keeps hunk 2, status=\(status.entries.map { "\($0.index)\($0.worktree) \($0.path)" })")
+        }
+
+        record("step12 create and switch branches") {
+            let repo = try GitRepository.open(at: step12Root)
+            try repo.createBranch("feature")
+            let onFeature = try repo.status().branch
+            try repo.switchBranch("main")
+            let onMain = try repo.status().branch
+            let branches = try repo.branches().map(\.name)
+            let ok = onFeature == "feature" && onMain == "main" && branches == ["feature", "main"]
+            return (ok, "branches=\(branches), switched feature -> main")
+        }
+
+        record("step12 stale lock detection and recovery") {
+            let repo = try GitRepository.open(at: step12Root)
+            let lock = step12Root.appending(path: ".git/refs/heads/main.lock")
+            guard FileManager.default.createFile(atPath: lock.path, contents: nil) else {
+                return (false, "couldn't create simulated stale lock")
+            }
+            let limitations = try repo.limitations()
+            let detected = limitations.contains { if case .staleLocks(let paths) = $0 { return paths.contains("refs/heads/main.lock") } else { return false } }
+            try repo.removeStaleLocks()
+            try repo.stage(["notes.txt"])
+            let id = try repo.commit(message: "Commit second hunk after lock recovery", author: signature)
+            let clean = try repo.status().entries.isEmpty
+            return (detected && clean, "detected stale lock: \(detected), recovered commit \(id.prefix(7)), clean: \(clean)")
+        }
+
+        let conflictDir = hostRepos.appending(path: "merge-conflict", directoryHint: .isDirectory)
+        if FileManager.default.fileExists(atPath: conflictDir.path) {
+            record("step12 resolve fixture merge conflict") {
+                let repo = try GitRepository.open(at: conflictDir)
+                let before = try repo.conflicts()
+                try repo.takeConflictSide("both.txt", ours: true)
+                try repo.takeConflictSide("delete-modify.txt", ours: true)
+                try repo.takeConflictSide("modify-delete.txt", ours: false)
+                try repo.stage(["both.txt", "added-both.txt"])
+                let mergeCommit = try repo.commit(message: "Resolve merge conflict on iPad", author: signature)
+                let after = try repo.status()
+                let ok = !before.isEmpty && after.operation == "none" && after.entries.isEmpty
+                return (ok, "resolved \(before.count) conflicts -> \(mergeCommit.prefix(7)), operation=\(after.operation), clean=\(after.entries.isEmpty)")
             }
         }
 
