@@ -223,12 +223,7 @@ struct IPadConflictView: View {
                 }
                 Spacer()
                 Button("Mark Resolved") {
-                    Task {
-                        if model.buffers[fileURL]?.isEdited == true {
-                            guard await model.saveAsync(fileURL) else { return }
-                        }
-                        model.stage([change])
-                    }
+                    model.stage([change])
                 }
                 .buttonStyle(.borderedProminent)
             }

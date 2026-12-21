@@ -138,5 +138,7 @@ Local iPad projects use embedded Git without needing a Git CLI or a server:
 - **Initialize a repository** from the workspace `…` menu or the project folder's **New** menu.
 - **Changes & History** appears in the sidebar once a project is a Git repository, showing staged, unstaged, untracked, and conflicted files along with Commit History. Leaving a project clears its draft commit message and commit options, including **Amend**.
 - **Stage or discard hunks** directly from each hunk header in a file's diff; discarding files or hunks, aborting an operation, and taking an entire conflict side always confirm first with Cancel as the default.
+- **Mark Resolved** and **Mark All Resolved** save edits to the selected conflicted files before staging. If a save fails, staging stops. If **Continue** reaches another rebase conflict, open files refresh to show it.
+- **Undo** after a commit keeps the changes staged. Creating or switching branches clears this option.
 - **Author identity** can be set under **Settings › Git** (used when the repository has no local `user.name` and `user.email`).
 - **Limitations and recovery**: repositories using features embedded Git cannot honor (hooks, clean/smudge filters such as Git LFS, submodules, reftable, or SHA-256) show a banner in Changes and refuse unsafe writes before touching anything. Commented-out filter rules in Git attributes files don’t block writes. If a prior interruption leaves a stale `.lock` file, Changes offers a confirmed **Remove Lock…** action.

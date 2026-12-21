@@ -230,6 +230,8 @@ extension IPadModel: GitChangesModel {
                 gitLimitations = limitations
                 gitStaleLocks = staleLocks
                 let previousOperation = git?.operation
+                // Creating a branch keeps the same tip, but Undo would now move a different ref.
+                if git?.status.branch != status.branch { lastCommit = nil }
                 git = gitWorkspace
                 gitRevision += 1
                 if gitWorkspace.operation == .merge, previousOperation != .merge,
@@ -326,21 +328,28 @@ extension IPadModel: GitChangesModel {
             return nil
         }
         gitActionError = nil
+        defer {
+            // Continue can write the next conflict before reporting it as an error.
+            if reloadFiles { refreshContents() } else { refreshGit() }
+        }
         do {
-            let value = try await action(service)
-            if reloadFiles { refreshContents() }
-            refreshGit()
-            return value
+            return try await action(service)
         } catch {
             gitActionError = error.localizedDescription
-            refreshGit()
             return nil
         }
     }
 
     func stage(_ changes: [GitChange]) {
-        guard !changes.isEmpty else { return }
-        Task { await runGitWrite { try await $0.stage(changes) } }
+        guard !changes.isEmpty, let root = git?.root else { return }
+        Task {
+            // Both the resolver and Changes (including Mark All Resolved) stage from disk.
+            for change in changes where change.conflicted {
+                guard git?.root == root, await saveAsync(root.appending(path: change.path)) else { return }
+            }
+            guard git?.root == root else { return }
+            await runGitWrite { try await $0.stage(changes) }
+        }
     }
 
     func unstage(_ changes: [GitChange]) {
@@ -389,11 +398,18 @@ extension IPadModel: GitChangesModel {
     }
 
     func undoLastCommit() {
-        guard let made = lastCommit else { return }
+        guard let made = lastCommit, let branch = git?.status.branch else { return }
+        let hash = made.hash
         let previous = made.previous
         let restoredMessage = made.message
         Task {
-            guard await runGitWrite({ try await $0.undoCommit(previous: previous) }) != nil else { return }
+            guard await runGitWrite({ service in
+                let current = try await service.status()
+                guard current.branch == branch, current.oid == hash else {
+                    throw GitServiceError.failed("The branch or its latest commit changed. Nothing was undone.")
+                }
+                return try await service.undoCommit(previous: previous)
+            }) != nil else { return }
             lastCommit = nil
             if GitCommit.isBlank(commitMessage) { commitMessage = restoredMessage }
         }
