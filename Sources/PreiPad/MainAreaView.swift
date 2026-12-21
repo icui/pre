@@ -2,10 +2,13 @@
 import EditorCore
 import PreWorkspaceUI
 import SwiftUI
+import UIKit
+import UniformTypeIdentifiers
 
-/// The main area: panes in the shared split layout, draggable dividers, and stacked popup cards
-/// on top. Frames come from `SplitGeometry` and card motion runs on `PreWorkspaceUI`'s shared
-/// `CardMotionChrome` and `Motion.spring`, so a pane keeps its view when the tree changes.
+/// The main area: panes in the shared split layout, draggable dividers, stacked popup cards,
+/// and the top-center Spotlight-style command palette. Frames come from `SplitGeometry` and
+/// card motion runs on `PreWorkspaceUI`'s shared `CardMotionChrome` and `Motion.spring`, so
+/// a pane keeps its view when the tree changes.
 struct MainAreaView: View {
     @EnvironmentObject private var model: IPadModel
 
@@ -14,8 +17,15 @@ struct MainAreaView: View {
             ContentUnavailableView("No Project Open", systemImage: "folder",
                                    description: Text("Choose a project, or use + to add one."))
         } else {
-            MainAreaCanvas(popupMotion: model.popupMotion)
-                .background(Color(uiColor: .systemGroupedBackground))
+            ZStack(alignment: .top) {
+                MainAreaCanvas(popupMotion: model.popupMotion)
+                    .background(Color(uiColor: .systemGroupedBackground))
+
+                if model.showingCommands {
+                    CommandPaletteOverlay()
+                        .zIndex(10)
+                }
+            }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .principal) { WorkspaceCommandBar() }
@@ -113,7 +123,7 @@ private struct MainAreaCanvas: View {
     @ObservedObject var popupMotion: PopupMotionCoordinator
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private struct Card: Identifiable {
+    fileprivate struct Card: Identifiable {
         let id: String
         let entryID: SmartEntry.ID
         let pane: MainAreaLayout.PaneID?
@@ -129,7 +139,7 @@ private struct MainAreaCanvas: View {
     }
 
     private func innerArea(for size: CGSize) -> CGRect {
-        let side: CGFloat = 8, top: CGFloat = 6, bottom: CGFloat = 8
+        let side: CGFloat = 10, top: CGFloat = 6, bottom: CGFloat = 10
         guard size.width > side * 2, size.height > top + bottom else {
             return CGRect(origin: .zero, size: .zero)
         }
@@ -145,7 +155,8 @@ private struct MainAreaCanvas: View {
             let stack = PopupStackLayout.visibleItems(from: popupMotion.popups)
             let visiblePopups = stack.visible
             let topPopup = stack.top
-            let allowBackgroundHits = topPopup == nil
+            let isAnyPopupDragging = model.isDraggingPopup
+            let allowBackgroundHits = topPopup == nil || isAnyPopupDragging
             let popupOwnedIDs = Set(popupMotion.popups.filter { !$0.keepsPane }.map(\.entry.id))
             let panes = geometry.panes.compactMap { pane -> Card? in
                 guard let entryID = pane.entry else { return nil }
@@ -182,34 +193,30 @@ private struct MainAreaCanvas: View {
                 if geometry.panes.isEmpty, !area.isEmpty {
                     BlankPane(pane: nil)
                         .frame(width: area.width, height: area.height)
-                        .dropDestination(for: PaneDrag.self) { items, point in
-                            guard let item = items.first else { return false }
-                            return model.drop(item.id, on: nil, at: point, size: area.size)
-                        }
+                        .overlay { IPadDropHighlight(pane: nil, size: area.size) }
+                        .onDrop(of: [.paneEntry], delegate: IPadPaneDropDelegate(pane: nil, size: area.size, model: model))
                         .position(x: area.midX, y: area.midY)
                         .environment(\.isOccludedByPopup, !allowBackgroundHits)
                         .allowsHitTesting(allowBackgroundHits)
                 }
 
                 if !popupMotion.popups.isEmpty {
-                    Color.black.opacity(0.12 * stack.backdropFloatFraction)
+                    Color.black.opacity(isAnyPopupDragging ? 0 : 0.12 * stack.backdropFloatFraction)
                         .ignoresSafeArea()
                         .contentShape(.rect)
-                        .allowsHitTesting(topPopup?.isPresented == true)
+                        .allowsHitTesting(!isAnyPopupDragging && topPopup?.isPresented == true)
                         .onTapGesture { model.closePopup() }
                         .accessibilityLabel("Dismiss popup")
                         .accessibilityAddTraits(.isButton)
-                        .zIndex(1)
+                        .zIndex(isAnyPopupDragging ? -2 : 1)
                 }
 
                 ForEach(blankSlots) { slot in
-                    let isFocused = showsFocus && layout.focusedPane == slot.id
+                    let isFocused = showsFocus && allowBackgroundHits && layout.focusedPane == slot.id
                     BlankPane(pane: slot.id, isFocused: isFocused)
                         .frame(width: slot.frame.width, height: slot.frame.height)
-                        .dropDestination(for: PaneDrag.self) { items, point in
-                            guard let item = items.first else { return false }
-                            return model.drop(item.id, on: slot.id, at: point, size: slot.frame.size)
-                        }
+                        .overlay { IPadDropHighlight(pane: slot.id, size: slot.frame.size) }
+                        .onDrop(of: [.paneEntry], delegate: IPadPaneDropDelegate(pane: slot.id, size: slot.frame.size, model: model))
                         .simultaneousGesture(TapGesture().onEnded { model.focus(slot.id) })
                         .position(x: slot.frame.midX, y: slot.frame.midY)
                         .environment(\.isOccludedByPopup, !allowBackgroundHits)
@@ -220,70 +227,23 @@ private struct MainAreaCanvas: View {
 
                 ForEach(cards) { card in
                     let floating = card.popup
-                    let depth = card.stackDepth
                     let isFloatingPopup = floating != nil && floating?.fixedTarget == nil
                     let isMinimizing = floating?.fixedTarget != nil
-                    let isDismissingInPlace = isFloatingPopup && floating?.isDismissing == true && floating?.hasRowSource == false
+                    let hidingForDrag = floating != nil && isAnyPopupDragging
                     let target = floating.map { popupMotion.targetFrame(for: $0) } ?? card.frame
-                    let stackScale: CGFloat = floating != nil
-                        ? PopupMetrics.stackScale(depth: depth, reduceMotion: reduceMotion) : 1
-                    let stackOffsetY: CGFloat = (floating != nil && depth > 0 && !reduceMotion)
-                        ? PopupMetrics.stackYOffset(depth: depth, target: target, bounds: bounds) : 0
-                    let entry = floating?.entry ?? model.entry(id: card.entryID)
-                    let motionFraction: Double = isDismissingInPlace ? 1 : (floating?.fraction ?? 1)
-                    let motionPaneFraction: Double = floating?.paneFraction ?? 1
-                    let insertionAnchor = UnitPoint(
-                        x: bounds.width > 0 ? target.midX / bounds.width : 0.5,
-                        y: bounds.height > 0 ? target.midY / bounds.height : 0.5
-                    )
-                    let cardTransition: AnyTransition = if let floating {
-                        (floating.paneFraction == 0 && floating.fixedTarget == nil)
-                            ? Motion.inPlacePopupTransition(reduceMotion: reduceMotion, anchor: insertionAnchor)
-                            : .identity
-                    } else {
-                        Motion.paneTransition(reduceMotion: reduceMotion)
-                    }
                     let hasFocusBorder = !isFloatingPopup && !isMinimizing && showsFocus
                         && allowBackgroundHits && card.pane == layout.focusedPane
 
-                    IPadCardContent(
-                        entryID: card.entryID,
-                        pane: isFloatingPopup ? nil : card.pane,
-                        isPopup: isFloatingPopup
+                    IPadCardView(
+                        card: card,
+                        target: target,
+                        bounds: bounds,
+                        allowBackgroundHits: allowBackgroundHits,
+                        isAnyPopupDragging: isAnyPopupDragging,
+                        hidingForDrag: hidingForDrag,
+                        hasFocusBorder: hasFocusBorder
                     )
-                    .environment(\.isOccludedByPopup, (floating == nil && !allowBackgroundHits) || depth > 0)
-                    .allowsHitTesting(depth == 0 ? (floating?.isPresented ?? allowBackgroundHits) : false)
-                    .modifier(CardMotionChrome(
-                        fraction: motionFraction,
-                        paneFraction: motionPaneFraction,
-                        isFloatingPopup: isFloatingPopup,
-                        isMinimizing: isMinimizing,
-                        reduceMotion: reduceMotion,
-                        sourceFrame: floating?.sourceFrame ?? card.frame,
-                        targetFrame: target,
-                        restingFrame: card.frame,
-                        sourcePaneFrame: floating?.sourcePaneFrame,
-                        stackScale: stackScale,
-                        stackOffsetY: stackOffsetY,
-                        depth: depth,
-                        isDismissingInPlace: isDismissingInPlace,
-                        isAnyPopupDragging: false,
-                        hasFocusBorder: hasFocusBorder,
-                        accessibilityLabel: "\(isFloatingPopup ? "Popup" : "Pane"): \(entry?.title ?? "Pane")",
-                        onTapRecessed: floating.map { popup in { model.popToPopup(id: popup.id) } },
-                        decorator: IPadCardChromeDecorator(
-                            isFloatingPopup: isFloatingPopup,
-                            isMinimizing: isMinimizing,
-                            depth: depth,
-                            pane: card.pane,
-                            entryID: card.entryID,
-                            model: model
-                        )
-                    ))
-                    .opacity(reduceMotion && !isDismissingInPlace ? min(floating?.fraction ?? 1, 1) : 1)
-                    .allowsHitTesting(floating != nil ? (depth > 0 ? true : floating!.isPresented) : allowBackgroundHits)
-                    .transition(cardTransition)
-                    .zIndex(floating != nil ? (2.0 + Double(card.stackIndex) * 0.01) : (card.pane == layout.focusedPane ? 0.5 : 0))
+                    .zIndex(hidingForDrag ? -1 : (floating != nil ? (2.0 + Double(card.stackIndex) * 0.01) : (card.pane == layout.focusedPane ? 0.5 : 0)))
                 }
 
                 ForEach(geometry.dividers) { divider in
@@ -307,13 +267,97 @@ private struct MainAreaCanvas: View {
     }
 }
 
-/// iPad-specific drop target, pinch-to-minimize, and tap-to-focus hooks plugged into `CardMotionChrome`.
+/// Wraps one card so live header-swipe rubber-banding offsets the entire card (surface, shadow,
+/// border and content) without re-evaluating sibling cards.
+private struct IPadCardView: View {
+    @EnvironmentObject private var model: IPadModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let card: MainAreaCanvas.Card
+    let target: CGRect
+    let bounds: CGRect
+    let allowBackgroundHits: Bool
+    let isAnyPopupDragging: Bool
+    let hidingForDrag: Bool
+    let hasFocusBorder: Bool
+
+    @State private var headerSwipeOffsetX: CGFloat = 0
+
+    var body: some View {
+        let floating = card.popup
+        let depth = card.stackDepth
+        let isFloatingPopup = floating != nil && floating?.fixedTarget == nil
+        let isMinimizing = floating?.fixedTarget != nil
+        let isDismissingInPlace = isFloatingPopup && floating?.isDismissing == true && floating?.hasRowSource == false
+        let stackScale: CGFloat = floating != nil
+            ? PopupMetrics.stackScale(depth: depth, reduceMotion: reduceMotion) : 1
+        let stackOffsetY: CGFloat = (floating != nil && depth > 0 && !reduceMotion)
+            ? PopupMetrics.stackYOffset(depth: depth, target: target, bounds: bounds) : 0
+        let entry = floating?.entry ?? model.entry(id: card.entryID)
+        let motionFraction: Double = isDismissingInPlace ? 1 : (floating?.fraction ?? 1)
+        let motionPaneFraction: Double = floating?.paneFraction ?? 1
+        let insertionAnchor = UnitPoint(
+            x: bounds.width > 0 ? target.midX / bounds.width : 0.5,
+            y: bounds.height > 0 ? target.midY / bounds.height : 0.5
+        )
+        let cardTransition: AnyTransition = if let floating {
+            (floating.paneFraction == 0 && floating.fixedTarget == nil)
+                ? Motion.inPlacePopupTransition(reduceMotion: reduceMotion, anchor: insertionAnchor)
+                : .identity
+        } else {
+            Motion.paneTransition(reduceMotion: reduceMotion)
+        }
+
+        IPadCardContent(
+            entryID: card.entryID,
+            pane: isFloatingPopup ? nil : card.pane,
+            isPopup: isFloatingPopup,
+            headerSwipeOffsetX: $headerSwipeOffsetX
+        )
+        .environment(\.isOccludedByPopup, (floating == nil && !allowBackgroundHits) || depth > 0)
+        .allowsHitTesting(depth == 0 ? (floating?.isPresented ?? allowBackgroundHits) : false)
+        .modifier(CardMotionChrome(
+            fraction: motionFraction,
+            paneFraction: motionPaneFraction,
+            isFloatingPopup: isFloatingPopup,
+            isMinimizing: isMinimizing,
+            reduceMotion: reduceMotion,
+            sourceFrame: floating?.sourceFrame ?? card.frame,
+            targetFrame: target,
+            restingFrame: card.frame,
+            sourcePaneFrame: floating?.sourcePaneFrame,
+            stackScale: stackScale,
+            stackOffsetY: stackOffsetY,
+            depth: depth,
+            isDismissingInPlace: isDismissingInPlace,
+            isAnyPopupDragging: isAnyPopupDragging,
+            hasFocusBorder: hasFocusBorder,
+            accessibilityLabel: "\(isFloatingPopup ? "Popup" : "Pane"): \(entry?.title ?? "Pane")",
+            onTapRecessed: floating.map { popup in { model.popToPopup(id: popup.id) } },
+            decorator: IPadCardChromeDecorator(
+                isFloatingPopup: isFloatingPopup,
+                isMinimizing: isMinimizing,
+                depth: depth,
+                pane: card.pane,
+                entryID: card.entryID,
+                headerSwipeOffsetX: reduceMotion ? 0 : headerSwipeOffsetX,
+                model: model
+            )
+        ))
+        .opacity(hidingForDrag ? 0 : (reduceMotion && !isDismissingInPlace ? min(floating?.fraction ?? 1, 1) : 1))
+        .allowsHitTesting(hidingForDrag ? false : (floating != nil ? (depth > 0 ? !isAnyPopupDragging : floating!.isPresented) : allowBackgroundHits))
+        .transition(cardTransition)
+    }
+}
+
+/// iPad-specific drop target, pinch-to-minimize, swipe offset, and tap-to-focus hooks plugged
+/// into `CardMotionChrome`.
 private struct IPadCardChromeDecorator: CardChromeDecorator {
     let isFloatingPopup: Bool
     let isMinimizing: Bool
     let depth: Int
     let pane: MainAreaLayout.PaneID?
     let entryID: SmartEntry.ID
+    let headerSwipeOffsetX: CGFloat
     let model: IPadModel
 
     @MainActor
@@ -325,6 +369,7 @@ private struct IPadCardChromeDecorator: CardChromeDecorator {
             pane: pane,
             entryID: entryID,
             size: size,
+            headerSwipeOffsetX: headerSwipeOffsetX,
             model: model
         )
     }
@@ -336,6 +381,7 @@ private struct IPadCardChromeDecorator: CardChromeDecorator {
         let pane: MainAreaLayout.PaneID?
         let entryID: SmartEntry.ID
         let size: CGSize
+        let headerSwipeOffsetX: CGFloat
         let model: IPadModel
 
         func body(content: Content) -> some View {
@@ -343,15 +389,15 @@ private struct IPadCardChromeDecorator: CardChromeDecorator {
                 content
             } else if isFloatingPopup {
                 content
+                    .offset(x: headerSwipeOffsetX)
                     .modifier(MinimizePinch {
                         if model.area.popup?.entry == entryID { model.closePopup() }
                     })
             } else if let pane {
                 content
-                    .dropDestination(for: PaneDrag.self) { items, point in
-                        guard let item = items.first else { return false }
-                        return model.drop(item.id, on: pane, at: point, size: size)
-                    }
+                    .offset(x: headerSwipeOffsetX)
+                    .overlay { IPadDropHighlight(pane: pane, size: size) }
+                    .onDrop(of: [.paneEntry], delegate: IPadPaneDropDelegate(pane: pane, size: size, model: model))
                     .modifier(MinimizePinch {
                         if model.area.layout.entry(in: pane) == entryID { model.minimizePane(pane) }
                     })
@@ -363,17 +409,91 @@ private struct IPadCardChromeDecorator: CardChromeDecorator {
     }
 }
 
+/// Draws Mac's translucent accent drop-zone highlight over a pane or empty canvas.
+private struct IPadDropHighlight: View {
+    @EnvironmentObject private var model: IPadModel
+    let pane: MainAreaLayout.PaneID?
+    let size: CGSize
+
+    var body: some View {
+        if let target = model.dropTarget, target.pane == pane {
+            DropZoneHighlight(zone: target.zone, size: size)
+        }
+    }
+}
+
+/// Computes `DropZone` from the pane's `SplitGeometry` size and drives `model.dropTarget`.
+private struct IPadPaneDropDelegate: DropDelegate {
+    let pane: MainAreaLayout.PaneID?
+    let size: CGSize
+    let model: IPadModel
+
+    func validateDrop(info: DropInfo) -> Bool {
+        info.hasItemsConforming(to: [.paneEntry])
+    }
+
+    private func zone(_ info: DropInfo) -> DropZone {
+        guard let pane else { return .replace }
+        return DropZone.zone(
+            dragging: model.draggingEntryID,
+            over: pane,
+            in: model.area.layout,
+            at: info.location,
+            size: size
+        )
+    }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        let next = IPadModel.DropTarget(pane: pane, zone: zone(info))
+        if model.dropTarget != next {
+            model.dropTarget = next
+        }
+        return DropProposal(operation: .move)
+    }
+
+    func dropExited(info: DropInfo) {
+        if model.dropTarget?.pane == pane {
+            model.dropTarget = nil
+        }
+    }
+
+    func performDrop(info: DropInfo) -> Bool {
+        let dropZone = zone(info)
+        model.dropTarget = nil
+        if let id = model.draggingEntryID {
+            return model.drop(id, on: pane, zone: dropZone)
+        }
+        guard let provider = info.itemProviders(for: [.paneEntry]).first else {
+            model.endDrag()
+            return false
+        }
+        let pane = pane
+        let model = model
+        provider.loadDataRepresentation(forTypeIdentifier: UTType.paneEntry.identifier) { data, _ in
+            guard let data, let id = PaneDrag.decodeEntryID(from: data) else {
+                DispatchQueue.main.async { model.endDrag() }
+                return
+            }
+            DispatchQueue.main.async {
+                model.drop(id, on: pane, zone: dropZone)
+            }
+        }
+        return true
+    }
+}
+
 /// Shared header, divider and entry content for both docked panes and floating popups on iPad.
 private struct IPadCardContent: View {
     @EnvironmentObject private var model: IPadModel
     let entryID: SmartEntry.ID
     let pane: MainAreaLayout.PaneID?
     let isPopup: Bool
+    @Binding var headerSwipeOffsetX: CGFloat
 
     var body: some View {
         let entry = model.entry(id: entryID)
         VStack(spacing: 0) {
-            PaneHeader(entry: entry, pane: isPopup ? nil : pane) {
+            PaneHeader(entry: entry, pane: isPopup ? nil : pane, isPopup: isPopup, swipeOffsetX: $headerSwipeOffsetX) {
                 if isPopup {
                     Button("Expand to Pane", systemImage: "arrow.up.left.and.arrow.down.right") { model.expandPopup() }
                     Button("Close", systemImage: "xmark") { model.closePopup() }
@@ -414,70 +534,296 @@ private struct DividerHandle: View {
     }
 }
 
-/// Leave body drags to text selection and native scroll views.
+/// Horizontal swipe on a pane or popup header with live rubber-band resistance and spring-back
+/// on cancel. Leave body drags to text selection and native scroll views.
 private struct HeaderSwipe: ViewModifier {
+    @EnvironmentObject private var model: IPadModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let target: CardSwipeTarget?
+    @Binding var offsetX: CGFloat
     let perform: (CardSwipeTarget.Action) -> Void
     @GestureState private var active = false
     @State private var tracker = SwipeTracker()
     @State private var fired = false
 
+    private static let maxOffset: CGFloat = 24
+
     func body(content: Content) -> some View {
         content.simultaneousGesture(DragGesture(minimumDistance: 6)
             .updating($active) { _, active, _ in active = true }
             .onChanged { value in
-                guard !fired else { return }
+                guard !fired, model.draggingEntryID == nil else { return }
                 tracker.move(dx: value.translation.width - tracker.travelX,
                              dy: value.translation.height - tracker.travelY)
                 if let action = target?.action(for: tracker, releasing: false) {
                     fired = true
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    offsetX = 0
                     perform(action)
+                } else if tracker.axis == .horizontal {
+                    offsetX = dampedOffset(for: tracker.travelX)
                 }
             }
             .onEnded { _ in
-                if !fired, let action = target?.action(for: tracker, releasing: true) { perform(action) }
+                if !fired, model.draggingEntryID == nil,
+                   let action = target?.action(for: tracker, releasing: true) {
+                    fired = true
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    offsetX = 0
+                    perform(action)
+                } else {
+                    springBack()
+                }
             })
             .onChange(of: active) {
-                if !active { tracker = SwipeTracker(); fired = false }
+                if !active {
+                    tracker = SwipeTracker()
+                    fired = false
+                    if offsetX != 0 { springBack() }
+                }
             }
+    }
+
+    private func dampedOffset(for travelX: Double) -> CGFloat {
+        // Pane headers only float on left swipe; resist rightward drags strongly.
+        if case .paneTitle = target, travelX > 0 {
+            return min(CGFloat(travelX) * 0.12, 6)
+        }
+        let sign: CGFloat = travelX < 0 ? -1 : 1
+        let magnitude = CGFloat(abs(travelX))
+        let damped = Self.maxOffset * (1 - exp(-magnitude / 38))
+        return sign * damped
+    }
+
+    private func springBack() {
+        withAnimation(reduceMotion ? nil : Motion.spring) {
+            offsetX = 0
+        }
     }
 }
 
+/// Pinch-in over a pane or popup with live scale resistance and spring-back on cancel.
 private struct MinimizePinch: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let minimize: () -> Void
     @GestureState private var active = false
     @State private var tracker = PinchTracker()
+    @State private var pinchScale: CGFloat = 1
 
     func body(content: Content) -> some View {
-        content.simultaneousGesture(MagnifyGesture()
-            .updating($active) { _, active, _ in active = true }
-            .onChanged { value in
-                if tracker.move(value.magnification - 1 - tracker.magnification) { minimize() }
-            })
-            .onChange(of: active) { if !active { tracker = PinchTracker() } }
+        content
+            .scaleEffect(reduceMotion ? 1 : pinchScale, anchor: .center)
+            .simultaneousGesture(MagnifyGesture()
+                .updating($active) { _, active, _ in active = true }
+                .onChanged { value in
+                    if tracker.move(value.magnification - 1 - tracker.magnification) {
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        pinchScale = 1
+                        minimize()
+                    } else if !tracker.triggered {
+                        let inward = max(0, 1 - value.magnification)
+                        pinchScale = 1 - min(CGFloat(inward) * 0.65, 0.14)
+                    }
+                }
+                .onEnded { _ in
+                    if !tracker.triggered { springBack() }
+                })
+            .onChange(of: active) {
+                if !active {
+                    tracker = PinchTracker()
+                    if pinchScale != 1 { springBack() }
+                }
+            }
+    }
+
+    private func springBack() {
+        withAnimation(reduceMotion ? nil : Motion.spring) {
+            pinchScale = 1
+        }
     }
 }
 
-/// The shared pane header: icon, title and trailing actions.
+/// Native `UIDragInteraction` attached to a sidebar row, pane header, or popup header so both
+/// touch-and-hold and pointer drags start cleanly and always notify `onEndDrag` even when
+/// cancelled (keeping `draggingEntryID` and dragged popups from getting stuck).
+struct IPadEntryDragSource: UIViewRepresentable {
+    let entryID: SmartEntry.ID
+    let onBeginDrag: () -> Void
+    let onEndDrag: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
+
+    func makeUIView(context: Context) -> AnchorView {
+        let view = AnchorView()
+        view.onAttach = { [weak coordinator = context.coordinator] anchor, host in
+            coordinator?.attach(anchor: anchor, to: host)
+        }
+        return view
+    }
+
+    func updateUIView(_ uiView: AnchorView, context: Context) {
+        context.coordinator.parent = self
+        uiView.onAttach = { [weak coordinator = context.coordinator] anchor, host in
+            coordinator?.attach(anchor: anchor, to: host)
+        }
+        if let host = uiView.superview {
+            context.coordinator.attach(anchor: uiView, to: host)
+        }
+    }
+
+    static func dismantleUIView(_ uiView: AnchorView, coordinator: Coordinator) {
+        coordinator.detach()
+    }
+
+    final class AnchorView: UIView {
+        var onAttach: ((UIView, UIView) -> Void)?
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            isUserInteractionEnabled = false
+            backgroundColor = .clear
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { fatalError() }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if window != nil, let host = superview {
+                onAttach?(self, host)
+            }
+        }
+    }
+
+    @MainActor
+    final class Coordinator: NSObject, UIDragInteractionDelegate {
+        var parent: IPadEntryDragSource
+        private weak var anchorView: UIView?
+        private weak var hostView: UIView?
+        private lazy var interaction: UIDragInteraction = {
+            let drag = UIDragInteraction(delegate: self)
+            drag.isEnabled = true
+            return drag
+        }()
+
+        init(parent: IPadEntryDragSource) {
+            self.parent = parent
+        }
+
+        func attach(anchor: UIView, to host: UIView) {
+            anchorView = anchor
+            guard hostView !== host else { return }
+            detach()
+            host.addInteraction(interaction)
+            hostView = host
+        }
+
+        func detach() {
+            if let hostView {
+                hostView.removeInteraction(interaction)
+            }
+            hostView = nil
+        }
+
+        func dragInteraction(_ interaction: UIDragInteraction, itemsForBeginning session: UIDragSession) -> [UIDragItem] {
+            if let anchorView, let hostView {
+                let hitRect = anchorView.convert(anchorView.bounds, to: hostView)
+                if !hitRect.contains(session.location(in: hostView)) {
+                    return []
+                }
+            }
+            let item = UIDragItem(itemProvider: PaneDrag.itemProvider(for: parent.entryID))
+            item.localObject = parent.entryID
+            return [item]
+        }
+
+        func dragInteraction(_ interaction: UIDragInteraction, sessionWillBegin session: UIDragSession) {
+            parent.onBeginDrag()
+        }
+
+        func dragInteraction(_ interaction: UIDragInteraction, session: UIDragSession, didEndWith operation: UIDropOperation) {
+            parent.onEndDrag()
+        }
+    }
+}
+
+/// Recessed capsule mode picker matching Mac's `FileModePicker` in `PaneHeader`.
+private struct IPadFileModePicker: View {
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Binding var isPreview: Bool
+
+    private var trackFill: Color {
+        colorScheme == .dark ? Color.black.opacity(0.22) : Color.black.opacity(0.06)
+    }
+
+    private var trackBorder: Color {
+        colorScheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.08)
+    }
+
+    private var thumbFill: Color {
+        colorScheme == .dark ? Color.white.opacity(0.16) : PaneColors.cardBackground
+    }
+
+    var body: some View {
+        HStack(spacing: 2) {
+            segment(title: "File", symbol: "doc.text", selected: !isPreview) {
+                withAnimation(reduceMotion ? nil : Motion.paneOpen) { isPreview = false }
+            }
+            segment(title: "Preview", symbol: "eye", selected: isPreview) {
+                withAnimation(reduceMotion ? nil : Motion.paneOpen) { isPreview = true }
+            }
+        }
+        .padding(2)
+        .background { Capsule().fill(trackFill) }
+        .overlay { Capsule().strokeBorder(trackBorder, lineWidth: 0.5) }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("File view")
+    }
+
+    private func segment(title: String, symbol: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 13, weight: .regular))
+                .foregroundStyle(selected ? .primary : .secondary)
+                .frame(width: 34, height: 24)
+                .background {
+                    if selected {
+                        Capsule()
+                            .fill(thumbFill)
+                            .shadow(color: .black.opacity(colorScheme == .dark ? 0.25 : 0.12), radius: 1.5, y: 0.5)
+                    }
+                }
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+/// The shared pane header: icon, draggable title, capsule mode picker, and trailing actions.
 private struct PaneHeader<Actions: View>: View {
     @EnvironmentObject private var model: IPadModel
     let entry: SmartEntry?
     let pane: MainAreaLayout.PaneID?
+    let isPopup: Bool
+    @Binding var swipeOffsetX: CGFloat
     @ViewBuilder let actions: () -> Actions
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 8) {
                 history
-                title.frame(minWidth: 94, idealWidth: 94)
+                draggableTitle.frame(minWidth: 94, idealWidth: 94)
                 fileActions
                 actions()
             }
             HStack(spacing: 6) {
-                title
+                draggableTitle
                 Menu {
                     history
-                    fileActions
+                    fileActionsMenu
                     actions()
                 } label: {
                     Label("Pane Actions", systemImage: "ellipsis.circle")
@@ -490,7 +836,10 @@ private struct PaneHeader<Actions: View>: View {
         .padding(.horizontal, PopupMetrics.titleInset)
         .frame(height: PopupMetrics.headerHeight)
         .contentShape(Rectangle())
-        .modifier(HeaderSwipe(target: pane == nil ? .popup : entry.map { .paneTitle($0.id) }) { action in
+        .modifier(HeaderSwipe(
+            target: pane == nil ? .popup : entry.map { .paneTitle($0.id) },
+            offsetX: $swipeOffsetX
+        ) { action in
             switch action {
             case .expand: model.expandPopup()
             case .dismiss: model.closePopup()
@@ -501,10 +850,21 @@ private struct PaneHeader<Actions: View>: View {
         })
     }
 
-    private var title: some View {
+    private var draggableTitle: some View {
         PaneTitle(entry: entry, provisional: pane.map { model.area.layout.isProvisional($0) } ?? false)
             .foregroundStyle(.primary)
             .labelStyle(.titleAndIcon)
+            .frame(maxWidth: .infinity, minHeight: PopupMetrics.headerHeight, alignment: .leading)
+            .contentShape(Rectangle())
+            .background {
+                if let entry {
+                    IPadEntryDragSource(
+                        entryID: entry.id,
+                        onBeginDrag: { model.beginDrag(entry.id, isPopup: isPopup) },
+                        onEndDrag: { model.endDrag() }
+                    )
+                }
+            }
             .onTapGesture(count: 2) { if let pane { model.commitProvisional(pane) } }
     }
 
@@ -520,17 +880,24 @@ private struct PaneHeader<Actions: View>: View {
 
     @ViewBuilder private var fileActions: some View {
         if let url = entry?.url, model.canPreview(url) {
-            Picker("File view", selection: Binding(
+            IPadFileModePicker(isPreview: Binding(
                 get: { model.previews.contains(url) },
                 set: { preview in
                     if preview { model.previews.insert(url) } else { model.previews.remove(url) }
                 }
-            )) {
-                Label("File", systemImage: "doc.text").tag(false)
-                Label("Preview", systemImage: "eye").tag(true)
+            ))
+        }
+        if let url = entry?.url, model.buffers[url]?.isEdited == true {
+            Button("Save", systemImage: "square.and.arrow.down") { model.save(url) }
+        }
+    }
+
+    @ViewBuilder private var fileActionsMenu: some View {
+        if let url = entry?.url, model.canPreview(url) {
+            let isPreview = model.previews.contains(url)
+            Button(isPreview ? "Show File" : "Show Preview", systemImage: isPreview ? "doc.text" : "eye") {
+                if isPreview { model.previews.remove(url) } else { model.previews.insert(url) }
             }
-            .pickerStyle(.segmented)
-            .frame(width: 84)
         }
         if let url = entry?.url, model.buffers[url]?.isEdited == true {
             Button("Save", systemImage: "square.and.arrow.down") { model.save(url) }
@@ -548,6 +915,10 @@ private struct LayoutMenu: View {
             Button("Split Left", systemImage: "rectangle.lefthalf.inset.filled") { split(.left) }
             Button("Split Above", systemImage: "rectangle.tophalf.inset.filled") { split(.top) }
             Button("Split Below", systemImage: "rectangle.bottomhalf.inset.filled") { split(.bottom) }
+            if !model.area.layout.splitFractions.isEmpty {
+                Divider()
+                Button("Reset Split Sizes", systemImage: "equal.square") { model.perform(.resetSplitSizes) }
+            }
             if model.area.layout.slots.count > 1 {
                 Divider()
                 Button("Close Split", systemImage: "xmark.rectangle") { model.close(pane, collapseSlot: true) }
@@ -563,58 +934,249 @@ private struct LayoutMenu: View {
     }
 }
 
-/// An empty slot: a dashed outline with the project's entries to open here.
+/// Structured empty slot matching Mac's `BlankSlotLeaf`: top utility bar (Restore last closed,
+/// Layout menu, Close Split) plus centered launcher tile grid and Recent entries list.
 private struct BlankPane: View {
     @EnvironmentObject private var model: IPadModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let pane: MainAreaLayout.PaneID?
     var isFocused: Bool = false
 
+    private struct LauncherAction: Identifiable {
+        let id: String
+        let title: String
+        let symbol: String
+        let action: () -> Void
+    }
+
+    private var launcherActions: [LauncherAction] {
+        var items: [LauncherAction] = []
+        if let root = model.workspace?.root {
+            items.append(LauncherAction(id: "new-file", title: "New File", symbol: "doc.badge.plus") {
+                if let pane { model.focus(pane) }
+                model.begin(.file, at: root)
+            })
+        }
+        if let main = model.mainEntry {
+            items.append(LauncherAction(id: "projects", title: "Files", symbol: main.kind.symbolName) {
+                model.openInBlankSlot(main, pane: pane)
+            })
+        }
+        if model.git != nil || model.gitRepositoryError != nil {
+            items.append(LauncherAction(id: "changes", title: "Changes", symbol: SmartEntry.Kind.changes.symbolName) {
+                model.openInBlankSlot(model.git?.changes ?? .changes(count: 0), pane: pane)
+            })
+        }
+        items.append(LauncherAction(id: "find", title: "Find", symbol: SmartEntry.Kind.find.symbolName) {
+            if let pane { model.focus(pane) }
+            model.perform(.findInFiles)
+        })
+        items.append(LauncherAction(id: "settings", title: "Settings", symbol: SmartEntry.Kind.settings.symbolName) {
+            if let pane { model.focus(pane) }
+            model.perform(.settings)
+        })
+        return items
+    }
+
     var body: some View {
-        VStack(spacing: 12) {
+        let restore = pane.flatMap { model.restorableEntry(for: $0) }
+        let recent = model.blankSlotRecentEntries(restorableID: restore?.entry.id, limit: 8)
+        let canRemove = pane != nil && model.area.layout.slots.count > 1
+        let actions = launcherActions
+
+        GeometryReader { proxy in
+            let size = proxy.size
+            let showLauncher = size.width >= 180 && size.height >= 150
+            let showRecent = !recent.isEmpty && size.width >= 220 && size.height >= 220
+            let compactTiles = size.width < 240
+            let tileSpacing: CGFloat = 8
+            let minTileWidth: CGFloat = compactTiles ? 44 : 74
+            let maxLauncherWidth: CGFloat = 420
+            let availableWidth = min(maxLauncherWidth, max(0, size.width - 40))
+            let maxFittingColumns = max(1, Int((availableWidth + tileSpacing) / (minTileWidth + tileSpacing)))
+            let gridColumns = min(max(1, actions.count), min(4, maxFittingColumns))
+
+            ZStack {
+                RoundedRectangle(cornerRadius: PopupMetrics.cornerRadius, style: .continuous)
+                    .fill(Color.secondary.opacity(isFocused ? 0.08 : 0.04))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: PopupMetrics.cornerRadius, style: .continuous)
+                            .strokeBorder(style: StrokeStyle(lineWidth: 1, dash: [5, 4]))
+                            .foregroundStyle(.tertiary)
+                            .opacity(isFocused ? 0 : 1)
+                    }
+                    .overlay {
+                        RoundedRectangle(cornerRadius: PopupMetrics.cornerRadius, style: .continuous)
+                            .strokeBorder(Color.accentColor, lineWidth: 1)
+                            .opacity(isFocused ? 0.65 : 0)
+                            .allowsHitTesting(false)
+                    }
+                    .animation(reduceMotion ? nil : Motion.paneOpen, value: isFocused)
+
+                VStack(spacing: 0) {
+                    // Zone A: Top utility bar (Restore last closed + Layout + Close Split)
+                    if let pane {
+                        HStack(spacing: 8) {
+                            if let restore {
+                                Button {
+                                    model.restoreBlankSlot(pane)
+                                } label: {
+                                    HStack(spacing: 5) {
+                                        Image(systemName: "arrow.uturn.backward")
+                                            .font(.system(size: 12, weight: .medium))
+                                        if size.width >= 230 {
+                                            Text(restore.entry.title)
+                                                .font(.system(size: 13, weight: .medium))
+                                                .lineLimit(1)
+                                                .truncationMode(.middle)
+                                        } else if size.width >= 170 {
+                                            Text("Restore")
+                                                .font(.system(size: 13, weight: .medium))
+                                        }
+                                    }
+                                    .foregroundStyle(.secondary)
+                                    .padding(.horizontal, 8)
+                                    .frame(height: 28)
+                                    .background(Color.secondary.opacity(0.10), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("Restore \(restore.entry.title)")
+                            }
+                            Spacer(minLength: 4)
+                            LayoutMenu(pane: pane)
+                                .labelStyle(.iconOnly)
+                                .buttonStyle(.borderless)
+                                .foregroundStyle(.secondary)
+                            if canRemove {
+                                Button("Close Split", systemImage: "xmark") {
+                                    model.close(pane, collapseSlot: true)
+                                }
+                                .labelStyle(.iconOnly)
+                                .buttonStyle(.borderless)
+                                .foregroundStyle(.secondary)
+                            }
+                        }
+                        .padding(.horizontal, PopupMetrics.titleInset)
+                        .frame(height: PopupMetrics.headerHeight)
+                    }
+
+                    // Zone B: Centered launcher tile grid + Recent entries
+                    Spacer(minLength: 8)
+                    VStack(spacing: 16) {
+                        if showLauncher, !actions.isEmpty {
+                            let columns = Array(
+                                repeating: GridItem(.flexible(minimum: minTileWidth), spacing: tileSpacing),
+                                count: gridColumns
+                            )
+                            LazyVGrid(columns: columns, alignment: .leading, spacing: tileSpacing) {
+                                ForEach(actions) { item in
+                                    Button(action: item.action) {
+                                        VStack(spacing: 5) {
+                                            Image(systemName: item.symbol)
+                                                .font(.system(size: compactTiles ? 16 : 18))
+                                                .foregroundStyle(.secondary)
+                                            if !compactTiles {
+                                                Text(item.title)
+                                                    .font(.system(size: 12, weight: .medium))
+                                                    .foregroundStyle(.primary)
+                                                    .lineLimit(1)
+                                            }
+                                        }
+                                        .padding(.horizontal, 6)
+                                        .frame(maxWidth: .infinity)
+                                        .frame(height: compactTiles ? 44 : 60)
+                                        .background(
+                                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                                .fill(PaneColors.cardBackground.opacity(0.85))
+                                        )
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                                .strokeBorder(PaneColors.separator.opacity(0.6), lineWidth: 0.5)
+                                        )
+                                        .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                    }
+                                    .buttonStyle(.plain)
+                                    .accessibilityLabel(item.title)
+                                }
+                            }
+                        }
+
+                        if showRecent {
+                            let maxCount = size.height >= 420 ? 8 : (size.height >= 320 ? 5 : 3)
+                            let visibleRecent = Array(recent.prefix(maxCount))
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text("Recent")
+                                    .font(.caption.weight(.medium))
+                                    .foregroundStyle(.tertiary)
+                                    .padding(.horizontal, 6)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    ForEach(visibleRecent) { entry in
+                                        Button {
+                                            model.openInBlankSlot(entry, pane: pane)
+                                        } label: {
+                                            HStack(spacing: 8) {
+                                                Image(systemName: entry.kind.symbolName)
+                                                    .font(.system(size: 13))
+                                                    .foregroundStyle(.secondary)
+                                                    .frame(width: 18, alignment: .center)
+                                                Text(entry.title)
+                                                    .font(.system(size: 13))
+                                                    .foregroundStyle(.primary)
+                                                    .lineLimit(1)
+                                                    .truncationMode(.middle)
+                                                Spacer(minLength: 0)
+                                            }
+                                            .padding(.horizontal, 8)
+                                            .frame(height: 30)
+                                            .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
+                                }
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                    .frame(maxWidth: maxLauncherWidth)
+                    .padding(.horizontal, 20)
+                    Spacer(minLength: 12)
+                }
+            }
+            .contentShape(RoundedRectangle(cornerRadius: PopupMetrics.cornerRadius, style: .continuous))
+        }
+        .contextMenu {
             if let pane {
-                HStack {
-                    Spacer()
-                    LayoutMenu(pane: pane)
-                    if model.area.layout.slots.count > 1 {
-                        Button("Close Split", systemImage: "xmark") { model.close(pane, collapseSlot: true) }
+                if let restore {
+                    Button("Restore \(restore.entry.title)", systemImage: "arrow.uturn.backward") {
+                        model.restoreBlankSlot(pane)
+                    }
+                    Divider()
+                }
+                Button("Split Left", systemImage: "rectangle.lefthalf.inset.filled") {
+                    model.focus(pane); model.split(.left)
+                }
+                Button("Split Right", systemImage: "rectangle.righthalf.inset.filled") {
+                    model.focus(pane); model.split(.right)
+                }
+                Button("Split Above", systemImage: "rectangle.tophalf.inset.filled") {
+                    model.focus(pane); model.split(.top)
+                }
+                Button("Split Below", systemImage: "rectangle.bottomhalf.inset.filled") {
+                    model.focus(pane); model.split(.bottom)
+                }
+                if !model.area.layout.splitFractions.isEmpty {
+                    Divider()
+                    Button("Reset Split Sizes", systemImage: "equal.square") { model.perform(.resetSplitSizes) }
+                }
+                if canRemove {
+                    Divider()
+                    Button("Close Split", systemImage: "xmark.rectangle", role: .destructive) {
+                        model.close(pane, collapseSlot: true)
                     }
                 }
-                .labelStyle(.iconOnly)
-                .foregroundStyle(.secondary)
             }
-            Spacer(minLength: 0)
-            let entries = Array(model.sidebar.visibleEntries.prefix(6))
-            ForEach(entries) { entry in
-                Button {
-                    if let pane { model.focus(pane) }
-                    model.open(entry)
-                } label: {
-                    SmartEntryLabel(entry: model.decorated(entry), selected: false, emphasized: false)
-                        .frame(maxWidth: 280)
-                }
-                .buttonStyle(.bordered)
-                .foregroundStyle(.primary)
-            }
-            Spacer(minLength: 0)
         }
-        .padding()
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(
-            RoundedRectangle(cornerRadius: PopupMetrics.cornerRadius, style: .continuous)
-                .fill(Color.secondary.opacity(isFocused ? 0.08 : 0.04))
-        )
-        .overlay {
-            RoundedRectangle(cornerRadius: PopupMetrics.cornerRadius, style: .continuous)
-                .strokeBorder(style: StrokeStyle(lineWidth: 1, dash: [5, 4]))
-                .foregroundStyle(.tertiary)
-                .opacity(isFocused ? 0 : 1)
-        }
-        .overlay {
-            RoundedRectangle(cornerRadius: PopupMetrics.cornerRadius, style: .continuous)
-                .strokeBorder(Color.accentColor, lineWidth: 1)
-                .opacity(isFocused ? 0.65 : 0)
-                .allowsHitTesting(false)
-        }
+        .accessibilityElement(children: .contain)
         .accessibilityLabel("Empty pane")
     }
 }

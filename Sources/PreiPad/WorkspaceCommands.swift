@@ -3,35 +3,44 @@ import EditorCore
 import PreWorkspaceUI
 import SwiftUI
 
+/// Centered toolbar capsule showing the project title when idle; tapping it or pressing ⌘L
+/// opens the animated Spotlight-style floating command palette anchored at top-center.
 struct WorkspaceCommandBar: View {
     @EnvironmentObject private var model: IPadModel
 
     var body: some View {
         Button {
-            model.perform(.unifiedInput)
+            model.setShowingCommands(!model.showingCommands)
         } label: {
-            HStack {
+            HStack(spacing: 6) {
                 Image(systemName: "magnifyingglass")
-                Text("Search files and commands").lineLimit(1)
-                Spacer(minLength: 0)
-                Text("⌘L").font(.caption)
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+                Text(model.projectTitle)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
             }
-            .foregroundStyle(.secondary)
-            .padding(.horizontal, 12)
-            .frame(maxWidth: 420, minHeight: 36)
+            .padding(.horizontal, 14)
+            .frame(minWidth: 160, maxWidth: 360, minHeight: 34)
             .background(.regularMaterial, in: Capsule())
+            .overlay {
+                Capsule()
+                    .strokeBorder(PaneColors.separator.opacity(0.75), lineWidth: 0.5)
+            }
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Command Bar")
-        .popover(isPresented: $model.showingCommands) {
-            CommandResults()
-                .frame(idealWidth: 460, idealHeight: 480)
-        }
+        .accessibilityLabel("Command Bar, \(model.projectTitle)")
+        .accessibilityHint("Opens search for files and commands.")
     }
 }
 
-private struct CommandResults: View {
+/// Spotlight-style floating command palette anchored at top-center over the main area,
+/// auto-focused on appear and dismissible via Escape or tapping outside.
+struct CommandPaletteOverlay: View {
     @EnvironmentObject private var model: IPadModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var focused: Bool
     @State private var query = ""
     @State private var selection = 0
@@ -79,62 +88,157 @@ private struct CommandResults: View {
 
     var body: some View {
         let matches = results
-        VStack(spacing: 0) {
-            TextField("Search files and commands", text: $query)
-                .focused($focused)
-                .autocorrectionDisabled()
-                .textInputAutocapitalization(.never)
-                .onChange(of: query) { selection = 0 }
-                .onKeyPress(.downArrow) {
-                    selection = min(selection + 1, max(0, matches.count - 1))
-                    return .handled
-                }
-                .onKeyPress(.upArrow) {
-                    selection = max(0, selection - 1)
-                    return .handled
-                }
-                .onSubmit { if matches.indices.contains(selection) { choose(matches[selection]) } }
-                .padding()
-            Divider()
-            ScrollViewReader { proxy in
-                List(matches) { match in
+        ZStack(alignment: .top) {
+            Color.black.opacity(0.14)
+                .ignoresSafeArea()
+                .contentShape(.rect)
+                .onTapGesture { dismiss() }
+                .accessibilityLabel("Dismiss command palette")
+                .accessibilityAddTraits(.isButton)
+
+            VStack(spacing: 0) {
+                HStack(spacing: 10) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.body.weight(.medium))
+                        .foregroundStyle(.secondary)
+                    TextField("Search files and commands", text: $query)
+                        .focused($focused)
+                        .autocorrectionDisabled()
+                        .textInputAutocapitalization(.never)
+                        .submitLabel(.go)
+                        .onChange(of: query) { selection = 0 }
+                        .onKeyPress(.downArrow) {
+                            selection = min(selection + 1, max(0, matches.count - 1))
+                            return .handled
+                        }
+                        .onKeyPress(.upArrow) {
+                            selection = max(0, selection - 1)
+                            return .handled
+                        }
+                        .onKeyPress(.escape) {
+                            dismiss()
+                            return .handled
+                        }
+                        .onSubmit {
+                            if matches.indices.contains(selection) { choose(matches[selection]) }
+                        }
+                    if !query.isEmpty {
+                        Button {
+                            query = ""
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .foregroundStyle(.tertiary)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Clear search")
+                    }
                     Button {
-                        choose(match)
+                        dismiss()
                     } label: {
-                        switch match {
-                        case .entry(let entry):
-                            SmartEntryLabel(entry: model.decorated(entry), selected: false, emphasized: false)
-                        case .command(let command):
-                            HStack {
-                                Label(command.descriptor.title, systemImage: "command")
-                                Spacer()
-                                Text(command.descriptor.category).foregroundStyle(.secondary)
+                        Image(systemName: "xmark")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 24, height: 24)
+                            .background(Color.secondary.opacity(0.12), in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .keyboardShortcut(.cancelAction)
+                    .accessibilityLabel("Close")
+                }
+                .padding(.horizontal, 14)
+                .frame(height: 48)
+
+                Divider()
+
+                if matches.isEmpty {
+                    ContentUnavailableView.search(text: query)
+                        .frame(height: 180)
+                } else {
+                    ScrollViewReader { proxy in
+                        ScrollView {
+                            LazyVStack(spacing: 2) {
+                                ForEach(Array(matches.enumerated()), id: \.element.id) { index, match in
+                                    let isSelected = index == selection
+                                    Button {
+                                        choose(match)
+                                    } label: {
+                                        row(for: match)
+                                            .padding(.horizontal, 10)
+                                            .frame(minHeight: 38)
+                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                            .background(
+                                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                                    .fill(isSelected ? Color.accentColor.opacity(0.16) : .clear)
+                                            )
+                                            .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                    }
+                                    .buttonStyle(.plain)
+                                    .foregroundStyle(.primary)
+                                    .id(match.id)
+                                }
+                            }
+                            .padding(8)
+                        }
+                        .frame(maxHeight: 360)
+                        .onChange(of: selection) {
+                            if matches.indices.contains(selection) {
+                                proxy.scrollTo(matches[selection].id, anchor: .center)
                             }
                         }
                     }
-                    .foregroundStyle(.primary)
-                    .listRowBackground(matches.indices.contains(selection) && matches[selection].id == match.id
-                                       ? Color.secondary.opacity(0.15) : .clear)
-                }
-                .listStyle(.plain)
-                .onChange(of: selection) {
-                    if matches.indices.contains(selection) { proxy.scrollTo(matches[selection].id) }
                 }
             }
-            .overlay { if matches.isEmpty { ContentUnavailableView.search(text: query) } }
+            .background(PaneColors.cardBackground, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .strokeBorder(PaneColors.separator, lineWidth: 0.5)
+            }
+            .shadow(color: .black.opacity(0.22), radius: 22, y: 10)
+            .frame(maxWidth: 540)
+            .padding(.horizontal, 20)
+            .padding(.top, 14)
+            .transition(reduceMotion ? .opacity : .scale(scale: Motion.inPlacePopupScale, anchor: .top).combined(with: .opacity))
         }
         .onAppear {
             focused = true
+            Task { @MainActor in focused = true }
             if let root = model.workspace?.root { model.loadFolder(root) }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Command Palette")
+    }
+
+    @ViewBuilder
+    private func row(for match: Result) -> some View {
+        switch match {
+        case .entry(let entry):
+            SmartEntryLabel(entry: model.decorated(entry), selected: false, emphasized: false)
+        case .command(let command):
+            HStack(spacing: 8) {
+                Image(systemName: "command")
+                    .font(.system(size: 13))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 20, alignment: .center)
+                Text(command.descriptor.title)
+                    .lineLimit(1)
+                Spacer(minLength: 8)
+                Text(command.descriptor.category)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
         }
     }
 
     private func choose(_ result: Result) {
-        model.showingCommands = false
+        dismiss()
         switch result {
         case .entry(let entry): model.open(entry, fromCommandBar: true)
         case .command(let command): model.perform(command)
         }
+    }
+
+    private func dismiss() {
+        model.setShowingCommands(false)
     }
 }
 

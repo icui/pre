@@ -27,6 +27,7 @@ struct ExplorerView: View {
             FolderChildren(url: root, inPopup: inPopup)
         }
         .listStyle(.plain)
+        .scrollContentBackground(.hidden)
         .onAppear { model.loadFolder(root) }
         .refreshable { model.refreshContents() }
     }
@@ -197,6 +198,7 @@ struct FileContent: View {
                     }
                 } else if buffer.canWrite {
                     TextEditor(text: model.binding(for: url), selection: $selection)
+                        .scrollContentBackground(.hidden)
                         .font(.system(.body, design: .monospaced))
                         .autocorrectionDisabled()
                         .textInputAutocapitalization(.never)
@@ -227,6 +229,7 @@ private struct ReadOnlyText: UIViewRepresentable {
     func makeUIView(context: Context) -> UITextView {
         let view = UITextView()
         view.isEditable = false
+        view.backgroundColor = .clear
         view.font = .monospacedSystemFont(ofSize: UIFont.preferredFont(forTextStyle: .body).pointSize, weight: .regular)
         view.adjustsFontForContentSizeCategory = true
         return view

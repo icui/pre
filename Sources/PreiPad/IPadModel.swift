@@ -55,6 +55,24 @@ final class IPadModel: ObservableObject {
     @Published var showingCommands = false
     @Published var previews: Set<URL> = []
 
+    struct DropTarget: Equatable {
+        let pane: MainAreaLayout.PaneID?
+        let zone: DropZone
+    }
+    @Published var dropTarget: DropTarget?
+    @Published var draggingEntryID: SmartEntry.ID?
+    @Published var isDraggingPopup = false
+
+    struct BlankSlotRestoreTarget {
+        let entry: SmartEntry
+        let wasMinimized: Bool
+    }
+    private struct DismissedSlotEntry {
+        let entryID: SmartEntry.ID
+        let wasMinimized: Bool
+    }
+    @Published private var dismissedSlots: [MainAreaLayout.PaneID: DismissedSlotEntry] = [:]
+
     // MARK: Git state (implemented in IPadGit.swift)
     @Published var git: GitWorkspace?
     @Published var gitRepositoryError: String?
@@ -123,6 +141,17 @@ final class IPadModel: ObservableObject {
     }
 
     var workspace: LocalWorkspace? { folder?.workspace }
+
+    var projectTitle: String {
+        selectedProject.flatMap { library.project($0)?.name } ?? workspace?.root.lastPathComponent ?? "Pre"
+    }
+
+    func setShowingCommands(_ show: Bool) {
+        guard showingCommands != show else { return }
+        withAnimation(reduceMotion ? nil : Motion.spring) {
+            showingCommands = show
+        }
+    }
 
     // MARK: Projects
 
@@ -323,9 +352,22 @@ final class IPadModel: ObservableObject {
         popupMotion.present(entry, reduceMotion: reduceMotion)
     }
 
-    func drop(_ id: String, on pane: MainAreaLayout.PaneID?, at point: CGPoint, size: CGSize) -> Bool {
+    func beginDrag(_ entryID: SmartEntry.ID, isPopup: Bool) {
+        draggingEntryID = entryID
+        isDraggingPopup = isPopup
+    }
+
+    func endDrag() {
+        dropTarget = nil
+        draggingEntryID = nil
+        isDraggingPopup = false
+    }
+
+    @discardableResult
+    func drop(_ id: String, on pane: MainAreaLayout.PaneID?, zone: DropZone) -> Bool {
+        defer { endDrag() }
         guard let entry = entry(id: id) else { return false }
-        let zone = pane.map { DropZone.zone(dragging: id, over: $0, in: area.layout, at: point, size: size) } ?? .replace
+        if case .replace = zone, let pane { dismissedSlots.removeValue(forKey: pane) }
         record(entry)
         area.drop(entry, on: pane, zone: zone)
         popupMotion.clearAll()
@@ -354,6 +396,7 @@ final class IPadModel: ObservableObject {
         guard let entryID = area.layout.entry(in: pane) else { return }
         let entry = entry(id: entryID)
         let frame = popupMotion.paneFrames[entryID]
+        dismissedSlots[pane] = DismissedSlotEntry(entryID: entryID, wasMinimized: true)
         area.close(pane)
         if let entry, let frame {
             popupMotion.minimizePane(entry: entry, paneFrame: frame, reduceMotion: reduceMotion)
@@ -371,7 +414,65 @@ final class IPadModel: ObservableObject {
     }
 
     func close(_ pane: MainAreaLayout.PaneID, collapseSlot: Bool = false) {
+        if collapseSlot {
+            dismissedSlots.removeValue(forKey: pane)
+        } else if let entryID = area.layout.entry(in: pane) {
+            dismissedSlots[pane] = DismissedSlotEntry(entryID: entryID, wasMinimized: false)
+        }
         area.close(pane, collapseSlot: collapseSlot)
+    }
+
+    /// The exact previous entry that left `pane` (closed or minimized), when it can still be restored here.
+    func restorableEntry(for pane: MainAreaLayout.PaneID) -> BlankSlotRestoreTarget? {
+        guard area.layout.isBlank(pane),
+              let record = dismissedSlots[pane],
+              !area.shownEntries.contains(record.entryID),
+              let entry = entry(id: record.entryID) else { return nil }
+        return BlankSlotRestoreTarget(entry: entry, wasMinimized: record.wasMinimized)
+    }
+
+    /// Restores the previous closed or minimized entry directly into `pane`.
+    func restoreBlankSlot(_ pane: MainAreaLayout.PaneID) {
+        guard area.layout.isBlank(pane),
+              let record = dismissedSlots.removeValue(forKey: pane),
+              !area.shownEntries.contains(record.entryID),
+              let entry = entry(id: record.entryID) else { return }
+        openInBlankSlot(entry, pane: pane)
+    }
+
+    /// Opens an entry directly into a specific blank slot.
+    func openInBlankSlot(_ entry: SmartEntry, pane: MainAreaLayout.PaneID?) {
+        if let pane {
+            dismissedSlots.removeValue(forKey: pane)
+            if area.layout.isBlank(pane) { area.focus(pane) }
+        }
+        record(entry)
+        if !area.popups.isEmpty {
+            area.closeAllPopups()
+            popupMotion.clearAll()
+        }
+        area.open(entry, provisional: false)
+        popupMotion.endPopupsShownInLayout(area.layout)
+    }
+
+    /// Recent entries suitable for the empty pane's Recent list.
+    func blankSlotRecentEntries(restorableID: SmartEntry.ID?, limit: Int = 8) -> [SmartEntry] {
+        var result: [SmartEntry] = []
+        var seen: Set<SmartEntry.ID> = []
+        if let restorableID { seen.insert(restorableID) }
+        for entry in recent.entries where !area.shownEntries.contains(entry.id) {
+            if seen.insert(entry.id).inserted {
+                result.append(entry)
+                if result.count >= limit { return result }
+            }
+        }
+        for entry in sidebar.visibleEntries where !area.shownEntries.contains(entry.id) {
+            if seen.insert(entry.id).inserted {
+                result.append(entry)
+                if result.count >= limit { return result }
+            }
+        }
+        return result
     }
 
     func split(_ edge: MainAreaLayout.Edge) {
@@ -454,7 +555,7 @@ final class IPadModel: ObservableObject {
         case .splitBelow: split(.bottom)
         case .resetSplitSizes:
             withAnimation(reduceMotion ? nil : Motion.spring) { area.resetAllSplitFractions() }
-        case .unifiedInput: showingCommands = true
+        case .unifiedInput: setShowingCommands(true)
         case .findInFiles: open(.find())
         case .settings: open(.settings())
         case .userGuide, .quickStart:
@@ -487,6 +588,10 @@ final class IPadModel: ObservableObject {
         previews.removeAll()
         pins = SidebarPins()
         showingCommands = false
+        dropTarget = nil
+        draggingEntryID = nil
+        isDraggingPopup = false
+        dismissedSlots = [:]
         popupMotion.clearAll()
         fileStates = [:]
         listings = [:]

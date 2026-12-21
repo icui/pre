@@ -124,13 +124,13 @@ Tap a project to open it. The sidebar then lists its entries, as on the Mac: the
 
 Swipe left on a sidebar entry to **Pin** or **Unpin** it above the divider, save an edited file, or close an unpinned entry. Touch and hold a sidebar entry to pin, open as a popup, or open in a split to the left, right, above or below.
 
-Tap the command bar or press **⌘L** to search recent entries, files and folders in the project root or folders already browsed, and available commands. Use ↑ and ↓ to select a match and Return to open it. The **⋯** workspace menu opens **Settings** (**⌘,**), **Quick Start** and the **Pre User Guide**. In Settings, choose whether utilities and command bar entries open as popups. These switches apply across projects on this iPad.
+Tap the centered project title in the toolbar or press **⌘L** to open the floating command palette and search recent entries, files and folders in the project root or folders already browsed, and available commands. Use ↑ and ↓ to select a match and Return to open it; press Escape or tap outside to dismiss it. The **⋯** workspace menu opens **Settings** (**⌘,**), **Quick Start** and the **Pre User Guide**. In Settings, choose whether utilities and command bar entries open as popups. These switches apply across projects on this iPad.
 
 Entries open where they would on the Mac by default. A file or folder opens in a pane, and the **Pre User Guide** opens as a popup over the panes. Tap **Expand to Pane** to dock it, or tap outside it to dismiss it. In a folder's explorer, tap a file to open it in that pane's layout. From a popup, it opens as another popup in front. Touch and hold an explorer row to choose **Open in Pane** or any of the four split directions.
 
 Swipe right on a sidebar entry that isn’t in a pane to open it as a popup, or touch and hold an entry and choose **Open as Popup**. When popups stack, tap a recessed card peeking behind the active popup to jump back to it. Swipe left on a pane header to float it. On a popup header, swipe right to expand or left to dismiss. Tap **−** in a pane’s header or pinch in on a pane or popup to minimize it.
 
-Drag a sidebar entry to the center of a pane to replace its contents or to an edge to split it.
+Drag a sidebar entry, pane header, or popup header over a pane—an accent highlight previews the center (replace/swap) or edge (split) drop zone before you let go.
 
 For Markdown, switch between **File** and **Preview** in the header or press **⇧⌘P**. Preview includes unsaved edits. Press Escape to dismiss a popup.
 
@@ -138,7 +138,7 @@ A `.diff` or `.patch` file previews as a diff, in the same Split or Unified layo
 
 An italic pane title marks a provisional entry. Switching files clears the previous selection. Edit the new file or double-tap its title to keep it. Tap **Save** in an edited file’s header to write it to disk.
 
-Each pane's header has **‹ ›** for its history, **⋯** to split it in any direction or close the split, and **×** to close it. In a narrow pane, tap **⋯** for the header actions. Tap a pane to focus it; with a hardware keyboard, the Mac shortcuts work (**⌘D** Split Right, **⇧⌘D** Split Below, **⌘W** Close Pane, **⌘Return** Expand Popup, **⌘S** Save). Drag the gap between two panes to resize them, or double-tap it to make them even. An empty pane offers the project's entries to open there.
+Each pane's header has **‹ ›** for its history, **⋯** to split it in any direction or close the split, and **×** to close it. In a narrow pane, tap **⋯** for the header actions. Tap a pane to focus it; with a hardware keyboard, the Mac shortcuts work (**⌘D** Split Right, **⇧⌘D** Split Below, **⌘W** Close Pane, **⌘Return** Expand Popup, **⌘S** Save). Drag the gap between two panes to resize them, or double-tap it to make them even. An empty pane shows a top bar to restore the last closed or minimized entry and adjust the split layout, plus quick-launch tiles and recent entries to open there.
 
 The iPad remembers each project's panes and recent entries for itself, separately from the Mac and outside the project folder, and restores them when you reopen the project. Edits you haven't saved stay in place while Pre is open, even if you switch files or projects. Press **⌘S** to save the focused file.
 

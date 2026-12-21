@@ -1,3 +1,4 @@
+import EditorCore
 import SwiftUI
 #if canImport(AppKit)
 import AppKit
@@ -113,6 +114,55 @@ private struct PopupSafeTextSelection: ViewModifier {
             content.textSelection(.disabled)
         } else {
             content.textSelection(.enabled)
+        }
+    }
+}
+
+/// Translucent accent drop-zone highlight shared by Mac and iPad main-area panes.
+/// Rounds only the corners the highlight shares with the pane so it follows the card's shape.
+public struct DropZoneHighlight: View {
+    public static let fill = Color.accentColor.opacity(0.22)
+
+    public let zone: DropZone
+    public let size: CGSize
+
+    public init(zone: DropZone, size: CGSize) {
+        self.zone = zone
+        self.size = size
+    }
+
+    public var body: some View {
+        let bounds = CGRect(origin: .zero, size: size)
+        let rect: CGRect = switch zone {
+        case .replace: bounds
+        case let .split(edge):
+            bounds.divided(
+                atDistance: edge == .left || edge == .right ? size.width / 2 : size.height / 2,
+                from: rectEdge(for: edge)
+            ).slice
+        }
+        let r = PopupMetrics.cornerRadius
+        let shape: UnevenRoundedRectangle = switch zone {
+        case .replace: UnevenRoundedRectangle(cornerRadii: .init(topLeading: r, bottomLeading: r, bottomTrailing: r, topTrailing: r))
+        case .split(.left): UnevenRoundedRectangle(cornerRadii: .init(topLeading: r, bottomLeading: r))
+        case .split(.right): UnevenRoundedRectangle(cornerRadii: .init(bottomTrailing: r, topTrailing: r))
+        case .split(.top): UnevenRoundedRectangle(cornerRadii: .init(topLeading: r, topTrailing: r))
+        case .split(.bottom): UnevenRoundedRectangle(cornerRadii: .init(bottomLeading: r, bottomTrailing: r))
+        }
+        shape
+            .fill(Self.fill)
+            .overlay { shape.strokeBorder(Color.accentColor, lineWidth: 2) }
+            .frame(width: rect.width, height: rect.height)
+            .position(x: rect.midX, y: rect.midY)
+            .allowsHitTesting(false)
+    }
+
+    private func rectEdge(for edge: MainAreaLayout.Edge) -> CGRectEdge {
+        switch edge {
+        case .left: .minXEdge
+        case .right: .maxXEdge
+        case .top: .minYEdge
+        case .bottom: .maxYEdge
         }
     }
 }

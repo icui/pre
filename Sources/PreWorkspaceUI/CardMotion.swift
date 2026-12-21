@@ -278,6 +278,7 @@ public struct CardMotionChrome<Decorator: CardChromeDecorator>: ViewModifier, An
             RoundedRectangle(cornerRadius: radius)
                 .strokeBorder(Color.accentColor, lineWidth: 1)
                 .opacity(hasFocusBorder ? 0.65 : 0)
+                .animation(reduceMotion ? nil : Motion.paneOpen, value: hasFocusBorder)
                 .allowsHitTesting(false)
             if isFloatingPopup, depth > 0 {
                 RoundedRectangle(cornerRadius: PopupMetrics.cornerRadius)

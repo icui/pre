@@ -122,16 +122,18 @@ enum SampleFixture {
 /// `-PreiPadLayout split` (simulator checks only, see docs/TEMPORARY.md): with the sample project
 /// open, shows README in a pane, the project folder split to its right, and the guide as a popup,
 /// so one launch shows panes, a split and a popup without tapping. `-PreiPadLayout diff` shows
-/// `Changes.patch` as a diff in one pane, and `diff-narrow` adds the project folder beside it.
+/// `Changes.patch` as a diff in one pane, `diff-narrow` adds the project folder beside it,
+/// `blank` closes the right split to show the structured empty pane with Restore, and `palette`
+/// opens the floating command palette over a split.
 enum LayoutFixture {
     @MainActor
     static func applyIfRequested(to model: IPadModel) {
         let fixture = UserDefaults.standard.string(forKey: "PreiPadLayout")
-        guard ["split", "diff", "diff-narrow"].contains(fixture ?? ""),
+        guard ["split", "diff", "diff-narrow", "blank", "palette"].contains(fixture ?? ""),
               let root = model.workspace?.root, let main = model.mainEntry else { return }
         for pane in model.area.layout.slots.map(\.pane) { model.close(pane, collapseSlot: true) }
         if let pane = model.area.layout.slots.first?.pane { model.close(pane) }
-        if fixture != "split" {
+        if fixture == "diff" || fixture == "diff-narrow" {
             let patch = root.appending(path: "Changes.patch")
             model.open(model.entry(for: patch, isDirectory: false))
             model.previews.insert(patch)
@@ -140,6 +142,14 @@ enum LayoutFixture {
         }
         model.open(model.entry(for: root.appending(path: "README.md"), isDirectory: false))
         model.open(main, splitting: .right)
+        if fixture == "blank" {
+            if let right = model.area.layout.focusedPane { model.close(right) }
+            return
+        }
+        if fixture == "palette" {
+            model.setShowingCommands(true)
+            return
+        }
         model.perform(.userGuide)
     }
 }

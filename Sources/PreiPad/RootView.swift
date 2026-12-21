@@ -5,11 +5,32 @@ import PreWorkspaceUI
 import SwiftUI
 import UniformTypeIdentifiers
 
+extension UTType {
+    static let paneEntry = UTType(exportedAs: "dev.ccui.pre.pane-entry", conformingTo: .data)
+}
+
 struct PaneDrag: Codable, Transferable {
     let id: String
     static var transferRepresentation: some TransferRepresentation {
-        CodableRepresentation(contentType: UTType(exportedAs: "dev.ccui.pre.pane-entry"))
+        CodableRepresentation(contentType: .paneEntry)
             .visibility(.ownProcess)
+    }
+
+    static func itemProvider(for entryID: SmartEntry.ID) -> NSItemProvider {
+        let provider = NSItemProvider()
+        let payload = (try? JSONEncoder().encode(PaneDrag(id: entryID))) ?? Data(entryID.utf8)
+        provider.registerDataRepresentation(forTypeIdentifier: UTType.paneEntry.identifier, visibility: .ownProcess) { completion in
+            completion(payload, nil)
+            return nil
+        }
+        return provider
+    }
+
+    static func decodeEntryID(from data: Data) -> SmartEntry.ID? {
+        if let drag = try? JSONDecoder().decode(PaneDrag.self, from: data) {
+            return drag.id
+        }
+        return String(data: data, encoding: .utf8)
     }
 }
 
@@ -191,6 +212,7 @@ private struct EntrySidebar: View {
         }
         .navigationTitle(model.selectedProject.flatMap { model.library.project($0)?.name } ?? "Project")
         .navigationBarTitleDisplayMode(.inline)
+        .background(DisableSidebarInteractivePop())
     }
 
     private func row(_ entry: SmartEntry) -> some View {
@@ -228,12 +250,16 @@ private struct SidebarEntryRow: View {
                 },
                 onPeek: { model.showPopup(decorated) }
             )
+            IPadEntryDragSource(
+                entryID: entry.id,
+                onBeginDrag: { model.beginDrag(entry.id, isPopup: false) },
+                onEndDrag: { model.endDrag() }
+            )
         }
         .listRowBackground(
             RoundedRectangle(cornerRadius: 12)
                 .fill(selected ? Color.secondary.opacity(0.16) : .clear)
         )
-        .draggable(PaneDrag(id: entry.id))
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             if let url = entry.url, model.buffers[url]?.isEdited == true {
                 Button("Save", systemImage: "square.and.arrow.down") { model.save(url) }
@@ -263,10 +289,47 @@ private struct SidebarEntryRow: View {
     }
 }
 
+/// Disables `UINavigationController`'s edge and full-content interactive pop gestures on the
+/// sidebar `NavigationStack` so swiping right on sidebar entries peeks them as popups instead
+/// of popping back to the Projects list. The ‹ Back button remains available.
+private struct DisableSidebarInteractivePop: UIViewRepresentable {
+    func makeUIView(context: Context) -> ProbeView { ProbeView() }
+    func updateUIView(_ uiView: ProbeView, context: Context) { uiView.disablePop() }
+
+    final class ProbeView: UIView {
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            isUserInteractionEnabled = false
+            backgroundColor = .clear
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { fatalError() }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            disablePop()
+            DispatchQueue.main.async { [weak self] in self?.disablePop() }
+        }
+
+        func disablePop() {
+            var responder: UIResponder? = next
+            while let current = responder {
+                if let nav = current as? UINavigationController {
+                    nav.interactivePopGestureRecognizer?.isEnabled = false
+                    nav.interactiveContentPopGestureRecognizer?.isEnabled = false
+                    return
+                }
+                responder = current.next
+            }
+        }
+    }
+}
+
 /// Attaches a rightward-only `UIPanGestureRecognizer` (touch + continuous trackpad scroll)
 /// to the enclosing `List` cell so swiping right on a sidebar entry immediately peeks it as
 /// a popup via `EditorCore.SwipeTracker`, matching Mac without fighting vertical scrolling,
-/// trailing swipe actions, drag-to-split, or the left-edge `NavigationStack` back-swipe.
+/// trailing swipe actions, or drag-to-split.
 private struct SidebarRightSwipeRecognizer: UIViewRepresentable {
     let canPeek: Bool
     let onNudge: (CGFloat) -> Void
@@ -346,8 +409,6 @@ private struct SidebarRightSwipeRecognizer: UIViewRepresentable {
         private var fired = false
         private let haptic = UIImpactFeedbackGenerator(style: .light)
 
-        /// Leave the leading 24 pt of the window for `NavigationStack`'s edge back-swipe.
-        private static let edgeBackSwipeExclusion: CGFloat = 24
         private static let maxNudge: CGFloat = 8
 
         init(parent: SidebarRightSwipeRecognizer) {
@@ -374,10 +435,6 @@ private struct SidebarRightSwipeRecognizer: UIViewRepresentable {
             // instead of opening a popup.
             if let cell = view as? UICollectionViewCell, cell.contentView.frame.minX < -1 { return false }
             if let cell = view as? UITableViewCell, cell.contentView.frame.minX < -1 { return false }
-            if let window = view.window {
-                let startX = pan.location(in: window).x - pan.translation(in: window).x
-                if startX < Self.edgeBackSwipeExclusion { return false }
-            }
             let velocity = pan.velocity(in: view)
             let bias = SwipeTracker.Configuration().horizontalBias
             return velocity.x > 0 && abs(velocity.x) >= abs(velocity.y) * bias
