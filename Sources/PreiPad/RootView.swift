@@ -370,6 +370,10 @@ private struct SidebarRightSwipeRecognizer: UIViewRepresentable {
 
         func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
             guard gestureRecognizer === pan, parent.canPeek, let view = attachedView else { return false }
+            // While trailing swipe actions are revealed, let a rightward swipe close them
+            // instead of opening a popup.
+            if let cell = view as? UICollectionViewCell, cell.contentView.frame.minX < -1 { return false }
+            if let cell = view as? UITableViewCell, cell.contentView.frame.minX < -1 { return false }
             if let window = view.window {
                 let startX = pan.location(in: window).x - pan.translation(in: window).x
                 if startX < Self.edgeBackSwipeExclusion { return false }
@@ -387,8 +391,7 @@ private struct SidebarRightSwipeRecognizer: UIViewRepresentable {
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
                                shouldBeRequiredToFailBy otherGestureRecognizer: UIGestureRecognizer) -> Bool {
             gestureRecognizer === pan
-                && otherGestureRecognizer is UIPanGestureRecognizer
-                && !(otherGestureRecognizer is UIScreenEdgePanGestureRecognizer)
+                && (otherGestureRecognizer.view as? UIScrollView)?.panGestureRecognizer === otherGestureRecognizer
         }
 
         @objc private func handlePan(_ recognizer: UIPanGestureRecognizer) {

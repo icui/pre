@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "Extracted `Motion` (`scale`/`-PreAnimationScale`, durations, critically damped springs, `SpringKind`, `SpringParameters`, transitions), `PopupMetrics`, `PopupHandoff`, `NSColor.entryCardBackground`/`PaneColors.cardBackground`, `PopupMotionSpec`, `PopupStackItem`/`PopupStackLayout`, `CardChromeDecorator`/`CardMotionChrome`, `PresentedPopup`, and `PopupMotionCoordinator` from `Sources/Pre` into `Sources/PreWorkspaceUI` (`Motion.swift`, `CardMotion.swift`, `PaneStyles.swift`). Kept Mac's AppKit scroll monitor, row-origin `sourceFrame` tracking, and `CoreAnimationCardOpener` as thin adapters with `MacCardChromeDecorator`.\n\nWired iPad's `IPadModel` and `MainAreaView` onto the shared animation system (`MainAreaCanvas` with stable sibling `Card`s and `BlankSlot`s, `Motion.spring` on `layout.root`, `Motion.paneTransition`, animated double-tap divider resets keeping live drags 1:1, stacked popups up to 3 recessed cards with `0.95^depth` scale/upward offset/dimming/tap-to-pop, `hasRowSource == false` in-place open/dismiss, expand-to-pane, float-to-popup, header `−` and pinch minimize, `isOccludedByPopup` propagation + `.popupSafeTextSelection()`, and `accessibilityReduceMotion`). Also updated iPad's `EntrySidebar` (`Sources/PreiPad/RootView.swift`) to use a threshold-triggered `SidebarRightSwipeRecognizer` (`UIPanGestureRecognizer` on `ListCollectionViewCell` with `allowedScrollTypesMask = .continuous`, 24 pt starting-edge back-swipe exclusion, and guard while trailing swipe actions are open) matching Mac's right-swipe peek, moved Pin/Unpin to trailing swipe actions, and updated `docs/help/01-workspaces.md`.\n\nVerified: `scripts/build-app.sh` and `scripts/build-ipad-sim.sh` pass cleanly. On Mac (`Pre Dev` with `-PreSidebarFixture minimal -PreAnimationScale 8 -PreSwipeDebug YES`), verified popup open/dismiss, expand-to-pane, float-to-popup via left swipe, minimize to sidebar, and `-PreAnimationScale 8`. In the iPad simulator (`iPad Pro 13-inch (M5)`), verified splits, stacked popups (3 cards), expand-to-pane, right-swipe on revealed trailing actions closing without opening a popup, and right-swipe on a closed row opening a popup immediately.\n\nNeeds human check: physical trackpad/touch swipe and pinch feel, haptics, left-edge back-swipe vs. row right-swipe, divider double-tap, tap-to-pop on recessed cards, and Reduce Motion on Mac and iPad hardware (step 43).",
+  "createdAt" : "2026-12-21T20:59:03.096Z",
+  "date" : "2026-12-21",
+  "id" : "2026-12-21-4",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+    "47"
+  ],
+  "title" : "Step 47: Shared card and layout animations across Mac and iPad",
+  "updatedAt" : "2026-12-21T20:59:03.096Z",
+  "updatedBy" : "agent:antigravity"
+}
