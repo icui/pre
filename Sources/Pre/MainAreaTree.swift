@@ -84,10 +84,16 @@ struct MainAreaTree: View {
                 .frame(width: 0, height: 0)
                 .allowsHitTesting(false)
             if !popups.isEmpty {
+                let spillsOverSidebar = PopupPlacement.spillsOverSidebar(mainArea: main)
+                let backdropX: CGFloat = spillsOverSidebar ? 0 : main.minX
+                let backdropWidth = max(0, main.maxX - backdropX)
+                let backdropHeight = max(0, main.maxY)
                 Color.black.opacity(isAnyPopupDragging ? 0 : 0.12 * backdropFloatFraction)
+                    .frame(width: backdropWidth, height: backdropHeight)
                     .contentShape(.rect)
                     .allowsHitTesting(topPopup?.isPresented == true)
                     .onTapGesture { model.escape() }
+                    .position(x: backdropX + backdropWidth / 2, y: backdropHeight / 2)
                     .zIndex(isAnyPopupDragging ? -2 : 1)
             }
             ForEach(blankSlots) { slot in

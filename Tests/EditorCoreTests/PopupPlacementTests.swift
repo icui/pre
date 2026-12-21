@@ -39,10 +39,18 @@ import Testing
         #expect(place(CGPoint(x: 900, y: 690), edge: .trailing).maxY == bounds.maxY - 8)
     }
 
-    @Test func sidebarBoundsKeepLeftIconsUncoveredForBothSwipeDirections() {
-        let mainArea = CGRect(x: 200, y: 52, width: 900, height: 668)
+    @Test func wideMainAreaKeepsPopupInsideMainAreaWithoutCoveringSidebar() {
+        let mainArea = CGRect(x: 240, y: 52, width: 900, height: 668)
+        #expect(!PopupPlacement.spillsOverSidebar(mainArea: mainArea))
         let popupBounds = PopupPlacement.bounds(forMainArea: mainArea, sidebarIconTrailingEdge: 40)
-        #expect(popupBounds == CGRect(x: 40, y: 52, width: 1060, height: 668))
+        #expect(popupBounds == mainArea)
+    }
+
+    @Test func narrowMainAreaSpillsOverSidebarWhileKeepingLeftIconsUncovered() {
+        let mainArea = CGRect(x: 200, y: 52, width: 600, height: 668)
+        #expect(PopupPlacement.spillsOverSidebar(mainArea: mainArea))
+        let popupBounds = PopupPlacement.bounds(forMainArea: mainArea, sidebarIconTrailingEdge: 40)
+        #expect(popupBounds == CGRect(x: 40, y: 52, width: 760, height: 668))
 
         let fromLeftSwipe = PopupPlacement.frame(
             size: CGSize(width: 600, height: 400),
@@ -64,7 +72,8 @@ import Testing
     }
 
     @Test func collapsedSidebarBoundsSpanFullWindowWidth() {
-        let collapsedMain = CGRect(x: 0, y: 52, width: 1100, height: 668)
+        let collapsedMain = CGRect(x: 0, y: 52, width: 600, height: 668)
+        #expect(!PopupPlacement.spillsOverSidebar(mainArea: collapsedMain))
         let popupBounds = PopupPlacement.bounds(forMainArea: collapsedMain, sidebarIconTrailingEdge: 40)
         #expect(popupBounds == collapsedMain)
     }

@@ -32,9 +32,32 @@ import Testing
         #expect(CardSwipeTarget.at(CGPoint(x: 55, y: 200), popup: nil, panes: panes, row: nil,
                                    headerHeight: 44, gitBadge: (entry: "sidebarOnly", mode: .staged))
                 == .sidebar("sidebarOnly", hasPane: false, peekMode: .staged))
-        // An open popup still takes priority over sidebar Git badges.
+        // An open popup that covers the sidebar still takes priority over sidebar Git badges.
         #expect(CardSwipeTarget.at(CGPoint(x: 55, y: 150), popup: popup, panes: panes, row: "left",
-                                   headerHeight: 44, gitBadge: (entry: "left", mode: .unstaged)) == .popup)
+                                   headerHeight: 44, inSidebar: true,
+                                   gitBadge: (entry: "left", mode: .unstaged),
+                                   sidebarInteractiveWithPopup: false) == .popup)
+        // When the popup stays inside the main area, sidebar rows and Git badges remain interactive.
+        #expect(CardSwipeTarget.at(CGPoint(x: 30, y: 150), popup: popup, popupEntry: "settings",
+                                   panes: panes, row: "sidebarOnly", headerHeight: 44,
+                                   inSidebar: true, sidebarInteractiveWithPopup: true)
+                == .sidebar("sidebarOnly", hasPane: false))
+        #expect(CardSwipeTarget.at(CGPoint(x: 30, y: 150), popup: popup, popupEntry: "settings",
+                                   panes: panes, row: "settings", headerHeight: 44,
+                                   inSidebar: true, sidebarInteractiveWithPopup: true)
+                == .sidebar("settings", hasPane: true))
+        #expect(CardSwipeTarget.at(CGPoint(x: 55, y: 150), popup: popup, popupEntry: "settings",
+                                   panes: panes, row: "left", headerHeight: 44,
+                                   inSidebar: true, gitBadge: (entry: "left", mode: .unstaged),
+                                   sidebarInteractiveWithPopup: true)
+                == .sidebar("left", hasPane: true, peekMode: .unstaged))
+        // Blank sidebar space and main-area backdrop still control the popup.
+        #expect(CardSwipeTarget.at(CGPoint(x: 30, y: 400), popup: popup, popupEntry: "settings",
+                                   panes: panes, row: nil, headerHeight: 44,
+                                   inSidebar: true, sidebarInteractiveWithPopup: true) == .popup)
+        #expect(CardSwipeTarget.at(CGPoint(x: 400, y: 250), popup: popup, popupEntry: "settings",
+                                   panes: panes, row: nil, headerHeight: 44,
+                                   inSidebar: false, sidebarInteractiveWithPopup: true) == .popup)
     }
 
     @Test func mostlyVerticalMovementIsLeftToTheList() {

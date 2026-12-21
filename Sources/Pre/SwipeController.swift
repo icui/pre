@@ -581,7 +581,8 @@ final class SwipeController: ObservableObject {
     // MARK: Popup
 
     /// The open popup's resting frame: nearly fills the popup bounds with a comfortable margin,
-    /// centered over the window while leaving the sidebar's icon column uncovered.
+    /// staying inside the main area when wide enough and borrowing space over the sidebar (leaving
+    /// its icon column uncovered) only in narrower windows.
     func targetFrame(for popup: Popup) -> CGRect {
         if let fixedTarget = popup.fixedTarget { return fixedTarget }
         let area = mainAreaFrame
@@ -925,6 +926,7 @@ final class SwipeController: ObservableObject {
             let point = windowPoint(event.locationInWindow, in: window)
             // Left of the main area and below the title bar: the sidebar (empty when collapsed).
             let inSidebar = point.x < mainAreaFrame.minX && point.y >= mainAreaFrame.minY
+            let sidebarInteractiveWithPopup = !PopupPlacement.spillsOverSidebar(mainArea: mainAreaFrame)
             let nextTarget = CardSwipeTarget.at(point,
                                                 popup: popup.map(targetFrame(for:)),
                                                 popupEntry: popup?.entry.id,
@@ -933,7 +935,8 @@ final class SwipeController: ObservableObject {
                                                 headerHeight: PopupMetrics.headerHeight,
                                                 inSidebar: inSidebar,
                                                 revealedClose: revealedCloseID,
-                                                gitBadge: gitBadgeHit(at: event.locationInWindow, in: window))
+                                                gitBadge: gitBadgeHit(at: event.locationInWindow, in: window),
+                                                sidebarInteractiveWithPopup: sidebarInteractiveWithPopup)
             if revealedCloseID != nil {
                 if case .revealedClose = nextTarget {
                     clearTransientGesture()
@@ -1067,9 +1070,12 @@ final class SwipeController: ObservableObject {
                 clearTransientGesture()
             }
             let point = windowPoint(event.locationInWindow, in: window)
+            let inSidebar = point.x < mainAreaFrame.minX && point.y >= mainAreaFrame.minY
             if let popup {
-                // While a popup is open, a pinch anywhere in the window targets it.
+                // While a popup is open, a pinch over the popup or main area targets it;
+                // when the popup spills over the sidebar, the whole window targets it.
                 guard popup.isPresented else { return false }
+                if inSidebar && !PopupPlacement.spillsOverSidebar(mainArea: mainAreaFrame) { return false }
                 pinch = (PinchTracker(), popup.entry.id)
             } else if let pane = paneFrames.first(where: { $0.value.contains(point) }) {
                 pinch = (PinchTracker(), pane.key)

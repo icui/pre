@@ -14,10 +14,29 @@ public enum PopupPlacement {
         case trailing
     }
 
-    /// Window bounds available to a popup: below the toolbar across the window, keeping the
-    /// sidebar's icon column uncovered whenever the sidebar is visible (`mainArea.minX > 0`).
-    public static func bounds(forMainArea mainArea: CGRect, sidebarIconTrailingEdge: CGFloat) -> CGRect {
-        let leading: CGFloat = mainArea.minX > 0 ? min(mainArea.minX, max(0, sidebarIconTrailingEdge)) : 0
+    /// Minimum main-area width at which a popup stays confined to the main area instead of
+    /// borrowing horizontal space over the sidebar.
+    public static let minimumMainAreaWidth: CGFloat = 760
+
+    /// Whether a popup should borrow width over the visible sidebar because the main area is narrow.
+    public static func spillsOverSidebar(
+        mainArea: CGRect,
+        minimumMainAreaWidth: CGFloat = PopupPlacement.minimumMainAreaWidth
+    ) -> Bool {
+        mainArea.minX > 0 && mainArea.width < minimumMainAreaWidth
+    }
+
+    /// Window bounds available to a popup: inside `mainArea` whenever it is at least
+    /// `minimumMainAreaWidth` wide so the sidebar stays readable and interactive, or spilling
+    /// over the sidebar (keeping its icon column uncovered) in narrower windows.
+    public static func bounds(
+        forMainArea mainArea: CGRect,
+        sidebarIconTrailingEdge: CGFloat,
+        minimumMainAreaWidth: CGFloat = PopupPlacement.minimumMainAreaWidth
+    ) -> CGRect {
+        let leading: CGFloat = spillsOverSidebar(mainArea: mainArea, minimumMainAreaWidth: minimumMainAreaWidth)
+            ? min(mainArea.minX, max(0, sidebarIconTrailingEdge))
+            : mainArea.minX
         return CGRect(x: leading, y: mainArea.minY, width: max(0, mainArea.maxX - leading), height: mainArea.height)
     }
 

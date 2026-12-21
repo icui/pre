@@ -157,8 +157,21 @@ public enum CardSwipeTarget: Equatable, Sendable {
                           row: String?, headerHeight: CGFloat,
                           inSidebar: Bool = false,
                           revealedClose: String? = nil,
-                          gitBadge: (entry: String, mode: FileViewMode)? = nil) -> Self? {
+                          gitBadge: (entry: String, mode: FileViewMode)? = nil,
+                          sidebarInteractiveWithPopup: Bool = false) -> Self? {
         if let popup {
+            if sidebarInteractiveWithPopup && inSidebar {
+                if let revealedClose, row == revealedClose || row == nil {
+                    return .revealedClose(revealedClose)
+                }
+                if let gitBadge {
+                    return .sidebar(gitBadge.entry, hasPane: panes[gitBadge.entry] != nil, peekMode: gitBadge.mode)
+                }
+                if let row {
+                    return .sidebar(row, hasPane: panes[row] != nil || row == popupEntry)
+                }
+                return .popup
+            }
             if !popup.contains(point) || point.y < popup.minY + headerHeight { return .popup }
             return popupEntry.map { .paneBody($0) }
         }
