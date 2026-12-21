@@ -43,7 +43,7 @@ Click a step to edit its **Title**, **Instruction**, **Completion Check**, and *
 
 Click **Start in Chat** (or **Workspace → Plan → Start Step in Chat**) to open a CLI-agent chat linked to that step; the agent reads the step’s full details and current state through `pre-mcp`. Use the arrow beside **Start in Chat** to pick a specific model for that chat.
 
-After a turn in a step-linked chat, click **Mark Step … Done…** under the reply. Edit the drafted log entry, or clear it to mark the step done without one, and click **Mark Done** to save immediately. Press ⌘Z in the Plan pane to undo both together. To have the agent check the step first, use the arrow and choose **Ask Agent to Check and Propose…**. This sends a new message and leaves proposed changes for you to accept or reject.
+After a turn in a step-linked chat, click **Mark Step … Done…** under the reply. Edit the drafted log entry, or clear it to mark the step done without one, and click **Mark Done** to save immediately. Press ⌘Z in the Plan pane to undo both together. To have the agent check the step first, use the arrow and choose **Ask Agent to Check and Propose…**. This sends a new message and leaves proposed changes for you to accept or reject; Control-click the sent message and choose **Show Original Prompt** to inspect the exact instruction.
 
 When a **Next** handoff note or **Needs Your Check** items exist, a **Current State** card appears at the top of the **Steps** list. Check off items inline with their checkboxes, or click **Done** to clear **Next** (**⌘Z** undoes either). Click **Handoff Log ›** to edit the full **Summary** or add dated log entries.
 

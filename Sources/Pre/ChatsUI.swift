@@ -582,7 +582,12 @@ extension WorkspaceWindowModel {
             saying what changed, how it was verified, and anything a person still needs to check. \
             If it isn't finished, say what's left instead. Make no other changes.
             """
-        startChatTurn(id, ChatDraft(text: text, permission: session.permission, skills: sendableSkills(session)))
+        startChatTurn(id, ChatDraft(
+            text: text,
+            displayText: "Asked to check step \(step.id) and propose",
+            permission: session.permission,
+            skills: sendableSkills(session)
+        ))
     }
 
     /// Sends the composer's text, or queues it while a turn runs.
