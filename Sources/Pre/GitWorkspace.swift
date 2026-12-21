@@ -203,24 +203,29 @@ extension WorkspaceWindowModel {
     /// login-shell environment.
     var gitService: (any GitService)? {
         guard let root = git?.root else { return nil }
-        return HostGitService(root: root, searchPath: { await AppEnvironmentStore.shared.environment()["PATH"] ?? "" }) { args, stdin, write in
+        return HostGitService(root: root, environment: { await AppEnvironmentStore.shared.environment() }) { args, stdin, environment in
             await self.runProcess("git", arguments: args, workingDirectory: root,
-                                  environmentAdditions: HostGitService.environment(write: write), stdin: stdin, refreshStatus: false)
+                                  environmentAdditions: environment, stdin: stdin, refreshStatus: false)
         }
     }
 
     /// A Git write the user asked for, through the Git service. Refreshes status when done and
-    /// shows Git's message, or the limitation that refused the write, when it fails.
+    /// shows Git's message, or the limitation that refused the write, when it fails. `handle`
+    /// may take over an error (returning true), such as offering a forced retry.
     @discardableResult
-    func runGitWrite<T>(_ body: (any GitService) async throws -> T) async -> T? {
+    func runGitWrite<T>(handle: (GitServiceError) -> Bool = { _ in false },
+                        _ body: (any GitService) async throws -> T) async -> T? {
         guard let service = gitService else { return nil }
         defer { refreshGit() }
         do {
             let result = try await body(service)
             gitActionError = nil
             return result
+        } catch let error as GitServiceError {
+            gitActionError = handle(error) ? nil : error.message
+            return nil
         } catch {
-            gitActionError = (error as? GitServiceError)?.message ?? error.localizedDescription
+            gitActionError = error.localizedDescription
             return nil
         }
     }
@@ -683,37 +688,25 @@ extension WorkspaceWindowModel {
         }
     }
 
-    /// The environment for commands that reach a remote: SSH in batch mode on top of the
-    /// user's own SSH command, so a passphrase or host-key question fails instead of hanging.
-    private func remoteEnvironment() async -> [String: String] {
-        guard let root = git?.root else { return [:] }
-        let configured = await gitCommand(["config", "--get", "core.sshCommand"], at: root).stdoutText
-        let inherited = await AppEnvironmentStore.shared.environment()["GIT_SSH_COMMAND"]
-        return ["GIT_SSH_COMMAND": GitRemote.sshCommand(configured: configured.isEmpty ? inherited : configured)]
-    }
-
-    /// Runs one remote command at a time, showing `title` while it runs.
+    /// Runs one remote operation at a time, showing `title` while it runs.
     @discardableResult
-    func runRemote(_ title: String, _ args: [String]) async -> Bool {
+    func runRemote(_ title: String, handle: (GitServiceError) -> Bool = { _ in false },
+                   _ body: (any GitService) async throws -> Void) async -> Bool {
         remoteAction = title
         defer { remoteAction = nil }
-        return await runGitAction(args, environment: await remoteEnvironment())
+        return await runGitWrite(handle: handle, body) != nil
     }
 
     func fetch() {
         guard remoteAction == nil else { return }
-        Task { await runRemote("Fetching…", GitRemote.fetchArguments) }
+        Task { await runRemote("Fetching…") { try await $0.fetch() } }
     }
 
     /// Pulls with the user's `pull.rebase`/`pull.ff` choice, or merges when they made none.
     /// A conflict leaves Git mid-merge or mid-rebase, which the Changes view shows.
     func pull() {
-        guard remoteAction == nil, let root = git?.root else { return }
-        remoteAction = "Pulling…"
-        Task {
-            let configured = await gitCommand(GitRemote.pullConfigArguments, at: root).outcome.isSuccess
-            await runRemote("Pulling…", GitRemote.pullArguments(reconcileConfigured: configured))
-        }
+        guard remoteAction == nil else { return }
+        Task { await runRemote("Pulling…") { try await $0.pull() } }
     }
 
     func push() {
@@ -723,10 +716,14 @@ extension WorkspaceWindowModel {
 
     /// Pushes; when the remote has commits this branch lacks, offers Pull or Force Push.
     private func pushNow() async {
-        guard let git, let args = git.pushArguments else { return }
-        if await runRemote("Pushing…", args) { refreshGitHub(force: true); return }
-        guard GitRemote.rejectedAsBehind(gitActionError ?? ""),
-              let force = GitRemote.pushArguments(status: git.status, remotes: git.remotes, force: true) else { return }
+        guard let git, git.pushArguments != nil else { return }
+        var rejected = false
+        let pushed = await runRemote("Pushing…", handle: { error in
+            if case .pushRejected = error { rejected = true }
+            return rejected
+        }) { try await $0.push(force: false) }
+        if pushed { refreshGitHub(force: true); return }
+        guard rejected else { return }
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = "The remote has commits that “\(git.status.branch)” doesn’t have."
@@ -739,8 +736,8 @@ extension WorkspaceWindowModel {
             MainActor.assumeIsolated {
                 guard let self else { return }
                 switch response {
-                case .alertFirstButtonReturn: self.gitActionError = nil; self.pull()
-                case .alertSecondButtonReturn: Task { await self.runRemote("Force pushing…", force) }
+                case .alertFirstButtonReturn: self.pull()
+                case .alertSecondButtonReturn: Task { await self.runRemote("Force pushing…") { try await $0.push(force: true) } }
                 default: break
                 }
             }
@@ -777,11 +774,10 @@ extension WorkspaceWindowModel {
     func setAmend(_ on: Bool) {
         commitOptions.amend = on
         if on {
-            guard let root = git?.root, GitCommit.isBlank(commitMessage) else { return }
+            guard let service = gitService, GitCommit.isBlank(commitMessage) else { return }
             Task {
-                let text = await gitCommand(["log", "-1", "--format=%B"], at: root).stdoutText
-                    .trimmingCharacters(in: .whitespacesAndNewlines)
-                guard commitOptions.amend, GitCommit.isBlank(commitMessage) else { return }
+                guard let text = try? await service.commitDetail("HEAD").message,
+                      commitOptions.amend, GitCommit.isBlank(commitMessage) else { return }
                 commitMessage = text
                 amendPrefill = text
             }
@@ -796,7 +792,7 @@ extension WorkspaceWindowModel {
     func undoLastCommit() {
         guard let made = lastCommit, git?.status.oid == made.hash, git?.operation == nil else { return }
         Task {
-            guard await runGitAction(GitCommit.undoArguments(previous: made.previous)) else { return }
+            guard await runGitWrite({ try await $0.undoCommit(previous: made.previous) }) != nil else { return }
             if !made.amended && GitCommit.isBlank(commitMessage) { commitMessage = made.message }
             lastCommit = nil
         }
@@ -806,15 +802,13 @@ extension WorkspaceWindowModel {
     /// moves back one commit, its changes stay staged and its message returns to an empty field.
     func undoHeadCommit(_ hash: String) {
         guard let git, git.status.oid == hash, git.operation == nil else { return }
-        let root = git.root
         Task {
-            let parent = await gitCommand(["rev-parse", "--verify", "-q", "\(hash)^"], at: root)
-            let previous = parent.outcome.isSuccess
-                ? parent.stdoutText.trimmingCharacters(in: .whitespacesAndNewlines) : nil
-            let message = await gitCommand(["log", "-1", "--format=%B", hash], at: root)
-                .stdoutText.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard await runGitAction(GitCommit.undoArguments(previous: previous)) else { return }
-            if GitCommit.isBlank(commitMessage) { commitMessage = message }
+            guard let detail = await runGitWrite({ service -> GitCommitDetail in
+                let detail = try await service.commitDetail(hash)
+                try await service.undoCommit(previous: detail.parents.first)
+                return detail
+            }) else { return }
+            if GitCommit.isBlank(commitMessage) { commitMessage = detail.message }
             lastCommit = nil
         }
     }
@@ -855,21 +849,13 @@ extension WorkspaceWindowModel {
     /// Merges `name` into the current branch. Conflicts leave Git mid-merge, which Changes shows.
     func mergeBranch(_ name: String) {
         guard name != git?.status.branch, git?.operation == nil else { return }
-        guard let args = GitBranch.mergeArguments(name) else {
-            gitActionError = "“\(name)” is not a valid branch name."
-            return
-        }
-        Task { await runGitAction(args) }
+        Task { await runGitWrite { try await $0.merge(name) } }
     }
 
     /// Cherry-picks a commit or branch tip onto the current branch.
     func cherryPick(_ ref: String) {
         guard git?.operation == nil else { return }
-        guard let args = GitBranch.cherryPickArguments(ref) else {
-            gitActionError = "“\(ref)” is not a valid commit or branch."
-            return
-        }
-        Task { await runGitAction(args) }
+        Task { await runGitWrite { try await $0.cherryPick(ref) } }
     }
 
     /// Prompts for a commit SHA or branch name to cherry-pick onto the current branch.
@@ -900,14 +886,17 @@ extension WorkspaceWindowModel {
                            information: "Git deletes it only if its commits are merged into the current branch or its upstream.",
                            confirmTitle: "Delete") { [weak self] in
             Task {
-                // On failure runGitAction leaves Git's stderr in gitActionError.
-                guard let self, await !self.runGitAction(GitBranch.deleteArguments(name)),
-                      GitBranch.failedAsUnmerged(self.gitActionError ?? "") else { return }
-                self.gitActionError = nil
+                guard let self else { return }
+                var unmerged = false
+                await self.runGitWrite(handle: { error in
+                    if case .unmerged = error { unmerged = true }
+                    return unmerged
+                }) { try await $0.deleteBranch(name, force: false) }
+                guard unmerged else { return }
                 self.confirmDestructive(message: "“\(name)” has commits that aren’t merged.",
                                         information: "Deleting it anyway can lose those commits.",
                                         confirmTitle: "Delete Anyway") { [weak self] in
-                    Task { await self?.runGitAction(GitBranch.deleteArguments(name, force: true)) }
+                    Task { await self?.runGitWrite { try await $0.deleteBranch(name, force: true) } }
                 }
             }
         }
@@ -939,10 +928,9 @@ extension WorkspaceWindowModel {
     /// committing undoes every later change without rewriting history. Always asks first.
     func revertToCommit(_ hash: String, subject: String) {
         guard let git, git.operation == nil, hash != git.status.oid else { return }
-        guard let args = GitCommit.revertToArguments(hash) else { return }
         let run: @MainActor () -> Void = { [weak self] in
             Task {
-                guard let self, await self.runGitAction(args) else { return }
+                guard let self, await self.runGitWrite({ try await $0.revertTo(hash) }) != nil else { return }
                 if GitCommit.isBlank(self.commitMessage) {
                     self.commitMessage = GitCommit.revertToMessage(hash: hash, subject: subject)
                 }
@@ -997,11 +985,7 @@ extension WorkspaceWindowModel {
                     // A refused name is explained in the New Worktree form; Git's own errors show in Changes.
                     if state.validationError != nil { self.openFromView(git.worktreesEntry) }
                 } else {
-                    guard let args = GitBranch.createArguments(name, startPoint: hash) else {
-                        self.gitActionError = "“\(field.stringValue)” is not a valid branch name."
-                        return
-                    }
-                    Task { await self.runGitAction(args) }
+                    Task { await self.runGitWrite { try await $0.createBranch(name, at: hash) } }
                 }
             }
         }

@@ -18,6 +18,20 @@ public struct GitHistoryEntry: Equatable, Sendable {
     }
 }
 
+/// One commit's parents and full message.
+public struct GitCommitDetail: Equatable, Sendable {
+    public var id: String
+    public var parents: [String]
+    /// The whole message, trimmed of surrounding whitespace.
+    public var message: String
+
+    public init(id: String, parents: [String], message: String) {
+        self.id = id
+        self.parents = parents
+        self.message = message
+    }
+}
+
 public struct GitDiffHunk: Equatable, Sendable {
     public var oldStart: Int, oldLines: Int, newStart: Int, newLines: Int
     /// Each line with its origin (` `, `+` or `-`) and without its newline.
@@ -126,10 +140,14 @@ public enum GitServiceError: Error, Equatable, LocalizedError, CustomStringConve
     case failed(String)
     /// This backend doesn't offer the operation.
     case unsupported(String)
+    /// `deleteBranch` without `force`: the branch has commits that aren't merged.
+    case unmerged(String)
+    /// `push` without `force`: the remote has commits this branch lacks, so Pull or Force Push.
+    case pushRejected(String)
 
     public var message: String {
         switch self {
-        case .refused(let m), .failed(let m), .unsupported(let m): m
+        case .refused(let m), .failed(let m), .unsupported(let m), .unmerged(let m), .pushRejected(let m): m
         }
     }
 
@@ -158,6 +176,9 @@ public protocol GitService: Sendable {
     /// (`GitHunkPatch`). Empty when the file has no change on that side.
     func patch(_ path: String, staged: Bool) async throws -> Data
     func branches() async throws -> [GitBranchInfo]
+    func remotes() async throws -> [String]
+    /// A commit's parents and message; `id` may be any revision, such as `HEAD`.
+    func commitDetail(_ id: String) async throws -> GitCommitDetail
     func conflicts() async throws -> [GitConflict]
 
     /// Stages whole files as they are on disk, deletions and untracked files included.
@@ -170,10 +191,23 @@ public protocol GitService: Sendable {
     /// Reverses a one-file patch in the worktree only, like `git apply -R`; staged work stays.
     func discardHunk(_ patch: Data) async throws
     /// Commits and returns the new HEAD. The message gets Git's `--cleanup=whitespace`, and a
-    /// merge in progress concludes.
+    /// merge in progress concludes. When Git reports a failure but HEAD moved to a new commit
+    /// anyway (an interrupted run), that commit is returned rather than inviting a second one.
     func commit(_ message: String, _ request: GitCommitRequest) async throws -> String
-    /// Creates a branch at HEAD and switches to it, keeping local changes.
-    func createBranch(_ name: String) async throws
+    /// Moves the branch back to `previous` keeping the commit's changes staged, or back to
+    /// unborn when `previous` is nil (undoing the first commit).
+    func undoCommit(previous: String?) async throws
+    /// Stages and writes `commit`'s files over the index and worktree, so committing undoes
+    /// everything since without rewriting history.
+    func revertTo(_ commit: String) async throws
+    /// Creates a branch at `startPoint` (HEAD when nil) and switches to it, keeping local changes.
+    func createBranch(_ name: String, at startPoint: String?) async throws
+    /// Throws `unmerged` when the branch has unmerged commits and `force` is off.
+    func deleteBranch(_ name: String, force: Bool) async throws
+    /// Merges a branch into the current one; conflicts leave a merge in progress.
+    func merge(_ branch: String) async throws
+    /// Applies a commit (or branch tip) onto the current branch; conflicts leave a cherry-pick in progress.
+    func cherryPick(_ ref: String) async throws
     /// Switches to a local branch; refused when local changes would be overwritten.
     func switchBranch(_ name: String) async throws
     /// Puts tracked files back to their index content; staged work survives. Untracked files
@@ -182,10 +216,30 @@ public protocol GitService: Sendable {
     func abortOperation() async throws
     /// Continues a rebase or cherry-pick. A merge concludes with `commit`.
     func continueOperation() async throws
+
+    /// Fetches every remote, pruning deleted branches.
+    func fetch() async throws
+    /// Pulls into the current branch, merging unless the user chose how pull reconciles.
+    func pull() async throws
+    /// Pushes the current branch, publishing it to `origin` (or the only remote) when it has no
+    /// upstream. Throws `pushRejected` when the remote is ahead and `force` is off; `force`
+    /// uses `--force-with-lease`. When Git reports a failure but the remote already has HEAD
+    /// (an interrupted run), the push counts as done.
+    func push(force: Bool) async throws
 }
 
 extension GitService {
     public func history() async throws -> [GitHistoryEntry] { try await history(limit: 100) }
+    public func createBranch(_ name: String) async throws { try await createBranch(name, at: nil) }
+}
+
+/// Names and revisions Git would read as options are refused before any backend sees them.
+public enum GitName {
+    public static func checked(_ value: String, _ what: String) throws -> String {
+        let value = value.trimmingCharacters(in: .whitespaces)
+        guard !value.isEmpty, !value.hasPrefix("-") else { throw GitServiceError.failed("“\(value)” is not a valid \(what).") }
+        return value
+    }
 }
 
 extension GitChange {

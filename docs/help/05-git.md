@@ -69,6 +69,8 @@ When On-Device Intelligence is available and **Auto-Generate Commit Message** is
 
 Use the branch controls at the top of **Changes** to create or switch branches, **Fetch** remote updates, **Pull** incoming commits, and **Push** local commits. To bring changes across branches, use **Merge** for a branch or **Cherry-Pick** for a single commit.
 
+If a push or commit reports an error after Git already finished it (for example, the connection drops just as the remote accepts the push), Pre checks the repository and the remote before showing the error. When the commit was made or the remote already has your branch, Pre treats it as done, so you don't push or commit twice.
+
 ## Pull requests on GitHub
 
 When the branch's remote is on GitHub, a row under the branch controls in **Changes** shows the branch's pull request: its number and title (click to open it on GitHub), whether it's open, a draft, merged or closed, and its checks (a green check, a running clock, or a red cross with the number of failed checks). Pre uses the GitHub CLI for this, so install `gh` and run `gh auth login` in a terminal first; until then the row says what's missing, and everything else in **Changes** works as usual.

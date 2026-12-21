@@ -253,11 +253,6 @@ import Testing
     }
 
     @Test func mergeCherryPickAndWorktreeCommands() {
-        #expect(GitBranch.mergeArguments("feature/a") == ["merge", "--no-edit", "feature/a"])
-        #expect(GitBranch.mergeArguments("-bad") == nil)
-        #expect(GitBranch.cherryPickArguments("abc1234") == ["cherry-pick", "abc1234"])
-        #expect(GitBranch.cherryPickArguments("-x") == nil)
-
         #expect(GitOperation.inProgress(paths: ["m", "rm", "ra", "cp"]) { $0 == "cp" } == .cherryPick)
         #expect(GitOperation.inProgress(paths: ["m", "rm", "ra"]) { $0 == "m" } == .merge)
         #expect(GitOperation.cherryPick.abortArguments == ["cherry-pick", "--abort"])
@@ -323,8 +318,7 @@ import Testing
         #expect(await git(["add", "feature.txt"], in: linkedURL).outcome.isSuccess)
         #expect(await git(["commit", "-q", "-m", "add feature"], in: linkedURL).outcome.isSuccess)
 
-        let mergeArgs = try #require(GitBranch.mergeArguments("feature/wt"))
-        let merged = await git(mergeArgs, in: mainRepo)
+        let merged = await git(["merge", "--no-edit", "feature/wt"], in: mainRepo)
         #expect(merged.outcome.isSuccess, "\(merged.stderrText)")
         let mergedContent = try String(contentsOf: mainRepo.appending(path: "feature.txt"), encoding: .utf8)
         #expect(mergedContent == "from worktree\n")

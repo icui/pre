@@ -69,6 +69,19 @@ public struct EmbeddedGitService: GitService {
         try withRepository { try $0.branches() }
     }
 
+    public func remotes() async throws -> [String] {
+        throw Self.later("Listing remotes")
+    }
+
+    public func commitDetail(_ id: String) async throws -> GitCommitDetail {
+        try withRepository { repository in
+            guard let info = id == "HEAD" ? try repository.headCommit() : try repository.commit(id) else {
+                throw GitServiceError.failed("There is no commit yet.")
+            }
+            return GitCommitDetail(id: info.id, parents: info.parents, message: info.message.trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+    }
+
     public func conflicts() async throws -> [GitConflict] {
         try withRepository { try $0.conflicts() }
     }
@@ -108,11 +121,21 @@ public struct EmbeddedGitService: GitService {
         }
     }
 
-    public func createBranch(_ name: String) async throws {
-        let name = name.trimmingCharacters(in: .whitespaces)
-        guard !name.isEmpty, !name.hasPrefix("-") else { throw GitServiceError.failed("“\(name)” is not a valid branch name.") }
+    public func undoCommit(previous: String?) async throws { throw Self.later("Undoing a commit") }
+    public func revertTo(_ commit: String) async throws { throw Self.later("Reverting to a commit") }
+
+    public func createBranch(_ name: String, at startPoint: String?) async throws {
+        let name = try GitName.checked(name, "branch name")
+        if startPoint != nil { throw Self.later("Branching from another commit") }
         try write(.branch) { try $0.createBranch(name) }
     }
+
+    public func deleteBranch(_ name: String, force: Bool) async throws { throw Self.later("Deleting a branch") }
+    public func merge(_ branch: String) async throws { throw Self.later("Merging") }
+    public func cherryPick(_ ref: String) async throws { throw Self.later("Cherry-picking") }
+    public func fetch() async throws { throw Self.later("Fetching") }
+    public func pull() async throws { throw Self.later("Pulling") }
+    public func push(force: Bool) async throws { throw Self.later("Pushing") }
 
     public func switchBranch(_ name: String) async throws {
         try write(.checkout) { try $0.switchBranch(name) }
@@ -134,6 +157,11 @@ public struct EmbeddedGitService: GitService {
     }
 
     // MARK: Helpers
+
+    /// An operation embedded Git gains in a later plan step.
+    private static func later(_ what: String) -> GitServiceError {
+        .unsupported("\(what) isn’t available in embedded Git yet.")
+    }
 
     private func withRepository<T>(_ body: (GitRepository) throws -> T) throws -> T {
         let repository: GitRepository

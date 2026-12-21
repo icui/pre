@@ -91,7 +91,7 @@ struct ServiceBackend: GitContractBackend {
         do { return try await body() } catch let error as GitServiceError {
             switch error {
             case .refused(let m): throw ContractError.refused(m)
-            case .failed(let m): throw ContractError.failed(m)
+            case .failed(let m), .unmerged(let m), .pushRejected(let m): throw ContractError.failed(m)
             case .unsupported(let m): throw ContractError.notImplemented(m)
             }
         }
@@ -124,9 +124,9 @@ struct ServiceBackend: GitContractBackend {
 
 extension ServiceBackend {
     static let host = ServiceBackend(name: "host", service: { repo in
-        HostGitService(root: repo) { args, stdin, write in
+        HostGitService(root: repo) { args, stdin, environment in
             let request = ProcessRequest(executable: HostGit.executable, arguments: args, workingDirectory: repo,
-                                         environmentAdditions: HostGitService.environment(write: write), stdin: stdin)
+                                         environmentAdditions: environment, stdin: stdin)
             return await ProcessRunner.shared.startBuffered(request).wait(timeout: 120)
         }
     }, snapshot: { repo in

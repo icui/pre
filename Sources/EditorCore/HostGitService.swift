@@ -5,26 +5,25 @@ import PreExecution
 /// argument list itself and parses Git's machine-readable output; the caller only runs the
 /// process, so the Mac app keeps its own process runner and login-shell environment.
 public struct HostGitService: GitService {
-    /// Runs `git` in `root` with these arguments (already including `--literal-pathspecs`) and
-    /// `stdin`, using `HostGitService.environment(write:)`.
-    public typealias Run = @Sendable (_ arguments: [String], _ stdin: Data?, _ write: Bool) async -> ProcessOutput
+    /// Runs `git` in `root` with these arguments (already including `--literal-pathspecs`),
+    /// `stdin` and environment additions.
+    public typealias Run = @Sendable (_ arguments: [String], _ stdin: Data?, _ environment: [String: String]) async -> ProcessOutput
 
     public let root: URL
     private let run: Run
-    /// The directories searched for filter programs such as `git-lfs`, colon-separated.
-    private let searchPath: @Sendable () async -> String
+    /// The environment Git runs in, for finding filter programs on `PATH` and the user's `GIT_SSH_COMMAND`.
+    private let inherited: @Sendable () async -> [String: String]
 
-    public init(root: URL, searchPath: @escaping @Sendable () async -> String = { ProcessInfo.processInfo.environment["PATH"] ?? "" },
+    public init(root: URL, environment: @escaping @Sendable () async -> [String: String] = { ProcessInfo.processInfo.environment },
                 run: @escaping Run) {
         self.root = root
         self.run = run
-        self.searchPath = searchPath
+        self.inherited = environment
     }
 
     /// Reads never prompt or take optional locks; writes never prompt or wait for an editor.
-    public static func environment(write: Bool) -> [String: String] {
-        write ? ["GIT_TERMINAL_PROMPT": "0", "LC_ALL": "C", "GIT_EDITOR": "true"] : GitRead.environment
-    }
+    static let readEnvironment = GitRead.environment
+    static let writeEnvironment = ["GIT_TERMINAL_PROMPT": "0", "LC_ALL": "C", "GIT_EDITOR": "true"]
 
     /// Git's message from a failed run: stderr, else stdout, else the exit.
     public static func message(_ output: ProcessOutput, _ args: [String] = []) -> String {
@@ -47,11 +46,11 @@ public struct HostGitService: GitService {
     private func missingFilterPrograms() async -> [String] {
         // As embedded Git does: info/attributes, the root file and every tracked .gitattributes.
         var files = [root.appending(path: ".gitattributes")]
-        let infoPath = await run(GitRead.arguments(["rev-parse", "--path-format=absolute", "--git-path", "info/attributes"]), nil, false)
+        let infoPath = await run(GitRead.arguments(["rev-parse", "--path-format=absolute", "--git-path", "info/attributes"]), nil, Self.readEnvironment)
         if infoPath.outcome.isSuccess {
             files.append(URL(fileURLWithPath: infoPath.stdoutText.trimmingCharacters(in: .whitespacesAndNewlines)))
         }
-        let tracked = await run(GitRead.arguments(["ls-files", "-z"]), nil, false)
+        let tracked = await run(GitRead.arguments(["ls-files", "-z"]), nil, Self.readEnvironment)
         for record in tracked.stdout.split(separator: 0) {
             let path = String(decoding: record, as: UTF8.self)
             if (path as NSString).lastPathComponent == ".gitattributes" { files.append(root.appending(path: path)) }
@@ -64,11 +63,11 @@ public struct HostGitService: GitService {
             }
         }
         guard !names.isEmpty else { return [] }
-        let directories = await searchPath().split(separator: ":")
+        let directories = (await inherited()["PATH"] ?? "").split(separator: ":")
         var missing: [String] = []
         for name in names.sorted() {
             for key in ["process", "clean", "smudge"] {
-                let value = await run(GitRead.arguments(["config", "--get", "filter.\(name).\(key)"]), nil, false).stdoutText
+                let value = await run(GitRead.arguments(["config", "--get", "filter.\(name).\(key)"]), nil, Self.readEnvironment).stdoutText
                 guard let program = value.split(whereSeparator: \.isWhitespace).first.map(String.init), !program.isEmpty else { continue }
                 let found = program.hasPrefix("/") ? FileManager.default.isExecutableFile(atPath: program)
                     : directories.contains { FileManager.default.isExecutableFile(atPath: "\($0)/\(program)") }
@@ -88,13 +87,15 @@ public struct HostGitService: GitService {
     public func operation() async throws -> GitOperation? {
         let paths = String(decoding: try await read(GitOperation.probeArguments), as: UTF8.self)
             .split(separator: "\n").map(String.init)
+        // Relative paths are relative to the root; `relativeTo:` would drop its last component
+        // when the URL lacks a trailing slash.
         return GitOperation.inProgress(paths: paths) { path in
-            FileManager.default.fileExists(atPath: URL(fileURLWithPath: path, relativeTo: root).path)
+            FileManager.default.fileExists(atPath: path.hasPrefix("/") ? path : root.appending(path: path).path)
         }
     }
 
     public func history(limit: Int) async throws -> [GitHistoryEntry] {
-        guard await run(GitRead.arguments(["rev-parse", "--verify", "-q", "HEAD"]), nil, false).outcome.isSuccess else { return [] }
+        guard await head() != nil else { return [] }
         let fields = try await read(["log", "-n", "\(limit)", "--format=%H%x00%P%x00%s%x00"])
             .split(separator: 0, omittingEmptySubsequences: false).map { String(decoding: $0, as: UTF8.self) }
         return stride(from: 0, to: fields.count - 2, by: 3).map { i in
@@ -128,6 +129,25 @@ public struct HostGitService: GitService {
         }
     }
 
+    public func remotes() async throws -> [String] {
+        GitRemote.remotes(String(decoding: try await read(["remote"]), as: UTF8.self))
+    }
+
+    public func commitDetail(_ id: String) async throws -> GitCommitDetail {
+        let id = try GitName.checked(id, "commit")
+        let fields = try await read(["log", "-1", "--format=%H%x00%P%x00%B", id, "--"])
+            .split(separator: 0, maxSplits: 2, omittingEmptySubsequences: false).map { String(decoding: $0, as: UTF8.self) }
+        guard fields.count == 3 else { throw GitServiceError.failed("Couldn’t read commit \(id).") }
+        return GitCommitDetail(id: fields[0], parents: fields[1].split(separator: " ").map(String.init),
+                               message: fields[2].trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
+    /// HEAD's commit, or nil on an unborn branch.
+    private func head() async -> String? {
+        let output = await run(GitRead.arguments(["rev-parse", "--verify", "-q", "HEAD"]), nil, Self.readEnvironment)
+        return output.outcome.isSuccess ? output.stdoutText.trimmingCharacters(in: .whitespacesAndNewlines) : nil
+    }
+
     public func conflicts() async throws -> [GitConflict] {
         var result: [GitConflict] = []
         for record in try await read(["ls-files", "--unmerged", "-z"]).split(separator: 0) {
@@ -156,8 +176,7 @@ public struct HostGitService: GitService {
     public func unstage(_ changes: [GitChange]) async throws {
         guard !changes.isEmpty else { return }
         let paths = changes.flatMap { $0.paths(side: $0.index) }
-        let hasHead = await run(GitRead.arguments(["rev-parse", "--verify", "-q", "HEAD"]), nil, false).outcome.isSuccess
-        try await write(hasHead ? ["restore", "--staged", "--"] + paths : ["rm", "--cached", "--quiet", "-r", "--"] + paths)
+        try await write(await head() != nil ? ["restore", "--staged", "--"] + paths : ["rm", "--cached", "--quiet", "-r", "--"] + paths)
     }
 
     public func applyToIndex(_ patch: Data, reverse: Bool) async throws {
@@ -170,14 +189,50 @@ public struct HostGitService: GitService {
 
     public func commit(_ message: String, _ request: GitCommitRequest) async throws -> String {
         if let prepare = request.prepare { try await write(prepare) }
-        try await write(request.arguments, stdin: Data(message.utf8), checked: request.prepare == nil)
-        return String(decoding: try await read(["rev-parse", "HEAD"]), as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        let before = await head()
+        do {
+            try await write(request.arguments, stdin: Data(message.utf8), checked: request.prepare == nil)
+        } catch let error as GitServiceError {
+            // Git reported a failure; if HEAD moved anyway, the commit was made.
+            guard case .failed = error, let after = await head(), after != before else { throw error }
+            return after
+        }
+        guard let made = await head() else { throw GitServiceError.failed("The commit didn’t move HEAD.") }
+        return made
     }
 
-    public func createBranch(_ name: String) async throws {
-        let name = name.trimmingCharacters(in: .whitespaces)
-        guard !name.isEmpty, !name.hasPrefix("-") else { throw GitServiceError.failed("“\(name)” is not a valid branch name.") }
-        try await write(["switch", "--create", name])
+    public func undoCommit(previous: String?) async throws {
+        if let previous {
+            try await write(["reset", "--soft", try GitName.checked(previous, "commit")])
+        } else {
+            try await write(["update-ref", "-d", "HEAD"])
+        }
+    }
+
+    public func revertTo(_ commit: String) async throws {
+        try await write(["restore", "--source=\(try GitName.checked(commit, "commit"))", "--staged", "--worktree", "--", "."])
+    }
+
+    public func createBranch(_ name: String, at startPoint: String?) async throws {
+        let name = try GitName.checked(name, "branch name")
+        let start = try startPoint.map { try GitName.checked($0, "commit") }
+        try await write(["switch", "--create", name] + (start.map { [$0] } ?? []))
+    }
+
+    public func deleteBranch(_ name: String, force: Bool) async throws {
+        do {
+            try await write(["branch", force ? "-D" : "-d", "--", name])
+        } catch GitServiceError.failed(let message) where !force && message.contains("is not fully merged") {
+            throw GitServiceError.unmerged(message)
+        }
+    }
+
+    public func merge(_ branch: String) async throws {
+        try await write(["merge", "--no-edit", try GitName.checked(branch, "branch name")])
+    }
+
+    public func cherryPick(_ ref: String) async throws {
+        try await write(["cherry-pick", try GitName.checked(ref, "commit or branch")])
     }
 
     public func switchBranch(_ name: String) async throws {
@@ -202,18 +257,84 @@ public struct HostGitService: GitService {
         try await write(args)
     }
 
+    // MARK: Remotes
+
+    public func fetch() async throws {
+        try await write(GitRemote.fetchArguments, remote: true)
+    }
+
+    public func pull() async throws {
+        let configured = await run(GitRead.arguments(GitRemote.pullConfigArguments), nil, Self.readEnvironment).outcome.isSuccess
+        try await write(GitRemote.pullArguments(reconcileConfigured: configured), remote: true)
+    }
+
+    public func push(force: Bool) async throws {
+        let status = try await status()
+        guard let args = GitRemote.pushArguments(status: status, remotes: try await remotes(), force: force) else {
+            throw GitServiceError.failed(status.branch == "(detached)" ? "Switch to a branch to push."
+                                         : "There’s no remote to push to: none is named origin.")
+        }
+        do {
+            try await write(args, remote: true)
+        } catch GitServiceError.failed(let message) {
+            if !force, GitRemote.rejectedAsBehind(message) { throw GitServiceError.pushRejected(message) }
+            guard try await destinationHasHead(status) else { throw GitServiceError.failed(message) }
+        }
+    }
+
+    /// After a push that reported failure: asks the push destination (not the upstream, which
+    /// a fork workflow pushes elsewhere) whether it already has HEAD, so an interrupted push
+    /// isn't offered again. `ls-remote` leaves remote-tracking refs alone, so a later Force
+    /// Push's lease still protects commits nobody here has fetched. When the destination has
+    /// HEAD, records what the push would have: the tracking ref, and a published branch's upstream.
+    private func destinationHasHead(_ status: GitStatus) async throws -> Bool {
+        guard let head = await head(), let (remote, branch) = try await pushDestination(status) else { return false }
+        let ref = "refs/heads/\(branch)"
+        let listed = await run(GitRead.arguments(["ls-remote", remote, ref]), nil, await remoteEnvironment())
+        guard listed.outcome.isSuccess, listed.stdoutText.split(separator: "\n").contains(where: { $0 == "\(head)\t\(ref)" }) else {
+            return false
+        }
+        try await write(["update-ref", "refs/remotes/\(remote)/\(branch)", head])
+        if status.upstream.isEmpty { try await write(["branch", "--set-upstream-to=\(remote)/\(branch)"]) }
+        return true
+    }
+
+    /// Where `push` sends the branch: the publish remote under the branch's own name, or what
+    /// `@{push}` names. Nil when Git can't name a single destination; then nothing is assumed.
+    private func pushDestination(_ status: GitStatus) async throws -> (remote: String, branch: String)? {
+        let remotes = try await remotes()
+        guard !status.upstream.isEmpty else { return GitRemote.publishRemote(remotes).map { ($0, status.branch) } }
+        let resolved = await run(GitRead.arguments(["rev-parse", "--symbolic-full-name", "@{push}"]), nil, Self.readEnvironment)
+        let tracking = resolved.stdoutText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard resolved.outcome.isSuccess, tracking.hasPrefix("refs/remotes/") else { return nil }
+        let rest = tracking.dropFirst("refs/remotes/".count)
+        // The longest matching name, since remote names may contain slashes.
+        guard let remote = remotes.filter({ rest.hasPrefix($0 + "/") }).max(by: { $0.count < $1.count }) else { return nil }
+        return (remote, String(rest.dropFirst(remote.count + 1)))
+    }
+
+    /// Batch-mode SSH on top of the user's own SSH command, so a passphrase or host-key
+    /// question fails at once instead of waiting for a prompt nobody can see.
+    private func remoteEnvironment() async -> [String: String] {
+        let configured = await run(GitRead.arguments(["config", "--get", "core.sshCommand"]), nil, Self.readEnvironment).stdoutText
+        let command = configured.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? await inherited()["GIT_SSH_COMMAND"] : configured
+        return Self.writeEnvironment.merging(["GIT_SSH_COMMAND": GitRemote.sshCommand(configured: command)]) { $1 }
+    }
+
     // MARK: Running
 
     private func read(_ args: [String]) async throws -> Data {
-        let output = await run(GitRead.arguments(args), nil, false)
+        let output = await run(GitRead.arguments(args), nil, Self.readEnvironment)
         guard output.outcome.isSuccess else { throw GitServiceError.failed(Self.message(output, args)) }
         return output.stdout
     }
 
     /// `checked: false` skips the limitation check when the same write already made it.
-    private func write(_ args: [String], stdin: Data? = nil, checked: Bool = true) async throws {
+    /// `remote` adds batch-mode SSH for commands that reach a remote.
+    private func write(_ args: [String], stdin: Data? = nil, checked: Bool = true, remote: Bool = false) async throws {
         if checked { try await refuseIfLimited() }
-        let output = await run(GitRead.arguments(args), stdin, true)
+        let environment = remote ? await remoteEnvironment() : Self.writeEnvironment
+        let output = await run(GitRead.arguments(args), stdin, environment)
         guard output.outcome.isSuccess else { throw GitServiceError.failed(Self.message(output, args)) }
     }
 }

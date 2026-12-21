@@ -759,11 +759,11 @@ extension WorkspaceWindowModel {
         Task {
             defer { isCreatingPullRequest = false }
             if git.status.upstream.isEmpty || git.status.ahead > 0 {
-                guard let push = git.pushArguments else {
+                guard git.pushArguments != nil else {
                     pullRequestError = "There’s no remote to push “\(branch)” to."
                     return
                 }
-                guard await runRemote("Pushing…", push) else {
+                guard await runRemote("Pushing…", { try await $0.push(force: false) }) else {
                     pullRequestError = gitActionError ?? "Couldn’t push “\(branch)”."
                     gitActionError = nil
                     return

@@ -251,9 +251,16 @@ import Testing
         #expect(await git(["branch", "--show-current"], in: dir).stdoutText == "main\n")
     }
 
-    @Test func rejectsBranchNamesGitWouldReadAsOptions() {
-        #expect(GitBranch.createArguments("  ") == nil)
-        #expect(GitBranch.createArguments("-f") == nil)
+    @Test func rejectsBranchNamesGitWouldReadAsOptions() async {
+        // Refused before Git runs, so no repository is needed.
+        let git = HostGitService(root: URL(fileURLWithPath: "/nonexistent")) { _, _, _ in
+            Issue.record("Git ran")
+            return ProcessOutput(runID: ProcessRunID(), stdout: Data(), stderr: Data(), outcome: .exited(1))
+        }
+        for name in ["  ", "-f"] { #expect(await failure { try await git.createBranch(name) } != nil) }
+        #expect(await failure { try await git.createBranch("x", at: "--orphan") } != nil)
+        #expect(await failure { try await git.merge("-bad") } != nil)
+        #expect(await failure { try await git.cherryPick("-x") } != nil)
     }
 
     @Test func listsAndDeletesBranchesRefusingUnmergedUntilForced() async throws {
@@ -270,14 +277,16 @@ import Testing
 
         #expect(GitBranch.names(await git(GitBranch.listArguments, in: dir).stdout) == ["main", "merged", "work"])
 
-        var output = await git(GitBranch.deleteArguments("merged"), in: dir)
-        #expect(output.outcome.isSuccess, "\(output.stderrText)")
-        output = await git(GitBranch.deleteArguments("work"), in: dir)
-        #expect(!output.outcome.isSuccess && GitBranch.failedAsUnmerged(output.stderrText))
-        output = await git(GitBranch.deleteArguments("work", force: true), in: dir)
-        #expect(output.outcome.isSuccess, "\(output.stderrText)")
-        output = await git(GitBranch.deleteArguments("main"), in: dir)
-        #expect(!output.outcome.isSuccess && !GitBranch.failedAsUnmerged(output.stderrText))
+        let repo = service(dir)
+        func deleting(_ name: String, force: Bool = false) async -> GitServiceError? {
+            do { try await repo.deleteBranch(name, force: force); return nil } catch { return error as? GitServiceError }
+        }
+        #expect(await deleting("merged") == nil)
+        let unmerged = await deleting("work")
+        guard case .unmerged = unmerged else { Issue.record("expected unmerged, got \(String(describing: unmerged))"); return }
+        #expect(await deleting("work", force: true) == nil)
+        let current = await deleting("main")
+        guard case .failed = current else { Issue.record("expected failed, got \(String(describing: current))"); return }
         #expect(GitBranch.names(await git(GitBranch.listArguments, in: dir).stdout) == ["main"])
     }
 
@@ -353,7 +362,7 @@ import Testing
         #expect(Set(await committedFiles(dir)) == ["a.txt", "forgot.txt"])
 
         // Undo goes back to base with the commit's changes staged and the worktree untouched.
-        #expect(await git(GitCommit.undoArguments(previous: base), in: dir).outcome.isSuccess)
+        #expect(await failure { try await service(dir).undoCommit(previous: base) } == nil)
         #expect(await git(["log", "--format=%s"], in: dir).stdoutText == "base\n")
         #expect(await status(dir) == ["a.txt": "MM", "forgot.txt": "A."])
     }
@@ -363,7 +372,7 @@ import Testing
         defer { try? FileManager.default.removeItem(at: dir) }
         try write("0\n", "a.txt", in: dir)
         _ = try await commit(CommitOptions(scope: .all), "first", in: dir)
-        #expect(await git(GitCommit.undoArguments(previous: nil), in: dir).outcome.isSuccess)
+        #expect(await failure { try await service(dir).undoCommit(previous: nil) } == nil)
         #expect(await status(dir) == ["a.txt": "A."])
 
         var status = GitStatus(porcelain: Data())
