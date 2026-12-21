@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "Extract Motion, PopupMetrics, PopupHandoff, card surface colors, CardMotionChrome and discrete popup/pane choreography into PreWorkspaceUI so Mac and iPad run the same critically damped spring animations. Keep Mac's AppKit scroll monitor, sidebar row-origin flying and CoreAnimationCardOpener as thin adapters. On iPad: use the shared in-place open/dismiss path instead of cross-column NavigationSplitView row-flying clones (A1); show the project title in the centered toolbar capsule when idle and open an animated floating top-center command palette on tap or ⌘L instead of an inline nav-bar field or system popover (B1); rely on ⌘L and tap rather than a window-level Just-Type key hook (C1); keep the iPad TextKit 2 editor switch gated on Step 41 (D1); and keep native iOS .swipeActions on sidebar rows while adding live interactive feedback to pane/popup header swipes and minimize pinch (E1).",
+  "id" : "dec-19",
+  "schemaVersion" : 1,
+  "status" : "decided",
+  "stepIDs" : [
+    "47",
+    "48"
+  ],
+  "title" : "Share card and layout animations across Mac and iPad with native iPad adaptations",
+  "updatedAt" : "2026-12-21T19:45:45.694Z",
+  "updatedBy" : "agent:antigravity"
+}

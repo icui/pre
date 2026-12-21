@@ -1,0 +1,18 @@
+{
+  "archived" : false,
+  "blockerNote" : "",
+  "blockerStepIDs" : [
+    "47"
+  ],
+  "completionCheck" : "scripts/build-ipad-sim.sh passes. In the iPad simulator, verify dragging a sidebar entry, pane header or popup header shows accurate edge/center drop-zone highlights and docks cleanly; verify BlankPane shows Restore last closed, Layout/Close and the launcher/recent grid; verify PaneHeader capsule mode picker and animated focus ring; verify HeaderSwipe and MinimizePinch show live resistance/scale feedback and spring back cleanly on cancel while sidebar .swipeActions stay native; verify the centered toolbar capsule displays the project title when idle and opens the floating top-center command palette on tap or ⌘L (dismissed by Esc or tap-outside). Update docs/help/ for any changed iPad UI behavior. Repeat touch and keyboard feel checks on hardware in step 43.",
+  "id" : "48",
+  "instruction" : "Bring iPad main-area chrome, drag-and-drop, gesture feedback and the command bar to Mac polish. Replace bare .dropDestination with a drop delegate that computes MainAreaLayout.DropZone via SplitGeometry and draws Mac's translucent accent drop-zone highlight; make pane and popup headers draggable. Match Mac's elevated-card-on-recessed-canvas depth, animated focus border, capsule mode picker in PaneHeader, and structured BlankPane (top utility bar with Restore last closed + Layout/Close, plus launcher/recent grid). Add live visual feedback (rubber-banding / scale resistance and spring-back on cancel) to HeaderSwipe and MinimizePinch while keeping native .swipeActions on sidebar rows. Update WorkspaceCommandBar to show the project title when idle in the centered toolbar capsule and open an animated Spotlight-style floating command palette anchored at top-center on tap or ⌘L, auto-focused and dismissible via Esc or tapping outside (no window-level Just-Type hook). Keep iPad TextKit 2 editor switch gated on step 41. Update matching docs/help/ topics.",
+  "notes" : "Implements decision dec-19 (options B1, C1, D1, E1).",
+  "order" : 73.1875,
+  "priority" : "normal",
+  "schemaVersion" : 1,
+  "status" : "todo",
+  "title" : "Polish iPad panes, drop zones, gestures and command bar",
+  "updatedAt" : "2026-12-21T19:45:45.122Z",
+  "updatedBy" : "agent:antigravity"
+}

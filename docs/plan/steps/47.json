@@ -1,0 +1,19 @@
+{
+  "archived" : false,
+  "blockerNote" : "",
+  "blockerStepIDs" : [
+    "2",
+    "24"
+  ],
+  "completionCheck" : "scripts/build-app.sh and scripts/build-ipad-sim.sh pass. On Mac (Pre Dev), verify popup open/dismiss, recessed stack (up to 3 cards), expand-to-pane, float-to-popup, minimize, split/close transitions and -PreAnimationScale 8 behave identically with no regressions. In the iPad simulator, verify splits, pane closes, double-tap divider resets, stacked popups (up to 3 recessed cards with tap-to-pop), expand-to-pane, float-to-popup, minimize and accessibilityReduceMotion all animate smoothly on the shared springs, with isOccludedByPopup applied behind active popups. Repeat feel checks on hardware in step 43.",
+  "id" : "47",
+  "instruction" : "Extract Motion (curves, durations, PreAnimationScale, SpringParameters), PopupMetrics, PopupHandoff, card surface colors, CardMotionChrome and platform-independent popup/pane motion choreography from Sources/Pre into PreWorkspaceUI. Keep Mac's AppKit scroll monitor, sidebar row-origin sourceFrame tracking and CoreAnimationCardOpener as thin adapters with no behavior regression. Wire iPad's MainAreaView onto the shared animation system: critically damped springs on layout.root changes, pane/blank-slot insertion and removal transitions, animated double-tap divider resets (keeping live drags 1:1), stacked popups (up to 3 recessed cards with 0.95^depth scale, upward offset, dimming and tap-to-pop), expand-to-pane, float-to-popup, minimize, isOccludedByPopup propagation and accessibilityReduceMotion. Use the shared hasRowSource == false in-place open/dismiss path on iPad (no cross-column NavigationSplitView frame hacks).",
+  "notes" : "Implements decision dec-19 (option A1). Keeps the iPad TextKit 2 editor switch gated on step 41 (option D1).",
+  "order" : 73.125,
+  "priority" : "normal",
+  "schemaVersion" : 1,
+  "status" : "todo",
+  "title" : "[Deep] Share card and layout animations between Mac and iPad",
+  "updatedAt" : "2026-12-21T19:45:44.832Z",
+  "updatedBy" : "agent:antigravity"
+}
