@@ -39,6 +39,8 @@ In Unified, Copy includes both removed and added lines in display order. Replace
 
 When resizing changes the layout, a selection stays only if the same characters remain contiguous on one side or in Unified. Mixed old and new selections clear when switching to Split.
 
+Plain unified patches with multiple `---` and `+++` file pairs show each file separately. File headers stay out of copied code.
+
 On iPad, `.diff` and `.patch` files preview with the same layouts and selection rules (see [Projects on iPad](01-workspaces.md#projects-on-ipad)).
 
 Press **⌘F** in a diff to search. Moving to the next or previous match scrolls it into view.

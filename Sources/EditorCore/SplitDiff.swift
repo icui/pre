@@ -242,6 +242,7 @@ public struct SplitDiffDocument: Equatable, Sendable {
         var currentMaxLine = 0
         var inFile = insideFile
 
+        var remaining = (old: 0, new: 0)
         var inHunk = false
         var currentHunkHeader = ""
         var currentHunkFragmentLength = 0
@@ -341,6 +342,13 @@ public struct SplitDiffDocument: Equatable, Sendable {
             let line = String(raw.body)
             let missing = index + 1 < lines.count && lines[index + 1].body.hasPrefix("\\ ")
             let ending = missing ? "" : raw.ending
+            // A plain unified patch has no diff delimiter. Within the declared hunk
+            // counts, the same pair of prefixes can be a deletion and an addition.
+            if line.hasPrefix("--- "), index + 1 < lines.count, lines[index + 1].body.hasPrefix("+++ "),
+               !inHunk || (parentCount == 0 && remaining.old == 0 && remaining.new == 0) {
+                if inHunk { finishFile() }
+                inFile = true
+            }
             if line.hasPrefix("diff ") {
                 finishFile()
                 inFile = true
@@ -368,6 +376,7 @@ public struct SplitDiffDocument: Equatable, Sendable {
                     inHunk = true
                     currentHunkHeader = line
                     currentHunkFragmentLength = GitPatchColors.fragmentLength(line)
+                    remaining = (starts.oldCount, starts.newCount)
                     oldLine = starts.old
                     newLine = starts.new
                 } else {
@@ -393,6 +402,7 @@ public struct SplitDiffDocument: Equatable, Sendable {
             if inHunk {
                 switch line.first {
                 case "-":
+                    remaining.old -= 1
                     if !pendingAdded.isEmpty { flushPending() }
                     let num = oldLine
                     if let n = oldLine {
@@ -401,6 +411,7 @@ public struct SplitDiffDocument: Equatable, Sendable {
                     }
                     pendingRemoved.append(Cell(lineNumber: num, text: String(line.dropFirst()), kind: .removed, ending: ending))
                 case "+":
+                    remaining.new -= 1
                     let num = newLine
                     if let n = newLine {
                         currentMaxLine = max(currentMaxLine, n)
@@ -408,6 +419,8 @@ public struct SplitDiffDocument: Equatable, Sendable {
                     }
                     pendingAdded.append(Cell(lineNumber: num, text: String(line.dropFirst()), kind: .added, ending: ending))
                 case " ":
+                    remaining.old -= 1
+                    remaining.new -= 1
                     flushPending()
                     let o = oldLine
                     let n = newLine
@@ -543,12 +556,12 @@ public struct SplitDiffDocument: Equatable, Sendable {
             } else if line.hasPrefix("new mode ") {
                 newMode = String(line.dropFirst("new mode ".count))
             } else if line.hasPrefix("--- ") {
-                let value = String(line.dropFirst(4))
+                let value = String(line.dropFirst(4).prefix { $0 != "\t" })
                 if value != "/dev/null" {
                     oldPath = stripGitPrefix(value)
                 }
             } else if line.hasPrefix("+++ ") {
-                let value = String(line.dropFirst(4))
+                let value = String(line.dropFirst(4).prefix { $0 != "\t" })
                 if value != "/dev/null" {
                     newPath = stripGitPrefix(value)
                 }

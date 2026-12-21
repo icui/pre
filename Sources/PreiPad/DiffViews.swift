@@ -386,10 +386,19 @@ final class DiffTableView: UITableView, UITableViewDataSource, UITableViewDelega
     }
 
     @objc private func singleTap(_ gesture: UITapGestureRecognizer) {
+        let point = gesture.location(in: self)
+        if gesture.buttonMask.isEmpty, !gesture.modifierFlags.contains(.shift),
+           let selection, let target = target(at: point), target.local.x >= target.column.gutter,
+           selection.side == target.column.side,
+           let range = selection.range(file: target.column.file, hunk: target.hunk, length: target.column.bands.column.length),
+           NSLocationInRange(target.column.hit(target.local, whole: false).location, range) {
+            menuPoint = point
+            presentMenu()
+            return
+        }
         editMenu.dismissMenu()
         // A click in the line numbers selects the line and Shift extends. A click in code leaves an
         // empty selection there, as on the Mac, so Shift-click and ⌘A work from it.
-        let point = gesture.location(in: self)
         if begin(at: point, words: false, lines: false, extend: gesture.modifierFlags.contains(.shift)) {
             endDragging(showMenu: true)
         } else {
@@ -438,7 +447,10 @@ final class DiffTableView: UITableView, UITableViewDataSource, UITableViewDelega
             }
         }
         if selection != nil || target(at: menuPoint) != nil {
-            actions.append(UIAction(title: "Select All") { [weak self] _ in self?.selectAllCode() })
+            actions.append(UIAction(title: "Select All", attributes: .keepsMenuPresented) { [weak self] _ in
+                self?.selectAllCode()
+                self?.editMenu.reloadVisibleMenu()
+            })
         }
         return actions.isEmpty ? nil : UIMenu(children: actions)
     }
@@ -566,10 +578,6 @@ final class DiffColumnView: UIView {
         backgroundColor = .clear
         contentMode = .redraw
         storage.addTextLayoutManager(manager)
-        isAccessibilityElement = true
-        accessibilityLabel = side == .old ? "Before" : side == .new ? "After" : "Unified diff"
-        accessibilityValue = bands.text
-        accessibilityTraits = .staticText
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
@@ -612,6 +620,19 @@ final class DiffColumnView: UIView {
         }
         storage.attributedString = text
         manager.ensureLayout(for: manager.documentRange)
+        accessibilityElements = bands.bands.compactMap { band -> UIAccessibilityElement? in
+            guard let index = band.line else { return nil }
+            let row = bands.column.lines[index].source
+            let element = UIAccessibilityElement(accessibilityContainer: self)
+            element.accessibilityFrameInContainerSpace = CGRect(x: 0, y: band.y, width: bounds.width, height: band.height)
+            element.accessibilityTraits = .staticText
+            let change = row.kind == .added ? "Added" : row.kind == .removed ? "Removed" : "Unchanged"
+            let column = side == .old ? "Before, " : side == .new ? "After, " : ""
+            let number = side == .old ? row.oldLineNumber : row.newLineNumber ?? row.oldLineNumber
+            element.accessibilityLabel = column + change + (number.map { ", line \($0)" } ?? "")
+            element.accessibilityValue = row.text.isEmpty ? "Blank line" : row.text
+            return element
+        }
     }
 
     private func offset(_ location: NSTextLocation) -> Int {

@@ -134,7 +134,7 @@ Drag a sidebar entry to the center of a pane to replace its contents or to an ed
 
 For Markdown, switch between **File** and **Preview** in the header or press **⇧⌘P**. Preview includes unsaved edits. Press Escape to dismiss a popup.
 
-A `.diff` or `.patch` file previews as a diff, in the same Split or Unified layout as on the Mac (see [Git and worktrees](05-git.md#diff-layout-split-and-unified)). To select code, touch and hold a word and drag, or drag with a pointer. Double-tap a word, triple-tap a line, or start in the line numbers to select whole lines. Shift-click extends the selection. The menu that appears offers **Copy**, plus **Copy New Code**, **Copy Old Code** and **Copy as Diff** in Unified, and **Select All**. With a keyboard, **⌘C** copies, **⌘A** selects all, and Escape clears.
+A `.diff` or `.patch` file previews as a diff, in the same Split or Unified layout as on the Mac (see [Git and worktrees](05-git.md#diff-layout-split-and-unified)). To select code, touch and hold a word and drag, or drag with a pointer. Double-tap a word, triple-tap a line, or start in the line numbers to select whole lines. Shift-click extends the selection. The menu that appears offers **Copy**, plus **Copy New Code**, **Copy Old Code** and **Copy as Diff** in Unified, and **Select All**. Tap selected code to reopen the copy menu. VoiceOver reads each line with its change type and line number. With a keyboard, **⌘C** copies, **⌘A** selects all, and Escape clears.
 
 An italic pane title marks a provisional entry. Double-tap the title to keep it. Tap **Save** in an edited file’s header to write it to disk.
 

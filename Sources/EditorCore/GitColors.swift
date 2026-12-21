@@ -108,23 +108,27 @@ public enum GitPatchColors {
     /// Parses the starting old and new line numbers from a 2-way unified hunk header
     /// (`@@ -oldStart[,oldCount] +newStart[,newCount] @@`). Returns `nil` for combined diffs
     /// (`@@@`) or malformed headers.
-    public static func parseHunkStarts<S: StringProtocol>(_ line: S) -> (old: Int, new: Int)? {
+    public static func parseHunkStarts<S: StringProtocol>(_ line: S) -> (old: Int, new: Int, oldCount: Int, newCount: Int)? {
         guard line.hasPrefix("@@ -") else { return nil }
         var rest = Substring(line).dropFirst(4)
         guard let oldStart = consumeInt(&rest) else { return nil }
+        var oldCount = 1
         if rest.first == "," {
             rest = rest.dropFirst()
-            guard consumeInt(&rest) != nil else { return nil }
+            guard let count = consumeInt(&rest) else { return nil }
+            oldCount = count
         }
         guard rest.hasPrefix(" +") else { return nil }
         rest = rest.dropFirst(2)
         guard let newStart = consumeInt(&rest) else { return nil }
+        var newCount = 1
         if rest.first == "," {
             rest = rest.dropFirst()
-            guard consumeInt(&rest) != nil else { return nil }
+            guard let count = consumeInt(&rest) else { return nil }
+            newCount = count
         }
         guard rest.hasPrefix(" @@") else { return nil }
-        return (oldStart, newStart)
+        return (oldStart, newStart, oldCount, newCount)
     }
 
     private static func consumeInt(_ s: inout Substring) -> Int? {

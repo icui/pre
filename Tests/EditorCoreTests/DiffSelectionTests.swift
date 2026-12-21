@@ -8,6 +8,18 @@ struct DiffSelectionTests {
         SplitDiffDocument.parse(patch, insideFile: true).files[0]
     }
 
+    @Test func plainPatchFileBoundaries() throws {
+        let patch = "--- a/one\n+++ b/one\n@@ -1 +1 @@\n--- old\n+++ new\n"
+            + "--- a/two\tdate\n+++ b/two\tdate\n@@ -0,0 +1,2 @@\n+x\n+y\n"
+            + "--- a/three\n+++ b/three\n@@ -1 +0,0 @@\n-z\n"
+        for inside in [true, false] {
+            let files = SplitDiffDocument.parse(patch, insideFile: inside).files
+            try #require(files.map(\.displayPath) == ["one", "two", "three"])
+            #expect(files.map { DiffSelection.all($0, side: .unified)?.copy($0) }
+                    == ["-- old\n++ new\n", "x\ny\n", "z\n"])
+        }
+    }
+
     @Test func endingsNotesAndReverseSelection() {
         let f = file("@@ -1,3 +1,4 @@\n \t👋🏽é  \r\n \n-old\n\\ No newline at end of file\n+new\r\n+extra\n")
         let h = f.hunks[0]
