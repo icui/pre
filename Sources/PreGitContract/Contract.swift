@@ -15,6 +15,8 @@ enum ReadKind: Equatable, Sendable {
     case displayPatches([GitPatchSource])
     /// Branch refs, the remote's default branch and Branch Changes against `base`.
     case branchComparison(remote: String?, base: String)
+    /// Whole change sets for chat context and commit-message drafting.
+    case summaries([GitSummarySource])
 }
 
 indirect enum WriteOp: Sendable {
@@ -174,6 +176,14 @@ let contractCases: [ContractCase] = [
                                                                        .branch("added file.txt", original: nil, base: "refs/heads/main"),
                                                                        .branch("main.txt", original: nil, base: "refs/heads/main")]))),
     .init("detached.display-commit", "detached", .read(.displayPatches([.commit("HEAD"), .commit("main")]))),
+
+    // Whole change sets: chat context, commit-message drafting and committed chat reviews.
+    .init("unborn.summary", "unborn", .read(.summaries([.staged, .sinceHead, .sinceParent(staged: true)]))),
+    .init("partial.summary", "partial", .read(.summaries([.staged, .sinceHead, .sinceParent(staged: true),
+                                                          .sinceParent(staged: false), .commit("HEAD")]))),
+    .init("renames.summary", "renames", .read(.summaries([.staged, .sinceHead]))),
+    .init("paths.summary", "paths", .read(.summaries([.sinceHead, .commit("HEAD")]))),
+    .init("detached.summary", "detached", .read(.summaries([.commits(from: "main", to: "HEAD"), .commit("main")]))),
 
     // Branch Changes.
     .init("branch-diff.compare", "branch-diff", .read(.branchComparison(remote: nil, base: "refs/heads/main"))),

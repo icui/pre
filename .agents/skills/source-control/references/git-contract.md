@@ -69,18 +69,18 @@ Host Git also lacks a feature when the filter program is missing. With `filter.l
 
 ## Results (2026-12-21)
 
-Git 2.54.0 (Apple Git-157), libgit2 1.9.8 macOS slice, 94 cases, run through the `GitService` adapters (step 7 added `partial.commit-tracked`, `renames.commit-all`, `partial.discard-hunk`, `merge-conflict.take-sides`, two merge-message reads, three line-count reads, three history pages, six display-patch reads and four branch comparisons).
+Git 2.54.0 (Apple Git-157), libgit2 1.9.8 macOS slice, 99 cases, run through the `GitService` adapters (step 7 added `partial.commit-tracked`, `renames.commit-all`, `partial.discard-hunk`, `merge-conflict.take-sides`, two merge-message reads, three line-count reads, three history pages, six display-patch reads, four branch comparisons and five change-set summaries).
 
 | | pass | missing required | unsupported optional | deferred | fail or differs |
 |---|---|---|---|---|---|
-| Host | 88 | 1 | 2 | 3 | 0 |
-| Embedded | 79 | 4 | 8 | 3 | 0 |
+| Host | 93 | 1 | 2 | 3 | 0 |
+| Embedded | 84 | 4 | 8 | 3 | 0 |
 
 - **Host, missing required:** `unborn.snapshot`. `SnapshotTransfer.preview` needs a commit, and step 31 must add empty history.
 - **Host, unsupported optional:** `lfs.status` and `lfs.stage-commit`, because git-lfs isn't installed here.
 - **Embedded, missing required:** `merge-conflict.abort`, `rebase-conflict.continue`, `rebase-conflict.abort` and `merge-conflict.take-sides`. PreGit has no abort, rebase or whole-file side yet (step 12).
 - **Embedded, unsupported optional:** hooks commit, LFS commit (configured and clone-style), submodule commit, and reftable and SHA-256 status and commit, all reported before writing.
-- **Embedded matches host byte for byte** on these: every status (including all unusual paths and conflict kinds), history, diff, branch and conflict read, all staging and hunk cases, commits (equal commit IDs, so message cleanup and merge parents agree), discard, branch create and switch, the refused switch, the locked index, merge resolution, and the snapshot commit IDs and staged trees. Embedded also passes `unborn.snapshot`.
+- **Embedded matches host byte for byte** on these: every status (including all unusual paths and conflict kinds), history, diff, change-set summary (including `--unified=1` hunk-header context), branch and conflict read, all staging and hunk cases, commits (equal commit IDs, so message cleanup and merge parents agree), discard, branch create and switch, the refused switch, the locked index, merge resolution, and the snapshot commit IDs and staged trees. Embedded also passes `unborn.snapshot`.
 - Embedded reads status in the LFS fixture without the filter. That fixture holds pointer files, so it's correct there. With smudged content, embedded status would show modified files, so the UI must show the filters limitation in Changes too.
 
 Findings while building it, now handled in PreGit:

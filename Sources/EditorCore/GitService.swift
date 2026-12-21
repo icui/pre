@@ -72,17 +72,50 @@ public struct GitBranchComparison: Equatable, Sendable {
     }
 }
 
-/// One commit's parents and full message.
+/// One commit's parents, author and full message.
 public struct GitCommitDetail: Equatable, Sendable {
     public var id: String
     public var parents: [String]
     /// The whole message, trimmed of surrounding whitespace.
     public var message: String
+    /// `Name <email>`.
+    public var author: String
+    /// The author date.
+    public var date: Date
 
-    public init(id: String, parents: [String], message: String) {
+    public init(id: String, parents: [String], message: String, author: String, date: Date) {
         self.id = id
         self.parents = parents
         self.message = message
+        self.author = author
+        self.date = date
+    }
+}
+
+/// A whole change set, for chat context and commit-message drafting (`GitService.summary`).
+public enum GitSummarySource: Equatable, Sendable {
+    /// HEAD to the index; before the first commit, the whole index.
+    case staged
+    /// HEAD to the worktree for tracked files; before the first commit, the same as `staged`.
+    case sinceHead
+    /// HEAD's first parent (nothing for a root commit) to the index, or to the worktree for
+    /// tracked files: what amending HEAD would commit.
+    case sinceParent(staged: Bool)
+    /// A commit against its first parent (nothing for a root commit).
+    case commit(String)
+    /// One commit's tree to another's.
+    case commits(from: String, to: String)
+}
+
+/// The files a change set touches, renames detected, and its patch with one line of context.
+public struct GitChangeSummary: Equatable, Sendable {
+    /// In path order; untracked files are never included.
+    public var files: [GitBranchDiff.File]
+    public var patch: Data
+
+    public init(files: [GitBranchDiff.File], patch: Data) {
+        self.files = files
+        self.patch = patch
     }
 }
 
@@ -251,8 +284,10 @@ public protocol GitService: Sendable {
     func remoteHead(_ remote: String) async throws -> String?
     /// Branch Changes against `base`, a full refname.
     func compareBranch(base: String) async throws -> GitBranchComparison
-    /// A commit's parents and message; `id` may be any revision, such as `HEAD`.
+    /// A commit's parents, author and message; `id` may be any revision, such as `HEAD`.
     func commitDetail(_ id: String) async throws -> GitCommitDetail
+    /// A whole change set's files and compact patch, for chat context and drafting.
+    func summary(_ source: GitSummarySource) async throws -> GitChangeSummary
     func conflicts() async throws -> [GitConflict]
     /// Added and removed lines per path for staged or unstaged changes; binary files are left out.
     func lineStats(staged: Bool) async throws -> [String: GitLineStat]

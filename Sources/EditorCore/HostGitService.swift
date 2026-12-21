@@ -195,11 +195,41 @@ public struct HostGitService: GitService, GitWorktrees {
 
     public func commitDetail(_ id: String) async throws -> GitCommitDetail {
         let id = try GitName.checked(id, "commit")
-        let fields = try await read(["log", "-1", "--format=%H%x00%P%x00%B", id, "--"])
-            .split(separator: 0, maxSplits: 2, omittingEmptySubsequences: false).map { String(decoding: $0, as: UTF8.self) }
-        guard fields.count == 3 else { throw GitServiceError.failed("Couldn’t read commit \(id).") }
+        let fields = try await read(["log", "-1", "--format=%H%x00%P%x00%an <%ae>%x00%at%x00%B", id, "--"])
+            .split(separator: 0, maxSplits: 4, omittingEmptySubsequences: false).map { String(decoding: $0, as: UTF8.self) }
+        guard fields.count == 5 else { throw GitServiceError.failed("Couldn’t read commit \(id).") }
         return GitCommitDetail(id: fields[0], parents: fields[1].split(separator: " ").map(String.init),
-                               message: fields[2].trimmingCharacters(in: .whitespacesAndNewlines))
+                               message: fields[4].trimmingCharacters(in: .whitespacesAndNewlines),
+                               author: fields[2], date: Date(timeIntervalSince1970: TimeInterval(fields[3]) ?? 0))
+    }
+
+    public func summary(_ source: GitSummarySource) async throws -> GitChangeSummary {
+        let range: [String]
+        switch source {
+        case .staged:
+            range = ["--cached"]
+        case .sinceHead:
+            range = await head() != nil ? ["HEAD"] : ["--cached"]
+        case .sinceParent(let staged):
+            range = (staged ? ["--cached"] : []) + [try await parentOrEmptyTree("HEAD")]
+        case .commit(let id):
+            let id = try GitName.checked(id, "commit")
+            range = [try await parentOrEmptyTree(id), id]
+        case .commits(let from, let to):
+            range = [try GitName.checked(from, "commit"), try GitName.checked(to, "commit")]
+        }
+        let options = ["--no-color", "--no-ext-diff", "--no-textconv", "--src-prefix=a/", "--dst-prefix=b/", "--no-relative", "-M"]
+        let files = GitBranchDiff.parseNameStatus(try await read(["diff"] + options + ["--name-status", "-z"] + range + ["--"]))
+        let patch = try await read(["diff"] + options + ["--unified=1"] + range + ["--"])
+        return GitChangeSummary(files: files.sorted { $0.path.utf8.lexicographicallyPrecedes($1.path.utf8) }, patch: patch)
+    }
+
+    /// `id`'s first parent, or the empty tree for a root commit.
+    private func parentOrEmptyTree(_ id: String) async throws -> String {
+        let parent = await run(GitRead.arguments(["rev-parse", "--verify", "-q", id + "^1^{commit}"]), nil, Self.readEnvironment)
+        if parent.outcome.isSuccess { return parent.stdoutText.trimmingCharacters(in: .whitespacesAndNewlines) }
+        return String(decoding: try await read(["hash-object", "-t", "tree", "/dev/null"]), as: UTF8.self)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     /// HEAD's commit, or nil on an unborn branch.

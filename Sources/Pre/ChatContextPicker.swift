@@ -48,23 +48,23 @@ extension WorkspaceWindowModel {
 
     /// Bounded summary + diff of uncommitted Git changes, or nil when clean.
     func gitChangesChatContext() async -> ChatAttachment? {
-        guard let git, !git.status.changes.isEmpty else { return nil }
+        guard let git, let service = gitService, !git.status.changes.isEmpty else { return nil }
         let changes = git.status.changes
         let branch = git.status.branch
         let hasHead = git.head != nil
         let summaryLines = changes.prefix(30).map { "[\($0.index)\($0.worktree)] \($0.path)" }
-        let diffArgs = hasHead
-            ? ["diff", "HEAD", "--no-ext-diff", "--unified=1"]
-            : ["diff", "--cached", "--no-ext-diff", "--unified=1"]
-        let diffOutput = await gitCommand(diffArgs, at: git.root)
-        let budgetedDiff = CommitDiffBudgeter.budget(diffOutput.stdoutText, maxTotalChars: 6000)
+        var patch = ""
+        var diffProblem: String?
+        do { patch = String(decoding: try await service.summary(.sinceHead).patch, as: UTF8.self) }
+        catch { diffProblem = error.localizedDescription }
+        let budgetedDiff = CommitDiffBudgeter.budget(patch, maxTotalChars: 6000)
         var text = "Branch: \(branch)\nChanged files (\(changes.count)):\n" + summaryLines.joined(separator: "\n")
         if changes.count > summaryLines.count {
             text += "\n[\(changes.count - summaryLines.count) more file paths omitted]"
         }
         text += "\n\nSnapshot captured when attached. Diff excerpt may omit files or hunks. Untracked file contents are not included; binary changes have no text diff."
         if !hasHead { text += " Before the first commit, the diff includes staged changes only." }
-        if !diffOutput.outcome.isSuccess { text += "\nDiff unavailable: " + diffOutput.stderrText }
+        if let diffProblem { text += "\nDiff unavailable: " + diffProblem }
         if !budgetedDiff.isEmpty {
             text += "\n\nDiff:\n" + budgetedDiff
         }

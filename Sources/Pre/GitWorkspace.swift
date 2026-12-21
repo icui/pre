@@ -500,12 +500,10 @@ extension WorkspaceWindowModel {
         let diffBudget = 8000
         var files: [CommitMessageFileSummary]
         var rawDiffParts: [String] = []
+        let service = hostGit(at: git.root)
         if amend {
-            let hasParent = await gitCommand(["rev-parse", "--verify", "-q", "HEAD~1"], at: git.root).outcome.isSuccess
-            let base = hasParent ? "HEAD~1" : "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
-            let cachedFlag = plan.scope == .staged ? ["--cached"] : []
-            let nameStatus = await gitCommand(["diff"] + cachedFlag + ["--name-status", "-z", base], at: git.root).stdoutText
-            files = Self.parseNameStatusZ(nameStatus)
+            let summary = try? await service.summary(.sinceParent(staged: plan.scope == .staged))
+            files = (summary?.files ?? []).map { CommitMessageFileSummary(path: $0.path, status: String($0.status)) }
             if plan.scope == .all {
                 let existing = Set(files.map(\.path))
                 for change in includedChanges where change.worktree == "?" && !existing.contains(change.path) {
@@ -514,9 +512,8 @@ extension WorkspaceWindowModel {
                                                           addedLines: stat?.added ?? 0, removedLines: stat?.removed ?? 0))
                 }
             }
-            let diffOutput = await gitCommand(["diff"] + cachedFlag + ["--no-ext-diff", "--unified=1", base], at: git.root)
-            if !diffOutput.stdoutText.isEmpty {
-                rawDiffParts.append(diffOutput.stdoutText)
+            if let patch = summary?.patch, !patch.isEmpty {
+                rawDiffParts.append(String(decoding: patch, as: UTF8.self))
             }
         } else {
             files = includedChanges.map { change in
@@ -550,20 +547,8 @@ extension WorkspaceWindowModel {
                 }
                 return CommitMessageFileSummary(path: change.path, status: status, addedLines: added, removedLines: removed)
             }
-
-            if plan.scope == .staged {
-                let output = await gitCommand(["diff", "--cached", "--no-ext-diff", "--unified=1"], at: git.root)
-                if !output.stdoutText.isEmpty {
-                    rawDiffParts.append(output.stdoutText)
-                }
-            } else {
-                let diffArgs = git.head != nil
-                    ? ["diff", "HEAD", "--no-ext-diff", "--unified=1"]
-                    : ["diff", "--cached", "--no-ext-diff", "--unified=1"]
-                let output = await gitCommand(diffArgs, at: git.root)
-                if !output.stdoutText.isEmpty {
-                    rawDiffParts.append(output.stdoutText)
-                }
+            if let patch = try? await service.summary(plan.scope == .staged ? .staged : .sinceHead).patch, !patch.isEmpty {
+                rawDiffParts.append(String(decoding: patch, as: UTF8.self))
             }
         }
 
@@ -587,25 +572,6 @@ extension WorkspaceWindowModel {
             recentCommitSubjects: recentSubjects,
             isAmend: amend
         )
-    }
-
-    private static func parseNameStatusZ(_ text: String) -> [CommitMessageFileSummary] {
-        let tokens = text.split(separator: "\0", omittingEmptySubsequences: false).map(String.init)
-        var result: [CommitMessageFileSummary] = []
-        var i = 0
-        while i + 1 < tokens.count {
-            let statusToken = tokens[i]
-            if statusToken.isEmpty { i += 1; continue }
-            let code = String(statusToken.prefix(1))
-            if (code == "R" || code == "C") && i + 2 < tokens.count {
-                result.append(CommitMessageFileSummary(path: tokens[i + 2], status: code))
-                i += 3
-            } else {
-                result.append(CommitMessageFileSummary(path: tokens[i + 1], status: code))
-                i += 2
-            }
-        }
-        return result
     }
 
     /// Commits as the commit box's plan says; the field clears only on success, so a failed
@@ -638,15 +604,13 @@ extension WorkspaceWindowModel {
     private func markCommittedChatReviews(in root: URL, amendedFrom: String?) async {
         guard let mainFolder,
               chats.sessions.contains(where: { $0.reviews.contains(where: { !$0.isReviewed }) }) else { return }
-        let diffArgs: [String] = if let amendedFrom, !amendedFrom.isEmpty {
-            ["diff-tree", "--no-commit-id", "--name-only", "-r", "-z", amendedFrom, "HEAD"]
+        let service = hostGit(at: root)
+        let source: GitSummarySource = if let amendedFrom, !amendedFrom.isEmpty {
+            .commits(from: amendedFrom, to: "HEAD")
         } else {
-            ["diff-tree", "--no-commit-id", "--name-only", "-r", "--root", "-m", "--first-parent", "-z", "HEAD"]
+            .commit("HEAD")
         }
-        let committedOutput = await gitCommand(diffArgs, at: root)
-        guard committedOutput.outcome.isSuccess else { return }
-        let statusOutput = await gitCommand(["status", "--porcelain=v2", "-z", "-uall"], at: root)
-        guard statusOutput.outcome.isSuccess else { return }
+        guard let committed = try? await service.summary(source), let status = try? await service.status() else { return }
 
         let resolvedRoot = root.resolvingSymlinksInPath()
         let resolvedMain = mainFolder.resolvingSymlinksInPath()
@@ -654,16 +618,10 @@ extension WorkspaceWindowModel {
             base.appending(path: relative, directoryHint: .notDirectory).standardizedFileURL.path
         }
 
-        let committedPaths = Set(
-            committedOutput.stdout
-                .split(separator: 0)
-                .map { String(decoding: $0, as: UTF8.self) }
-                .filter { !$0.isEmpty }
-                .map { canonical(resolvedRoot, $0) }
-        )
+        let committedPaths = Set(committed.files.flatMap { [$0.path] + ($0.original.map { [$0] } ?? []) }
+            .map { canonical(resolvedRoot, $0) })
         guard !committedPaths.isEmpty else { return }
 
-        let status = GitStatus(porcelain: statusOutput.stdout)
         var dirtyPaths: Set<String> = []
         for change in status.changes {
             dirtyPaths.insert(canonical(resolvedRoot, change.path))

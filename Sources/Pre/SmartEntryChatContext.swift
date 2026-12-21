@@ -7,30 +7,30 @@ extension WorkspaceWindowModel {
         let hash = String(entry.id.dropFirst("git-commit/".count))
         let shortHash = String(hash.prefix(7))
         let title = commitContextTitle(for: entry, shortHash: shortHash)
-        guard let git, [40, 64].contains(hash.count), hash.allSatisfy(\.isHexDigit) else {
+        guard let service = gitService, [40, 64].contains(hash.count), hash.allSatisfy(\.isHexDigit) else {
             return ChatAttachment(kind: .changes, title: title, text: "Commit \(entry.title) is unavailable (no Git repository).")
         }
-        let headerOutput = await gitCommand(
-            ["show", "--no-patch", "--stat", "--no-color",
-             "--format=format:Commit: %H%nAuthor: %an <%ae>%nDate: %ai%n%n%B",
-             hash, "--"],
-            at: git.root
-        )
-        let diffOutput = await gitCommand(
-            ["show", "--no-color", "--no-ext-diff", "--no-textconv", "--format=", "--unified=1", hash, "--"],
-            at: git.root
-        )
-        var text = headerOutput.outcome.isSuccess
-            ? headerOutput.stdoutText.trimmingCharacters(in: .whitespacesAndNewlines)
-            : "Commit: \(hash)\nSummary unavailable: \(headerOutput.stderrText.trimmingCharacters(in: .whitespacesAndNewlines))"
+        var text: String
+        do {
+            let detail = try await service.commitDetail(hash)
+            text = "Commit: \(detail.id)\nAuthor: \(detail.author)\nDate: \(detail.date.formatted(.iso8601))\n\n\(detail.message)"
+        } catch {
+            text = "Commit: \(hash)\nSummary unavailable: \(error.localizedDescription)"
+        }
         text += "\n\nSnapshot captured when attached. Diff excerpt may omit files or hunks; binary changes have no text diff."
-        if !diffOutput.outcome.isSuccess {
-            text += "\nDiff unavailable: " + diffOutput.stderrText.trimmingCharacters(in: .whitespacesAndNewlines)
-        } else {
-            let budgetedDiff = CommitDiffBudgeter.budget(diffOutput.stdoutText, maxTotalChars: 6000)
+        do {
+            let summary = try await service.summary(.commit(hash))
+            let files = summary.files.prefix(30).map { file in
+                "\(file.status) \(file.path)" + (file.original.map { " (from \($0))" } ?? "")
+            }
+            text += "\n\nFiles (\(summary.files.count)):\n" + files.joined(separator: "\n")
+            if summary.files.count > files.count { text += "\n[\(summary.files.count - files.count) more file paths omitted]" }
+            let budgetedDiff = CommitDiffBudgeter.budget(String(decoding: summary.patch, as: UTF8.self), maxTotalChars: 6000)
             if !budgetedDiff.isEmpty {
                 text += "\n\nDiff:\n" + budgetedDiff
             }
+        } catch {
+            text += "\nDiff unavailable: " + error.localizedDescription
         }
         return ChatAttachment(kind: .changes, title: title, text: ChatAttachment.bounded(text))
     }

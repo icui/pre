@@ -42,6 +42,15 @@ struct ServiceBackend: GitContractBackend {
                         .split(separator: "\n", omittingEmptySubsequences: false)
                         .map { $0.hasPrefix("similarity index ") ? "similarity index …" : String($0) }
                 }
+            case .summaries(let sources):
+                return try await sources.asyncFlatMap { source in
+                    let summary = try await git.summary(source)
+                    return ["summary \(source)"] + summary.files.map { file in
+                        "\(file.status) \(escaped(file.path))" + (file.original.map { " <- \(escaped($0))" } ?? "")
+                    } + String(decoding: summary.patch, as: UTF8.self)
+                        .split(separator: "\n", omittingEmptySubsequences: false)
+                        .map { $0.hasPrefix("similarity index ") ? "similarity index …" : String($0) }
+                }
             case .branchComparison(let remote, let base):
                 var lines = try await git.branchRefs().map { "ref \($0.name) \($0.commit)" }
                 if let remote { lines.append("remote head \(try await git.remoteHead(remote) ?? "(none)")") }

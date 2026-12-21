@@ -150,6 +150,101 @@ extension GitRepository {
         return patch.isEmpty ? header : header + Data("\n".utf8) + patch
     }
 
+    /// A whole change set's files and patch with one line of context, as `git diff -M --unified=1`.
+    public func summary(_ source: GitSummarySource) throws -> GitChangeSummary {
+        var options = git_diff_options()
+        try GitError.check(git_diff_options_init(&options, UInt32(GIT_DIFF_OPTIONS_VERSION)))
+        options.context_lines = 1
+        var diff: OpaquePointer?
+        switch source {
+        case .staged, .sinceHead, .sinceParent:
+            let base: OpaquePointer?
+            let staged: Bool
+            switch source {
+            case .sinceParent(let index):
+                let head = try headCommitObject()
+                defer { if head != nil { git_commit_free(head) } }
+                base = try firstParentTree(of: head)
+                staged = index
+            default:
+                base = try headTree()
+                staged = source == .staged || base == nil
+            }
+            defer { if base != nil { git_tree_free(base) } }
+            if staged {
+                try GitError.check(git_diff_tree_to_index(&diff, pointer, base, nil, &options))
+            } else {
+                try GitError.check(git_diff_tree_to_workdir_with_index(&diff, pointer, base, &options))
+            }
+        case .commit(let id):
+            let commit = try commitObject(id)
+            defer { git_commit_free(commit) }
+            let old = try firstParentTree(of: commit)
+            defer { if old != nil { git_tree_free(old) } }
+            var new: OpaquePointer?
+            try GitError.check(git_commit_tree(&new, commit))
+            defer { git_tree_free(new) }
+            try GitError.check(git_diff_tree_to_tree(&diff, pointer, old, new, &options))
+        case .commits(let from, let to):
+            let (one, two) = (try commitObject(from), try commitObject(to))
+            defer { git_commit_free(one); git_commit_free(two) }
+            var old: OpaquePointer?, new: OpaquePointer?
+            try GitError.check(git_commit_tree(&old, one))
+            defer { git_tree_free(old) }
+            try GitError.check(git_commit_tree(&new, two))
+            defer { git_tree_free(new) }
+            try GitError.check(git_diff_tree_to_tree(&diff, pointer, old, new, &options))
+        }
+        defer { git_diff_free(diff) }
+        var find = git_diff_find_options()
+        try GitError.check(git_diff_find_options_init(&find, UInt32(GIT_DIFF_FIND_OPTIONS_VERSION)))
+        find.flags = GIT_DIFF_FIND_RENAMES.rawValue
+        try GitError.check(git_diff_find_similar(diff, &find))
+        var files: [GitBranchDiff.File] = []
+        for i in 0..<git_diff_num_deltas(diff) {
+            guard let delta = git_diff_get_delta(diff, i)?.pointee else { continue }
+            let path = String(cString: delta.new_file.path ?? delta.old_file.path)
+            let letter: Character
+            var original: String?
+            switch delta.status {
+            case GIT_DELTA_ADDED: letter = "A"
+            case GIT_DELTA_DELETED: letter = "D"
+            case GIT_DELTA_RENAMED: letter = "R"; original = String(cString: delta.old_file.path)
+            case GIT_DELTA_COPIED: letter = "C"; original = String(cString: delta.old_file.path)
+            case GIT_DELTA_TYPECHANGE: letter = "T"
+            default: letter = "M"
+            }
+            files.append(.init(path: path, original: original, status: letter))
+        }
+        var buffer = git_buf()
+        defer { git_buf_dispose(&buffer) }
+        try GitError.check(git_diff_to_buf(&buffer, diff, GIT_DIFF_FORMAT_PATCH))
+        let patch = Self.tabAfterSpacedNames(buffer.ptr.map { Data(bytes: $0, count: buffer.size) } ?? Data())
+        return GitChangeSummary(files: files.sorted { $0.path.utf8.lexicographicallyPrecedes($1.path.utf8) }, patch: patch)
+    }
+
+    /// The commit a revision names; the caller frees it.
+    private func commitObject(_ revision: String) throws -> OpaquePointer? {
+        var object: OpaquePointer?
+        try GitError.check(git_revparse_single(&object, pointer, try GitName.checked(revision, "commit")))
+        defer { git_object_free(object) }
+        var commit: OpaquePointer?
+        try GitError.check(git_object_peel(&commit, object, GIT_OBJECT_COMMIT))
+        return commit
+    }
+
+    /// The tree of `commit`'s first parent; nil without a commit or for a root commit. Frees nothing of `commit`.
+    private func firstParentTree(of commit: OpaquePointer?) throws -> OpaquePointer? {
+        guard let commit else { return nil }
+        guard git_commit_parentcount(commit) > 0 else { return nil }
+        var parent: OpaquePointer?
+        try GitError.check(git_commit_parent(&parent, commit, 0))
+        defer { git_commit_free(parent) }
+        var tree: OpaquePointer?
+        try GitError.check(git_commit_tree(&tree, parent))
+        return tree
+    }
+
     /// Local and remote-tracking branches with their commits, without `<remote>/HEAD`, in byte order.
     public func branchRefs() throws -> [GitBranchRef] {
         var iterator: OpaquePointer?

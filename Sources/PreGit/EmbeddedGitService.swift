@@ -94,8 +94,13 @@ public struct EmbeddedGitService: GitService {
             guard let info = id == "HEAD" ? try repository.headCommit() : try repository.commit(id) else {
                 throw GitServiceError.failed("There is no commit yet.")
             }
-            return GitCommitDetail(id: info.id, parents: info.parents, message: info.message.trimmingCharacters(in: .whitespacesAndNewlines))
+            return GitCommitDetail(id: info.id, parents: info.parents, message: info.message.trimmingCharacters(in: .whitespacesAndNewlines),
+                                   author: "\(info.author.name) <\(info.author.email)>", date: info.author.date)
         }
+    }
+
+    public func summary(_ source: GitSummarySource) async throws -> GitChangeSummary {
+        try withRepository { try $0.summary(source) }
     }
 
     public func lineStats(staged: Bool) async throws -> [String: GitLineStat] {
