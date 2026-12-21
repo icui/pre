@@ -8,10 +8,15 @@ import Foundation
 /// every release must keep their wire shape unchanged, because a new bridge uses them to judge
 /// an owner from another release before anything else is negotiated.
 public enum ServerProtocol {
-    public static let version = 3
+    public static let version = 4
     public static let serverVersion = "0.3.0-dev"
     /// Largest `upload` chunk and `retrieve` bundle, so every line stays under the owner's 4 MB limit.
     public static let maxChunk = 1024 * 1024
+    /// How often a greeted client sends `ping`.
+    public static let heartbeatInterval: Duration = .seconds(15)
+    /// A greeted session silent this long stops counting as busy (an iPad suspended in the
+    /// background, or a connection the network dropped without the host noticing).
+    public static let sessionTimeout: Duration = .seconds(45)
 }
 
 /// A full Git object ID in lowercase hex.
@@ -50,6 +55,8 @@ public struct ServerRequest: Codable, Equatable, Sendable {
         /// Bootstrap, before `hello` only: exit if idle (reply `retiring`), else reply `status`.
         case retire
         case hello(protocolVersion: Int, workspace: Identity<Workspace>)
+        /// After `hello`, every `heartbeatInterval`: keeps the session counted as busy (reply `ok`).
+        case ping
         /// Snapshot and result commits the host already stores for this workspace, so the
         /// client can send only missing objects.
         case haves
@@ -103,7 +110,8 @@ public struct OwnerStatus: Codable, Equatable, Sendable {
     public let pid: Int32
     /// Runs that have not finished.
     public let activeRuns: Int
-    /// Other open connections (client sessions and MCP helpers), not counting the one asking.
+    /// Other open connections (MCP helpers, and client sessions heard from within
+    /// `ServerProtocol.sessionTimeout`), not counting the one asking.
     public let sessions: Int
     /// Git operations in flight (snapshot import, checkout, result capture).
     public let pendingWork: Int

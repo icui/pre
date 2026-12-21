@@ -283,6 +283,35 @@ extension PreServerTests {
         next.shutdown()
     }
 
+    /// A greeted session that stops pinging no longer holds back an upgrade; pinging again
+    /// counts it again. Ungreeted connections (MCP helpers) always count.
+    @Test func silentSessionsStopCountingAsBusy() async throws {
+        let home = try scratch()
+        defer { try? FileManager.default.removeItem(atPath: home) }
+        let runtime = try RuntimeDirectory.prepare(home: home)
+        let owner = try #require(try ServerOwner.start(runtime: runtime, home: home, release: "rel-a",
+                                                       sessionTimeout: .milliseconds(300)))
+        defer { owner.shutdown() }
+
+        let session = try Client(runtime)
+        #expect(try await session.call(.hello(protocolVersion: ServerProtocol.version, workspace: .init())) != nil)
+        let helper = try Client(runtime)
+        let asking = try Client(runtime)
+        guard case .status(let fresh)? = try await asking.call(.status) else { Issue.record("no status"); return }
+        #expect(fresh.sessions == 2)
+
+        try await Task.sleep(for: .milliseconds(500))
+        let silent = try Client(runtime)
+        guard case .status(let later)? = try await silent.call(.status) else { Issue.record("no status"); return }
+        #expect(later.sessions == 2)  // `helper` and `asking`; the silent session no longer counts
+
+        #expect(try await session.call(.ping) == .ok)
+        let again = try Client(runtime)
+        guard case .status(let pinged)? = try await again.call(.status) else { Issue.record("no status"); return }
+        #expect(pinged.sessions == 4)
+        _ = helper
+    }
+
     /// An owner that accepts but never answers is reported, not replaced.
     @Test func silentOwnerIsUncertain() async throws {
         let home = try scratch()

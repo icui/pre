@@ -83,32 +83,7 @@ public struct EmbeddedSSHTransport: ServerTransport {
 
     public func run(_ command: String, input: Data, limit: Duration) async -> ServerCommandOutput {
         let run = CommandRun()
-        let end: ServerChannelEnd = await withTaskCancellationHandler {
-            await withCheckedContinuation { continuation in
-                let opened = EmbeddedSSHChannel(destination, command: command, mode: .exec) { event in
-                    switch event {
-                    case .stdout(let data): run.stdout.append(data)
-                    case .stderr(let data): run.stderr.append(data)
-                    case .end(let end):
-                        // Let go of the channel and its queued input at once.
-                        run.channel = nil
-                        run.timer?.cancel()
-                        continuation.resume(returning: end)
-                    }
-                }
-                run.channel = opened
-                opened.write(input)
-                opened.finishInput()
-                run.timer = Task { @MainActor [weak opened] in
-                    try? await Task.sleep(for: limit)
-                    guard !Task.isCancelled, let opened, opened.isRunning else { return }
-                    run.timedOut = true
-                    opened.close()
-                }
-            }
-        } onCancel: {
-            Task { @MainActor in run.channel?.close() }
-        }
+        let end = await run.start(destination, command: command, mode: .exec, input: input, limit: limit)
         let final: ServerChannelEnd = run.timedOut ? .failed(.stalled("the command took longer than \(limit.components.seconds) s")) : end
         return ServerCommandOutput(stdout: String(decoding: run.stdout, as: UTF8.self), stderr: String(decoding: run.stderr, as: UTF8.self), end: final)
     }
@@ -116,23 +91,15 @@ public struct EmbeddedSSHTransport: ServerTransport {
     /// Connect only far enough to receive the host's key (no credential is offered) and return it
     /// for the person to check. Nothing is written to any known-hosts file.
     public static func fetchHostKey(user: String, host: String, port: Int) async throws -> HostKeyOffer {
-        var destination = EmbeddedSSHDestination(user: user, host: host, port: port, key: nil, trustedKeys: KnownHostsFile(url: URL(fileURLWithPath: "/dev/null")))
+        let destination = EmbeddedSSHDestination(user: user, host: host, port: port, key: nil, trustedKeys: KnownHostsFile(url: URL(fileURLWithPath: "/dev/null")))
         guard HostAddress.isSafeName(user), HostAddress.isSafeName(host), (1...65535).contains(port) else {
             throw ServerConnectError.incompatible("\(user)@\(host):\(port) isn't a usable SSH destination.")
         }
-        destination.connectTimeout = .seconds(10)
-        var captured: KnownHostsFile.Entry?
-        let end: ServerChannelEnd = await withCheckedContinuation { continuation in
-            var channel: EmbeddedSSHChannel?
-            channel = EmbeddedSSHChannel(destination, command: "true", mode: .captureHostKey) { event in
-                if case .end(let end) = event {
-                    captured = channel?.offeredHostKey
-                    channel = nil
-                    continuation.resume(returning: end)
-                }
-            }
-        }
-        guard let captured else {
+        let run = CommandRun()
+        let end = await run.start(destination, command: "true", mode: .captureHostKey, input: nil, limit: destination.connectTimeout)
+        try Task.checkCancellation()
+        if run.timedOut { throw ServerConnectError.stalled("Timed out waiting for the host key.") }
+        guard let captured = run.offeredHostKey else {
             if case .failed(let error) = end { throw error }
             throw ServerConnectError.closed("the host sent no key")
         }
@@ -150,6 +117,40 @@ private final class CommandRun {
     var channel: EmbeddedSSHChannel?
     var timer: Task<Void, Never>?
     var timedOut = false
+    var offeredHostKey: KnownHostsFile.Entry?
+
+    func start(_ destination: EmbeddedSSHDestination, command: String, mode: EmbeddedSSHChannel.Mode,
+               input: Data?, limit: Duration) async -> ServerChannelEnd {
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                let opened = EmbeddedSSHChannel(destination, command: command, mode: mode) { event in
+                    switch event {
+                    case .stdout(let data): self.stdout.append(data)
+                    case .stderr(let data): self.stderr.append(data)
+                    case .end(let end):
+                        self.offeredHostKey = self.channel?.offeredHostKey
+                        // Let go of the channel and its queued input at once.
+                        self.channel = nil
+                        self.timer?.cancel()
+                        continuation.resume(returning: end)
+                    }
+                }
+                self.channel = opened
+                if let input {
+                    opened.write(input)
+                    opened.finishInput()
+                }
+                self.timer = Task { @MainActor [weak opened] in
+                    try? await Task.sleep(for: limit)
+                    guard !Task.isCancelled, let opened, opened.isRunning else { return }
+                    self.timedOut = true
+                    opened.close()
+                }
+            }
+        } onCancel: {
+            Task { @MainActor in self.channel?.close() }
+        }
+    }
 }
 
 /// Hands the connection's events to the main actor, keeping the channel alive until it ends.

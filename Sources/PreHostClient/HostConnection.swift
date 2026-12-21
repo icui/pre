@@ -83,6 +83,7 @@ public final class HostConnection {
                 progress(.starting)
                 try await connection.greet(workspace, expecting: artifact, stall: policy.stallTimeout)
                 connection.artifact = artifact
+                connection.startHeartbeat()
                 return connection
             }
         }
@@ -181,6 +182,19 @@ public final class HostConnection {
         return reply
     }
 
+    private var heartbeat: Task<Void, Never>?
+
+    /// Ping while open, so the host keeps counting this session (see `ServerProtocol.sessionTimeout`).
+    private func startHeartbeat() {
+        heartbeat = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: ServerProtocol.heartbeatInterval)
+                guard let self, isOpen, !Task.isCancelled else { return }
+                _ = try? await call(.ping)
+            }
+        }
+    }
+
     /// End the session. Runs keep going on the host.
     public func close() {
         channel?.close()
@@ -241,6 +255,7 @@ public final class HostConnection {
     private func finished(_ end: ServerChannelEnd) {
         guard isOpen else { return }
         isOpen = false
+        heartbeat?.cancel()
         let error: ServerConnectError = switch end {
         case .failed(let error): error
         case .exited(0): .incompatible("the host ended the session without a bootstrap reply")
@@ -270,6 +285,7 @@ public enum ServerInstaller {
         // Cancelling ends the upload; nothing is installed from a partial upload.
         try Task.checkCancellation()
         switch output.end {
+        case .failed(.stalled(let detail)): throw ServerConnectError.uploadTimedOut(detail)
         case .failed(let error): throw error
         case .exited(let status): try ServerBootstrap.checkInstall(output.stdout, exitStatus: status, artifact: artifact)
         case .closed: throw ServerConnectError.closed("the upload's session was closed")

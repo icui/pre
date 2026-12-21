@@ -99,11 +99,13 @@ extension GitRepository {
         var filters = Set<String>()
         for file in Set(attributeFiles) {
             guard let text = try? String(contentsOf: file, encoding: .utf8) else { continue }
-            for token in text.split(whereSeparator: { $0 == " " || $0 == "\t" || $0 == "\n" }) where token.hasPrefix("filter=") {
-                // The attribute alone counts: a clone of an LFS repository has it without any filter
-                // configuration (git lfs install writes that globally), and committing raw bytes there
-                // would put binaries where collaborators expect pointers.
-                filters.insert(String(token.dropFirst("filter=".count)))
+            for line in text.split(whereSeparator: \.isNewline) {
+                let fields = line.split(whereSeparator: { $0 == " " || $0 == "\t" })
+                guard let pattern = fields.first, !pattern.hasPrefix("#") else { continue }
+                // A clone can have LFS attributes without local filter configuration.
+                for token in fields.dropFirst() where token.hasPrefix("filter=") {
+                    filters.insert(String(token.dropFirst("filter=".count)))
+                }
             }
         }
         if !filters.isEmpty { result.append(.filters(filters.sorted())) }

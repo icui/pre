@@ -61,6 +61,7 @@ public enum EmbeddedHostChecks {
         case .uncertain: "uncertain"
         case .network: "network"
         case .stalled: "stalled"
+        case .uploadTimedOut: "uploadTimedOut"
         case .closed: "closed"
         }
     }

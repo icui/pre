@@ -34,7 +34,9 @@ Jump hosts (`ProxyJump`) are checked by your own SSH configuration, which may ad
 
 - Lost connections and unreachable hosts are retried automatically, waiting a little longer each time, and at once when the Mac wakes or the network returns. **Cancel** stops trying; **Retry Now** skips the wait.
 - If another version of Pre Server is busy on the host (for example another copy of Pre still connected or running work), Pre leaves it alone and says what it's doing. Finish that work or disconnect the other copy, then click **Retry**. Pre never stops work to upgrade.
+- A connected copy that hasn't been heard from for about 45 seconds (an iPad in the background, or one whose network dropped) no longer counts as busy. When it comes back it reconnects, and says so if the other version is now in use.
 - An idle older Pre Server is replaced automatically.
+- If installing Pre Server on the host doesn't finish in time (a slow connection), Pre stops instead of sending it again. Click **Retry** when the connection is better.
 
 Losing a connection never affects editing.
 
@@ -49,7 +51,7 @@ Tap **Hosts** (the server icon above the project list). Execution hosts on iPad 
   ```
 
 - **Add Host…** asks for a host, user and port. The iPad has no SSH configuration, agent or jump hosts, so a Mac's SSH aliases don't carry over; enter the host name or address the alias points to (`ssh -G alias` on the Mac shows it). A host behind a jump host can't be reached from the iPad yet.
-- Host keys are checked only against the keys you trusted on the iPad. The first connection shows **Show Host Key…** and **Trust and Connect**, as on the Mac.
+- Host keys are checked only against the keys you trusted on the iPad. The first connection shows **Show Host Key…** and **Trust and Connect**, as on the Mac. If the host sends no key within 10 seconds, tap **Show Host Key…** to retry. Closing Hosts cancels the lookup.
 - The host must offer an Ed25519 or ECDSA host key and AES-GCM encryption, which current OpenSSH servers do by default. RSA keys aren't supported on iPad.
 - **Run on** starts at **None**: the iPad has no local execution. Nothing runs on the host from the iPad yet.
 - Connections retry when Pre comes back to the foreground.

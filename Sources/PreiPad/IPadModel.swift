@@ -140,6 +140,7 @@ final class IPadModel: ObservableObject {
         conflict = nil
         reads.removeAll()
         buffers = buffers.filter { $0.value.isEdited }
+        clearGitState()
         selectedProject = id
         folder = nil
         projectError = nil
@@ -157,8 +158,6 @@ final class IPadModel: ObservableObject {
         if folder != nil {
             restoreLayout(id)
             refreshGit()
-        } else {
-            clearGitState()
         }
     }
 

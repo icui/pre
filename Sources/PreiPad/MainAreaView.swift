@@ -414,9 +414,9 @@ private struct EntryContent: View {
         if let entry = model.entry(id: entryID) {
             switch entry.kind {
             case .mainFolder, .folder:
-                if let url = entry.url { ExplorerView(root: url, inPopup: inPopup) }
+                if let url = entry.url { ExplorerView(root: url, inPopup: inPopup).id(url) }
             case .file:
-                if let url = entry.url { FileContent(url: url, pane: pane) }
+                if let url = entry.url { FileContent(url: url, pane: pane).id(url) }
             case .find:
                 ProjectFind(inPopup: inPopup)
             case .changes:

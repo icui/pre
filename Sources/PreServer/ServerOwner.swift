@@ -23,6 +23,7 @@ public final class ServerOwner {
     /// Runs whose result was captured and not yet fetched; they keep the owner from retiring.
     private var unfetched: Set<ProcessRunID> = []
     private let expectedUID: uid_t
+    private let sessionTimeout: Duration
     private let store: ProjectStore
     private let service: ExecutionService
     private var lockFD: Int32
@@ -55,6 +56,8 @@ public final class ServerOwner {
         var open = true
         /// Bytes handed to the channel and not yet written.
         var pending = 0
+        /// When the client last sent anything; greeted sessions ping every `heartbeatInterval`.
+        var lastHeard = ContinuousClock.now
 
         init(id: Int, channel: DispatchIO) {
             self.id = id
@@ -66,7 +69,7 @@ public final class ServerOwner {
     /// `expectedUID` is the only peer accepted; it defaults to this process's own account.
     /// Projects live under `<home>/.pre/server/projects` (see `ProjectStore`).
     public static func start(runtime: RuntimeDirectory, home: String, release: String = Installation.unpackaged,
-                             expectedUID: uid_t = getuid(),
+                             expectedUID: uid_t = getuid(), sessionTimeout: Duration = ServerProtocol.sessionTimeout,
                              log: @escaping (String) -> Void = { _ in }) throws -> ServerOwner? {
         let lock = open(runtime.lockPath, O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0o600)
         guard lock >= 0 else { throw RuntimeDirectoryError.system("open \(runtime.lockPath)", errno: errno) }
@@ -88,14 +91,15 @@ public final class ServerOwner {
         let listener: Int32
         do { listener = try UnixSocket.listening(at: runtime.socketPath) } catch { close(lock); throw error }
         let owner = ServerOwner(runtime: runtime, home: home, release: release, expectedUID: expectedUID,
-                                lockFD: lock, listenFD: listener, log: log)
+                                sessionTimeout: sessionTimeout, lockFD: lock, listenFD: listener, log: log)
         owner.listen()
         return owner
     }
 
     private init(runtime: RuntimeDirectory, home: String, release: String, expectedUID: uid_t,
-                 lockFD: Int32, listenFD: Int32, log: @escaping (String) -> Void) {
+                 sessionTimeout: Duration, lockFD: Int32, listenFD: Int32, log: @escaping (String) -> Void) {
         self.runtime = runtime
+        self.sessionTimeout = sessionTimeout
         self.release = release
         store = ProjectStore(home: home, uid: expectedUID)
         self.expectedUID = expectedUID
@@ -118,8 +122,15 @@ public final class ServerOwner {
     func status(asking: Int?) -> OwnerStatus {
         // A run whose outcome is missing (or unreadable) is still working.
         let active = runs.keys.filter { (try? service.result($0)) == nil }.count
+        // A greeted client that stopped pinging is gone or suspended; it no longer holds back an
+        // upgrade (retiring closes it, and it reconnects when it comes back). MCP helpers never
+        // greet; they run on this host and their connection closes when they exit.
+        let now = ContinuousClock.now
+        let sessions = connections.values.filter { connection in
+            connection.id != asking && (connection.workspace == nil || now - connection.lastHeard < sessionTimeout)
+        }.count
         return OwnerStatus(release: release, version: ServerProtocol.serverVersion, protocolVersion: ServerProtocol.version,
-                           pid: getpid(), activeRuns: active, sessions: connections.keys.filter { $0 != asking }.count,
+                           pid: getpid(), activeRuns: active, sessions: sessions,
                            pendingWork: pendingWork, unfetchedResults: unfetched.count)
     }
 
@@ -160,6 +171,7 @@ public final class ServerOwner {
     }
 
     private func receive(_ bytes: Data, on connection: Connection) {
+        connection.lastHeard = .now
         connection.buffer.append(bytes)
         guard connection.buffer.count < 4 * 1024 * 1024 else {
             send(.reply(id: 0, reply: .failure(reason: .invalidRequest(message: "request too large"))), to: connection)
@@ -253,6 +265,8 @@ public final class ServerOwner {
         switch op {
         case .hello, .status, .retire:
             throw ServerFailure.alreadyGreeted
+        case .ping:
+            return .ok
         case .upload(let transfer, let chunk):
             try store.append(chunk, to: transfer, in: workspace)
             return .ok

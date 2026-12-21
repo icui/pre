@@ -43,6 +43,7 @@ struct HostSection: View {
     @ObservedObject var model: HostsModel
     @ObservedObject var session: HostSession
     let isSelected: Bool
+    @State private var keyLookup: Task<Void, Never>?
 
     var body: some View {
         Section {
@@ -82,7 +83,7 @@ struct HostSection: View {
                         .accessibilityIdentifier("PreForgetHostKeyButton")
                 }
             }
-            if session.stoppedError.map(Self.isUnknownKey) == true || session.offered != nil || session.keyProblem != nil {
+            if session.stoppedError.map(Self.isUnknownKey) == true || session.offered != nil || session.keyProblem != nil || session.fetchingKey {
                 keyTrust
             }
         } header: {
@@ -137,10 +138,13 @@ struct HostSection: View {
                     Text(problem).font(.caption).foregroundStyle(.red).textSelection(.enabled)
                 }
                 Spacer(minLength: 0)
-                Button(session.fetchingKey ? "Getting Key…" : "Show Host Key…") { Task { await session.fetchKey() } }
-                    .rowButtonStyle()
-                    .disabled(session.fetchingKey)
-                    .accessibilityIdentifier("PreShowHostKeyButton")
+                Button(session.fetchingKey ? "Getting Key…" : "Show Host Key…") {
+                    keyLookup = Task { await session.fetchKey() }
+                }
+                .rowButtonStyle()
+                .disabled(session.fetchingKey)
+                .accessibilityIdentifier("PreShowHostKeyButton")
+                .onDisappear { keyLookup?.cancel() }
             }
         }
     }

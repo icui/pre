@@ -247,6 +247,7 @@ public final class HostSession: ObservableObject {
         do {
             offered = try await backend.fetchHostKey(profile)
         } catch {
+            guard !Task.isCancelled else { return }
             keyProblem = "Couldn't get the host's key: \(error.localizedDescription)"
         }
     }

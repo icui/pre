@@ -221,6 +221,9 @@ public enum ServerConnectError: Error, Equatable, Sendable, CustomStringConverti
     case network(String)
     /// No progress before the deadline.
     case stalled(String)
+    /// Uploading the server didn't finish in time. Not retried on its own: each try sends the
+    /// whole server again, so a slow link would upload it over and over.
+    case uploadTimedOut(String)
     /// An open session ended.
     case closed(String)
 
@@ -229,7 +232,7 @@ public enum ServerConnectError: Error, Equatable, Sendable, CustomStringConverti
     public var recovery: Recovery {
         switch self {
         case .network, .stalled, .closed: .retryAutomatically
-        case .busy, .uncertain: .waitForRetry
+        case .busy, .uncertain, .uploadTimedOut: .waitForRetry
         case .unknownHostKey, .hostIdentity, .authentication, .unsupportedPlatform, .incompatible, .damagedArtifact, .serverFailed: .stop
         }
     }
@@ -251,6 +254,8 @@ public enum ServerConnectError: Error, Equatable, Sendable, CustomStringConverti
         case .uncertain(let detail): "Couldn't tell whether Pre Server on this host is still working (\(detail)). Nothing was stopped; Retry later."
         case .network(let detail): "Couldn't reach the host. \(detail)"
         case .stalled(let detail): "The connection stopped responding (\(detail))."
+        case .uploadTimedOut(let detail):
+            "Installing Pre Server on the host didn't finish in time (\(detail)). Retry on a faster connection."
         case .closed(let detail): "The connection to the host closed. \(detail)"
         }
     }

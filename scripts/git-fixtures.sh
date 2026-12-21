@@ -48,6 +48,9 @@ scenario_unborn() {
 # file.txt has two hunks: the first is staged, the second only in the worktree (MM).
 scenario_partial() {
     new_repo partial
+    # Commented filter examples must leave staging and committing available.
+    mkdir -p .git/info
+    printf '  # *.psd filter=lfs diff=lfs merge=lfs -text\r\n' >.git/info/attributes
     lines 20 >file.txt; echo "other" >other.txt; echo "staged" >staged.txt
     git add . && commit "Initial"
     lines 20 | sed 's/^line 2$/line 2 staged/' >file.txt
