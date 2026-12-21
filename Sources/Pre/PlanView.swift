@@ -6,7 +6,6 @@ import SwiftUI
 @MainActor
 private final class PlanViewUIState: ObservableObject {
     @Published var showIntentEditor = false
-    @Published var showingNarrowDetail = false
     @Published var quickDocPath = ""
     @Published var newHumanCheck = ""
 }
@@ -212,11 +211,6 @@ struct PlanView: View {
         .accessibilityIdentifier("PrePlanView")
         .onChange(of: window.planGoalFocusRequest) { _, _ in
             goalFocused = true
-        }
-        .onChange(of: window.planStepIDToFocus) { _, newID in
-            if newID != nil {
-                ui.showingNarrowDetail = true
-            }
         }
     }
 
@@ -490,7 +484,7 @@ struct PlanView: View {
     private func sectionBody(_ plan: PlanDocument) -> some View {
         switch window.selectedPlanSection {
         case .steps:
-            PlanStepsWorkspace(window: window, plan: plan, ui: ui)
+            PlanStepsWorkspace(window: window, plan: plan)
         case .docs:
             PlanDocsSection(window: window, plan: plan, ui: ui)
         case .decisions:
@@ -508,53 +502,49 @@ struct PlanView: View {
 private struct PlanStepsWorkspace: View {
     @ObservedObject var window: WorkspaceWindowModel
     let plan: PlanDocument
-    @ObservedObject var ui: PlanViewUIState
 
     var body: some View {
         GeometryReader { proxy in
             let wide = proxy.size.width >= 660
-            if wide {
-                HStack(spacing: 0) {
+            Group {
+                if wide {
+                    HStack(spacing: 0) {
+                        PlanStepListColumn(
+                            window: window,
+                            plan: plan,
+                            onOpenDetail: { stepID in
+                                let placement = LinkPlacement.forClick
+                                if placement != .popup {
+                                    window.openPlanStep(stepID, placement: placement)
+                                }
+                            }
+                        )
+                        .frame(width: min(max(proxy.size.width * 0.42, 270), 360))
+
+                        Divider()
+
+                        stepDetailContainer
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
+                } else {
                     PlanStepListColumn(
                         window: window,
                         plan: plan,
-                        onOpenDetail: { _ in }
-                    )
-                    .frame(width: min(max(proxy.size.width * 0.42, 270), 360))
-
-                    Divider()
-
-                    stepDetailContainer
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
-            } else if ui.showingNarrowDetail, let stepID = window.selectedPlanStepID, let step = plan.step(id: stepID), !step.archived {
-                VStack(spacing: 0) {
-                    HStack {
-                        Button {
-                            ui.showingNarrowDetail = false
-                        } label: {
-                            Label("Steps", systemImage: "chevron.left")
+                        onOpenDetail: { stepID in
+                            window.openPlanStep(stepID, placement: .forClick)
                         }
-                        .buttonStyle(.borderless)
-                        Spacer()
-                        Text("Step \(step.id)")
-                            .font(.caption)
-                            .foregroundStyle(.paneSecondary)
-                    }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
-                    Divider()
-                    PlanStepDetailView(window: window, plan: plan, step: step)
+                    )
                 }
-            } else {
-                PlanStepListColumn(
-                    window: window,
-                    plan: plan,
-                    onOpenDetail: { stepID in
-                        window.selectedPlanStepID = stepID
-                        ui.showingNarrowDetail = true
-                    }
-                )
+            }
+            .onAppear {
+                if proxy.size.width > 0, !wide, let stepID = window.planStepIDToFocus {
+                    window.openPlanStep(stepID, placement: .popup)
+                }
+            }
+            .onChange(of: window.planStepIDToFocus) { _, newID in
+                if proxy.size.width > 0, !wide, let newID {
+                    window.openPlanStep(newID, placement: .popup)
+                }
             }
         }
     }
@@ -564,8 +554,13 @@ private struct PlanStepsWorkspace: View {
         if let stepID = window.selectedPlanStepID,
            let step = plan.step(id: stepID),
            !step.archived {
-            PlanStepDetailView(window: window, plan: plan, step: step)
-                .id(step.id)
+            PlanStepDetailView(
+                window: window,
+                plan: plan,
+                step: step,
+                onOpenAsPopup: { window.openPlanStep(step.id, placement: .popup) }
+            )
+            .id(step.id)
         } else {
             ContentUnavailableView {
                 Label(plan.activeSteps.isEmpty ? "No Steps Yet" : "Select a Step", systemImage: "checklist")
@@ -887,6 +882,15 @@ private struct PlanStepListColumn: View {
                 }
         )
         .contextMenu {
+            Button("Open as Popup") {
+                window.openPlanStep(step.id, placement: .popup)
+            }
+            Button("Open in Pane") {
+                window.openPlanStep(step.id, placement: .pane)
+            }
+
+            Divider()
+
             Menu("Status") {
                 ForEach(PlanStep.Status.allCases, id: \.self) { status in
                     Button {
@@ -934,6 +938,54 @@ private struct PlanStepListColumn: View {
     }
 }
 
+/// Standalone card for a single plan step, presented as a Pre popup or expanded into a docked pane.
+struct PlanStepStandaloneView: View {
+    @ObservedObject var window: WorkspaceWindowModel
+    let stepID: String
+    let entryID: SmartEntry.ID
+
+    var body: some View {
+        let _ = window.planMutationRevision
+        if let plan = window.projectPlan,
+           let step = plan.step(id: stepID),
+           !step.archived {
+            let orderedIDs: [String] = PlanStepOrdering.flatListItems(in: plan).compactMap { item in
+                if case .step(let id, _) = item { return id }
+                return nil
+            }
+            let currentIndex = orderedIDs.firstIndex(of: step.id)
+            let previousStepID = currentIndex.flatMap { $0 > 0 ? orderedIDs[$0 - 1] : nil }
+            let nextStepID = currentIndex.flatMap { $0 + 1 < orderedIDs.count ? orderedIDs[$0 + 1] : nil }
+
+            PlanStepDetailView(
+                window: window,
+                plan: plan,
+                step: step,
+                previousStepID: previousStepID,
+                nextStepID: nextStepID,
+                onSelectStep: { targetID in
+                    window.showPlanStep(replacing: entryID, with: targetID)
+                },
+                onOpenPlanSection: { section in
+                    window.openPlanSectionFromStep(section)
+                }
+            )
+            .id(step.id)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            ContentUnavailableView {
+                Label("Step Not Available", systemImage: SmartEntry.Kind.plan.symbolName)
+            } description: {
+                Text("Step \(stepID) was removed or archived.")
+            } actions: {
+                Button("Open Plan") { window.showPlan() }
+                    .buttonStyle(.borderedProminent)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+}
+
 // MARK: - Step Detail Inspector
 
 private struct PlanStepDetailView: View {
@@ -941,6 +993,11 @@ private struct PlanStepDetailView: View {
     @ObservedObject var window: WorkspaceWindowModel
     let plan: PlanDocument
     let step: PlanStep
+    var previousStepID: String? = nil
+    var nextStepID: String? = nil
+    var onSelectStep: ((String) -> Void)? = nil
+    var onOpenPlanSection: ((PlanPaneSection) -> Void)? = nil
+    var onOpenAsPopup: (() -> Void)? = nil
     @FocusState private var titleFocused: Bool
 
     var body: some View {
@@ -979,7 +1036,47 @@ private struct PlanStepDetailView: View {
                     .padding(.vertical, 2)
                     .background(Color.secondary.opacity(0.14), in: Capsule())
 
+                if let onSelectStep, (previousStepID != nil || nextStepID != nil) {
+                    HStack(spacing: 2) {
+                        Button {
+                            if let previousStepID { onSelectStep(previousStepID) }
+                        } label: {
+                            Image(systemName: "chevron.up")
+                                .font(.caption.weight(.medium))
+                        }
+                        .buttonStyle(.borderless)
+                        .disabled(previousStepID == nil)
+                        .help("Previous Step")
+                        .accessibilityLabel("Previous Step")
+                        .accessibilityIdentifier("PlanStepPreviousButton")
+
+                        Button {
+                            if let nextStepID { onSelectStep(nextStepID) }
+                        } label: {
+                            Image(systemName: "chevron.down")
+                                .font(.caption.weight(.medium))
+                        }
+                        .buttonStyle(.borderless)
+                        .disabled(nextStepID == nil)
+                        .help("Next Step")
+                        .accessibilityLabel("Next Step")
+                        .accessibilityIdentifier("PlanStepNextButton")
+                    }
+                }
+
                 Spacer()
+
+                if let onOpenAsPopup {
+                    Button {
+                        onOpenAsPopup()
+                    } label: {
+                        Image(systemName: "macwindow.on.rectangle")
+                    }
+                    .buttonStyle(.borderless)
+                    .help("Open as Popup")
+                    .accessibilityLabel("Open Step as Popup")
+                    .accessibilityIdentifier("PlanStepOpenAsPopupButton")
+                }
 
                 if step.status != .done {
                     Menu {
@@ -1187,7 +1284,11 @@ private struct PlanStepDetailView: View {
                                 .foregroundStyle(blocker.status.tintColor)
                                 .font(.caption)
                             Button("\(blocker.id). \(blocker.title)") {
-                                window.selectedPlanStepID = blocker.id
+                                if let onSelectStep {
+                                    onSelectStep(blocker.id)
+                                } else {
+                                    window.selectedPlanStepID = blocker.id
+                                }
                             }
                             .buttonStyle(.plain)
                             .font(.callout)
@@ -1219,7 +1320,11 @@ private struct PlanStepDetailView: View {
                         .foregroundStyle(.paneSecondary)
                     ForEach(blocked) { item in
                         Button("\(item.id)") {
-                            window.selectedPlanStepID = item.id
+                            if let onSelectStep {
+                                onSelectStep(item.id)
+                            } else {
+                                window.selectedPlanStepID = item.id
+                            }
                         }
                         .buttonStyle(.bordered)
                         .controlSize(.mini)
@@ -1325,7 +1430,11 @@ private struct PlanStepDetailView: View {
                         Text("Decisions").font(.caption2).foregroundStyle(.paneSecondary)
                         ForEach(relatedDecisions) { decision in
                             Button {
-                                window.selectedPlanSection = .decisions
+                                if let onOpenPlanSection {
+                                    onOpenPlanSection(.decisions)
+                                } else {
+                                    window.selectedPlanSection = .decisions
+                                }
                             } label: {
                                 HStack(spacing: 6) {
                                     planPill(decision.status.displayName, color: decision.status.tintColor)
@@ -1346,7 +1455,11 @@ private struct PlanStepDetailView: View {
                         Text("Open Questions").font(.caption2).foregroundStyle(.paneSecondary)
                         ForEach(relatedQuestions) { question in
                             Button {
-                                window.selectedPlanSection = .decisions
+                                if let onOpenPlanSection {
+                                    onOpenPlanSection(.decisions)
+                                } else {
+                                    window.selectedPlanSection = .decisions
+                                }
                             } label: {
                                 HStack(spacing: 6) {
                                     Image(systemName: "questionmark.circle")
@@ -1369,7 +1482,11 @@ private struct PlanStepDetailView: View {
                         Text("Log Entries").font(.caption2).foregroundStyle(.paneSecondary)
                         ForEach(relatedLog) { entry in
                             Button {
-                                window.selectedPlanSection = .log
+                                if let onOpenPlanSection {
+                                    onOpenPlanSection(.log)
+                                } else {
+                                    window.selectedPlanSection = .log
+                                }
                             } label: {
                                 HStack(spacing: 6) {
                                     if let date = entry.date {

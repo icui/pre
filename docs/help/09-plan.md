@@ -39,7 +39,7 @@ Active steps are grouped into four sections:
 | **Later** | **Low** or **Future** priority steps and **Deferred** steps |
 | **Done** | Completed steps (use **Archive Done** to move them to **Archive**) |
 
-Click a step to edit its **Title**, **Instruction**, **Completion Check**, and **Notes** in place, set **Status** and **Priority**, add **Blockers**, link **Docs**, and jump to related **Decisions**, **Open Questions**, **Log Entries**, and **Chats**. Drag a step onto another step or group header to reorder or move it across groups (or use **Move Step Up** / **Move Step Down** in the toolbar, context menu, **Workspace → Plan** menu, or **⌘L**).
+Click a step to edit its **Title**, **Instruction**, **Completion Check**, and **Notes**, set **Status** and **Priority**, add **Blockers**, link **Docs**, and jump to related **Decisions**, **Open Questions**, **Log Entries**, and **Chats**. In a wide Plan pane, step details open in place beside the list (use the **Open as Popup** button, the row context menu, or **⌥**-click / **⌘**-click to open a step separately). In a narrow Plan pane, clicking a step opens its details as a popup—press **Esc** to dismiss, **⌘Return** to expand the step into its own pane, or use the header chevrons to move between steps. Drag a step onto another step or group header to reorder or move it across groups (or use **Move Step Up** / **Move Step Down** in the toolbar, context menu, **Workspace → Plan** menu, or **⌘L**).
 
 Click **Start in Chat** (or **Workspace → Plan → Start Step in Chat**) to open a CLI-agent chat linked to that step; the agent reads the step’s full details and current state through `pre-mcp`. Use the arrow beside **Start in Chat** to pick a specific model for that chat.
 

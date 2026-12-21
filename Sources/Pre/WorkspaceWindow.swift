@@ -1269,6 +1269,7 @@ final class WorkspaceWindowModel: ObservableObject {
         if id == SmartEntry.terminalLauncherID, folders.main != nil { return .terminalLauncher }
         if id == SmartEntry.chatLauncherID, folders.main != nil { return .chatLauncher }
         if id == SmartEntry.planID, folders.main != nil { return planEntry }
+        if let entry = planStepEntry(id) { return entry }
         if id == SmartEntry.homeID { return .home(pinned: folders.main == nil) }
         if id == SmartEntry.userGuide.id { return .userGuide }
         if id == SmartEntry.settingsID { return .settings(pinned: false) }

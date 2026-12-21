@@ -182,6 +182,18 @@ extension WorkspaceWindowModel {
             }
 
         case .plan:
+            if let stepID = SmartEntry.parsePlanStepID(entry.id), let step = projectPlan?.step(id: stepID) {
+                let label = ChatAttachment(kind: .pane, title: "Step \(step.id) · \(step.title)", text: "")
+                return ChatSuggestion(id: entry.id, label: label) {
+                    let details = [
+                        "Step \(step.id): \(step.title) (\(step.status.displayName))",
+                        step.instruction.isEmpty ? nil : "Instruction:\n\(step.instruction)",
+                        step.completionCheck.isEmpty ? nil : "Completion check:\n\(step.completionCheck)",
+                        step.notes.isEmpty ? nil : "Notes:\n\(step.notes)"
+                    ].compactMap { $0 }.joined(separator: "\n\n")
+                    return ChatAttachment(kind: .pane, title: "Step \(step.id) · \(step.title)", text: details)
+                }
+            }
             let label = ChatAttachment(kind: .pane, title: "Plan", text: "")
             return ChatSuggestion(id: entry.id, label: label) {
                 self.projectPlan.map { ChatAttachment(kind: .pane, title: "Plan", text: $0.summaryText) }

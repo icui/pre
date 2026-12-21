@@ -706,7 +706,7 @@ extension WorkspaceWindowModel {
 
     private var shouldUndoPlan: Bool {
         guard planStore?.canUndo == true else { return false }
-        if area.activeEntry == SmartEntry.planID { return true }
+        if area.activeEntry.map(SmartEntry.isPlanEntry) == true { return true }
         let fileSeq = fileOperationUndo.canUndo ? fileOperationUndoSequence : -1
         let sideSeq = sidebarClose.last != nil ? sidebarCloseUndoSequence : -1
         return planUndoSequence >= max(fileSeq, sideSeq)
@@ -714,7 +714,7 @@ extension WorkspaceWindowModel {
 
     private var shouldRedoPlan: Bool {
         guard planStore?.canRedo == true else { return false }
-        if area.activeEntry == SmartEntry.planID { return true }
+        if area.activeEntry.map(SmartEntry.isPlanEntry) == true { return true }
         guard fileOperationUndo.canRedo else { return true }
         return planUndoSequence >= fileOperationUndoSequence
     }

@@ -166,6 +166,9 @@ extension WorkspaceWindowModel {
         if removePane {
             var area = self.area
             area.remove(SmartEntry.planID)
+            for id in orderedOpenSidebarEntryIDs where SmartEntry.parsePlanStepID(id) != nil {
+                area.remove(id)
+            }
             withAnimation(Motion.spring) {
                 self.area = area
                 projectPlan = nil
@@ -177,6 +180,7 @@ extension WorkspaceWindowModel {
                 projectPlan = nil
                 selectedPlanStepID = nil
             }
+            pruneStalePlanStepEntries()
         }
         planMutationRevision += 1
     }
@@ -185,11 +189,100 @@ extension WorkspaceWindowModel {
         .plan(for: projectPlan)
     }
 
+    /// Resolves a `plan-step:<id>` smart entry when that active step still exists in the plan.
+    func planStepEntry(_ id: SmartEntry.ID) -> SmartEntry? {
+        guard folders.main != nil,
+              let stepID = SmartEntry.parsePlanStepID(id),
+              let step = projectPlan?.step(id: stepID),
+              !step.archived else { return nil }
+        return .planStep(step)
+    }
+
+    /// Removes open panes or popups for plan steps that were deleted, archived, or belong to a cleared plan.
+    func pruneStalePlanStepEntries() {
+        let staleIDs = orderedOpenSidebarEntryIDs.filter { id in
+            guard let stepID = SmartEntry.parsePlanStepID(id) else { return false }
+            guard let step = projectPlan?.step(id: stepID) else { return true }
+            return step.archived
+        }
+        guard !staleIDs.isEmpty else { return }
+        var area = self.area
+        for id in staleIDs {
+            area.remove(id)
+        }
+        self.area = area
+        syncSelection()
+    }
+
+    /// Opens a single plan step's detail card as a popup (or pane/split via ⌥/⌘-click).
+    func openPlanStep(_ stepID: String, placement: LinkPlacement = .forClick) {
+        guard let step = projectPlan?.step(id: stepID), !step.archived else { return }
+        selectedPlanStepID = stepID
+        openLink(.planStep(step), placement: placement, from: SmartEntry.planID)
+    }
+
+    /// Navigates an open step popup or docked step pane in place to another step (prev/next or blocker).
+    func showPlanStep(replacing currentEntryID: SmartEntry.ID, with stepID: String) {
+        guard let step = projectPlan?.step(id: stepID), !step.archived else { return }
+        let next = SmartEntry.planStep(step)
+        selectedPlanStepID = stepID
+        guard next.id != currentEntryID else { return }
+        if area.popup?.entry == currentEntryID {
+            if area.layout.pane(containing: next.id) != nil {
+                open(next)
+            } else if area.popups.contains(where: { $0.entry == next.id }) {
+                openLink(next, from: SmartEntry.planID)
+            } else {
+                area.replaceTopPopup(next)
+                renamePopupEntry(currentEntryID, next)
+                syncSelection()
+            }
+        } else if let pane = area.layout.pane(containing: currentEntryID) {
+            if let existing = area.layout.pane(containing: next.id) {
+                area.focus(existing)
+            } else {
+                area.open(next, at: .replace(pane))
+            }
+            syncSelection()
+            saveArea()
+        } else {
+            openLink(next, from: SmartEntry.planID)
+        }
+    }
+
+    /// Jumps from a standalone step popup/pane to a Plan section (Decisions, Log) and focuses Plan.
+    func openPlanSectionFromStep(_ section: PlanPaneSection) {
+        selectedPlanSection = section
+        if let top = area.popup?.entry, SmartEntry.parsePlanStepID(top) != nil {
+            if area.popups.dropLast().contains(where: { $0.entry == SmartEntry.planID }) {
+                _ = dismissPopupForEscape()
+                return
+            }
+            if let planPane = area.layout.pane(containing: SmartEntry.planID) {
+                _ = dismissPopupForEscape()
+                area.focus(planPane)
+                syncSelection()
+                return
+            }
+        }
+        showPlan()
+    }
+
+    /// The step targeted by Plan commands: the focused step popup/pane when one is active,
+    /// otherwise the step selected in the Plan pane.
+    var activePlanStepID: String? {
+        if let active = area.activeEntry, let stepID = SmartEntry.parsePlanStepID(active),
+           let step = projectPlan?.step(id: stepID), !step.archived {
+            return stepID
+        }
+        return selectedPlanStepID
+    }
+
     var planCommandContext: PlanCommandContext {
         PlanCommandContext(
             hasMainFolder: mainFolder != nil,
             document: projectPlan,
-            selectedStepID: selectedPlanStepID
+            selectedStepID: activePlanStepID
         )
     }
 
@@ -204,6 +297,7 @@ extension WorkspaceWindowModel {
     }
 
     func syncSelectedPlanStep() {
+        pruneStalePlanStepEntries()
         guard let plan = projectPlan else {
             selectedPlanStepID = nil
             return
@@ -369,7 +463,7 @@ extension WorkspaceWindowModel {
     }
 
     func deleteSelectedPlanStep() {
-        guard let stepID = selectedPlanStepID else { return }
+        guard let stepID = activePlanStepID else { return }
         deletePlanStep(stepID)
     }
 
@@ -378,7 +472,7 @@ extension WorkspaceWindowModel {
     }
 
     func moveSelectedPlanStep(up: Bool) {
-        guard let stepID = selectedPlanStepID else { return }
+        guard let stepID = activePlanStepID else { return }
         movePlanStep(stepID, up: up)
     }
 
@@ -405,7 +499,7 @@ extension WorkspaceWindowModel {
     }
 
     func setSelectedPlanStepStatus(_ status: PlanStep.Status) {
-        guard let stepID = selectedPlanStepID else { return }
+        guard let stepID = activePlanStepID else { return }
         setPlanStepStatus(stepID, status: status)
     }
 
@@ -433,7 +527,7 @@ extension WorkspaceWindowModel {
     }
 
     func startSelectedPlanStep() {
-        guard let stepID = selectedPlanStepID else { return }
+        guard let stepID = activePlanStepID else { return }
         startPlanStep(stepID)
     }
 

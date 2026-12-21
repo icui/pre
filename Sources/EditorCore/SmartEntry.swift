@@ -80,6 +80,7 @@ public extension SmartEntry {
     static let problemsID = "problems"
     static let historyID = "history"
     static let planID = "plan"
+    static let planStepIDPrefix = "plan-step:"
     static let terminalLauncherID = "terminal"
     static let chatLauncherID = "chat"
     static let configureBuildID = "configure-build"
@@ -168,6 +169,30 @@ public extension SmartEntry {
             detail = nil
         }
         return SmartEntry(id: planID, kind: .plan, title: "Plan", detail: detail, isPersistent: true)
+    }
+
+    static func planStepID(_ stepID: String) -> ID { planStepIDPrefix + stepID }
+
+    static func parsePlanStepID(_ id: ID) -> String? {
+        guard id.hasPrefix(planStepIDPrefix) else { return nil }
+        let stepID = String(id.dropFirst(planStepIDPrefix.count))
+        return stepID.isEmpty ? nil : stepID
+    }
+
+    static func isPlanEntry(_ id: ID) -> Bool {
+        id == planID || parsePlanStepID(id) != nil
+    }
+
+    /// Dynamic entry for a single project plan step, opened as a popup from a narrow Plan pane
+    /// or explicitly popped out from a wide Plan pane, and expandable into its own docked pane.
+    static func planStep(_ step: PlanStep) -> SmartEntry {
+        SmartEntry(
+            id: planStepID(step.id),
+            kind: .plan,
+            title: step.title,
+            detail: "Step \(step.id)",
+            isPersistent: false
+        )
     }
 
     /// Dynamic by default, opened as a popup via Go › History (`⌘Y`) and expandable into a pane or pinnable.
