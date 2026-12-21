@@ -1,5 +1,6 @@
 import Clibgit2
 import Darwin
+import EditorCore
 import Foundation
 import PreGitShim
 
@@ -29,42 +30,6 @@ public struct GitRepositoryStatus: Equatable, Sendable {
     /// `none`, `merge`, `rebase`, `cherry-pick` or `revert`.
     public var operation = "none"
     public var entries: [GitStatusEntry] = []
-}
-
-public struct GitHistoryEntry: Equatable, Sendable {
-    public var id: String
-    public var parents: [String]
-    public var subject: String
-}
-
-public struct GitDiffHunk: Equatable, Sendable {
-    public var oldStart: Int, oldLines: Int, newStart: Int, newLines: Int
-    /// Each line with its origin (` `, `+` or `-`) and without its newline.
-    public var lines: [String]
-}
-
-public struct GitFileDiff: Equatable, Sendable {
-    public var path: String
-    public var binary: Bool
-    public var hunks: [GitDiffHunk]
-}
-
-public struct GitBranchInfo: Equatable, Sendable {
-    public var name: String
-    public var upstream: String?
-    public var isHead: Bool
-}
-
-/// One side of an unmerged path: index stage 1 (base), 2 (ours) or 3 (theirs).
-public struct GitConflictSide: Equatable, Sendable {
-    public var stage: Int
-    public var mode: String
-    public var id: String
-}
-
-public struct GitConflict: Equatable, Sendable {
-    public var path: String
-    public var sides: [GitConflictSide]
 }
 
 /// A repository feature the embedded backend can't honor. Writes it would bypass are refused.
@@ -403,6 +368,17 @@ extension GitRepository {
         try GitError.check(git_apply(pointer, diff, GIT_APPLY_LOCATION_INDEX, nil))
     }
 
+    /// Applies a one-file patch to the worktree only, like `git apply [-R]`; the index isn't touched.
+    public func applyToWorktree(_ patch: Data, reverse: Bool = false) throws {
+        let text = reverse ? Self.reversedPatch(patch) : patch
+        var diff: OpaquePointer?
+        try text.withUnsafeBytes { bytes in
+            try GitError.check(git_diff_from_buffer(&diff, bytes.baseAddress?.assumingMemoryBound(to: CChar.self), bytes.count))
+        }
+        defer { git_diff_free(diff) }
+        try GitError.check(git_apply(pointer, diff, GIT_APPLY_LOCATION_WORKDIR, nil))
+    }
+
     /// Creates `name` at HEAD and makes it current, keeping the index and worktree.
     public func createBranch(_ name: String) throws {
         guard let head = try headCommit() else { throw GitError(code: -1, message: "HEAD has no commit to branch from.") }
@@ -515,7 +491,7 @@ extension GitRepository {
         return tree
     }
 
-    func operation() -> String {
+    public func operation() -> String {
         switch UInt32(git_repository_state(pointer)) {
         case GIT_REPOSITORY_STATE_MERGE.rawValue: "merge"
         case GIT_REPOSITORY_STATE_REBASE.rawValue, GIT_REPOSITORY_STATE_REBASE_INTERACTIVE.rawValue,
@@ -541,7 +517,7 @@ extension GitRepository {
         }
     }
 
-    func configString(_ name: String) throws -> String? {
+    public func configString(_ name: String) throws -> String? {
         var config: OpaquePointer?
         try GitError.check(git_repository_config_snapshot(&config, pointer))
         defer { git_config_free(config) }

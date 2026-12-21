@@ -1,3 +1,4 @@
+import EditorCore
 import Foundation
 
 // The Git contract's cases (plan step 26). Each case names a fixture scenario from
@@ -15,7 +16,9 @@ indirect enum WriteOp: Sendable {
     case unstage([String])
     case stageHunk(String, Int)
     case unstageHunk(String, Int)
-    case commit(String)
+    /// Reverses one unstaged hunk in the worktree; the index stays.
+    case discardHunk(String, Int)
+    case commit(String, CommitScope)
     case createBranch(String)
     case switchBranch(String)
     case discard([String])
@@ -168,22 +171,26 @@ let contractCases: [ContractCase] = [
     .init("locked.stage", "locked", expect: .fails, .write(.stage(["file.txt"]))),
 
     // Commits.
-    .init("unborn.first-commit", "unborn", .write(.commit(Fixed.message))),
-    .init("partial.commit-staged", "partial", .write(.commit(Fixed.message))),
-    .init("renames.commit", "renames", .write(.commit(Fixed.message))),
+    .init("unborn.first-commit", "unborn", .write(.commit(Fixed.message, .staged))),
+    .init("partial.commit-staged", "partial", .write(.commit(Fixed.message, .staged))),
+    .init("renames.commit", "renames", .write(.commit(Fixed.message, .staged))),
     .init("paths.stage-commit", "paths", .write(.sequence([.stage(["glob*[x]?.txt", "new\nline.txt", "link"]),
-                                                           .commit(Fixed.message)]))),
-    .init("detached.commit", "detached", .write(.sequence([.stage(["file1.txt"]), .commit(Fixed.message)]))),
-    .init("merge-conflict.commit-unresolved", "merge-conflict", expect: .fails, .write(.commit(Fixed.message))),
-    .init("hooks.commit", "hooks", feature: "hooks", expect: .fails, .write(.commit(Fixed.message))),
-    .init("lfs-clone.stage-commit", "lfs-clone", feature: "lfs", .write(.sequence([.stage(["asset.bin"]), .commit(Fixed.message)]))),
-    .init("lfs.stage-commit", "lfs", feature: "lfs", .write(.sequence([.stage(["asset.bin", "readme.txt"]), .commit(Fixed.message)]))),
-    .init("submodule.stage-commit", "submodule", feature: "submodules", .write(.sequence([.stage(["app.txt", "lib"]), .commit(Fixed.message)]))),
-    .init("reftable.stage-commit", "reftable", feature: "reftable", .write(.sequence([.stage(["file.txt"]), .commit(Fixed.message)]))),
-    .init("sha256.stage-commit", "sha256", feature: "sha256", .write(.sequence([.stage(["file.txt"]), .commit(Fixed.message)]))),
+                                                           .commit(Fixed.message, .staged)]))),
+    .init("detached.commit", "detached", .write(.sequence([.stage(["file1.txt"]), .commit(Fixed.message, .staged)]))),
+    // Commit box scopes: every tracked change (`commit --all`), or new files too (`add --all` first).
+    .init("partial.commit-tracked", "partial", .write(.commit(Fixed.message, .tracked))),
+    .init("renames.commit-all", "renames", .write(.commit(Fixed.message, .all))),
+    .init("merge-conflict.commit-unresolved", "merge-conflict", expect: .fails, .write(.commit(Fixed.message, .staged))),
+    .init("hooks.commit", "hooks", feature: "hooks", expect: .fails, .write(.commit(Fixed.message, .staged))),
+    .init("lfs-clone.stage-commit", "lfs-clone", feature: "lfs", .write(.sequence([.stage(["asset.bin"]), .commit(Fixed.message, .staged)]))),
+    .init("lfs.stage-commit", "lfs", feature: "lfs", .write(.sequence([.stage(["asset.bin", "readme.txt"]), .commit(Fixed.message, .staged)]))),
+    .init("submodule.stage-commit", "submodule", feature: "submodules", .write(.sequence([.stage(["app.txt", "lib"]), .commit(Fixed.message, .staged)]))),
+    .init("reftable.stage-commit", "reftable", feature: "reftable", .write(.sequence([.stage(["file.txt"]), .commit(Fixed.message, .staged)]))),
+    .init("sha256.stage-commit", "sha256", feature: "sha256", .write(.sequence([.stage(["file.txt"]), .commit(Fixed.message, .staged)]))),
 
     // Discard (worktree back to the index; staged work survives).
     .init("partial.discard", "partial", .write(.discard(["other.txt", "file.txt"]))),
+    .init("partial.discard-hunk", "partial", .write(.discardHunk("file.txt", 0))),
     .init("paths.discard", "paths", .write(.discard(["quote\"and\\back.txt", "glob*[x]?.txt", "link"]))),
 
     // Branches.
@@ -197,7 +204,7 @@ let contractCases: [ContractCase] = [
         .writeFile("both.txt", lines(6, replacing: [3: "line 3 resolved"])),
         .removeFile("modify-delete.txt"),
         .stage(["both.txt", "added-both.txt", "delete-modify.txt", "modify-delete.txt"]),
-        .commit("Merge feature\n")
+        .commit("Merge feature\n", .staged)
     ]))),
     .init("merge-conflict.abort", "merge-conflict", .write(.abort)),
     .init("rebase-conflict.continue", "rebase-conflict", .write(.sequence([

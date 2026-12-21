@@ -108,7 +108,7 @@ import Testing
         #expect(plan.blocker == nil)
         #expect(plan.buttonTitle == "Commit Merge")
         #expect(plan.summary == "Concludes the merge")
-        let commit = await git(plan.arguments.dropLast(2) + ["-m", message], in: a)
+        let commit = await git(plan.request.arguments.dropLast(2) + ["-m", message], in: a)
         #expect(commit.outcome.isSuccess, "\(commit.stderrText)")
         #expect(await operation(a) == nil)
         #expect(await git(["rev-list", "--count", "--merges", "HEAD"], in: a).stdoutText == "1\n")

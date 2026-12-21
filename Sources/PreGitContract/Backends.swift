@@ -1,0 +1,171 @@
+import EditorCore
+import Foundation
+import PreCore
+#if PRE_EMBEDDED_GIT
+import PreGit
+#endif
+
+/// Runs the contract through a `GitService`, the same adapter Pre uses: host Git as the Mac
+/// app drives it, or embedded Git as the iPad does. Only snapshots (steps 31 and 37) go
+/// around the service for now.
+struct ServiceBackend: GitContractBackend {
+    let name: String
+    let service: @Sendable (URL) -> any GitService
+    let snapshot: @Sendable (URL) async throws -> [String]
+
+    func limitations(_ repo: URL) async -> [String] {
+        await service(repo).limitations()
+    }
+
+    func read(_ kind: ReadKind, _ repo: URL) async throws -> [String] {
+        let git = service(repo)
+        return try await mapped {
+            switch kind {
+            case .status:
+                let status = try await git.status()
+                var lines = ["branch \(status.branch)", "head \(status.oid)"]
+                if !status.upstream.isEmpty { lines.append("upstream \(status.upstream) \(status.tracking)") }
+                lines.append("operation \(Self.name(try await git.operation()))")
+                lines += status.changes.sorted { byteOrder($0.path, $1.path) }.map { change in
+                    "\(change.index)\(change.worktree)\(change.conflicted ? " conflict" : "") \(escaped(change.path))"
+                        + (change.original.map { " <- \(escaped($0))" } ?? "")
+                }
+                return lines
+            case .history:
+                return try await git.history().map { "\($0.id) [\($0.parents.joined(separator: " "))] \($0.subject)" }
+            case .stagedDiff, .unstagedDiff:
+                return try await git.diff(staged: kind == .stagedDiff).sorted { byteOrder($0.path, $1.path) }.flatMap { file in
+                    ["file \(escaped(file.path))"] + (file.binary ? ["binary"] : []) + file.hunks.flatMap { hunk in
+                        ["@@ -\(hunk.oldStart),\(hunk.oldLines) +\(hunk.newStart),\(hunk.newLines) @@"] + hunk.lines
+                    }
+                }
+            case .branches:
+                return try await git.branches().map { branch in
+                    "\(branch.isHead ? "*" : " ") \(branch.name)" + (branch.upstream.map { " -> \($0)" } ?? "")
+                }.sorted { byteOrder(String($0.dropFirst(2)), String($1.dropFirst(2))) }
+            case .conflicts:
+                return try await git.conflicts().map { conflict in
+                    "\(escaped(conflict.path)) " + conflict.sides.map { "\($0.stage):\($0.mode):\($0.id)" }.joined(separator: " ")
+                }.sorted(by: byteOrder)
+            }
+        }
+    }
+
+    func perform(_ op: WriteOp, _ repo: URL) async throws -> [String] {
+        let git = service(repo)
+        return try await mapped {
+            switch op {
+            case .stage(let paths):
+                try await git.stage(try await changes(paths, git))
+            case .unstage(let paths):
+                try await git.unstage(try await changes(paths, git))
+            case .stageHunk(let path, let index), .unstageHunk(let path, let index):
+                let staged: Bool
+                if case .unstageHunk = op { staged = true } else { staged = false }
+                try await git.applyToIndex(try await hunk(path, index, staged: staged, git), reverse: staged)
+            case .discardHunk(let path, let index):
+                try await git.discardHunk(try await hunk(path, index, staged: false, git))
+            case .commit(let message, let scope):
+                _ = try await git.commit(message, GitCommitRequest(scope: scope))
+            case .createBranch(let name):
+                try await git.createBranch(name)
+            case .switchBranch(let name):
+                try await git.switchBranch(name)
+            case .discard(let paths):
+                try await git.discard(try await changes(paths, git))
+            case .snapshot:
+                if let limitation = await git.limitations().first { throw GitServiceError.refused(limitation) }
+                return try await snapshot(repo)
+            case .abort:
+                try await git.abortOperation()
+            case .continueOperation:
+                try await git.continueOperation()
+            case .writeFile, .removeFile, .sequence:
+                preconditionFailure("The runner performs \(op) itself")
+            }
+            return []
+        }
+    }
+
+    private func mapped<T>(_ body: () async throws -> T) async throws -> T {
+        do { return try await body() } catch let error as GitServiceError {
+            switch error {
+            case .refused(let m): throw ContractError.refused(m)
+            case .failed(let m): throw ContractError.failed(m)
+            case .unsupported(let m): throw ContractError.notImplemented(m)
+            }
+        }
+    }
+
+    private func changes(_ paths: [String], _ git: any GitService) async throws -> [GitChange] {
+        let changes = try await git.status().changes
+        return try paths.map { path in
+            guard let change = changes.first(where: { $0.path == path }) else { throw ContractError.failed("No change for \(escaped(path))") }
+            return change
+        }
+    }
+
+    private func hunk(_ path: String, _ index: Int, staged: Bool, _ git: any GitService) async throws -> Data {
+        guard let hunks = GitHunkPatch(try await git.patch(path, staged: staged)), index < hunks.hunks.count else {
+            throw ContractError.failed("No hunk \(index) in \(path)")
+        }
+        return hunks.patch(for: index)
+    }
+
+    private static func name(_ operation: GitOperation?) -> String {
+        switch operation {
+        case .merge: "merge"
+        case .rebase: "rebase"
+        case .cherryPick: "cherry-pick"
+        case nil: "none"
+        }
+    }
+}
+
+extension ServiceBackend {
+    static let host = ServiceBackend(name: "host", service: { repo in
+        HostGitService(root: repo) { args, stdin, write in
+            let request = ProcessRequest(executable: HostGit.executable, arguments: args, workingDirectory: repo,
+                                         environmentAdditions: HostGitService.environment(write: write), stdin: stdin)
+            return await ProcessRunner.shared.startBuffered(request).wait(timeout: 120)
+        }
+    }, snapshot: { repo in
+        guard await HostGit.run(["rev-parse", "--verify", "-q", "HEAD"], in: repo).outcome.isSuccess else {
+            throw ContractError.notImplemented("SnapshotTransfer needs a commit; step 31 adds empty history")
+        }
+        let plan = try await SnapshotTransfer.preview(root: repo)
+        let commit = try await SnapshotTransfer.capture(plan)
+        return ["snapshot \(commit.value)", "staged-tree \(try await stagedTree(repo))"]
+    })
+
+    /// The live index's tree, written from a copy of the index so the live file isn't touched.
+    private static func stagedTree(_ repo: URL) async throws -> String {
+        let live = await Observer.gitDirectory(repo).appending(path: "index")
+        let copy = FileManager.default.temporaryDirectory.appending(path: "pre-contract-index-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: copy) }
+        try FileManager.default.copyItem(at: live, to: copy)
+        let request = ProcessRequest(executable: HostGit.executable, arguments: ["write-tree"], workingDirectory: repo,
+                                     environmentAdditions: GitRead.environment.merging(["GIT_INDEX_FILE": copy.path]) { $1 })
+        let output = await ProcessRunner.shared.startBuffered(request).wait(timeout: 120)
+        guard output.outcome.isSuccess else { throw ContractError.failed(HostGit.message(output)) }
+        return output.stdoutText.trimmingCharacters(in: .newlines)
+    }
+
+#if PRE_EMBEDDED_GIT
+    static func embedded(emptyConfigDirectory: URL) -> ServiceBackend {
+        GitRepository.ignoreUserConfiguration(emptyDirectory: emptyConfigDirectory)
+        let signature = GitSignature(name: Fixed.name, email: Fixed.email, date: Fixed.date, timeZone: TimeZone(secondsFromGMT: 0))
+        return ServiceBackend(name: "embedded", service: { repo in
+            EmbeddedGitService(root: repo) { _ in signature }
+        }, snapshot: { repo in
+            do {
+                let result = try GitRepository.open(at: repo).snapshot(signature: GitSignature(
+                    name: "Pre", email: "pre@localhost", date: Fixed.date, timeZone: TimeZone(secondsFromGMT: 0)))
+                return ["snapshot \(result.commit)", "staged-tree \(result.stagedTree)"]
+            } catch let error as GitError {
+                throw ContractError.failed(error.description)
+            }
+        })
+    }
+#endif
+}

@@ -7,7 +7,7 @@ One contract governs Git in Pre, whichever backend runs it: host Git on Mac (and
 - `scripts/git-fixtures.sh <dest> [scenario …]` builds disposable repositories. Identity, dates and configuration are fixed (`GIT_CONFIG_GLOBAL=/dev/null`, `GIT_CONFIG_NOSYSTEM=1`, one minute per commit from 2026-01-01Z), so commit IDs come out the same on every run. It replaces only directories it made itself (marked by `pre-fixture` in their Git directory) and stops if anything else is at a scenario's path. Open one in Pre Dev to try the Git UI by hand.
 - `scripts/git-contract.sh [--filter <text>] [--keep] [--record]` builds libgit2 if needed, builds `pre-git-contract` with `PRE_EMBEDDED_GIT=1` in `.build/embedded-git`, and runs every case against both backends. It takes about 45 s. Each backend gets a fresh fixture at the same path, because remote URLs and `.gitmodules` record absolute paths. It prints one row per case, then for each backend: missing required, unsupported optional, failures, deferred. Full output goes to `build/git-contract/results.json`. Exit status 1 means a fail or differs.
 - `--record` stores host results in `Tests/GitContract/host-reference.json`, with fixture paths written as `<work>`. Without it, the run reports whether host Git still matches the reference, which catches fixture nondeterminism and Git version drift. A plain `swift build` also builds a host-only `pre-git-contract`.
-- Cases live in `Sources/PreGitContract/Contract.swift`, adapters in `HostBackend.swift` and `EmbeddedBackend.swift`, and the observer in `Observer.swift`. To add a case, add a scenario function to the fixture script if needed and a `ContractCase` line, then rerun with `--record`.
+- Cases live in `Sources/PreGitContract/Contract.swift` and the observer in `Observer.swift`. `Backends.swift` runs every case through the same `GitService` adapters the apps use (`HostGitService` in EditorCore, `EmbeddedGitService` in PreGit); only snapshots still go around the service. To add a case, add a scenario function to the fixture script if needed and a `ContractCase` line, then rerun with `--record`.
 
 ## How a case is judged
 
@@ -63,16 +63,16 @@ Host Git keeps every extra it has. A backend that lacks a feature must detect it
 
 Embedded Git goes by the attribute alone because a clone of an LFS repository on iPad has `filter=lfs` but no filter configuration (`git lfs install` writes it globally). Committing there would store raw binaries where collaborators expect pointers (`lfs-clone` fixture). Host Git without LFS configuration does the same and commits the raw bytes.
 
-Host Git also lacks a feature when the filter program is missing. With `filter.lfs.required` and no `git-lfs`, even `git status` fails (`git-lfs filter-process: command not found`). The host adapter reports this before writes, as embedded does. Pre on Mac doesn't yet, and step 7 should add that preflight.
+Host Git also lacks a feature when the filter program is missing. With `filter.lfs.required` and no `git-lfs`, even `git status` fails (`git-lfs filter-process: command not found`). `HostGitService` reports this as a limitation and refuses every write before running Git, as embedded does; Pre on Mac shows the message in Changes.
 
 ## Results (2026-12-20)
 
-Git 2.54.0 (Apple Git-157), libgit2 1.9.8 macOS slice, 72 cases.
+Git 2.54.0 (Apple Git-157), libgit2 1.9.8 macOS slice, 75 cases, run through the `GitService` adapters (step 7 added `partial.commit-tracked`, `renames.commit-all` and `partial.discard-hunk`).
 
 | | pass | missing required | unsupported optional | deferred | fail or differs |
 |---|---|---|---|---|---|
-| Host | 66 | 1 | 2 | 3 | 0 |
-| Embedded | 58 | 3 | 8 | 3 | 0 |
+| Host | 69 | 1 | 2 | 3 | 0 |
+| Embedded | 61 | 3 | 8 | 3 | 0 |
 
 - **Host, missing required:** `unborn.snapshot`. `SnapshotTransfer.preview` needs a commit, and step 31 must add empty history.
 - **Host, unsupported optional:** `lfs.status` and `lfs.stage-commit`, because git-lfs isn't installed here.

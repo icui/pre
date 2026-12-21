@@ -1,24 +1,12 @@
 import Foundation
 
-/// Throwing away worktree edits. Tracked files go back to their staged (index) content, so
+/// Confirming worktree discards (`GitService.discard`). Tracked files go back to their staged (index) content, so
 /// staged changes survive; untracked files are moved to the Trash rather than deleted.
 public enum GitDiscard {
-    /// Restores tracked files' worktree from the index. Run with `--literal-pathspecs`.
-    public static func restore(_ changes: [GitChange]) -> [String]? {
-        let paths = changes.filter { !isUntracked($0) && !$0.conflicted && $0.worktree != "." }
-            .flatMap { change in
-                change.worktree == "R" ? [change.original, change.path].compactMap { $0 } : [change.path]
-            }
-        return paths.isEmpty ? nil : ["restore", "--worktree", "--"] + paths
-    }
-
     /// Untracked files, which have nothing to restore and go to the Trash instead.
     public static func untracked(_ changes: [GitChange]) -> [String] {
         changes.filter(isUntracked).map(\.path)
     }
-
-    /// Reverses one unstaged hunk in the worktree: `git apply -R -` with the hunk patch.
-    public static let hunkArguments = ["apply", "-R", "--whitespace=nowarn", "-"]
 
     private static func isUntracked(_ change: GitChange) -> Bool { change.worktree == "?" }
 

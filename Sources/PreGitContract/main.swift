@@ -58,9 +58,9 @@ try FileManager.default.createDirectory(at: workDir, withIntermediateDirectories
 let emptyConfig = workDir.appending(path: "empty-config", directoryHint: .isDirectory)
 try FileManager.default.createDirectory(at: emptyConfig, withIntermediateDirectories: true)
 
-var backends: [any GitContractBackend] = [HostBackend()]
+var backends: [any GitContractBackend] = [ServiceBackend.host]
 #if PRE_EMBEDDED_GIT
-backends.append(EmbeddedBackend(emptyConfigDirectory: emptyConfig))
+backends.append(ServiceBackend.embedded(emptyConfigDirectory: emptyConfig))
 #else
 print("Embedded Git isn't built into this binary; run scripts/git-contract.sh for both backends.")
 #endif

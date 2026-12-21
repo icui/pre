@@ -199,6 +199,32 @@ extension WorkspaceWindowModel {
                          environmentAdditions: GitRead.environment, refreshStatus: false)
     }
 
+    /// Git for this window's repository: host Git through the window's process runner and
+    /// login-shell environment.
+    var gitService: (any GitService)? {
+        guard let root = git?.root else { return nil }
+        return HostGitService(root: root, searchPath: { await AppEnvironmentStore.shared.environment()["PATH"] ?? "" }) { args, stdin, write in
+            await self.runProcess("git", arguments: args, workingDirectory: root,
+                                  environmentAdditions: HostGitService.environment(write: write), stdin: stdin, refreshStatus: false)
+        }
+    }
+
+    /// A Git write the user asked for, through the Git service. Refreshes status when done and
+    /// shows Git's message, or the limitation that refused the write, when it fails.
+    @discardableResult
+    func runGitWrite<T>(_ body: (any GitService) async throws -> T) async -> T? {
+        guard let service = gitService else { return nil }
+        defer { refreshGit() }
+        do {
+            let result = try await body(service)
+            gitActionError = nil
+            return result
+        } catch {
+            gitActionError = (error as? GitServiceError)?.message ?? error.localizedDescription
+            return nil
+        }
+    }
+
     /// A Git command the user asked for. Unlike background reads it may take the index lock;
     /// it refreshes status when done and reports Git's message if it fails.
     @discardableResult
@@ -596,9 +622,7 @@ extension WorkspaceWindowModel {
         isCommitting = true
         Task {
             defer { isCommitting = false }
-            if let prepare = plan.prepare, await !runGitAction(prepare) { return }
-            guard await runGitAction(plan.arguments, stdin: GitCommit.message(message)) else { return }
-            let made = await gitCommand(["rev-parse", "HEAD"], at: git.root).stdoutText.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard let made = await runGitWrite({ try await $0.commit(message, plan.request) }) else { return }
             lastCommit = MadeCommit(hash: made, previous: previous, message: message, amended: options.amend)
             if commitMessage == message { commitMessage = "" }
             clearAutoCommitMessage()
@@ -736,7 +760,7 @@ extension WorkspaceWindowModel {
                            information: "The branch goes back to where it was before, and conflict resolutions are lost.",
                            confirmTitle: "Abort") { [weak self] in
             Task {
-                guard let self, await self.runGitAction(operation.abortArguments) else { return }
+                guard let self, await self.runGitWrite({ try await $0.abortOperation() }) != nil else { return }
                 if self.commitMessage == self.mergePrefill { self.commitMessage = "" }
                 self.mergePrefill = nil
             }
@@ -744,8 +768,8 @@ extension WorkspaceWindowModel {
     }
 
     func continueOperation() {
-        guard let args = git?.operation?.continueArguments else { return }
-        Task { await runGitAction(args) }
+        guard git?.operation?.continueArguments != nil else { return }
+        Task { await runGitWrite { try await $0.continueOperation() } }
     }
 
     /// Checking Amend fills an empty field with the last commit's message; unchecking takes
@@ -815,17 +839,17 @@ extension WorkspaceWindowModel {
             alert.addButton(withTitle: "Mark Resolved")
             guard alert.runModal() == .alertSecondButtonReturn else { return }
         }
-        Task { await runGitAction(GitIndexCommand.stage(changes)) }
+        Task { await runGitWrite { try await $0.stage(changes) } }
     }
 
     func unstage(_ changes: [GitChange]) {
-        guard let git, !changes.isEmpty else { return }
-        Task { await runGitAction(GitIndexCommand.unstage(changes, hasHead: git.status.oid != "(initial)")) }
+        guard !changes.isEmpty else { return }
+        Task { await runGitWrite { try await $0.unstage(changes) } }
     }
 
     func switchBranch(_ name: String) {
         guard name != git?.status.branch else { return }
-        Task { await runGitAction(GitBranch.switchArguments(name)) }
+        Task { await runGitWrite { try await $0.switchBranch(name) } }
     }
 
     /// Merges `name` into the current branch. Conflicts leave Git mid-merge, which Changes shows.
@@ -904,11 +928,8 @@ extension WorkspaceWindowModel {
             guard response == .alertFirstButtonReturn else { return }
             MainActor.assumeIsolated {
                 guard let self else { return }
-                guard let args = GitBranch.createArguments(field.stringValue) else {
-                    self.gitActionError = "“\(field.stringValue)” is not a valid branch name."
-                    return
-                }
-                Task { await self.runGitAction(args) }
+                let name = field.stringValue
+                Task { await self.runGitWrite { try await $0.createBranch(name) } }
             }
         }
         if let window { alert.beginSheetModal(for: window, completionHandler: handle) } else { handle(alert.runModal()) }
@@ -994,7 +1015,7 @@ extension WorkspaceWindowModel {
         confirmDestructive(prompt) { [weak self] in
             guard let self else { return }
             Task {
-                if let args = GitDiscard.restore(changes) { await self.runGitAction(args) }
+                await self.runGitWrite { try await $0.discard(changes) }
                 var failures: [String] = []
                 for path in GitDiscard.untracked(changes) {
                     do { try FileManager.default.trashItem(at: root.appending(path: path), resultingItemURL: nil) }
@@ -1009,7 +1030,7 @@ extension WorkspaceWindowModel {
     /// Asks, then reverses one unstaged hunk in the file on disk.
     func discardHunk(_ patch: Data, file: String) {
         confirmDestructive(GitDiscard.hunkPrompt(file: file)) { [weak self] in
-            Task { await self?.runGitAction(GitDiscard.hunkArguments, stdin: patch) }
+            Task { await self?.runGitWrite { try await $0.discardHunk(patch) } }
         }
     }
 
@@ -1515,11 +1536,9 @@ private struct HunkDiffContent: View {
                 String(decoding: hunks.hunks[index], as: UTF8.self)
             }
             Button(entry.detail == "Staged" ? "Unstage Hunk" : "Stage Hunk") {
-                let reverse = entry.detail == "Staged" ? ["-R"] : []
-                Task {
-                    await model.runGitAction(["apply", "--cached", "--whitespace=nowarn"] + reverse + ["-"],
-                                             stdin: hunks.patch(for: index))
-                }
+                let reverse = entry.detail == "Staged"
+                let patch = hunks.patch(for: index)
+                Task { await model.runGitWrite { try await $0.applyToIndex(patch, reverse: reverse) } }
             }
             .controlSize(.small)
             if entry.detail == "Unstaged" {

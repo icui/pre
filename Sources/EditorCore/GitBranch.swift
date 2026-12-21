@@ -14,11 +14,6 @@ public enum GitBranch {
         }
     }
 
-    /// Switches to an existing local branch. `--` keeps the name from being read as an option.
-    public static func switchArguments(_ name: String) -> [String] {
-        ["switch", "--no-guess", "--", name]
-    }
-
     /// Creates a branch at `startPoint` (HEAD when nil) and switches to it, carrying local
     /// changes along. Returns nil for an empty name, or a name or start point Git would read as an option.
     public static func createArguments(_ name: String, startPoint: String? = nil) -> [String]? {

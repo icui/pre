@@ -1,14 +1,7 @@
 import Foundation
 
-/// Committing what is staged. The message goes through stdin (`-F -`), so it can be any
-/// length, span lines or begin with a dash. Run with `--literal-pathspecs`.
+/// Committing: what the commit box offers and why it may be unavailable.
 public enum GitCommit {
-    public static let arguments = ["commit", "--quiet", "--cleanup=whitespace", "-F", "-"]
-
-    public static func message(_ text: String) -> Data {
-        Data(text.utf8)
-    }
-
     /// Why Commit is unavailable, or nil when it can run.
     public static func blocker(message: String, status: GitStatus) -> String? {
         if status.changes.contains(where: \.conflicted) { return "Resolve conflicts before committing." }
@@ -77,11 +70,10 @@ public struct CommitHead: Equatable, Sendable {
 
 /// Exactly what pressing the commit button will do, worked out from the status and options.
 public struct CommitPlan: Equatable, Sendable {
+    /// What the commit takes in, for `GitService.commit`.
+    public let request: GitCommitRequest
     /// The resolved scope; never `automatic`.
-    public let scope: CommitScope
-    /// Run before the commit (`add --all` for new files); nil when not needed.
-    public let prepare: [String]?
-    public let arguments: [String]
+    public var scope: CommitScope { request.scope }
     /// Why the button is disabled, or nil.
     public let blocker: String?
     /// One line saying what will be committed.
@@ -113,13 +105,6 @@ extension GitCommit {
         case .tracked: tracked.count
         case .all: tracked.count + untracked.count
         }
-
-        var arguments = ["commit", "--quiet", "--cleanup=whitespace"]
-        if scope == .tracked { arguments.append("--all") }
-        if amend { arguments.append("--amend") }
-        if options.signOff { arguments.append("--signoff") }
-        if options.skipHooks { arguments.append("--no-verify") }
-        arguments += ["-F", "-"]
 
         let blocker: String? = if status.changes.contains(where: \.conflicted) {
             "Resolve conflicts before committing."
@@ -158,8 +143,8 @@ extension GitCommit {
             }
         }
         let title = amend ? "Amend" : merging ? "Commit Merge" : scope == .staged ? "Commit" : "Commit All"
-        return CommitPlan(scope: scope, prepare: scope == .all ? ["add", "--all"] : nil, arguments: arguments,
-                          blocker: blocker, summary: summary, buttonTitle: title, fileCount: count)
+        let request = GitCommitRequest(scope: scope, amend: amend, signOff: options.signOff, skipHooks: options.skipHooks)
+        return CommitPlan(request: request, blocker: blocker, summary: summary, buttonTitle: title, fileCount: count)
     }
 
     /// Moves the branch back to `previous` after a commit made in Pre, keeping its changes
@@ -182,6 +167,22 @@ extension GitCommit {
         let short = String(hash.prefix(7))
         return subject.isEmpty ? "Revert to \(short)" : "Revert to \(short) (\(subject))"
     }
+}
+
+extension GitCommitRequest {
+    /// Host Git's commit arguments. The message goes on stdin (`-F -`), so it can be any length,
+    /// span lines or begin with a dash.
+    public var arguments: [String] {
+        var arguments = ["commit", "--quiet", "--cleanup=whitespace"]
+        if scope == .tracked { arguments.append("--all") }
+        if amend { arguments.append("--amend") }
+        if signOff { arguments.append("--signoff") }
+        if skipHooks { arguments.append("--no-verify") }
+        return arguments + ["-F", "-"]
+    }
+
+    /// Run before the commit (`add --all` for new files); nil when not needed.
+    public var prepare: [String]? { scope == .all ? ["add", "--all"] : nil }
 }
 
 extension GitStatus {

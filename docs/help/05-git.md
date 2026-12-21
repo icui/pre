@@ -18,6 +18,8 @@ Choose what **Commit** includes from the menu beside the commit field (Pre remem
 | **All Tracked Changes** | Every modified or deleted tracked file |
 | **All Including New Files** | Tracked changes plus untracked files |
 
+If the repository uses a Git filter whose program isn't installed, such as Git LFS without `git-lfs`, Pre doesn't stage, commit, discard or switch branches. Changes shows which program is missing. Install it and try again.
+
 ## Diff layout (Split and Unified)
 
 Diff views — working changes, file comparisons, commits, branch changes, and chat change reviews — support both a GitHub-style **Split** (side-by-side two-column) layout and a single-column **Unified** layout.

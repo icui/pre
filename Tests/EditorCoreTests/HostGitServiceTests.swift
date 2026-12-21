@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import EditorCore
 
-@Suite struct GitIndexCommandTests {
+@Suite struct HostGitServiceTests {
     private func git(_ args: [String], in dir: URL, stdin: Data? = nil) async -> ProcessOutput {
         let request = ProcessRequest(executable: "/usr/bin/git", arguments: ["--literal-pathspecs"] + args,
                                      workingDirectory: dir,
@@ -11,6 +11,15 @@ import Testing
                                                             "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t",
                                                             "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"], stdin: stdin)
         return await ProcessRunner.shared.startBuffered(request).wait()
+    }
+
+    private func service(_ dir: URL) -> HostGitService {
+        HostGitService(root: dir) { args, stdin, _ in await git(Array(args.dropFirst()), in: dir, stdin: stdin) }
+    }
+
+    /// Runs a service write and returns Git's message when it fails.
+    private func failure(_ body: () async throws -> Void) async -> String? {
+        do { try await body(); return nil } catch { return "\(error)" }
     }
 
     private func status(_ dir: URL) async -> [String: String] {
@@ -52,25 +61,22 @@ import Testing
         #expect(await status(dir) == ["-dual *.txt": "MM", "new.txt": "R.", "-untracked": ".?"])
 
         // Unstaging the staged half keeps the worktree edit.
-        var output = await git(GitIndexCommand.unstage(await change("-dual *.txt", in: dir), hasHead: true), in: dir)
-        #expect(output.outcome.isSuccess, "\(output.stderrText)")
+        let repo = service(dir)
+        #expect(await failure { try await repo.unstage([await change("-dual *.txt", in: dir)]) } == nil)
         #expect(await status(dir)["-dual *.txt"] == ".M")
         #expect(try String(contentsOf: dir.appending(path: "-dual *.txt"), encoding: .utf8) == "a\nb\nc\n")
 
-        output = await git(GitIndexCommand.stage(await change("-dual *.txt", in: dir)), in: dir)
-        #expect(output.outcome.isSuccess, "\(output.stderrText)")
+        #expect(await failure { try await repo.stage([await change("-dual *.txt", in: dir)]) } == nil)
         #expect(await status(dir)["-dual *.txt"] == "M.")
 
         // Unstaging a rename restores both paths in the index.
-        output = await git(GitIndexCommand.unstage(await change("new.txt", in: dir), hasHead: true), in: dir)
-        #expect(output.outcome.isSuccess, "\(output.stderrText)")
+        #expect(await failure { try await repo.unstage([await change("new.txt", in: dir)]) } == nil)
         #expect(await status(dir)["old.txt"] == ".D")
         #expect(await status(dir)["new.txt"] == ".?")
 
         // Staging a deletion and an untracked file in one command.
         let changes = [await change("old.txt", in: dir), await change("new.txt", in: dir), await change("-untracked", in: dir)]
-        output = await git(GitIndexCommand.stage(changes), in: dir)
-        #expect(output.outcome.isSuccess, "\(output.stderrText)")
+        #expect(await failure { try await repo.stage(changes) } == nil)
         let staged = await status(dir)
         #expect(staged["new.txt"] == "R." && staged["-untracked"] == "A.")
     }
@@ -107,8 +113,8 @@ import Testing
         try write("a\n", "first.txt", in: dir)
         _ = await git(["add", "--", "first.txt"], in: dir)
         #expect(await status(dir) == ["first.txt": "A."])
-        let output = await git(GitIndexCommand.unstage(await change("first.txt", in: dir), hasHead: false), in: dir)
-        #expect(output.outcome.isSuccess, "\(output.stderrText)")
+        let change = await change("first.txt", in: dir)
+        #expect(await failure { try await service(dir).unstage([change]) } == nil)
         #expect(await status(dir) == ["first.txt": ".?"])
     }
 
@@ -127,13 +133,33 @@ import Testing
 
         let changes = [await change(name, in: dir), await change("-new", in: dir)]
         #expect(GitDiscard.untracked(changes) == ["-new"])
-        let args = try #require(GitDiscard.restore(changes))
-        #expect(!args.contains("-new"))
-        let output = await git(args, in: dir)
-        #expect(output.outcome.isSuccess, "\(output.stderrText)")
+        #expect(await failure { try await service(dir).discard(changes) } == nil)
         #expect(await status(dir) == [name: "M.", "-new": ".?"])
         #expect(try String(contentsOf: dir.appending(path: name), encoding: .utf8) == "a\nstaged\n")
-        #expect(GitDiscard.restore([await change("-new", in: dir)]) == nil)
+    }
+
+    @Test func refusesWritesOnlyWhenAFilterProgramIsMissing() async throws {
+        let dir = try await makeRepo()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try FileManager.default.createDirectory(at: dir.appending(path: "assets"), withIntermediateDirectories: true)
+        try write("*.txt filter=passthrough\n", ".gitattributes", in: dir)
+        try write("*.bin filter=missing\n", "assets/.gitattributes", in: dir)
+        _ = await git(["config", "filter.passthrough.clean", "cat"], in: dir)
+        _ = await git(["add", "--", ".gitattributes"], in: dir)
+        try write("a\n", "a.txt", in: dir)
+        let repo = service(dir)
+        // An installed one-word program (`cat`, read with Git's trailing newline) doesn't block writes.
+        #expect(await repo.limitations().isEmpty)
+        #expect(await failure { try await repo.stage([await change("a.txt", in: dir)]) } == nil)
+
+        // A filter named only in a tracked nested .gitattributes, with its program missing, does.
+        _ = await git(["config", "filter.missing.clean", "pre-no-such-filter-program"], in: dir)
+        _ = await git(["add", "--", "assets/.gitattributes"], in: dir)
+        try write("raw\n", "assets/x.bin", in: dir)
+        #expect(await repo.limitations() == ["Filter program not installed: missing (pre-no-such-filter-program)"])
+        let refused = await failure { try await repo.stage([await change("assets/x.bin", in: dir)]) }
+        #expect(refused?.contains("pre-no-such-filter-program") == true)
+        #expect(await status(dir)["assets/x.bin"] == ".?")
     }
 
     @Test func discardsOneUnstagedHunk() async throws {
@@ -148,8 +174,7 @@ import Testing
         let diff = await git(["diff", "--", name], in: dir)
         let hunks = try #require(GitHunkPatch(diff.stdout))
         try #require(hunks.hunks.count == 2)
-        let output = await git(GitDiscard.hunkArguments, in: dir, stdin: hunks.patch(for: 0))
-        #expect(output.outcome.isSuccess, "\(output.stderrText)")
+        #expect(await failure { try await service(dir).discardHunk(hunks.patch(for: 0)) } == nil)
         #expect(try String(contentsOf: dir.appending(path: name), encoding: .utf8) == base + "last\n")
     }
 
@@ -180,8 +205,7 @@ import Testing
         #expect(GitCommit.blocker(message: message, status: parsed) == nil)
         #expect(GitCommit.blocker(message: " \n ", status: parsed) == "Enter a commit message.")
 
-        let result = await git(GitCommit.arguments, in: dir, stdin: GitCommit.message(message))
-        #expect(result.outcome.isSuccess)
+        #expect(await failure { _ = try await service(dir).commit(message, GitCommitRequest()) } == nil)
         #expect(await status(dir) == ["unstaged.txt": ".M"])
         let files = await git(["show", "--name-only", "--format=", "HEAD"], in: dir)
         #expect(files.stdoutText == "staged.txt\n")
@@ -200,8 +224,7 @@ import Testing
         let dir = try await makeRepo()
         try write("a\n", "a.txt", in: dir)
         _ = await git(["add", "--", "a.txt"], in: dir)
-        let result = await git(GitCommit.arguments, in: dir, stdin: GitCommit.message("Initial"))
-        #expect(result.outcome.isSuccess)
+        #expect(await failure { _ = try await service(dir).commit("Initial", GitCommitRequest()) } == nil)
         #expect(await status(dir).isEmpty)
     }
 
@@ -212,8 +235,8 @@ import Testing
         _ = await git(["commit", "-q", "-m", "base"], in: dir)
         _ = await git(["branch", "-M", "main"], in: dir)
 
-        let create = await git(GitBranch.createArguments(" feature/x ")!, in: dir)
-        #expect(create.outcome.isSuccess)
+        let repo = service(dir)
+        #expect(await failure { try await repo.createBranch(" feature/x ") } == nil)
         #expect(await git(["branch", "--show-current"], in: dir).stdoutText == "feature/x\n")
         #expect(GitBranch.names(await git(GitBranch.listArguments, in: dir).stdout) == ["feature/x", "main"])
 
@@ -221,19 +244,16 @@ import Testing
         try write("on feature\n", "a.txt", in: dir)
         _ = await git(["commit", "-q", "-am", "feature"], in: dir)
         try write("local\n", "a.txt", in: dir)
-        let blocked = await git(GitBranch.switchArguments("main"), in: dir)
-        #expect(!blocked.outcome.isSuccess)
-        #expect(blocked.stderrText.contains("would be overwritten"))
+        #expect(await failure { try await repo.switchBranch("main") }?.contains("would be overwritten") == true)
 
         _ = await git(["checkout", "--", "a.txt"], in: dir)
-        #expect(await git(GitBranch.switchArguments("main"), in: dir).outcome.isSuccess)
+        #expect(await failure { try await repo.switchBranch("main") } == nil)
         #expect(await git(["branch", "--show-current"], in: dir).stdoutText == "main\n")
     }
 
     @Test func rejectsBranchNamesGitWouldReadAsOptions() {
         #expect(GitBranch.createArguments("  ") == nil)
         #expect(GitBranch.createArguments("-f") == nil)
-        #expect(GitBranch.switchArguments("-f") == ["switch", "--no-guess", "--", "-f"])
     }
 
     @Test func listsAndDeletesBranchesRefusingUnmergedUntilForced() async throws {
@@ -265,9 +285,8 @@ import Testing
         let output = await git(["status", "--porcelain=v2", "-z", "--branch", "-uall"], in: dir)
         let plan = GitCommit.plan(message: message, status: GitStatus(porcelain: output.stdout), options: options, head: head)
         try #require(plan.blocker == nil, "\(plan.blocker ?? "")")
-        if let prepare = plan.prepare { #expect(await git(prepare, in: dir).outcome.isSuccess) }
-        let result = await git(plan.arguments, in: dir, stdin: GitCommit.message(message))
-        #expect(result.outcome.isSuccess, "\(result.stderrText)")
+        let error = await failure { _ = try await service(dir).commit(message, plan.request) }
+        #expect(error == nil, "\(error ?? "")")
         return plan
     }
 

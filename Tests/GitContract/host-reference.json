@@ -174,7 +174,7 @@
       ]
     },
     "lfs.stage-commit" : {
-      "detail" : "Filter program not installed: lfs (git-lfs)",
+      "detail" : "Filter program not installed: lfs (git-lfs) — git-lfs filter-process: git-lfs: command not found\nfatal: the remote end hung up unexpectedly",
       "status" : "unsupported"
     },
     "lfs.status" : {
@@ -335,6 +335,25 @@
 
       ]
     },
+    "partial.commit-tracked" : {
+      "detail" : "",
+      "state" : [
+        "HEAD -> refs/heads/main",
+        "ref refs/heads/main 8d98b52cd2295a3fd01afcef51bc38bd2efb1f84",
+        "index 100644 b768bc4294f4948f4e36a8307491a520fc94933c 0 file.txt",
+        "index 100644 c23f0689b742f625465f099c47cd674ed69e60ee 0 other.txt",
+        "index 100644 07d44e579bbd9318d1fd6c91d387248d8ab8b120 0 staged.txt",
+        "file file.txt file 2fa6fd4c5f6171cb",
+        "file other.txt file 7a6c30c915d2d0c6",
+        "file staged.txt file a971c227f83f21fb",
+        "operation none",
+        "fsck ok"
+      ],
+      "status" : "pass",
+      "value" : [
+
+      ]
+    },
     "partial.discard" : {
       "detail" : "",
       "state" : [
@@ -345,6 +364,25 @@
         "index 100644 07d44e579bbd9318d1fd6c91d387248d8ab8b120 0 staged.txt",
         "file file.txt file 28ee25a071174ebc",
         "file other.txt file 7e4fa2eb8c7ac089",
+        "file staged.txt file a971c227f83f21fb",
+        "operation none",
+        "fsck ok"
+      ],
+      "status" : "pass",
+      "value" : [
+
+      ]
+    },
+    "partial.discard-hunk" : {
+      "detail" : "",
+      "state" : [
+        "HEAD -> refs/heads/main",
+        "ref refs/heads/main c7eb27580eecd2589f83068e10c9241ebb7ce382",
+        "index 100644 c5974eae084898e0876272a057e80e569160a7ce 0 file.txt",
+        "index 100644 e45c9c2666d44e0327c1f9c239a74c508336053e 0 other.txt",
+        "index 100644 07d44e579bbd9318d1fd6c91d387248d8ab8b120 0 staged.txt",
+        "file file.txt file 28ee25a071174ebc",
+        "file other.txt file 7a6c30c915d2d0c6",
         "file staged.txt file a971c227f83f21fb",
         "operation none",
         "fsck ok"
@@ -1006,6 +1044,29 @@
         "index 100644 88c824225438fa160fbc56641714f2a7f468e4b1 0 mode.sh",
         "index 100644 624b469cb073d1245cfe818f6622ed2fa7b74606 0 moved/renamed.txt",
         "index 100644 fa2da6e55caa540725b55c04d13f1e42b4c725ce 0 new-name.txt",
+        "file added.txt file 3428719b7688c78a",
+        "file mode.sh exec 223c61395ac7b499",
+        "file moved/renamed.txt file a50d6ef356a5f0df",
+        "file new-name.txt file e71d970d34a50031",
+        "file untracked.txt file 528eee7ba2c0adea",
+        "operation none",
+        "fsck ok"
+      ],
+      "status" : "pass",
+      "value" : [
+
+      ]
+    },
+    "renames.commit-all" : {
+      "detail" : "",
+      "state" : [
+        "HEAD -> refs/heads/main",
+        "ref refs/heads/main f76025164666d9b08cb613ee49fa09fad71d3bc1",
+        "index 100644 d5f7fc3f74f7dec08280f370a975b112e8f60818 0 added.txt",
+        "index 100755 88c824225438fa160fbc56641714f2a7f468e4b1 0 mode.sh",
+        "index 100644 f8b6f0a447a654dc0ab290ddc39f1dc9ebd18826 0 moved/renamed.txt",
+        "index 100644 fa2da6e55caa540725b55c04d13f1e42b4c725ce 0 new-name.txt",
+        "index 100644 5a72eb2edc5d0da32ff615d210d6fa90c31ed940 0 untracked.txt",
         "file added.txt file 3428719b7688c78a",
         "file mode.sh exec 223c61395ac7b499",
         "file moved/renamed.txt file a50d6ef356a5f0df",

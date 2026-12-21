@@ -6,6 +6,14 @@ public struct GitChange: Equatable, Sendable {
     public let index: Character
     public let worktree: Character
     public let conflicted: Bool
+
+    public init(path: String, original: String?, index: Character, worktree: Character, conflicted: Bool) {
+        self.path = path
+        self.original = original
+        self.index = index
+        self.worktree = worktree
+        self.conflicted = conflicted
+    }
 }
 
 public struct GitStatus: Equatable, Sendable {
@@ -15,6 +23,15 @@ public struct GitStatus: Equatable, Sendable {
     /// The upstream branch, such as `origin/main`; empty when none is set.
     public var upstream = ""
     public var changes: [GitChange] = []
+
+    /// `branch` is `(detached)` and `oid` `(initial)` as porcelain v2 spells them; `tracking` is `+ahead -behind`.
+    public init(branch: String, oid: String, upstream: String = "", tracking: String = "", changes: [GitChange] = []) {
+        self.branch = branch
+        self.oid = oid
+        self.upstream = upstream
+        self.tracking = tracking
+        self.changes = changes
+    }
 
     public init(porcelain: Data) {
         var records = porcelain.split(separator: 0).makeIterator()

@@ -80,6 +80,6 @@ if hasLibgit2 {
     package.targets += [
         .binaryTarget(name: "libgit2", path: libgit2Path),
         .target(name: "PreGitShim", dependencies: ["libgit2"]),
-        .target(name: "PreGit", dependencies: ["libgit2", "PreGitShim"])
+        .target(name: "PreGit", dependencies: ["libgit2", "PreGitShim", "EditorCore"])
     ]
 }

@@ -9,6 +9,10 @@ Run every Git command with `GIT_TERMINAL_PROMPT=0` and no stdin so a credential 
 
 Keep GitHub state specific to the selected remote and host. Probe gh presence and `gh auth status --hostname <host>` separately. Use `--json` output for PR data, surface actionable command failures, and preserve the typed title and body if submission fails. Without gh, or when signed out, local Git must work unchanged. Exercise remote writes with a local bare Git remote or a fixture gh.
 
+## Git service
+
+`GitService` (`EditorCore/GitService.swift`) is the one Git interface both clients use: structured status, operation, history, diffs and patches, branches and conflicts, and the writes (stage, unstage, apply a hunk to the index, discard a hunk, commit with a `GitCommitRequest`, create and switch branches, discard, abort, continue). Writes throw `GitServiceError`: `refused` (a limitation, nothing written), `failed` (Git's message) or `unsupported` (this backend lacks it). `HostGitService` builds every argument list and takes a run closure, so the Mac passes its own process runner (`WorkspaceWindowModel.gitService`, `runGitWrite`); `EmbeddedGitService` (PreGit) opens the repository per call. Add new contract operations to the protocol and both adapters, not to view code. Remotes, merge, cherry-pick, branch delete, undo, revert-to and worktrees still build arguments in the Mac app.
+
 ## Git contract
 
 Required Git behavior shared by host and embedded Git, the optional host features, disposable fixtures (`scripts/git-fixtures.sh`) and the backend comparison harness (`scripts/git-contract.sh`, cases in `Sources/PreGitContract/Contract.swift`) are in [references/git-contract.md](references/git-contract.md). When a Git operation is added or changed on either backend, add or update its contract case and rerun the harness; rerecord the host reference with `--record` when host behavior intentionally changes.
