@@ -179,6 +179,8 @@ final class SwipeController: ObservableObject {
     private var closingRowIDs: Set<SmartEntry.ID> = []
     private var closingGenerations: [SmartEntry.ID: Int] = [:]
     private static let slideOutOffset = -420.0
+    private static let rightNudgeScale = 0.25
+    private static let maxRightNudge = 8.0
 
     private(set) var swipingID: SmartEntry.ID?
     /// Set throughout a left swipe (including spring-back and revealed actions) so the row's
@@ -1129,8 +1131,9 @@ final class SwipeController: ObservableObject {
             guard popup == nil, paneFrames[id] != nil, let entry = entryLookup(id) else { return false }
             perform = { self.presentPopup(entry) }
         case let .peek(id, mode):
-            guard leftSwipingID == nil, offset == 0, let entry = entryLookup(id) else { return false }
+            guard leftSwipingID == nil, offset >= 0, let entry = entryLookup(id) else { return false }
             perform = {
+                if self.offset > 0 || self.swipingID != nil { self.springBack() }
                 if mode != nil { self.clearGitBadgeHover(for: id) }
                 self.presentPopup(entry, from: self.rowFrames[id], peekMode: mode)
             }
@@ -1171,7 +1174,17 @@ final class SwipeController: ObservableObject {
     }
 
     private func track(_ tracker: SwipeTracker, id: SmartEntry.ID, canOpen: Bool) {
-        if canOpen, tracker.travelX > 0, leftSwipingID == nil, offset == 0 { return }
+        if canOpen, tracker.travelX > 0, leftSwipingID == nil {
+            guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+            let nextOffset = min(tracker.travelX * Self.rightNudgeScale, Self.maxRightNudge)
+            guard nextOffset != offset || swipingID != id else { return }
+            springGeneration += 1
+            swipingID = id
+            offset = nextOffset
+            progress = 0
+            syncRowStates()
+            return
+        }
         let actions = swipeActions(id)
         let revealWidth = actions.map(SwipeActionMetrics.revealWidth)
         let nextOffset = revealWidth.map { tracker.leftRevealOffset(revealWidth: $0) }
