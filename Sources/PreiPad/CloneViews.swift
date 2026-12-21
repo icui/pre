@@ -1,0 +1,145 @@
+#if os(iOS)
+import EditorCore
+import SwiftUI
+#if canImport(PreGit)
+import PreGit
+#endif
+
+/// Clones an HTTPS repository into a new project in On My iPad › Pre with embedded Git.
+struct CloneRepositoryView: View {
+    @EnvironmentObject private var model: IPadModel
+    @Environment(\.dismiss) private var dismiss
+    let opened: (Identity<Workspace>) -> Void
+
+    @State private var url = ""
+    @State private var name = ""
+    @State private var nameEdited = false
+    @State private var user = ""
+    @State private var secret = ""
+    @State private var isCloning = false
+    @State private var error: String?
+    @State private var signInNote: String?
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("https://github.com/owner/repository.git", text: $url)
+                        .keyboardType(.URL)
+                        .textContentType(.URL)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .onChange(of: url) { _, value in if !nameEdited { name = Self.folderName(value) } }
+                        .accessibilityIdentifier("PreCloneURL")
+                    TextField("Project name", text: Binding(get: { name }, set: { name = $0; nameEdited = true }))
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                } header: {
+                    Text("Repository")
+                } footer: {
+                    Text("HTTPS repositories. The project appears in On My iPad › Pre.")
+                }
+                Section {
+                    TextField("User name", text: $user)
+                        .textContentType(.username)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                    SecureField("Password or access token", text: $secret)
+                } header: {
+                    Text("Sign In")
+                } footer: {
+                    Text(signInNote ?? "Only for private repositories. Leave empty to use credentials saved for this server. Pre saves new ones in this iPad’s Keychain once the clone works.")
+                }
+                if let error {
+                    Section { Text(error).foregroundStyle(.red) }
+                }
+            }
+            .navigationTitle("Clone Repository")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }.disabled(isCloning)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    if isCloning {
+                        ProgressView()
+                    } else {
+                        Button("Clone") { clone() }
+                            .disabled(url.trimmingCharacters(in: .whitespaces).isEmpty || name.trimmingCharacters(in: .whitespaces).isEmpty)
+                    }
+                }
+            }
+            .interactiveDismissDisabled(isCloning)
+        }
+    }
+
+    private func clone() {
+        error = nil
+        isCloning = true
+        let typed = user.trimmingCharacters(in: .whitespacesAndNewlines)
+        let credential = typed.isEmpty || secret.isEmpty ? nil : GitCredentialRequest.Entered(user: typed, secret: secret)
+        Task {
+            let outcome = await model.cloneRepository(from: url, named: name, credential: credential)
+            isCloning = false
+            switch outcome {
+            case .cloned:
+                if let id = model.selectedProject { opened(id) }
+                dismiss()
+            case .failed(let message):
+                error = message
+            case .needsCredentials(let host, let refused):
+                secret = ""
+                error = refused ? "\(host) refused these credentials." : "\(host) needs a user name and access token."
+                signInNote = "Enter the user name and a password or access token for \(host)."
+            }
+        }
+    }
+
+    /// `https://host/owner/repo.git` → `repo`.
+    static func folderName(_ url: String) -> String {
+        var last = url.trimmingCharacters(in: .whitespacesAndNewlines).split(separator: "/").last.map(String.init) ?? ""
+        if last.hasSuffix(".git") { last.removeLast(4) }
+        return last.contains(":") ? "" : last
+    }
+}
+
+/// Settings › Git Credentials: servers with a saved user name and token, each removable.
+struct GitCredentialsSection: View {
+    @State private var entries: [(key: String, user: String)] = []
+    @State private var error: String?
+
+    var body: some View {
+        #if canImport(PreGit)
+        Section {
+            if entries.isEmpty {
+                Text("None saved").foregroundStyle(.secondary)
+            }
+            ForEach(entries, id: \.key) { entry in
+                LabeledContent(entry.key, value: entry.user)
+                    .swipeActions {
+                        Button("Remove", role: .destructive) { remove(entry.key) }
+                    }
+                    .contextMenu {
+                        Button("Remove", systemImage: "trash", role: .destructive) { remove(entry.key) }
+                    }
+            }
+            if let error { Text(error).foregroundStyle(.red) }
+        } header: {
+            Text("Git Credentials")
+        } footer: {
+            Text("User names and access tokens for HTTPS remotes, kept in this iPad’s Keychain. Pre asks again when a server refuses them. Execution hosts keep their own sign-ins.")
+        }
+        .onAppear(perform: reload)
+        #endif
+    }
+
+    #if canImport(PreGit)
+    private func reload() { entries = GitCredentialStore().entries() }
+
+    private func remove(_ key: String) {
+        do { try GitCredentialStore().remove(key: key) } catch { self.error = error.localizedDescription }
+        reload()
+    }
+    #endif
+}
+#endif

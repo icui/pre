@@ -7,12 +7,19 @@ public struct EmbeddedGitService: GitService {
     /// The author and committer for a commit; the default reads `user.name` and `user.email`.
     public typealias Signature = @Sendable (GitRepository) throws -> GitSignature
 
+    /// The credential to offer a server, given the remote URL; nil sends none. Called at most
+    /// once per URL and operation, so refused credentials fail at once instead of looping.
+    public typealias Credentials = @Sendable (_ url: String) -> GitCredential?
+
     public let root: URL
     private let signature: Signature
+    private let credentials: Credentials
 
-    public init(root: URL, signature: @escaping Signature = EmbeddedGitService.configuredSignature) {
+    public init(root: URL, signature: @escaping Signature = EmbeddedGitService.configuredSignature,
+                credentials: @escaping Credentials = { _ in nil }) {
         self.root = root
         self.signature = signature
+        self.credentials = credentials
     }
 
     public static let configuredSignature: Signature = { repository in
@@ -172,9 +179,39 @@ public struct EmbeddedGitService: GitService {
     }
     public func merge(_ branch: String) async throws { throw Self.later("Merging") }
     public func cherryPick(_ ref: String) async throws { throw Self.later("Cherry-picking") }
-    public func fetch() async throws { throw Self.later("Fetching") }
-    public func pull() async throws { throw Self.later("Pulling") }
-    public func push(force: Bool) async throws { throw Self.later("Pushing") }
+
+    // MARK: Remotes
+
+    public func fetch() async throws {
+        try network { repository, transport in try repository.fetchAll(transport: transport) }
+    }
+
+    public func pull() async throws {
+        try network(.checkout) { repository, transport in
+            try repository.pull(transport: transport, committer: { try signature(repository) })
+        }
+    }
+
+    public func push(force: Bool) async throws {
+        do {
+            try network { repository, transport in _ = try repository.push(force: force, transport: transport) }
+        } catch let rejection as GitPushRejection {
+            throw rejection.behind && !force ? GitServiceError.pushRejected(rejection.message) : GitServiceError.failed(rejection.message)
+        }
+    }
+
+    /// Clones `url` into `folder` (which may exist only if empty) and checks out the default branch.
+    /// A failed clone leaves no repository behind.
+    public static func clone(_ url: String, into folder: URL, credentials: @escaping Credentials) async throws {
+        if let problem = GitRemoteURL.problem(url) { throw GitRemoteError.unsupportedURL(problem) }
+        let transport = transport(credentials)
+        do {
+            _ = try GitRepository.clone(url, to: folder, transport: transport)
+        } catch let error as GitError {
+            // libgit2 removes what it wrote into the folder; an empty folder the caller made stays theirs.
+            throw remoteError(error, url: url, transport: transport)
+        }
+    }
 
     public func switchBranch(_ name: String) async throws {
         try write(.checkout) { try $0.switchBranch(name) }
@@ -203,6 +240,42 @@ public struct EmbeddedGitService: GitService {
     }
 
     // MARK: Helpers
+
+    private static func transport(_ credentials: @escaping Credentials) -> GitTransportCallbacks {
+        let transport = GitTransportCallbacks()
+        transport.credentials = { url, attempt in
+            attempt == 1 ? credentials(url).map { ($0.user, $0.secret) } : nil
+        }
+        return transport
+    }
+
+    /// Authentication and certificate failures as `GitRemoteError`, others with libgit2's message.
+    private static func remoteError(_ error: GitError, url: String?, transport: GitTransportCallbacks) -> Error {
+        if let host = transport.untrustedHost ?? (error.isCertificate ? url.map(GitRemoteURL.displayHost) : nil) {
+            return GitRemoteError.untrustedServer(host: host)
+        }
+        if error.isAuthentication, let url, let key = GitRemoteURL.credentialKey(url) {
+            return GitRemoteError.authentication(key: key, url: url)
+        }
+        return GitServiceError.failed(error.message)
+    }
+
+    /// A network operation, refused first when a limitation blocks `kind`.
+    private func network(_ kind: GitWriteKind? = nil, _ body: (GitRepository, GitTransportCallbacks) throws -> Void) throws {
+        let transport = Self.transport(credentials)
+        let repository: GitRepository
+        do { repository = try GitRepository.open(at: root) } catch let error as GitError {
+            throw GitServiceError.refused(GitLimitation.unsupportedRepository(error.message).description)
+        }
+        if let kind, let limitation = try? repository.blockingLimitation(for: kind) {
+            throw GitServiceError.refused(limitation.description)
+        }
+        do { try body(repository, transport) } catch let error as GitError {
+            let url = (try? repository.pushDestination()).flatMap { try? repository.remoteURL($0.remote, push: true) }
+                ?? (try? repository.remotes().first.map { try repository.remoteURL($0) }) ?? nil
+            throw Self.remoteError(error, url: transport.lastCredentialURL ?? url, transport: transport)
+        }
+    }
 
     /// An operation embedded Git gains in a later plan step.
     private static func later(_ what: String) -> GitServiceError {

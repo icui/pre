@@ -86,6 +86,36 @@ enum IPadGitConfirmation: Identifiable {
     }
 }
 
+/// Servers that asked for the typed credentials, recorded from libgit2's callback thread.
+final class GitCredentialKeys: @unchecked Sendable {
+    private let lock = NSLock()
+    private var keys: Set<String> = []
+
+    func insert(_ key: String) { lock.withLock { _ = keys.insert(key) } }
+
+    /// The keys so far, clearing them.
+    func take() -> Set<String> { lock.withLock { defer { keys = [] }; return keys } }
+}
+
+/// A server asking for credentials: shown as a prompt, then `retry` runs the operation again.
+struct GitCredentialRequest: Identifiable {
+    struct Entered: Sendable {
+        var user: String
+        var secret: String
+    }
+
+    /// `scheme://host[:port]`, the Keychain key.
+    let key: String
+    let host: String
+    /// True when credentials were offered and refused, rather than none being stored.
+    let refused: Bool
+    var user: String
+    var secret = ""
+    let retry: @MainActor () -> Void
+
+    var id: String { key }
+}
+
 extension IPadModel: GitChangesModel {
     static let authorNameKey = "PreGitAuthorName"
     static let authorEmailKey = "PreGitAuthorEmail"
@@ -117,7 +147,7 @@ extension IPadModel: GitChangesModel {
         guard let root = git?.root else { return nil }
         let fallbackName = gitAuthorName.trimmingCharacters(in: .whitespacesAndNewlines)
         let fallbackEmail = gitAuthorEmail.trimmingCharacters(in: .whitespacesAndNewlines)
-        return EmbeddedGitService(root: root) { repository in
+        return EmbeddedGitService(root: root, signature: { repository in
             let configName = (try? repository.configString("user.name"))?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             let configEmail = (try? repository.configString("user.email"))?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             let name = configName.isEmpty ? fallbackName : configName
@@ -126,7 +156,7 @@ extension IPadModel: GitChangesModel {
                 throw GitServiceError.failed("Set your Git name and email in Settings before committing.")
             }
             return GitSignature(name: name, email: email)
-        }
+        }, credentials: gitCredentials)
         #else
         return nil
         #endif
@@ -298,7 +328,6 @@ extension IPadModel: GitChangesModel {
 
     // MARK: GitChangesModel (on-device generation not used on iPad yet)
 
-    var remoteAction: String? { nil }
     var commitShortcutEnabled: Bool { true }
     var canGenerateCommitMessages: Bool { false }
     var isGeneratingCommitMessage: Bool { false }
@@ -449,15 +478,161 @@ extension IPadModel: GitChangesModel {
     }
 
     func fetch() {
-        gitActionError = "Remote Fetch, Pull and Push arrive in a later update."
+        Task { await runRemote("Fetching…", retry: { [weak self] in self?.fetch() }, reloadFiles: false) { try await $0.fetch() } }
     }
 
+    /// Fast-forwards, or merges and commits; a conflict leaves the merge in Changes.
     func pull() {
-        gitActionError = "Remote Fetch, Pull and Push arrive in a later update."
+        Task { await runRemote("Pulling…", retry: { [weak self] in self?.pull() }, reloadFiles: true) { try await $0.pull() } }
     }
 
     func push() {
-        gitActionError = "Remote Fetch, Pull and Push arrive in a later update."
+        Task { await runRemote("Pushing…", retry: { [weak self] in self?.push() }, reloadFiles: false) { try await $0.push(force: false) } }
+    }
+
+    /// `--force-with-lease`: replaces the remote branch only while it is where this iPad last saw it.
+    func forcePush() {
+        Task {
+            await runRemote("Force pushing…", retry: { [weak self] in self?.forcePush() }, reloadFiles: false) {
+                try await $0.push(force: true)
+            }
+        }
+    }
+
+    /// Runs one remote command at a time. Refused or missing credentials ask for new ones and
+    /// run it again; a push the remote rejects as behind offers Pull or Force Push. Local work
+    /// is never touched by a failure here.
+    private func runRemote(_ title: String, retry: @escaping @MainActor () -> Void, reloadFiles: Bool,
+                           _ body: @escaping @Sendable (any GitService) async throws -> Void) async {
+        guard remoteAction == nil else { return }
+        guard let service = gitService else {
+            gitActionError = gitRepositoryError ?? "No Git repository is open."
+            return
+        }
+        let root = git?.root
+        let branch = git?.status.branch
+        remoteAction = title
+        gitActionError = nil
+        defer {
+            remoteAction = nil
+            if reloadFiles { refreshContents() } else { refreshGit() }
+        }
+        do {
+            try await body(service)
+            saveEnteredCredentials()
+        } catch {
+            // Another project or branch opened meanwhile: Pull, Force Push and a retry would act
+            // on it, not on what this command ran in, so only report the failure.
+            guard git?.root == root, git?.status.branch == branch else {
+                pendingGitCredentials = [:]
+                gitActionError = error.localizedDescription
+                return
+            }
+            if case GitServiceError.pushRejected = error {
+                pushRejectedBranch = branch
+            } else {
+                handleRemoteFailure(error, retry: retry)
+            }
+        }
+    }
+
+    func handleRemoteFailure(_ error: Error, retry: @escaping @MainActor () -> Void) {
+        #if canImport(PreGit)
+        if case GitRemoteError.authentication(let key, let url) = error {
+            let entered = pendingGitCredentials.removeValue(forKey: key)
+            let stored = GitCredentialStore().credential(for: url)
+            gitCredentialRequest = GitCredentialRequest(key: key, host: GitRemoteURL.displayHost(url),
+                                                        refused: entered != nil || stored != nil,
+                                                        user: entered?.user ?? stored?.user ?? "", retry: retry)
+            return
+        }
+        #endif
+        gitActionError = error.localizedDescription
+    }
+
+    /// Offers what the user typed on the next attempt; it reaches the Keychain only after it works.
+    func submitCredentials(_ request: GitCredentialRequest) {
+        gitCredentialRequest = nil
+        let user = request.user.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !user.isEmpty, !request.secret.isEmpty else { return }
+        pendingGitCredentials[request.key] = .init(user: user, secret: request.secret)
+        request.retry()
+    }
+
+    /// Saves typed credentials a server asked for during the operation that just succeeded;
+    /// ones never requested (a public repository) aren't proof of anything and are dropped.
+    func saveEnteredCredentials() {
+        #if canImport(PreGit)
+        let entered = pendingGitCredentials
+        pendingGitCredentials = [:]
+        let requested = requestedGitCredentialKeys.take()
+        for (key, credential) in entered where requested.contains(key) {
+            do {
+                try GitCredentialStore().save(GitCredential(user: credential.user, secret: credential.secret), for: key)
+            } catch {
+                gitActionError = error.localizedDescription
+            }
+        }
+        #endif
+    }
+
+    #if canImport(PreGit)
+    /// Typed credentials first, then the Keychain's, for the server a URL names.
+    var gitCredentials: EmbeddedGitService.Credentials {
+        let entered = pendingGitCredentials
+        let requested = requestedGitCredentialKeys
+        return { url in
+            if let key = GitRemoteURL.credentialKey(url), let typed = entered[key] {
+                requested.insert(key)
+                return GitCredential(user: typed.user, secret: typed.secret)
+            }
+            return GitCredentialStore().credential(for: url)
+        }
+    }
+    #endif
+
+    enum CloneOutcome {
+        case cloned
+        case failed(String)
+        /// The server wants credentials (`refused`: the ones offered didn't work).
+        case needsCredentials(host: String, refused: Bool)
+    }
+
+    /// Clones `url` into a new project in On My iPad › Pre, offering `credential` (typed in
+    /// the clone sheet) before the Keychain's. The clone is made in a temporary folder and moved
+    /// into place only when complete, so an interrupted clone leaves no project behind.
+    func cloneRepository(from rawURL: String, named rawName: String, credential: GitCredentialRequest.Entered?) async -> CloneOutcome {
+        #if canImport(PreGit)
+        let url = rawURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        let name = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, !name.hasPrefix("."), !name.contains("/"), !name.contains(":") else {
+            return .failed("Choose a folder name without “/” or “:” that doesn’t start with a period.")
+        }
+        let destination = library.documents.appending(path: name, directoryHint: .isDirectory)
+        guard !FileManager.default.fileExists(atPath: destination.path) else { return .failed("A project named “\(name)” already exists.") }
+        let staging = FileManager.default.temporaryDirectory.appending(path: "Clone-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: staging) }
+        _ = requestedGitCredentialKeys.take()
+        if let credential, let key = GitRemoteURL.credentialKey(url) { pendingGitCredentials = [key: credential] }
+        let credentials = gitCredentials
+        do {
+            try await Task.detached { try await EmbeddedGitService.clone(url, into: staging, credentials: credentials) }.value
+            try FileManager.default.moveItem(at: staging, to: destination)
+        } catch {
+            if case GitRemoteError.authentication(let key, let url) = error {
+                let offered = pendingGitCredentials.removeValue(forKey: key) != nil || GitCredentialStore().credential(for: url) != nil
+                return .needsCredentials(host: GitRemoteURL.displayHost(url), refused: offered)
+            }
+            pendingGitCredentials = [:]
+            return .failed(error.localizedDescription)
+        }
+        saveEnteredCredentials()
+        refreshProjects()
+        if let project = library.projects.first(where: { $0.location == .appManaged(name: name) }) { select(project.id) }
+        return .cloned
+        #else
+        return .failed("Embedded Git isn’t available in this build.")
+        #endif
     }
 
     func continueOperation() {

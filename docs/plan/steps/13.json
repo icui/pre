@@ -11,8 +11,8 @@
   "order" : 73,
   "priority" : "normal",
   "schemaVersion" : 1,
-  "status" : "todo",
+  "status" : "done",
   "title" : "Complete authenticated Git remotes on local iPad",
-  "updatedAt" : "2026-12-19T01:43:45.256Z",
-  "updatedBy" : "agent:codex"
+  "updatedAt" : "2026-12-21T19:34:42.968Z",
+  "updatedBy" : "agent:claude"
 }

@@ -69,6 +69,16 @@ final class IPadModel: ObservableObject {
     @Published var gitConfirmation: IPadGitConfirmation?
     @Published var isCreatingBranch = false
     @Published var newBranchName = ""
+    /// The remote command running (“Pushing…”); one at a time.
+    @Published var remoteAction: String?
+    /// A server that refused or asked for credentials, waiting for the user to enter them.
+    @Published var gitCredentialRequest: GitCredentialRequest?
+    /// The branch whose push the remote rejected because it has commits this one lacks.
+    @Published var pushRejectedBranch: String?
+    /// Credentials typed for a server, offered on the next attempt and saved in the Keychain
+    /// once an operation using them succeeds. Keyed by `GitRemoteURL.credentialKey`.
+    var pendingGitCredentials: [String: GitCredentialRequest.Entered] = [:]
+    let requestedGitCredentialKeys = GitCredentialKeys()
     let commitHistory = CommitHistoryState()
     var gitRefreshToken: UUID?
 
@@ -196,7 +206,7 @@ final class IPadModel: ObservableObject {
         persist()
     }
 
-    private func persist() {
+    func persist() {
         do { try library.save() } catch { message = "Couldn’t save the project list: \(error.localizedDescription)" }
     }
 

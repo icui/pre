@@ -32,13 +32,23 @@ The contract and its current results against both backends are in [git-contract.
 
 Required for step 12, all available in the libgit2 API: init and open (`git_repository_init_ext`, `open_ext` with `NO_SEARCH`), status (`git_status_list`), history (`git_revwalk`), diffs and patches (`git_diff_*`, `git_patch`), whole-file staging and unstaging (`git_index_add_bypath`, `git_reset_default`), hunk staging by applying a built patch to the index (`git_apply` with `GIT_APPLY_LOCATION_INDEX`, the counterpart of `git apply --cached`), worktree discard (`git_checkout_head` with paths), commits, branch create and switch (`git_branch_create`, safe `git_checkout_tree` + `git_repository_set_head`), merge, conflict inspection (`git_index_conflict_*`) and markers with base (`git_merge_file`, diff3/zdiff3 styles), rebase, cherry-pick, revert and stash.
 
-Required for step 13: clone, fetch and push over HTTPS. Pull isn't one call; Pre composes fetch, `git_merge_analysis` and fast-forward or merge. Rejected pushes come from `push_update_reference` callbacks, not from parsing `[rejected]` lines.
+## Remotes (step 13)
+
+`Sources/PreGit/EmbeddedGitRemotes.swift` and `GitCredentialStore.swift`. Matches host Git in the contract's remote cases; `scripts/verify-ipad-git-remotes.sh [--network]` checks the network parts in the simulator against `scripts/git-http-remote.py` (smart HTTP through `git http-backend`, Basic auth, 127.0.0.1, `drop-after-push` control file).
+
+- **Transports**: `https://` (SecureTransport, system trust store), local paths and `file://`. `GitRemoteURL.problem` refuses SSH, scp-style `git@host:path`, `git://` and plain `http://` except to loopback (test servers) before connecting.
+- **Pull** is composed: fetch the upstream's remote, `git_annotated_commit_from_fetchhead(full merge ref, URL without trailing / or .git)` so `MERGE_MSG` reads `Merge branch 'main' of <url>` like Git, `git_merge_analysis`, then a SAFE `git_checkout_tree` + ref update for fast-forwards, or `git_merge` with `their_label` set to the incoming commit ID (Git's marker label) and a commit from `MERGE_MSG`. libgit2 writes `#Conflicts:` where Git writes `# Conflicts:`; both are comment lines Pre strips. `git_merge` refuses over staged or worktree changes it would overwrite. `pull.rebase` is refused; `pull.ff=only` is honored.
+- **Push**: libgit2 checks fast-forward client side and fails with `GIT_ENONFASTFORWARD` (both "not present locally" and "non-fastforwardable"); server refusals arrive in `push_update_reference` with a status. `--force-with-lease` is a `+` refspec plus a `push_negotiation` callback comparing each update's `src` (the remote's current object) with the tracking ref, which aborts before the pack is sent. `git_remote_push` updates tracking refs itself; publishing sets the upstream with `git_branch_set_upstream`.
+- **Lost replies**: when the push transport fails (not a rejection, auth or certificate), `ls-remote` the destination ref and, if it is HEAD, write the tracking ref and upstream. Reset the credential attempt counter first, or the second connection offers no credentials (`resetAttempts`).
+- **Credentials**: `GitTransportCallbacks.credentials` gets the attempt count per URL; the service answers only attempt 1, so a refused token fails at once with `GIT_EAUTH` → `GitRemoteError.authentication(key:url:)`. Keychain generic passwords, service `dev.ccui.pre.git`, account `scheme://host[:port]`, data JSON `{user, secret}`, user also in `kSecAttrGeneric` so listing never reads secrets. The iPad saves typed credentials only after an operation using them succeeds.
+- **Timeouts**: `GIT_OPT_SET_SERVER_CONNECT_TIMEOUT` 15 s and `GIT_OPT_SET_SERVER_TIMEOUT` 60 s (`pre_git_set_server_timeouts`). A stopped server fails with "failed to connect to 127.0.0.1: Connection refused".
+- **Clone** goes to a temporary folder and is moved into Documents when complete.
 
 Gaps compared with host Git:
 
 - **Hooks** never run. Report this before committing when `.git/hooks` holds executable non-sample hooks or `core.hooksPath` is set.
 - **Git LFS** and other clean/smudge filter processes aren't supported (only built-in CRLF and ident). Detect `filter=` in attributes and warn before checkout or commit.
-- **SSH remotes** aren't supported in this build.
+- **SSH remotes** aren't supported in this build (refused by URL before connecting).
 - **Commit signing** isn't built in. `git_commit_create_with_signature` lets Pre sign itself later if wanted.
 - **Packing and gc**: there is no `git gc`. Every commit adds loose objects. `git_packbuilder` can write packs, but pruning is Pre's job. This is needed for long-lived iPad repositories.
 - Not supported: sparse checkout, partial clone filters, reftable, SHA-256, split index (all refused safely). Shallow fetch, submodules and linked worktrees exist in the API and stay optional.

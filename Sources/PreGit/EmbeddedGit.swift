@@ -10,6 +10,8 @@ public enum EmbeddedGit {
         // Flush objects, the index and refs before renaming them into place, so an app that is
         // suspended or killed mid-write leaves either the old or the new state.
         _ = pre_git_set_fsync_gitdir(1)
+        // Fail rather than hang when the network goes away: 15 s to connect, 60 s per read or write.
+        _ = pre_git_set_server_timeouts(15_000, 60_000)
     }()
 
     static func start() { _ = initialized }
@@ -307,16 +309,32 @@ public final class GitRepository {
 private final class PathCollector { var paths: [String] = [] }
 private final class OIDCollector { var ids: [git_oid] = [] }
 
-/// What a network operation reports and answers: the server certificate check and credentials.
+/// What a network operation reports and answers: the server certificate check, credentials,
+/// and for pushes the remote's answer per ref and an optional lease.
 public final class GitTransportCallbacks {
-    /// Called once per authentication request with the URL and allowed types; return a user and
-    /// secret, or nil to stop. Requests are counted in `credentialRequests`.
+    /// Called once per authentication request with the URL and the number of requests so far
+    /// for that URL; return a user and secret, or nil to stop.
     public var credentials: ((_ url: String, _ attempt: Int) -> (user: String, secret: String)?)?
     public private(set) var credentialRequests = 0
+    /// The URL of the latest credential request, to name the server when authentication fails.
+    public private(set) var lastCredentialURL: String?
+    private var attemptsByURL: [String: Int] = [:]
     /// The host and whether the system trust evaluation accepted its certificate, per connection.
     public private(set) var certificateChecks: [(host: String, valid: Bool)] = []
+    /// Refs the remote refused during a push, with its reason (`non-fast-forward`, a hook's message).
+    public internal(set) var rejectedRefs: [(ref: String, status: String)] = []
+    /// For a force push with lease: the object each remote ref must still have (nil: must not
+    /// exist). A mismatch stops the push before anything is sent.
+    var lease: [String: String?] = [:]
+    public internal(set) var staleRefs: [String] = []
 
     public init() {}
+
+    /// Starts counting credential requests afresh, for a new connection in the same operation.
+    func resetAttempts() { attemptsByURL = [:] }
+
+    /// The URL's host when a connection's certificate was rejected, so the caller can say so.
+    public var untrustedHost: String? { certificateChecks.first { !$0.valid }?.host }
 
     func withCallbacks<T>(_ body: (inout git_remote_callbacks) throws -> T) throws -> T {
         var callbacks = git_remote_callbacks()
@@ -332,11 +350,32 @@ public final class GitTransportCallbacks {
         }
         callbacks.credentials = { out, url, _, allowed, payload in
             let this = Unmanaged<GitTransportCallbacks>.fromOpaque(payload!).takeUnretainedValue()
+            let url = url.map { String(cString: $0) } ?? ""
             this.credentialRequests += 1
+            this.lastCredentialURL = url
+            this.attemptsByURL[url, default: 0] += 1
             guard allowed & GIT_CREDENTIAL_USERPASS_PLAINTEXT.rawValue != 0,
-                  let answer = this.credentials?(url.map { String(cString: $0) } ?? "", this.credentialRequests)
+                  let answer = this.credentials?(url, this.attemptsByURL[url]!)
             else { return GIT_EAUTH.rawValue }
             return git_credential_userpass_plaintext_new(out, answer.user, answer.secret)
+        }
+        callbacks.push_update_reference = { refname, status, payload in
+            guard let status else { return 0 }
+            let this = Unmanaged<GitTransportCallbacks>.fromOpaque(payload!).takeUnretainedValue()
+            this.rejectedRefs.append((refname.map { String(cString: $0) } ?? "", String(cString: status)))
+            return 0
+        }
+        callbacks.push_negotiation = { updates, count, payload in
+            let this = Unmanaged<GitTransportCallbacks>.fromOpaque(payload!).takeUnretainedValue()
+            guard !this.lease.isEmpty, let updates else { return 0 }
+            for i in 0..<count {
+                guard let update = updates[i]?.pointee, let name = update.dst_refname.map({ String(cString: $0) }),
+                      let expected = this.lease[name] else { continue }
+                var current = update.src
+                let actual = git_oid_is_zero(&current) != 0 ? nil : GitRepository.hex(current)
+                if actual != expected { this.staleRefs.append(name) }
+            }
+            return this.staleRefs.isEmpty ? 0 : GIT_ENONFASTFORWARD.rawValue
         }
         return try body(&callbacks)
     }

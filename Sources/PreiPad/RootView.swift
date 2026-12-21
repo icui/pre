@@ -22,6 +22,8 @@ struct RootView: View {
     @State private var isNaming = false
     @State private var newName = ""
     @State private var isPicking = false
+    /// `-PreiPadClone YES` (simulator checks only, see docs/TEMPORARY.md) opens Clone Repository at launch.
+    @State private var isCloning = UserDefaults.standard.bool(forKey: "PreiPadClone")
     /// The project being pointed at a newly chosen folder, nil when adding a new one.
     @State private var reconnecting: Identity<Workspace>?
     /// The sidebar shows the open project's entries; Back returns to the project list.
@@ -38,6 +40,7 @@ struct RootView: View {
                                 isNaming = true
                             }
                             Button("Open Folder from Files…", systemImage: "folder") { chooseFolder(nil) }
+                            Button("Clone Repository…", systemImage: "arrow.down.doc") { isCloning = true }
                         } label: {
                             Label("Add", systemImage: "plus")
                         }
@@ -80,6 +83,9 @@ struct RootView: View {
             Button("OK", role: .cancel) {}
         } message: {
             Text(model.message ?? "")
+        }
+        .sheet(isPresented: $isCloning) {
+            CloneRepositoryView { id in sidebarPath = [id] }
         }
         .sheet(isPresented: $isShowingHosts) {
             HostsView(model: hosts)

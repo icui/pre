@@ -14,6 +14,7 @@ struct PreiPadApp: App {
         SampleFixture.installIfRequested()
         #if canImport(PreGit)
         GitProbe.runIfRequested()
+        GitRemoteProbe.runIfRequested()
         #endif
         HostProbe.runIfRequested()
         let library = ProjectLibrary(documents: .documentsDirectory,

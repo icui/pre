@@ -1940,6 +1940,30 @@
         ".M file.txt"
       ]
     },
+    "remote-dirty.pull" : {
+      "detail" : "failed as expected: error: Your local changes to the following files would be overwritten by merge:\n\tfile.txt\nPlease commit your changes or stash them before you merge.\nAborting\nMerge with strategy ort failed.",
+      "state" : [
+        "HEAD -> refs/heads/main",
+        "ref refs/heads/feature 9cc90acbf211d02810aebf0b5f0de9fc90a7aaf5",
+        "ref refs/heads/main 9ffd7ea2644fadb794e78bf31a8fdfb159527943",
+        "ref refs/remotes/origin/HEAD 181843a2491a392d60e998456e5c34ca647d508c",
+        "ref refs/remotes/origin/main 181843a2491a392d60e998456e5c34ca647d508c",
+        "index 100644 814f4a422927b82f5f8a43f8fab6d3839e3983f2 0 file.txt",
+        "index 100644 ecebf015fac53e7c416397649d75dd283bfa44c2 0 local.txt",
+        "file file.txt file 5901b3338becfb94",
+        "file local.txt file a75598f5f09512c3",
+        "operation none",
+        "config branch.main.merge=refs/heads/main",
+        "config branch.main.remote=origin",
+        "config remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*",
+        "config remote.origin.url=<work>/current/remote-dirty-origin.git",
+        "fsck ok"
+      ],
+      "status" : "pass",
+      "value" : [
+
+      ]
+    },
     "remote.branches" : {
       "detail" : "",
       "status" : "pass",
@@ -1971,8 +1995,52 @@
       ]
     },
     "remote.fetch" : {
-      "detail" : "transport is exercised in steps 13, 31",
-      "status" : "deferred"
+      "detail" : "",
+      "state" : [
+        "HEAD -> refs/heads/main",
+        "ref refs/heads/feature 9cc90acbf211d02810aebf0b5f0de9fc90a7aaf5",
+        "ref refs/heads/main 9ffd7ea2644fadb794e78bf31a8fdfb159527943",
+        "ref refs/remotes/origin/HEAD 971a749b3ad24b5715a3108e8e1594ea9663c159",
+        "ref refs/remotes/origin/main 971a749b3ad24b5715a3108e8e1594ea9663c159",
+        "index 100644 814f4a422927b82f5f8a43f8fab6d3839e3983f2 0 file.txt",
+        "index 100644 ecebf015fac53e7c416397649d75dd283bfa44c2 0 local.txt",
+        "file file.txt file c3f9c8c283a2b1f2",
+        "file local.txt file a75598f5f09512c3",
+        "operation none",
+        "config branch.main.merge=refs/heads/main",
+        "config branch.main.remote=origin",
+        "config remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*",
+        "config remote.origin.url=<work>/current/remote-origin.git",
+        "fsck ok"
+      ],
+      "status" : "pass",
+      "value" : [
+        "origin refs/heads/main 971a749b3ad24b5715a3108e8e1594ea9663c159"
+      ]
+    },
+    "remote.fetch-prune" : {
+      "detail" : "",
+      "state" : [
+        "HEAD -> refs/heads/main",
+        "ref refs/heads/feature 9cc90acbf211d02810aebf0b5f0de9fc90a7aaf5",
+        "ref refs/heads/main 9ffd7ea2644fadb794e78bf31a8fdfb159527943",
+        "ref refs/remotes/origin/HEAD 181843a2491a392d60e998456e5c34ca647d508c",
+        "ref refs/remotes/origin/main 181843a2491a392d60e998456e5c34ca647d508c",
+        "index 100644 814f4a422927b82f5f8a43f8fab6d3839e3983f2 0 file.txt",
+        "index 100644 ecebf015fac53e7c416397649d75dd283bfa44c2 0 local.txt",
+        "file file.txt file c3f9c8c283a2b1f2",
+        "file local.txt file a75598f5f09512c3",
+        "operation none",
+        "config branch.main.merge=refs/heads/main",
+        "config branch.main.remote=origin",
+        "config remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*",
+        "config remote.origin.url=<work>/current/remote-origin.git",
+        "fsck ok"
+      ],
+      "status" : "pass",
+      "value" : [
+
+      ]
     },
     "remote.history" : {
       "detail" : "",
@@ -1992,13 +2060,226 @@
         "5200ce3358f43cf3116bf0114698d9397caebab6 [81e47286fd811cecdc38d53709aae2c290bb40d4] Pre Fixture 1767225720 Upstream 2"
       ]
     },
-    "remote.push" : {
-      "detail" : "transport is exercised in steps 13, 31",
-      "status" : "deferred"
+    "remote.pull-conflict" : {
+      "detail" : "",
+      "state" : [
+        "HEAD -> refs/heads/main",
+        "ref refs/heads/feature 9cc90acbf211d02810aebf0b5f0de9fc90a7aaf5",
+        "ref refs/heads/main 9ffd7ea2644fadb794e78bf31a8fdfb159527943",
+        "ref refs/remotes/origin/HEAD 34d18cc997380a52e32127aec900ccdc31532fc9",
+        "ref refs/remotes/origin/main 34d18cc997380a52e32127aec900ccdc31532fc9",
+        "index 100644 4cb29ea38f70d7c61b2a3a25b02e3bdf44905402 0 file.txt",
+        "index 100644 ecebf015fac53e7c416397649d75dd283bfa44c2 2 local.txt",
+        "index 100644 9c998f7b995a7327177b38a90d1385170df2b94b 3 local.txt",
+        "file file.txt file b6285c57e8797db5",
+        "file local.txt file 89e1115743fa277b",
+        "operation merge",
+        "config branch.main.merge=refs/heads/main",
+        "config branch.main.remote=origin",
+        "config remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*",
+        "config remote.origin.url=<work>/current/remote-origin.git",
+        "fsck ok"
+      ],
+      "status" : "pass",
+      "value" : [
+        "merge message",
+        "Merge branch 'main' of <work>/current/remote-origin"
+      ]
+    },
+    "remote.pull-fast-forward" : {
+      "detail" : "",
+      "state" : [
+        "HEAD -> refs/heads/main",
+        "ref refs/heads/feature 9cc90acbf211d02810aebf0b5f0de9fc90a7aaf5",
+        "ref refs/heads/main 971a749b3ad24b5715a3108e8e1594ea9663c159",
+        "ref refs/remotes/origin/HEAD 971a749b3ad24b5715a3108e8e1594ea9663c159",
+        "ref refs/remotes/origin/main 971a749b3ad24b5715a3108e8e1594ea9663c159",
+        "index 100644 f384549cbeb481e437091320de6d1f2e15e11b4a 0 file.txt",
+        "file file.txt file c45d3a272228cc54",
+        "operation none",
+        "config branch.main.merge=refs/heads/main",
+        "config branch.main.remote=origin",
+        "config remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*",
+        "config remote.origin.url=<work>/current/remote-origin.git",
+        "fsck ok"
+      ],
+      "status" : "pass",
+      "value" : [
+
+      ]
+    },
+    "remote.pull-merge" : {
+      "detail" : "",
+      "state" : [
+        "HEAD -> refs/heads/main",
+        "ref refs/heads/feature 9cc90acbf211d02810aebf0b5f0de9fc90a7aaf5",
+        "ref refs/heads/main 6c8e7303fc2713d5a36dae00e7c721d0987e7acd",
+        "ref refs/remotes/origin/HEAD 181843a2491a392d60e998456e5c34ca647d508c",
+        "ref refs/remotes/origin/main 181843a2491a392d60e998456e5c34ca647d508c",
+        "index 100644 4cb29ea38f70d7c61b2a3a25b02e3bdf44905402 0 file.txt",
+        "index 100644 ecebf015fac53e7c416397649d75dd283bfa44c2 0 local.txt",
+        "file file.txt file b6285c57e8797db5",
+        "file local.txt file a75598f5f09512c3",
+        "operation none",
+        "config branch.main.merge=refs/heads/main",
+        "config branch.main.remote=origin",
+        "config remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*",
+        "config remote.origin.url=<work>/current/remote-origin.git",
+        "fsck ok"
+      ],
+      "status" : "pass",
+      "value" : [
+        "origin refs/heads/main 181843a2491a392d60e998456e5c34ca647d508c"
+      ]
+    },
+    "remote.pull-upstream-deleted" : {
+      "detail" : "",
+      "state" : [
+        "HEAD -> refs/heads/main",
+        "ref refs/heads/feature 9cc90acbf211d02810aebf0b5f0de9fc90a7aaf5",
+        "ref refs/heads/main 5200ce3358f43cf3116bf0114698d9397caebab6",
+        "ref refs/remotes/origin/HEAD 181843a2491a392d60e998456e5c34ca647d508c",
+        "ref refs/remotes/origin/main 181843a2491a392d60e998456e5c34ca647d508c",
+        "ref refs/remotes/origin/renamed 181843a2491a392d60e998456e5c34ca647d508c",
+        "index 100644 814f4a422927b82f5f8a43f8fab6d3839e3983f2 0 file.txt",
+        "file file.txt file c3f9c8c283a2b1f2",
+        "operation none",
+        "config branch.main.merge=refs/heads/main",
+        "config branch.main.remote=origin",
+        "config remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*",
+        "config remote.origin.url=<work>/current/remote-origin.git",
+        "fsck ok"
+      ],
+      "status" : "pass",
+      "value" : [
+        "pull refused"
+      ]
+    },
+    "remote.push-after-pull" : {
+      "detail" : "",
+      "state" : [
+        "HEAD -> refs/heads/main",
+        "ref refs/heads/feature 9cc90acbf211d02810aebf0b5f0de9fc90a7aaf5",
+        "ref refs/heads/main 6c8e7303fc2713d5a36dae00e7c721d0987e7acd",
+        "ref refs/remotes/origin/HEAD 6c8e7303fc2713d5a36dae00e7c721d0987e7acd",
+        "ref refs/remotes/origin/main 6c8e7303fc2713d5a36dae00e7c721d0987e7acd",
+        "index 100644 4cb29ea38f70d7c61b2a3a25b02e3bdf44905402 0 file.txt",
+        "index 100644 ecebf015fac53e7c416397649d75dd283bfa44c2 0 local.txt",
+        "file file.txt file b6285c57e8797db5",
+        "file local.txt file a75598f5f09512c3",
+        "operation none",
+        "config branch.main.merge=refs/heads/main",
+        "config branch.main.remote=origin",
+        "config remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*",
+        "config remote.origin.url=<work>/current/remote-origin.git",
+        "fsck ok"
+      ],
+      "status" : "pass",
+      "value" : [
+        "origin refs/heads/main 6c8e7303fc2713d5a36dae00e7c721d0987e7acd"
+      ]
+    },
+    "remote.push-force" : {
+      "detail" : "",
+      "state" : [
+        "HEAD -> refs/heads/main",
+        "ref refs/heads/feature 9cc90acbf211d02810aebf0b5f0de9fc90a7aaf5",
+        "ref refs/heads/main 9ffd7ea2644fadb794e78bf31a8fdfb159527943",
+        "ref refs/remotes/origin/HEAD 9ffd7ea2644fadb794e78bf31a8fdfb159527943",
+        "ref refs/remotes/origin/main 9ffd7ea2644fadb794e78bf31a8fdfb159527943",
+        "index 100644 814f4a422927b82f5f8a43f8fab6d3839e3983f2 0 file.txt",
+        "index 100644 ecebf015fac53e7c416397649d75dd283bfa44c2 0 local.txt",
+        "file file.txt file c3f9c8c283a2b1f2",
+        "file local.txt file a75598f5f09512c3",
+        "operation none",
+        "config branch.main.merge=refs/heads/main",
+        "config branch.main.remote=origin",
+        "config remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*",
+        "config remote.origin.url=<work>/current/remote-origin.git",
+        "fsck ok"
+      ],
+      "status" : "pass",
+      "value" : [
+        "origin refs/heads/main 9ffd7ea2644fadb794e78bf31a8fdfb159527943"
+      ]
+    },
+    "remote.push-force-stale" : {
+      "detail" : "failed as expected: To <work>/current/remote-origin.git\n ! [rejected]        main -> main (stale info)\nerror: failed to push some refs to '<work>/current/remote-origin.git'",
+      "state" : [
+        "HEAD -> refs/heads/main",
+        "ref refs/heads/feature 9cc90acbf211d02810aebf0b5f0de9fc90a7aaf5",
+        "ref refs/heads/main 9ffd7ea2644fadb794e78bf31a8fdfb159527943",
+        "ref refs/remotes/origin/HEAD 181843a2491a392d60e998456e5c34ca647d508c",
+        "ref refs/remotes/origin/main 181843a2491a392d60e998456e5c34ca647d508c",
+        "index 100644 814f4a422927b82f5f8a43f8fab6d3839e3983f2 0 file.txt",
+        "index 100644 ecebf015fac53e7c416397649d75dd283bfa44c2 0 local.txt",
+        "file file.txt file c3f9c8c283a2b1f2",
+        "file local.txt file a75598f5f09512c3",
+        "operation none",
+        "config branch.main.merge=refs/heads/main",
+        "config branch.main.remote=origin",
+        "config remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*",
+        "config remote.origin.url=<work>/current/remote-origin.git",
+        "fsck ok"
+      ],
+      "status" : "pass",
+      "value" : [
+
+      ]
+    },
+    "remote.push-publish" : {
+      "detail" : "",
+      "state" : [
+        "HEAD -> refs/heads/feature",
+        "ref refs/heads/feature 9cc90acbf211d02810aebf0b5f0de9fc90a7aaf5",
+        "ref refs/heads/main 9ffd7ea2644fadb794e78bf31a8fdfb159527943",
+        "ref refs/remotes/origin/HEAD 181843a2491a392d60e998456e5c34ca647d508c",
+        "ref refs/remotes/origin/feature 9cc90acbf211d02810aebf0b5f0de9fc90a7aaf5",
+        "ref refs/remotes/origin/main 181843a2491a392d60e998456e5c34ca647d508c",
+        "index 100644 a7453f07505c42ea8d6fdda75fa91710c81c53d6 0 feature.txt",
+        "index 100644 814f4a422927b82f5f8a43f8fab6d3839e3983f2 0 file.txt",
+        "index 100644 ecebf015fac53e7c416397649d75dd283bfa44c2 0 local.txt",
+        "file feature.txt file 53f85fa2b099699e",
+        "file file.txt file c3f9c8c283a2b1f2",
+        "file local.txt file a75598f5f09512c3",
+        "operation none",
+        "config branch.feature.merge=refs/heads/feature",
+        "config branch.feature.remote=origin",
+        "config branch.main.merge=refs/heads/main",
+        "config branch.main.remote=origin",
+        "config remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*",
+        "config remote.origin.url=<work>/current/remote-origin.git",
+        "fsck ok"
+      ],
+      "status" : "pass",
+      "value" : [
+        "origin refs/heads/feature 9cc90acbf211d02810aebf0b5f0de9fc90a7aaf5",
+        "origin refs/heads/main 181843a2491a392d60e998456e5c34ca647d508c"
+      ]
     },
     "remote.push-rejected" : {
-      "detail" : "transport is exercised in steps 13, 31",
-      "status" : "deferred"
+      "detail" : "failed as expected: To <work>/current/remote-origin.git\n ! [rejected]        main -> main (non-fast-forward)\nerror: failed to push some refs to '<work>/current/remote-origin.git'\nhint: Updates were rejected because the tip of your current branch is behind\nhint: its remote counterpart. If you want to integrate the remote changes,\nhint: use 'git pull' before pushing again.\nhint: See the 'Note about fast-forwards' in 'git push --help' for details.",
+      "state" : [
+        "HEAD -> refs/heads/main",
+        "ref refs/heads/feature 9cc90acbf211d02810aebf0b5f0de9fc90a7aaf5",
+        "ref refs/heads/main 9ffd7ea2644fadb794e78bf31a8fdfb159527943",
+        "ref refs/remotes/origin/HEAD 181843a2491a392d60e998456e5c34ca647d508c",
+        "ref refs/remotes/origin/main 181843a2491a392d60e998456e5c34ca647d508c",
+        "index 100644 814f4a422927b82f5f8a43f8fab6d3839e3983f2 0 file.txt",
+        "index 100644 ecebf015fac53e7c416397649d75dd283bfa44c2 0 local.txt",
+        "file file.txt file c3f9c8c283a2b1f2",
+        "file local.txt file a75598f5f09512c3",
+        "operation none",
+        "config branch.main.merge=refs/heads/main",
+        "config branch.main.remote=origin",
+        "config remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*",
+        "config remote.origin.url=<work>/current/remote-origin.git",
+        "fsck ok"
+      ],
+      "status" : "pass",
+      "value" : [
+
+      ]
     },
     "remote.snapshot" : {
       "detail" : "",

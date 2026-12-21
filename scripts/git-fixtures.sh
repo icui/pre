@@ -3,12 +3,12 @@
 # objects: identity, dates and configuration are fixed, so commit IDs are reproducible.
 #   scripts/git-fixtures.sh <destination> [scenario ...]
 # With no scenario, builds all of them. Each scenario is a repository at <destination>/<name>;
-# `remote` and `submodule` also create sibling helpers (<name>-origin.git, <name>-lib).
+# `remote`, `remote-dirty` and `submodule` also create sibling helpers (<name>-origin.git, <name>-lib).
 # Open one in Pre Dev to try the Git UI, or run scripts/git-contract.sh to compare backends.
 # The contract and the cases are in .agents/skills/source-control/references/git-contract.md.
 set -euo pipefail
 
-ALL=(unborn partial renames paths merge-conflict rebase-conflict detached remote branches branch-diff
+ALL=(unborn partial renames paths merge-conflict rebase-conflict detached remote remote-dirty branches branch-diff
      lfs lfs-clone submodule hooks locked reftable sha256)
 
 [ $# -ge 1 ] || { echo "usage: $0 <destination> [scenario ...]" >&2; echo "scenarios: ${ALL[*]}" >&2; exit 2; }
@@ -128,17 +128,22 @@ scenario_detached() {
 }
 
 # A clone two commits ahead of and one behind its upstream, plus a local branch never pushed.
-scenario_remote() {
-    local origin="$DEST/remote-origin.git" seed="$DEST/remote-seed"
+scenario_remote() { remote_clone remote; }
+
+# The same with an uncommitted edit to file.txt, which the upstream's new commit also changes.
+scenario_remote-dirty() { remote_clone remote-dirty; echo "dirty" >>"$DEST/remote-dirty/file.txt"; }
+
+remote_clone() {
+    local name="$1" origin="$DEST/$1-origin.git" seed="$DEST/$1-seed"
     init_repo "$origin" --bare
     init_repo "$seed" && cd "$seed"
     echo "one" >file.txt && git add . && commit "Upstream 1"
     echo "two" >>file.txt && git add . && commit "Upstream 2"
     git remote add origin "$origin" && git push -q origin main
-    clear "$DEST/remote"
-    git clone -q "$origin" "$DEST/remote" && mark "$DEST/remote"
+    clear "$DEST/$name"
+    git clone -q "$origin" "$DEST/$name" && mark "$DEST/$name"
     cd "$seed" && echo "three" >>file.txt && git add . && commit "Upstream 3" && git push -q origin main
-    cd "$DEST/remote" && git fetch -q
+    cd "$DEST/$name" && git fetch -q
     echo "local 1" >local.txt && git add . && commit "Unpushed 1"
     echo "local 2" >>local.txt && git add . && commit "Unpushed 2"
     git switch -q -c feature && echo "feature" >feature.txt && git add . && commit "Unpushed branch"

@@ -37,9 +37,26 @@ indirect enum WriteOp: Sendable {
     /// Abort or continue the merge, rebase or cherry-pick in progress.
     case abort
     case continueOperation
+    /// `fetch --all --prune`, `pull` (merging) and `push` through the service.
+    case fetch
+    case pull
+    case push(force: Bool)
+    /// A pull that must stop on a conflict with a merge in progress; the value is the merge
+    /// message Changes prefills.
+    case pullConflict
+    /// A pull that must fail without merging anything (an upstream deleted on the server).
+    case pullRefused
     /// Done by the harness itself, identically for every backend.
     case writeFile(String, String)
     case removeFile(String)
+    /// Host Git in the repository itself, to set up a case.
+    case repoGit([String])
+    /// Host Git in the bare `<scenario>-origin.git` beside the repository (another collaborator).
+    case originGit([String])
+    /// Commits `text` as `path` on the origin's main branch from a scratch clone, as someone else pushing.
+    case originCommit(path: String, text: String, message: String)
+    /// The origin's refs, as a value.
+    case originRefs
     case sequence([WriteOp])
 
     var isSnapshot: Bool {
@@ -287,8 +304,25 @@ let contractCases: [ContractCase] = [
     .init("paths.snapshot", "paths", .write(.snapshot)),
     .init("remote.snapshot", "remote", .write(.snapshot)),
 
-    // Authenticated remotes: the fixtures exist (remote, remote-origin.git); transport is step 13 and 31's.
-    .init("remote.fetch", "remote", .write(.sequence([])), deferredTo: "13, 31"),
-    .init("remote.push", "remote", .write(.sequence([])), deferredTo: "13, 31"),
-    .init("remote.push-rejected", "remote", .write(.sequence([])), deferredTo: "13, 31"),
+    // Remotes over a local bare origin. Authentication, server identity and lost replies need a
+    // network server: scripts/verify-ipad-git-remotes.sh checks those in the iPad simulator.
+    .init("remote.fetch", "remote", .write(.sequence([
+        .originCommit(path: "file.txt", text: "one\ntwo\nthree\nfour\n", message: "Upstream 4"), .fetch, .originRefs]))),
+    .init("remote.fetch-prune", "remote", .write(.sequence([
+        .originGit(["branch", "gone", "main"]), .fetch, .originGit(["branch", "-D", "gone"]), .fetch]))),
+    .init("remote.pull-merge", "remote", .write(.sequence([.pull, .originRefs]))),
+    .init("remote.pull-fast-forward", "remote", .write(.sequence([
+        .originCommit(path: "file.txt", text: "one\ntwo\nthree\nfour\n", message: "Upstream 4"),
+        .repoGit(["reset", "-q", "--hard", "HEAD~2"]), .pull]))),
+    .init("remote.pull-conflict", "remote", .write(.sequence([
+        .originCommit(path: "local.txt", text: "remote\n", message: "Upstream adds local.txt"), .pullConflict]))),
+    .init("remote-dirty.pull", "remote-dirty", expect: .fails, .write(.pull)),
+    .init("remote.pull-upstream-deleted", "remote", .write(.sequence([
+        .repoGit(["reset", "-q", "--hard", "HEAD~2"]), .originGit(["branch", "-m", "main", "renamed"]), .pullRefused]))),
+    .init("remote.push-rejected", "remote", expect: .fails, .write(.push(force: false))),
+    .init("remote.push-publish", "remote", .write(.sequence([.switchBranch("feature"), .push(force: false), .originRefs]))),
+    .init("remote.push-after-pull", "remote", .write(.sequence([.pull, .push(force: false), .originRefs]))),
+    .init("remote.push-force", "remote", .write(.sequence([.push(force: true), .originRefs]))),
+    .init("remote.push-force-stale", "remote", expect: .fails, .write(.sequence([
+        .originCommit(path: "other.txt", text: "other\n", message: "Upstream other"), .push(force: true)]))),
 ]

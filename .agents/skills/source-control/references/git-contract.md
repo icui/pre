@@ -31,7 +31,7 @@ Per backend, a case is:
 - **missing**: the backend doesn't implement the operation yet. This counts against required cases only.
 - **unsupported**: an optional-feature case where the backend reported the limitation before writing and the repository is unchanged. This is the correct outcome for a feature a backend lacks.
 - **fail**: anything else, including writing despite a limitation, or a failed write that changed state.
-- **deferred**: exercised by a later step (transport).
+- **deferred**: exercised by a later step.
 
 ## Required behavior
 
@@ -49,7 +49,7 @@ Both backends must do all of this on supported repositories:
 - **Conflicts**: list unmerged paths with stage mode and object per side. Resolve by writing and staging, then commit the merge. Abort a merge or rebase. Continue a rebase.
 - **Snapshots** (steps 31 and 37): build the tracked worktree tree and the staged tree without writing the live index. Keep the worktree tree as a commit on HEAD, or as a root commit on an unborn branch, under `refs/pre/snapshots/<commit>`. HEAD, branches and remotes stay unchanged.
 - **Locks**: a foreign `index.lock` or ref lock makes a write fail at once without waiting, and the lock is left alone.
-- **Remotes** (deferred to steps 13 and 31): fetch, pull, push, a rejected push, and authentication failure that fails fast. The `remote` fixture already has an upstream, two unpushed commits, one commit behind and an unpushed branch, with a local bare `remote-origin.git`.
+- **Remotes**: `fetch --all --prune` (including a pruned branch), pull that fast-forwards, merges (Git's `Merge branch 'main' of <url>` message, URL without `.git`), stops on a conflict with Git's marker labels and merge message, or refuses over local edits it would overwrite; push to the upstream, publishing a new branch with its upstream, a non-fast-forward rejection, and `--force-with-lease` that succeeds or refuses a stale lease. Cases run against the bare `<scenario>-origin.git` beside the `remote` and `remote-dirty` fixtures; the harness acts as another collaborator (`originCommit`, `originGit`) and reports the origin's refs (`originRefs`). Authentication, server identity, offline pushes and lost replies need a network server, so `scripts/verify-ipad-git-remotes.sh` checks them in the iPad simulator.
 
 ## Optional features
 
@@ -69,12 +69,12 @@ Host Git also lacks a feature when the filter program is missing. With `filter.l
 
 ## Results (2026-12-21)
 
-Git 2.54.0 (Apple Git-157), libgit2 1.9.8 macOS slice, 99 cases, run through the `GitService` adapters (step 7 added `partial.commit-tracked`, `renames.commit-all`, `partial.discard-hunk`, `merge-conflict.take-sides`, two merge-message reads, three line-count reads, three history pages, six display-patch reads, four branch comparisons and five change-set summaries).
+Git 2.54.0 (Apple Git-157), libgit2 1.9.8 macOS slice, 107 cases, run through the `GitService` adapters (step 13 replaced the three deferred transport cases with eleven remote cases; step 7 added `partial.commit-tracked`, `renames.commit-all`, `partial.discard-hunk`, `merge-conflict.take-sides`, two merge-message reads, three line-count reads, three history pages, six display-patch reads, four branch comparisons and five change-set summaries).
 
 | | pass | missing required | unsupported optional | deferred | fail or differs |
 |---|---|---|---|---|---|
-| Host | 93 | 1 | 2 | 3 | 0 |
-| Embedded | 88 | 0 | 8 | 3 | 0 |
+| Host | 104 | 1 | 2 | 0 | 0 |
+| Embedded | 99 | 0 | 8 | 0 | 0 |
 
 - **Host, missing required:** `unborn.snapshot`. `SnapshotTransfer.preview` needs a commit, and step 31 must add empty history.
 - **Host, unsupported optional:** `lfs.status` and `lfs.stage-commit`, because git-lfs isn't installed here.

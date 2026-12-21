@@ -121,7 +121,23 @@ struct ServiceBackend: GitContractBackend {
                 try await git.abortOperation()
             case .continueOperation:
                 try await git.continueOperation()
-            case .writeFile, .removeFile, .sequence:
+            case .fetch:
+                try await git.fetch()
+            case .pull:
+                try await git.pull()
+            case .push(let force):
+                try await git.push(force: force)
+            case .pullConflict:
+                do { try await git.pull() } catch {
+                    guard try await git.operation() == .merge else { throw error }
+                    return ["merge message"] + (try await git.mergeMessage() ?? "(none)")
+                        .split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+                }
+                throw ContractError.failed("pull finished without stopping on a conflict")
+            case .pullRefused:
+                do { try await git.pull() } catch { return ["pull refused"] }
+                throw ContractError.failed("pull merged although the upstream is gone")
+            case .writeFile, .removeFile, .repoGit, .originGit, .originCommit, .originRefs, .sequence:
                 preconditionFailure("The runner performs \(op) itself")
             }
             return []

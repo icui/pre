@@ -117,7 +117,7 @@ You can also right-click any past chat or closed terminal in the sidebar and cho
 
 On iPad, the **Projects** list has two kinds of folders:
 
-- **On This iPad**: folders in Pre's own folder (**On My iPad › Pre** in Files). Tap **+ › New Project…** to create one. Folders you add, rename or delete there in Files show up in Pre the next time you switch back to it.
+- **On This iPad**: folders in Pre's own folder (**On My iPad › Pre** in Files). Tap **+ › New Project…** to create one, or **+ › Clone Repository…** to clone a Git repository (see [Remotes on iPad](05-git.md#remotes-on-ipad)). Folders you add, rename or delete there in Files show up in Pre the next time you switch back to it.
 - **From Files**: any folder you pick with **+ › Open Folder from Files…**, such as iCloud Drive or another provider. Pre remembers it, so it reopens after a relaunch without picking it again. Touch and hold it to choose the folder again or remove it from the list. Removing it leaves its files alone.
 
 Tap a project to open it. The sidebar then lists its entries, as on the Mac: the project's folder at the top, then the files, folders and guide you opened, most recent first. Tap **‹** to go back to Projects. A file with unsaved edits shows a dot.

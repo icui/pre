@@ -162,6 +162,7 @@ struct WorkspaceSettings: View {
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
             }
+            GitCredentialsSection()
         }
     }
 

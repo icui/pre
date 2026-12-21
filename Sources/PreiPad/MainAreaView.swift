@@ -104,6 +104,33 @@ struct MainAreaView: View {
             } message: { confirmation in
                 Text(confirmation.message)
             }
+            .alert(model.gitCredentialRequest.map { "Sign in to \($0.host)" } ?? "",
+                   isPresented: Binding(get: { model.gitCredentialRequest != nil },
+                                        set: { if !$0 { model.gitCredentialRequest = nil } }),
+                   presenting: model.gitCredentialRequest) { request in
+                TextField("User name", text: Binding(get: { model.gitCredentialRequest?.user ?? request.user },
+                                                     set: { model.gitCredentialRequest?.user = $0 }))
+                    .textContentType(.username)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                SecureField("Password or access token", text: Binding(get: { model.gitCredentialRequest?.secret ?? "" },
+                                                                      set: { model.gitCredentialRequest?.secret = $0 }))
+                Button("Cancel", role: .cancel) {}
+                Button("Sign In") { if let current = model.gitCredentialRequest { model.submitCredentials(current) } }
+            } message: { request in
+                Text(request.refused ? "\(request.host) refused the saved credentials. They’re replaced in the Keychain once the new ones work."
+                     : "\(request.host) needs a user name and access token. Pre saves them in this iPad’s Keychain once they work.")
+            }
+            .confirmationDialog(model.pushRejectedBranch.map { "The remote has commits that “\($0)” doesn’t have." } ?? "",
+                                isPresented: Binding(get: { model.pushRejectedBranch != nil },
+                                                     set: { if !$0 { model.pushRejectedBranch = nil } }),
+                                titleVisibility: .visible) {
+                Button("Pull") { model.pull() }
+                Button("Force Push", role: .destructive) { model.forcePush() }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("Pull to bring them in, then push again. Force pushing replaces them with your branch, and they are lost from \(model.git?.status.upstream ?? "the remote").")
+            }
         }
     }
 

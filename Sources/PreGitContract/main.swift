@@ -80,9 +80,38 @@ func performAll(_ op: WriteOp, _ backend: any GitContractBackend, _ repo: URL) a
     case .removeFile(let path):
         try FileManager.default.removeItem(at: repo.appending(path: path))
         return []
+    case .repoGit(let args):
+        try await hostGit(args, in: repo)
+        return []
+    case .originGit(let args):
+        try await hostGit(args, in: origin(of: repo))
+        return []
+    case .originCommit(let path, let text, let message):
+        let scratch = repo.deletingLastPathComponent().appending(path: "origin-scratch", directoryHint: .isDirectory)
+        try? FileManager.default.removeItem(at: scratch)
+        defer { try? FileManager.default.removeItem(at: scratch) }
+        try await hostGit(["clone", "-q", origin(of: repo).path, scratch.path], in: repo.deletingLastPathComponent())
+        try Data(text.utf8).write(to: scratch.appending(path: path))
+        try await hostGit(["add", "--", path], in: scratch)
+        try await hostGit(["commit", "-q", "--no-verify", "-m", message], in: scratch)
+        try await hostGit(["push", "-q", "origin", "main"], in: scratch)
+        return []
+    case .originRefs:
+        let refs = await HostGit.run(["for-each-ref", "--format=%(refname) %(objectname)%00"], in: origin(of: repo))
+        return Observer.records(refs.stdout).map { "origin \($0)" }
     default:
         return try await backend.perform(op, repo)
     }
+}
+
+/// The bare remote the fixture script made beside a `remote` scenario.
+func origin(of repo: URL) -> URL {
+    repo.deletingLastPathComponent().appending(path: "\(repo.lastPathComponent)-origin.git", directoryHint: .isDirectory)
+}
+
+func hostGit(_ args: [String], in directory: URL) async throws {
+    let output = await HostGit.run(args, in: directory)
+    guard output.outcome.isSuccess else { throw ContractError.failed("harness git \(args.joined(separator: " ")): \(HostGit.message(output))") }
 }
 
 func makeFixture(_ scenario: String, at dest: URL) async throws -> URL {

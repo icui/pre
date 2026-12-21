@@ -142,3 +142,19 @@ Local iPad projects use embedded Git without needing a Git CLI or a server:
 - **Undo** after a commit keeps the changes staged. Creating or switching branches clears this option.
 - **Author identity** can be set under **Settings › Git** (used when the repository has no local `user.name` and `user.email`).
 - **Limitations and recovery**: repositories using features embedded Git cannot honor (hooks, clean/smudge filters such as Git LFS, submodules, reftable, or SHA-256) show a banner in Changes and refuse unsafe writes before touching anything. Commented-out filter rules in Git attributes files don’t block writes. If a prior interruption leaves a stale `.lock` file, Changes offers a confirmed **Remove Lock…** action.
+
+## Remotes on iPad
+
+Local iPad projects clone, fetch, pull and push with embedded Git, without Pre Server, a Mac or the GitHub CLI.
+
+**Clone a repository**: in Projects, tap **+ › Clone Repository…**, enter the repository's `https://` URL and a project name, and tap **Clone**. For a private repository, also enter your user name and a password or access token (for GitHub, a personal access token). The project appears under **On This iPad** only once the whole clone has arrived, so an interrupted clone leaves nothing behind.
+
+**Fetch, Pull and Push** work from the branch controls in **Changes**, as on the Mac:
+
+- **Pull** fast-forwards, or merges and commits. If the merge conflicts, Changes shows **Merging** with the conflicted files; resolve them, then **Commit Merge**. Pull refuses before changing anything if it would overwrite your uncommitted edits. Pull with rebase (`pull.rebase`) isn't available on iPad yet.
+- **Push** sends the current branch to its upstream, or publishes a new branch to `origin`. If the remote has commits your branch lacks, Pre offers **Pull** or **Force Push**. Force Push replaces the remote branch only while it's still where this iPad last fetched it.
+- Commit while offline and push later. A failed push, refused sign-in or lost connection never changes your commits or files. If the connection drops just as the server accepts a push, Pre asks the server whether it has your commit and treats the push as done.
+
+**Sign-in**: when a server asks for credentials, or refuses the saved ones, Pre asks for a user name and access token and tries again. Pre saves them in this iPad's Keychain only after they work, and **Settings › Git Credentials** lists them; swipe left to remove one. These are separate from the sign-ins of execution hosts.
+
+**Supported remotes**: `https://` URLs, with the server's certificate checked against the trusted certificates on the iPad. Pre won't connect to a server whose certificate isn't trusted, and sends nothing to it. SSH remotes (`git@host:…`, `ssh://`), `git://` and plain `http://` to another machine aren't supported; use the repository's `https://` URL instead.
