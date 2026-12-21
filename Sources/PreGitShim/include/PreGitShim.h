@@ -6,4 +6,7 @@
 /// Flush object, index and ref writes to storage before renaming them into place.
 int pre_git_set_fsync_gitdir(int enabled);
 
+/// Where libgit2 looks for global, XDG or system configuration (`GIT_CONFIG_LEVEL_*`).
+int pre_git_set_config_search_path(int level, const char *path);
+
 #endif

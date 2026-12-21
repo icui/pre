@@ -19,6 +19,7 @@ let package = Package(
         .executable(name: "PreiPad", targets: ["PreiPad"]),
         .executable(name: "pre-mcp", targets: ["PreMCP"]),
         .executable(name: "pre-server", targets: ["PreServerCLI"]),
+        .executable(name: "pre-git-contract", targets: ["PreGitContract"]),
         .library(name: "EditorCore", targets: ["EditorCore"])
     ],
     dependencies: [
@@ -59,6 +60,11 @@ let package = Package(
             path: "Sources/PreiPad"
         ),
         .executableTarget(name: "PreMCP", dependencies: ["EditorCore"], path: "Sources/PreMCP"),
+        // The Git contract harness (plan step 26): host Git always, embedded Git when libgit2 is built in.
+        // A define rather than canImport, which also finds a PreGit module left in .build by an earlier embedded build.
+        .executableTarget(name: "PreGitContract", dependencies: ["EditorCore"] + (hasLibgit2 ? ["PreGit"] : []),
+                          path: "Sources/PreGitContract",
+                          swiftSettings: hasLibgit2 ? [.define("PRE_EMBEDDED_GIT")] : []),
         // Per-user execution owner behind a private Unix socket, and the stdio bridge SSH runs.
         .target(name: "PreServer", dependencies: ["PreExecution"]),
         .executableTarget(name: "PreServerCLI", dependencies: ["PreCore", "PreServer"], path: "Sources/PreServerCLI"),

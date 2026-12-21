@@ -899,7 +899,7 @@ internal final class ProcessRunController: @unchecked Sendable {
 
         let processSource = DispatchSource.makeProcessSource(identifier: pid, eventMask: .exit, queue: self.queue)
         processSource.setEventHandler { [weak self] in
-            self?.reapIfReadyLocked()
+            self?.reapAfterExitLocked()
         }
         self.exitSource = processSource
 
@@ -1018,6 +1018,17 @@ internal final class ProcessRunController: @unchecked Sendable {
             stderrSource = nil
         }
         maybeCompleteLocked()
+    }
+
+    /// The exit event can arrive before `waitpid` can collect the child (it returns 0), and the
+    /// event fires only once, so keep probing until the child is reaped. Seen with `/usr/bin/git`,
+    /// whose shim runs the real Git: about 1 in 200 runs otherwise hung forever as a zombie.
+    private func reapAfterExitLocked() {
+        reapIfReadyLocked()
+        guard !processReaped, !completed else { return }
+        queue.asyncAfter(deadline: .now() + .milliseconds(5)) { [weak self] in
+            self?.reapAfterExitLocked()
+        }
     }
 
     private func reapIfReadyLocked() {

@@ -1,0 +1,13 @@
+{
+  "archived" : false,
+  "body" : "Nothing to change: this review found no issues that matter. It checked the runner fix, the fixture guard, the LFS detection, the quoted-name patch reversal and the harness timeouts. The recorded reference matches the documented 72-case counts.\n\nThe work stands as verified in the last round, and nothing has changed since. That round's checks:\n- **Contract check run:** exit 0, no fails or differences, and host results match the fresh reference.\n- **Stress test:** 3,000 `git --version` runs all completed, three times out of three.\n- **Other process-runner tests:** all 19 pass.\n- **Build:** `swift build` succeeds.\n\nPre Dev isn't running, and nothing needs a check at the Mac. Nothing is committed and the plan is untouched.",
+  "createdAt" : "2026-12-21T02:00:36.852Z",
+  "id" : "2026-12-21-1",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+    "26"
+  ],
+  "title" : "[Deep] Define the Git contract and shared repository fixtures",
+  "updatedAt" : "2026-12-21T02:00:36.852Z",
+  "updatedBy" : "human"
+}

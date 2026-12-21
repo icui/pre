@@ -28,6 +28,8 @@ Plan step 11 evaluated libgit2 for local iPad repositories in the iPad simulator
 
 ## Required and optional behaviors
 
+The contract and its current results against both backends are in [git-contract.md](git-contract.md). PreGit now wraps status, history, diffs, patch text, staging and unstaging, hunk application to the index (both directions), commits (message cleanup, merge parents), branch create and switch, discard, conflicts, limitations and snapshots under `refs/pre/snapshots/`.
+
 Required for step 12, all available in the libgit2 API: init and open (`git_repository_init_ext`, `open_ext` with `NO_SEARCH`), status (`git_status_list`), history (`git_revwalk`), diffs and patches (`git_diff_*`, `git_patch`), whole-file staging and unstaging (`git_index_add_bypath`, `git_reset_default`), hunk staging by applying a built patch to the index (`git_apply` with `GIT_APPLY_LOCATION_INDEX`, the counterpart of `git apply --cached`), worktree discard (`git_checkout_head` with paths), commits, branch create and switch (`git_branch_create`, safe `git_checkout_tree` + `git_repository_set_head`), merge, conflict inspection (`git_index_conflict_*`) and markers with base (`git_merge_file`, diff3/zdiff3 styles), rebase, cherry-pick, revert and stash.
 
 Required for step 13: clone, fetch and push over HTTPS. Pull isn't one call; Pre composes fetch, `git_merge_analysis` and fast-forward or merge. Rejected pushes come from `push_update_reference` callbacks, not from parsing `[rejected]` lines.

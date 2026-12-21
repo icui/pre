@@ -1,0 +1,89 @@
+# Git contract
+
+One contract governs Git in Pre, whichever backend runs it: host Git on Mac (and on Pre Server), and embedded Git (libgit2, `Sources/PreGit`) for local iPad repositories. Plan step 26 defined it. Steps 7, 12, 13 and 31 implement against it and extend the cases as operations land.
+
+## Run it
+
+- `scripts/git-fixtures.sh <dest> [scenario …]` builds disposable repositories. Identity, dates and configuration are fixed (`GIT_CONFIG_GLOBAL=/dev/null`, `GIT_CONFIG_NOSYSTEM=1`, one minute per commit from 2026-01-01Z), so commit IDs come out the same on every run. It replaces only directories it made itself (marked by `pre-fixture` in their Git directory) and stops if anything else is at a scenario's path. Open one in Pre Dev to try the Git UI by hand.
+- `scripts/git-contract.sh [--filter <text>] [--keep] [--record]` builds libgit2 if needed, builds `pre-git-contract` with `PRE_EMBEDDED_GIT=1` in `.build/embedded-git`, and runs every case against both backends. It takes about 45 s. Each backend gets a fresh fixture at the same path, because remote URLs and `.gitmodules` record absolute paths. It prints one row per case, then for each backend: missing required, unsupported optional, failures, deferred. Full output goes to `build/git-contract/results.json`. Exit status 1 means a fail or differs.
+- `--record` stores host results in `Tests/GitContract/host-reference.json`, with fixture paths written as `<work>`. Without it, the run reports whether host Git still matches the reference, which catches fixture nondeterminism and Git version drift. A plain `swift build` also builds a host-only `pre-git-contract`.
+- Cases live in `Sources/PreGitContract/Contract.swift`, adapters in `HostBackend.swift` and `EmbeddedBackend.swift`, and the observer in `Observer.swift`. To add a case, add a scenario function to the fixture script if needed and a `ContractCase` line, then rerun with `--record`.
+
+## How a case is judged
+
+Host Git reads the result of both backends (`Observer.state`, read-only with `GIT_OPTIONAL_LOCKS=0`):
+
+- HEAD (symbolic target or detached ID)
+- every ref with its object, including `refs/pre/*`
+- index entries (`ls-files --stage`: mode, object, stage, path)
+- worktree files with kind (file, exec or link) and content digest
+- the operation in progress (merge, rebase, cherry-pick, revert)
+- lock files in the Git directory
+- `branch.*` and `remote.*` configuration
+- `fsck --full --strict`
+
+Lines compare byte for byte, so NFC and NFD spellings differ. Operations run with one fixed author and committer date, so equal commit IDs mean equal trees, parents, messages and signatures.
+
+Per backend, a case is:
+
+- **pass**: it met the expectation (`succeeds`, or `fails` leaving every observed line unchanged). fsck stayed clean, no new lock file appeared, and for snapshots the index entries, HEAD and the index file's bytes are unchanged.
+- **differs**: both passed, but the value or the resulting state isn't host Git's.
+- **missing**: the backend doesn't implement the operation yet. This counts against required cases only.
+- **unsupported**: an optional-feature case where the backend reported the limitation before writing and the repository is unchanged. This is the correct outcome for a feature a backend lacks.
+- **fail**: anything else, including writing despite a limitation, or a failed write that changed state.
+- **deferred**: exercised by a later step (transport).
+
+## Required behavior
+
+Both backends must do all of this on supported repositories:
+
+- **Status**: branch, or detached, or unborn with its branch name. HEAD ID, upstream with ahead/behind, operation in progress. Per path, index and worktree letters as in porcelain v2: `.` unchanged, `?` untracked, `R` with its source path for staged renames. Conflicts are `UU`/`AA`/`UD`/`DU`/`AU`/`UA`/`DD` from which stages exist. Untracked directories are listed file by file (`-uall`). Paths are literal and byte-exact: a leading dash, tab, newline, quotes, backslash, glob characters, non-Latin names, symlinks and binary files all work. On macOS `core.precomposeUnicode` makes decomposed names appear precomposed.
+- **History**: commits from HEAD with parents and subject, newest first, and empty on an unborn branch.
+- **Diffs**: staged (HEAD or the empty tree to the index) and unstaged (index to worktree). Hunks are `-a,b +c,d` with context 3 and lines with their origin. Binary files are flagged without hunks, and mode-only changes have no hunks.
+- **Staging**: whole files, including deletions, untracked files, and conflicted files (staging resolves them). Unstaging restores the HEAD entry, or removes the entry before the first commit. Unstaging a rename restores both paths. Hunks stage and unstage by applying a one-file patch to the index only (`git apply --cached [-R]`), and the worktree bytes never change.
+- **Commits**: the index on HEAD, including the first commit and a commit on detached HEAD. The message gets `--cleanup=whitespace` (`#` lines kept). During a merge the merged commits become further parents and the merge state ends. A commit with unresolved conflicts is refused.
+- **Discard**: tracked files go back to their index content, and staged work survives. Untracked files go to the Trash, which Pre does itself, not Git.
+- **Branches**: list local branches with upstream and current. Create at HEAD and switch, keeping local changes. Switch refuses when local changes would be overwritten and leaves everything as it was. A branch name wins over a same-named tag.
+- **Conflicts**: list unmerged paths with stage mode and object per side. Resolve by writing and staging, then commit the merge. Abort a merge or rebase. Continue a rebase.
+- **Snapshots** (steps 31 and 37): build the tracked worktree tree and the staged tree without writing the live index. Keep the worktree tree as a commit on HEAD, or as a root commit on an unborn branch, under `refs/pre/snapshots/<commit>`. HEAD, branches and remotes stay unchanged.
+- **Locks**: a foreign `index.lock` or ref lock makes a write fail at once without waiting, and the lock is left alone.
+- **Remotes** (deferred to steps 13 and 31): fetch, pull, push, a rejected push, and authentication failure that fails fast. The `remote` fixture already has an upstream, two unpushed commits, one commit behind and an unpushed branch, with a local bare `remote-origin.git`.
+
+## Optional features
+
+Host Git keeps every extra it has. A backend that lacks a feature must detect it and say so before a write. Reads may continue.
+
+| Feature | Host Git | Embedded Git | Embedded policy |
+|---|---|---|---|
+| Hooks | runs them | never runs them | refuse commit (`GitLimitation.hooks`) |
+| Clean/smudge filters (LFS) | only with the filter program installed | not supported | refuse every write when any attribute names a filter, configured or not (`filters`) |
+| Submodules | yes | not supported | refuse every write (`submodules`) |
+| Reftable, SHA-256, unknown extensions | yes | refused at open | everything reports `unsupportedRepository` |
+| Linked worktrees, signing, gc, gh | yes | not yet | outside the contract cases for now |
+
+Embedded Git goes by the attribute alone because a clone of an LFS repository on iPad has `filter=lfs` but no filter configuration (`git lfs install` writes it globally). Committing there would store raw binaries where collaborators expect pointers (`lfs-clone` fixture). Host Git without LFS configuration does the same and commits the raw bytes.
+
+Host Git also lacks a feature when the filter program is missing. With `filter.lfs.required` and no `git-lfs`, even `git status` fails (`git-lfs filter-process: command not found`). The host adapter reports this before writes, as embedded does. Pre on Mac doesn't yet, and step 7 should add that preflight.
+
+## Results (2026-12-20)
+
+Git 2.54.0 (Apple Git-157), libgit2 1.9.8 macOS slice, 72 cases.
+
+| | pass | missing required | unsupported optional | deferred | fail or differs |
+|---|---|---|---|---|---|
+| Host | 66 | 1 | 2 | 3 | 0 |
+| Embedded | 58 | 3 | 8 | 3 | 0 |
+
+- **Host, missing required:** `unborn.snapshot`. `SnapshotTransfer.preview` needs a commit, and step 31 must add empty history.
+- **Host, unsupported optional:** `lfs.status` and `lfs.stage-commit`, because git-lfs isn't installed here.
+- **Embedded, missing required:** `merge-conflict.abort`, `rebase-conflict.continue` and `rebase-conflict.abort`. PreGit has no abort or rebase yet (step 12).
+- **Embedded, unsupported optional:** hooks commit, LFS commit (configured and clone-style), submodule commit, and reftable and SHA-256 status and commit, all reported before writing.
+- **Embedded matches host byte for byte** on these: every status (including all unusual paths and conflict kinds), history, diff, branch and conflict read, all staging and hunk cases, commits (equal commit IDs, so message cleanup and merge parents agree), discard, branch create and switch, the refused switch, the locked index, merge resolution, and the snapshot commit IDs and staged trees. Embedded also passes `unborn.snapshot`.
+- Embedded reads status in the LFS fixture without the filter. That fixture holds pointer files, so it's correct there. With smudged content, embedded status would show modified files, so the UI must show the filters limitation in Changes too.
+
+Findings while building it, now handled in PreGit:
+
+- libgit2 reads the user's `~/.gitconfig` and system config unless the search paths are changed (`GitRepository.ignoreUserConfiguration`). The harness does this, as host Git does with `GIT_CONFIG_GLOBAL=/dev/null`.
+- `git_apply` has no reverse option. `applyToIndex(reverse:)` reverses the patch text: it swaps hunk ranges, `+`/`-` lines and file modes, and swaps the `---`/`+++` names while keeping the `a/` and `b/` sides, inside the quotes of C-quoted names (`"a/tab\there.txt"`). Swapping whole lines, or dropping two bytes from a quoted name, fails with "mismatched old path names" (`paths.unstage-hunk-quoted`).
+- Paths passed to libgit2's reset and checkout are pathspecs (globs). `unstage` writes exact HEAD entries and `discard`/`patchText` set `GIT_DIFF_DISABLE_PATHSPEC_MATCH`/`GIT_CHECKOUT_DISABLE_PATHSPEC_MATCH`, so `glob*[x]?.txt` means only itself.
+- `snapshot` builds both trees in the repository's in-memory index (`git_index_update_all`, `git_index_write_tree`), then rereads it from disk. The index file's bytes stay identical, which the harness checks.

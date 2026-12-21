@@ -1,0 +1,221 @@
+import Foundation
+
+// The Git contract's cases (plan step 26). Each case names a fixture scenario from
+// scripts/git-fixtures.sh, one read or write, and what must hold afterwards. Required cases
+// are what both backends must do; a case with a `feature` is optional and passes for a backend
+// that reports the limitation before writing and leaves the repository unchanged.
+// Cases and their reasoning: .agents/skills/source-control/references/git-contract.md.
+
+enum ReadKind: String, Sendable {
+    case status, history, stagedDiff, unstagedDiff, branches, conflicts
+}
+
+indirect enum WriteOp: Sendable {
+    case stage([String])
+    case unstage([String])
+    case stageHunk(String, Int)
+    case unstageHunk(String, Int)
+    case commit(String)
+    case createBranch(String)
+    case switchBranch(String)
+    case discard([String])
+    /// The tracked worktree as a private-ref commit, plus the staged tree; the live index stays as it was.
+    case snapshot
+    /// Abort or continue the merge, rebase or cherry-pick in progress.
+    case abort
+    case continueOperation
+    /// Done by the harness itself, identically for every backend.
+    case writeFile(String, String)
+    case removeFile(String)
+    case sequence([WriteOp])
+
+    var isSnapshot: Bool {
+        if case .snapshot = self { return true }
+        if case .sequence(let ops) = self { return ops.contains { $0.isSnapshot } }
+        return false
+    }
+}
+
+enum Action: Sendable {
+    case read(ReadKind)
+    case write(WriteOp)
+}
+
+enum Expectation: Sendable {
+    case succeeds
+    /// Must fail and leave the repository exactly as it was.
+    case fails
+}
+
+struct ContractCase: Sendable {
+    let id: String
+    let scenario: String
+    /// nil for required behavior; otherwise the optional feature, such as `hooks`.
+    let feature: String?
+    let expect: Expectation
+    let action: Action
+    /// The step that exercises this case instead (network transport).
+    let deferredTo: String?
+
+    init(_ id: String, _ scenario: String, feature: String? = nil, expect: Expectation = .succeeds,
+         _ action: Action, deferredTo: String? = nil) {
+        self.id = id
+        self.scenario = scenario
+        self.feature = feature
+        self.expect = expect
+        self.action = action
+        self.deferredTo = deferredTo
+    }
+}
+
+/// How a backend answers an operation it can't perform.
+enum ContractError: Error, CustomStringConvertible {
+    /// The backend doesn't implement this yet.
+    case notImplemented(String)
+    /// Refused before writing because of a reported limitation.
+    case refused(String)
+    case failed(String)
+
+    var description: String {
+        switch self {
+        case .notImplemented(let m): "not implemented: \(m)"
+        case .refused(let m): "refused: \(m)"
+        case .failed(let m): m
+        }
+    }
+}
+
+protocol GitContractBackend: Sendable {
+    var name: String { get }
+    /// Limitations found before any write, as text; empty when the backend can honor everything.
+    func limitations(_ repo: URL) async -> [String]
+    func read(_ kind: ReadKind, _ repo: URL) async throws -> [String]
+    /// Performs one backend operation (never `.sequence`, `.writeFile` or `.removeFile`) and
+    /// returns any values it produced, such as the snapshot commit.
+    func perform(_ op: WriteOp, _ repo: URL) async throws -> [String]
+}
+
+enum Fixed {
+    /// Every operation's author and committer date: 2026-01-02T00:00:00Z.
+    static let date = Date(timeIntervalSince1970: 1_767_312_000)
+    static let name = "Pre Fixture"
+    static let email = "fixture@pre.invalid"
+    /// Messages go through Git's `--cleanup=whitespace`: surrounding blank lines, trailing
+    /// spaces and repeated blank lines go; a leading `#` line stays.
+    static let message = "\n  Contract commit  \n\n\n#123 keeps its hash line   \n\n"
+}
+
+private func lines(_ count: Int, replacing: [Int: String] = [:]) -> String {
+    (1...count).map { replacing[$0] ?? "line \($0)" }.joined(separator: "\n") + "\n"
+}
+
+let contractCases: [ContractCase] = [
+    // Status: every scenario, including those with optional features.
+    .init("unborn.status", "unborn", .read(.status)),
+    .init("partial.status", "partial", .read(.status)),
+    .init("renames.status", "renames", .read(.status)),
+    .init("paths.status", "paths", .read(.status)),
+    .init("merge-conflict.status", "merge-conflict", .read(.status)),
+    .init("rebase-conflict.status", "rebase-conflict", .read(.status)),
+    .init("detached.status", "detached", .read(.status)),
+    .init("remote.status", "remote", .read(.status)),
+    .init("branches.status", "branches", .read(.status)),
+    .init("locked.status", "locked", .read(.status)),
+    .init("hooks.status", "hooks", .read(.status)),
+    .init("lfs.status", "lfs", feature: "lfs", .read(.status)),
+    .init("submodule.status", "submodule", feature: "submodules", .read(.status)),
+    .init("reftable.status", "reftable", feature: "reftable", .read(.status)),
+    .init("sha256.status", "sha256", feature: "sha256", .read(.status)),
+
+    // History.
+    .init("unborn.history", "unborn", .read(.history)),
+    .init("merge-conflict.history", "merge-conflict", .read(.history)),
+    .init("remote.history", "remote", .read(.history)),
+    .init("detached.history", "detached", .read(.history)),
+
+    // Diffs as hunks.
+    .init("unborn.staged-diff", "unborn", .read(.stagedDiff)),
+    .init("partial.staged-diff", "partial", .read(.stagedDiff)),
+    .init("partial.unstaged-diff", "partial", .read(.unstagedDiff)),
+    .init("renames.staged-diff", "renames", .read(.stagedDiff)),
+    .init("renames.unstaged-diff", "renames", .read(.unstagedDiff)),
+    .init("paths.unstaged-diff", "paths", .read(.unstagedDiff)),
+    .init("submodule.unstaged-diff", "submodule", feature: "submodules", .read(.unstagedDiff)),
+
+    // Branches and conflicts.
+    .init("branches.list", "branches", .read(.branches)),
+    .init("remote.branches", "remote", .read(.branches)),
+    .init("merge-conflict.conflicts", "merge-conflict", .read(.conflicts)),
+    .init("rebase-conflict.conflicts", "rebase-conflict", .read(.conflicts)),
+
+    // Whole-file and hunk staging.
+    .init("unborn.stage-untracked", "unborn", .write(.stage(["untracked.txt", "dir/nested.txt"]))),
+    .init("unborn.unstage", "unborn", .write(.unstage(["a.txt"]))),
+    .init("partial.stage-hunk", "partial", .write(.stageHunk("file.txt", 0))),
+    .init("partial.unstage-hunk", "partial", .write(.unstageHunk("file.txt", 0))),
+    .init("partial.stage-file", "partial", .write(.stage(["other.txt"]))),
+    .init("partial.unstage-file", "partial", .write(.unstage(["staged.txt"]))),
+    .init("renames.stage-all", "renames", .write(.stage(["moved/renamed.txt", "kept-deleted.txt", "mode.sh", "untracked.txt"]))),
+    .init("renames.unstage-rename", "renames", .write(.unstage(["new-name.txt"]))),
+    .init("paths.stage-all", "paths", .write(.stage(["-dash.txt", "with space.txt", "tab\there.txt", "new\nline.txt",
+                                                      "quote\"and\\back.txt", "glob*[x]?.txt", "caf\u{E9}.txt",
+                                                      "deep/a/b/c/d.txt", "日本語/ファイル.txt", "binary.bin", "link"]))),
+    .init("paths.stage-hunk", "paths", .write(.stageHunk("-dash.txt", 0))),
+    // Quoted names in patch headers: stage the whole file, then unstage its hunk.
+    .init("paths.unstage-hunk-quoted", "paths", .write(.sequence([.stage(["quote\"and\\back.txt", "tab\there.txt"]),
+                                                                 .unstageHunk("quote\"and\\back.txt", 0),
+                                                                 .unstageHunk("tab\there.txt", 0)]))),
+    .init("locked.stage", "locked", expect: .fails, .write(.stage(["file.txt"]))),
+
+    // Commits.
+    .init("unborn.first-commit", "unborn", .write(.commit(Fixed.message))),
+    .init("partial.commit-staged", "partial", .write(.commit(Fixed.message))),
+    .init("renames.commit", "renames", .write(.commit(Fixed.message))),
+    .init("paths.stage-commit", "paths", .write(.sequence([.stage(["glob*[x]?.txt", "new\nline.txt", "link"]),
+                                                           .commit(Fixed.message)]))),
+    .init("detached.commit", "detached", .write(.sequence([.stage(["file1.txt"]), .commit(Fixed.message)]))),
+    .init("merge-conflict.commit-unresolved", "merge-conflict", expect: .fails, .write(.commit(Fixed.message))),
+    .init("hooks.commit", "hooks", feature: "hooks", expect: .fails, .write(.commit(Fixed.message))),
+    .init("lfs-clone.stage-commit", "lfs-clone", feature: "lfs", .write(.sequence([.stage(["asset.bin"]), .commit(Fixed.message)]))),
+    .init("lfs.stage-commit", "lfs", feature: "lfs", .write(.sequence([.stage(["asset.bin", "readme.txt"]), .commit(Fixed.message)]))),
+    .init("submodule.stage-commit", "submodule", feature: "submodules", .write(.sequence([.stage(["app.txt", "lib"]), .commit(Fixed.message)]))),
+    .init("reftable.stage-commit", "reftable", feature: "reftable", .write(.sequence([.stage(["file.txt"]), .commit(Fixed.message)]))),
+    .init("sha256.stage-commit", "sha256", feature: "sha256", .write(.sequence([.stage(["file.txt"]), .commit(Fixed.message)]))),
+
+    // Discard (worktree back to the index; staged work survives).
+    .init("partial.discard", "partial", .write(.discard(["other.txt", "file.txt"]))),
+    .init("paths.discard", "paths", .write(.discard(["quote\"and\\back.txt", "glob*[x]?.txt", "link"]))),
+
+    // Branches.
+    .init("branches.create", "branches", .write(.createBranch("feature/two"))),
+    .init("detached.create-branch", "detached", .write(.createBranch("rescue"))),
+    .init("branches.switch-refuses-overwrite", "branches", expect: .fails, .write(.switchBranch("two"))),
+    .init("branches.switch", "branches", .write(.sequence([.discard(["shared.txt"]), .switchBranch("two")]))),
+
+    // Conflicts.
+    .init("merge-conflict.resolve-commit", "merge-conflict", .write(.sequence([
+        .writeFile("both.txt", lines(6, replacing: [3: "line 3 resolved"])),
+        .removeFile("modify-delete.txt"),
+        .stage(["both.txt", "added-both.txt", "delete-modify.txt", "modify-delete.txt"]),
+        .commit("Merge feature\n")
+    ]))),
+    .init("merge-conflict.abort", "merge-conflict", .write(.abort)),
+    .init("rebase-conflict.continue", "rebase-conflict", .write(.sequence([
+        .writeFile("shared.txt", lines(6, replacing: [4: "line 4 resolved"])),
+        .stage(["shared.txt"]),
+        .continueOperation
+    ]))),
+    .init("rebase-conflict.abort", "rebase-conflict", .write(.abort)),
+
+    // Snapshots for remote runs: trees without touching the live index, kept under refs/pre/.
+    .init("unborn.snapshot", "unborn", .write(.snapshot)),
+    .init("partial.snapshot", "partial", .write(.snapshot)),
+    .init("renames.snapshot", "renames", .write(.snapshot)),
+    .init("paths.snapshot", "paths", .write(.snapshot)),
+    .init("remote.snapshot", "remote", .write(.snapshot)),
+
+    // Authenticated remotes: the fixtures exist (remote, remote-origin.git); transport is step 13 and 31's.
+    .init("remote.fetch", "remote", .write(.sequence([])), deferredTo: "13, 31"),
+    .init("remote.push", "remote", .write(.sequence([])), deferredTo: "13, 31"),
+    .init("remote.push-rejected", "remote", .write(.sequence([])), deferredTo: "13, 31"),
+]

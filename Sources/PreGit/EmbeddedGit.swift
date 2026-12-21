@@ -62,11 +62,14 @@ public struct GitSignature: Sendable {
     public var name: String
     public var email: String
     public var date: Date
+    /// The offset recorded with the date; nil uses the device's time zone.
+    public var timeZone: TimeZone?
 
-    public init(name: String, email: String, date: Date = Date()) {
+    public init(name: String, email: String, date: Date = Date(), timeZone: TimeZone? = nil) {
         self.name = name
         self.email = email
         self.date = date
+        self.timeZone = timeZone
     }
 }
 
@@ -158,47 +161,60 @@ public final class GitRepository {
         return Data(bytes: git_blob_rawcontent(blob), count: Int(git_blob_rawsize(blob)))
     }
 
-    /// Adds the working-directory contents of `paths` to the index and writes the index.
+    /// Stages whole paths as they are on disk, deletions included, like `git add --all -- <paths>`.
+    /// Staging a conflicted path marks it resolved.
     public func stage(_ paths: [String]) throws {
         let index = try self.index()
         defer { git_index_free(index) }
-        for path in paths { try GitError.check(git_index_add_bypath(index, path)) }
+        for path in paths {
+            // A path gone from disk (a deletion, or the removed side of a conflict) leaves the index.
+            var info = stat()
+            let exists = workingDirectory.map { lstat($0.appending(path: path).path, &info) == 0 } ?? false
+            try GitError.check(exists ? git_index_add_bypath(index, path) : git_index_remove_bypath(index, path))
+        }
         try GitError.check(git_index_write(index))
     }
 
-    /// Commits the index on HEAD's branch and returns the new commit ID.
+    /// Commits the index on HEAD's branch and returns the new commit ID. The message gets Git's
+    /// `--cleanup=whitespace`. During a merge the merged commits become further parents and the
+    /// merge state is cleared, as `git commit` concludes a merge.
     @discardableResult
-    public func commit(message: String, author: GitSignature) throws -> String {
+    public func commit(message: String, author: GitSignature, committer: GitSignature? = nil) throws -> String {
         let index = try self.index()
         defer { git_index_free(index) }
+        guard git_index_has_conflicts(index) == 0 else {
+            throw GitError(code: GIT_EUNMERGED.rawValue, message: "Resolve conflicts before committing.")
+        }
         var treeID = git_oid()
         try GitError.check(git_index_write_tree(&treeID, index))
         var tree: OpaquePointer?
         try GitError.check(git_tree_lookup(&tree, pointer, &treeID))
         defer { git_tree_free(tree) }
 
-        var parent: OpaquePointer?
-        defer { if parent != nil { git_commit_free(parent) } }
-        var headID = git_oid()
-        let head = git_reference_name_to_id(&headID, pointer, "HEAD")
-        if head == 0 {
-            try GitError.check(git_commit_lookup(&parent, pointer, &headID))
-        } else if head != GIT_ENOTFOUND.rawValue && head != GIT_EUNBORNBRANCH.rawValue {
-            try GitError.check(head)
+        var parents: [OpaquePointer?] = []
+        defer { parents.forEach { git_commit_free($0) } }
+        if let head = try headCommitObject() { parents.append(head) }
+        let merging = UInt32(git_repository_state(pointer)) == GIT_REPOSITORY_STATE_MERGE.rawValue
+        if merging {
+            let box = Unmanaged.passRetained(OIDCollector())
+            defer { box.release() }
+            try GitError.check(git_repository_mergehead_foreach(pointer, { oid, payload in
+                Unmanaged<OIDCollector>.fromOpaque(payload!).takeUnretainedValue().ids.append(oid!.pointee)
+                return 0
+            }, box.toOpaque()))
+            for var oid in box.takeUnretainedValue().ids {
+                var commit: OpaquePointer?
+                try GitError.check(git_commit_lookup(&commit, pointer, &oid))
+                parents.append(commit)
+            }
         }
 
-        var signature: UnsafeMutablePointer<git_signature>?
-        let seconds = git_time_t(author.date.timeIntervalSince1970)
-        let offset = Int32(TimeZone.current.secondsFromGMT(for: author.date) / 60)
-        try GitError.check(git_signature_new(&signature, author.name, author.email, seconds, offset))
-        defer { git_signature_free(signature) }
-
-        var commitID = git_oid()
-        var parents: [OpaquePointer?] = parent.map { [$0] } ?? []
-        try parents.withUnsafeMutableBufferPointer { buffer in
-            try GitError.check(git_commit_create(&commitID, pointer, "HEAD", signature, signature, nil,
-                                                 message, tree, buffer.count, buffer.baseAddress))
-        }
+        var cleaned = git_buf()
+        defer { git_buf_dispose(&cleaned) }
+        try GitError.check(git_message_prettify(&cleaned, message, 0, 0))
+        let commitID = try createCommit(updating: "HEAD", author: author, committer: committer ?? author,
+                                        message: String(cString: cleaned.ptr), tree: tree, parents: parents)
+        if merging { try GitError.check(git_repository_state_cleanup(pointer)) }
         return Self.hex(commitID)
     }
 
@@ -240,7 +256,8 @@ public final class GitRepository {
 
     // MARK: Internals
 
-    private func index() throws -> OpaquePointer {
+    /// The repository's index; free it with `git_index_free` when done.
+    func index() throws -> OpaquePointer {
         var index: OpaquePointer?
         try GitError.check(git_repository_index(&index, pointer))
         return index!
@@ -282,6 +299,7 @@ public final class GitRepository {
 }
 
 private final class PathCollector { var paths: [String] = [] }
+private final class OIDCollector { var ids: [git_oid] = [] }
 
 /// What a network operation reports and answers: the server certificate check and credentials.
 public final class GitTransportCallbacks {

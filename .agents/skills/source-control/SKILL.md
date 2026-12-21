@@ -9,6 +9,10 @@ Run every Git command with `GIT_TERMINAL_PROMPT=0` and no stdin so a credential 
 
 Keep GitHub state specific to the selected remote and host. Probe gh presence and `gh auth status --hostname <host>` separately. Use `--json` output for PR data, surface actionable command failures, and preserve the typed title and body if submission fails. Without gh, or when signed out, local Git must work unchanged. Exercise remote writes with a local bare Git remote or a fixture gh.
 
+## Git contract
+
+Required Git behavior shared by host and embedded Git, the optional host features, disposable fixtures (`scripts/git-fixtures.sh`) and the backend comparison harness (`scripts/git-contract.sh`, cases in `Sources/PreGitContract/Contract.swift`) are in [references/git-contract.md](references/git-contract.md). When a Git operation is added or changed on either backend, add or update its contract case and rerun the harness; rerecord the host reference with `--record` when host behavior intentionally changes.
+
 ## Embedded Git on iPad
 
 Local iPad repositories have no `git` executable. The provisional backend is libgit2 (`Sources/PreGit`, built by `scripts/build-libgit2.sh`). Its build, verification script, results (linking, licensing, TLS, authentication, Keychain, locking, atomic updates), gaps against host Git and estimates are in [references/embedded-git.md](references/embedded-git.md).

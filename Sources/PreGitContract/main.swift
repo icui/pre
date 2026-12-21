@@ -1,0 +1,249 @@
+import Darwin
+import EditorCore
+import Foundation
+
+// pre-git-contract: runs the Git contract's cases against host Git and, when built with
+// PRE_EMBEDDED_GIT=1, embedded Git (libgit2), on fresh fixture repositories from
+// scripts/git-fixtures.sh. Run it through scripts/git-contract.sh.
+//   pre-git-contract [--record] [--filter <text>] [--keep]
+// --record   writes host results to Tests/GitContract/host-reference.json
+// --filter   runs only cases whose ID contains the text
+// --keep     leaves the fixture copies in build/git-contract/work for inspection
+
+struct CaseResult: Codable, Equatable {
+    /// pass, fail, differs, missing, unsupported or deferred.
+    var status: String
+    var detail: String = ""
+    var value: [String]?
+    var state: [String]?
+}
+
+struct Reference: Codable {
+    var gitVersion: String
+    var cases: [String: CaseResult]
+}
+
+struct Report: Codable {
+    var gitVersion: String
+    var backends: [String]
+    var cases: [String: [String: CaseResult]]
+}
+
+let arguments = CommandLine.arguments.dropFirst()
+let record = arguments.contains("--record")
+let keep = arguments.contains("--keep")
+let filter = arguments.firstIndex(of: "--filter").flatMap { arguments.index(after: $0) < arguments.endIndex ? arguments[arguments.index(after: $0)] : nil }
+let root = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+let fixtureScript = root.appending(path: "scripts/git-fixtures.sh")
+let referenceFile = root.appending(path: "Tests/GitContract/host-reference.json")
+let outputDir = root.appending(path: "build/git-contract")
+let workDir = outputDir.appending(path: "work")
+
+guard FileManager.default.fileExists(atPath: fixtureScript.path) else {
+    FileHandle.standardError.write(Data("Run from the repository root (no scripts/git-fixtures.sh here).\n".utf8))
+    exit(2)
+}
+
+// Same identity, dates and configuration for every Git process, host and fixtures alike.
+for (key, value) in [
+    "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1", "LC_ALL": "C", "GIT_TERMINAL_PROMPT": "0",
+    "GIT_AUTHOR_NAME": Fixed.name, "GIT_AUTHOR_EMAIL": Fixed.email,
+    "GIT_COMMITTER_NAME": Fixed.name, "GIT_COMMITTER_EMAIL": Fixed.email,
+    "GIT_AUTHOR_DATE": "@\(Int(Fixed.date.timeIntervalSince1970)) +0000",
+    "GIT_COMMITTER_DATE": "@\(Int(Fixed.date.timeIntervalSince1970)) +0000"
+] { setenv(key, value, 1) }
+
+try? FileManager.default.removeItem(at: workDir)
+try FileManager.default.createDirectory(at: workDir, withIntermediateDirectories: true)
+let emptyConfig = workDir.appending(path: "empty-config", directoryHint: .isDirectory)
+try FileManager.default.createDirectory(at: emptyConfig, withIntermediateDirectories: true)
+
+var backends: [any GitContractBackend] = [HostBackend()]
+#if PRE_EMBEDDED_GIT
+backends.append(EmbeddedBackend(emptyConfigDirectory: emptyConfig))
+#else
+print("Embedded Git isn't built into this binary; run scripts/git-contract.sh for both backends.")
+#endif
+
+let gitVersion = (await HostGit.run(["--version"], in: root)).stdoutText.trimmingCharacters(in: .whitespacesAndNewlines)
+let cases = contractCases.filter { filter == nil || $0.id.contains(filter!) }
+
+func performAll(_ op: WriteOp, _ backend: any GitContractBackend, _ repo: URL) async throws -> [String] {
+    switch op {
+    case .sequence(let ops):
+        var values: [String] = []
+        for op in ops { values += try await performAll(op, backend, repo) }
+        return values
+    case .writeFile(let path, let text):
+        try Data(text.utf8).write(to: repo.appending(path: path))
+        return []
+    case .removeFile(let path):
+        try FileManager.default.removeItem(at: repo.appending(path: path))
+        return []
+    default:
+        return try await backend.perform(op, repo)
+    }
+}
+
+func makeFixture(_ scenario: String, at dest: URL) async throws -> URL {
+    let request = ProcessRequest(executable: "/bin/bash", arguments: [fixtureScript.path, dest.path, scenario])
+    let output = await ProcessRunner.shared.startBuffered(request).wait(timeout: 120)
+    guard output.outcome.isSuccess else { throw ContractError.failed("fixture \(scenario): \(output.stderrText)") }
+    return dest.appending(path: scenario, directoryHint: .isDirectory)
+}
+
+func run(_ c: ContractCase, _ backend: any GitContractBackend) async -> CaseResult {
+    if let step = c.deferredTo { return CaseResult(status: "deferred", detail: "transport is exercised in steps \(step)") }
+    // Every backend gets its copy at the same path, because remote URLs and .gitmodules record
+    // absolute paths. It moves to <backend>/<case> afterwards for --keep.
+    let current = workDir.appending(path: "current", directoryHint: .isDirectory)
+    try? FileManager.default.removeItem(at: current)
+    defer {
+        let kept = workDir.appending(path: "\(backend.name)/\(c.id)", directoryHint: .isDirectory)
+        try? FileManager.default.createDirectory(at: kept.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? FileManager.default.moveItem(at: current, to: kept)
+    }
+    let repo: URL
+    do { repo = try await makeFixture(c.scenario, at: current) } catch {
+        return CaseResult(status: "fail", detail: "\(error)")
+    }
+    let before = await Observer.state(repo)
+    let indexBefore = await Observer.indexFileDigest(repo)
+    let limitations = await backend.limitations(repo)
+    let optional = c.feature != nil
+
+    switch c.action {
+    case .read(let kind):
+        do {
+            return CaseResult(status: "pass", value: try await backend.read(kind, repo))
+        } catch ContractError.notImplemented(let message) {
+            return CaseResult(status: "missing", detail: message)
+        } catch ContractError.refused(let message) {
+            return CaseResult(status: optional ? "unsupported" : "fail", detail: message)
+        } catch {
+            let reported = optional && !limitations.isEmpty
+            return CaseResult(status: reported ? "unsupported" : "fail",
+                              detail: reported ? "\(limitations.joined(separator: "; ")) — \(error)" : "\(error)")
+        }
+
+    case .write(let op):
+        var value: [String] = []
+        var failure: ContractError?
+        do { value = try await performAll(op, backend, repo) } catch let error as ContractError { failure = error } catch {
+            failure = .failed("\(error)")
+        }
+        let after = await Observer.state(repo)
+        let unchanged = sameLines(before, after)
+        var problems: [String] = []
+        switch failure {
+        case .notImplemented(let message):
+            // Earlier steps of a sequence may have written; the backend itself declined this one.
+            return CaseResult(status: "missing", detail: message)
+        case .refused(let message):
+            if !unchanged { return CaseResult(status: "fail", detail: "refused (\(message)) after changing the repository") }
+            if optional { return CaseResult(status: "unsupported", detail: message) }
+            if c.expect == .succeeds { return CaseResult(status: "fail", detail: "refused a required operation: \(message)") }
+        case .failed(let message):
+            if c.expect == .succeeds {
+                if optional && !limitations.isEmpty && unchanged {
+                    return CaseResult(status: "unsupported", detail: "\(limitations.joined(separator: "; ")) — \(message)")
+                }
+                problems.append(message)
+            }
+            if !unchanged { problems.append("failed but changed the repository: \(diffSummary(before, after))") }
+        case nil:
+            if c.expect == .fails { problems.append("succeeded but must fail") }
+        }
+        if let fsck = after.first(where: { $0.hasPrefix("fsck ") }), fsck != "fsck ok" { problems.append(fsck) }
+        let newLocks = after.filter { $0.hasPrefix("lock ") && !before.contains($0) }
+        if !newLocks.isEmpty { problems.append("left \(newLocks.joined(separator: ", "))") }
+        if op.isSnapshot, failure == nil {
+            let indexLines = { (lines: [String]) in lines.filter { $0.hasPrefix("index ") || $0.hasPrefix("HEAD ") } }
+            if !sameLines(indexLines(before), indexLines(after)) { problems.append("snapshot changed the index entries or HEAD") }
+            if await Observer.indexFileDigest(repo) != indexBefore { problems.append("snapshot rewrote the live index file") }
+        }
+        let detail = failure.map { "failed as expected: \($0)" } ?? ""
+        return problems.isEmpty
+            ? CaseResult(status: "pass", detail: detail, value: value, state: after)
+            : CaseResult(status: "fail", detail: problems.joined(separator: "; "), value: value, state: after)
+    }
+}
+
+func diffSummary(_ expected: [String], _ actual: [String]) -> String {
+    let missing = expected.filter { line in !actual.contains { $0.utf8.elementsEqual(line.utf8) } }
+    let extra = actual.filter { line in !expected.contains { $0.utf8.elementsEqual(line.utf8) } }
+    let parts = missing.prefix(6).map { "- \($0)" } + extra.prefix(6).map { "+ \($0)" }
+    return parts.isEmpty ? "same lines in a different order" : parts.joined(separator: " | ")
+}
+
+/// Fixture paths appear in remote URLs and messages; `<work>` keeps the reference portable.
+func portable(_ result: CaseResult) -> CaseResult {
+    let strip = { (text: String) in text.replacingOccurrences(of: workDir.path, with: "<work>") }
+    return CaseResult(status: result.status, detail: strip(result.detail), value: result.value?.map(strip), state: result.state?.map(strip))
+}
+
+var report = Report(gitVersion: gitVersion, backends: backends.map(\.name), cases: [:])
+for c in cases {
+    var results: [String: CaseResult] = [:]
+    for backend in backends { results[backend.name] = portable(await run(c, backend)) }
+    // Compare each other backend with host Git when both met the case.
+    if let host = results["host"], host.status == "pass" {
+        for backend in backends where backend.name != "host" {
+            guard var other = results[backend.name], other.status == "pass" else { continue }
+            let value = sameLines(host.value ?? [], other.value ?? [])
+            let state = sameLines(host.state ?? [], other.state ?? [])
+            if !value || !state {
+                other.status = "differs"
+                other.detail = (value ? "" : "value: \(diffSummary(host.value ?? [], other.value ?? [])) ")
+                    + (state ? "" : "state: \(diffSummary(host.state ?? [], other.state ?? []))")
+                results[backend.name] = other
+            }
+        }
+    }
+    report.cases[c.id] = results
+    let columns = backends.map { (results[$0.name]?.status ?? "-").padding(toLength: 12, withPad: " ", startingAt: 0) }
+    print(c.id.padding(toLength: 36, withPad: " ", startingAt: 0) + (c.feature ?? "required").padding(toLength: 12, withPad: " ", startingAt: 0)
+          + columns.joined())
+}
+
+print("")
+for backend in backends {
+    print("== \(backend.name)")
+    for (title, statuses) in [("Missing required", ["missing"]), ("Unsupported optional (reported, nothing written)", ["unsupported"]),
+                              ("Failures", ["fail", "differs"]), ("Deferred", ["deferred"])] {
+        let hits = cases.compactMap { c -> String? in
+            guard let result = report.cases[c.id]?[backend.name], statuses.contains(result.status) else { return nil }
+            if result.status == "missing", c.feature != nil { return nil }
+            return "  \(c.id)\(c.feature.map { " [\($0)]" } ?? ""): \(result.detail.prefix(400))"
+        }
+        if !hits.isEmpty { print("\(title):\n" + hits.joined(separator: "\n")) }
+    }
+    let optionalMissing = cases.filter { $0.feature != nil && report.cases[$0.id]?[backend.name]?.status == "missing" }
+    if !optionalMissing.isEmpty { print("Optional not implemented: " + optionalMissing.map(\.id).joined(separator: ", ")) }
+}
+
+let encoder = JSONEncoder()
+encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+try FileManager.default.createDirectory(at: outputDir, withIntermediateDirectories: true)
+try encoder.encode(report).write(to: outputDir.appending(path: "results.json"))
+
+let hostResults = report.cases.compactMapValues { $0["host"] }
+if record {
+    try FileManager.default.createDirectory(at: referenceFile.deletingLastPathComponent(), withIntermediateDirectories: true)
+    var reference = (try? JSONDecoder().decode(Reference.self, from: Data(contentsOf: referenceFile))) ?? Reference(gitVersion: gitVersion, cases: [:])
+    reference.gitVersion = gitVersion
+    reference.cases.merge(hostResults) { $1 }
+    reference.cases = reference.cases.filter { id, _ in contractCases.contains { $0.id == id } }
+    try encoder.encode(reference).write(to: referenceFile)
+    print("\nRecorded \(hostResults.count) host results in \(referenceFile.path)")
+} else if let reference = try? JSONDecoder().decode(Reference.self, from: Data(contentsOf: referenceFile)) {
+    let drifted = hostResults.filter { id, result in reference.cases[id].map { $0.status != result.status
+        || !sameLines($0.value ?? [], result.value ?? []) || !sameLines($0.state ?? [], result.state ?? []) } ?? true }
+    print(drifted.isEmpty ? "\nHost results match the recorded reference (\(reference.gitVersion))."
+          : "\nHost results differ from the reference (\(reference.gitVersion)) in: \(drifted.keys.sorted().joined(separator: ", "))")
+}
+if !keep { try? FileManager.default.removeItem(at: workDir) }
+
+let failed = report.cases.values.contains { $0.values.contains { ["fail", "differs"].contains($0.status) } }
+print("\nResults: \(outputDir.appending(path: "results.json").path)")
+exit(failed ? 1 : 0)

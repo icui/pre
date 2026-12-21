@@ -579,9 +579,9 @@ import Testing
         ) { _ in }
         tracker.register(active)
 
-        let r1 = ProcessRunner.shared.start(ProcessRequest(executable: "/usr/bin/true")) { _ in }
-        let r2 = ProcessRunner.shared.start(ProcessRequest(executable: "/usr/bin/true")) { _ in }
-        let r3 = ProcessRunner.shared.start(ProcessRequest(executable: "/usr/bin/true")) { _ in }
+        let r1 = ProcessRunner.shared.start(ProcessRequest(executable: "/usr/bin/git", arguments: ["--version"])) { _ in }
+        let r2 = ProcessRunner.shared.start(ProcessRequest(executable: "/usr/bin/git", arguments: ["--version"])) { _ in }
+        let r3 = ProcessRunner.shared.start(ProcessRequest(executable: "/usr/bin/git", arguments: ["--version"])) { _ in }
         tracker.register(r1)
         tracker.register(r2)
         tracker.register(r3)
@@ -612,7 +612,7 @@ import Testing
 
         // maxFinishedHistory == 0 removes finished IDs immediately.
         let unbuffered = WorkspaceProcessTracker(maxFinishedHistory: 0)
-        let r4 = ProcessRunner.shared.start(ProcessRequest(executable: "/usr/bin/true")) { _ in }
+        let r4 = ProcessRunner.shared.start(ProcessRequest(executable: "/usr/bin/git", arguments: ["--version"])) { _ in }
         unbuffered.register(r4)
         let o4 = await r4.wait()
         unbuffered.finish(r4.id, outcome: o4)
@@ -737,3 +737,31 @@ private final class MainActorEventCollector {
 }
 
 private struct TimeoutError: Error {}
+
+/// Many short-lived processes at once: every run must complete. macOS can deliver a process's
+/// exit event before `waitpid` can reap it, and a missed reap leaves `wait()` hanging forever.
+@Suite struct ProcessRunnerReapTests {
+    private final class Counter: @unchecked Sendable {
+        private let lock = NSLock()
+        private var value = 0
+        func increment() { lock.lock(); value += 1; lock.unlock() }
+        var count: Int { lock.lock(); defer { lock.unlock() }; return value }
+    }
+
+    @Test func everyShortLivedRunCompletes() async throws {
+        let runner = ProcessRunner()
+        let total = 3000
+        let finished = Counter()
+        for batch in stride(from: 0, to: total, by: 50) {
+            for _ in batch..<min(batch + 50, total) {
+                let run = runner.startBuffered(ProcessRequest(executable: "/usr/bin/git", arguments: ["--version"]))
+                Task.detached { _ = await run.wait(); finished.increment() }
+            }
+            // Keep at most a few hundred in flight, like a busy Git refresh.
+            while batch + 50 - finished.count > 300 { try await Task.sleep(for: .milliseconds(5)) }
+        }
+        let deadline = Date().addingTimeInterval(30)
+        while finished.count < total, Date() < deadline { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(finished.count == total, "\(total - finished.count) runs never completed")
+    }
+}
