@@ -1,5 +1,6 @@
 import AppKit
 import EditorCore
+import PreWorkspaceUI
 import SwiftUI
 
 /// Closing entries from the sidebar (left swipe, or Close/Hide in the context menu) and

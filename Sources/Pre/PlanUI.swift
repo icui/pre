@@ -1,5 +1,6 @@
 import AppKit
 import EditorCore
+import PreWorkspaceUI
 import SwiftUI
 
 /// The structured project plan (PLAN steps 19f–19g): stored as one JSON file per item in the main

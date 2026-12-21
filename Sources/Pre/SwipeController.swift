@@ -2,6 +2,7 @@ import AppKit
 import QuartzCore
 import Combine
 import EditorCore
+import PreWorkspaceUI
 import SwiftUI
 
 /// Layout metrics shared by `SwipeController` and `SidebarEntryRow`'s inline Save / Discard actions.
@@ -40,7 +41,7 @@ enum SwipeActionMetrics {
 /// main-area panes, and menu bar commands.
 @MainActor
 final class SwipeController: ObservableObject {
-    struct Popup: Equatable {
+    struct Popup: PopupStackItem, Equatable {
         let id = UUID()
         var entry: SmartEntry
         /// Where the transform starts and ends, in window coordinates (top-left origin).
@@ -83,14 +84,7 @@ final class SwipeController: ObservableObject {
         /// True when peeking over an already-open pane without removing that pane from the layout.
         var keepsPane = false
         /// Monotonic Core Animation command emitted whenever a spring animation starts.
-        struct MotionSpec: Equatable {
-            enum Kind: Equatable {
-                case none
-                case spring, paneOpen
-            }
-            var id: Int = 0
-            var kind: Kind = .none
-        }
+        typealias MotionSpec = PopupMotionSpec
         var motion = MotionSpec()
         var isPresented: Bool { fraction >= 1 && !isDismissing && !isDragging }
         /// 0 at the sidebar row or docked in a pane, 1 when floating as a popup.
@@ -422,7 +416,7 @@ final class SwipeController: ObservableObject {
     private var springGeneration = 0
     private var popupMotionSequence = 0
 
-    private func nextPopupMotion(_ kind: Popup.MotionSpec.Kind) -> Popup.MotionSpec {
+    private func nextPopupMotion(_ kind: Motion.SpringKind) -> Popup.MotionSpec {
         popupMotionSequence += 1
         return Popup.MotionSpec(id: popupMotionSequence, kind: kind)
     }
@@ -592,11 +586,7 @@ final class SwipeController: ObservableObject {
         guard area.width > 0 else { return .zero }
         let iconTrailing = (rowFrames.values.first?.minX ?? 16) + PopupMetrics.sidebarIconWidth
         let bounds = PopupPlacement.bounds(forMainArea: area, sidebarIconTrailingEdge: iconTrailing)
-        let margin: CGFloat = 24
-        let width = max(0, min(bounds.width - 2 * margin, 1120))
-        let height = max(0, min(bounds.height - 2 * margin, 860))
-        return CGRect(x: bounds.midX - width / 2, y: bounds.midY - height / 2,
-                      width: width, height: height)
+        return PopupMetrics.popupFrame(in: bounds)
     }
 
     /// Opens `entry` as a popup: when popups are already open, pushes a new popup onto the stack
@@ -685,7 +675,7 @@ final class SwipeController: ObservableObject {
     private func appendFadingIn(_ popup: Popup, animatingStack: Bool) {
         var popup = popup
         let target = targetFrame(for: popup)
-        popup.sourceFrame = target.insetBy(dx: target.width * 0.02, dy: target.height * 0.02)
+        popup.sourceFrame = PopupMetrics.inPlaceStartFrame(for: target)
         let id = popup.id
         if animatingStack {
             withAnimation(Motion.spring) { popups.append(popup) }
@@ -785,7 +775,7 @@ final class SwipeController: ObservableObject {
             current.hasRowSource = true
         } else {
             let target = targetFrame(for: current)
-            current.sourceFrame = target.insetBy(dx: target.width * 0.02, dy: target.height * 0.02)
+            current.sourceFrame = PopupMetrics.inPlaceStartFrame(for: target)
             current.hasRowSource = false
         }
         current.isDismissing = true
@@ -824,7 +814,7 @@ final class SwipeController: ObservableObject {
             var updated = popups
             for idx in updated.indices where aboveSet.contains(updated[idx].id) {
                 let target = targetFrame(for: updated[idx])
-                updated[idx].sourceFrame = target.insetBy(dx: target.width * 0.02, dy: target.height * 0.02)
+                updated[idx].sourceFrame = PopupMetrics.inPlaceStartFrame(for: target)
                 updated[idx].hasRowSource = false
                 updated[idx].isDismissing = true
                 updated[idx].fraction = 0
@@ -1556,60 +1546,6 @@ final class SwipeController: ObservableObject {
         guard let nearest = candidates.min(by: { abs($0.value.midY - point.y) < abs($1.value.midY - point.y) }),
               abs(nearest.value.midY - point.y) <= 16 else { return nil }
         return nearest.key
-    }
-}
-
-/// Shared motion values. `-PreAnimationScale 8` slows animations down for inspection.
-enum Motion {
-    static var scale: Double {
-        let value = UserDefaults.standard.double(forKey: "PreAnimationScale")
-        return value > 0 ? value : 1
-    }
-
-    /// One duration for popup motion and split layout changes, so no path feels faster than
-    /// another. Only opening an entry straight into a pane (click, Return) is quicker.
-    static var duration: Double { 0.2 * scale }
-    /// No bounce anywhere: nothing overshoots its target.
-    static var spring: Animation { .spring(duration: duration, bounce: 0) }
-    static let paneInsertionScale: CGFloat = 0.94
-    static var paneOpenDuration: Double { 0.14 * scale }
-    static var paneOpen: Animation { .spring(duration: paneOpenDuration, bounce: 0) }
-
-    /// Critically damped (`bounce = 0`) Core Animation spring matching SwiftUI's `Motion` curves.
-    struct SpringParameters: Equatable {
-        let duration: Double
-        let mass: Double
-        let stiffness: Double
-        let damping: Double
-
-        /// Closed-form progress in `[0, 1]` at elapsed time `t` for a critically damped spring.
-        func progress(at time: Double) -> Double {
-            guard time > 0, duration > 0 else { return 0 }
-            let omega = 2 * .pi / duration
-            let value = 1 - exp(-omega * time) * (1 + omega * time)
-            return min(max(value, 0), 1)
-        }
-
-        func makeAnimation(keyPath: String) -> CASpringAnimation {
-            let animation = CASpringAnimation(keyPath: keyPath)
-            animation.mass = mass
-            animation.stiffness = stiffness
-            animation.damping = damping
-            animation.initialVelocity = 0
-            animation.duration = animation.settlingDuration * 1.2
-            return animation
-        }
-    }
-
-    static func springParameters(for kind: SwipeController.Popup.MotionSpec.Kind) -> SpringParameters? {
-        switch kind {
-        case .none:
-            return nil
-        case .spring, .paneOpen:
-            let d = kind == .paneOpen ? paneOpenDuration : duration
-            let omega = 2 * .pi / d
-            return SpringParameters(duration: d, mass: 1, stiffness: omega * omega, damping: 2 * omega)
-        }
     }
 }
 

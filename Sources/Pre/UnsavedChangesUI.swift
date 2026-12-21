@@ -1,5 +1,6 @@
 import AppKit
 import EditorCore
+import PreWorkspaceUI
 import SwiftUI
 
 /// Saving and the save/discard/cancel prompts for closing a pane, a window or the app.

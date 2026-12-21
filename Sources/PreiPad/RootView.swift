@@ -194,42 +194,62 @@ private struct EntrySidebar: View {
     }
 
     private func row(_ entry: SmartEntry) -> some View {
-        let entry = model.decorated(entry)
+        SidebarEntryRow(entry: entry)
+    }
+}
+
+private struct SidebarEntryRow: View {
+    @EnvironmentObject private var model: IPadModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let entry: SmartEntry
+    @State private var nudgeX: CGFloat = 0
+
+    var body: some View {
+        let decorated = model.decorated(entry)
         let selected = model.area.activeEntry == entry.id
-        return Button {
-            model.open(entry)
+        let isInPane = model.area.layout.pane(containing: entry.id) != nil
+        Button {
+            model.open(decorated)
         } label: {
-            SmartEntryLabel(entry: entry, selected: selected, emphasized: false,
-                            isInPane: model.area.layout.pane(containing: entry.id) != nil,
+            SmartEntryLabel(entry: decorated, selected: selected, emphasized: false,
+                            isInPane: isInPane,
                             modeSymbol: entry.url.map { model.previews.contains($0) } == true ? "eye" : nil)
                 .frame(minHeight: 36)
+                .offset(x: reduceMotion ? 0 : nudgeX)
                 .accessibilityElement(children: .combine)
-                .accessibilityLabel(entry.accessibilityLabel(modeLabel: nil, outsideLocation: nil, rankingReason: nil))
+                .accessibilityLabel(decorated.accessibilityLabel(modeLabel: nil, outsideLocation: nil, rankingReason: nil))
+        }
+        .background {
+            SidebarRightSwipeRecognizer(
+                canPeek: !isInPane,
+                onNudge: { offset in nudgeX = offset },
+                onEndNudge: {
+                    withAnimation(reduceMotion ? nil : Motion.spring) { nudgeX = 0 }
+                },
+                onPeek: { model.showPopup(decorated) }
+            )
         }
         .listRowBackground(
             RoundedRectangle(cornerRadius: 12)
                 .fill(selected ? Color.secondary.opacity(0.16) : .clear)
         )
         .draggable(PaneDrag(id: entry.id))
-        .swipeActions(edge: .leading) {
-            if model.area.layout.pane(containing: entry.id) == nil {
-                Button("Popup", systemImage: "rectangle.on.rectangle") { model.showPopup(entry) }
-            }
-            if entry.kind != .mainFolder && entry.kind != .changes { pinAction(entry) }
-        }
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             if let url = entry.url, model.buffers[url]?.isEdited == true {
                 Button("Save", systemImage: "square.and.arrow.down") { model.save(url) }
-            } else if !entry.isPersistent {
+            } else if !decorated.isPersistent {
                 Button("Close", systemImage: "xmark") { model.closeEntry(entry.id) }
+            }
+            if entry.kind != .mainFolder && entry.kind != .changes {
+                pinAction(decorated).tint(.orange)
             }
         }
         .foregroundStyle(.primary)
         .contextMenu {
-            if entry.kind != .mainFolder && entry.kind != .changes { pinAction(entry) }
-            Button("Open as Popup", systemImage: "rectangle.on.rectangle") { model.showPopup(entry) }
-            OpenInSplitButtons(entry: entry)
-            if !entry.isPersistent {
+            if entry.kind != .mainFolder && entry.kind != .changes { pinAction(decorated) }
+            Button("Open as Popup", systemImage: "rectangle.on.rectangle") { model.showPopup(decorated) }
+            OpenInSplitButtons(entry: decorated)
+            if !decorated.isPersistent {
                 Divider()
                 Button("Close", systemImage: "xmark", role: .destructive) { model.closeEntry(entry.id) }
             }
@@ -239,6 +259,182 @@ private struct EntrySidebar: View {
     private func pinAction(_ entry: SmartEntry) -> some View {
         Button(entry.isPersistent ? "Unpin" : "Pin", systemImage: entry.isPersistent ? "pin.slash" : "pin") {
             model.togglePin(entry)
+        }
+    }
+}
+
+/// Attaches a rightward-only `UIPanGestureRecognizer` (touch + continuous trackpad scroll)
+/// to the enclosing `List` cell so swiping right on a sidebar entry immediately peeks it as
+/// a popup via `EditorCore.SwipeTracker`, matching Mac without fighting vertical scrolling,
+/// trailing swipe actions, drag-to-split, or the left-edge `NavigationStack` back-swipe.
+private struct SidebarRightSwipeRecognizer: UIViewRepresentable {
+    let canPeek: Bool
+    let onNudge: (CGFloat) -> Void
+    let onEndNudge: () -> Void
+    let onPeek: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
+
+    func makeUIView(context: Context) -> AnchorView {
+        let view = AnchorView()
+        view.onAttach = { [weak coordinator = context.coordinator] host in
+            coordinator?.attach(to: host)
+        }
+        return view
+    }
+
+    func updateUIView(_ uiView: AnchorView, context: Context) {
+        context.coordinator.parent = self
+        uiView.onAttach = { [weak coordinator = context.coordinator] host in
+            coordinator?.attach(to: host)
+        }
+        if let host = uiView.enclosingCellOrSuperview {
+            context.coordinator.attach(to: host)
+        }
+    }
+
+    static func dismantleUIView(_ uiView: AnchorView, coordinator: Coordinator) {
+        coordinator.detach()
+    }
+
+    final class AnchorView: UIView {
+        var onAttach: ((UIView) -> Void)?
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            isUserInteractionEnabled = false
+            backgroundColor = .clear
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { fatalError() }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if window != nil, let host = enclosingCellOrSuperview {
+                onAttach?(host)
+            }
+        }
+
+        var enclosingCellOrSuperview: UIView? {
+            var cursor = superview
+            while let current = cursor {
+                if current is UICollectionViewCell || current is UITableViewCell {
+                    return current
+                }
+                cursor = current.superview
+            }
+            return superview
+        }
+    }
+
+    @MainActor
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var parent: SidebarRightSwipeRecognizer
+        private weak var attachedView: UIView?
+        private lazy var pan: UIPanGestureRecognizer = {
+            let recognizer = UIPanGestureRecognizer(target: self, action: #selector(handlePan(_:)))
+            recognizer.delegate = self
+            recognizer.allowedScrollTypesMask = .continuous
+            recognizer.cancelsTouchesInView = true
+            recognizer.delaysTouchesBegan = false
+            recognizer.delaysTouchesEnded = false
+            return recognizer
+        }()
+        private var tracker = SwipeTracker()
+        private var lastTranslation: CGPoint = .zero
+        private var fired = false
+        private let haptic = UIImpactFeedbackGenerator(style: .light)
+
+        /// Leave the leading 24 pt of the window for `NavigationStack`'s edge back-swipe.
+        private static let edgeBackSwipeExclusion: CGFloat = 24
+        private static let maxNudge: CGFloat = 8
+
+        init(parent: SidebarRightSwipeRecognizer) {
+            self.parent = parent
+        }
+
+        func attach(to view: UIView) {
+            guard attachedView !== view else { return }
+            detach()
+            view.addGestureRecognizer(pan)
+            attachedView = view
+        }
+
+        func detach() {
+            if let attachedView {
+                attachedView.removeGestureRecognizer(pan)
+            }
+            attachedView = nil
+        }
+
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            guard gestureRecognizer === pan, parent.canPeek, let view = attachedView else { return false }
+            if let window = view.window {
+                let startX = pan.location(in: window).x - pan.translation(in: window).x
+                if startX < Self.edgeBackSwipeExclusion { return false }
+            }
+            let velocity = pan.velocity(in: view)
+            let bias = SwipeTracker.Configuration().horizontalBias
+            return velocity.x > 0 && abs(velocity.x) >= abs(velocity.y) * bias
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                               shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+            false
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                               shouldBeRequiredToFailBy otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+            gestureRecognizer === pan
+                && otherGestureRecognizer is UIPanGestureRecognizer
+                && !(otherGestureRecognizer is UIScreenEdgePanGestureRecognizer)
+        }
+
+        @objc private func handlePan(_ recognizer: UIPanGestureRecognizer) {
+            guard let view = attachedView else { return }
+            let translation = recognizer.translation(in: view)
+            switch recognizer.state {
+            case .began:
+                tracker = SwipeTracker()
+                lastTranslation = .zero
+                fired = false
+                haptic.prepare()
+                feedDelta(to: translation)
+            case .changed:
+                guard !fired else { return }
+                feedDelta(to: translation)
+            case .ended:
+                if !fired, tracker.end() == .openPopup {
+                    triggerPeek()
+                } else {
+                    parent.onEndNudge()
+                }
+            case .cancelled, .failed:
+                parent.onEndNudge()
+            default:
+                break
+            }
+        }
+
+        private func feedDelta(to translation: CGPoint) {
+            let dx = Double(translation.x - lastTranslation.x)
+            let dy = Double(translation.y - lastTranslation.y)
+            lastTranslation = translation
+            tracker.move(dx: dx, dy: dy)
+            if tracker.isPastRightTrigger {
+                triggerPeek()
+            } else {
+                let damped = min(max(CGFloat(tracker.travelX), 0) * 0.25, Self.maxNudge)
+                parent.onNudge(damped)
+            }
+        }
+
+        private func triggerPeek() {
+            fired = true
+            haptic.impactOccurred()
+            parent.onEndNudge()
+            parent.onPeek()
         }
     }
 }

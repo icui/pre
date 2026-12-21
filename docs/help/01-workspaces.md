@@ -122,13 +122,13 @@ On iPad, the **Projects** list has two kinds of folders:
 
 Tap a project to open it. The sidebar then lists its entries, as on the Mac: the project's folder at the top, then the files, folders and guide you opened, most recent first. Tap **‹** to go back to Projects. A file with unsaved edits shows a dot.
 
-Swipe right on a recent entry to **Pin** it above the divider. Swipe right again to **Unpin**. Swipe left to save an edited file or close an unpinned entry. Touch and hold a sidebar entry to open it in a split to the left, right, above or below.
+Swipe left on a sidebar entry to **Pin** or **Unpin** it above the divider, save an edited file, or close an unpinned entry. Touch and hold a sidebar entry to pin, open as a popup, or open in a split to the left, right, above or below.
 
 Tap the command bar or press **⌘L** to search recent entries, files and folders in the project root or folders already browsed, and available commands. Use ↑ and ↓ to select a match and Return to open it. The **⋯** workspace menu opens **Settings** (**⌘,**), **Quick Start** and the **Pre User Guide**. In Settings, choose whether utilities and command bar entries open as popups. These switches apply across projects on this iPad.
 
 Entries open where they would on the Mac by default. A file or folder opens in a pane, and the **Pre User Guide** opens as a popup over the panes. Tap **Expand to Pane** to dock it, or tap outside it to dismiss it. In a folder's explorer, tap a file to open it in that pane's layout. From a popup, it opens as another popup in front. Touch and hold an explorer row to choose **Open in Pane** or any of the four split directions.
 
-Swipe right on a sidebar entry that isn’t in a pane and choose **Popup**, or touch and hold an entry and choose **Open as Popup**. Swipe left on a pane header to float it. On a popup header, swipe right to expand or left to dismiss. Pinch in on a pane or popup to minimize it.
+Swipe right on a sidebar entry that isn’t in a pane to open it as a popup, or touch and hold an entry and choose **Open as Popup**. When popups stack, tap a recessed card peeking behind the active popup to jump back to it. Swipe left on a pane header to float it. On a popup header, swipe right to expand or left to dismiss. Tap **−** in a pane’s header or pinch in on a pane or popup to minimize it.
 
 Drag a sidebar entry to the center of a pane to replace its contents or to an edge to split it.
 

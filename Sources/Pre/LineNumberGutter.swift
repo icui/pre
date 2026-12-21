@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import EditorCore
+import PreWorkspaceUI
 
 /// The scroll view with the line-number gutter beside it, as one view the editor hosts. The
 /// gutter is a sibling rather than an `NSRulerView`: on current macOS a vertical ruler overlays

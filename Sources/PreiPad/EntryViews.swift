@@ -253,7 +253,7 @@ private struct MarkdownPreview: View {
                     MarkdownBlockView(block: blocks[index], index: index)
                 }
             }
-            .textSelection(.enabled)
+            .popupSafeTextSelection()
             .padding()
         }
         .task(id: text) {
@@ -317,7 +317,7 @@ struct GuideView: View {
                         MarkdownBlockView(block: topic.blocks[index], index: index)
                     }
                 }
-                .textSelection(.enabled)
+                .popupSafeTextSelection()
                 .padding(16)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }

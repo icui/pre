@@ -1,5 +1,6 @@
 import AppKit
 import EditorCore
+import PreWorkspaceUI
 import SwiftUI
 
 /// Terminal sessions in a window (PLAN step 13): opening, closing and their sidebar state.

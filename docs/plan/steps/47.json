@@ -12,8 +12,8 @@
   "order" : 73.125,
   "priority" : "normal",
   "schemaVersion" : 1,
-  "status" : "todo",
+  "status" : "started",
   "title" : "[Deep] Share card and layout animations between Mac and iPad",
-  "updatedAt" : "2026-12-21T19:45:44.832Z",
-  "updatedBy" : "agent:antigravity"
+  "updatedAt" : "2026-12-21T19:47:17.413Z",
+  "updatedBy" : "human"
 }

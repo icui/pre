@@ -1160,34 +1160,4 @@ private struct CoreAnimationPopupOpenerHost<Content: View>: NSViewRepresentable 
     }
 }
 
-/// Fades used by the transform between the sidebar row and the popup card.
-enum PopupHandoff {
-    /// 0 below `start`, 1 above `end`, smooth in between.
-    static func ramp(_ x: Double, _ start: Double, _ end: Double) -> Double {
-        let t = min(max((x - start) / (end - start), 0), 1)
-        return t * t * (3 - 2 * t)
-    }
-}
-
-enum PopupMetrics {
-    static let headerHeight: CGFloat = 44
-    /// The header title's leading inset; the popup opens so the title lands on the row label.
-    static let titleInset: CGFloat = 12
-    /// The open card's corner radius; at the row it starts near the selection pill's.
-    static let cornerRadius: CGFloat = 14
-    /// Width of the sidebar row icon column (`SmartEntryRow` uses `.frame(width: 24)`).
-    static let sidebarIconWidth: CGFloat = 24
-}
-
-extension NSColor {
-    /// Lift dark cards above the system under-page surface. Resolve for the drawing
-    /// appearance so embedded AppKit editors and SwiftUI cards change together.
-    static let entryCardBackground = NSColor(name: nil) { appearance in
-        if appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua {
-            let base = NSColor.underPageBackgroundColor.usingColorSpace(.sRGB)
-            return base?.blended(withFraction: 0.045, of: .white) ?? .controlBackgroundColor
-        }
-        return .controlBackgroundColor
-    }
-}
 

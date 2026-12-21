@@ -1,6 +1,7 @@
 import Combine
 import AppKit
 import EditorCore
+import PreWorkspaceUI
 import SwiftUI
 
 /// One open file's in-memory text, keyed by canonical URL in the window model so edits,

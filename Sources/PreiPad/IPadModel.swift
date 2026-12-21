@@ -108,6 +108,8 @@ final class IPadModel: ObservableObject {
 
     let commands = CommandRegistry()
     let guide = GuideLibrary()
+    let popupMotion = PopupMotionCoordinator()
+    var reduceMotion = false
     private let layoutsFolder: URL
     private var isRestoring = false
 
@@ -292,14 +294,18 @@ final class IPadModel: ObservableObject {
             return
         }
         record(entry)
-        if !area.popups.isEmpty, area.popup?.entry != entry.id { area.closeAllPopups() }
+        if !area.popups.isEmpty, area.popup?.entry != entry.id {
+            area.closeAllPopups()
+            popupMotion.clearAll()
+        }
         if let edge, let focused = area.layout.focusedPane {
             area.open(entry, at: .split(focused, edge))
         } else if area.popup?.entry == entry.id {
-            area.expandPopup()
+            expandPopup()
         } else {
             area.open(entry, provisional: true)
         }
+        popupMotion.endPopupsShownInLayout(area.layout)
     }
 
     /// A row inside a view (an explorer): in a popup it stacks another popup, so dismissing
@@ -308,12 +314,13 @@ final class IPadModel: ObservableObject {
         guard inPopup, let current = area.popup?.entry, current != entry.id else { return open(entry) }
         record(entry)
         area.openPopup(entry)
+        popupMotion.present(entry, reduceMotion: reduceMotion)
     }
 
     func showPopup(_ entry: SmartEntry) {
         record(entry)
-        if !area.popups.contains(where: { $0.entry == entry.id }) { area.closeAllPopups() }
         area.openPopup(entry)
+        popupMotion.present(entry, reduceMotion: reduceMotion)
     }
 
     func drop(_ id: String, on pane: MainAreaLayout.PaneID?, at point: CGPoint, size: CGSize) -> Bool {
@@ -321,12 +328,37 @@ final class IPadModel: ObservableObject {
         let zone = pane.map { DropZone.zone(dragging: id, over: $0, in: area.layout, at: point, size: size) } ?? .replace
         record(entry)
         area.drop(entry, on: pane, zone: zone)
+        popupMotion.clearAll()
         return true
     }
 
-    func closePopup() { area.closePopup() }
+    func closePopup() {
+        area.closePopup()
+        popupMotion.dismissTop(reduceMotion: reduceMotion)
+    }
 
-    func expandPopup() { area.expandPopup() }
+    func popToPopup(id: UUID) {
+        guard let target = popupMotion.popups.first(where: { $0.id == id && !$0.isDismissing }) else { return }
+        area.popPopups(to: target.entry.id)
+        popupMotion.popTo(id: id, reduceMotion: reduceMotion)
+    }
+
+    func expandPopup() {
+        withAnimation(reduceMotion ? nil : Motion.spring) {
+            area.expandPopup()
+            popupMotion.clearAll()
+        }
+    }
+
+    func minimizePane(_ pane: MainAreaLayout.PaneID) {
+        guard let entryID = area.layout.entry(in: pane) else { return }
+        let entry = entry(id: entryID)
+        let frame = popupMotion.paneFrames[entryID]
+        area.close(pane)
+        if let entry, let frame {
+            popupMotion.minimizePane(entry: entry, paneFrame: frame, reduceMotion: reduceMotion)
+        }
+    }
 
     func focus(_ pane: MainAreaLayout.PaneID) {
         guard area.layout.focusedPane != pane else { return }
@@ -351,7 +383,9 @@ final class IPadModel: ObservableObject {
     }
 
     func resetSplitFraction(for divider: SplitGeometry.Divider.ID) {
-        area.resetSplitFraction(for: divider)
+        withAnimation(reduceMotion ? nil : Motion.spring) {
+            area.resetSplitFraction(for: divider)
+        }
     }
 
     func navigate(in pane: MainAreaLayout.PaneID, offset: Int) {
@@ -364,6 +398,7 @@ final class IPadModel: ObservableObject {
         if let url = entry(id: id)?.url { previews.remove(url) }
         area.remove(id)
         recent.remove(id)
+        popupMotion.sync(with: area, entryLookup: entry(id:))
     }
 
     private func record(_ entry: SmartEntry) {
@@ -409,7 +444,7 @@ final class IPadModel: ObservableObject {
         case .save:
             if let id = area.activeEntry, let url = entry(id: id)?.url { save(url) }
         case .close:
-            if area.popup != nil { area.closePopup() } else if let pane = area.layout.focusedPane { close(pane) }
+            if area.popup != nil { closePopup() } else if let pane = area.layout.focusedPane { close(pane) }
         case .closeSplit:
             if let pane = area.layout.focusedPane { close(pane, collapseSlot: true) }
         case .expandPopup: expandPopup()
@@ -417,7 +452,8 @@ final class IPadModel: ObservableObject {
         case .splitLeft: split(.left)
         case .splitAbove: split(.top)
         case .splitBelow: split(.bottom)
-        case .resetSplitSizes: area.resetAllSplitFractions()
+        case .resetSplitSizes:
+            withAnimation(reduceMotion ? nil : Motion.spring) { area.resetAllSplitFractions() }
         case .unifiedInput: showingCommands = true
         case .findInFiles: open(.find())
         case .settings: open(.settings())
@@ -451,6 +487,7 @@ final class IPadModel: ObservableObject {
         previews.removeAll()
         pins = SidebarPins()
         showingCommands = false
+        popupMotion.clearAll()
         fileStates = [:]
         listings = [:]
         guard let id, let workspace,
@@ -578,6 +615,7 @@ final class IPadModel: ObservableObject {
             recent.replace(old.id, with: new)
             pins.rename(entry: old.id, to: new.id)
             area.rename(entry: old.id, to: new.id)
+            popupMotion.rename(from: old.id, to: new)
         }
         for path in Set(fileStates.keys).union(buffers.keys).union(listings.keys) {
             guard let moved = changes.destination(of: path), moved != path else { continue }

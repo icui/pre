@@ -1,5 +1,6 @@
 import AppKit
 import EditorCore
+import PreWorkspaceUI
 import SwiftUI
 
 /// Local UI state for `PlanView` (`@StateObject` instead of `@State`, per CLT macOS 27.2 SDK limits).
