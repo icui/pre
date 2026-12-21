@@ -269,7 +269,7 @@ public extension SmartEntry {
         return parent
     }
 
-    static func changes(count: Int) -> SmartEntry {
+    public static func changes(count: Int) -> SmartEntry {
         SmartEntry(id: "persistent.changes", kind: .changes, title: "Changes",
                    badge: count > 0 ? .count(count) : nil, isPersistent: true)
     }
@@ -277,7 +277,7 @@ public extension SmartEntry {
     /// Persistent automatically once the repository has linked worktrees (`count > 1`).
     /// For single-checkout repos it stays out of the sidebar by default (reachable from the
     /// title bar, Workspace menu, and unified input, and pinnable once opened).
-    static func worktrees(count: Int) -> SmartEntry {
+    public static func worktrees(count: Int) -> SmartEntry {
         SmartEntry(id: worktreesID, kind: .worktrees, title: "Worktrees",
                    badge: count > 1 ? .count(count) : nil, isPersistent: count > 1)
     }

@@ -2751,7 +2751,7 @@ private struct RunCommitPopover: View {
                         .font(.caption)
                 }
             }
-            CommitBox(model: model, repo: repo, autoFocus: true)
+            GitCommitBox(model: model, repo: repo, autoFocus: true)
         }
         .padding(12)
         .frame(width: 360)

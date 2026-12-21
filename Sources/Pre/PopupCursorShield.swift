@@ -1,19 +1,6 @@
 import AppKit
+import PreWorkspaceUI
 import SwiftUI
-
-private struct PopupOccludedKey: EnvironmentKey {
-    static let defaultValue = false
-}
-
-extension EnvironmentValues {
-    /// True for views rendered in a background pane behind an active floating popup (or inside
-    /// a non-interactive Core Animation opening clone). Used to suppress AppKit hit-testing,
-    /// cursor rects, tracking-area cursor updates, and SwiftUI selectable-text I-beam bleed.
-    var isOccludedByPopup: Bool {
-        get { self[PopupOccludedKey.self] }
-        set { self[PopupOccludedKey.self] = newValue }
-    }
-}
 
 /// Hides a floating popup while something inside it (an explorer row) is dragged out, so the
 /// panes behind it can take the drop; `end` restores it unless the drop tiled the entry.
@@ -163,22 +150,3 @@ struct PopupEventOcclusionGuard: NSViewRepresentable {
     }
 }
 
-private struct PopupSafeTextSelection: ViewModifier {
-    @Environment(\.isOccludedByPopup) private var isOccluded
-
-    func body(content: Content) -> some View {
-        if isOccluded {
-            content.textSelection(.disabled)
-        } else {
-            content.textSelection(.enabled)
-        }
-    }
-}
-
-extension View {
-    /// Enables text selection except while occluded behind a floating popup, preventing
-    /// SwiftUI selectable-text cursor rects from bleeding through the popup card.
-    func popupSafeTextSelection() -> some View {
-        modifier(PopupSafeTextSelection())
-    }
-}

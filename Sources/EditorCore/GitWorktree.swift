@@ -162,18 +162,18 @@ public extension GitWorktree {
     }
 
     /// The primary non-bare checkout for this repository, if any.
-    static func mainWorktree(in worktrees: [GitWorktree]) -> GitWorktree? {
+    public static func mainWorktree(in worktrees: [GitWorktree]) -> GitWorktree? {
         worktrees.first { $0.isMain && !$0.isBare }
     }
 
     /// The worktree entry corresponding to `folder`, if present.
-    static func current(for folder: URL, in worktrees: [GitWorktree]) -> GitWorktree? {
+    public static func current(for folder: URL, in worktrees: [GitWorktree]) -> GitWorktree? {
         worktrees.first { $0.matches(folder: folder) }
     }
 
     /// When `folder` is a linked worktree, returns the main non-bare checkout so the window
     /// can offer a link back to it; returns `nil` when already in the main checkout or bare.
-    static func mainCheckout(for folder: URL, in worktrees: [GitWorktree]) -> GitWorktree? {
+    public static func mainCheckout(for folder: URL, in worktrees: [GitWorktree]) -> GitWorktree? {
         guard let main = mainWorktree(in: worktrees),
               let current = current(for: folder, in: worktrees),
               !current.isMain else {

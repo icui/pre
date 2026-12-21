@@ -1,31 +1,6 @@
 import AppKit
+import PreWorkspaceUI
 import SwiftUI
-
-extension NSColor {
-    /// Card text, one notch stronger than the system label colors in Dark Mode (white at 92 /
-    /// 68 / 40% instead of 85 / 55 / 25%), because the lifted card lowers their contrast.
-    /// Light Mode keeps the system colors.
-    static let paneLabel = paneText(dark: 0.92, light: .labelColor)
-    static let paneSecondaryLabel = paneText(dark: 0.68, light: .secondaryLabelColor)
-    static let paneTertiaryLabel = paneText(dark: 0.40, light: .tertiaryLabelColor)
-
-    private static func paneText(dark alpha: CGFloat, light: NSColor) -> NSColor {
-        NSColor(name: nil) { appearance in
-            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-                ? NSColor(white: 1, alpha: alpha) : light
-        }
-    }
-
-    /// Soft recessed surface for editable form and filter fields on `entryCardBackground`.
-    /// Lighter than raw `.textBackgroundColor` in Dark Mode so inputs read comfortably without
-    /// looking harsh, while staying clearly recessed beneath cards and wells.
-    static let paneInputBackground = NSColor(name: nil) { appearance in
-        if appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua {
-            return .underPageBackgroundColor
-        }
-        return .textBackgroundColor
-    }
-}
 
 /// Shared surface styling for Pre's form, inspector, and utility panes on `NSColor.entryCardBackground`.
 ///
@@ -45,21 +20,6 @@ extension View {
                 .strokeBorder(Color(nsColor: .separatorColor).opacity(0.7), lineWidth: 0.5)
         )
     }
-
-    /// Recessed editable text field surface shared across utility/form panes.
-    func paneInputSurface(isFocused: Bool = false, cornerRadius: CGFloat = 6) -> some View {
-        background(
-            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                .fill(Color(nsColor: .paneInputBackground))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                .strokeBorder(
-                    isFocused ? AnyShapeStyle(.tint) : AnyShapeStyle(Color(nsColor: .separatorColor).opacity(0.8)),
-                    lineWidth: isFocused ? 1.5 : 0.5
-                )
-        )
-    }
 }
 
 /// A SwiftUI `TextField` drawn like `PaneInputField` (plain field on `paneInputSurface`, tint
@@ -75,14 +35,6 @@ private struct PaneTextFieldStyle: ViewModifier {
             .padding(.vertical, 5)
             .paneInputSurface(isFocused: isFocused, cornerRadius: 6)
     }
-}
-
-extension ShapeStyle where Self == Color {
-    /// Secondary and tertiary text inside entry cards. Use these instead of `.secondary` /
-    /// `.tertiary`: SwiftUI derives those from the primary style's opacity, so a card-wide
-    /// `foregroundStyle` can't raise them without also brightening dividers and control fills.
-    static var paneSecondary: Color { Color(nsColor: .paneSecondaryLabel) }
-    static var paneTertiary: Color { Color(nsColor: .paneTertiaryLabel) }
 }
 
 extension View {
