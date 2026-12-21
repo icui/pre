@@ -676,19 +676,24 @@ public struct ResolvedTaskLaunch: Equatable, Sendable {
     public let workingDirectory: URL
     public let environmentAdditions: [String: String]
     public let usesShell: Bool
+    /// The executable found on the search path, for a task that runs directly. Trust covers it,
+    /// so a different binary under the same name asks again.
+    public let executable: String?
 
     public init(
         launch: TerminalLaunch,
         displayCommand: String,
         workingDirectory: URL,
         environmentAdditions: [String: String],
-        usesShell: Bool
+        usesShell: Bool,
+        executable: String? = nil
     ) {
         self.launch = launch
         self.displayCommand = displayCommand
         self.workingDirectory = workingDirectory
         self.environmentAdditions = environmentAdditions
         self.usesShell = usesShell
+        self.executable = executable
     }
 }
 
@@ -701,7 +706,8 @@ public enum TaskResolver {
         environment: [String: String],
         fallbackShell: String = "/bin/zsh",
         homeDirectory: String = NSHomeDirectory(),
-        fileManager: FileManager = .default
+        fileManager: FileManager = .default,
+        resolvesExecutable: Bool = true
     ) throws -> ResolvedTaskLaunch {
         var missing: [String] = []
 
@@ -760,6 +766,22 @@ public enum TaskResolver {
                 environmentAdditions: envAdditions,
                 usesShell: true
             )
+        } else if !resolvesExecutable {
+            // An execution host finds the program on its own search path.
+            let launch = TerminalLaunch.direct(
+                executable: resolvedCommand,
+                arguments: resolvedArgs,
+                environment: mergedEnv,
+                workingDirectory: resolvedCwd,
+                fallbackShell: fallbackShell
+            )
+            return ResolvedTaskLaunch(
+                launch: launch,
+                displayCommand: TerminalLaunch.quote([resolvedCommand] + resolvedArgs),
+                workingDirectory: resolvedCwd,
+                environmentAdditions: envAdditions,
+                usesShell: false
+            )
         } else {
             guard let executableURL = ShellEnvironment.resolveExecutable(
                 named: resolvedCommand,
@@ -786,7 +808,8 @@ public enum TaskResolver {
                 displayCommand: display,
                 workingDirectory: resolvedCwd,
                 environmentAdditions: envAdditions,
-                usesShell: false
+                usesShell: false,
+                executable: executableURL.path
             )
         }
     }
@@ -845,9 +868,33 @@ public enum TaskResolver {
     }
 }
 
-/// Remembers user approval for workspace-supplied and detected tasks (stored in Application Support, never
-/// inside `.pre/`). Changing a task's command, args, cwd, env, or shell changes its fingerprint
-/// so Pre prompts again with the resolved command.
+/// Where a task runs. Trust is scoped to it: approving a task on This Mac approves nothing on a
+/// host, and the reverse.
+public enum TaskHost: Hashable, Codable, Sendable {
+    case thisMac
+    /// An execution host from Settings › Hosts, by profile ID.
+    case remote(id: UUID, name: String)
+
+    public var displayName: String {
+        switch self {
+        case .thisMac: "This Mac"
+        case .remote(_, let name): name
+        }
+    }
+
+    /// Stable across renames.
+    var trustKey: String {
+        switch self {
+        case .thisMac: "this-mac"
+        case .remote(let id, _): "host:" + id.uuidString
+        }
+    }
+}
+
+/// Remembers user approval for workspace-supplied and detected tasks (stored in Application
+/// Support, never inside `.pre/`). An approval covers one project, one host and one resolved
+/// command: changing the task's command, args, cwd, env or shell, or the executable its command
+/// resolves to, asks again with the resolved command.
 public struct TaskTrustStore: Equatable, Codable, Sendable {
     public static let fileName = "trusted-tasks.json"
     public private(set) var approved: [String: String] = [:]
@@ -861,14 +908,17 @@ public struct TaskTrustStore: Equatable, Codable, Sendable {
             .appending(path: fileName, directoryHint: .notDirectory)
     }
 
-    public func isTrusted(_ task: TaskDefinition, workspaceRoot: URL) -> Bool {
+    /// `executable` is the resolved executable (`ResolvedTaskLaunch.executable`); nil for a shell
+    /// task, or a host that resolves it itself.
+    public func isTrusted(_ task: TaskDefinition, executable: String?, host: TaskHost, workspaceRoot: URL) -> Bool {
         guard task.source.requiresTrust else { return true }
-        return approved[Self.key(label: task.label, workspaceRoot: workspaceRoot)] == task.trustFingerprint
+        return approved[Self.key(label: task.label, host: host, workspaceRoot: workspaceRoot)]
+            == Self.fingerprint(task, executable: executable)
     }
 
-    public mutating func trust(_ task: TaskDefinition, workspaceRoot: URL) {
+    public mutating func trust(_ task: TaskDefinition, executable: String?, host: TaskHost, workspaceRoot: URL) {
         guard task.source.requiresTrust else { return }
-        approved[Self.key(label: task.label, workspaceRoot: workspaceRoot)] = task.trustFingerprint
+        approved[Self.key(label: task.label, host: host, workspaceRoot: workspaceRoot)] = Self.fingerprint(task, executable: executable)
     }
 
     public static func load(from url: URL) -> TaskTrustStore {
@@ -886,7 +936,13 @@ public struct TaskTrustStore: Equatable, Codable, Sendable {
         try encoder.encode(self).write(to: url, options: .atomic)
     }
 
-    private static func key(label: String, workspaceRoot: URL) -> String {
-        FileNode.canonical(workspaceRoot).path + "\n" + label
+    private static func key(label: String, host: TaskHost, workspaceRoot: URL) -> String {
+        FileNode.canonical(workspaceRoot).path + "\n" + host.trustKey + "\n" + label
+    }
+
+    private static func fingerprint(_ task: TaskDefinition, executable: String?) -> String {
+        guard let executable else { return task.trustFingerprint }
+        let digest = SHA256.hash(data: Data((task.trustFingerprint + "\0" + executable).utf8))
+        return digest.map { String(format: "%02x", $0) }.joined()
     }
 }

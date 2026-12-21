@@ -134,9 +134,9 @@ extension WorkspaceWindowModel {
             return
         }
 
-        if task.source.requiresTrust, !TasksManager.shared.isTrusted(task, workspaceRoot: mainFolder) {
+        if task.source.requiresTrust, !TasksManager.shared.isTrusted(task, resolved: resolved, workspaceRoot: mainFolder) {
             confirmWorkspaceTask(task, resolved: resolved, workspaceRoot: mainFolder) { [weak self] in
-                TasksManager.shared.trust(task, workspaceRoot: mainFolder)
+                TasksManager.shared.trust(task, resolved: resolved, workspaceRoot: mainFolder)
                 self?.launchTask(task, resolved: resolved, preserveHidden: preserveHidden)
             }
             return
@@ -166,6 +166,7 @@ extension WorkspaceWindowModel {
     }
 
     private func launchTask(_ task: TaskDefinition, resolved: ResolvedTaskLaunch, preserveHidden: Bool = false) {
+        let runID = ProcessRunID()
         if task.source == .workspace,
            tasksCatalog.workspace.tasks.contains(where: { $0.label == task.label }) {
             let configuredID = SmartEntry.configuredTaskID(label: task.label)
@@ -173,11 +174,11 @@ extension WorkspaceWindowModel {
             if let existing = taskRuns.run(configuredID) {
                 if !existing.isRunning {
                     closeTaskController(configuredID)
-                    taskScanners.removeValue(forKey: configuredID)
-                    taskOutputLogs[configuredID] = ""
                     problems.resetRun(configuredID)
                     if let updated = taskRuns.prepareRerun(
                         configuredID,
+                        runID: runID,
+                        host: .thisMac,
                         task: task,
                         resolvedCommand: resolved.displayCommand,
                         workingDirectory: resolved.workingDirectory
@@ -192,12 +193,13 @@ extension WorkspaceWindowModel {
             } else {
                 let run = taskRuns.add(
                     id: configuredID,
+                    runID: runID,
+                    host: .thisMac,
                     task: task,
                     resolvedCommand: resolved.displayCommand,
                     workingDirectory: resolved.workingDirectory
                 )
                 taskLaunches[run.id] = resolved
-                taskOutputLogs[run.id] = ""
                 problems.resetRun(run.id)
                 startTaskController(for: run, resolved: resolved)
                 showTaskRun(run.id, unhide: !preserveHidden)
@@ -206,12 +208,13 @@ extension WorkspaceWindowModel {
         }
 
         let run = taskRuns.add(
+            runID: runID,
+            host: .thisMac,
             task: task,
             resolvedCommand: resolved.displayCommand,
             workingDirectory: resolved.workingDirectory
         )
         taskLaunches[run.id] = resolved
-        taskOutputLogs[run.id] = ""
         problems.resetRun(run.id)
         startTaskController(for: run, resolved: resolved)
         showTaskRun(run.id, unhide: !preserveHidden)
@@ -220,8 +223,8 @@ extension WorkspaceWindowModel {
     /// Stops a running task and its entire process group while keeping its output view open.
     func stopTaskRun(_ id: SmartEntry.ID) {
         guard let run = taskRuns.run(id), run.isRunning else { return }
-        taskRuns.markStopped(id, generation: run.generation)
-        if let executionID = executionIDs[id] { try? execution.stop(executionID) }
+        taskRuns.markStopped(run.runID)
+        try? execution.stop(run.runID)
     }
 
     /// Reruns an exited or stopped task in the same build entry with fresh output and problems.
@@ -270,11 +273,11 @@ extension WorkspaceWindowModel {
         let performRerun = { [weak self] in
             guard let self else { return }
             self.closeTaskController(id)
-            self.taskScanners.removeValue(forKey: id)
-            self.taskOutputLogs[id] = ""
             self.problems.resetRun(id)
             guard let updated = self.taskRuns.prepareRerun(
                 id,
+                runID: ProcessRunID(),
+                host: .thisMac,
                 task: taskToRun,
                 resolvedCommand: resolved.displayCommand,
                 workingDirectory: resolved.workingDirectory
@@ -288,9 +291,9 @@ extension WorkspaceWindowModel {
             }
         }
 
-        if taskToRun.source.requiresTrust, !TasksManager.shared.isTrusted(taskToRun, workspaceRoot: mainFolder) {
+        if taskToRun.source.requiresTrust, !TasksManager.shared.isTrusted(taskToRun, resolved: resolved, workspaceRoot: mainFolder) {
             confirmWorkspaceTask(taskToRun, resolved: resolved, workspaceRoot: mainFolder) {
-                TasksManager.shared.trust(taskToRun, workspaceRoot: mainFolder)
+                TasksManager.shared.trust(taskToRun, resolved: resolved, workspaceRoot: mainFolder)
                 performRerun()
             }
             return
@@ -300,128 +303,60 @@ extension WorkspaceWindowModel {
     }
 
     private func closeTaskController(_ id: SmartEntry.ID) {
-        if let executionID = executionIDs.removeValue(forKey: id) { execution.close(executionID) }
+        if let runID = taskRuns.run(id)?.runID {
+            execution.close(runID)
+            taskOutputs[runID] = nil
+        }
         taskControllers.removeValue(forKey: id)?.close()
     }
 
     private func startTaskController(for run: TaskRun, resolved: ResolvedTaskLaunch) {
         let id = run.id
-        let generation = run.generation
-        let taskLabel = run.title
-        let workingDirectory = resolved.workingDirectory
-
+        let runID = run.runID
         let controller = TerminalController(id: id, title: run.title)
         observeChatSelection(controller)
-        let scanner = IncrementalOutputScanner()
-        taskScanners[id] = scanner
+        taskOutputs[runID] = TaskRunOutput(runID: runID, entryID: id, taskLabel: run.title,
+                                           workingDirectory: resolved.workingDirectory, workspaceRoot: mainFolder)
 
-        controller.configureLinks(workingDirectory: workingDirectory, singleClick: true)
+        controller.configureLinks(workingDirectory: resolved.workingDirectory, singleClick: true)
         controller.onOpenLink = { [weak self] link in
             self?.openProblemLocation(link.fileURL, line: link.line, column: link.column, showsProblems: true)
         }
-        let receive: @MainActor @Sendable (ArraySlice<UInt8>) -> Void = { [weak self, weak controller] slice in
-            guard let self, let controller,
-                  self.taskControllers[id] === controller,
-                  self.taskRuns.run(id)?.generation == generation else { return }
-            guard !slice.isEmpty else { return }
-            let chunk = String(decoding: slice, as: UTF8.self)
-            self.appendTaskOutputLog(chunk, for: id)
-            if var activeScanner = self.taskScanners[id] {
-                let lines = activeScanner.append(slice)
-                self.taskScanners[id] = activeScanner
-                if !lines.isEmpty {
-                    self.ingestTaskOutputLines(lines, runID: id, generation: generation,
-                                               taskLabel: taskLabel, workingDirectory: workingDirectory)
-                }
-            }
-        }
-        let finish: @MainActor @Sendable (Int32) -> Void = { [weak self, weak controller] code in
-            guard let self, let controller,
-                  self.taskControllers[id] === controller,
-                  self.taskRuns.run(id)?.generation == generation else { return }
-            if var activeScanner = self.taskScanners[id] {
-                let tail = activeScanner.finish()
-                self.taskScanners[id] = activeScanner
-                if !tail.isEmpty {
-                    self.ingestTaskOutputLines(tail, runID: id, generation: generation,
-                                               taskLabel: taskLabel, workingDirectory: workingDirectory)
-                }
-            }
-            self.taskRuns.finish(id, generation: generation, exitCode: code)
-        }
-
         taskControllers[id] = controller
         controller.view.optionAsMetaKey = settings.bool(for: .terminalOptionAsMeta)
         let folder = run.workingDirectory
         do {
             guard let workspace = localWorkspace else { throw LocalWorkspaceError.wrongWorkspace }
+            // Runs in one folder share a worktree; output and diagnostics stay bound to each run's ID.
             let tree = directWorktrees[folder] ?? Worktree(workspace: workspace.id, host: Self.localHost)
             directWorktrees[folder] = tree
-            let executionRun = try execution.start(in: tree, kind: .task) { event in
-                switch event {
-                case .pty(let bytes): receive(Array(bytes)[...])
-                case .finished(let outcome): finish(outcome.exitCode ?? 1)
-                case .output: break
-                }
+            try execution.start(id: runID, in: tree, kind: .task) { [weak self] event in
+                self?.receiveTaskEvent(event, runID: runID)
             } launch: { _, emit in
                 controller.onDataReceived = { emit(.pty(Data($0))) }
                 controller.exited = { emit(.finished(.exited($0))) }
                 controller.start(resolved.launch, pollsForeground: false)
                 return { [weak controller] in controller?.stop() }
             }
-            executionIDs[id] = executionRun.id
         } catch {
-            appendTaskOutputLog(String(describing: error), for: id)
-            finish(1)
+            receiveTaskEvent(.output(.stderr, Data(String(describing: error).utf8)), runID: runID)
+            receiveTaskEvent(.finished(.failedToLaunch(String(describing: error))), runID: runID)
         }
     }
 
-    private func appendTaskOutputLog(_ chunk: String, for id: SmartEntry.ID) {
-        var existing = taskOutputLogs[id] ?? ""
-        existing += chunk
-        if existing.utf8.count > TaskRun.maxRawOutputBytes {
-            let overflow = existing.utf8.count - TaskRun.maxRawOutputBytes
-            let dropIdx = existing.utf8.index(existing.startIndex, offsetBy: overflow)
-            let safeIdx = dropIdx.samePosition(in: existing) ?? existing.index(after: dropIdx)
-            existing.removeSubrange(existing.startIndex..<safeIdx)
+    /// One event from a task run. Ignored unless `runID` is still its entry's current run.
+    private func receiveTaskEvent(_ event: ExecutionEvent, runID: ProcessRunID) {
+        guard let run = taskRuns.entry(for: runID), var output = taskOutputs[runID] else { return }
+        let found = output.receive(event)
+        taskOutputs[runID] = output
+        if !found.isEmpty {
+            sidebarActivity.record(run.id)
+            sidebarActivity.record(SmartEntry.problemsID)
+            if sidebarClose.hidden.contains(SmartEntry.problemsID) { sidebarClose.unhide(SmartEntry.problemsID) }
+            problems.append(found, for: run.id, taskLabel: run.title)
+            taskRuns.setProblemCount(problems.problems(for: run.id).count, for: runID)
         }
-        taskOutputLogs[id] = existing
-    }
-
-    private func ingestTaskOutputLines(
-        _ lines: [String],
-        runID: SmartEntry.ID,
-        generation: UInt64,
-        taskLabel: String,
-        workingDirectory: URL
-    ) {
-        var detected: [TaskProblem] = []
-        var nextIndex = problems.problems(for: runID).count
-        for line in lines {
-            let links = OutputLinkDetector.detect(in: line, workingDirectory: workingDirectory)
-            for link in links {
-                nextIndex += 1
-                detected.append(TaskProblem(
-                    id: "\(runID):\(generation):\(nextIndex)",
-                    taskRunID: runID,
-                    taskLabel: taskLabel,
-                    fileURL: link.fileURL,
-                    displayPath: WindowProblems.displayPath(for: link.fileURL, workspaceRoot: mainFolder),
-                    line: link.line,
-                    column: link.column,
-                    severity: link.severity,
-                    message: link.message,
-                    rawLine: line
-                ))
-            }
-        }
-        guard !detected.isEmpty else { return }
-        sidebarActivity.record(runID)
-        sidebarActivity.record(SmartEntry.problemsID)
-        if sidebarClose.hidden.contains(SmartEntry.problemsID) { sidebarClose.unhide(SmartEntry.problemsID) }
-        problems.append(detected, for: runID, taskLabel: taskLabel)
-        let count = problems.problems(for: runID).count
-        taskRuns.setProblemCount(count, for: runID, generation: generation)
+        if case .finished(let outcome) = event { taskRuns.finish(runID, outcome: outcome) }
     }
 
     private func showTaskRun(_ id: SmartEntry.ID, unhide: Bool = true) {
@@ -448,8 +383,6 @@ extension WorkspaceWindowModel {
         if SmartEntry.isConfiguredTaskID(entry.id) {
             closeTaskController(entry.id)
             taskLaunches.removeValue(forKey: entry.id)
-            taskScanners.removeValue(forKey: entry.id)
-            taskOutputLogs.removeValue(forKey: entry.id)
             problems.removeRun(entry.id)
             taskRuns.remove(entry.id)
             close(entry)
@@ -462,8 +395,6 @@ extension WorkspaceWindowModel {
     func resetConfiguredTask(_ id: SmartEntry.ID) {
         closeTaskController(id)
         taskLaunches.removeValue(forKey: id)
-        taskScanners.removeValue(forKey: id)
-        taskOutputLogs.removeValue(forKey: id)
         problems.removeRun(id)
         taskRuns.remove(id)
     }
@@ -472,8 +403,6 @@ extension WorkspaceWindowModel {
     func closeTaskRun(_ id: SmartEntry.ID) {
         closeTaskController(id)
         taskLaunches.removeValue(forKey: id)
-        taskScanners.removeValue(forKey: id)
-        taskOutputLogs.removeValue(forKey: id)
         problems.removeRun(id)
         guard taskRuns.run(id) != nil else { return }
         clearClosingRow(id)
@@ -550,7 +479,7 @@ extension WorkspaceWindowModel {
     func clearProblems() {
         problems.clear()
         for run in taskRuns.runs where run.problemCount > 0 {
-            taskRuns.setProblemCount(0, for: run.id, generation: run.generation)
+            taskRuns.setProblemCount(0, for: run.runID)
         }
     }
 
@@ -787,10 +716,11 @@ extension WorkspaceWindowModel {
         Command:
         \(resolved.displayCommand)
 
+        Host: \(TaskHost.thisMac.displayName)
         Directory: \(cwdDisplay)
         \(modeNote) · \(origin)
 
-        Pre remembers your approval for this task until its definition changes.
+        Pre remembers your approval for this task in this project on this host until its definition or the program it runs changes.
         """
         alert.addButton(withTitle: "Run Task")
         alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"

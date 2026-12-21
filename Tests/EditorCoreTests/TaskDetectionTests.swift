@@ -96,9 +96,9 @@ struct TaskDetectionTests {
         let root = URL(fileURLWithPath: "/tmp/ws")
         let detected = TaskDefinition(label: "swift build", command: "swift", args: ["build"], source: .detected)
         var store = TaskTrustStore()
-        #expect(!store.isTrusted(detected, workspaceRoot: root))
-        store.trust(detected, workspaceRoot: root)
-        #expect(store.isTrusted(detected, workspaceRoot: root))
+        #expect(!store.isTrusted(detected, executable: nil, host: .thisMac, workspaceRoot: root))
+        store.trust(detected, executable: nil, host: .thisMac, workspaceRoot: root)
+        #expect(store.isTrusted(detected, executable: nil, host: .thisMac, workspaceRoot: root))
 
         let workspace = TasksLayer(source: .workspace, tasks: [
             TaskDefinition(label: "swift build", command: "swift", args: ["build", "-c", "release"]),

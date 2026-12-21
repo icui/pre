@@ -655,6 +655,8 @@ public struct WindowProblems: Equatable, Sendable {
 }
 
 /// One running or exited task in a window, represented as a persistent running-build smart entry.
+/// The entry stays across reruns; `runID` names the execution currently feeding it, so output,
+/// exit and diagnostics from an earlier or unknown run are ignored.
 public struct TaskRun: Identifiable, Equatable, Sendable {
     public enum State: Equatable, Sendable {
         case running
@@ -662,18 +664,15 @@ public struct TaskRun: Identifiable, Equatable, Sendable {
         case stopped
     }
 
-    public static let maxRawOutputBytes = 2 * 1024 * 1024
-
     public let id: SmartEntry.ID
-    /// Monotonic generation incremented on every rerun so a late exit from a prior run is ignored.
-    public var generation: UInt64
+    public var runID: ProcessRunID
+    public var host: TaskHost
     public var task: TaskDefinition
     public var title: String
     public var resolvedCommand: String
     public var workingDirectory: URL
     public var state: State
     public var problemCount: Int
-    public var rawOutput: String
 
     public var isRunning: Bool { state == .running }
 
@@ -689,12 +688,11 @@ public struct TaskRun: Identifiable, Equatable, Sendable {
         case .exited(let code): "Exited (\(code))"
         case .stopped: "Stopped"
         }
-        let detail: String
+        var detail = statusText
+        if host != .thisMac { detail += " · \(host.displayName)" }
         if problemCount > 0 {
             let noun = problemCount == 1 ? "problem" : "problems"
-            detail = "\(statusText) · \(problemCount) \(noun)"
-        } else {
-            detail = statusText
+            detail += " · \(problemCount) \(noun)"
         }
         return SmartEntry(
             id: id,
@@ -707,11 +705,11 @@ public struct TaskRun: Identifiable, Equatable, Sendable {
     }
 }
 
-/// Tracks every running-build smart entry in one window.
+/// Tracks every running-build smart entry in one window. Every update names the execution run
+/// it comes from and applies only while that run is the entry's current one.
 public struct TaskRuns: Equatable, Sendable {
     public private(set) var runs: [TaskRun] = []
     private var nextNumber = 1
-    private var nextGeneration: UInt64 = 1
 
     public init() {}
 
@@ -727,21 +725,28 @@ public struct TaskRuns: Equatable, Sendable {
         runs.first { $0.id == id }
     }
 
+    /// The entry `runID` currently feeds, or nil for a stale or unknown run.
+    public func entry(for runID: ProcessRunID) -> TaskRun? {
+        runs.first { $0.runID == runID }
+    }
+
     /// Adds a new run. When `id` is provided (e.g., `SmartEntry.configuredTaskID(label:)`),
     /// reuses that stable entry ID and exact label so the configured sidebar entry transitions
     /// in place; otherwise allocates an ad-hoc `build:N` entry with numbered titles.
     @discardableResult
     public mutating func add(
         id explicitID: SmartEntry.ID? = nil,
+        runID: ProcessRunID,
+        host: TaskHost,
         task: TaskDefinition,
         resolvedCommand: String,
         workingDirectory: URL
     ) -> TaskRun {
-        let runID: SmartEntry.ID
+        let entryID: SmartEntry.ID
         let title: String
         if let explicitID {
             runs.removeAll { $0.id == explicitID }
-            runID = explicitID
+            entryID = explicitID
             title = task.label
         } else {
             let baseTitle = task.label
@@ -749,84 +754,66 @@ public struct TaskRuns: Equatable, Sendable {
             var candidate = baseTitle
             var n = 2
             while taken.contains(candidate) { candidate = "\(baseTitle) \(n)"; n += 1 }
-            runID = Self.idPrefix + String(nextNumber)
+            entryID = Self.idPrefix + String(nextNumber)
             nextNumber += 1
             title = candidate
         }
         let run = TaskRun(
-            id: runID,
-            generation: nextGeneration,
+            id: entryID,
+            runID: runID,
+            host: host,
             task: task,
             title: title,
             resolvedCommand: resolvedCommand,
             workingDirectory: FileNode.canonical(workingDirectory),
             state: .running,
-            problemCount: 0,
-            rawOutput: ""
+            problemCount: 0
         )
-        nextGeneration += 1
         runs.append(run)
         return run
     }
 
-    /// Starts a fresh generation in an existing build entry (Rerun), returning the updated run.
+    /// Starts a fresh run in an existing build entry (Rerun), returning the updated entry.
     @discardableResult
     public mutating func prepareRerun(
         _ id: SmartEntry.ID,
+        runID: ProcessRunID,
+        host: TaskHost,
         task: TaskDefinition? = nil,
         resolvedCommand: String,
         workingDirectory: URL
     ) -> TaskRun? {
         guard let index = runs.firstIndex(where: { $0.id == id }) else { return nil }
         if let task { runs[index].task = task }
-        runs[index].generation = nextGeneration
-        nextGeneration += 1
+        runs[index].runID = runID
+        runs[index].host = host
         runs[index].resolvedCommand = resolvedCommand
         runs[index].workingDirectory = FileNode.canonical(workingDirectory)
         runs[index].state = .running
         runs[index].problemCount = 0
-        runs[index].rawOutput = ""
         return runs[index]
     }
 
-    /// Appends raw output only when `generation` matches the run's active generation.
-    public mutating func appendOutput(_ text: String, to id: SmartEntry.ID, generation: UInt64) {
-        guard !text.isEmpty,
-              let index = runs.firstIndex(where: { $0.id == id }),
-              runs[index].generation == generation else { return }
-        runs[index].rawOutput += text
-        if runs[index].rawOutput.utf8.count > TaskRun.maxRawOutputBytes {
-            let overflow = runs[index].rawOutput.utf8.count - TaskRun.maxRawOutputBytes
-            let dropIdx = runs[index].rawOutput.utf8.index(runs[index].rawOutput.startIndex, offsetBy: overflow)
-            let safeIdx = dropIdx.samePosition(in: runs[index].rawOutput)
-                ?? runs[index].rawOutput.index(after: dropIdx)
-            runs[index].rawOutput.removeSubrange(runs[index].rawOutput.startIndex..<safeIdx)
-        }
-    }
-
     @discardableResult
-    public mutating func setProblemCount(_ count: Int, for id: SmartEntry.ID, generation: UInt64) -> Bool {
-        guard let index = runs.firstIndex(where: { $0.id == id }),
-              runs[index].generation == generation,
+    public mutating func setProblemCount(_ count: Int, for runID: ProcessRunID) -> Bool {
+        guard let index = runs.firstIndex(where: { $0.runID == runID }),
               runs[index].problemCount != count else { return false }
         runs[index].problemCount = count
         return true
     }
 
-    /// Marks the run exited only when `generation` matches and it wasn't already explicitly stopped.
+    /// Records how `runID` ended, unless it is stale or was already stopped.
     @discardableResult
-    public mutating func finish(_ id: SmartEntry.ID, generation: UInt64, exitCode: Int32) -> Bool {
-        guard let index = runs.firstIndex(where: { $0.id == id }),
-              runs[index].generation == generation,
+    public mutating func finish(_ runID: ProcessRunID, outcome: ProcessOutcome) -> Bool {
+        guard let index = runs.firstIndex(where: { $0.runID == runID }),
               runs[index].state == .running else { return false }
-        runs[index].state = .exited(exitCode)
+        runs[index].state = outcome.isCancelled ? .stopped : .exited(outcome.exitCode ?? 1)
         return true
     }
 
     @discardableResult
-    public mutating func markStopped(_ id: SmartEntry.ID, generation: UInt64) -> Bool {
-        guard let index = runs.firstIndex(where: { $0.id == id }),
-              runs[index].generation == generation,
+    public mutating func markStopped(_ runID: ProcessRunID) -> Bool {
+        guard let index = runs.firstIndex(where: { $0.runID == runID }),
               runs[index].state == .running else { return false }
         runs[index].state = .stopped
         return true
@@ -834,5 +821,90 @@ public struct TaskRuns: Equatable, Sendable {
 
     public mutating func remove(_ id: SmartEntry.ID) {
         runs.removeAll { $0.id == id }
+    }
+}
+
+/// One run's retained output and the diagnostics found in it, bound to its execution run ID.
+/// Both are bounded: output keeps its newest `maxBytes`, diagnostics stop at `maxProblems`.
+/// Kept outside published state so streaming output doesn't rebuild views.
+public struct TaskRunOutput: Sendable {
+    public static let maxBytes = 2 * 1024 * 1024
+    public static let maxProblems = 1000
+
+    public let runID: ProcessRunID
+    public let entryID: SmartEntry.ID
+    public let taskLabel: String
+    public let workingDirectory: URL
+    public let workspaceRoot: URL?
+    public private(set) var text = ""
+    /// Bytes dropped from the start of `text` to stay within `maxBytes`.
+    public private(set) var droppedBytes = 0
+    public private(set) var problems: [TaskProblem] = []
+    /// Locations found after `maxProblems` was reached.
+    public private(set) var droppedProblems = 0
+    private var scanner = IncrementalOutputScanner()
+    private var finished = false
+
+    public init(runID: ProcessRunID, entryID: SmartEntry.ID, taskLabel: String, workingDirectory: URL, workspaceRoot: URL?) {
+        self.runID = runID
+        self.entryID = entryID
+        self.taskLabel = taskLabel
+        self.workingDirectory = workingDirectory
+        self.workspaceRoot = workspaceRoot
+    }
+
+    /// Takes one event of this run. Returns the diagnostics it newly found.
+    public mutating func receive(_ event: ExecutionEvent,
+                                 fileExists: (String) -> Bool = OutputLinkDetector.defaultRegularFileExists) -> [TaskProblem] {
+        guard !finished else { return [] }
+        let lines: [String]
+        switch event {
+        case .output(_, let data), .pty(let data):
+            guard !data.isEmpty else { return [] }
+            append(String(decoding: data, as: UTF8.self))
+            lines = scanner.append(ArraySlice(data))
+        case .finished:
+            finished = true
+            lines = scanner.finish()
+        }
+        return diagnose(lines, fileExists: fileExists)
+    }
+
+    private mutating func append(_ chunk: String) {
+        text += chunk
+        let overflow = text.utf8.count - Self.maxBytes
+        guard overflow > 0 else { return }
+        let dropIndex = text.utf8.index(text.startIndex, offsetBy: overflow)
+        let safeIndex = dropIndex.samePosition(in: text) ?? text.index(after: dropIndex)
+        droppedBytes += text.utf8.distance(from: text.startIndex, to: safeIndex)
+        text.removeSubrange(text.startIndex..<safeIndex)
+    }
+
+    private mutating func diagnose(_ lines: [String], fileExists: (String) -> Bool) -> [TaskProblem] {
+        var found: [TaskProblem] = []
+        for line in lines {
+            for link in OutputLinkDetector.detect(in: line, workingDirectory: workingDirectory, fileExists: fileExists) {
+                let duplicate = problems.contains {
+                    $0.fileURL == link.fileURL && $0.line == link.line && $0.column == link.column && $0.message == link.message
+                }
+                guard !duplicate else { continue }
+                guard problems.count < Self.maxProblems else { droppedProblems += 1; continue }
+                let problem = TaskProblem(
+                    id: "\(entryID):\(runID):\(problems.count + 1)",
+                    taskRunID: entryID,
+                    taskLabel: taskLabel,
+                    fileURL: link.fileURL,
+                    displayPath: WindowProblems.displayPath(for: link.fileURL, workspaceRoot: workspaceRoot),
+                    line: link.line,
+                    column: link.column,
+                    severity: link.severity,
+                    message: link.message,
+                    rawLine: line
+                )
+                problems.append(problem)
+                found.append(problem)
+            }
+        }
+        return found
     }
 }

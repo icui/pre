@@ -255,18 +255,18 @@ struct TasksTests {
         // TaskRuns reuses the explicit configured task ID in place without numbering, while a
         // concurrent run gets an ad-hoc build:N ID that closes cleanly once finished.
         var runs = TaskRuns()
-        let primary = runs.add(id: configuredEntry.id, task: task, resolvedCommand: "swift build", workingDirectory: root)
+        let primary = runs.add(id: configuredEntry.id, runID: ProcessRunID(), host: .thisMac, task: task, resolvedCommand: "swift build", workingDirectory: root)
         #expect(primary.id == "task:Build App")
         #expect(primary.title == "Build App")
         #expect(primary.entry.badge == .running)
 
-        let concurrent = runs.add(task: task, resolvedCommand: "swift build", workingDirectory: root)
+        let concurrent = runs.add(runID: ProcessRunID(), host: .thisMac, task: task, resolvedCommand: "swift build", workingDirectory: root)
         #expect(concurrent.id == "build:1")
         #expect(concurrent.title == "Build App 2")
         #expect(!SmartEntry.isConfiguredTaskID(concurrent.id))
 
-        _ = runs.finish(primary.id, generation: primary.generation, exitCode: 0)
-        _ = runs.finish(concurrent.id, generation: concurrent.generation, exitCode: 0)
+        _ = runs.finish(primary.runID, outcome: .exited(0))
+        _ = runs.finish(concurrent.runID, outcome: .exited(0))
         #expect(SidebarSwipeActions.for(runs.run(primary.id)!.entry, isUnsaved: false, isBusy: false) == .confirm("Hide"))
         #expect(SidebarSwipeActions.for(runs.run(concurrent.id)!.entry, isUnsaved: false, isBusy: false) == nil)
     }
@@ -375,16 +375,22 @@ struct TasksTests {
         let wsTaskV1 = TaskDefinition(label: "Build", command: "scripts/build.sh", args: [], source: .workspace)
         let wsTaskV2 = TaskDefinition(label: "Build", command: "scripts/build.sh", args: ["--release"], source: .workspace)
 
+        let exe = "/repo/scripts/build.sh"
         var store = TaskTrustStore()
-        #expect(store.isTrusted(globalTask, workspaceRoot: root))
-        #expect(!store.isTrusted(wsTaskV1, workspaceRoot: root))
+        #expect(store.isTrusted(globalTask, executable: "/bin/echo", host: .thisMac, workspaceRoot: root))
+        #expect(!store.isTrusted(wsTaskV1, executable: exe, host: .thisMac, workspaceRoot: root))
 
-        store.trust(wsTaskV1, workspaceRoot: root)
+        store.trust(wsTaskV1, executable: exe, host: .thisMac, workspaceRoot: root)
         try store.save(to: trustURL)
 
         let reloaded = TaskTrustStore.load(from: trustURL)
-        #expect(reloaded.isTrusted(wsTaskV1, workspaceRoot: root))
-        #expect(!reloaded.isTrusted(wsTaskV2, workspaceRoot: root))
+        #expect(reloaded.isTrusted(wsTaskV1, executable: exe, host: .thisMac, workspaceRoot: root))
+        #expect(!reloaded.isTrusted(wsTaskV2, executable: exe, host: .thisMac, workspaceRoot: root))
+        // Scoped to the resolved executable, the host and the project.
+        #expect(!reloaded.isTrusted(wsTaskV1, executable: "/elsewhere/build.sh", host: .thisMac, workspaceRoot: root))
+        let host = TaskHost.remote(id: UUID(), name: "box")
+        #expect(!reloaded.isTrusted(wsTaskV1, executable: exe, host: host, workspaceRoot: root))
+        #expect(!reloaded.isTrusted(wsTaskV1, executable: exe, host: .thisMac, workspaceRoot: root.appending(path: "other")))
     }
 
     @Test("OutputLinkDetector strips ANSI, detects path:line[:column] including spaces, ignores timestamps/URLs")
@@ -475,7 +481,7 @@ struct TasksTests {
         ])
     }
 
-    @Test("WindowProblems groups by file, deduplicates, records build-error signals, and isolates TaskRun generations")
+    @Test("WindowProblems groups by file, deduplicates, records build-error signals, and isolates TaskRun run IDs")
     func problemsAndTaskRunsLifecycle() throws {
         let root = try makeTempDir()
         defer { try? FileManager.default.removeItem(at: root) }
@@ -483,7 +489,7 @@ struct TasksTests {
 
         let task = TaskDefinition(label: "Build", command: "swift", args: ["build"])
         var runs = TaskRuns()
-        let run1 = runs.add(task: task, resolvedCommand: "swift build", workingDirectory: root)
+        let run1 = runs.add(runID: ProcessRunID(), host: .thisMac, task: task, resolvedCommand: "swift build", workingDirectory: root)
         #expect(run1.id == "build:1")
         #expect(run1.entry.kind == .build)
         #expect(run1.entry.isPersistent)
@@ -491,24 +497,24 @@ struct TasksTests {
         #expect(SidebarSwipeActions.for(run1.entry, isUnsaved: false, isBusy: true) == .confirm("Stop"))
 
         // Second concurrent run with same label gets numbered
-        let run2 = runs.add(task: task, resolvedCommand: "swift build", workingDirectory: root)
+        let run2 = runs.add(runID: ProcessRunID(), host: .thisMac, task: task, resolvedCommand: "swift build", workingDirectory: root)
         #expect(run2.title == "Build 2")
 
-        // Rerun increments generation; a late exit from generation 1 cannot overwrite generation 2
-        let preparedRerun = runs.prepareRerun(run1.id, resolvedCommand: "swift build", workingDirectory: root)
+        // Rerun binds a new run ID; a late exit from the first run cannot overwrite the rerun
+        let preparedRerun = runs.prepareRerun(run1.id, runID: ProcessRunID(), host: .thisMac, resolvedCommand: "swift build", workingDirectory: root)
         let rerun = try #require(preparedRerun)
-        #expect(rerun.generation > run1.generation)
-        let staleFinish = runs.finish(run1.id, generation: run1.generation, exitCode: 1)
+        #expect(rerun.runID != run1.runID)
+        let staleFinish = runs.finish(run1.runID, outcome: .exited(1))
         #expect(!staleFinish)
         #expect(runs.run(run1.id)?.state == .running)
 
-        let freshFinish = runs.finish(run1.id, generation: rerun.generation, exitCode: 2)
+        let freshFinish = runs.finish(rerun.runID, outcome: .exited(2))
         #expect(freshFinish)
         #expect(runs.run(run1.id)?.entry.badge == .exited(code: 2))
         #expect(SidebarSwipeActions.for(runs.run(run1.id)!.entry, isUnsaved: false, isBusy: false) == nil)
 
         // Stopped state
-        let stopped = runs.markStopped(run2.id, generation: run2.generation)
+        let stopped = runs.markStopped(run2.runID)
         #expect(stopped)
         #expect(runs.run(run2.id)?.entry.badge == .stopped)
 

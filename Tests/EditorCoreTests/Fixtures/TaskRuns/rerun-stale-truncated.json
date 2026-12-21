@@ -1,0 +1,55 @@
+{
+ "starts": [
+  "first",
+  "second"
+ ],
+ "steps": [
+  {
+   "run": "first",
+   "text": "Compiling\nSources/App.swift:3:1: error: from the first run\n"
+  },
+  {
+   "run": "second",
+   "text": "Sources/App.swift:7:2: warning: from the rerun\n",
+   "pause": 0.5
+  },
+  {
+   "run": "first",
+   "text": "Sources/App.swift:9:1: error: late output from the replaced run\n"
+  },
+  {
+   "run": "first",
+   "exit": 1
+  },
+  {
+   "run": "never-started",
+   "text": "Sources/App.swift:1:1: error: from a run this client never started\n"
+  },
+  {
+   "run": "never-started",
+   "exit": 3
+  },
+  {
+   "run": "second",
+   "text": "Sources/Gen.swift:1:1: error: generated\n",
+   "repeat": 1
+  },
+  {
+   "run": "second",
+   "text": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcde\n",
+   "repeat": 40000
+  },
+  {
+   "run": "second",
+   "text": "tail line\n"
+  },
+  {
+   "run": "second",
+   "exit": 2
+  },
+  {
+   "run": "second",
+   "text": "Sources/App.swift:11:1: error: after exit\n"
+  }
+ ]
+}

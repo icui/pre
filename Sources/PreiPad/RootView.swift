@@ -105,6 +105,7 @@ struct RootView: View {
         } message: {
             Text(model.message ?? "")
         }
+        .modifier(IPadTaskPromptModifier())
         .sheet(isPresented: $isCloning) {
             CloneRepositoryView { id in sidebarPath = [id] }
         }

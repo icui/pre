@@ -30,11 +30,13 @@ public final class ExecutionService {
         self.capabilities = capabilities
     }
 
+    /// `id` lets a client bind its records to the run before any event arrives (a launch can
+    /// fail synchronously). It must be fresh.
     @discardableResult
-    public func start(in worktree: Worktree, kind: RunKind, observe: Observer? = nil,
+    public func start(id: ProcessRunID = ProcessRunID(), in worktree: Worktree, kind: RunKind, observe: Observer? = nil,
                       launch: (ProcessRunID, @escaping Observer) -> Stop) throws -> ExecutionRun {
         guard capabilities.contains(kind) else { throw ExecutionError.unsupported(kind) }
-        let run = ExecutionRun(worktree: worktree, kind: kind)
+        let run = ExecutionRun(id: id, worktree: worktree, kind: kind)
         let record = Record(run, observer: observe)
         records[run.id] = record
         let stop = launch(run.id) { [weak self] event in self?.receive(event, for: run.id) }

@@ -57,12 +57,12 @@ final class TasksManager: ObservableObject {
         }
     }
 
-    func isTrusted(_ task: TaskDefinition, workspaceRoot: URL) -> Bool {
-        trustStore.isTrusted(task, workspaceRoot: workspaceRoot)
+    func isTrusted(_ task: TaskDefinition, resolved: ResolvedTaskLaunch, workspaceRoot: URL) -> Bool {
+        trustStore.isTrusted(task, executable: resolved.executable, host: .thisMac, workspaceRoot: workspaceRoot)
     }
 
-    func trust(_ task: TaskDefinition, workspaceRoot: URL) {
-        trustStore.trust(task, workspaceRoot: workspaceRoot)
+    func trust(_ task: TaskDefinition, resolved: ResolvedTaskLaunch, workspaceRoot: URL) {
+        trustStore.trust(task, executable: resolved.executable, host: .thisMac, workspaceRoot: workspaceRoot)
         try? trustStore.save(to: trustURL)
     }
 }

@@ -1,5 +1,6 @@
 #if os(iOS)
 import EditorCore
+import PreHostUI
 import PreWorkspaceUI
 import Foundation
 import SwiftUI
@@ -73,6 +74,23 @@ final class IPadModel: ObservableObject {
     }
     @Published private var dismissedSlots: [MainAreaLayout.PaneID: DismissedSlotEntry] = [:]
 
+    // MARK: Tasks (implemented in IPadTasks.swift)
+    @Published var tasksCatalog = TasksCatalog(workspace: .empty(source: .workspace), global: .empty(source: .global), detected: [])
+    @Published var taskRuns = TaskRuns()
+    @Published var problems = WindowProblems()
+    @Published var taskPrompt: IPadTaskPrompt?
+    /// Bumped (at most ten times a second) when run output changes.
+    @Published var taskOutputRevision = 0
+    var taskOutputPending = false
+    /// Each live run's bounded output and diagnostics, by run ID.
+    var taskOutputs: [ProcessRunID: TaskRunOutput] = [:]
+    var taskTrust = TaskTrustStore.load(from: TaskTrustStore.defaultURL())
+    /// Each editor's last cursor or selection (UTF-16), for `${line}`, `${column}` and `${selection}`.
+    var editorSelections: [URL: NSRange] = [:]
+    weak var hosts: HostsModel?
+    /// Nil until remote builds: runs end with an explanation (`PendingHostRunner`).
+    var taskRunner: IPadTaskRunner? = FixtureTaskRunner.requested()
+
     // MARK: Git state (implemented in IPadGit.swift)
     @Published var git: GitWorkspace?
     @Published var gitRepositoryError: String?
@@ -109,7 +127,7 @@ final class IPadModel: ObservableObject {
         ["diff", "patch"].contains(url.pathExtension.lowercased())
     }
 
-    private var activeURL: URL? {
+    var activeURL: URL? {
         area.activeEntry.flatMap { entry(id: $0)?.url }
     }
 
@@ -165,6 +183,7 @@ final class IPadModel: ObservableObject {
         for url in listings.keys { loadFolder(url, force: true) }
         for url in fileStates.keys { load(url, force: true) }
         refreshGit()
+        reloadTasks()
     }
 
     func refreshProjects() {
@@ -182,6 +201,10 @@ final class IPadModel: ObservableObject {
         reads.removeAll()
         buffers = buffers.filter { $0.value.isEdited }
         clearGitState()
+        for run in taskRuns.running { stopTask(run.id) }
+        taskRuns = TaskRuns()
+        taskOutputs.removeAll()
+        problems = WindowProblems()
         selectedProject = id
         folder = nil
         projectError = nil
@@ -200,6 +223,7 @@ final class IPadModel: ObservableObject {
             restoreLayout(id)
             refreshGit()
         }
+        reloadTasks()
     }
 
     func createProject(named name: String) {
@@ -250,7 +274,8 @@ final class IPadModel: ObservableObject {
 
     func togglePin(_ entry: SmartEntry) {
         guard entry.id != mainEntry?.id else { return }
-        pins.toggle(entry.id, defaultPersistent: false)
+        // Task entries are pinned by default; others are not.
+        pins.toggle(entry.id, defaultPersistent: taskEntry(id: entry.id)?.isPersistent ?? false)
     }
 
     var sidebar: SidebarList {
@@ -260,11 +285,12 @@ final class IPadModel: ObservableObject {
         } else if gitRepositoryError != nil {
             base.append(.changes(count: 0))
         }
-        return SidebarList(entries: pins.apply(to: base + recent.entries))
+        return SidebarList(entries: pins.apply(to: base + taskSidebarEntries + recent.entries))
     }
 
     func entry(id: SmartEntry.ID) -> SmartEntry? {
         if id == mainEntry?.id { return mainEntry }
+        if let task = taskEntry(id: id) { return task }
         if id == "persistent.changes" { return git?.changes ?? .changes(count: 0) }
         if id == SmartEntry.findID { return .find() }
         if id == SmartEntry.settingsID { return .settings() }
@@ -497,13 +523,15 @@ final class IPadModel: ObservableObject {
     /// Takes an entry out of the sidebar and the main area (a row's Close).
     func closeEntry(_ id: SmartEntry.ID) {
         if let url = entry(id: id)?.url { previews.remove(url) }
+        forgetTaskRun(id)
         area.remove(id)
         recent.remove(id)
         popupMotion.sync(with: area, entryLookup: entry(id:))
     }
 
     private func record(_ entry: SmartEntry) {
-        guard entry.id != mainEntry?.id, entry.id != "persistent.changes" else { return }
+        guard entry.id != mainEntry?.id, entry.id != "persistent.changes",
+              entry.kind != .build, entry.kind != .problems else { return }
         // Store the raw entry. Only the sidebar applies pin overrides and live badges.
         var raw = entry
         raw.isPersistent = false
@@ -869,6 +897,8 @@ final class IPadModel: ObservableObject {
             revision += 1
             buffers[url]?.saved = DiskText(text: text, format: format, digest: digest)
             refreshGit()
+            // tasks.json or a build file may have changed the project's tasks.
+            reloadTasks()
             return true
         case .failure(CoordinatedFileError.changedOnDisk):
             conflict = url

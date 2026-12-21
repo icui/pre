@@ -24,6 +24,8 @@ struct PreiPadApp: App {
         _model = StateObject(wrappedValue: model)
         let hosts = HostsModel(listURL: ExecutionHostList.url(in: .applicationSupportDirectory), backend: IPadHostBackend(), localTarget: nil)
         if !TextKitLab.enabled { hosts.connectSelected() }
+        model.hosts = hosts
+        TaskProbe.runIfRequested(model)
         _hosts = StateObject(wrappedValue: hosts)
     }
 
@@ -87,7 +89,7 @@ enum SampleFixture {
     static func installIfRequested() {
         guard UserDefaults.standard.string(forKey: "PreiPadFixture") == "sample" else { return }
         let root = URL.documentsDirectory.appending(path: "Sample", directoryHint: .isDirectory)
-        let files = [
+        var files = [
             "README.md": "# Sample\n\nAn app-managed project in On My iPad › Pre.\n",
             "Sources/App.swift": "import SwiftUI\n\n@main\nstruct App {}\n",
             "Notes/todo.txt": "Edit me, then press ⌘S.\n",
@@ -105,6 +107,10 @@ enum SampleFixture {
             +}
             """
         ]
+        // With a task fixture, a task to run it with (see FixtureTaskRunner).
+        if UserDefaults.standard.string(forKey: "PreiPadTaskFixture") != nil {
+            files[".pre/tasks.json"] = #"{"tasks": [{"label": "Build", "command": "swift", "args": ["build"]}]}"# + "\n"
+        }
         for (path, text) in files {
             let url = root.appending(path: path)
             guard !FileManager.default.fileExists(atPath: url.path) else { continue }

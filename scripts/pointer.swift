@@ -1,15 +1,17 @@
 // Moves or clicks the pointer at a point relative to Pre's window (in points):
 //   swift scripts/pointer.swift move|click|rightclick <x> <y>
 //   swift scripts/pointer.swift drag <x1> <y1> <x2> <y2>   [--no-up]   (press, drag in steps, release unless --no-up)
+// PRE_POINTER_APP=Simulator targets another app's front window (a tap in the iPad simulator).
 // Needs Accessibility permission for the terminal.
 import CoreGraphics
 import Foundation
 let args = CommandLine.arguments
+let owner = ProcessInfo.processInfo.environment["PRE_POINTER_APP"] ?? "Pre Dev"
 let holdDrag = args.last == "--no-up"
 if args.count == (holdDrag ? 7 : 6), args[1] == "drag", let x1 = Double(args[2]), let y1 = Double(args[3]),
    let x2 = Double(args[4]), let y2 = Double(args[5]) {
     let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
-    guard let w = list.first(where: { ($0[kCGWindowOwnerName as String] as? String) == "Pre Dev" && ($0[kCGWindowLayer as String] as? Int) == 0 }),
+    guard let w = list.first(where: { ($0[kCGWindowOwnerName as String] as? String) == owner && ($0[kCGWindowLayer as String] as? Int) == 0 }),
           let b = w[kCGWindowBounds as String] as? [String: CGFloat] else { print("no window"); exit(1) }
     var lastX = x1, lastY = y1
     func post(_ type: CGEventType, _ x: Double, _ y: Double) {
@@ -38,7 +40,7 @@ if args.count == (holdDrag ? 7 : 6), args[1] == "drag", let x1 = Double(args[2])
 }
 guard args.count == 4, let x = Double(args[2]), let y = Double(args[3]) else { print("usage: move|click|rightclick x y"); exit(2) }
 let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
-guard let w = list.first(where: { ($0[kCGWindowOwnerName as String] as? String) == "Pre Dev" && ($0[kCGWindowLayer as String] as? Int) == 0 }),
+guard let w = list.first(where: { ($0[kCGWindowOwnerName as String] as? String) == owner && ($0[kCGWindowLayer as String] as? Int) == 0 }),
       let b = w[kCGWindowBounds as String] as? [String: CGFloat] else { print("no window"); exit(1) }
 let p = CGPoint(x: b["X"]! + x, y: b["Y"]! + y)
 CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: p, mouseButton: .left)?.post(tap: .cghidEventTap)

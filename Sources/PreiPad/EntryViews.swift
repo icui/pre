@@ -205,6 +205,7 @@ struct FileContent: View {
                         .onChange(of: buffer.text) {
                             if let pane { model.commitProvisional(pane) }
                         }
+                        .onChange(of: selection) { model.noteSelection(selection, in: url) }
                 } else {
                     VStack(spacing: 0) {
                         Label("Read Only", systemImage: "lock")

@@ -206,16 +206,14 @@ final class WorkspaceWindowModel: ObservableObject {
     /// Temporary step 38 proof sheet (Prototype › Localhost Run Proof).
     @Published var runProof: RunProofController?
     var directWorktrees: [URL: Worktree] = [:]
-    var executionIDs: [SmartEntry.ID: ProcessRunID] = [:]
     var taskControllers: [SmartEntry.ID: TerminalController] = [:]
     var paneFindControllers: [PaneFindRegistrationKey: any FindBarController] = [:]
     var diffOutlineControllers: [PaneFindRegistrationKey: DiffOutlineController] = [:]
     /// Last resolved launch for each task run, used as fallback on Rerun.
     var taskLaunches: [SmartEntry.ID: ResolvedTaskLaunch] = [:]
-    /// Line scanner per task run for incremental `path:line[:column]` detection.
-    var taskScanners: [SmartEntry.ID: IncrementalOutputScanner] = [:]
-    /// Bounded raw output log per task run (off `@Published` to avoid per-chunk view rebuilds).
-    var taskOutputLogs: [SmartEntry.ID: String] = [:]
+    /// Each live run's bounded output and diagnostics, by execution run ID (off `@Published` to
+    /// avoid per-chunk view rebuilds).
+    var taskOutputs: [ProcessRunID: TaskRunOutput] = [:]
 
     func change(for entry: SmartEntry) -> GitChange? {
         guard fixture == nil, entry.kind == .file, let url = entry.url, let mainFolder,

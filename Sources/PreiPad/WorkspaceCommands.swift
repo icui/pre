@@ -48,11 +48,13 @@ struct CommandPaletteOverlay: View {
     private enum Result: Identifiable {
         case entry(SmartEntry)
         case command(EditorCommand)
+        case task(TaskDefinition)
 
         var id: String {
             switch self {
             case .entry(let entry): entry.id
             case .command(let command): "command:" + command.rawValue
+            case .task(let task): "run-task:" + task.label
             }
         }
 
@@ -60,6 +62,7 @@ struct CommandPaletteOverlay: View {
             switch self {
             case .entry(let entry): entry.title
             case .command(let command): command.descriptor.title
+            case .task(let task): task.label
             }
         }
     }
@@ -80,7 +83,9 @@ struct CommandPaletteOverlay: View {
             model.available($0) && !($0 == .settings && seen.contains(SmartEntry.settingsID))
                 && !($0 == .userGuide && seen.contains(SmartEntry.userGuide.id))
         }
-        let choices = entries.map(Result.entry) + commands.map(Result.command)
+        // Running a task by its label, as ⌘L does on the Mac.
+        let tasks = query.isEmpty ? [] : model.tasksCatalog.workspaceAndDetected.map(Result.task)
+        let choices = tasks + entries.map(Result.entry) + commands.map(Result.command)
         return choices.compactMap { choice in
             CommandRegistry.score(query, in: choice.title).map { ($0, choice) }
         }.sorted { $0.0 > $1.0 }.map { $0.1 }
@@ -213,6 +218,19 @@ struct CommandPaletteOverlay: View {
         switch match {
         case .entry(let entry):
             SmartEntryLabel(entry: model.decorated(entry), selected: false, emphasized: false)
+        case .task(let task):
+            HStack(spacing: 8) {
+                Image(systemName: "play")
+                    .font(.system(size: 13))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 20, alignment: .center)
+                Text(task.label)
+                    .lineLimit(1)
+                Spacer(minLength: 8)
+                Text("Run Task · \(task.source.displayName)")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
         case .command(let command):
             HStack(spacing: 8) {
                 Image(systemName: "command")
@@ -234,6 +252,7 @@ struct CommandPaletteOverlay: View {
         switch result {
         case .entry(let entry): model.open(entry, fromCommandBar: true)
         case .command(let command): model.perform(command)
+        case .task(let task): model.runTask(task)
         }
     }
 

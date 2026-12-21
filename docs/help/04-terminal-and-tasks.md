@@ -58,6 +58,14 @@ To see a detected task, open **Workspace → Tasks → Configure Tasks** and cli
 
 After the jump, a popover beside the line shows the error or warning message; click elsewhere to dismiss it. While problems remain, their line numbers in the editor are red (errors) or orange (warnings); click one to see the message again. Clicking a `path:line` link in task output does the same.
 
+### Trusting a task
+
+The first time a workspace or detected task runs, Pre shows the command it will run, the host (**This Mac**) and the folder, and asks you to confirm. Your approval covers that task in this project on this host. Pre asks again when you change the task’s command, arguments, folder, environment or shell setting, or when its command now finds a different program on your `PATH`. Global tasks never ask.
+
+### Output and problems limits
+
+Each run keeps the newest 2 MB of its output and up to 1,000 problems. Starting a task again, or rerunning it, starts a fresh run: anything a replaced run prints afterwards is ignored, so its late output never mixes with the new run’s problems.
+
 When a reported location ends with a colon and the message continues on indented lines below it, as in CMake warnings, Pre joins those lines into the message.
 
 To run a task with one click, turn on **Run Task** by right-clicking the title bar. If you hid the task in the sidebar, running it from the title bar keeps it hidden, even when the output opens over a popup. It runs the selected workspace or detected task and turns into **Stop** while a task is running. Its arrow menu picks another task or opens **Configure Tasks…**, and running one of these tasks any other way also selects it; the selection is remembered per workspace. With no workspace or detected tasks, the button reads **Configure Task**.
@@ -76,3 +84,13 @@ Right-click (or Control-click) in a terminal or task output for:
 - **Terminal only**: **Rerun** a finished command, **New Terminal Here**, **Open Folder** in Pre, and **Reveal in Finder**.
 - **Task only**: **Stop Task** or **Rerun Task**, **Show Problems**, and **Edit Task…**.
 - **New Chat with Output** or **Add to Chat** to attach the output (or just the selected text) to a chat.
+
+## Tasks on iPad
+
+The iPad reads the same tasks as the Mac: the project's `.pre/tasks.json` and tasks detected from its build files. Workspace tasks appear in the sidebar; type a task's label in the command palette to run any of them.
+
+Tasks run on the execution host chosen in **Hosts**, never on the iPad itself. With no host chosen, Pre asks you to choose one. The first run of a task shows its command, the host and the folder; tap **Run Task** to approve. The approval covers that task in this project on that host, and Pre asks again when the task changes or you pick another host.
+
+A task's pane shows its status, command, host and folder, **Stop** while it runs and **Rerun** after. Tap a line with a `path:line` location, or a problem below the output, to open the file at that line. **Problems** lists every reported error and warning by file. The same 2 MB output and 1,000-problem limits apply.
+
+Starting runs on a host from the iPad isn't available yet: after you approve, the task ends with a note saying so. Run it from Pre on a Mac for now.

@@ -1,0 +1,323 @@
+#if os(iOS)
+import EditorCore
+import PreHostUI
+import PreWorkspaceUI
+import SwiftUI
+import UIKit
+
+/// A task entry: ready to run, or a run's status, command, Stop/Rerun, output and problems.
+struct IPadTaskView: View {
+    @EnvironmentObject private var model: IPadModel
+    @EnvironmentObject private var hosts: HostsModel
+    let entryID: SmartEntry.ID
+    let inPopup: Bool
+
+    var body: some View {
+        if let run = model.taskRuns.run(entryID) {
+            VStack(spacing: 0) {
+                header(run)
+                Divider()
+                output(run)
+                let found = model.problems.problems(for: run.id)
+                if !found.isEmpty {
+                    Divider()
+                    problemStrip(found)
+                }
+            }
+        } else if let task = model.configuredTask(for: entryID) {
+            ready(task)
+        } else {
+            ContentUnavailableView("This Task Is No Longer Available", systemImage: "hammer")
+        }
+    }
+
+    private func header(_ run: TaskRun) -> some View {
+        HStack(spacing: 10) {
+            status(run.state)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(run.resolvedCommand)
+                    .font(.system(.callout, design: .monospaced))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .textSelection(.enabled)
+                Text("\(run.host.displayName) · \(WindowProblems.displayPath(for: run.workingDirectory, workspaceRoot: model.workspace?.root))")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 8)
+            if run.isRunning {
+                Button("Stop", systemImage: "stop.fill") { model.stopTask(run.id) }
+                    .accessibilityIdentifier("PreTaskStop")
+            } else {
+                Button("Rerun", systemImage: "arrow.clockwise") { model.rerunTask(run.id) }
+                    .accessibilityIdentifier("PreTaskRerun")
+            }
+        }
+        .buttonStyle(.bordered)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+    }
+
+    @ViewBuilder
+    private func status(_ state: TaskRun.State) -> some View {
+        switch state {
+        case .running:
+            Label("Running", systemImage: "circle.dotted").foregroundStyle(.secondary)
+        case .exited(0):
+            Label("Succeeded", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+        case .exited(let code):
+            Label("Exited (\(code))", systemImage: "xmark.circle.fill").foregroundStyle(.red)
+        case .stopped:
+            Label("Stopped", systemImage: "stop.circle").foregroundStyle(.secondary)
+        }
+    }
+
+    @ViewBuilder
+    private func output(_ run: TaskRun) -> some View {
+        let output = model.taskOutput(for: run.id)
+        let _ = model.taskOutputRevision
+        VStack(spacing: 0) {
+            if let output, output.droppedBytes > 0 || output.droppedProblems > 0 {
+                Text(limitNote(output))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 6)
+                    .background(.quaternary.opacity(0.5))
+            }
+            TaskOutputText(text: OutputLinkDetector.stripANSI(output?.text ?? "")) { line in
+                guard let link = OutputLinkDetector.detect(in: line, workingDirectory: run.workingDirectory).first else { return }
+                model.openProblem(link.fileURL, line: link.line, column: link.column, inPopup: inPopup)
+            }
+        }
+    }
+
+    private func limitNote(_ output: TaskRunOutput) -> String {
+        var parts: [String] = []
+        if output.droppedBytes > 0 {
+            parts.append("Showing the newest \(TaskRunOutput.maxBytes.formatted(.byteCount(style: .file))) of output")
+        }
+        if output.droppedProblems > 0 {
+            parts.append("\(output.droppedProblems.formatted()) more problems not listed")
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    private func problemStrip(_ found: [TaskProblem]) -> some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 6) {
+                ForEach(found.prefix(50)) { problem in
+                    Button {
+                        model.openProblem(problem.fileURL, line: problem.line, column: problem.column, inPopup: inPopup)
+                    } label: {
+                        Label(problem.fileURL.lastPathComponent + ":" + problem.locationLabel, systemImage: problem.severity.symbol)
+                            .font(.system(.caption, design: .monospaced))
+                            .labelStyle(SeverityLabelStyle(severity: problem.severity))
+                    }
+                    .buttonStyle(.bordered)
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+        }
+        .scrollIndicators(.hidden)
+    }
+
+    private func ready(_ task: TaskDefinition) -> some View {
+        let host = model.taskHost
+        return VStack(spacing: 14) {
+            Image(systemName: "hammer")
+                .font(.system(size: 34))
+                .foregroundStyle(.secondary)
+            Text(task.label).font(.title2.weight(.semibold))
+            Text(task.commandPreview)
+                .font(.system(.callout, design: .monospaced))
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .textSelection(.enabled)
+            Button {
+                model.runTask(task)
+            } label: {
+                Label(host.map { "Run on \($0.displayName)" } ?? "Run", systemImage: "play.fill")
+            }
+            .buttonStyle(.borderedProminent)
+            .accessibilityIdentifier("PreTaskRun")
+            if host == nil {
+                Text("Choose an execution host in Hosts to run tasks from this iPad.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .id(hosts.selected?.id)
+    }
+}
+
+/// Problems from every run in this project, grouped by file. Tapping one opens it at its line.
+struct IPadProblemsView: View {
+    @EnvironmentObject private var model: IPadModel
+    let inPopup: Bool
+
+    var body: some View {
+        if model.problems.isEmpty {
+            ContentUnavailableView("No Problems", systemImage: "checkmark.circle",
+                                   description: Text("Errors and warnings from task output appear here."))
+        } else {
+            List {
+                ForEach(model.problems.byFile) { group in
+                    Section {
+                        ForEach(group.problems) { problem in
+                            Button {
+                                model.openProblem(problem.fileURL, line: problem.line, column: problem.column, inPopup: inPopup)
+                            } label: {
+                                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                    Image(systemName: problem.severity.symbol)
+                                        .foregroundStyle(problem.severity.color)
+                                    Text(problem.message.isEmpty ? problem.rawLine : problem.message)
+                                        .foregroundStyle(.primary)
+                                        .lineLimit(3)
+                                    Spacer(minLength: 8)
+                                    Text(problem.locationLabel)
+                                        .font(.system(.caption, design: .monospaced))
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                    } header: {
+                        Text(group.displayPath)
+                    }
+                }
+            }
+            .listStyle(.insetGrouped)
+        }
+    }
+}
+
+private struct SeverityLabelStyle: LabelStyle {
+    let severity: TaskProblem.Severity
+
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 4) {
+            configuration.icon.foregroundStyle(severity.color)
+            configuration.title.foregroundStyle(.primary)
+        }
+    }
+}
+
+extension TaskProblem.Severity {
+    var symbol: String {
+        switch self {
+        case .error: "xmark.circle.fill"
+        case .warning: "exclamationmark.triangle.fill"
+        default: "info.circle"
+        }
+    }
+
+    var color: Color {
+        switch self {
+        case .error: .red
+        case .warning: .orange
+        default: .secondary
+        }
+    }
+}
+
+/// Read-only, selectable monospaced output that follows new text while scrolled to the end.
+/// Tapping a line hands it to `onTapLine`, which opens a `path:line` location in it.
+private struct TaskOutputText: UIViewRepresentable {
+    let text: String
+    let onTapLine: (String) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeUIView(context: Context) -> UITextView {
+        let view = UITextView()
+        view.isEditable = false
+        view.isSelectable = true
+        view.font = .monospacedSystemFont(ofSize: 13, weight: .regular)
+        view.textContainerInset = UIEdgeInsets(top: 10, left: 10, bottom: 10, right: 10)
+        view.backgroundColor = .clear
+        view.alwaysBounceVertical = true
+        view.accessibilityIdentifier = "PreTaskOutput"
+        let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.tapped(_:)))
+        tap.delegate = context.coordinator
+        view.addGestureRecognizer(tap)
+        return view
+    }
+
+    func updateUIView(_ view: UITextView, context: Context) {
+        context.coordinator.onTapLine = onTapLine
+        guard view.text != text else { return }
+        let atEnd = view.contentOffset.y + view.bounds.height >= view.contentSize.height - 24
+        view.text = text
+        if atEnd, !text.isEmpty {
+            view.layoutIfNeeded()
+            view.scrollRangeToVisible(NSRange(location: (text as NSString).length - 1, length: 1))
+        }
+    }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var onTapLine: (String) -> Void = { _ in }
+
+        @objc func tapped(_ gesture: UITapGestureRecognizer) {
+            guard let view = gesture.view as? UITextView,
+                  let position = view.closestPosition(to: gesture.location(in: view)),
+                  let range = view.tokenizer.rangeEnclosingPosition(position, with: .paragraph, inDirection: .storage(.backward))
+                    ?? view.tokenizer.rangeEnclosingPosition(position, with: .paragraph, inDirection: .storage(.forward)),
+                  let line = view.text(in: range) else { return }
+            onTapLine(line.trimmingCharacters(in: .newlines))
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                               shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+    }
+}
+
+/// Approve a task's first run on a host, or explain that a host is needed.
+struct IPadTaskPromptModifier: ViewModifier {
+    @EnvironmentObject private var model: IPadModel
+
+    func body(content: Content) -> some View {
+        content.alert(title, isPresented: Binding(get: { model.taskPrompt != nil }, set: { if !$0 { model.taskPrompt = nil } }),
+                      presenting: model.taskPrompt) { prompt in
+            switch prompt {
+            case .approve(let approval):
+                Button("Run Task") { model.approve(approval) }
+                Button("Cancel", role: .cancel) {}
+            case .needsHost:
+                Button("OK", role: .cancel) {}
+            }
+        } message: { prompt in
+            switch prompt {
+            case .approve(let approval):
+                let origin = approval.task.source == .detected
+                    ? "Detected from \(approval.workspaceRoot.lastPathComponent)’s build files."
+                    : "From \(approval.workspaceRoot.lastPathComponent)/.pre/tasks.json."
+                Text("""
+                \(approval.resolved.displayCommand)
+
+                Host: \(approval.host.displayName)
+                Folder: \(WindowProblems.displayPath(for: approval.resolved.workingDirectory, workspaceRoot: approval.workspaceRoot))
+                \(origin)
+
+                Pre remembers your approval for this task in this project on this host until the task changes.
+                """)
+            case .needsHost(let label):
+                Text("“\(label)” runs on an execution host. Add or choose one in Hosts, then run it again.")
+            }
+        }
+    }
+
+    private var title: String {
+        switch model.taskPrompt {
+        case .approve(let approval)?:
+            approval.task.source == .detected ? "Run detected task “\(approval.task.label)”?" : "Run workspace task “\(approval.task.label)”?"
+        case .needsHost?: "Choose an Execution Host"
+        case nil: ""
+        }
+    }
+}
+#endif

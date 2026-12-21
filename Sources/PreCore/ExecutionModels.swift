@@ -76,8 +76,8 @@ public struct ExecutionRun: Codable, Equatable, Sendable {
     public let worktree: Worktree
     public let kind: RunKind
 
-    public init(worktree: Worktree, kind: RunKind) {
-        id = ProcessRunID()
+    public init(id: ProcessRunID = ProcessRunID(), worktree: Worktree, kind: RunKind) {
+        self.id = id
         self.worktree = worktree
         self.kind = kind
     }

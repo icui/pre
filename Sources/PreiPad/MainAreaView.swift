@@ -1205,6 +1205,10 @@ private struct EntryContent: View {
                 WorkspaceSettings()
             case .help:
                 GuideView(library: model.guide)
+            case .build:
+                IPadTaskView(entryID: entry.id, inPopup: inPopup)
+            case .problems:
+                IPadProblemsView(inPopup: inPopup)
             default:
                 ContentUnavailableView("Not Available on iPad Yet", systemImage: entry.kind.symbolName)
             }
