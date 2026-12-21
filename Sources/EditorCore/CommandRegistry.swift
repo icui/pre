@@ -493,11 +493,12 @@ public enum GitFileCommand: String, Sendable {
         }
     }
 
-    public static func available(in group: String) -> [Self] {
+    public static func available(in group: String, canTrashUntracked: Bool) -> [Self] {
         switch group {
         case "Staged": [.unstage]
         case "Conflicts": [.markResolved]
-        case "Unstaged", "Untracked": [.stage, .discard]
+        case "Unstaged": [.stage, .discard]
+        case "Untracked": canTrashUntracked ? [.stage, .discard] : [.stage]
         default: []
         }
     }

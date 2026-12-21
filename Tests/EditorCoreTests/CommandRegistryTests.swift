@@ -48,8 +48,10 @@ struct CommandRegistryTests {
     }
 
     @Test func targetedActions() throws {
-        #expect(GitFileCommand.available(in: "Conflicts") == [.markResolved])
-        #expect(!GitFileCommand.available(in: "Staged").contains(.discard))
+        #expect(GitFileCommand.available(in: "Conflicts", canTrashUntracked: true) == [.markResolved])
+        #expect(!GitFileCommand.available(in: "Staged", canTrashUntracked: true).contains(.discard))
+        #expect(GitFileCommand.available(in: "Untracked", canTrashUntracked: false) == [.stage])
+        #expect(GitFileCommand.available(in: "Untracked", canTrashUntracked: true) == [.stage, .discard])
         let action = GitFileCommand.stage.invocation("a.swift", group: "Unstaged")
         #expect(try JSONDecoder().decode(CommandInvocation.self, from: JSONEncoder().encode(action)) == action)
     }

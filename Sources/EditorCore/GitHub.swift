@@ -51,6 +51,11 @@ public struct GitHubRepository: Equatable, Hashable, Sendable {
     /// The `--repo` value gh accepts: `HOST/OWNER/REPO`.
     public var ghRepository: String { "\(host)/\(owner)/\(name)" }
 
+    public var loginCommand: String {
+        guard host != "github.com", host.wholeMatch(of: /[a-z0-9.-]+/) != nil else { return "gh auth login" }
+        return "gh auth login --hostname \(host)"
+    }
+
     public var webURL: URL { URL(string: "https://\(host)/\(Self.escape(owner))/\(Self.escape(name))")! }
 
     public func commitURL(_ sha: String) -> URL {

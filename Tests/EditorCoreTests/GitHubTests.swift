@@ -12,6 +12,7 @@ import Testing
         }
         let enterprise = try #require(GitHubRepository(remote: "up", url: "https://acme.ghe.com/team/app.git"))
         #expect(enterprise.ghRepository == "acme.ghe.com/team/app")
+        #expect(enterprise.loginCommand == "gh auth login --hostname acme.ghe.com")
         #expect(GitHubRepository(remote: "origin", url: "git@gitlab.com:icui/pre.git") == nil)
         #expect(GitHubRepository(remote: "origin", url: "/Users/me/bare.git") == nil)
         #expect(GitHubRepository(remote: "origin", url: "https://github.com/icui") == nil)

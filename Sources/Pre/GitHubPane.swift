@@ -141,13 +141,13 @@ struct GitHubPaneView: View {
             ContentUnavailableView(
                 "GitHub CLI Not Installed",
                 systemImage: SmartEntry.Kind.github.symbolName,
-                description: Text("Install the GitHub CLI (gh) and run “gh auth login” in a terminal to see pull requests, issues, and review comments.")
+                description: Text("Install the GitHub CLI (gh) and run “\(gh.repository?.loginCommand ?? "gh auth login")” in a terminal to see pull requests, issues, and review comments.")
             )
         } else if case .signedOut(let message) = gh.access {
             ContentUnavailableView(
                 "Sign In to GitHub",
                 systemImage: SmartEntry.Kind.github.symbolName,
-                description: Text("Run “gh auth login” in a terminal to connect Pre to GitHub.\n\(message)")
+                description: Text("Run “\(gh.repository?.loginCommand ?? "gh auth login")” in a terminal to connect Pre to GitHub.\n\(message)")
             )
         } else {
             switch state.segment {

@@ -12,6 +12,7 @@ public protocol GitChangesModel: ObservableObject {
     /// The remote command running now ("Fetching…"); one runs at a time.
     var remoteAction: String? { get }
     var isCommitting: Bool { get }
+    var commitShortcutEnabled: Bool { get }
     var lastCommit: MadeCommit? { get }
 
     /// False where no on-device model can draft a message; the sparkles button is hidden.
@@ -206,7 +207,7 @@ public struct GitWorkingChangesList<Model: GitChangesModel, BranchAccessory: Vie
                         .buttonStyle(.borderless)
                         .help(action.title)
                         .accessibilityLabel("\(action.title) \(diff.title)")
-                        if GitIndexAction.discardable(group) {
+                        if GitFileCommand.available(in: group, canTrashUntracked: repo.canTrashUntracked).contains(.discard) {
                             Button { model.discard([change]) } label: {
                                 Image(systemName: "arrow.uturn.backward.circle")
                             }
@@ -228,7 +229,7 @@ public struct GitWorkingChangesList<Model: GitChangesModel, BranchAccessory: Vie
                     GitLineStatLabel(stat: total)
                 }
                 Spacer()
-                if GitIndexAction.discardable(group) {
+                if GitFileCommand.available(in: group, canTrashUntracked: repo.canTrashUntracked).contains(.discard) {
                     Button("Discard All…") { model.discard(repo.changes(in: group)) }
                         .buttonStyle(.borderless)
                         .font(.caption)
@@ -415,7 +416,7 @@ public struct GitCommitBox<Model: GitChangesModel>: View {
 
                 Button(plan.buttonTitle) { model.commit(thenPush: false) }
                     .fixedSize()
-                    .keyboardShortcut(.return, modifiers: .command)
+                    .keyboardShortcut(model.commitShortcutEnabled ? KeyboardShortcut(.return, modifiers: .command) : nil)
                     .disabled(plan.blocker != nil || model.isCommitting)
                     .help("\(plan.buttonTitle) (⌘Return)")
             }
@@ -539,9 +540,6 @@ private enum GitIndexAction {
         case .markResolved: "Mark All Resolved"
         }
     }
-
-    /// Groups whose worktree edits can be thrown away.
-    static func discardable(_ group: String) -> Bool { group == "Unstaged" || group == "Untracked" }
 
     var symbol: String { self == .unstage ? "minus.circle" : "plus.circle" }
 

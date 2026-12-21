@@ -268,6 +268,7 @@ extension WorkspaceWindowModel {
                     self.git = GitWorkspace(
                         root: current.root,
                         status: current.status,
+                        canTrashUntracked: current.canTrashUntracked,
                         commits: current.commits,
                         branches: current.branches,
                         remotes: current.remotes,

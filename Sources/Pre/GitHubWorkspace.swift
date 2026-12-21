@@ -796,7 +796,7 @@ struct GitHubPullRequestRow: View {
                 Image(systemName: "arrow.triangle.pull")
                     .foregroundStyle(.paneSecondary)
                     .accessibilityHidden(true)
-                content(state, access: access)
+                content(state, access: access, repository: repository)
                 Spacer(minLength: 8)
                 if state.isLoading { ProgressView().controlSize(.small) }
                 menu(state, repository: repository)
@@ -806,13 +806,13 @@ struct GitHubPullRequestRow: View {
     }
 
     @ViewBuilder
-    private func content(_ state: GitHubState, access: GitHubAccess) -> some View {
+    private func content(_ state: GitHubState, access: GitHubAccess, repository: GitHubRepository) -> some View {
         switch access {
         case .missing:
             Text("Install the GitHub CLI (gh) to see pull requests.")
                 .foregroundStyle(.paneSecondary)
         case .signedOut(let message):
-            Text("Run “gh auth login” in a terminal to see pull requests.")
+            Text("Run “\(repository.loginCommand)” in a terminal to see pull requests.")
                 .foregroundStyle(.paneSecondary)
                 .help(message)
         case .signedIn:

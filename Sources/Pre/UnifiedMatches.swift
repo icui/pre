@@ -266,7 +266,7 @@ extension WorkspaceWindowModel {
         if !query.isEmpty, let repo = git {
             for group in GitWorkspace.groups {
                 for change in repo.changes(in: group) {
-                    for command in GitFileCommand.available(in: group) {
+                    for command in GitFileCommand.available(in: group, canTrashUntracked: repo.canTrashUntracked) {
                         add(UnifiedMatch(id: command.invocation(change.path, group: group),
                                          title: command.title + " " + change.path, category: "Git") {
                             self.run(command, path: change.path, group: group)

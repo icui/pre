@@ -13,8 +13,8 @@ func windowCommandButton(_ command: EditorCommand, _ window: WorkspaceWindowMode
 
 extension WorkspaceWindowModel {
     func run(_ command: GitFileCommand, path: String, group: String) {
-        guard GitFileCommand.available(in: group).contains(command),
-              let change = git?.changes(in: group).first(where: { $0.path == path }) else { return }
+        guard let git, GitFileCommand.available(in: group, canTrashUntracked: git.canTrashUntracked).contains(command),
+              let change = git.changes(in: group).first(where: { $0.path == path }) else { return }
         switch command {
         case .stage, .markResolved: stage([change])
         case .unstage: unstage([change])

@@ -170,7 +170,11 @@ public struct CommitHistoryView<RowMenu: View>: View {
 
 /// One row of History or Commit History: the entry's icon, title, detail and relative date.
 public struct HistoryRow: View {
-    @State private var isHovering = false
+    private final class Hover: ObservableObject {
+        @Published var isHovering = false
+    }
+
+    @StateObject private var hover = Hover()
     let entry: SmartEntry
     let title: String
     let detail: String
@@ -213,12 +217,12 @@ public struct HistoryRow: View {
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 5)
-            .background(isHovering ? Color.secondary.opacity(0.1) : Color.clear,
+            .background(hover.isHovering ? Color.secondary.opacity(0.1) : Color.clear,
                         in: RoundedRectangle(cornerRadius: 5, style: .continuous))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .onHover { isHovering = $0 }
+        .onHover { hover.isHovering = $0 }
         .accessibilityLabel(title)
         .accessibilityHint(detail)
     }

@@ -23,6 +23,7 @@ public struct MadeCommit: Equatable {
 
 public struct GitWorkspace: Equatable {
     public let root: URL
+    public let canTrashUntracked: Bool
     public let status: GitStatus
     public let commits: [SmartEntry]
     /// Local branch names.
@@ -44,7 +45,7 @@ public struct GitWorkspace: Equatable {
     /// Changed files by absolute path.
     public let changesByPath: [String: GitChange]
 
-    public init(root: URL, status: GitStatus, commits: [SmartEntry], branches: [String] = [],
+    public init(root: URL, status: GitStatus, canTrashUntracked: Bool, commits: [SmartEntry], branches: [String] = [],
          remotes: [String] = [], operation: GitOperation? = nil,
          worktrees: [GitWorktree] = [], worktreeChangeCounts: [String: Int] = [:],
          stagedLineStats: [String: GitLineStat] = [:],
@@ -52,6 +53,7 @@ public struct GitWorkspace: Equatable {
          untrackedLineStats: [String: GitLineStat] = [:]) {
         self.root = root
         self.status = status
+        self.canTrashUntracked = canTrashUntracked
         self.commits = commits
         self.branches = branches
         self.remotes = remotes

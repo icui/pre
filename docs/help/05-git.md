@@ -20,6 +20,8 @@ Choose what **Commit** includes from the menu beside the commit field (Pre remem
 
 If the repository uses a Git filter whose program isn't installed, such as Git LFS without `git-lfs`, Pre doesn't stage, commit, discard or switch branches. Changes shows which program is missing. Install it and try again.
 
+**Discard Changes** restores tracked files to their staged contents. Untracked files move to the Trash. If Pre can’t find or create the Trash on that volume, you can still stage untracked files, but you can’t discard them.
+
 ## Diff layout (Split and Unified)
 
 Diff views — working changes, file comparisons, commits, branch changes, and chat change reviews — support both a GitHub-style **Split** (side-by-side two-column) layout and a single-column **Unified** layout.
@@ -77,9 +79,11 @@ If a push or commit reports an error after Git already finished it (for example,
 
 ## Pull requests on GitHub
 
-When the branch's remote is on GitHub, a row under the branch controls in **Changes** shows the branch's pull request: its number and title (click to open it on GitHub), whether it's open, a draft, merged or closed, and its checks (a green check, a running clock, or a red cross with the number of failed checks). Pre uses the GitHub CLI for this, so install `gh` and run `gh auth login` in a terminal first; until then the row says what's missing, and everything else in **Changes** works as usual.
+Local Git works without the GitHub CLI. To connect GitHub, install `gh` and run the sign-in command shown in **Changes**. For GitHub Enterprise, the command includes your server’s hostname.
 
-To open one, click **Create Pull Request…**. With On-Device Intelligence available, Pre drafts the title and a short bullet summary from the branch's commits and changed files; edit them freely, or click the sparkle button to replace them with a new draft. The base branch defaults to **Settings → General → Workspace → Default Branch** (`workspace.defaultBranch`) when set, or the remote's default branch otherwise; change it if needed, check **Draft** if it isn't ready for review, and press **Create** (⌘Return). Pre pushes the branch first if GitHub doesn't have all of it. If GitHub refuses, the error appears in the popover and your title and summary stay.
+When the branch's remote is on GitHub, a row under the branch controls in **Changes** shows the branch's pull request: its number and title (click to open it on GitHub), whether it's open, a draft, merged or closed, and its checks (a green check, a running clock, or a red cross with the number of failed checks).
+
+Click **Create Pull Request…** and enter a title and summary. With On-Device Intelligence available, Pre drafts the title and a short bullet summary from the branch's commits and changed files; edit them freely, or click the sparkle button to replace them with a new draft. The base branch defaults to **Settings → General → Workspace → Default Branch** (`workspace.defaultBranch`) when set, or the remote's default branch otherwise; change it if needed, check **Draft** if it isn't ready for review, and press **Create** (⌘Return). Pre pushes the branch first if GitHub doesn't have all of it. If GitHub refuses, the error appears in the popover and your title and summary stay.
 
 To have an agent CLI write the draft instead, choose **Claude Code**, **Codex**, or **Antigravity** under **Settings → General → Pull Requests → Draft Pull Requests With**. Pre sends it the branch's commits and diff once (Claude runs without tools, Codex in a read-only sandbox, Antigravity in plan mode with a sandbox) with the model set under Agents, using the same account as chats in this window (its agent profile, if one applies). Drafting takes a little longer; if the CLI fails, its message appears in the popover. The popover's header shows who wrote the current draft, such as **Drafted by Claude Code (sonnet)**, or **Drafting with …** while it runs.
 

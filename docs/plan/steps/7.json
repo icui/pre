@@ -12,8 +12,8 @@
   "order" : 70,
   "priority" : "normal",
   "schemaVersion" : 1,
-  "status" : "started",
+  "status" : "done",
   "title" : "Share local Git and diff workflows",
-  "updatedAt" : "2026-12-21T02:49:34.738Z",
-  "updatedBy" : "human"
+  "updatedAt" : "2026-12-21T16:24:04.177Z",
+  "updatedBy" : "agent:codex"
 }

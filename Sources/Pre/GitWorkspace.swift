@@ -785,7 +785,9 @@ extension WorkspaceWindowModel {
     /// Asks before throwing away worktree edits: tracked files go back to their staged
     /// content and untracked files move to the Trash.
     func discard(_ changes: [GitChange]) {
-        guard let root = git?.root, let prompt = GitDiscard.prompt(for: changes) else { return }
+        guard let git, git.canTrashUntracked || GitDiscard.untracked(changes).isEmpty,
+              let prompt = GitDiscard.prompt(for: changes) else { return }
+        let root = git.root
         confirmDestructive(prompt) { [weak self] in
             guard let self else { return }
             Task {
@@ -930,7 +932,12 @@ extension WorkspaceWindowModel {
             }.value
             guard !Task.isCancelled else { return }
             gitProblem = ""
-            git = GitWorkspace(root: root, status: status, commits: commits, branches: branches,
+            // A fresh volume may have no per-user Trash until the first item is moved there.
+            let canTrashUntracked = !untrackedPaths.isEmpty && (try? FileManager.default.url(
+                for: .trashDirectory, in: .userDomainMask, appropriateFor: root, create: true
+            )) != nil
+            git = GitWorkspace(root: root, status: status, canTrashUntracked: canTrashUntracked,
+                               commits: commits, branches: branches,
                                remotes: remotes, operation: operation,
                                worktrees: worktrees, worktreeChangeCounts: worktreeChangeCounts,
                                stagedLineStats: stagedLineStats,
@@ -1713,7 +1720,7 @@ struct GitContent: View {
         Button("Open to the Right") { model.openChanges(diff, of: change, group: group, placement: .split(.right)) }
         Divider()
         if let change {
-            ForEach(GitFileCommand.available(in: group), id: \.self) { command in
+            ForEach(GitFileCommand.available(in: group, canTrashUntracked: repo.canTrashUntracked), id: \.self) { command in
                 Button(command == .discard ? "Discard Changes…" : command.title) {
                     model.run(command, path: change.path, group: group)
                 }
@@ -1801,6 +1808,9 @@ extension CommitOptions {
 }
 
 extension WorkspaceWindowModel: GitChangesModel {
+    // The pull request form owns ⌘Return while its popover is open.
+    var commitShortcutEnabled: Bool { !showsCreatePullRequest }
+
     var canGenerateCommitMessages: Bool { intelligenceAvailability.isAvailable }
 
     func showChanges(_ diff: SmartEntry, of change: GitChange?, group: String) {
