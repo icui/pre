@@ -16,16 +16,18 @@ final class HistoryViewState: ObservableObject {
 }
 
 extension WorkspaceWindowModel {
-    /// Go › History (`⌘Y`): opens History where Navigation entries open, or focuses it where it is.
+    /// Go › History (`⌘Y`, `⌥⌘Y` for popup): opens History where Navigation entries open, or focuses it where it is.
     /// `segment` selects that list first (Show All in History from a sidebar row).
-    func showHistory(_ segment: HistorySegment? = nil) {
+    func showHistory(_ segment: HistorySegment? = nil, asPopup: Bool? = nil) {
         if let segment {
             historyViewState.query = ""
             historyViewState.segment = segment
         }
         markHistoryShown()
         sidebarClose.unhide(SmartEntry.historyID)
-        if let pane = area.layout.pane(containing: SmartEntry.historyID) {
+        if let asPopup {
+            open(entry(id: SmartEntry.historyID) ?? .history(), asPopup: asPopup)
+        } else if let pane = area.layout.pane(containing: SmartEntry.historyID) {
             focusPane(pane)
         } else if area.popup?.entry != SmartEntry.historyID {
             open(entry(id: SmartEntry.historyID) ?? .history())

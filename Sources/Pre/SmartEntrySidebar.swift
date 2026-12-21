@@ -486,6 +486,7 @@ struct SidebarEntryRow: View {
             .overlay {
                 EntryDragPointer(entry: entry, isInteractionDisabled: isRevealed || isClosing,
                                  open: { window.openSidebarCommand(entry, nil) },
+                                 optionOpen: { window.openSidebarAlternate(entry) },
                                  beginDrag: { swipe.beginRowDrag(entry: entry) },
                                  endDrag: { swipe.endRowDrag() },
                                  sidebar: swipe)
@@ -1118,6 +1119,8 @@ struct EntryDragPointer: NSViewRepresentable {
     /// When true, `⌘`/`⇧`/`⌥`-clicks are handled via `pressWithEvent` instead of passing through to a `List`.
     var handlesModifiers = false
     var open: () -> Void = {}
+    /// Runs on Option-click (alternate placement: popup for pane entries, pane for popup utilities).
+    var optionOpen: (() -> Void)? = nil
     var doubleClick: (() -> Void)? = nil
     /// Runs on the press itself, as a list selects on mouse-down (the explorer's rows).
     var press: () -> Void = {}
@@ -1174,7 +1177,12 @@ struct EntryDragPointer: NSViewRepresentable {
             guard let event = NSApp.currentEvent, event.type == .leftMouseDown else { return nil }
             let modifiers = event.modifierFlags.intersection([.control, .shift, .command, .option])
             if modifiers.contains(.control) { return nil }
-            if row?.handlesModifiers != true, !modifiers.isEmpty { return nil }
+            if row?.handlesModifiers != true, !modifiers.isEmpty {
+                if modifiers == .option, row?.optionOpen != nil {
+                    return super.hitTest(point)
+                }
+                return nil
+            }
             return super.hitTest(point)
         }
 
@@ -1195,7 +1203,9 @@ struct EntryDragPointer: NSViewRepresentable {
                 pressedClickCount = 0
             }
             guard pressedAt != nil, bounds.contains(convert(event.locationInWindow, from: nil)) else { return }
-            if pressedClickCount >= 2, let doubleClick = row?.doubleClick {
+            if event.modifierFlags.contains(.option), let optionOpen = row?.optionOpen {
+                optionOpen()
+            } else if pressedClickCount >= 2, let doubleClick = row?.doubleClick {
                 doubleClick()
             } else {
                 row?.open()

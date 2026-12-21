@@ -432,7 +432,7 @@ extension WorkspaceWindowModel {
     }
 
     /// Opens the GitHub pane (or focuses it where it is), optionally selecting a segment.
-    func showGitHub(_ segment: GitHubPaneSegment? = nil) {
+    func showGitHub(_ segment: GitHubPaneSegment? = nil, asPopup: Bool? = nil) {
         guard git != nil else { return }
         if let segment {
             gitHubViewState.query = ""
@@ -440,7 +440,9 @@ extension WorkspaceWindowModel {
         }
         markGitHubShown()
         sidebarClose.unhide(SmartEntry.githubID)
-        if let pane = area.layout.pane(containing: SmartEntry.githubID) {
+        if let asPopup {
+            open(entry(id: SmartEntry.githubID) ?? gitHubEntry, asPopup: asPopup)
+        } else if let pane = area.layout.pane(containing: SmartEntry.githubID) {
             focusPane(pane)
         } else if area.popup?.entry != SmartEntry.githubID {
             open(entry(id: SmartEntry.githubID) ?? gitHubEntry)

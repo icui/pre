@@ -2,7 +2,7 @@
 
 Press **⌘L** (**Go → Command Bar**)—or simply start typing when no editor or text field has focus—to open the unified input box in the title bar. Pick a result with the arrow keys and press **Return**, or press **Esc** to return to your work.
 
-A file, folder, or sidebar entry you pick opens in a pane. To open it as a popup instead, turn on **Settings → General → Panes → Open Command Bar Items as Popups**; an entry already in a pane is just focused there.
+A file, folder, or sidebar entry you pick opens in a pane. Press **⌥Return** (or **⌥-click** a result) to open it as a popup instead, or turn on **Settings → General → Panes → Open Command Bar Items as Popups** to make popups the default (then **⌥Return** opens in a pane). An entry already in a pane is focused there.
 
 ## Query prefixes and examples
 

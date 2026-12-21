@@ -76,16 +76,24 @@ extension WorkspaceWindowModel {
     }
 
     /// Opens the Worktrees entry (according to Source Control placement) and lists it in the sidebar.
-    func showWorktrees() {
+    func showWorktrees(asPopup: Bool? = nil) {
         guard let git else { return }
-        openFromView(git.worktreesEntry)
+        if let asPopup {
+            open(git.worktreesEntry, asPopup: asPopup)
+        } else {
+            openFromView(git.worktreesEntry)
+        }
     }
 
     /// Opens the Worktrees entry and expands the inline New Worktree form.
-    func beginNewWorktree() {
+    func beginNewWorktree(asPopup: Bool? = nil) {
         guard let git, let mainFolder else { return }
         worktreeCreationState.prepare(for: git, sourceFolder: mainFolder)
-        openFromView(git.worktreesEntry)
+        if let asPopup {
+            open(git.worktreesEntry, asPopup: asPopup)
+        } else {
+            openFromView(git.worktreesEntry)
+        }
     }
 
     /// Opens a worktree in its own Pre window (or brings its existing window to front).

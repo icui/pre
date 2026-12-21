@@ -68,12 +68,16 @@ public struct KeyBinding: Hashable, Sendable {
     public let command: EditorCommand
     public let scope: KeyScope
     public let source: Source
+    /// Placement override for pane-opening commands: `nil` uses default placement, `true` forces
+    /// a popup, and `false` forces a pane.
+    public let popup: Bool?
 
-    public init(key: String, command: EditorCommand, scope: KeyScope, source: Source) {
+    public init(key: String, command: EditorCommand, scope: KeyScope, source: Source, popup: Bool? = nil) {
         self.key = key
         self.command = command
         self.scope = scope
         self.source = source
+        self.popup = popup
     }
 }
 
@@ -82,7 +86,7 @@ public struct KeyBinding: Hashable, Sendable {
 public enum KeyChord {
     public static let specialKeys: Set<String> = ["return", "left", "right", "up", "down", "delete", "escape", "tab", "space"]
     static let modifierOrder = ["cmd", "ctrl", "opt", "shift"]
-    /// The system's own menu shortcuts and ⌘1–⌘9 (the Go menu's entries) can't be rebound.
+    /// The system's own menu shortcuts and ⌘1–⌘9 / ⌥⌘1–⌥⌘9 (the Go menu's entries) can't be rebound.
     public static let reserved: Set<String> = ["cmd+c", "cmd+x", "cmd+v", "cmd+a", "cmd+q", "cmd+h", "cmd+m"]
 
     public struct Invalid: Error, Equatable, Sendable { public let message: String }
@@ -97,7 +101,7 @@ public enum KeyChord {
             return .failure(Invalid(message: "Invalid shortcut ‘\(raw)’ (use modifiers cmd, ctrl, opt, shift with cmd or ctrl, then one key)"))
         }
         let shortcut = (modifierOrder.filter(modifiers.contains) + [last]).joined(separator: "+")
-        if reserved.contains(shortcut) || (("1"..."9").contains(last) && modifiers == ["cmd"]) {
+        if reserved.contains(shortcut) || (("1"..."9").contains(last) && (modifiers == ["cmd"] || modifiers == ["cmd", "opt"])) {
             return .failure(Invalid(message: "Shortcut \(shortcut) is reserved for a standard menu item"))
         }
         return .success(shortcut)
@@ -123,15 +127,18 @@ public struct KeybindingEntry: Equatable, Sendable {
     public var when: String?
     /// `{"command": "-find"}` removes `find`'s bindings (only `key`'s, when given).
     public var removes: Bool
+    /// Placement override for pane-opening commands: `nil` = default, `true` = popup, `false` = pane.
+    public var popup: Bool?
 
-    public init(key: String?, command: String, when: String? = nil, removes: Bool = false) {
+    public init(key: String?, command: String, when: String? = nil, removes: Bool = false, popup: Bool? = nil) {
         self.key = key
         self.command = command
         self.when = when
         self.removes = removes
+        self.popup = popup
     }
 
-    /// Reads the setting: a list of `{key, command, when}` objects.
+    /// Reads the setting: a list of `{key, command, when, popup}` objects.
     public static func entries(from value: SettingValue?, problems: inout [String]) -> [KeybindingEntry] {
         switch value {
         case .array(let items):
@@ -150,11 +157,20 @@ public struct KeybindingEntry: Equatable, Sendable {
                     }
                     key = k
                 }
+                var popup: Bool?
+                if let rawPopup = fields["popup"] {
+                    guard case .bool(let flag) = rawPopup else {
+                        problems.append("Keybinding \(index + 1) for ‘\(command)’ has a non-boolean \"popup\".")
+                        return nil
+                    }
+                    popup = flag
+                }
                 if !removes, key?.isEmpty ?? true {
                     problems.append("Keybinding \(index + 1) for ‘\(command)’ needs a \"key\".")
                     return nil
                 }
-                return KeybindingEntry(key: key, command: command, when: fields["when"]?.stringValue, removes: removes)
+                return KeybindingEntry(key: key, command: command, when: fields["when"]?.stringValue,
+                                       removes: removes, popup: popup)
             }
         case nil, .null:
             return []
@@ -166,20 +182,21 @@ public struct KeybindingEntry: Equatable, Sendable {
 
     /// The setting with `key` added to `command`'s bindings in `scope` (its default when nil).
     public static func adding(_ key: String, command: EditorCommand, scope: KeyScope? = nil,
-                              to value: SettingValue?) -> SettingValue? {
+                              popup: Bool? = nil, to value: SettingValue?) -> SettingValue? {
         var list = normalizedList(value)
         let when = scope.flatMap { $0 == command.defaultScope ? nil : $0.rawValue }
+        let effectivePopup = command.supportsPopupBinding ? popup : nil
         list.removeAll { !$0.removes && $0.command == command.rawValue && $0.key == key && $0.when == when }
         // Adding back a removed built-in shortcut just drops its removal.
         let targetScope = scope ?? command.defaultScope
-        if command.builtInBindings.contains(where: { $0.key == key && $0.scope == targetScope }),
+        if command.builtInBindings.contains(where: { $0.key == key && $0.scope == targetScope && $0.popup == effectivePopup }),
            let index = list.firstIndex(where: {
                $0.removes && $0.command == command.rawValue && $0.key == key
                    && ($0.when == nil || $0.when == targetScope.rawValue)
            }) {
             list.remove(at: index)
         } else {
-            list.append(KeybindingEntry(key: key, command: command.rawValue, when: when))
+            list.append(KeybindingEntry(key: key, command: command.rawValue, when: when, popup: effectivePopup))
         }
         return list.isEmpty ? nil : .array(list.map(\.settingValue))
     }
@@ -220,6 +237,7 @@ public struct KeybindingEntry: Equatable, Sendable {
         var fields: [String: SettingValue] = ["command": .string((removes ? "-" : "") + command)]
         if let key { fields["key"] = .string(key) }
         if let when { fields["when"] = .string(when) }
+        if let popup, !removes { fields["popup"] = .bool(popup) }
         return .object(fields)
     }
 

@@ -554,13 +554,15 @@ extension WorkspaceWindowModel {
         }
     }
 
-    /// Tasks › Show Problems (`⇧⌘M`): opens the Problems smart entry where Terminal entries open,
-    /// or focuses it if already docked in the main area.
-    func showProblems() {
+    /// Tasks › Show Problems (`⇧⌘M`, `⌥⇧⌘M` for popup): opens the Problems smart entry where
+    /// Terminal entries open, or focuses it if already docked in the main area.
+    func showProblems(asPopup: Bool? = nil) {
         markProblemsShown()
         sidebarClose.unhide(SmartEntry.problemsID)
         let problemsEntry = entry(id: SmartEntry.problemsID) ?? .problems(count: problemCount)
-        if area.popup != nil {
+        if let asPopup {
+            open(problemsEntry, asPopup: asPopup)
+        } else if area.popup != nil {
             openFromView(problemsEntry)
         } else if let pane = area.layout.pane(containing: SmartEntry.problemsID) {
             focusPane(pane)
@@ -572,7 +574,8 @@ extension WorkspaceWindowModel {
     /// Opens the GUI `tasks.json` editor (`Configure Build`), optionally targeting a scope and task label.
     func showTasksEditor(
         scope: TaskSource? = nil,
-        selectingLabel: String? = nil
+        selectingLabel: String? = nil,
+        asPopup: Bool? = nil
     ) {
         let resolvedScope: TaskSource = if let scope, scope != .detected {
             (scope == .workspace && mainFolder == nil) ? .global : scope
@@ -596,7 +599,9 @@ extension WorkspaceWindowModel {
         let editorEntry = entry(id: SmartEntry.configureBuildID)
             ?? .configureBuild(pinned: !hasWorkspaceTasks, hasError: tasksCatalog.workspace.isMalformed)
 
-        if area.popup != nil {
+        if let asPopup {
+            open(editorEntry, asPopup: asPopup)
+        } else if area.popup != nil {
             openFromView(editorEntry)
         } else if let pane = area.layout.pane(containing: SmartEntry.configureBuildID) {
             focusPane(pane)

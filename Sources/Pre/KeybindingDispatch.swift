@@ -66,6 +66,19 @@ enum KeybindingDispatch {
             return true
         }
         guard let key = shortcut(for: event) else { return false }
+        // ⌥⌘1–⌥⌘9 open the Go menu's persistent entries in alternate placement (popup for
+        // pane entries, pane for popup-default utilities), matching ⌘1–⌘9.
+        if key.hasPrefix("cmd+opt+"), key.count == 9, let digit = key.last?.wholeNumberValue, (1...9).contains(digit) {
+            let entries = model.persistentEntries.filter { $0.kind != .home }
+            let index = digit - 1
+            if entries.indices.contains(index) {
+                let target = entries[index]
+                model.open(target, asPopup: !model.opensAsPopup(target))
+            } else {
+                NSSound.beep()
+            }
+            return true
+        }
         // ⌘V in a focused chat composer attaches an image, and pastes formatted text as Markdown.
         if key == "cmd+v", model.imagePasteChat != nil, let editor = window.firstResponder as? NSTextView,
            !(editor is CodeEditorTextView) {
@@ -79,11 +92,14 @@ enum KeybindingDispatch {
         }
         let registry = model.commands
         guard let binding = registry.binding(forKey: key, in: model.keyContext) else { return false }
-        // A menu item answers to the shortcut it shows; anything else runs here.
-        if registry.menuShortcut(binding.command) == key, menuItem(titled: binding.command.descriptor.title, in: NSApp.mainMenu) {
+        // Bindings with an explicit Pane/Popup override always run here so they carry `asPopup`
+        // even when a menu item displays the same shortcut. Default shortcuts pass through to menus.
+        if binding.popup == nil,
+           registry.menuShortcut(binding.command) == key,
+           menuItem(titled: binding.command.descriptor.title, in: NSApp.mainMenu) {
             return false
         }
-        if !model.perform(binding.command) { NSSound.beep() }
+        if !model.perform(binding.command, asPopup: binding.popup) { NSSound.beep() }
         return true
     }
 

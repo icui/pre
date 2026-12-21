@@ -93,10 +93,11 @@ struct CommandRegistryTests {
         #expect(registry.shortcuts[.goToLine] == nil)
         #expect(registry.shortcuts[.clearTerminal] == "cmd+k")
         #expect(registry.shortcuts[.clearTerminalScrollback] == "cmd+opt+k")
-        // Show Terminal: ⌘J in the menu, and ⌃` as in VS Code and Zed.
-        #expect(registry.bindings.filter { $0.command == .showTerminal }.map(\.key) == ["cmd+j", "ctrl+`"])
+        // Show Terminal: ⌘J in the menu, ⌃` as in VS Code and Zed, and ⌥⌘J as a popup.
+        #expect(registry.bindings.filter { $0.command == .showTerminal }.map(\.key) == ["cmd+j", "ctrl+`", "cmd+opt+j"])
         #expect(registry.shortcut(for: .showTerminal, in: KeyContext(focus: .terminal)) == "cmd+j")
         #expect(registry.binding(forKey: "ctrl+`", in: KeyContext(focus: .editor))?.command == .showTerminal)
+        #expect(registry.binding(forKey: "cmd+opt+j", in: .global)?.popup == true)
         #expect(registry.problems.isEmpty)
     }
 
@@ -224,8 +225,8 @@ struct CommandRegistryTests {
         let terminal = KeyContext(focus: .terminal)
         #expect(registry.binding(forKey: "cmd+k", in: .global)?.command == .home)
         #expect(registry.binding(forKey: "cmd+k", in: terminal)?.command == .clearTerminal)
-        // A list entry adds a binding: Home keeps ⇧⌘H, which the menu shows.
-        #expect(registry.bindings.filter { $0.command == .home }.map(\.key) == ["cmd+shift+h", "cmd+k"])
+        // A list entry adds a binding: Home keeps ⇧⌘H (menu) and ⌥⇧⌘H (popup).
+        #expect(registry.bindings.filter { $0.command == .home }.map(\.key) == ["cmd+shift+h", "cmd+opt+shift+h", "cmd+k"])
         #expect(registry.shortcut(for: .home, in: terminal) == "cmd+shift+h")
         #expect(registry.shortcut(for: .clearTerminal, in: .global) == nil)
         #expect(registry.shortcut(for: .clearTerminal, in: terminal) == "cmd+k")
@@ -318,6 +319,42 @@ struct CommandRegistryTests {
         registry = CommandRegistry(overrides: value)
         #expect(registry.binding(forKey: "cmd+n", in: KeyContext(focus: .chat))?.source == .builtIn)
         #expect(registry.binding(forKey: "cmd+n", in: KeyContext(focus: .sidebar))?.command == .newChat)
+    }
+
+    @Test func popupBindingsAndOptionDefaults() {
+        let defaults = CommandRegistry()
+        #expect(defaults.problems.isEmpty)
+        // Consistent ⌥ popup alternates for pane-opening commands.
+        #expect(defaults.binding(forKey: "cmd+opt+j", in: .global) == KeyBinding(key: "cmd+opt+j", command: .showTerminal, scope: .global, source: .builtIn, popup: true))
+        #expect(defaults.binding(forKey: "cmd+opt+y", in: .global)?.popup == true)
+        #expect(defaults.binding(forKey: "cmd+opt+shift+m", in: .global)?.popup == true)
+        #expect(defaults.binding(forKey: "cmd+opt+shift+h", in: .global)?.popup == true)
+        #expect(defaults.binding(forKey: "cmd+opt+k", in: .global)?.command == .newChat)
+        #expect(defaults.binding(forKey: "cmd+opt+k", in: .global)?.popup == true)
+        // Terminal keeps ⌥⌘K for Clear Scrollback in its more specific scope.
+        #expect(defaults.binding(forKey: "cmd+opt+k", in: KeyContext(focus: .terminal))?.command == .clearTerminalScrollback)
+        // ⌥⌘1–⌥⌘9 are reserved for Go menu popup alternates.
+        if case .success = KeyChord.normalize("cmd+opt+1") { Issue.record("cmd+opt+1 should be reserved") }
+
+        // User popup and explicit pane bindings round-trip via SettingValue.
+        var value = KeybindingEntry.adding("cmd+opt+p", command: .showPlan, popup: true, to: nil)
+        value = KeybindingEntry.adding("cmd+ctrl+,", command: .settings, popup: false, to: value)
+        let custom = CommandRegistry(overrides: value)
+        #expect(custom.problems.isEmpty)
+        let planBinding = custom.binding(forKey: "cmd+opt+p", in: .global)
+        #expect(planBinding?.command == .showPlan)
+        #expect(planBinding?.popup == true)
+        let settingsPaneBinding = custom.binding(forKey: "cmd+ctrl+,", in: .global)
+        #expect(settingsPaneBinding?.command == .settings)
+        #expect(settingsPaneBinding?.popup == false)
+        // Menu keeps default ⌘, for Settings rather than the explicit pane override.
+        #expect(custom.shortcut(for: .settings, in: .global) == "cmd+,")
+
+        // Reject popup on a command that doesn't open a pane.
+        let invalid = CommandRegistry(overrides: .array([
+            .object(["key": .string("cmd+opt+s"), "command": .string("save"), "popup": .bool(true)])
+        ]))
+        #expect(invalid.problems.count == 1)
     }
 }
 

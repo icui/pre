@@ -7,14 +7,14 @@ extension WorkspaceWindowModel {
     /// The sidebar's terminal rows: sessions, or the Terminal entry while none runs.
     var terminalSidebarEntries: [SmartEntry] { mainFolder == nil ? [] : terminals.sidebarEntries + terminalHistory.map(\.entry) }
 
-    func newTerminal(in directory: URL? = nil, splitting edge: MainAreaLayout.Edge? = nil) {
+    func newTerminal(in directory: URL? = nil, splitting edge: MainAreaLayout.Edge? = nil, asPopup: Bool? = nil) {
         guard let folder = directory ?? mainFolder else { NSSound.beep(); return }
         let launch = TerminalLaunch.shell(environment: AppEnvironmentStore.shared.effectiveEnvironment,
                                           workingDirectory: folder,
                                           fallbackShell: ShellEnvironment.defaultUserShell())
         let session = terminals.add(shell: launch.executable, workingDirectory: folder)
         start(session, launch: launch)
-        show(session.id, splitting: edge)
+        show(session.id, splitting: edge, asPopup: asPopup)
     }
 
     /// Runs a shell command line in a new terminal (`$ swift build` in the input box; tasks
@@ -83,10 +83,10 @@ extension WorkspaceWindowModel {
         controller.start(launch, pollsForeground: session.command == nil)
     }
 
-    /// Workspace › Show Terminal (⌘J, ⌃`): in a terminal, goes back to where it was shown from;
-    /// otherwise shows and focuses the last-used terminal (a shell before a finished command),
-    /// or opens a new one when there is none.
-    func showTerminal() {
+    /// Workspace › Show Terminal (⌘J, ⌃`, ⌥⌘J for popup): in a terminal, goes back to where it was
+    /// shown from; otherwise shows and focuses the last-used terminal (a shell before a finished
+    /// command), or opens a new one when there is none.
+    func showTerminal(asPopup: Bool? = nil) {
         if focusedTerminalID != nil {
             if let back = showTerminalReturn, back.entry != focusedTerminalID, let entry = entry(id: back.entry) {
                 showTerminalReturn = nil
@@ -111,13 +111,13 @@ extension WorkspaceWindowModel {
             ?? candidates.last { $0.command == nil }
             ?? candidates.first { $0.id == lastTerminalID }
             ?? candidates.last
-        if let target { show(target.id) } else { newTerminal() }
+        if let target { show(target.id, asPopup: asPopup) } else { newTerminal(asPopup: asPopup) }
         showTerminalReturn = from.map { ($0, responder) }
     }
 
-    private func show(_ id: SmartEntry.ID, splitting edge: MainAreaLayout.Edge? = nil) {
+    private func show(_ id: SmartEntry.ID, splitting edge: MainAreaLayout.Edge? = nil, asPopup: Bool? = nil) {
         guard let session = terminals.session(id) else { return }
-        showSession(session.entry, launcher: SmartEntry.terminalLauncherID, splitting: edge)
+        showSession(session.entry, launcher: SmartEntry.terminalLauncherID, splitting: edge, asPopup: asPopup)
         focusTerminal(id)
     }
 

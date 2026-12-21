@@ -515,12 +515,17 @@ private struct InputTextField: NSViewRepresentable {
                 match.run()
                 return
             }
+            let alternate = NSApp.currentEvent?.modifierFlags.contains(.option) == true
             resetIntentState()
             results.close()
             parent.text = ""
             field.stringValue = ""
             field.returnFocus()
-            match.run()
+            if alternate, let runAlternate = match.runAlternate {
+                runAlternate()
+            } else {
+                match.run()
+            }
         }
 
         func chooseIntent(_ preview: IntentPreview, in field: FocusReportingTextField) {
@@ -562,7 +567,9 @@ private struct InputTextField: NSViewRepresentable {
                 switch selector {
                 case #selector(NSResponder.moveUp(_:)): results.move(-1)
                 case #selector(NSResponder.moveDown(_:)): results.move(1)
-                case #selector(NSResponder.insertNewline(_:)): results.accept()
+                case #selector(NSResponder.insertNewline(_:)),
+                     #selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)):
+                    results.accept()
                 case #selector(NSResponder.cancelOperation(_:)):
                     dismissed = true
                     resetIntentState()

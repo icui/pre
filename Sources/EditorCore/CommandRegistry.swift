@@ -151,16 +151,48 @@ public enum EditorCommand: String, CaseIterable, Sendable {
         }
     }
 
+    /// True for commands that open or focus a pane and can optionally present it as a popup.
+    public var supportsPopupBinding: Bool {
+        switch self {
+        case .settings, .userGuide, .quickStart, .home, .showHistory, .nextUnread,
+             .findInFiles, .newFile, .showWorktrees, .newWorktree, .showGitHub,
+             .newTerminal, .showTerminal, .newChat, .showProblems, .configureTasks, .showPlan:
+            true
+        default:
+            false
+        }
+    }
+
+    /// True for utility commands whose default placement follows `Open Utilities as Popups`.
+    public var isUtilityCommand: Bool {
+        switch self {
+        case .settings, .userGuide, .quickStart, .findInFiles: true
+        default: false
+        }
+    }
+
     /// All built-in bindings: the primary and additional shortcuts in `defaultScope`, plus
-    /// pane-focused `⌘N` bindings that open a new pane of the same type.
+    /// pane-focused `⌘N` bindings and `⌥` popup alternates for pane-opening shortcuts.
     public var builtInBindings: [KeyBinding] {
         var list = ([descriptor.shortcut].compactMap { $0 } + additionalShortcuts).map {
             KeyBinding(key: $0, command: self, scope: defaultScope, source: .builtIn)
         }
         switch self {
-        case .newChat: list.append(KeyBinding(key: "cmd+n", command: self, scope: .chat, source: .builtIn))
-        case .newTerminal: list.append(KeyBinding(key: "cmd+n", command: self, scope: .terminal, source: .builtIn))
-        case .newFile: list.append(KeyBinding(key: "cmd+n", command: self, scope: .editor, source: .builtIn))
+        case .newChat:
+            list.append(KeyBinding(key: "cmd+n", command: self, scope: .chat, source: .builtIn))
+            list.append(KeyBinding(key: "cmd+opt+k", command: self, scope: .global, source: .builtIn, popup: true))
+        case .newTerminal:
+            list.append(KeyBinding(key: "cmd+n", command: self, scope: .terminal, source: .builtIn))
+        case .newFile:
+            list.append(KeyBinding(key: "cmd+n", command: self, scope: .editor, source: .builtIn))
+        case .showTerminal:
+            list.append(KeyBinding(key: "cmd+opt+j", command: self, scope: .global, source: .builtIn, popup: true))
+        case .showHistory:
+            list.append(KeyBinding(key: "cmd+opt+y", command: self, scope: .global, source: .builtIn, popup: true))
+        case .showProblems:
+            list.append(KeyBinding(key: "cmd+opt+shift+m", command: self, scope: .global, source: .builtIn, popup: true))
+        case .home:
+            list.append(KeyBinding(key: "cmd+opt+shift+h", command: self, scope: .global, source: .builtIn, popup: true))
         default: break
         }
         return list
@@ -268,10 +300,14 @@ public struct CommandRegistry: Sendable {
                 remove(command, key: key, scope: parsedScope)
                 continue
             }
+            if entry.popup != nil && !command.supportsPopupBinding {
+                issues.append("‘\(entry.command)’ does not open a pane and cannot use \"popup\".")
+                continue
+            }
             let scope = parsedScope ?? command.defaultScope
             guard let key else { continue }
             user.removeAll { $0.command == command && $0.key == key && $0.scope == scope }
-            user.append(KeyBinding(key: key, command: command, scope: scope, source: .user))
+            user.append(KeyBinding(key: key, command: command, scope: scope, source: .user, popup: entry.popup))
         }
 
         // Same key, same scope: the person's binding replaces a built-in one; two of the
@@ -314,12 +350,15 @@ public struct CommandRegistry: Sendable {
     }
 
     /// The shortcut a menu item shows and answers to in `context`: the command's first binding
-    /// that applies there and isn't taken by a more specific one. Nil when none applies.
+    /// that applies there and isn't taken by a more specific one (preferring default-placement
+    /// bindings so menus keep their primary shortcut). Nil when none applies.
     public func shortcut(for command: EditorCommand, in context: KeyContext) -> String? {
-        bindings
+        let matching = bindings
             .filter { $0.command == command && context.rank($0.scope) != nil }
             .filter { binding(forKey: $0.key, in: context) == $0 }
-            .min { context.rank($0.scope)! < context.rank($1.scope)! }?.key
+        let preferred = matching.filter { $0.popup == nil }
+        let pool = preferred.isEmpty ? matching : preferred
+        return pool.min { context.rank($0.scope)! < context.rank($1.scope)! }?.key
     }
 
     public func menuShortcut(_ command: EditorCommand) -> String? { shortcut(for: command, in: context) }

@@ -309,10 +309,14 @@ extension WorkspaceWindowModel {
     }
 
     /// Ensures the Plan pane is visible when a Plan command is triggered from menus or ⌘L.
-    func showPlan() {
+    func showPlan(asPopup: Bool? = nil) {
         guard mainFolder != nil else { return }
         sidebarClose.unhide(SmartEntry.planID)
-        openFromView(planEntry)
+        if let asPopup {
+            open(planEntry, asPopup: asPopup)
+        } else {
+            openFromView(planEntry)
+        }
     }
 
     @discardableResult

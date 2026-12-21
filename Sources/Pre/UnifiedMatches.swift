@@ -7,6 +7,17 @@ struct UnifiedMatch: Identifiable {
     let title: String
     let category: String
     let run: () -> Void
+    /// Invoked on ⌥↩ or ⌥-click (alternate placement: popup vs. pane).
+    var runAlternate: (() -> Void)? = nil
+
+    init(id: CommandInvocation, title: String, category: String,
+         runAlternate: (() -> Void)? = nil, run: @escaping () -> Void) {
+        self.id = id
+        self.title = title
+        self.category = category
+        self.run = run
+        self.runAlternate = runAlternate
+    }
 
     /// Include enabled native and dynamically generated menu items as well as registered
     /// commands. Invoke the original item so responder-chain validation and routing survive.
@@ -126,9 +137,21 @@ extension WorkspaceWindowModel {
         }
         // Registered commands are discoverable independently of the native menu bridge.
         for command in EditorCommand.allCases where available(command, entry: selectedEntry, terminalFocused: terminalFocused) {
+            let alternate: (() -> Void)? = command.supportsPopupBinding ? { [weak self] in
+                guard let self else { return }
+                let utilityEntry: SmartEntry? = switch command {
+                case .settings: self.entry(id: SmartEntry.settingsID) ?? .settings()
+                case .findInFiles: self.entry(id: SmartEntry.findID) ?? .find()
+                case .userGuide, .quickStart: .userGuide
+                default: nil
+                }
+                let defaultPopup = utilityEntry.map { self.opensAsPopup($0) } ?? false
+                _ = self.perform(command, asPopup: !defaultPopup)
+            } : nil
             commandItems.append(UnifiedMatch(id: CommandInvocation(command.rawValue),
                                              title: command.descriptor.title,
-                                             category: command.descriptor.category) { [weak self] in
+                                             category: command.descriptor.category,
+                                             runAlternate: alternate) { [weak self] in
                 _ = self?.perform(command)
             })
         }
@@ -216,7 +239,10 @@ extension WorkspaceWindowModel {
                 if let score = topic.score(query) {
                     helpTitles.insert(topic.title)
                     ranked.append((score, UnifiedMatch(id: CommandInvocation(topic.commandID),
-                        title: topic.title, category: "Help") { self.showGuide(topic: topic) }))
+                        title: topic.title, category: "Help",
+                        runAlternate: { self.showGuide(topic: topic, asPopup: !self.opensAsPopup(.userGuide)) }) {
+                        self.showGuide(topic: topic)
+                    }))
                 }
             }
         }
@@ -249,7 +275,11 @@ extension WorkspaceWindowModel {
         let chatProviders: [ChatProvider] = mainFolder == nil ? [] : [.claude, .codex, .antigravity]
         for provider in chatProviders {
             add(UnifiedMatch(id: CommandInvocation(EditorCommand.newChat.rawValue, ["provider": provider.rawValue]),
-                             title: NewChatCommand.title(provider: provider), category: "Chat") { [weak self] in
+                             title: NewChatCommand.title(provider: provider), category: "Chat",
+                             runAlternate: { [weak self] in
+                let last = self?.chats.lastChoice(for: provider)
+                self?.newChat(asPopup: true, provider: provider, model: last?.model, effort: last?.effort)
+            }) { [weak self] in
                 let last = self?.chats.lastChoice(for: provider)
                 self?.newChat(provider: provider, model: last?.model, effort: last?.effort)
             })
@@ -257,7 +287,10 @@ extension WorkspaceWindowModel {
             for model in store.models(for: provider) where store.shows(model, for: provider) {
                 add(UnifiedMatch(id: CommandInvocation(EditorCommand.newChat.rawValue,
                                                        ["provider": provider.rawValue, "model": model.value]),
-                                 title: NewChatCommand.title(provider: provider, model: model), category: "Chat") { [weak self] in
+                                 title: NewChatCommand.title(provider: provider, model: model), category: "Chat",
+                                 runAlternate: { [weak self] in
+                    self?.newChat(asPopup: true, provider: provider, model: model.value)
+                }) { [weak self] in
                     self?.newChat(provider: provider, model: model.value)
                 })
             }
@@ -303,7 +336,10 @@ extension WorkspaceWindowModel {
             let historyIDs = Set(terminalHistory.map(\.id))
             for history in terminalHistory {
                 let match = UnifiedMatch(id: CommandInvocation("openEntry", ["entryID": history.id]),
-                    title: history.command ?? history.title, category: "Terminal History · " + history.closed.formatted()) {
+                    title: history.command ?? history.title, category: "Terminal History · " + history.closed.formatted(),
+                    runAlternate: {
+                        self.open(history.entry, fromCommandBar: true, asPopup: !self.opensAsPopup(history.entry, fromCommandBar: true))
+                    }) {
                         self.open(history.entry, fromCommandBar: true)
                     }
                 if let score = CommandRegistry.score(query, in: match.title) {
@@ -314,18 +350,30 @@ extension WorkspaceWindowModel {
                 }
             }
             for entry in list.persistent + list.recent where !historyIDs.contains(entry.id) {
-                add(UnifiedMatch(id: CommandInvocation("openEntry", ["entryID": entry.id]), title: entry.title, category: "Sidebar") { self.open(entry, asConfigured: true, fromCommandBar: true) }, bonus: 4)
+                add(UnifiedMatch(id: CommandInvocation("openEntry", ["entryID": entry.id]), title: entry.title, category: "Sidebar",
+                                 runAlternate: {
+                    self.open(entry, asConfigured: true, fromCommandBar: true, asPopup: !self.opensAsPopup(entry, fromCommandBar: true))
+                }) { self.open(entry, asConfigured: true, fromCommandBar: true) }, bonus: 4)
             }
             func fileMatch(_ file: QuickOpenFile) -> UnifiedMatch {
                 let outside = file.path.hasPrefix("/")
                 let category = outside ? "Outside Workspace" : file.root.lastPathComponent
                 return file.isFolder
                     ? UnifiedMatch(id: CommandInvocation("folder.open", ["path": file.url.path]), title: file.path,
-                                   category: "Folder · " + category) {
+                                   category: "Folder · " + category,
+                                   runAlternate: {
+                        let entry = self.folderEntry(file.url)
+                        self.openFolder(file.url, fromCommandBar: true, asPopup: !self.opensAsPopup(entry, fromCommandBar: true))
+                    }) {
                         self.openFolder(file.url, fromCommandBar: true)
                     }
                     : UnifiedMatch(id: CommandInvocation("file.open", ["path": file.url.path]), title: file.path,
-                                   category: category) {
+                                   category: category,
+                                   runAlternate: {
+                        let entry = SmartEntry.file(file.url, relativeTo: outside ? nil : file.root)
+                        self.openFile(file.url, relativeTo: outside ? nil : file.root, fromCommandBar: true,
+                                      asPopup: !self.opensAsPopup(entry, fromCommandBar: true))
+                    }) {
                         self.openFile(file.url, relativeTo: outside ? nil : file.root, fromCommandBar: true)
                     }
             }

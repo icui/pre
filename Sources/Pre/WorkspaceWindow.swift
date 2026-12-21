@@ -912,7 +912,7 @@ final class WorkspaceWindowModel: ObservableObject {
 
     /// File › New File (⌥⌘N, or ⌘N in a file pane): opens a blank unsaved file immediately
     /// without prompting for a name; saving asks where to put it.
-    func newUntitledFile() {
+    func newUntitledFile(asPopup: Bool? = nil) {
         // Windows without a folder share one draft namespace, so their untitled numbers differ.
         let taken = mainFolder != nil ? [self] : WorkspaceRegistry.shared.windows.filter { $0.mainFolder == nil } + [self]
         var number = 1
@@ -922,7 +922,11 @@ final class WorkspaceWindowModel: ObservableObject {
                                 defaultSaveDirectory: newItemTargetFolder ?? mainFolder, workspace: mainFolder)
         configureBuffer(buffer)
         untitledBuffers[entry.id] = buffer
-        openFromView(entry, replacingSameKind: true)
+        if let asPopup {
+            open(entry, asPopup: asPopup)
+        } else {
+            openFromView(entry, replacingSameKind: true)
+        }
         DispatchQueue.main.async {
             buffer.goToLine(1, column: 1)
         }
@@ -1108,10 +1112,10 @@ final class WorkspaceWindowModel: ObservableObject {
             .visibleEntries.first { $0.isUnread }
     }
 
-    /// Go › Next Unread: opens the next unread entry in the focused pane.
-    func openNextUnread() {
+    /// Go › Next Unread: opens the next unread entry in the focused pane (or as a popup).
+    func openNextUnread(asPopup: Bool? = nil) {
         guard let entry = nextUnreadEntry else { return NSSound.beep() }
-        open(entry)
+        open(entry, asPopup: asPopup)
     }
 
     /// Opens an entry from a link or list row inside a view (a Find match, a changed file, a chat
@@ -1156,9 +1160,12 @@ final class WorkspaceWindowModel: ObservableObject {
         intelligence.scheduleSidebarExtrasIfNeeded(in: self)
     }
 
-    /// Launchers become their session in place, unless the user requested a split.
-    func showSession(_ session: SmartEntry, launcher: SmartEntry.ID, splitting edge: MainAreaLayout.Edge?) {
-        if let edge {
+    /// Launchers become their session in place, unless the user requested a split or popup.
+    func showSession(_ session: SmartEntry, launcher: SmartEntry.ID, splitting edge: MainAreaLayout.Edge?,
+                     asPopup: Bool? = nil) {
+        if let asPopup, edge == nil {
+            open(session, asPopup: asPopup)
+        } else if let edge {
             open(session, splitting: edge)
         } else if area.popup == nil, area.layout.pane(containing: session.id) == nil,
                   let pane = area.layout.pane(containing: launcher) {
@@ -1175,17 +1182,30 @@ final class WorkspaceWindowModel: ObservableObject {
 
     /// Opens a file from an explorer or view link: lists it in the sidebar and opens it as a pane
     /// (or pushes it onto the popup stack when opened from inside a popup).
-    func openFile(_ url: URL, relativeTo folder: URL?, inPane: Bool = false, fromCommandBar: Bool = false) {
+    func openFile(_ url: URL, relativeTo folder: URL?, inPane: Bool = false,
+                  fromCommandBar: Bool = false, asPopup: Bool? = nil) {
         let entry = SmartEntry.file(url, relativeTo: folder)
-        if fromCommandBar { open(entry, fromCommandBar: true) } else { openFromView(entry, inPane: inPane) }
+        if let asPopup {
+            open(entry, fromCommandBar: fromCommandBar, asPopup: asPopup)
+        } else if fromCommandBar {
+            open(entry, fromCommandBar: true)
+        } else {
+            openFromView(entry, inPane: inPane)
+        }
         saveArea()
     }
 
     /// Opens a folder from an explorer or the unified input box as its own entry, showing its
     /// explorer. The main folder and reference folders open their own entries instead.
-    func openFolder(_ url: URL, inPane: Bool = false, fromCommandBar: Bool = false) {
+    func openFolder(_ url: URL, inPane: Bool = false, fromCommandBar: Bool = false, asPopup: Bool? = nil) {
         let entry = folderEntry(url)
-        if fromCommandBar { open(entry, fromCommandBar: true) } else { openFromView(entry, inPane: inPane) }
+        if let asPopup {
+            open(entry, fromCommandBar: fromCommandBar, asPopup: asPopup)
+        } else if fromCommandBar {
+            open(entry, fromCommandBar: true)
+        } else {
+            openFromView(entry, inPane: inPane)
+        }
         saveArea()
     }
 
@@ -1412,24 +1432,45 @@ final class WorkspaceWindowModel: ObservableObject {
         EntryPlacement.opensAsPopup(entry, in: area.layout, settings: settings, fromCommandBar: fromCommandBar)
     }
 
+    /// Option-click on a sidebar row: opens pane entries as popups (floating from their row)
+    /// and popup-default utilities in a pane.
+    func openSidebarAlternate(_ entry: SmartEntry) {
+        if [SmartEntry.terminalLauncherID, SmartEntry.chatLauncherID].contains(entry.id) {
+            open(entry, asPopup: true)
+            return
+        }
+        if opensAsPopup(entry) {
+            open(entry, asPopup: false)
+        } else {
+            presentPopup(entry)
+        }
+    }
+
     /// Open, Open to the Right/Left/Above/Below: splits the focused pane on that side (a
     /// drop on its edge, by menu), or only focuses an entry that is already in a pane there.
     /// `asConfigured` (a sidebar row, the Go menu, the input box's Sidebar matches, a utility's
     /// own command) lets utilities open as popups when no edge is given; `fromCommandBar` also
     /// honors Open Command Bar Items as Popups.
     func open(_ entry: SmartEntry, splitting edge: MainAreaLayout.Edge? = nil, asConfigured: Bool = false,
-              fromCommandBar: Bool = false, unhide: Bool = true, provisional: Bool = true) {
+              fromCommandBar: Bool = false, asPopup: Bool? = nil, unhide: Bool = true, provisional: Bool = true) {
         // Go › Terminal restores a dismissed launcher so it can be used again.
         if unhide, sidebarClose.hidden.contains(entry.id) {
             sidebarClose.unhide(entry.id)
-            if [SmartEntry.terminalLauncherID, SmartEntry.chatLauncherID].contains(entry.id) && edge == nil { return }
+            if [SmartEntry.terminalLauncherID, SmartEntry.chatLauncherID].contains(entry.id) && edge == nil && asPopup != true { return }
         }
-        if entry.id == SmartEntry.terminalLauncherID { return newTerminal(splitting: edge) }
-        if entry.id == SmartEntry.chatLauncherID { return newChat(splitting: edge) }
+        if entry.id == SmartEntry.terminalLauncherID { return newTerminal(splitting: edge, asPopup: asPopup) }
+        if entry.id == SmartEntry.chatLauncherID { return newChat(splitting: edge, asPopup: asPopup) }
         ensureListedInSidebar(entry, unhide: unhide)
         sidebarActivity.record(entry.id)
         intelligence.recordEntryOpened(entry.id)
-        if asConfigured || fromCommandBar, edge == nil, opensAsPopup(entry, fromCommandBar: fromCommandBar) {
+        let shouldOpenAsPopup: Bool = if let asPopup {
+            asPopup
+        } else if asConfigured || fromCommandBar {
+            opensAsPopup(entry, fromCommandBar: fromCommandBar)
+        } else {
+            false
+        }
+        if shouldOpenAsPopup, edge == nil {
             if area.popups.contains(where: { $0.entry == entry.id }) {
                 presentPopup(entry)
             } else {
@@ -2256,20 +2297,20 @@ final class WorkspaceWindowModel: ObservableObject {
     }
 
     /// Go › Home: pinned without a folder, otherwise shown as an ordinary entry.
-    func showHome() {
+    func showHome(asPopup: Bool? = nil) {
         if folders.main != nil { folders.isHomeShown = true }
         sidebarClose.unhide(SmartEntry.homeID)
-        open(entry(id: SmartEntry.homeID) ?? .home(pinned: folders.main == nil))
+        open(entry(id: SmartEntry.homeID) ?? .home(pinned: folders.main == nil), asPopup: asPopup)
     }
 
-    func showQuickStart() {
+    func showQuickStart(asPopup: Bool? = nil) {
         let topic = guideLibrary.topics.first {
             $0.id.deletingPathExtension().lastPathComponent == "00-quick-start"
         } ?? guideLibrary.topics.first
-        showGuide(topic: topic)
+        showGuide(topic: topic, asPopup: asPopup)
     }
 
-    func showGuide(topic: GuideTopic? = nil) {
+    func showGuide(topic: GuideTopic? = nil, asPopup: Bool? = nil) {
         if let topic {
             guideLibrary.filter = ""
             guideLibrary.selection = topic.id
@@ -2277,7 +2318,9 @@ final class WorkspaceWindowModel: ObservableObject {
         let guide = SmartEntry.userGuide
         folders.isGuideShown = true
         sidebarClose.unhide(guide.id)
-        if let pane = area.layout.pane(containing: guide.id) {
+        if let asPopup {
+            open(guide, asPopup: asPopup)
+        } else if let pane = area.layout.pane(containing: guide.id) {
             focusPane(pane)
         } else if area.popup?.entry != guide.id {
             open(guide, asConfigured: true)
@@ -2287,7 +2330,7 @@ final class WorkspaceWindowModel: ObservableObject {
     /// Pre › Settings… (`⌘,`): opens Settings inside this window as a dynamic smart entry,
     /// opened where Utilities entries open (or focusing its existing docked pane if already open).
     /// Passing `focusKey` scrolls to and highlights that setting (hook for Step 16 AFM3).
-    func showSettings(focusKey: String? = nil, scope: SettingsLayerKind? = nil) {
+    func showSettings(focusKey: String? = nil, scope: SettingsLayerKind? = nil, asPopup: Bool? = nil) {
         if let scope {
             settingsViewState.scope = (scope == .workspace && mainFolder == nil) ? .global : scope
         } else if mainFolder == nil && settingsViewState.scope == .workspace {
@@ -2299,7 +2342,9 @@ final class WorkspaceWindowModel: ObservableObject {
         folders.isSettingsShown = true
         sidebarClose.unhide(SmartEntry.settingsID)
         let settingsEntry = entry(id: SmartEntry.settingsID) ?? .settings()
-        if let pane = area.layout.pane(containing: SmartEntry.settingsID) {
+        if let asPopup {
+            open(settingsEntry, asPopup: asPopup)
+        } else if let pane = area.layout.pane(containing: SmartEntry.settingsID) {
             focusPane(pane)
         } else if area.popup?.entry == SmartEntry.settingsID {
             // Already open as a popup; keep it presented with updated focus/scope.
@@ -2310,7 +2355,7 @@ final class WorkspaceWindowModel: ObservableObject {
 
     /// Edit › Find › Find in Files… (`⇧⌘F`): opens Find inside this window as a dynamic smart
     /// entry opened where Utilities entries open (popup by default), or focuses it if already docked.
-    func showFindInFiles(query: String? = nil) {
+    func showFindInFiles(query: String? = nil, asPopup: Bool? = nil) {
         guard mainFolder != nil else { NSSound.beep(); return }
         let alreadyFocusedFind = area.activeEntry == SmartEntry.findID
         if let query {
@@ -2325,7 +2370,9 @@ final class WorkspaceWindowModel: ObservableObject {
         folders.isFindShown = true
         sidebarClose.unhide(SmartEntry.findID)
         let findEntry = entry(id: SmartEntry.findID) ?? .find()
-        if let pane = area.layout.pane(containing: SmartEntry.findID) {
+        if let asPopup {
+            open(findEntry, asPopup: asPopup)
+        } else if let pane = area.layout.pane(containing: SmartEntry.findID) {
             focusPane(pane)
         } else if area.popup?.entry == SmartEntry.findID {
             // Already open as a popup; keep presented and refocus query field.

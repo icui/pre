@@ -393,7 +393,7 @@ extension WorkspaceWindowModel {
     /// `prompt` fills the composer; `send` sends it straight away.
     func newChat(prompt: String = "", attachments: [ChatAttachment]? = nil, permission: AgentPermissionLevel? = nil,
                  skills: [String] = [], stepID: String? = nil, send: Bool = false,
-                 splitting edge: MainAreaLayout.Edge? = nil,
+                 splitting edge: MainAreaLayout.Edge? = nil, asPopup: Bool? = nil,
                  provider chosenProvider: ChatProvider? = nil, model: String? = nil, effort: String? = nil) {
         let provider = chosenProvider ?? defaultChatProvider
         let chosenPermission = permission ?? defaultPermissionLevel
@@ -403,7 +403,7 @@ extension WorkspaceWindowModel {
         composer.text = prompt
         let explicitContext = (attachments == nil && !send) ? explicitNewChatContext() : nil
         for attachment in attachments ?? [] { pinChatContext(attachment, to: session.id) }
-        showSession(session.entry, launcher: SmartEntry.chatLauncherID, splitting: edge)
+        showSession(session.entry, launcher: SmartEntry.chatLauncherID, splitting: edge, asPopup: asPopup)
         if let explicitContext {
             composer.attachments.append(explicitContext)
         }

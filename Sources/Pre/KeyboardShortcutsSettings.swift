@@ -9,6 +9,8 @@ final class ShortcutRecorder: ObservableObject {
     @Published private(set) var command: EditorCommand?
     /// Where the recorded shortcut applies.
     @Published var scope: KeyScope = .global
+    /// Placement override when recording a pane-opening command: `nil` = default, `false` = pane, `true` = popup.
+    @Published var popup: Bool? = nil
     @Published private(set) var message: String?
     private var monitor: Any?
     private var onKey: ((String) -> Void)?
@@ -17,6 +19,7 @@ final class ShortcutRecorder: ObservableObject {
         stop()
         self.command = command
         scope = command.defaultScope
+        popup = nil
         message = nil
         self.onKey = onKey
         KeybindingDispatch.isRecording = true
@@ -39,6 +42,7 @@ final class ShortcutRecorder: ObservableObject {
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
         command = nil
+        popup = nil
         onKey = nil
         message = nil
         KeybindingDispatch.isRecording = false
@@ -77,7 +81,7 @@ struct KeyboardShortcutsSections: View {
         guard !q.isEmpty else { return true }
         let keys = (registry.bindings + registry.conflicts.keys).filter { $0.command == command }
         let words = [command.descriptor.title, command.rawValue, command.descriptor.category, "keyboard", "shortcut"]
-            + keys.flatMap { [$0.key, KeyChord.display($0.key), $0.scope.title] }
+            + keys.flatMap { [$0.key, KeyChord.display($0.key), $0.scope.title, $0.popup.map { $0 ? "popup" : "pane" } ?? ""] }
         return words.contains { $0.lowercased().contains(q) }
     }
 
@@ -94,7 +98,7 @@ struct KeyboardShortcutsSections: View {
             }
         }
         let commands = EditorCommand.allCases.filter { Self.matches($0, query: query, registry: registry) }
-        let categories = ["Pre", "File", "Edit", "View", "Go", "Sidebar", "Git"]
+        let categories = ["Pre", "File", "Edit", "View", "Go", "Workspace", "Sidebar", "Git", "Tasks", "Plan", "Help"]
         ForEach(categories, id: \.self) { category in
             let rows = commands.filter { $0.descriptor.category == category }
             if !rows.isEmpty {
@@ -167,11 +171,22 @@ private struct KeyboardShortcutRow: View {
                     .labelsHidden()
                     .fixedSize()
                     .help("Where the shortcut applies; the more specific place wins.")
+                    if command.supportsPopupBinding {
+                        Picker("Open in", selection: $recorder.popup) {
+                            Text("Default").tag(Bool?.none)
+                            Text("Pane").tag(Bool?.some(false))
+                            Text("Popup").tag(Bool?.some(true))
+                        }
+                        .labelsHidden()
+                        .fixedSize()
+                        .help("Open this command's target using its default placement, always in a pane, or always as a popup.")
+                    }
                     Button("Cancel") { recorder.stop() }
                 } else {
                     Button {
                         recorder.start(command) { [recorder] key in
-                            write(KeybindingEntry.adding(key, command: command, scope: recorder.scope, to: value))
+                            write(KeybindingEntry.adding(key, command: command, scope: recorder.scope,
+                                                         popup: recorder.popup, to: value))
                         }
                     } label: {
                         Image(systemName: "plus")
@@ -203,6 +218,11 @@ private struct ShortcutPill: View {
         HStack(spacing: 3) {
             Text(KeyChord.display(binding.key))
                 .font(.callout.monospaced())
+            if let popup = binding.popup {
+                Text(popup ? "Popup" : "Pane")
+                    .font(.caption)
+                    .foregroundStyle(.paneSecondary)
+            }
             if binding.scope != .global {
                 Text(binding.scope.title)
                     .font(.caption)
@@ -214,7 +234,7 @@ private struct ShortcutPill: View {
             }
             .buttonStyle(.plain)
             .help("Remove this shortcut")
-            .accessibilityLabel("Remove \(KeyChord.display(binding.key))")
+            .accessibilityLabel("Remove \(KeyChord.display(binding.key))\(binding.popup.map { $0 ? " (Popup)" : " (Pane)" } ?? "")")
         }
         .padding(.horizontal, 6)
         .padding(.vertical, 2)

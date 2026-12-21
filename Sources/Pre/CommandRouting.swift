@@ -90,7 +90,7 @@ extension WorkspaceWindowModel {
         }
     }
 
-    func runContextCommand(_ command: EditorCommand, entry: SmartEntry?) {
+    func runContextCommand(_ command: EditorCommand, entry: SmartEntry?, asPopup: Bool? = nil) {
         guard available(command, entry: entry) else { return }
         switch command {
         case .openEntry, .openRight, .openLeft, .openAbove, .openBelow:
@@ -98,7 +98,7 @@ extension WorkspaceWindowModel {
         case .closeEntry: if let entry { closeFromSidebar(entry, bySwipe: false) }
         case .togglePin: if let entry { _ = dismissRevealedClose(); togglePin(entry) }
         case .peekEntry: if let entry { presentPopup(entry) }
-        case .newFile: newUntitledFile()
+        case .newFile: newUntitledFile(asPopup: asPopup)
         case .newFolder: promptNewFolder()
         case .renameFile: promptRename()
         case .duplicateFile: _ = duplicateItem()
@@ -111,9 +111,9 @@ extension WorkspaceWindowModel {
         case .pull: pull()
         case .push: push()
         case .newBranch: newBranch()
-        case .showWorktrees: showWorktrees()
-        case .showGitHub: showGitHub()
-        case .newWorktree: beginNewWorktree()
+        case .showWorktrees: showWorktrees(asPopup: asPopup)
+        case .showGitHub: showGitHub(asPopup: asPopup)
+        case .newWorktree: beginNewWorktree(asPopup: asPopup)
         case .openMainCheckout: openMainCheckout()
         default: break
         }
@@ -181,18 +181,18 @@ extension EditorCommand {
 
 extension WorkspaceWindowModel {
     /// Runs a command as its menu item does, for keybindings the menu doesn't answer to (a
-    /// command's second binding). SwiftUI menu items can't be triggered from AppKit.
+    /// command's second binding or a popup binding). SwiftUI menu items can't be triggered from AppKit.
     @discardableResult
-    func perform(_ command: EditorCommand) -> Bool {
+    func perform(_ command: EditorCommand, asPopup: Bool? = nil) -> Bool {
         guard available(command, entry: selectedEntry) else { return false }
         let buffer = activeEditorBuffer
         switch command {
-        case .userGuide: showGuide()
-        case .quickStart: showQuickStart()
-        case .settings: showSettings()
+        case .userGuide: showGuide(asPopup: asPopup)
+        case .quickStart: showQuickStart(asPopup: asPopup)
+        case .settings: showSettings(asPopup: asPopup)
         case .addReference: WorkspaceRegistry.shared.chooseReferences(for: self)
-        case .newTerminal: newTerminal()
-        case .newChat: newChat()
+        case .newTerminal: newTerminal(asPopup: asPopup)
+        case .newChat: newChat(asPopup: asPopup)
         case .toggleVoiceMode:
             if let id = activeChatID {
                 chatVoice.toggle(for: id)
@@ -204,17 +204,17 @@ extension WorkspaceWindowModel {
         case .toggleVoiceMute:
             guard chatVoice.phase.isActive else { return false }
             chatVoice.toggleMute()
-        case .showTerminal: guard mainFolder != nil else { return false }; showTerminal()
+        case .showTerminal: guard mainFolder != nil else { return false }; showTerminal(asPopup: asPopup)
         case .clearTerminal: guard let terminal = focusedTerminal else { return false }; terminal.clearScreen()
         case .clearTerminalScrollback: guard let terminal = focusedTerminal else { return false }; terminal.clearScrollback()
-        case .showProblems: showProblems()
-        case .showHistory: guard mainFolder != nil else { return false }; showHistory()
-        case .nextUnread: openNextUnread()
-        case .configureTasks: showTasksEditor()
+        case .showProblems: showProblems(asPopup: asPopup)
+        case .showHistory: guard mainFolder != nil else { return false }; showHistory(asPopup: asPopup)
+        case .nextUnread: openNextUnread(asPopup: asPopup)
+        case .configureTasks: showTasksEditor(asPopup: asPopup)
         case .editWorkspaceTasks: guard mainFolder != nil else { return false }; editWorkspaceTasks()
         case .editGlobalTasks: editGlobalTasks()
         case .createExampleTasks: guard mainFolder != nil else { return false }; createExampleTasks()
-        case .showPlan: showPlan()
+        case .showPlan: showPlan(asPopup: asPopup)
         case .newPlan: createPlanFromCommand()
         case .draftPlanWithAgent: draftPlanWithAgent()
         case .addPlanStep: addPlanStepFromCommand()
@@ -249,11 +249,11 @@ extension WorkspaceWindowModel {
             fileModes[entry.id] = .comparison
         case .previousCursorPosition: guard canGoToPreviousCursorPosition else { return false }; goToPreviousCursorPosition()
         case .nextCursorPosition: guard canGoToNextCursorPosition else { return false }; goToNextCursorPosition()
-        case .home: showHome()
+        case .home: showHome(asPopup: asPopup)
         case .restoreDefaultEntries: restoreDefaultEntries()
         case .unifiedInput: inputFocusRequest += 1
         case .goToLine: guard buffer != nil else { return false }; beginGoToLine()
-        case .findInFiles: showFindInFiles()
+        case .findInFiles: showFindInFiles(asPopup: asPopup)
         case .find: activeFindController?.presentFind(query: nil)
         case .findAndReplace: guard let buffer else { return false }; buffer.presentFindBar(showReplace: true)
         case .findNext: activeFindController?.findNext()
@@ -288,7 +288,7 @@ extension WorkspaceWindowModel {
         case .openItem: WorkspaceRegistry.shared.chooseItem(for: self)
         case .openFolder: chooseMainFolder?()
         default:
-            runContextCommand(command, entry: selectedEntry)
+            runContextCommand(command, entry: selectedEntry, asPopup: asPopup)
         }
         return true
     }

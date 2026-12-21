@@ -435,18 +435,28 @@ struct FileExplorer: View {
     }
 
     private func activate(_ node: FileNode, inColumns: Bool) {
+        let optionHeld = NSApp.currentEvent?.modifierFlags.contains(.option) == true
+        let alternatePopup: Bool? = optionHeld ? (window.area.popup == nil) : nil
         if node.isDirectory {
             switch model.mode {
             case .list, .icons:
-                model.navigateInto(node.url)
+                if optionHeld {
+                    window.openFolder(node.url, asPopup: alternatePopup)
+                } else {
+                    model.navigateInto(node.url)
+                }
             case .columns:
-                window.openFolder(node.url)
+                window.openFolder(node.url, asPopup: alternatePopup)
             case .outline:
-                model.outline.toggle(node.url)
+                if optionHeld {
+                    window.openFolder(node.url, asPopup: alternatePopup)
+                } else {
+                    model.outline.toggle(node.url)
+                }
             }
         } else {
             model.selectSingle(node)
-            window.openFile(node.url, relativeTo: model.root)
+            window.openFile(node.url, relativeTo: model.root, asPopup: alternatePopup)
         }
     }
 
