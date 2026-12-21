@@ -2324,7 +2324,7 @@ private struct RunReviewCard: View {
     }
 
     @ViewBuilder
-    private func reviewInMenuItems(selection: (provider: ChatProvider, model: AgentModelOption)?) -> some View {
+    private var reviewInMenuItems: some View {
         if !isChatFinished {
             Toggle("Auto-send back to this chat", isOn: $models.reviewInAutoSendBack)
             Toggle("Auto-approve commands", isOn: $models.reviewInAutoApproveCommands)
@@ -2336,23 +2336,11 @@ private struct RunReviewCard: View {
             if !choices.isEmpty {
                 Section(provider.shortName) {
                     ForEach(choices) { model in
-                        if let selection {
-                            Toggle(model.displayName, isOn: Binding(
-                                get: { selection.provider == provider && selection.model.value == model.value },
-                                set: { _ in
-                                    state.explicitReviewSelection = AgentModelStore.ReviewModelChoice(
-                                        provider: provider, model: model.value
-                                    )
-                                    models.setReviewInSelection(provider: provider, model: model.value)
-                                }
-                            ))
-                        } else {
-                            Button(model.displayName) {
-                                state.explicitReviewSelection = AgentModelStore.ReviewModelChoice(
-                                    provider: provider, model: model.value
-                                )
-                                runReview((provider, model))
-                            }
+                        Button(model.displayName) {
+                            state.explicitReviewSelection = AgentModelStore.ReviewModelChoice(
+                                provider: provider, model: model.value
+                            )
+                            runReview((provider, model))
                         }
                     }
                 }
@@ -2365,7 +2353,7 @@ private struct RunReviewCard: View {
         return Group {
             if let selection {
                 Menu {
-                    reviewInMenuItems(selection: selection)
+                    reviewInMenuItems
                 } label: {
                     Text(reviewButtonLabel(selection))
                         .lineLimit(1)
@@ -2375,7 +2363,7 @@ private struct RunReviewCard: View {
                 }
             } else {
                 Menu {
-                    reviewInMenuItems(selection: nil)
+                    reviewInMenuItems
                 } label: {
                     Text(reviewButtonLabel(nil))
                         .lineLimit(1)
