@@ -8,7 +8,7 @@
 # The contract and the cases are in .agents/skills/source-control/references/git-contract.md.
 set -euo pipefail
 
-ALL=(unborn partial renames paths merge-conflict rebase-conflict detached remote branches
+ALL=(unborn partial renames paths merge-conflict rebase-conflict detached remote branches branch-diff
      lfs lfs-clone submodule hooks locked reftable sha256)
 
 [ $# -ge 1 ] || { echo "usage: $0 <destination> [scenario ...]" >&2; echo "scenarios: ${ALL[*]}" >&2; exit 2; }
@@ -155,6 +155,23 @@ scenario_branches() {
     git switch -q main
     echo "main" >main.txt && git add . && commit "Main"
     echo "local edit" >shared.txt
+}
+
+# Branch `feature` renames, edits, deletes and adds files in two commits after `main` moved on,
+# so Branch Changes must compare from the merge base. HEAD is `feature`.
+scenario_branch-diff() {
+    new_repo branch-diff
+    lines 10 >old-name.txt; echo "gone" >gone.txt; lines 6 >shared.txt
+    git add . && commit "Base"
+    git switch -q -c feature
+    git mv old-name.txt new-name.txt && echo "line 11" >>new-name.txt && git rm -q gone.txt
+    git add . && commit "Rename and delete"
+    echo "added" >"added file.txt" && lines 6 | sed 's/^line 5$/line 5 feature/' >shared.txt
+    git add . && commit "Add and edit"
+    git switch -q main
+    lines 6 | sed 's/^line 1$/line 1 main/' >shared.txt && echo "main only" >main.txt
+    git add . && commit "Main moves on"
+    git switch -q feature
 }
 
 # An LFS pointer committed as plain bytes; the filter is configured but git-lfs need not exist.

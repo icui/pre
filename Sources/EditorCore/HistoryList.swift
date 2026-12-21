@@ -24,7 +24,7 @@ public enum HistorySegment: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
-/// A commit in the Changes pane's commit history, read with `arguments(count:)`.
+/// A commit in the Changes pane's commit history (`GitService.history`).
 public struct HistoryCommit: Equatable, Identifiable, Sendable {
     public let hash: String
     public let subject: String
@@ -47,25 +47,8 @@ public struct HistoryCommit: Equatable, Identifiable, Sendable {
     /// How many commits the pane loads at first and adds with Load More.
     public static let pageSize = 200
 
-    public static func arguments(count: Int) -> [String] {
-        ["log", "-\(count)", "-z", "--format=%H%x00%s%x00%an%x00%at"]
-    }
-
-    /// Parses the NUL-separated output of `arguments(count:)`.
-    public static func parse(_ output: Data) -> [HistoryCommit] {
-        let fields = output.split(separator: 0, omittingEmptySubsequences: false)
-            .map { String(decoding: $0, as: UTF8.self) }
-        var commits: [HistoryCommit] = []
-        var index = 0
-        while index + 3 < fields.count {
-            let hash = fields[index].trimmingCharacters(in: .whitespacesAndNewlines)
-            if !hash.isEmpty {
-                commits.append(HistoryCommit(hash: hash, subject: fields[index + 1], author: fields[index + 2],
-                                             date: Date(timeIntervalSince1970: TimeInterval(fields[index + 3]) ?? 0)))
-            }
-            index += 4
-        }
-        return commits
+    public init(_ entry: GitHistoryEntry) {
+        self.init(hash: entry.id, subject: entry.subject, author: entry.author, date: entry.date)
     }
 }
 

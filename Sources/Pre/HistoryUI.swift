@@ -55,20 +55,21 @@ final class CommitHistoryState: ObservableObject {
             canLoadMoreCommits = false
         }
         commitError = nil
-        var arguments = HistoryCommit.arguments(count: HistoryCommit.pageSize + 1)
-        arguments += ["--skip=\(commits.count)", git.status.oid, "--"]
-        if let filePath { arguments.append(":(literal)" + filePath) }
+        guard let service = window.gitService else { return }
+        let skip = commits.count, path = filePath
         isLoadingCommits = true
         loadTask = Task { [weak self] in
-            let output = await window.gitCommand(arguments, at: git.root)
+            let result: Result<[GitHistoryEntry], Error>
+            do { result = .success(try await service.history(limit: HistoryCommit.pageSize + 1, skip: skip, path: path)) }
+            catch { result = .failure(error) }
             guard !Task.isCancelled, let self else { return }
             self.isLoadingCommits = false
-            if output.outcome.isSuccess {
-                let page = HistoryCommit.parse(output.stdout)
+            switch result {
+            case .success(let page):
                 self.canLoadMoreCommits = page.count > HistoryCommit.pageSize
-                self.commits.append(contentsOf: page.prefix(HistoryCommit.pageSize))
-            } else {
-                self.commitError = output.stderrText.trimmingCharacters(in: .whitespacesAndNewlines)
+                self.commits.append(contentsOf: page.prefix(HistoryCommit.pageSize).map(HistoryCommit.init))
+            case .failure(let error):
+                self.commitError = error.localizedDescription
             }
         }
     }

@@ -53,8 +53,8 @@ public struct EmbeddedGitService: GitService {
         }
     }
 
-    public func history(limit: Int) async throws -> [GitHistoryEntry] {
-        try withRepository { try $0.history(limit: limit) }
+    public func history(limit: Int, skip: Int, path: String?) async throws -> [GitHistoryEntry] {
+        try withRepository { try $0.history(limit: limit, skip: skip, path: path) }
     }
 
     public func diff(staged: Bool) async throws -> [GitFileDiff] {
@@ -65,12 +65,28 @@ public struct EmbeddedGitService: GitService {
         try withRepository { try $0.patchText(for: path, staged: staged) }
     }
 
+    public func displayPatch(_ source: GitPatchSource) async throws -> Data {
+        try withRepository { try $0.displayPatch(source) }
+    }
+
     public func branches() async throws -> [GitBranchInfo] {
         try withRepository { try $0.branches() }
     }
 
     public func remotes() async throws -> [String] {
         throw Self.later("Listing remotes")
+    }
+
+    public func branchRefs() async throws -> [GitBranchRef] {
+        try withRepository { try $0.branchRefs() }
+    }
+
+    public func remoteHead(_ remote: String) async throws -> String? {
+        try withRepository { try $0.remoteHead(remote) }
+    }
+
+    public func compareBranch(base: String) async throws -> GitBranchComparison {
+        try withRepository { try $0.compareBranch(base: base) }
     }
 
     public func commitDetail(_ id: String) async throws -> GitCommitDetail {

@@ -94,13 +94,15 @@ public struct HostGitService: GitService, GitWorktrees {
         }
     }
 
-    public func history(limit: Int) async throws -> [GitHistoryEntry] {
+    public func history(limit: Int, skip: Int, path: String?) async throws -> [GitHistoryEntry] {
         guard await head() != nil else { return [] }
-        let fields = try await read(["log", "-n", "\(limit)", "--format=%H%x00%P%x00%s%x00"])
+        let fields = try await read(["log", "-n", "\(limit)", "--skip=\(skip)", "--format=%H%x00%P%x00%s%x00%an%x00%at%x00", "HEAD", "--"]
+                                    + (path.map { [$0] } ?? []))
             .split(separator: 0, omittingEmptySubsequences: false).map { String(decoding: $0, as: UTF8.self) }
-        return stride(from: 0, to: fields.count - 2, by: 3).map { i in
+        return stride(from: 0, to: fields.count - 4, by: 5).map { i in
             GitHistoryEntry(id: fields[i].trimmingCharacters(in: .newlines),
-                            parents: fields[i + 1].split(separator: " ").map(String.init), subject: fields[i + 2])
+                            parents: fields[i + 1].split(separator: " ").map(String.init), subject: fields[i + 2],
+                            author: fields[i + 3], date: Date(timeIntervalSince1970: TimeInterval(fields[i + 4]) ?? 0))
         }
     }
 
@@ -120,6 +122,36 @@ public struct HostGitService: GitService, GitWorktrees {
                        + (staged ? ["--cached"] : []) + ["--", path])
     }
 
+    public func displayPatch(_ source: GitPatchSource) async throws -> Data {
+        // Explicit prefixes, renames and format, so the user's diff and log settings can't change them.
+        let options = ["--no-color", "--no-ext-diff", "--no-textconv", "--src-prefix=a/", "--dst-prefix=b/", "-M"]
+        switch source {
+        case .staged(let path, let original), .unstaged(let path, let original):
+            let staged = if case .staged = source { true } else { false }
+            return try await read(["diff", "--no-relative", "--unified=3"] + options + (staged ? ["--cached"] : [])
+                                  + ["--"] + [original, path].compactMap { $0 })
+        case .untracked(let path):
+            return try await newFilePatch(path, options)
+        case .sinceHead(let path, let original, let untracked):
+            if untracked { return try await newFilePatch(path, options) }
+            guard await head() != nil else { return try await newFilePatch(path, options) }
+            return try await read(["diff", "--no-relative", "--unified=3"] + options + ["HEAD", "--"] + [original, path].compactMap { $0 })
+        case .commit(let id):
+            return try await read(["show", "--pretty=medium", "--date=default"] + options + [try GitName.checked(id, "commit"), "--"])
+        case .branch(let path, let original, let base):
+            return try await read(GitBranchDiff.patchArguments(base: try GitName.checked(base, "base"),
+                                                               file: .init(path: path, original: original, status: "M")))
+        }
+    }
+
+    /// A file as new, against nothing. `--no-index` exits 1 when there is a difference.
+    private func newFilePatch(_ path: String, _ options: [String]) async throws -> Data {
+        let args = ["diff", "--no-index"] + options.filter { $0 != "-M" } + ["--", "/dev/null", path]
+        let output = await run(GitRead.arguments(args), nil, Self.readEnvironment)
+        guard output.outcome.isSuccess || output.outcome == .exited(1) else { throw GitServiceError.failed(Self.message(output, args)) }
+        return output.stdout
+    }
+
     public func branches() async throws -> [GitBranchInfo] {
         let fields = try await read(["for-each-ref", "--format=%(HEAD)%00%(refname:lstrip=2)%00%(upstream:short)%00", "refs/heads/"])
             .split(separator: 0, omittingEmptySubsequences: false).map { String(decoding: $0, as: UTF8.self) }
@@ -131,6 +163,34 @@ public struct HostGitService: GitService, GitWorktrees {
 
     public func remotes() async throws -> [String] {
         GitRemote.remotes(String(decoding: try await read(["remote"]), as: UTF8.self))
+    }
+
+    public func branchRefs() async throws -> [GitBranchRef] {
+        let fields = try await read(["for-each-ref", "--format=%(refname)%00%(objectname)%00", "refs/heads/", "refs/remotes/"])
+            .split(separator: 0, omittingEmptySubsequences: false).map { String(decoding: $0, as: UTF8.self) }
+        return stride(from: 0, to: fields.count - 1, by: 2).compactMap { i in
+            let name = fields[i].trimmingCharacters(in: .newlines)
+            guard !(name.hasPrefix("refs/remotes/") && name.hasSuffix("/HEAD")) else { return nil }
+            return GitBranchRef(name: name, commit: fields[i + 1])
+        }
+    }
+
+    public func remoteHead(_ remote: String) async throws -> String? {
+        let ref = "refs/remotes/\(try GitName.checked(remote, "remote"))/HEAD"
+        let output = await run(GitRead.arguments(["symbolic-ref", "-q", ref]), nil, Self.readEnvironment)
+        let target = output.stdoutText.trimmingCharacters(in: .whitespacesAndNewlines)
+        return output.outcome.isSuccess && !target.isEmpty ? target : nil
+    }
+
+    public func compareBranch(base: String) async throws -> GitBranchComparison {
+        let base = try GitName.checked(base, "base")
+        let baseCommit = String(decoding: try await read(["rev-parse", "--verify", "-q", base + "^{commit}"]), as: UTF8.self)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let files = GitBranchDiff.parseNameStatus(try await read(GitBranchDiff.nameStatusArguments(base: base)))
+        let stats = GitLineStat.parse(numstatZ: try await read(GitBranchDiff.numstatArguments(base: base)))
+        let count = String(decoding: try await read(["rev-list", "--count", base + "..HEAD", "--"]), as: UTF8.self)
+        return GitBranchComparison(baseCommit: baseCommit, files: files, stats: stats,
+                                   commitCount: Int(count.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0)
     }
 
     public func commitDetail(_ id: String) async throws -> GitCommitDetail {

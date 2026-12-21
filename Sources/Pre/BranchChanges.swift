@@ -51,16 +51,15 @@ final class BranchChangesState: ObservableObject {
             automaticBase = nil
             return
         }
+        guard let service = window.gitService else { return }
         isLoading = true
         defer { isLoading = false }
-        let refOutput = await window.gitCommand(GitBranchDiff.refArguments, at: root)
         let current = status.branch == "(detached)" ? nil : "refs/heads/" + status.branch
-        let refs = GitBranchDiff.refs(refOutput.stdout).filter { $0 != current }
+        let branchRefs = ((try? await service.branchRefs()) ?? []).filter { $0.name != current }
+        let refs = branchRefs.map(\.name)
         let remote = GitHubRepository.selectedRemote(upstream: status.upstream, remotes: git.remotes)
         var remoteHead: String?
-        if let remote {
-            remoteHead = await window.gitCommand(["symbolic-ref", "-q", "refs/remotes/\(remote)/HEAD"], at: root).stdoutText
-        }
+        if let remote { remoteHead = try? await service.remoteHead(remote) }
         let pullRequestBase = window.gitHub.branch == status.branch ? window.gitHub.pullRequest?.baseRefName : nil
         let automatic = GitBranchDiff.automaticBase(pullRequestBase: pullRequestBase,
                                                     configuredDefaultBranch: window.configuredDefaultBranch,
@@ -74,23 +73,22 @@ final class BranchChangesState: ObservableObject {
             error = nil
             return
         }
-        let baseCommit = await window.gitCommand(["rev-parse", "--verify", "-q", base + "^{commit}"], at: root).stdoutText
-        let key = [root.path, status.oid, base, baseCommit].joined(separator: "\n")
-        guard key != snapshot?.key else { return }
-        let names = await window.gitCommand(GitBranchDiff.nameStatusArguments(base: base), at: root)
-        guard !Task.isCancelled else { return }
-        guard names.outcome.isSuccess else {
+        // Committed changes can't differ while HEAD and the base stay put.
+        let baseCommit = branchRefs.first { $0.name == base }?.commit ?? ""
+        guard [root.path, status.oid, base, baseCommit].joined(separator: "\n") != snapshot?.key else { return }
+        do {
+            let comparison = try await service.compareBranch(base: base)
+            guard !Task.isCancelled else { return }
+            error = nil
+            let next = Snapshot(key: [root.path, status.oid, base, comparison.baseCommit].joined(separator: "\n"),
+                                base: base, files: comparison.files, stats: comparison.stats,
+                                commitCount: comparison.commitCount)
+            snapshot = next
+        } catch {
+            guard !Task.isCancelled else { return }
             snapshot = nil
-            error = names.stderrText.trimmingCharacters(in: .whitespacesAndNewlines)
-            return
+            self.error = error.localizedDescription
         }
-        let numstat = await window.gitCommand(GitBranchDiff.numstatArguments(base: base), at: root)
-        let count = await window.gitCommand(["rev-list", "--count", base + "..HEAD", "--"], at: root)
-        guard !Task.isCancelled else { return }
-        error = nil
-        snapshot = Snapshot(key: key, base: base, files: GitBranchDiff.parseNameStatus(names.stdout),
-                            stats: GitLineStat.parse(numstatZ: numstat.stdout),
-                            commitCount: Int(count.stdoutText.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0)
     }
 }
 
@@ -265,17 +263,22 @@ struct BranchFileDiffView: View {
             }
             let file = state.snapshot?.files.first { $0.path == entry.title }
                 ?? GitBranchDiff.File(path: entry.title, status: "M")
-            let output = await model.gitCommand(GitBranchDiff.patchArguments(base: base, file: file), at: repo.root)
+            let result: Result<Data, Error>
+            do {
+                result = .success(try await model.hostGit(at: repo.root)
+                    .displayPatch(.branch(file.path, original: file.original, base: base)))
+            } catch { result = .failure(error) }
             guard !Task.isCancelled else { return }
             let patch: String
-            if !output.outcome.isSuccess {
-                patch = output.stderrText
-            } else if output.stdout.isEmpty {
+            switch result {
+            case .failure(let error):
+                patch = error.localizedDescription
+            case .success(let data) where data.isEmpty:
                 patch = "No committed changes to this file since \(GitBranchDiff.displayName(base))."
-            } else if output.stdout.count > 512_000 {
-                patch = String(decoding: output.stdout.prefix(512_000), as: UTF8.self) + "\n… Preview limited to 512 KB."
-            } else {
-                patch = output.stdoutText
+            case .success(let data) where data.count > 512_000:
+                patch = String(decoding: data.prefix(512_000), as: UTF8.self) + "\n… Preview limited to 512 KB."
+            case .success(let data):
+                patch = String(decoding: data, as: UTF8.self)
             }
             content.loadedKey = key
             content.text = GitColors.patch(patch)

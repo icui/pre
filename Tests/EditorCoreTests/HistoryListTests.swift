@@ -3,19 +3,6 @@ import Testing
 @testable import EditorCore
 
 @Suite struct HistoryListTests {
-    @Test func parsesCommitLog() {
-        let hash1 = String(repeating: "a", count: 40), hash2 = String(repeating: "b", count: 40)
-        let raw = "\(hash1)\0Fix parser\0Ada\01700000000\0\(hash2)\0\0Bob\01600000000\0"
-        let commits = HistoryCommit.parse(Data(raw.utf8))
-        #expect(commits.count == 2)
-        #expect(commits[0].subject == "Fix parser")
-        #expect(commits[0].author == "Ada")
-        #expect(commits[0].date == Date(timeIntervalSince1970: 1_700_000_000))
-        #expect(commits[0].entry.id == "git-commit/" + hash1)
-        #expect(commits[1].entry.title == "Untitled commit")
-        #expect(HistoryCommit.parse(Data()).isEmpty)
-    }
-
     @Test func filterNeedsEveryWord() {
         #expect(HistoryFilter.matches("", ["anything"]))
         #expect(HistoryFilter.matches("fix ADA", ["Fix parser", "Ada"]))

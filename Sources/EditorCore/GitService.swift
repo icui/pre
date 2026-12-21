@@ -10,11 +10,65 @@ public struct GitHistoryEntry: Equatable, Sendable {
     public var id: String
     public var parents: [String]
     public var subject: String
+    /// The author's name and date.
+    public var author: String
+    public var date: Date
 
-    public init(id: String, parents: [String], subject: String) {
+    public init(id: String, parents: [String], subject: String, author: String, date: Date) {
         self.id = id
         self.parents = parents
         self.subject = subject
+        self.author = author
+        self.date = date
+    }
+}
+
+/// What a diff pane shows, as `git diff` or `git show` prints it (`GitService.displayPatch`).
+/// Renames are detected; `original` is a rename's source path as status reports it.
+public enum GitPatchSource: Equatable, Sendable {
+    /// HEAD to the index.
+    case staged(String, original: String?)
+    /// The index to the worktree.
+    case unstaged(String, original: String?)
+    /// An untracked file as a new file.
+    case untracked(String)
+    /// Everything since HEAD, staged or not; an untracked file, or any file before the first
+    /// commit, as a new file.
+    case sinceHead(String, original: String?, untracked: Bool)
+    /// A commit's header, message and changes against its first parent.
+    case commit(String)
+    /// One file's committed changes on the branch since its merge base with `base`, a full
+    /// refname (`git diff base...HEAD`).
+    case branch(String, original: String?, base: String)
+}
+
+/// A local or remote-tracking branch as a full refname, with the commit it points to.
+public struct GitBranchRef: Equatable, Sendable {
+    public var name: String
+    public var commit: String
+
+    public init(name: String, commit: String) {
+        self.name = name
+        self.commit = commit
+    }
+}
+
+/// Branch Changes: what HEAD's commits change since their merge base with a base ref.
+public struct GitBranchComparison: Equatable, Sendable {
+    /// The base's commit, so a caller can tell when the base moved.
+    public var baseCommit: String
+    /// Files from the merge base to HEAD, renames detected, in path order.
+    public var files: [GitBranchDiff.File]
+    /// Line counts by new path, binary files left out.
+    public var stats: [String: GitLineStat]
+    /// Commits in `base..HEAD`.
+    public var commitCount: Int
+
+    public init(baseCommit: String, files: [GitBranchDiff.File], stats: [String: GitLineStat], commitCount: Int) {
+        self.baseCommit = baseCommit
+        self.files = files
+        self.stats = stats
+        self.commitCount = commitCount
     }
 }
 
@@ -179,14 +233,24 @@ public protocol GitService: Sendable {
     func status() async throws -> GitStatus
     /// The merge, rebase or cherry-pick Git stopped in, if any.
     func operation() async throws -> GitOperation?
-    func history(limit: Int) async throws -> [GitHistoryEntry]
+    /// Commits from HEAD, newest first, skipping the first `skip`; with `path`, only commits
+    /// that change it (a file or directory). Empty on an unborn branch.
+    func history(limit: Int, skip: Int, path: String?) async throws -> [GitHistoryEntry]
     /// Staged (HEAD to index) or unstaged (index to worktree) changes, without rename detection.
     func diff(staged: Bool) async throws -> [GitFileDiff]
     /// One file's patch as `git diff` prints it, for staging or discarding single hunks
     /// (`GitHunkPatch`). Empty when the file has no change on that side.
     func patch(_ path: String, staged: Bool) async throws -> Data
+    /// The patch a diff or commit pane shows. Empty when there is no difference.
+    func displayPatch(_ source: GitPatchSource) async throws -> Data
     func branches() async throws -> [GitBranchInfo]
     func remotes() async throws -> [String]
+    /// Local and remote-tracking branches with their commits, without `<remote>/HEAD`, in refname order.
+    func branchRefs() async throws -> [GitBranchRef]
+    /// The full refname `refs/remotes/<remote>/HEAD` points to, if it exists.
+    func remoteHead(_ remote: String) async throws -> String?
+    /// Branch Changes against `base`, a full refname.
+    func compareBranch(base: String) async throws -> GitBranchComparison
     /// A commit's parents and message; `id` may be any revision, such as `HEAD`.
     func commitDetail(_ id: String) async throws -> GitCommitDetail
     func conflicts() async throws -> [GitConflict]
@@ -260,7 +324,7 @@ public protocol GitWorktrees: Sendable {
 }
 
 extension GitService {
-    public func history() async throws -> [GitHistoryEntry] { try await history(limit: 100) }
+    public func history(limit: Int = 100) async throws -> [GitHistoryEntry] { try await history(limit: limit, skip: 0, path: nil) }
     public func createBranch(_ name: String) async throws { try await createBranch(name, at: nil) }
 }
 

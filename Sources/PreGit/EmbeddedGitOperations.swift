@@ -202,27 +202,6 @@ extension GitRepository {
         return result
     }
 
-    /// Commits reachable from HEAD, newest first; empty on an unborn branch.
-    public func history(limit: Int = 100) throws -> [GitHistoryEntry] {
-        guard try headCommit() != nil else { return [] }
-        var walk: OpaquePointer?
-        try GitError.check(git_revwalk_new(&walk, pointer))
-        defer { git_revwalk_free(walk) }
-        try GitError.check(git_revwalk_sorting(walk, GIT_SORT_TIME.rawValue))
-        try GitError.check(git_revwalk_push_head(walk))
-        var result: [GitHistoryEntry] = []
-        var oid = git_oid()
-        while result.count < limit, git_revwalk_next(&oid, walk) == 0 {
-            var commit: OpaquePointer?
-            try GitError.check(git_commit_lookup(&commit, pointer, &oid))
-            defer { git_commit_free(commit) }
-            let parents = (0..<git_commit_parentcount(commit)).map { Self.hex(git_commit_parent_id(commit, $0).pointee) }
-            result.append(.init(id: Self.hex(oid), parents: parents,
-                                subject: git_commit_summary(commit).map { String(cString: $0) } ?? ""))
-        }
-        return result
-    }
-
     /// Staged (HEAD to index) or unstaged (index to worktree) changes as hunks, without renames.
     public func diff(staged: Bool) throws -> [GitFileDiff] {
         var options = git_diff_options()

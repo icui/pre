@@ -7,8 +7,14 @@ import Foundation
 // that reports the limitation before writing and leaves the repository unchanged.
 // Cases and their reasoning: .agents/skills/source-control/references/git-contract.md.
 
-enum ReadKind: String, Sendable {
+enum ReadKind: Equatable, Sendable {
     case status, history, stagedDiff, unstagedDiff, branches, conflicts, lineStats, mergeMessage
+    /// Commits from HEAD after skipping some, optionally only those changing one path.
+    case historyPage(skip: Int, limit: Int, path: String?)
+    /// What diff and commit panes show, one patch after another.
+    case displayPatches([GitPatchSource])
+    /// Branch refs, the remote's default branch and Branch Changes against `base`.
+    case branchComparison(remote: String?, base: String)
 }
 
 indirect enum WriteOp: Sendable {
@@ -137,6 +143,43 @@ let contractCases: [ContractCase] = [
     .init("merge-conflict.history", "merge-conflict", .read(.history)),
     .init("remote.history", "remote", .read(.history)),
     .init("detached.history", "detached", .read(.history)),
+    .init("remote.history-page", "remote", .read(.historyPage(skip: 1, limit: 2, path: nil))),
+    .init("detached.file-history", "detached", .read(.historyPage(skip: 0, limit: 10, path: "file1.txt"))),
+    .init("paths.directory-history", "paths", .read(.historyPage(skip: 0, limit: 10, path: "日本語"))),
+
+    // What diff and commit panes show.
+    .init("partial.display", "partial", .read(.displayPatches([.staged("file.txt", original: nil),
+                                                                 .unstaged("file.txt", original: nil),
+                                                                 .sinceHead("file.txt", original: nil, untracked: false)]))),
+    .init("renames.display", "renames", .read(.displayPatches([.staged("new-name.txt", original: "old-name.txt"),
+                                                                 .staged("moved/renamed.txt", original: "moved.txt"),
+                                                                 .sinceHead("moved/renamed.txt", original: "moved.txt", untracked: false),
+                                                                 .unstaged("kept-deleted.txt", original: nil),
+                                                                 .staged("mode.sh", original: nil),
+                                                                 .unstaged("mode.sh", original: nil),
+                                                                 .untracked("untracked.txt"),
+                                                                 .sinceHead("untracked.txt", original: nil, untracked: true)]))),
+    .init("unborn.display", "unborn", .read(.displayPatches([.staged("a.txt", original: nil),
+                                                               .sinceHead("a.txt", original: nil, untracked: false),
+                                                               .untracked("dir/nested.txt")]))),
+    .init("paths.display", "paths", .read(.displayPatches([.unstaged("tab\there.txt", original: nil),
+                                                             .unstaged("quote\"and\\back.txt", original: nil),
+                                                             .unstaged("glob*[x]?.txt", original: nil),
+                                                             .unstaged("binary.bin", original: nil),
+                                                             .unstaged("link", original: nil),
+                                                             .commit("HEAD")]))),
+    .init("branch-diff.display", "branch-diff", .read(.displayPatches([.branch("new-name.txt", original: "old-name.txt", base: "refs/heads/main"),
+                                                                       .branch("shared.txt", original: nil, base: "refs/heads/main"),
+                                                                       .branch("gone.txt", original: nil, base: "refs/heads/main"),
+                                                                       .branch("added file.txt", original: nil, base: "refs/heads/main"),
+                                                                       .branch("main.txt", original: nil, base: "refs/heads/main")]))),
+    .init("detached.display-commit", "detached", .read(.displayPatches([.commit("HEAD"), .commit("main")]))),
+
+    // Branch Changes.
+    .init("branch-diff.compare", "branch-diff", .read(.branchComparison(remote: nil, base: "refs/heads/main"))),
+    .init("remote.compare", "remote", .read(.branchComparison(remote: "origin", base: "refs/remotes/origin/main"))),
+    .init("remote.compare-ahead", "remote", .read(.branchComparison(remote: nil, base: "refs/heads/feature"))),
+    .init("detached.compare", "detached", .read(.branchComparison(remote: nil, base: "refs/heads/main"))),
 
     // Diffs as hunks.
     .init("unborn.staged-diff", "unborn", .read(.stagedDiff)),

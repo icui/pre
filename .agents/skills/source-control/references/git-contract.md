@@ -38,11 +38,13 @@ Per backend, a case is:
 Both backends must do all of this on supported repositories:
 
 - **Status**: branch, or detached, or unborn with its branch name. HEAD ID, upstream with ahead/behind, operation in progress. Per path, index and worktree letters as in porcelain v2: `.` unchanged, `?` untracked, `R` with its source path for staged renames. Conflicts are `UU`/`AA`/`UD`/`DU`/`AU`/`UA`/`DD` from which stages exist. Untracked directories are listed file by file (`-uall`). Paths are literal and byte-exact: a leading dash, tab, newline, quotes, backslash, glob characters, non-Latin names, symlinks and binary files all work. On macOS `core.precomposeUnicode` makes decomposed names appear precomposed.
-- **History**: commits from HEAD with parents and subject, newest first, and empty on an unborn branch.
+- **History**: commits from HEAD with parents, subject, author and author date, newest first, and empty on an unborn branch. Pages skip a number of commits; a path (file or directory) keeps only commits whose entry there differs from every parent's.
+- **Display patches**: what diff and commit panes show, as `git diff -M` and `git show --pretty=medium` print them, for staged and unstaged files (with a rename's source), untracked files, everything since HEAD, and a commit. Byte-exact except the rename similarity percentage, which libgit2 scores differently; the harness masks it. A merge commit shows its header and message only on embedded Git, while host Git adds its combined diff (no fixture has a merge commit yet).
 - **Diffs**: staged (HEAD or the empty tree to the index) and unstaged (index to worktree). Hunks are `-a,b +c,d` with context 3 and lines with their origin. Binary files are flagged without hunks, and mode-only changes have no hunks.
 - **Staging**: whole files, including deletions, untracked files, and conflicted files (staging resolves them). Unstaging restores the HEAD entry, or removes the entry before the first commit. Unstaging a rename restores both paths. Hunks stage and unstage by applying a one-file patch to the index only (`git apply --cached [-R]`), and the worktree bytes never change.
 - **Commits**: the index on HEAD, including the first commit and a commit on detached HEAD. The message gets `--cleanup=whitespace` (`#` lines kept). During a merge the merged commits become further parents and the merge state ends. A commit with unresolved conflicts is refused.
 - **Discard**: tracked files go back to their index content, and staged work survives. Untracked files go to the Trash, which Pre does itself, not Git.
+- **Branch Changes**: local and remote-tracking refs as full refnames without `<remote>/HEAD`, and what `<remote>/HEAD` points to. Against a base ref: files and line counts from the merge base to HEAD with renames (`base...HEAD`), the commits in `base..HEAD`, the base's commit, and one file's patch as `git diff -M base...HEAD` prints it (`branch-diff` fixture: a rename, deletion, addition and edit after the base moved on).
 - **Branches**: list local branches with upstream and current. Create at HEAD and switch, keeping local changes. Switch refuses when local changes would be overwritten and leaves everything as it was. A branch name wins over a same-named tag.
 - **Conflicts**: list unmerged paths with stage mode and object per side. Resolve by writing and staging, then commit the merge. Abort a merge or rebase. Continue a rebase.
 - **Snapshots** (steps 31 and 37): build the tracked worktree tree and the staged tree without writing the live index. Keep the worktree tree as a commit on HEAD, or as a root commit on an unborn branch, under `refs/pre/snapshots/<commit>`. HEAD, branches and remotes stay unchanged.
@@ -65,14 +67,14 @@ Embedded Git goes by the attribute alone because a clone of an LFS repository on
 
 Host Git also lacks a feature when the filter program is missing. With `filter.lfs.required` and no `git-lfs`, even `git status` fails (`git-lfs filter-process: command not found`). `HostGitService` reports this as a limitation and refuses every write before running Git, as embedded does; Pre on Mac shows the message in Changes.
 
-## Results (2026-12-20)
+## Results (2026-12-21)
 
-Git 2.54.0 (Apple Git-157), libgit2 1.9.8 macOS slice, 81 cases, run through the `GitService` adapters (step 7 added `partial.commit-tracked`, `renames.commit-all`, `partial.discard-hunk`, `merge-conflict.take-sides`, two merge-message reads and three line-count reads).
+Git 2.54.0 (Apple Git-157), libgit2 1.9.8 macOS slice, 94 cases, run through the `GitService` adapters (step 7 added `partial.commit-tracked`, `renames.commit-all`, `partial.discard-hunk`, `merge-conflict.take-sides`, two merge-message reads, three line-count reads, three history pages, six display-patch reads and four branch comparisons).
 
 | | pass | missing required | unsupported optional | deferred | fail or differs |
 |---|---|---|---|---|---|
-| Host | 75 | 1 | 2 | 3 | 0 |
-| Embedded | 66 | 4 | 8 | 3 | 0 |
+| Host | 88 | 1 | 2 | 3 | 0 |
+| Embedded | 79 | 4 | 8 | 3 | 0 |
 
 - **Host, missing required:** `unborn.snapshot`. `SnapshotTransfer.preview` needs a commit, and step 31 must add empty history.
 - **Host, unsupported optional:** `lfs.status` and `lfs.stage-commit`, because git-lfs isn't installed here.
@@ -86,4 +88,5 @@ Findings while building it, now handled in PreGit:
 - libgit2 reads the user's `~/.gitconfig` and system config unless the search paths are changed (`GitRepository.ignoreUserConfiguration`). The harness does this, as host Git does with `GIT_CONFIG_GLOBAL=/dev/null`.
 - `git_apply` has no reverse option. `applyToIndex(reverse:)` reverses the patch text: it swaps hunk ranges, `+`/`-` lines and file modes, and swaps the `---`/`+++` names while keeping the `a/` and `b/` sides, inside the quotes of C-quoted names (`"a/tab\there.txt"`). Swapping whole lines, or dropping two bytes from a quoted name, fails with "mismatched old path names" (`paths.unstage-hunk-quoted`).
 - Paths passed to libgit2's reset and checkout are pathspecs (globs). `unstage` writes exact HEAD entries and `discard`/`patchText` set `GIT_DIFF_DISABLE_PATHSPEC_MATCH`/`GIT_CHECKOUT_DISABLE_PATHSPEC_MATCH`, so `glob*[x]?.txt` means only itself.
+- Git ends a `---`/`+++` name that contains a space with a tab; libgit2 doesn't, so `displayPatch` adds it (`tabAfterSpacedNames`).
 - `snapshot` builds both trees in the repository's in-memory index (`git_index_update_all`, `git_index_write_tree`), then rereads it from disk. The index file's bytes stay identical, which the harness checks.

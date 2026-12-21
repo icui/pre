@@ -32,7 +32,25 @@ struct ServiceBackend: GitContractBackend {
                 }
                 return lines
             case .history:
-                return try await git.history().map { "\($0.id) [\($0.parents.joined(separator: " "))] \($0.subject)" }
+                return try await git.history().map(Self.line)
+            case .historyPage(let skip, let limit, let path):
+                return try await git.history(limit: limit, skip: skip, path: path).map(Self.line)
+            case .displayPatches(let sources):
+                return try await sources.asyncFlatMap { source in
+                    // libgit2 scores rename similarity differently; the percentage is display only.
+                    ["patch \(source)"] + String(decoding: try await git.displayPatch(source), as: UTF8.self)
+                        .split(separator: "\n", omittingEmptySubsequences: false)
+                        .map { $0.hasPrefix("similarity index ") ? "similarity index …" : String($0) }
+                }
+            case .branchComparison(let remote, let base):
+                var lines = try await git.branchRefs().map { "ref \($0.name) \($0.commit)" }
+                if let remote { lines.append("remote head \(try await git.remoteHead(remote) ?? "(none)")") }
+                let comparison = try await git.compareBranch(base: base)
+                lines.append("base \(comparison.baseCommit) commits \(comparison.commitCount)")
+                return lines + comparison.files.map { file in
+                    "\(file.status) \(escaped(file.path))" + (file.original.map { " <- \(escaped($0))" } ?? "")
+                        + (comparison.stats[file.path].map { " +\($0.added) -\($0.removed)" } ?? "")
+                }
             case .stagedDiff, .unstagedDiff:
                 return try await git.diff(staged: kind == .stagedDiff).sorted { byteOrder($0.path, $1.path) }.flatMap { file in
                     ["file \(escaped(file.path))"] + (file.binary ? ["binary"] : []) + file.hunks.flatMap { hunk in
@@ -57,6 +75,10 @@ struct ServiceBackend: GitContractBackend {
                 }.sorted(by: byteOrder)
             }
         }
+    }
+
+    private static func line(_ entry: GitHistoryEntry) -> String {
+        "\(entry.id) [\(entry.parents.joined(separator: " "))] \(entry.author) \(Int(entry.date.timeIntervalSince1970)) \(entry.subject)"
     }
 
     func perform(_ op: WriteOp, _ repo: URL) async throws -> [String] {

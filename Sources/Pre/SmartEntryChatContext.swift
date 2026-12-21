@@ -84,15 +84,14 @@ extension WorkspaceWindowModel {
             }
             let file = branchChangesState.snapshot?.files.first { $0.path == entry.title }
                 ?? GitBranchDiff.File(path: entry.title, status: "M")
-            let output = await gitCommand(GitBranchDiff.patchArguments(base: base, file: file), at: git.root)
             var text = "Branch: \(git.status.branch)\nBase: \(GitBranchDiff.displayName(base))\nFile: \(entry.title) [\(file.status)]"
-            if !output.outcome.isSuccess {
-                text += "\n\nDiff unavailable: " + output.stderrText.trimmingCharacters(in: .whitespacesAndNewlines)
-            } else if output.stdout.isEmpty {
-                text += "\n\nNo committed changes to this file since \(GitBranchDiff.displayName(base))."
-            } else {
-                let budgeted = CommitDiffBudgeter.budget(output.stdoutText, maxTotalChars: 8000)
-                text += "\n\nDiff:\n" + budgeted
+            do {
+                let patch = try await hostGit(at: git.root).displayPatch(.branch(file.path, original: file.original, base: base))
+                text += patch.isEmpty
+                    ? "\n\nNo committed changes to this file since \(GitBranchDiff.displayName(base))."
+                    : "\n\nDiff:\n" + CommitDiffBudgeter.budget(String(decoding: patch, as: UTF8.self), maxTotalChars: 8000)
+            } catch {
+                text += "\n\nDiff unavailable: " + error.localizedDescription
             }
             return ChatAttachment(kind: .changes, title: title, text: ChatAttachment.bounded(text), path: entry.title)
         }

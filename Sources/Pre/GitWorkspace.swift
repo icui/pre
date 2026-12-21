@@ -1174,47 +1174,46 @@ extension WorkspaceWindowModel {
     }
 
     func patch(_ entry: SmartEntry, in repo: GitWorkspace) async -> (String, GitHunkPatch?) {
-        let args: [String]
-        let options = ["--no-color", "--no-ext-diff", "--no-textconv"]
+        let source: GitPatchSource
         if entry.kind == .commit {
-            args = ["show"] + options + [String(entry.id.dropFirst("git-commit/".count)), "--"]
+            source = .commit(String(entry.id.dropFirst("git-commit/".count)))
         } else if entry.detail == "Untracked" {
             guard repo.status.changes.contains(where: { $0.path == entry.title && $0.worktree == "?" }) else { return ("No differences.", nil) }
-            args = ["diff", "--no-index"] + options + ["--", "/dev/null", entry.title]
+            source = .untracked(entry.title)
         } else {
             let staged = entry.detail == "Staged"
             let change = repo.status.changes.first { $0.path == entry.title }
             let original = (staged ? change?.index : change?.worktree) == "R" ? change?.original : nil
-            args = ["diff", "--src-prefix=a/", "--dst-prefix=b/", "--no-relative", "--unified=3"] + options + (staged ? ["--cached"] : []) + ["--"] + [original, entry.title].compactMap { $0 }
+            source = staged ? .staged(entry.title, original: original) : .unstaged(entry.title, original: original)
         }
-        let output = await gitCommand(args, at: repo.root)
+        let result = await displayPatch(source, in: repo)
+        guard case .success(let data) = result else { return (render(result), nil) }
         let actionable = entry.kind == .diff && ["Staged", "Unstaged"].contains(entry.detail)
-        let hunks = actionable && output.outcome.isSuccess && output.stdout.count <= 512_000
-            ? GitHunkPatch(output.stdout) : nil
-        if output.outcome.isSuccess && output.stdout.isEmpty && entry.kind == .diff {
+        let hunks = actionable && data.count <= 512_000 ? GitHunkPatch(data) : nil
+        if data.isEmpty && entry.kind == .diff {
             return ((entry.detail == "Staged" ? FileViewMode.staged : .unstaged).emptyMessage, nil)
         }
-        return (render(output, noIndex: entry.detail == "Untracked"), hunks)
+        return (render(result), hunks)
     }
 
     /// Everything that changed in a file since the last commit, staged or not, as one patch.
     func filePatch(_ change: GitChange, in repo: GitWorkspace) async -> String {
-        let options = ["--no-color", "--no-ext-diff", "--no-textconv"]
-        let noIndex = change.worktree == "?" || repo.status.oid == "(initial)"
-        let args = noIndex
-            ? ["diff", "--no-index"] + options + ["--", "/dev/null", change.path]
-            : ["diff", "-M"] + options + ["HEAD", "--"] + [change.original, change.path].compactMap { $0 }
-        return render(await gitCommand(args, at: repo.root), noIndex: noIndex)
+        render(await displayPatch(.sinceHead(change.path, original: change.original, untracked: change.worktree == "?"), in: repo))
     }
 
-    private func render(_ output: ProcessOutput, noIndex: Bool) -> String {
-        if !output.outcome.isSuccess && !(noIndex && output.outcome == .exited(1)) {
-            return output.stderrText
+    private func displayPatch(_ source: GitPatchSource, in repo: GitWorkspace) async -> Result<Data, Error> {
+        do { return .success(try await hostGit(at: repo.root).displayPatch(source)) } catch { return .failure(error) }
+    }
+
+    private func render(_ result: Result<Data, Error>) -> String {
+        switch result {
+        case .failure(let error):
+            return error.localizedDescription
+        case .success(let data) where data.count > 512_000:
+            return String(decoding: data.prefix(512_000), as: UTF8.self) + "\n… Preview limited to 512 KB."
+        case .success(let data):
+            return data.isEmpty ? "No differences." : String(decoding: data, as: UTF8.self)
         }
-        if output.stdout.count > 512_000 {
-            return String(decoding: output.stdout.prefix(512_000), as: UTF8.self) + "\n… Preview limited to 512 KB."
-        }
-        return output.stdout.isEmpty ? "No differences." : output.stdoutText
     }
 }
 
