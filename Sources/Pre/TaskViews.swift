@@ -1,5 +1,6 @@
 import AppKit
 import EditorCore
+import PreWorkspaceUI
 import SwiftUI
 
 /// Main-area view for an idle configured workspace build entry (`task:<label>`) before it has been

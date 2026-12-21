@@ -1635,9 +1635,41 @@ struct GitContent: View {
     private var commitHistory: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text("Commit History").font(.headline).padding(.horizontal, 12).padding(.top, 6)
-            CommitHistoryView(window: model, state: model.commitHistoryState,
-                              query: $historyFilter.query)
+            CommitHistoryView(state: model.commitHistoryState, git: model.git, service: model.gitService,
+                              query: $historyFilter.query) { entry in
+                model.openLink(entry, placement: .forClick)
+            } rowMenu: { commit in
+                commitRowMenu(commit)
+            }
+            .forwardReadOnlyTyping()
+            .onExitCommand { model.escape() }
         }
+    }
+
+    @ViewBuilder
+    private func commitRowMenu(_ commit: HistoryCommit) -> some View {
+        let entry = commit.entry, hash = commit.hash
+        Button("Open") { model.openLink(entry) }
+        Button("Open in Pane") { model.openLink(entry, placement: .pane) }
+        Button("Open to the Right") { model.openLink(entry, placement: .split(.right)) }
+        Divider()
+        AddToChatAction(window: model, title: "Add to Context") { await model.sidebarChatContext(entry) }
+        Divider()
+        Button("Copy Commit Hash") {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(hash, forType: .string)
+        }
+        if let gitHubURL = model.gitHubCommitURL(hash) {
+            Button("Open on GitHub") { model.openOnGitHub(gitHubURL) }
+        }
+        Divider()
+        if hash == model.git?.status.oid {
+            Button("Undo Commit") { model.undoHeadCommit(hash) }
+                .disabled(model.git?.operation != nil)
+        }
+        Button("Revert to This Commit") { model.revertToCommit(hash, subject: entry.title) }
+            .disabled(hash == model.git?.status.oid || model.git?.operation != nil)
+        Button("New Branch from Commit…") { model.newBranchFromCommit(hash) }
     }
 
     @ViewBuilder
