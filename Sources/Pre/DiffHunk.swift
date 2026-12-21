@@ -26,7 +26,6 @@ final class SplitHunkNSView: NSView {
             code.hunk = hunk
             code.side = side
             code.codeFont = font
-            code.column = DiffColumn(source, side: side)
             code.numberWidth = CGFloat(section.lineNumberWidth) * ("0" as NSString).size(withAttributes: [.font: font]).width + 12
             code.markWidth = max(18, CGFloat(source.unifiedRows.first?.parentMarkers?.count ?? 1) * font.pointSize + 6)
             code.setAccessibilityLabel(side == .old ? "Before" : side == .new ? "After" : "Unified diff")
@@ -40,14 +39,7 @@ final class SplitHunkNSView: NSView {
             code.textContainer?.lineFragmentPadding = 0
             code.textContainer?.size = NSSize(width: max(16, columnWidth - code.textContainerOrigin.x - 8),
                                               height: CGFloat.greatestFiniteMagnitude)
-            if split {
-                for row in source.rows {
-                    let cell = side == .old ? row.left : row.right
-                    code.addRow(cell?.kind, note: cell?.text)
-                }
-            } else {
-                for row in source.unifiedRows { code.addRow(row.kind, note: row.text) }
-            }
+            code.bands = DiffHunkBands(source, side: side)
             addSubview(code)
             code.measure(&heights)
             return code
@@ -73,7 +65,8 @@ final class DiffCodeView: NSTextView, PopupOccludableView {
     var file = 0
     var hunk = 0
     var side: DiffColumn.Side = .unified
-    var column: DiffColumn!
+    var bands: DiffHunkBands!
+    var column: DiffColumn { bands.column }
     var numberWidth: CGFloat = 0
     var markWidth: CGFloat = 0
     var codeFont = NSFont.systemFont(ofSize: 13)
@@ -82,35 +75,12 @@ final class DiffCodeView: NSTextView, PopupOccludableView {
     private var top: CGFloat = 0
     override var textContainerOrigin: NSPoint { NSPoint(x: gutter + markWidth, y: top) }
 
-    private struct Band {
-        var line: Int?
-        var note: String?
-        var y: CGFloat = 0
-        var height: CGFloat = 0
-        var natural: CGFloat = 0
-        var boundary: Int
-    }
-    private var bands: [Band] = []
-    private var nextLine = 0
-    private var boundary = 0
-    func addRow(_ kind: SplitDiffDocument.CellKind?, note: String?) {
-        var band = Band(boundary: boundary)
-        if kind == .note { band.note = note }
-        else if kind != nil {
-            band.line = nextLine
-            boundary = NSMaxRange(column.lines[nextLine].range)
-            nextLine += 1
-        }
-        bands.append(band)
-    }
-
     /// Lays out the whole hunk (one paragraph per source line) to find each line's wrapped height.
     func measure(_ heights: inout [CGFloat]) {
         guard let manager = textLayoutManager, let textStorage else { return }
         let style = NSMutableParagraphStyle()
         style.lineBreakMode = .byCharWrapping
-        let text = column.lines.map { $0.source.text + "\n" }.joined()
-        textStorage.setAttributedString(NSAttributedString(string: text, attributes: [
+        textStorage.setAttributedString(NSAttributedString(string: bands.text, attributes: [
             .font: codeFont, .foregroundColor: NSColor.labelColor, .paragraphStyle: style
         ]))
         var natural: [Int: CGFloat] = [:]
@@ -121,31 +91,19 @@ final class DiffCodeView: NSTextView, PopupOccludableView {
             }
             return offset < textStorage.length
         }
-        for i in bands.indices {
-            guard let index = bands[i].line, let height = natural[column.lines[index].range.location] else { continue }
-            bands[i].natural = height
-            heights[i] = max(heights[i], ceil(height) + 2)
-        }
+        bands.measure(natural, into: &heights)
     }
 
     func align(_ heights: [CGFloat]) {
         guard let textStorage else { return }
-        var y: CGFloat = 0
-        var previous: Int?
+        let spacing = bands.align(heights)
+        top = bands.top
         textStorage.beginEditing()
-        for i in bands.indices {
-            bands[i].y = y
-            bands[i].height = heights[i]
-            if bands[i].line != nil {
-                if let previous, let line = bands[previous].line {
-                    let style = NSMutableParagraphStyle()
-                    style.lineBreakMode = .byCharWrapping
-                    style.paragraphSpacing = y - bands[previous].y - bands[previous].natural
-                    textStorage.addAttribute(.paragraphStyle, value: style, range: column.lines[line].range)
-                } else { top = y + 1 }
-                previous = i
-            }
-            y += heights[i]
+        for (range, value) in spacing {
+            let style = NSMutableParagraphStyle()
+            style.lineBreakMode = .byCharWrapping
+            style.paragraphSpacing = value
+            textStorage.addAttribute(.paragraphStyle, value: style, range: range)
         }
         textStorage.endEditing()
     }
@@ -162,7 +120,7 @@ final class DiffCodeView: NSTextView, PopupOccludableView {
         }
         activeMatch = nil
         var offsets: [SplitDiffSegmentID: Int] = [:]
-        for (i, band) in bands.enumerated() {
+        for (i, band) in bands.bands.enumerated() {
             guard let index = band.line else { continue }
             let line = column.lines[index]
             if let highlight = line.source.highlightRange {
@@ -205,7 +163,7 @@ final class DiffCodeView: NSTextView, PopupOccludableView {
 
     override func drawBackground(in rect: NSRect) {
         let colors = SplitDiffColors.NS.self
-        for band in bands where band.y + band.height > rect.minY {
+        for band in bands.bands where band.y + band.height > rect.minY {
             if band.y > rect.maxY { break }
             let area = NSRect(x: 0, y: band.y, width: bounds.width, height: band.height)
             let y = band.y + 1
@@ -253,14 +211,7 @@ final class DiffCodeView: NSTextView, PopupOccludableView {
     }
 
     func hit(_ point: NSPoint, whole: Bool) -> NSRange {
-        let end = NSRange(location: point.y < 0 ? 0 : column.length, length: 0)
-        guard point.y >= 0, let band = bands.first(where: { $0.y + $0.height > point.y }) else { return end }
-        guard let index = band.line else { return NSRange(location: band.boundary, length: 0) }
-        let range = column.lines[index].range
-        if whole { return range }
-        if point.y >= band.y + band.natural + 1 { return NSRange(location: NSMaxRange(range), length: 0) }
-        let offset = characterIndexForInsertion(at: point)
-        return NSRange(location: min(NSMaxRange(range) - 1, max(range.location, offset)), length: 0)
+        bands.hit(y: point.y, whole: whole) { characterIndexForInsertion(at: point) }
     }
 
     override func mouseDown(with event: NSEvent) {
@@ -272,12 +223,8 @@ final class DiffCodeView: NSTextView, PopupOccludableView {
         if event.clickCount == 2 && !whole && range.location < column.length {
             range = selectionRange(forProposedRange: range, granularity: .selectByWord)
         }
-        let previous = owner.selection
-        let extend = event.modifierFlags.contains(.shift) && previous?.fileID == file && previous?.side == side
-        let anchor = extend ? previous?.anchor : nil
-        let start = anchor ?? DiffSelection.Position(hunk, range.location)
-        let end = DiffSelection.Position(hunk, NSMaxRange(range))
-        let initial = DiffSelection(fileID: file, side: side, anchor: start, head: end < start ? .init(hunk, range.location) : end)
+        let previous = event.modifierFlags.contains(.shift) ? owner.selection : nil
+        let (initial, reverseAnchor) = DiffSelection.begin(file: file, side: side, hunk: hunk, range: range, extending: previous)
         owner.set(initial)
         owner.dragging = true
         defer { owner.finishDrag() }
@@ -289,17 +236,14 @@ final class DiffCodeView: NSTextView, PopupOccludableView {
                 location = next.locationInWindow
             }
             if let location {
-                owner.drag(location, initial: initial, reverseAnchor: extend ? start : end, whole: whole)
+                owner.drag(location, initial: initial, reverseAnchor: reverseAnchor, whole: whole)
             }
         }
     }
 
     override func selectAll(_ sender: Any?) {
         guard let owner, !owner.patch.occluded else { return }
-        let hunks = owner.patch.document.files[file].hunks
-        guard let last = hunks.last else { return }
-        owner.set(.init(fileID: file, side: side, anchor: .init(0, 0),
-                        head: .init(hunks.count - 1, DiffColumn(last, side: side).length)))
+        owner.set(DiffSelection.all(owner.patch.document.files[file], side: side))
     }
 
     override func keyDown(with event: NSEvent) {

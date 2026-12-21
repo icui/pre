@@ -203,6 +203,9 @@ public struct SplitDiffDocument: Equatable, Sendable {
         public var removedCount: Int { hunks.reduce(0) { $0 + $1.removedCount } }
     }
 
+    /// Narrower panes show Split as Unified without changing the setting.
+    public static let splitMinimumWidth: Double = 760
+
     public let preamble: [PreambleLine]
     public let files: [FileSection]
     /// True when the patch contains at least one standard 2-way hunk and no combined (`@@@`) hunks.

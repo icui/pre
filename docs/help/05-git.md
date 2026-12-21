@@ -39,6 +39,8 @@ In Unified, Copy includes both removed and added lines in display order. Replace
 
 When resizing changes the layout, a selection stays only if the same characters remain contiguous on one side or in Unified. Mixed old and new selections clear when switching to Split.
 
+On iPad, `.diff` and `.patch` files preview with the same layouts and selection rules (see [Projects on iPad](01-workspaces.md#projects-on-ipad)).
+
 Press **⌘F** in a diff to search. Moving to the next or previous match scrolls it into view.
 
 A commit opens as one scrollable patch across all its files. Changes without text hunks, such as a rename, appear as file headers. Combined merge diffs use **Unified** with one marker per parent and line numbers for the merged result. Click the **Outline** button in the header bar of a commit, diff, file diff mode, or chat change review to jump between changed files or hunks (filterable when there are five or more items), or jump to the top, bottom, or Find. Right-click the header bar to show or hide it.

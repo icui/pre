@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import EditorCore
 
@@ -87,5 +88,41 @@ struct DiffSelectionTests {
         let added = DiffSelection(fileID: 0, side: .unified, anchor: P(0, 4), head: P(0, 7))
         #expect(added.copy(f, as: .old).isEmpty)
         #expect(added.copy(f, as: .new) == "new")
+    }
+
+    @Test func bandsAlignSplitRowsAndHitGaps() {
+        let h = file("@@ -1,2 +1,3 @@\n a\n-b\n+c\n+d\n").hunks[0]
+        var old = DiffHunkBands(h, side: .old)
+        #expect(old.bands.map(\.line) == [0, 1, nil])
+        var heights: [CGFloat] = [10, 10, 10]
+        old.measure([0: 10, 2: 30], into: &heights)
+        #expect(heights == [12, 32, 10])
+        let spacing = old.align(heights)
+        #expect(spacing.map(\.range) == [NSRange(location: 0, length: 2)])
+        #expect(spacing.map(\.spacing) == [2])
+        #expect(old.top == 1)
+        #expect(old.hit(y: -1, whole: false) { 9 } == NSRange(location: 0, length: 0))
+        #expect(old.hit(y: 50, whole: false) { 9 } == NSRange(location: 4, length: 0))
+        #expect(old.hit(y: 100, whole: false) { 9 } == NSRange(location: 4, length: 0))
+        #expect(old.hit(y: 13, whole: true) { 9 } == NSRange(location: 2, length: 2))
+        #expect(old.hit(y: 43, whole: false) { 2 } == NSRange(location: 4, length: 0))
+        #expect(old.hit(y: 13, whole: false) { 9 } == NSRange(location: 3, length: 0))
+        #expect(DiffHunkBands(h, side: .new).bands.map(\.line) == [0, 1, 2])
+    }
+
+    @Test func pressDragAndExtendFollowOneSide() {
+        let f = file("@@ -1,2 +1,3 @@\n a\n-b\n+c\n+d\n")
+        let word = DiffSelection.begin(file: 0, side: .old, hunk: 0, range: NSRange(location: 2, length: 1), extending: nil)
+        #expect(word.selection.anchor == P(0, 2) && word.selection.head == P(0, 3))
+        #expect(word.reverseAnchor == P(0, 3))
+        let back = word.selection.dragged(to: 0, range: NSRange(location: 0, length: 0), reverseAnchor: word.reverseAnchor)
+        #expect(back.anchor == P(0, 3) && back.head == P(0, 0) && back.side == .old)
+        #expect(back.copy(f) == "a\nb")
+        let extended = DiffSelection.begin(file: 0, side: .old, hunk: 0, range: NSRange(location: 0, length: 0), extending: back)
+        #expect(extended.selection.anchor == P(0, 3) && extended.selection.head == P(0, 0))
+        let otherSide = DiffSelection.begin(file: 0, side: .new, hunk: 0, range: NSRange(location: 0, length: 0), extending: back)
+        #expect(otherSide.selection.anchor == P(0, 0) && otherSide.selection.side == .new)
+        let all = DiffSelection.all(f, side: DiffColumn.Side.new)
+        #expect(all?.copy(f) == "a\nc\nd\n")
     }
 }

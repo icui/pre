@@ -89,7 +89,20 @@ enum SampleFixture {
         let files = [
             "README.md": "# Sample\n\nAn app-managed project in On My iPad › Pre.\n",
             "Sources/App.swift": "import SwiftUI\n\n@main\nstruct App {}\n",
-            "Notes/todo.txt": "Edit me, then press ⌘S.\n"
+            "Notes/todo.txt": "Edit me, then press ⌘S.\n",
+            "Changes.patch": """
+            diff --git a/Sources/App.swift b/Sources/App.swift
+            --- a/Sources/App.swift
+            +++ b/Sources/App.swift
+            @@ -1,4 +1,6 @@
+             import SwiftUI
+             
+             @main
+            -struct App {}
+            +struct App {
+            +    var title = "Sample"
+            +}
+            """
         ]
         for (path, text) in files {
             let url = root.appending(path: path)
@@ -107,14 +120,23 @@ enum SampleFixture {
 }
 /// `-PreiPadLayout split` (simulator checks only, see docs/TEMPORARY.md): with the sample project
 /// open, shows README in a pane, the project folder split to its right, and the guide as a popup,
-/// so one launch shows panes, a split and a popup without tapping.
+/// so one launch shows panes, a split and a popup without tapping. `-PreiPadLayout diff` shows
+/// `Changes.patch` as a diff in one pane, and `diff-narrow` adds the project folder beside it.
 enum LayoutFixture {
     @MainActor
     static func applyIfRequested(to model: IPadModel) {
-        guard UserDefaults.standard.string(forKey: "PreiPadLayout") == "split",
+        let fixture = UserDefaults.standard.string(forKey: "PreiPadLayout")
+        guard ["split", "diff", "diff-narrow"].contains(fixture ?? ""),
               let root = model.workspace?.root, let main = model.mainEntry else { return }
         for pane in model.area.layout.slots.map(\.pane) { model.close(pane, collapseSlot: true) }
         if let pane = model.area.layout.slots.first?.pane { model.close(pane) }
+        if fixture != "split" {
+            let patch = root.appending(path: "Changes.patch")
+            model.open(model.entry(for: patch, isDirectory: false))
+            model.previews.insert(patch)
+            if fixture == "diff-narrow" { model.open(main, splitting: .right) }
+            return
+        }
         model.open(model.entry(for: root.appending(path: "README.md"), isDirectory: false))
         model.open(main, splitting: .right)
         model.perform(.userGuide)

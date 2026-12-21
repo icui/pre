@@ -188,10 +188,7 @@ struct PatchTable: NSViewRepresentable {
             let index = min(hunks.count - 1, max(0, (effectiveRow - first + 1) / 2))
             guard let view = code(file: file, hunk: index, side: initial.side) else { return }
             let range = view.hit(view.convert(NSPoint(x: point.x, y: y), from: table), whole: whole)
-            let start = DiffSelection.Position(index, range.location)
-            let reverse = start < initial.anchor
-            set(.init(fileID: file, side: initial.side, anchor: reverse ? reverseAnchor : initial.anchor,
-                      head: reverse ? start : .init(index, NSMaxRange(range))))
+            set(initial.dragged(to: index, range: range, reverseAnchor: reverseAnchor))
             if view.isSelectable { table.window?.makeFirstResponder(view) }
         }
 
@@ -333,10 +330,7 @@ final class PatchTableView: NSTableView {
     override func selectAll(_ sender: Any?) {
         guard let coordinator, !coordinator.patch.occluded, let selection = coordinator.selection,
               coordinator.patch.document.files.indices.contains(selection.fileID) else { return }
-        let hunks = coordinator.patch.document.files[selection.fileID].hunks
-        guard let last = hunks.last else { return }
-        coordinator.set(.init(fileID: selection.fileID, side: selection.side, anchor: .init(0, 0),
-                              head: .init(hunks.count - 1, DiffColumn(last, side: selection.side).length)))
+        coordinator.set(DiffSelection.all(coordinator.patch.document.files[selection.fileID], side: selection.side))
     }
 
     override func keyDown(with event: NSEvent) {

@@ -9,7 +9,7 @@ enum DiffLayoutMode: String, CaseIterable {
     case unified
 
     /// Minimum pane width (in points) required to render two columns comfortably.
-    static let splitMinimumWidth: CGFloat = 760
+    static let splitMinimumWidth = CGFloat(SplitDiffDocument.splitMinimumWidth)
 
     static func from(_ settings: ResolvedSettings) -> DiffLayoutMode {
         DiffLayoutMode(rawValue: settings.string(for: .editorDiffLayout)) ?? .split

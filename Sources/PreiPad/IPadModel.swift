@@ -56,7 +56,12 @@ final class IPadModel: ObservableObject {
     @Published var previews: Set<URL> = []
 
     func canPreview(_ url: URL) -> Bool {
-        buffers[url] != nil && FilePreviewCatalog.builtIn.descriptor(for: url)?.id == "markdown"
+        buffers[url] != nil && (FilePreviewCatalog.builtIn.descriptor(for: url)?.id == "markdown" || isPatch(url))
+    }
+
+    /// `.diff` and `.patch` files preview as a diff.
+    func isPatch(_ url: URL) -> Bool {
+        ["diff", "patch"].contains(url.pathExtension.lowercased())
     }
 
     private var activeURL: URL? {

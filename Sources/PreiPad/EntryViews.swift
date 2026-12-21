@@ -181,7 +181,12 @@ struct FileContent: View {
         case .open?:
             if let buffer = model.buffers[url] {
                 if model.previews.contains(url) {
-                    MarkdownPreview(text: buffer.text)
+                    if model.isPatch(url) {
+                        DiffPreview(text: buffer.text,
+                                    prefersSplit: model.settings.string(for: .editorDiffLayout) != "unified")
+                    } else {
+                        MarkdownPreview(text: buffer.text)
+                    }
                 } else if buffer.canWrite {
                     TextEditor(text: model.binding(for: url), selection: $selection)
                         .font(.system(.body, design: .monospaced))
