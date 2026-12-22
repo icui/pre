@@ -22,14 +22,18 @@ import Testing
         #expect(events.contains(.output(.stdout, Data("ready".utf8))))
         #expect(events.contains(.output(.stderr, Data("warning".utf8))))
         #expect(try service.result(run.id) == nil)
+        let approval = RunApproval(id: "pending", summary: "Review change")
+        try service.setApprovals([approval], for: run.id)
         try service.observe(run.id, with: nil)
         var replay: [ExecutionEvent] = []
         let attached = try service.reattach(run.id) { replay.append($0) }
         #expect(attached == run)
+        #expect(try service.approvals(run.id) == [approval])
         #expect(replay == events)
         try service.stop(run.id)
         for _ in 0..<300 where replay.count == events.count { try await Task.sleep(for: .milliseconds(10)) }
         #expect(replay.last == .finished(.cancelled))
+        #expect(try service.approvals(run.id).isEmpty)
         #expect(try service.result(run.id) == .cancelled)
         let next = try service.start(in: tree, kind: .task) { _, emit in
             emit(.finished(.exited(7)))
@@ -53,6 +57,13 @@ import Testing
         var events: [ExecutionEvent] = []
         _ = try service.reattach(run.id) { events.append($0) }
         #expect(events == [.pty(Data([2])), .finished(.exited(0))])
+        var sequences: [Int] = []
+        let gap = try service.replay(run.id, after: 0) { index, _ in sequences.append(index) }
+        #expect(gap && sequences == [2, 3])
+        sequences = []
+        let resumed = try service.replay(run.id, after: 2) { index, _ in sequences.append(index) }
+        #expect(!resumed && sequences == [3])
+        #expect(try service.result(run.id) == .exited(0))
         service.close(run.id)
         #expect(throws: ExecutionError.unknownRun(run.id)) { try service.result(run.id) }
     }

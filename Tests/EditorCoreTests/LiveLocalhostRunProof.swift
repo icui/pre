@@ -109,16 +109,15 @@ struct LiveLocalhostRunProof {
         defer { Self.forget(project) }
         let worktree = tree(workspace)
         _ = try await connection.prepare(worktree, baseline: snapshot)
-        guard case .run(let started) = try await connection.call(.start(worktree: worktree, argv: Self.fixture(file, wait: 2))) else {
+        let key = UUID()
+        guard case .run(let started) = try await connection.call(.start(worktree: worktree, argv: Self.fixture(file, wait: 2)), operationID: key) else {
             Issue.record("start failed"); return
         }
         // Disconnect while it runs. A retried start on the same checkout never runs twice.
         connection.close()
         try await Task.sleep(for: .milliseconds(300))
         connection = try await HostConnection.open(destination, artifacts: try Self.artifacts(), workspace: workspace)
-        await #expect(throws: HostConnectionError.failure(.worktreeInUse)) {
-            try await connection.call(.start(worktree: worktree, argv: Self.fixture(file, wait: 0)))
-        }
+        #expect(try await connection.call(.lookup(operation: key)) == .run(info: started))
         guard case .runs(let listed) = try await connection.call(.runs) else { Issue.record("runs"); return }
         #expect(listed.map(\.run.id) == [started.run.id])
 
@@ -230,6 +229,186 @@ struct LiveLocalhostRunProof {
                 connection.close()
                 await SnapshotTransfer.release(run: run.run.id, baseline: snapshot, root: repo)
                 if temperature == "warm" { Self.forget(report.project) }
+            }
+        }
+    }
+
+    /// Close real SSH after the owner prepared the copy, before delivering its reply.
+    private final class LosingTransport: ServerTransport {
+        let ssh: OpenSSHTransport
+        weak var channel: (any ServerChannel)?
+        var dropped: ContinuousClock.Instant?
+        var transientFailures = 0
+        var pendingReplies = 0
+        var droppedLookup = false
+
+        init(_ destination: SSHDestination) { ssh = OpenSSHTransport(destination) }
+
+        func validate() throws {
+            try ssh.validate()
+            if dropped != nil, transientFailures > 0 {
+                transientFailures -= 1
+                throw ServerConnectError.closed("fixture outage")
+            }
+        }
+
+        func run(_ command: String, input: Data, limit: Duration) async -> ServerCommandOutput {
+            await ssh.run(command, input: input, limit: limit)
+        }
+
+        func start(_ command: String, onEvent: @escaping @MainActor (ServerChannelEvent) -> Void) -> any ServerChannel {
+            var buffer = Data()
+            let stream = ssh.start(command) { [weak self] event in
+                if let self, dropped == nil || pendingReplies > 0, case .stdout(let data) = event {
+                    buffer.append(data)
+                    for line in LineCodec.takeLines(&buffer) {
+                        if case .reply(let id, .prepared)? = try? JSONDecoder().decode(ServerMessage.self, from: line) {
+                            if dropped != nil {
+                                // Lose an in-flight lookup halfway through the pending replies.
+                                if pendingReplies == 5, !droppedLookup {
+                                    droppedLookup = true
+                                    channel?.close()
+                                    return
+                                }
+                                pendingReplies -= 1
+                                onEvent(.stdout(try! LineCodec.encode(ServerMessage.reply(id: id, reply: .pending))))
+                                continue
+                            }
+                            dropped = .now
+                            channel?.close()
+                            return
+                        }
+                        onEvent(.stdout(line + Data([10])))
+                    }
+                } else { onEvent(event) }
+            }
+            channel = stream
+            return stream
+        }
+    }
+
+    @Test(.enabled(if: enabled))
+    func lostPreparationReply() async throws {
+        if let value = ProcessInfo.processInfo.environment["PRE_RECOVERY_RELAY_PORT"] {
+            let port = try #require(Int(value))
+            let keys = scratch.appending(path: "known_hosts")
+            let hosts = try String(contentsOf: keys, encoding: .utf8)
+                .replacingOccurrences(of: "localhost,127.0.0.1,::1 ", with: "[127.0.0.1]:\(port) ")
+            try Data(hosts.utf8).write(to: keys)
+            let relay = SSHDestination(user: NSUserName(), host: "127.0.0.1", port: port,
+                                       identityFile: NSHomeDirectory() + "/.ssh/pre_localhost_ed25519",
+                                       knownHostsFile: keys.path)
+            try await exerciseRecovery(relay, remote: false)
+        } else {
+            try await exerciseRecovery(destination, remote: false)
+        }
+    }
+
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["PRE_LIVE_HOSTS"] == "1"))
+    func lanPreparationReply() async throws {
+        let alias = ProcessInfo.processInfo.environment["PRE_LIVE_ALIAS"] ?? "nuc"
+        let host = SSHDestination(address: .alias(alias), knownHosts: .system(trusted: scratch.appending(path: "trusted").path))
+        try await exerciseRecovery(host, remote: true)
+    }
+
+    private func exerciseRecovery(_ destination: SSHDestination, remote: Bool) async throws {
+        defer { try? FileManager.default.removeItem(at: scratch) }
+        let repo = scratch.appending(path: "tiny")
+        try await sh("git", "init", "-q", repo.path)
+        try Data("approved".utf8).write(to: repo.appending(path: "sample"))
+        try await sh("git", "add", "sample", in: repo)
+        try await sh("git", "-c", "user.name=Pre", "-c", "user.email=pre@example.org", "commit", "-qm", "fixture", in: repo)
+        let baseline = try await GitTransfer.capture(GitTransfer.preview(workspace: repo))
+        func remoteCommand(_ command: String) async throws -> String {
+            let request = ProcessRequest(executable: "/usr/bin/ssh", arguments: destination.arguments(running: command))
+            let output = await ProcessRunner.shared.run(request, timeout: 30)
+            guard output.outcome.isSuccess else { throw SnapshotTransfer.Failure.git(output.stderrText) }
+            return output.stdoutText
+        }
+        // Keep three timing samples, then exceed both former retry limits with short delays.
+        for trial in 0..<4 {
+            let workspace = Identity<Workspace>()
+            let transport = LosingTransport(destination)
+            var policy = ReconnectPolicy()
+            if trial == 3 {
+                transport.transientFailures = 5
+                transport.pendingReplies = 10
+                policy.maximumDelay = .milliseconds(10)
+            }
+            let connection = try await HostConnection.open(over: transport, artifacts: Self.artifacts(),
+                                                           workspace: workspace, policy: policy)
+            var recovery: [Bool] = []
+            connection.onRecovery = { recovery.append($0) }
+            defer { connection.close() }
+            let name = "pre-recovery-\(workspace.value.uuidString)"
+            let project = try await connection.send(baseline, project: name, root: repo).project
+            try #require(project.created && project.path.hasSuffix("/" + name))
+
+            func cleanup() async throws {
+                guard remote else { Self.forget(project); return }
+                // Only the UUID generated here is interpolated into the remote command.
+                _ = try await remoteCommand("""
+                python3 - <<'PYTHON'
+                import json, pathlib, shutil
+                home = pathlib.Path.home()
+                path = home / 'Pre Workspaces' / '\(name)'
+                registry = home / '.pre/workspaces.json'
+                data = json.loads(registry.read_text())
+                data['projects'] = [e for e in data['projects'] if e['path'] != str(path)]
+                shutil.rmtree(path)
+                trees = pathlib.Path(str(path) + '-worktrees')
+                if trees.exists(): shutil.rmtree(trees)
+                temp = registry.with_name('\(name).tmp')
+                temp.write_text(json.dumps(data, indent=2, sort_keys=True))
+                temp.replace(registry)
+                PYTHON
+                """)
+            }
+            do { try await verify() }
+            catch { try await cleanup(); throw error }
+            try await cleanup()
+
+            func verify() async throws {
+                let checkout = tree(workspace)
+                let path = try await connection.prepare(checkout, baseline: baseline)
+                let elapsed = try #require(transport.dropped).duration(to: .now)
+                #expect(recovery == [true, false])
+                #expect(transport.droppedLookup == (trial == 3))
+                #expect(transport.transientFailures == 0 && transport.pendingReplies == 0)
+                if trial < 3 { print("[RECOVERY] lost prepare to confirmed path", Self.ms(elapsed)) }
+                #expect(try await connection.worktrees().count == 1)
+                if remote {
+                    let quoted = path.replacingOccurrences(of: "'", with: "'\\''")
+                    #expect(try await remoteCommand("cat '\(quoted)/sample'") == "approved")
+                } else {
+                    #expect(try String(contentsOfFile: path + "/sample", encoding: .utf8) == "approved")
+                }
+                if trial == 3 { return }
+                if remote && connection.info?.capabilities.contains(.task) != true {
+                    print("[RECOVERY] transfer only, host does not advertise task execution")
+                    return
+                }
+                guard case .run(let started) = try await connection.call(.start(worktree: checkout, argv: ["/bin/echo", "done"])) else {
+                    Issue.record("start failed"); return
+                }
+                _ = try await connection.resume(started.run, after: 0)
+                for _ in 0..<100 where connection.cursors[started.run.id] != 2 {
+                    try await Task.sleep(for: .milliseconds(10))
+                }
+                let cursor = try #require(connection.cursors[started.run.id])
+                #expect(cursor == 2)
+                transport.channel?.close()
+                for _ in 0..<100 where connection.isOpen { try await Task.sleep(for: .milliseconds(10)) }
+                #expect(!connection.isOpen)
+                let start = ContinuousClock.now
+                let fresh = try await connection.reconnect()
+                defer { fresh.close() }
+                var repeated = false
+                fresh.onEvent = { _, _ in repeated = true }
+                let state = try await fresh.resume(started.run, after: cursor)
+                print("[RECOVERY] SSH reconnect to run state", Self.ms(start.duration(to: .now)))
+                #expect(!repeated && !state.gap && state.outcome == .exited(0))
+                _ = try await fresh.call(.retrieve(run: started.run.id))
             }
         }
     }

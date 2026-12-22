@@ -16,6 +16,8 @@ public final class ExecutionService {
         var stopping = false
         var history = ArraySlice<ExecutionEvent?>()
         var bytes = 0
+        var cursor = 0
+        var approvals: [RunApproval] = []
 
         init(_ run: ExecutionRun, observer: Observer?) {
             self.run = run
@@ -46,12 +48,14 @@ public final class ExecutionService {
 
     private func receive(_ event: ExecutionEvent, for id: ProcessRunID) {
         guard let record = records[id], record.outcome == nil else { return }
+        record.cursor += 1
         var delivered = event
         switch event {
         case .finished(let outcome):
             let result: ProcessOutcome = record.stopping ? .cancelled : outcome
             record.outcome = result
             record.stop = nil
+            record.approvals = []
             delivered = .finished(result)
         case .output(_, let data), .pty(let data):
             record.bytes += data.count
@@ -86,11 +90,31 @@ public final class ExecutionService {
 
     /// Replay the retained tail before switching to live delivery.
     public func reattach(_ id: ProcessRunID, observe: @escaping Observer) throws -> ExecutionRun {
+        try replay(id, after: 0) { _, event in observe(event) }
+        try self.observe(id, with: observe)
+        return try lookup(id).run
+    }
+
+    public func setApprovals(_ approvals: [RunApproval], for id: ProcessRunID) throws {
         let record = try lookup(id)
-        for case let event? in record.history { observe(event) }
-        if let outcome = record.outcome { observe(.finished(outcome)) }
-        else { record.observer = observe }
-        return record.run
+        if record.outcome == nil { record.approvals = approvals }
+    }
+
+    public func approvals(_ id: ProcessRunID) throws -> [RunApproval] { try lookup(id).approvals }
+
+    public func cursor(_ id: ProcessRunID) throws -> Int { try lookup(id).cursor }
+
+    /// Sequence numbers survive trimming. Completion lives outside the byte budget.
+    @discardableResult
+    public func replay(_ id: ProcessRunID, after: Int, emit: (Int, ExecutionEvent) -> Void) throws -> Bool {
+        let record = try lookup(id)
+        let end = record.cursor - (record.outcome == nil ? 0 : 1)
+        let base = end - record.history.count
+        for (index, event) in record.history.enumerated() where base + index + 1 > after {
+            if let event { emit(base + index + 1, event) }
+        }
+        if let outcome = record.outcome, record.cursor > after { emit(record.cursor, .finished(outcome)) }
+        return after < base
     }
 
     public func result(_ id: ProcessRunID) throws -> ProcessOutcome? {

@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "Operation IDs let clients reconcile lost replies without repeating commands. Recovery uses bounded replay, independent cursors and authoritative run snapshots. Unknown outcomes require a decision.\n\nswift build and scripts/package-server.sh passed. All 12 PreServerTests and ExecutionServiceTests passed, covering stale identities, restart, two runs in one worktree and retained results after output expired. Real SSH drops during preparation produced one worktree per trial. Linux transfers recovered in 211–320 ms. Mac run recovery through the Linux relay took 797, 305 and 291 ms after disconnect detection.\n\nNote for step 32. Repeat with real runs on a direct LAN connection. Linux task execution was unavailable. Commands and environment are in docs/remote-recovery-validation.md.",
+  "createdAt" : "2026-12-22T19:25:26.440Z",
+  "date" : "2026-12-22",
+  "id" : "2026-12-22-3",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+    "25"
+  ],
+  "title" : "Step 25 verified remote recovery and interrupted requests",
+  "updatedAt" : "2026-12-22T19:25:26.440Z",
+  "updatedBy" : "agent:codex"
+}

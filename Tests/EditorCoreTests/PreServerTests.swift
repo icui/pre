@@ -119,7 +119,8 @@ import Testing
         let tree = try await prepared(first, workspace: mine, scratch: home)
         #expect(try await first.call(.start(worktree: Worktree(workspace: theirs, host: .init()), argv: ["/bin/echo"]))
                 == .failure(reason: .wrongWorkspace))
-        guard case .run(let started)? = try await first.call(.start(worktree: tree, argv: ["/bin/sleep", "5"])) else {
+        let key = UUID()
+        guard case .run(let started)? = try await first.call(.start(worktree: tree, argv: ["/bin/sleep", "5"]), operationID: key) else {
             Issue.record("start failed"); return
         }
         let id = started.run.id
@@ -129,6 +130,7 @@ import Testing
         let other = try Client(runtime)
         _ = try await other.call(.hello(protocolVersion: ServerProtocol.version, workspace: theirs))
         #expect(try await other.call(.runs) == .runs(list: []))
+        #expect(try await other.call(.lookup(operation: key)) == .unknown)
         #expect(try await other.call(.stop(run: id)) == .failure(reason: .unknownRun(run: id)))
         #expect(try await other.call(.attach(run: id)) == .failure(reason: .unknownRun(run: id)))
 
@@ -176,6 +178,17 @@ extension PreServerTests {
         _ = try await slow.call(.attach(run: loud.run.id))
         try await Task.sleep(for: .seconds(2))
         #expect(await slow.drainsToEnd())
+
+        // The stream exceeded retention. Completion and the captured result still exist.
+        let recovered = try await client()
+        defer { recovered.close() }
+        guard case .run(let state)? = try await recovered.call(.attach(run: loud.run.id)) else {
+            Issue.record("missing snapshot"); return
+        }
+        #expect(state.gap && state.outcome == .exited(0))
+        guard case .result? = try await recovered.call(.retrieve(run: loud.run.id)) else {
+            Issue.record("result lost with output"); return
+        }
     }
 }
 
@@ -228,7 +241,7 @@ extension PreServerTests {
 
     /// Runs only in a checkout the owner prepared, once per checkout, and leave a result the
     /// host captures even with nobody attached.
-    @Test func checkoutsRunOnceAndCaptureResultsWhileDetached() async throws {
+    @Test func checkoutsShareRunsAndCaptureResultsWhileDetached() async throws {
         let home = try scratch()
         defer { try? FileManager.default.removeItem(atPath: home) }
         let runtime = try RuntimeDirectory.prepare(home: home)
@@ -255,7 +268,13 @@ extension PreServerTests {
             "/bin/sh", "-c", "pwd; sleep 0.5; echo two >> file.txt; echo new > added.txt"])) else {
             Issue.record("start failed"); return
         }
-        #expect(try await first.call(.start(worktree: tree, argv: ["/bin/pwd"])) == .failure(reason: .worktreeInUse))
+        let key = UUID()
+        let command = ServerRequest.Operation.start(worktree: tree, argv: ["/bin/echo", "second"])
+        guard case .run(let second)? = try await first.call(command, operationID: key) else {
+            Issue.record("second run failed"); return
+        }
+        #expect(try await first.call(command, operationID: key) == .unknown)
+        #expect(try await first.call(.lookup(operation: key), owner: UUID()) == .unknown)
         #expect(try await first.call(.prepare(worktree: tree, snapshot: fake)) == .failure(reason: .worktreeInUse))
         #expect(try await first.call(.retrieve(run: started.run.id)) == .failure(reason: .noResult(message: "the run has not finished")))
         first.close()
@@ -264,10 +283,17 @@ extension PreServerTests {
         // A finished result nobody fetched keeps the owner from retiring.
         let probe = try Client(runtime)
         guard case .status(let held)? = try await probe.call(.retire) else { Issue.record("retired with an unfetched result"); return }
-        #expect(held.unfetchedResults == 1 && held.activeRuns == 0 && held.sessions == 0)
+        #expect(held.unfetchedResults == 2 && held.activeRuns == 0 && held.sessions == 0)
 
         let again = try Client(runtime)
         _ = try await again.call(.hello(protocolVersion: ServerProtocol.version, workspace: workspace))
+        #expect(try await again.call(.lookup(operation: key)) == .run(info: second))
+        guard case .run(let state)? = try await again.call(.attach(run: second.run.id, after: 1)) else {
+            Issue.record("second run missing"); return
+        }
+        #expect(state.cursor == 2 && !state.gap)
+        #expect(await again.readUntilFinished(second.run.id) == [.finished(.exited(0))])
+        _ = try await again.call(.retrieve(run: second.run.id))
         _ = try await again.call(.attach(run: started.run.id))
         let replay = await again.readUntilFinished(started.run.id)
         // `pwd` may spell the folder /var/… rather than /private/var/….
@@ -319,6 +345,12 @@ extension PreServerTests {
         }.value
         guard case .busy(let running, "rel-b") = busy.0 else { Issue.record("expected busy, got \(busy.0)"); return }
         #expect(running.release == "rel-a" && running.sessions == 2 && busy.1 == nil)
+        // The busy probe closed its socket. Wait for the owner to process EOF on that
+        // connection before checking retirement through another socket.
+        for _ in 0..<100 {
+            guard case .status(let current)? = try await asking.call(.status), current.sessions == 2 else { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
         guard case .status(let stillBusy)? = try await asking.call(.retire) else { Issue.record("retire not refused"); return }
         #expect(stillBusy.sessions == 1 && !retired)
         #expect(try await asking.call(.hello(protocolVersion: ServerProtocol.version, workspace: .init())) != nil)
@@ -335,7 +367,12 @@ extension PreServerTests {
         #expect(retired)
         #expect(upgrade.0 == .uncertain(reason: "the new server did not start listening"))
         let next = try #require(try ServerOwner.start(runtime: runtime, home: home, release: "rel-b"))
-        next.shutdown()
+        defer { next.shutdown() }
+        let restarted = try Client(runtime)
+        defer { restarted.close() }
+        _ = try await restarted.call(.hello(protocolVersion: ServerProtocol.version, workspace: .init()))
+        #expect(try await restarted.call(.ping, owner: owner.info.instance) == .unknown)
+        #expect(try await restarted.call(.ping) == .ok)
     }
 
     /// A greeted session that stops pinging no longer holds back an upgrade; pinging again
@@ -410,7 +447,7 @@ final class Client: @unchecked Sendable {
                 lines += LineCodec.takeLines(&buffer)
                 defer { lines = [] }
                 for data in lines {
-                    guard case .event(run, let event)? = try? JSONDecoder().decode(ServerMessage.self, from: data) else { continue }
+                    guard case .event(run, _, let event)? = try? JSONDecoder().decode(ServerMessage.self, from: data) else { continue }
                     events.append(event)
                     if case .finished = event { return events }
                 }
@@ -434,15 +471,19 @@ final class Client: @unchecked Sendable {
         }.value
     }
 
-    func call(_ op: ServerRequest.Operation) async throws -> ServerMessage.Reply? {
+    private var instance: UUID?
+    func call(_ op: ServerRequest.Operation, operationID: UUID = UUID(), owner: UUID? = nil) async throws -> ServerMessage.Reply? {
         nextID += 1
         let id = nextID
-        let line = try LineCodec.encode(ServerRequest(id: id, op: op))
+        let line = try LineCodec.encode(ServerRequest(id: id, op: op, operationID: operationID, instance: owner ?? instance))
         return await Task.detached { [self] in
             guard UnixSocket.writeAll(fd, line) else { return nil }
             while true {
                 for data in LineCodec.takeLines(&buffer) {
-                    if case .reply(id, let reply)? = try? JSONDecoder().decode(ServerMessage.self, from: data) { return reply }
+                    if case .reply(id, let reply)? = try? JSONDecoder().decode(ServerMessage.self, from: data) {
+                        if case .hello(let info) = reply { instance = info.instance }
+                        return reply
+                    }
                     early.append(data)
                 }
                 var chunk = [UInt8](repeating: 0, count: 4096)

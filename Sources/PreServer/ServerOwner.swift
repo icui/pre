@@ -34,9 +34,26 @@ public final class ServerOwner {
     private var runs: [ProcessRunID: ExecutionRun] = [:]
     /// Connections streaming each run. One service observer fans out to all of them.
     private var watchers: [ProcessRunID: Set<Int>] = [:]
-    /// While attach replays history, events go only to the attaching connection.
-    private var replayTarget: Int?
-    /// Prepared checkouts by worktree, and the single run each may hold.
+    private let instance = UUID()
+    private var captureState: [ProcessRunID: RunInfo.Capture] = [:]
+
+    // The owner is private to one SSH account. Reserve before suspending for Git.
+    private struct Receipt {
+        let workspace: Identity<Workspace>
+        var reply: ServerMessage.Reply = .pending
+    }
+    private var receipts: [UUID: Receipt] = [:]
+    private var completed: [UUID] = []
+
+    private func respond(_ request: ServerRequest, _ reply: ServerMessage.Reply, to connection: Connection) {
+        if request.op.recordsOutcome, connection.workspace != nil, receipts[request.operationID]?.reply == .pending {
+            receipts[request.operationID]?.reply = reply
+            completed.append(request.operationID)
+            if completed.count > 4096 { receipts[completed.removeFirst()] = nil }
+        }
+        send(.reply(id: request.id, reply: reply), to: connection)
+    }
+    /// Prepared checkouts shared by runs in the same worktree.
     private var checkouts: [Identity<Worktree>: Checkout] = [:]
     /// Worktrees being built, so a retried `prepare` can't build the same one twice.
     private var preparing: Set<Identity<Worktree>> = []
@@ -47,7 +64,7 @@ public final class ServerOwner {
     private struct Checkout {
         let path: String
         let snapshot: CommitID
-        var run: ProcessRunID?
+        let tree: Worktree
     }
 
     @MainActor private final class Connection {
@@ -117,7 +134,7 @@ public final class ServerOwner {
     }
 
     public var info: ServerInfo {
-        ServerInfo(release: release, version: ServerProtocol.serverVersion, protocolVersion: ServerProtocol.version,
+        ServerInfo(instance: instance, release: release, version: ServerProtocol.serverVersion, protocolVersion: ServerProtocol.version,
                    capabilities: service.capabilities.sorted { $0.rawValue < $1.rawValue }, pid: getpid())
     }
 
@@ -192,6 +209,25 @@ public final class ServerOwner {
                      to: connection)
                 continue
             }
+            if let workspace = connection.workspace {
+                guard request.instance == instance else {
+                    send(.reply(id: request.id, reply: .unknown), to: connection)
+                    continue
+                }
+                if case .lookup(let key) = request.op {
+                    let receipt = receipts[key]
+                    let reply = receipt?.workspace == workspace ? receipt?.reply : nil
+                    send(.reply(id: request.id, reply: reply ?? .unknown), to: connection)
+                    continue
+                }
+                if request.op.recordsOutcome {
+                    guard receipts[request.operationID] == nil else {
+                        send(.reply(id: request.id, reply: .unknown), to: connection)
+                        continue
+                    }
+                    receipts[request.operationID] = Receipt(workspace: workspace)
+                }
+            }
             if let workspace = connection.workspace, request.op.isGitOperation {
                 // Git work suspends; replies to later requests may arrive first.
                 pendingWork += 1
@@ -199,7 +235,7 @@ public final class ServerOwner {
                     guard let self else { return }
                     let reply = await Self.reply { try await self.handleGit(request.op, in: workspace, on: connection) }
                     self.pendingWork -= 1
-                    self.send(.reply(id: request.id, reply: reply), to: connection)
+                    self.respond(request, reply, to: connection)
                 }
                 continue
             }
@@ -207,7 +243,7 @@ public final class ServerOwner {
                 retire(request.id, on: connection)
                 continue
             }
-            send(.reply(id: request.id, reply: Self.replySync { try handle(request.op, on: connection) }), to: connection)
+            respond(request, Self.replySync { try handle(request.op, on: connection) }, to: connection)
         }
     }
 
@@ -238,7 +274,7 @@ public final class ServerOwner {
             preparing.insert(worktree.id)
             defer { preparing.remove(worktree.id) }
             let path = try await store.prepare(worktree, snapshot: snapshot)
-            checkouts[worktree.id] = Checkout(path: path, snapshot: snapshot)
+            checkouts[worktree.id] = Checkout(path: path, snapshot: snapshot, tree: worktree)
             return .prepared(path: path)
         case .retrieve(let id):
             let run = try authorized(id, in: workspace)
@@ -275,7 +311,9 @@ public final class ServerOwner {
     /// A worktree that was removed or promoted takes no new runs. One whose run ended keeps its
     /// snapshot here, so that run's captured result can still be fetched.
     private func forgetCheckout(_ id: String) {
-        for (key, checkout) in checkouts where checkout.run == nil && key.value.uuidString.lowercased() == id { checkouts[key] = nil }
+        for (key, checkout) in checkouts where key.value.uuidString.lowercased() == id {
+            if !runs.values.contains(where: { $0.worktree == checkout.tree }) { checkouts[key] = nil }
+        }
     }
 
     private func handle(_ op: ServerRequest.Operation, on connection: Connection) throws -> ServerMessage.Reply {
@@ -291,7 +329,7 @@ public final class ServerOwner {
         }
         guard let workspace = connection.workspace else { throw ServerFailure.helloRequired }
         switch op {
-        case .hello, .status, .retire:
+        case .hello, .status, .retire, .lookup:
             throw ServerFailure.alreadyGreeted
         case .ping:
             return .ok
@@ -314,15 +352,21 @@ public final class ServerOwner {
             return .run(info: try start(worktree, argv: argv))
         case .runs:
             return .runs(list: runs.values.filter { $0.worktree.workspace == workspace }
-                .map { RunInfo(run: $0, outcome: try? service.result($0.id)) })
-        case .attach(let id):
+                .map { snapshot($0) })
+        case .attach(let id, let after):
             let run = try authorized(id, in: workspace)
             guard watchers[id]?.contains(connection.id) != true else { throw ServerFailure.alreadyAttached(run: id) }
-            replayTarget = connection.id
-            defer { replayTarget = nil }
-            _ = try service.reattach(id) { [weak self] event in self?.deliver(event, for: id) }
-            if try service.result(id) == nil { watchers[id, default: []].insert(connection.id) }
-            return .run(info: RunInfo(run: run, outcome: try service.result(id)))
+            guard after >= 0, after <= (try service.cursor(id)) else {
+                throw ServerFailure.invalidRequest(message: "Invalid run cursor")
+            }
+            let gap = try service.replay(id, after: after) { sequence, event in
+                send(.event(run: id, sequence: sequence, event: event), to: connection)
+            }
+            if try service.result(id) == nil, connection.open {
+                watchers[id, default: []].insert(connection.id)
+                try service.observe(id) { [weak self] event in self?.deliver(event, for: id) }
+            }
+            return .run(info: snapshot(run, gap: gap))
         case .detach(let id):
             _ = try authorized(id, in: workspace)
             unwatch(id, by: connection.id)
@@ -345,8 +389,7 @@ public final class ServerOwner {
             throw ServerFailure.invalidRequest(message: "argv[0] must be an absolute path")
         }
         // Only a checkout this owner prepared, never a client-supplied folder (human, 2026-12-18).
-        guard var checkout = checkouts[worktree.id] else { throw ServerFailure.notPrepared }
-        guard checkout.run == nil else { throw ServerFailure.worktreeInUse }
+        guard let checkout = checkouts[worktree.id], checkout.tree == worktree else { throw ServerFailure.notPrepared }
         #if os(macOS)
         let request = ProcessRequest(executable: executable, arguments: Array(argv.dropFirst()),
                                      workingDirectory: URL(fileURLWithPath: checkout.path, isDirectory: true))
@@ -362,6 +405,7 @@ public final class ServerOwner {
                     // Capture starts before anyone hears the run finished, so `retrieve` always finds it.
                     // It counts as work until done, so an upgrade can't cut it short.
                     self?.pendingWork += 1
+                    self?.captureState[id] = .capturing
                     self?.captures[id] = Task { [weak self] in
                         guard let self else { throw CancellationError() }
                         defer { self.pendingWork -= 1 }
@@ -369,6 +413,10 @@ public final class ServerOwner {
                                                                                 in: worktree.workspace) }
                         await self.store.end(id, in: worktree)
                         withExtendedLifetime(lease) {}
+                        switch result {
+                        case .success(let commit): self.captureState[id] = .ready(commit)
+                        case .failure(let error): self.captureState[id] = .failed(String(describing: error))
+                        }
                         let commit = try result.get()
                         self.unfetched.insert(id)
                         return commit
@@ -378,19 +426,26 @@ public final class ServerOwner {
             }
             return { process.cancel() }
         }
-        checkout.run = run.id
-        checkouts[worktree.id] = checkout
         runs[run.id] = run
-        return RunInfo(run: run, outcome: try service.result(run.id))
+        return self.snapshot(run)
         #else
         throw ServerFailure.unsupported(kind: .task)
         #endif
     }
 
+    private func snapshot(_ run: ExecutionRun, gap: Bool = false) -> RunInfo {
+        RunInfo(run: run, outcome: try? service.result(run.id), capture: captureState[run.id] ?? .waiting,
+                cursor: (try? service.cursor(run.id)) ?? 0, gap: gap,
+                approvals: (try? service.approvals(run.id)) ?? [])
+    }
+
     private func deliver(_ event: ExecutionEvent, for id: ProcessRunID) {
-        let targets = replayTarget.map { [$0] } ?? Array(watchers[id] ?? [])
-        if case .finished = event, replayTarget == nil { watchers[id] = nil }
-        for target in targets { if let connection = connections[target] { send(.event(run: id, event: event), to: connection) } }
+        guard let sequence = try? service.cursor(id) else { return }
+        let targets = watchers[id] ?? []
+        if case .finished = event { watchers[id] = nil }
+        for target in targets {
+            if let connection = connections[target] { send(.event(run: id, sequence: sequence, event: event), to: connection) }
+        }
     }
 
     private func unwatch(_ id: ProcessRunID, by connection: Int) {
@@ -466,6 +521,13 @@ public final class ServerOwner {
 }
 
 extension ServerRequest.Operation {
+    var recordsOutcome: Bool {
+        switch self {
+        case .upload, .importSnapshot, .prepare, .start, .stop, .keepWorktree, .removeWorktree, .promoteWorktree: true
+        default: false
+        }
+    }
+
     /// Operations that run Git and reply asynchronously.
     var isGitOperation: Bool {
         switch self {

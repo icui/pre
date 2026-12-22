@@ -1,5 +1,5 @@
 {
-  "archived" : false,
+  "archived" : true,
   "body" : "Milestone: the iPad app opens projects in Pre's own folder (On My iPad › Pre) and folders chosen in Files, browses, edits and saves them offline, and reopens the last project and file after relaunch.\n\nChanges:\n- New portable `PreFiles` target (depends only on `PreCore`) with `FileNode`/`FileTree`, `TextFile` and `LocalWorkspace` moved out of EditorCore, which re-exports it (`Sources/EditorCore/Files.swift`). EditorCore can't build for iOS (FSEvents, ProcessRunner, XMLElement, iOS 27-only FoundationModels API).\n- `ProjectLibrary`: Documents subfolders are app-managed projects (reconciled on launch and when the app becomes active); Files folders are kept as bookmarks and reopened with security-scoped access held by `ProjectFolder`. Persistent workspace identities and last project/file in `Projects.json`. Lost access keeps the project and offers Choose Folder Again….\n- `CoordinatedFiles`: NSFileCoordinator listing, reads and `.forReplacing` writes off the main actor. Saves refuse when the file changed (`changedOnDisk`) or can't be read (`unreadable`). Not-downloaded files aren't read.\n- PreiPad: three-column projects / folders / editor UI, New Project…, Open Folder from Files…, ⌘S, conflict dialog, Read Only view, Download and Try Again. Info.plist shows Pre's folder in Files. `-PreiPadFixture sample` (docs/TEMPORARY.md); `scripts/launch-ipad-sim.sh` forwards app arguments. Help: \"Projects on iPad\" in docs/help/01-workspaces.md.\n\nVerification:\n- `DEVELOPER_DIR=/Library/Developer/CommandLineTools swift build` and `scripts/build-ipad-sim.sh` succeeded.\n- `timeout 500 scripts/test.sh --filter \"ProjectLibraryTests|LocalWorkspaceTests|TextFileTests|FileTreeTests|FileOperationsTests|DiskSyncTests\"`: 53 tests passed, 9 new (browse/edit/reopen, Documents reconcile, bookmark reopen and dedupe, lost access and reconnect, unreadable folder, read-only file unchanged, changed or unreadable content never replaced, removal keeps files).\n- Simulator: the fixture opened Sample/README.md; after editing Notes/todo.txt from the Mac, adding Documents/Second and relaunching without the fixture, Pre reopened Notes/todo.txt with the new text and listed Second.\n\nNote: Typing and saving in the simulator weren't driven (no UI automation). Device checks moved to step 39. Pre Dev wasn't opened; Mac behavior should be unchanged by the move.",
   "createdAt" : "2026-12-19T01:35:38.049Z",
   "date" : "2026-12-18",
@@ -10,6 +10,6 @@
     "39"
   ],
   "title" : "Step 19: Offline iPad folders from Files (agent side)",
-  "updatedAt" : "2026-12-19T01:35:38.049Z",
-  "updatedBy" : "agent:claude"
+  "updatedAt" : "2026-12-22T19:25:27.840Z",
+  "updatedBy" : "agent:codex"
 }

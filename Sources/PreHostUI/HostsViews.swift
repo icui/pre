@@ -43,7 +43,10 @@ struct HostSection: View {
     @ObservedObject var model: HostsModel
     @ObservedObject var session: HostSession
     let isSelected: Bool
-    @State private var keyLookup: Task<Void, Never>?
+    private final class KeyLookup: ObservableObject {
+        var task: Task<Void, Never>?
+    }
+    @StateObject private var keyLookup = KeyLookup()
 
     var body: some View {
         Section {
@@ -139,12 +142,12 @@ struct HostSection: View {
                 }
                 Spacer(minLength: 0)
                 Button(session.fetchingKey ? "Getting Key…" : "Show Host Key…") {
-                    keyLookup = Task { await session.fetchKey() }
+                    keyLookup.task = Task { await session.fetchKey() }
                 }
                 .rowButtonStyle()
                 .disabled(session.fetchingKey)
                 .accessibilityIdentifier("PreShowHostKeyButton")
-                .onDisappear { keyLookup?.cancel() }
+                .onDisappear { keyLookup.task?.cancel() }
             }
         }
     }

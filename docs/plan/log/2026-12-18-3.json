@@ -1,5 +1,5 @@
 {
-  "archived" : false,
+  "archived" : true,
   "body" : "**Changes:**\n- Replaced `@State private var transcriptPosition` in `Sources/Pre/ChatsUI.swift` with `@StateObject private var transcriptScroll = TranscriptScrollState()` so the Mac target builds under standalone Command Line Tools without `SwiftUIMacros`.\n- Added minimal iPad SwiftUI shell (`Sources/PreiPad/PreiPadApp.swift`, `Resources/iPad/Info.plist`) and wired `.iOS(.v26)` plus the `PreiPad` product/target into `Package.swift` without an Xcode project.\n- Added process-scoped `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer` scripts: `scripts/build-ipad-sim.sh`, `scripts/launch-ipad-sim.sh`, and `scripts/capture-ipad-sim.sh`.\n- Documented SDK selection, packaging, launch, and capture commands in `.agents/skills/native-editor/references/toolchain-and-titlebar.md`.\n\n**Verification:**\n- Standalone CLT Mac build (`DEVELOPER_DIR=/Library/Developer/CommandLineTools swift build`, Swift 6.4.4 `swiftlang-6.4.4.3.6`): succeeded before and after adding `PreiPad`.\n- iPad simulator build (`scripts/build-ipad-sim.sh` with `iPhoneSimulator27.3.sdk`): built `build/PreiPad.app` (`arm64`, `IOSSIMULATOR`, `minos 26.0`), ad-hoc signed.\n- Launch & capture: `scripts/launch-ipad-sim.sh` booted `iPad Pro 13-inch (M5)` (`2EFCA641-689C-4AEF-80C4-BA69E4BDAB77`), installed `build/PreiPad.app`, and launched `dev.ccui.pre.ipad.dev` (`PID 12168`); `scripts/capture-ipad-sim.sh` captured the native iPadOS `NavigationSplitView` shell (`build/screenshots/ipad-shell.png`), then shut down the simulator.\n- Code review (Claude · Opus 5.5): no issues that matter.\n\n**Needs human check:**\n- Physical iPad code signing, provisioning, and device launch before physical-device tests.\n- Chat transcript scrolling in Pre Dev after moving `transcriptPosition` to `@StateObject` (scroll partway up a long reply, click/select text, and let output grow to confirm it does not jump back).",
   "createdAt" : "2026-12-18T22:14:37.058Z",
   "date" : "2026-12-18",
@@ -9,6 +9,6 @@
     "16"
   ],
   "title" : "Step 16: Proved Mac CLT and iPad simulator build paths",
-  "updatedAt" : "2026-12-18T22:14:37.058Z",
-  "updatedBy" : "agent:antigravity"
+  "updatedAt" : "2026-12-22T19:25:28.916Z",
+  "updatedBy" : "agent:codex"
 }

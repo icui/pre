@@ -36,6 +36,7 @@ final class HostTransferController: ObservableObject, Identifiable {
     @Published private(set) var status = ""
     @Published private(set) var problem: String?
     @Published private(set) var outcome: Outcome?
+    @Published private(set) var recovering = false
     private var work: Task<Void, Never>?
 
     init(window: WorkspaceWindowModel, folder: URL) {
@@ -126,6 +127,7 @@ final class HostTransferController: ObservableObject, Identifiable {
                     }
                 }
                 connection = open
+                open.onRecovery = { [weak self] in self?.recovering = $0 }
                 lap("connect")
                 status = "Sending history and changes…"
                 let report = try await open.send(baseline, project: preview.root.lastPathComponent, root: preview.root)
@@ -340,7 +342,7 @@ struct HostTransferSheet: View {
         HStack {
             if transfer.stage == .sending {
                 ProgressView().controlSize(.small)
-                Text(transfer.status).foregroundStyle(.secondary)
+                Text(transfer.recovering ? "Checking the transfer. The host may still finish." : transfer.status).foregroundStyle(.secondary)
             } else if transfer.stage == .preview {
                 Text("Your branches, index and remotes stay as they are.").font(.caption).foregroundStyle(.secondary)
             }
@@ -349,6 +351,8 @@ struct HostTransferSheet: View {
             case .notRepository:
                 Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("Initialize Git") { transfer.initializeGit() }.keyboardShortcut(.defaultAction)
+            case .sending where transfer.recovering:
+                Button("Stop Waiting") { transfer.cancel(); dismiss() }
             case .loading, .preview, .sending:
                 Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
                     .disabled(transfer.stage == .sending)

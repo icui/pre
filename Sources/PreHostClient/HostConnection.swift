@@ -15,12 +15,15 @@ public struct HostTransferReport: Equatable, Sendable {
 }
 
 public enum HostConnectionError: Error, Equatable, LocalizedError {
+    case uncertain(UUID)
     case closed(String)
     case failure(ServerFailure)
     case unexpected(String)
 
     public var errorDescription: String? {
         switch self {
+        case .uncertain(let id):
+            "Outcome unknown for operation \(id). Pre hasn’t repeated it. Check the host before deciding whether to try again."
         case .closed(let detail): "The connection to Pre Server closed. \(detail)"
         case .failure(.git(let message)), .failure(.worktreeHasWork(let message)): message
         case .failure(let failure): "Pre Server refused: \(failure)"
@@ -35,10 +38,13 @@ public enum HostConnectionError: Error, Equatable, LocalizedError {
 public final class HostConnection {
     public private(set) var bytesSent = 0
     public private(set) var bytesReceived = 0
-    public private(set) var isOpen = true
+    public var isOpen: Bool { replacement?.isOpen ?? channelOpen }
+    private var channelOpen = true
     public private(set) var info: ServerInfo?
     /// The installed server this connection runs: its platform and release.
     public private(set) var artifact: ServerArtifact?
+    /// True while checking a mutation whose acknowledgement was lost.
+    public var onRecovery: ((Bool) -> Void)?
     public var onEvent: ((ProcessRunID, ExecutionEvent) -> Void)?
     /// Called once when the session ends, with its last error output.
     public var onClose: ((String) -> Void)?
@@ -66,6 +72,12 @@ public final class HostConnection {
     private var stderr = Data()
     private var nextID = 0
     private var pending: [Int: CheckedContinuation<ServerMessage.Reply, Error>] = [:]
+
+    public private(set) var cursors: [ProcessRunID: Int] = [:]
+    private var reopen: (() async throws -> HostConnection)?
+    private var policy = ReconnectPolicy()
+    private var replacement: HostConnection?
+    private var closedByClient = false
 
     private init() {}
 
@@ -96,6 +108,10 @@ public final class HostConnection {
                 progress(.starting)
                 try await connection.greet(workspace, expecting: artifact, stall: policy.stallTimeout)
                 connection.artifact = artifact
+                connection.policy = policy
+                connection.reopen = {
+                    try await open(over: transport, artifacts: artifacts, workspace: workspace, policy: policy)
+                }
                 connection.startHeartbeat()
                 return connection
             }
@@ -181,15 +197,20 @@ public final class HostConnection {
 
     /// Send one request and wait for its reply. A failure reply throws.
     @discardableResult
-    public func call(_ op: ServerRequest.Operation) async throws -> ServerMessage.Reply {
+    public func call(_ op: ServerRequest.Operation, operationID: UUID = UUID()) async throws -> ServerMessage.Reply {
+        if let replacement { return try await replacement.call(op, operationID: operationID) }
         guard isOpen, let channel else { throw HostConnectionError.closed(lastError) }
         nextID += 1
         let id = nextID
-        let line = try LineCodec.encode(ServerRequest(id: id, op: op))
+        let line = try LineCodec.encode(ServerRequest(id: id, op: op, operationID: operationID, instance: info?.instance))
         bytesSent += line.count
         let reply = try await withCheckedThrowingContinuation { continuation in
             pending[id] = continuation
             channel.write(line)
+        }
+        if case .unknown = reply {
+            if case .lookup(let key) = op { throw HostConnectionError.uncertain(key) }
+            throw HostConnectionError.uncertain(operationID)
         }
         if case .failure(let reason) = reply { throw HostConnectionError.failure(reason) }
         return reply
@@ -210,7 +231,92 @@ public final class HostConnection {
 
     /// End the session. Runs keep going on the host.
     public func close() {
+        closedByClient = true
+        replacement?.close()
         channel?.close()
+    }
+
+    /// Reuse the original SSH endpoint, account and workspace. Never follow an owner restart.
+    public func reconnect() async throws -> HostConnection {
+        guard let reopen, let expected = info?.instance else { throw HostConnectionError.closed(lastError) }
+        var attempt = 0
+        while true {
+            try Task.checkCancellation()
+            guard !closedByClient else { throw CancellationError() }
+            do {
+                let fresh = try await reopen()
+                guard !closedByClient, !Task.isCancelled else { fresh.close(); throw CancellationError() }
+                guard fresh.info?.instance == expected else {
+                    fresh.close()
+                    throw HostConnectionError.closed("Pre Server restarted. The previous run state is unknown.")
+                }
+                return fresh
+            } catch let error as ServerConnectError where error.recovery == .retryAutomatically {
+                try await Task.sleep(for: policy.delay(afterFailures: attempt, jitter: .random(in: 0..<1)))
+                attempt += 1
+            }
+        }
+    }
+
+    /// Restore a stream from the last event actually delivered, independently of other runs.
+    /// The owner validates the run in this session's workspace before replay.
+    public func resume(_ run: ExecutionRun, after cursor: Int) async throws -> RunInfo {
+        guard case .run(let state) = try await call(.attach(run: run.id, after: cursor)),
+              state.run == run else { throw HostConnectionError.unexpected("run identity") }
+        cursors[run.id] = max(cursor, cursors[run.id, default: 0])
+        return state
+    }
+
+    private func reconnectForLookup() async throws -> HostConnection {
+        let fresh = try await reconnect()
+        fresh.onEvent = { [weak self, weak fresh] run, event in
+            guard let self, let fresh, self.replacement === fresh else { return }
+            self.cursors[run] = fresh.cursors[run]
+            self.onEvent?(run, event)
+        }
+        fresh.onClose = { [weak self, weak fresh] detail in
+            guard let self, let fresh, self.replacement === fresh else { return }
+            self.onClose?(detail)
+        }
+        replacement = fresh
+        return fresh
+    }
+
+    /// A dropped acknowledgement is never permission to repeat a mutation.
+    public func performOnce(_ op: ServerRequest.Operation, operationID key: UUID = UUID()) async throws -> ServerMessage.Reply {
+        try Task.checkCancellation()
+        do { return try await call(op, operationID: key) }
+        catch HostConnectionError.closed {
+            onRecovery?(true)
+            defer { onRecovery?(false) }
+            do {
+                var fresh = try await reconnectForLookup()
+                var pendingReplies = 0
+                var lostLookups = 0
+                while true {
+                    try Task.checkCancellation()
+                    guard !closedByClient else { throw CancellationError() }
+                    do {
+                        let reply = try await fresh.call(.lookup(operation: key))
+                        if reply != .pending { return reply }
+                    } catch HostConnectionError.closed {
+                        // A pending reply confirms connectivity. Back off only for consecutive losses.
+                        if lostLookups > 0 {
+                            try await Task.sleep(for: policy.delay(afterFailures: lostLookups - 1, jitter: .random(in: 0..<1)))
+                        }
+                        lostLookups += 1
+                        fresh = try await reconnectForLookup()
+                        continue
+                    }
+                    lostLookups = 0
+                    let delay = policy.delay(afterFailures: pendingReplies, jitter: .random(in: 0..<1))
+                    try await Task.sleep(for: min(.seconds(2), delay))
+                    pendingReplies += 1
+                }
+            } catch is CancellationError { throw CancellationError() }
+            catch HostConnectionError.failure(let reason) { throw HostConnectionError.failure(reason) }
+            catch { throw HostConnectionError.uncertain(key) }
+        }
     }
 
     /// Send the baseline's objects the host's checkout of this workspace doesn't have yet and
@@ -223,10 +329,10 @@ public final class HostConnection {
         var offset = 0
         while offset < bundle.count {
             let end = min(offset + ServerProtocol.maxChunk, bundle.count)
-            try await call(.upload(transfer: transfer, chunk: bundle.subdata(in: offset..<end)))
+            _ = try await performOnce(.upload(transfer: transfer, chunk: bundle.subdata(in: offset..<end)))
             offset = end
         }
-        guard case .project(let host) = try await call(.importSnapshot(transfer: transfer, baseline: baseline, size: bundle.count,
+        guard case .project(let host) = try await performOnce(.importSnapshot(transfer: transfer, baseline: baseline, size: bundle.count,
                                                                        project: project)) else {
             throw HostConnectionError.unexpected("importSnapshot")
         }
@@ -236,7 +342,7 @@ public final class HostConnection {
     /// Rebuild a sent baseline in a new isolated worktree on the host, verified there.
     /// Returns the worktree's path on the host.
     public func prepare(_ worktree: Worktree, baseline: GitBaseline) async throws -> String {
-        guard case .prepared(let path) = try await call(.prepare(worktree: worktree, snapshot: baseline.snapshot)) else {
+        guard case .prepared(let path) = try await performOnce(.prepare(worktree: worktree, snapshot: baseline.snapshot)) else {
             throw HostConnectionError.unexpected("prepare")
         }
         return path
@@ -261,6 +367,7 @@ public final class HostConnection {
     }
 
     private func handle(_ event: ServerChannelEvent) {
+        guard channelOpen else { return }
         switch event {
         case .stdout(let data): receive(data)
         case .stderr(let data): stderr.append(data)
@@ -297,7 +404,10 @@ public final class HostConnection {
                 guard !line.isEmpty, let message = try? JSONDecoder().decode(ServerMessage.self, from: line) else { continue }
                 switch message {
                 case .reply(let id, let reply): pending.removeValue(forKey: id)?.resume(returning: reply)
-                case .event(let run, let event): onEvent?(run, event)
+                case .event(let run, let sequence, let event):
+                    guard isOpen, sequence > cursors[run, default: 0] else { continue }
+                    cursors[run] = sequence
+                    onEvent?(run, event)
                 }
             }
         }
@@ -309,8 +419,8 @@ public final class HostConnection {
     }
 
     private func finished(_ end: ServerChannelEnd) {
-        guard isOpen else { return }
-        isOpen = false
+        guard channelOpen else { return }
+        channelOpen = false
         heartbeat?.cancel()
         let error: ServerConnectError = switch end {
         case .failed(let error): error

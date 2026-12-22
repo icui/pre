@@ -28,6 +28,9 @@ final class RunProofController: ObservableObject, Identifiable {
     @Published private(set) var check: SnapshotTransfer.ApplyCheck?
     @Published private(set) var busy = false
     private var connection: HostConnection?
+    @Published private(set) var recovering = false
+    private var owner: UUID?
+    private var cursor = 0
     private var baseline: GitBaseline?
     private var result: RunResult?
 
@@ -89,15 +92,18 @@ final class RunProofController: ObservableObject, Identifiable {
                 echo "Waiting \(Self.fixtureDelay) s before editing $1…"; sleep \(Self.fixtureDelay)
                 printf '\\nEdited on the host by run %s.\\n' "$2" >> "$1"; echo "Changed $1."
                 """, "sh", file, String(UUID().uuidString.prefix(8))]
-            guard case .run(let info) = try await connection.call(.start(worktree: worktree, argv: argv)) else { return }
+            guard case .run(let info) = try await connection.performOnce(.start(worktree: worktree, argv: argv)) else { return }
+            connected = connection.isOpen
+            owner = connection.info?.instance
             run = info.run.id
             lap("Started run \(info.run.id.rawValue.uuidString.prefix(8))")
-            try await attach(connection, to: info.run.id)
-            stage = .running
-            status = "Running on the host. Disconnect to leave it running there."
+            try await attach(connection, to: info.run)
         }
         // A failure after the run started leaves Reattach to pick it up.
-        if problem != nil { stage = run == nil ? .preview : .running }
+        if problem != nil {
+            connection?.close()
+            stage = run == nil ? .preview : .running
+        }
     }
 
     func disconnect() {
@@ -108,10 +114,13 @@ final class RunProofController: ObservableObject, Identifiable {
         guard let run else { return }
         await perform("Reconnecting…") {
             let connection = try await open()
-            guard case .runs(let runs) = try await connection.call(.runs) else { return }
-            log.append("Reconnected; the host lists \(runs.count) run\(runs.count == 1 ? "" : "s") for this workspace")
-            output = ""
-            try await attach(connection, to: run)
+            guard connection.info?.instance == owner,
+                  case .runs(let runs) = try await connection.call(.runs),
+                  let state = runs.first(where: { $0.run.id == run }) else {
+                connection.close()
+                throw HostConnectionError.closed("The original run is unavailable. Its outcome is unknown.")
+            }
+            try await attach(connection, to: state.run)
         }
     }
 
@@ -168,27 +177,39 @@ final class RunProofController: ObservableObject, Identifiable {
             if case .installing(let artifact) = stage { self?.log.append("Installing Pre Server \(artifact.release) for \(artifact.platform)…") }
         }
         self.connection = connection
+        connection.onRecovery = { [weak self] in self?.recovering = $0 }
         connected = true
         connection.onClose = { [weak self, weak connection] detail in
             guard let self, self.connection === connection else { return }
             self.connected = false
+            if self.stage == .running { self.status = "Disconnected. The run may still be running on the host." }
             self.log.append("Disconnected. \(detail)")
         }
         return connection
     }
 
-    private func attach(_ connection: HostConnection, to run: ProcessRunID) async throws {
-        connection.onEvent = { [weak self] id, event in
-            guard let self, id == run else { return }
+    private func attach(_ connection: HostConnection, to run: ExecutionRun) async throws {
+        connection.onEvent = { [weak self, weak connection] id, event in
+            guard let self, let connection, self.connection === connection, id == run.id else { return }
+            cursor = connection.cursors[id] ?? cursor
             switch event {
             case .output(_, let data), .pty(let data): output += String(decoding: data, as: UTF8.self)
-            case .finished(let outcome):
-                self.outcome = outcome
-                if stage == .running { stage = .finished }
-                status = "The run ended: \(outcome). Retrieve its result to review."
+            case .finished(let outcome): finished(outcome)
             }
         }
-        try await connection.call(.attach(run: run))
+        let state = try await connection.resume(run, after: cursor)
+        if state.gap { log.append("Some earlier output expired on the host.") }
+        if let result = state.outcome ?? outcome { finished(result) }
+        else {
+            stage = .running
+            status = "Running on the host. Disconnect to leave it running there."
+        }
+    }
+
+    private func finished(_ result: ProcessOutcome) {
+        outcome = result
+        stage = .finished
+        status = "The run ended with \(result). Retrieve its result to review."
     }
 
     private func perform(_ message: String, _ body: @MainActor () async throws -> Void) async {
@@ -219,7 +240,7 @@ struct RunProofSheet: View {
                     .textSelection(.enabled)
             }
             HStack {
-                Text(proof.status).font(.callout).foregroundStyle(.secondary)
+                Text(proof.recovering ? "Checking the request. The host may still finish." : proof.status).font(.callout).foregroundStyle(.secondary)
                 if proof.busy { ProgressView().controlSize(.small) }
                 Spacer()
                 buttons
@@ -282,7 +303,7 @@ struct RunProofSheet: View {
             Button("Approve and Run") { Task { await proof.approve() } }
                 .keyboardShortcut(.defaultAction).disabled(proof.busy || proof.fixtureFile == nil)
         case .working:
-            EmptyView()
+            if proof.recovering { Button("Stop Waiting") { dismiss() } }
         case .running, .finished:
             // Closing leaves the run on the host.
             Button("Close", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)

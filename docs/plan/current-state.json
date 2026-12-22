@@ -4,7 +4,7 @@
   ],
   "next" : "",
   "schemaVersion" : 1,
-  "summary" : "Steps 16, 17, 18, 1 and 19 are done for builds, shared execution and local folders. Steps 20, 38, 21, 22, 11 and 23 are also done for server deployment, localhost SSH, Mac and iPad connections and simulator Git validation.\n\nStep 3 is done: the Mac editor and every Mac text view run on TextKit 2, and unsaved edits are recovered after a crash. The iPad keeps the TextKitLab prototype and switches editors only after step 41.\n\nStep 2 is started. Both prerequisites are done. Shared workspace UI, command routing and iPad pane navigation are committed. Cross-client interaction checks remain unconfirmed. Step 24 owns gesture parity.\n\nHardware checks remain separate. Step 39 covers installation and Files, 40 Git storage before 12, 41 TextKit measurements before the iPad editor switch, 42 SSH reconnect and 43–45 interaction, Git and release checks. Step 46 is optional. Keep 14 deferred pending a pass and separate decision. Preserve the localhost proof in 38 and local isolation in 37 before production transfer in 31. Step 29 captures changes and 36 applies them.",
-  "updatedAt" : "2026-12-20T21:30:50.259Z",
-  "updatedBy" : "agent:claude"
+  "summary" : "Mac and iPad share workspace navigation, gestures and task controls. Local editing, Git, server deployment, approved transfers and managed worktrees are complete for the current development targets. Physical iPad checks remain separate in steps 39–45. Keep step 14 deferred pending a pass and separate decision.\n\nStep 25 verified recovery after lost acknowledgements, independent replay and retained results. The Mac run recovered in 291–797 ms through a warm Linux relay after disconnect detection. Linux accepts transfers but does not yet advertise task execution. Direct Linux run latency remains unverified. See docs/remote-recovery-validation.md.",
+  "updatedAt" : "2026-12-22T19:32:52.986Z",
+  "updatedBy" : "human"
 }

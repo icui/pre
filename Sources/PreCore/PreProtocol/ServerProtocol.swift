@@ -8,7 +8,7 @@ import Foundation
 /// every release must keep their wire shape unchanged, because a new bridge uses them to judge
 /// an owner from another release before anything else is negotiated.
 public enum ServerProtocol {
-    public static let version = 7
+    public static let version = 8
     public static let serverVersion = "0.4.0-dev"
     /// Largest `upload` chunk and `retrieve` bundle, so every line stays under the owner's 4 MB limit.
     public static let maxChunk = 1024 * 1024
@@ -47,6 +47,8 @@ public struct CommitID: Hashable, Codable, Sendable, CustomStringConvertible {
 /// is checked against that workspace.
 public struct ServerRequest: Codable, Equatable, Sendable {
     public let id: Int
+    public let operationID: UUID
+    public let instance: UUID?
     public let op: Operation
 
     public enum Operation: Codable, Equatable, Sendable {
@@ -71,12 +73,13 @@ public struct ServerRequest: Codable, Equatable, Sendable {
         /// checkout for `worktree`, and verify them before replying `prepared`.
         case prepare(worktree: Worktree, snapshot: CommitID)
         /// Start a noninteractive task in the worktree's prepared checkout. `argv[0]` must be
-        /// an absolute executable path. A checkout holds at most one run.
+        /// an absolute executable path. Each run has its own cursor and captured result.
         case start(worktree: Worktree, argv: [String])
         /// Runs in this session's workspace.
         case runs
         /// Replay retained output, then stream live events for this run on this connection.
-        case attach(run: ProcessRunID)
+        case attach(run: ProcessRunID, after: Int = 0)
+        case lookup(operation: UUID)
         case detach(run: ProcessRunID)
         case stop(run: ProcessRunID)
         case cloneProjects
@@ -98,7 +101,9 @@ public struct ServerRequest: Codable, Equatable, Sendable {
         case promoteWorktree(worktree: String, branch: String, base: CommitID?)
     }
 
-    public init(id: Int, op: Operation) {
+    public init(id: Int, op: Operation, operationID: UUID = UUID(), instance: UUID? = nil) {
+        self.operationID = operationID
+        self.instance = instance
         self.id = id
         self.op = op
     }
@@ -109,13 +114,15 @@ public struct ServerInfo: Codable, Equatable, Sendable {
     public let release: String
     public let version: String
     public let protocolVersion: Int
+    public let instance: UUID
     public let capabilities: [RunKind]
     public let pid: Int32
 
-    public init(release: String, version: String, protocolVersion: Int, capabilities: [RunKind], pid: Int32) {
+    public init(instance: UUID, release: String, version: String, protocolVersion: Int, capabilities: [RunKind], pid: Int32) {
         self.release = release
         self.version = version
         self.protocolVersion = protocolVersion
+        self.instance = instance
         self.capabilities = capabilities
         self.pid = pid
     }
@@ -167,11 +174,37 @@ public enum ActivationReport: Codable, Equatable, Sendable {
     case failed(reason: String)
 }
 
+/// An unanswered request survives output eviction. Only its issuing run can resolve it.
+public struct RunApproval: Codable, Equatable, Sendable {
+    public let id: String
+    public let summary: String
+    public let detail: String?
+
+    public init(id: String, summary: String, detail: String? = nil) {
+        self.id = id
+        self.summary = summary
+        self.detail = detail
+    }
+}
+
 public struct RunInfo: Codable, Equatable, Sendable {
     public let run: ExecutionRun
     public let outcome: ProcessOutcome?
 
-    public init(run: ExecutionRun, outcome: ProcessOutcome?) {
+    public enum Capture: Codable, Equatable, Sendable {
+        case waiting, capturing, ready(CommitID), failed(String)
+    }
+    public let approvals: [RunApproval]
+    public let capture: Capture
+    public let cursor: Int
+    public let gap: Bool
+
+    public init(run: ExecutionRun, outcome: ProcessOutcome?, capture: Capture = .waiting,
+                cursor: Int = 0, gap: Bool = false, approvals: [RunApproval] = []) {
+        self.approvals = approvals
+        self.capture = capture
+        self.cursor = cursor
+        self.gap = gap
         self.run = run
         self.outcome = outcome
     }
@@ -215,9 +248,11 @@ public enum ServerFailure: Error, Codable, Equatable, Sendable {
 
 public enum ServerMessage: Codable, Equatable, Sendable {
     case reply(id: Int, reply: Reply)
-    case event(run: ProcessRunID, event: ExecutionEvent)
+    case event(run: ProcessRunID, sequence: Int, event: ExecutionEvent)
 
     public enum Reply: Codable, Equatable, Sendable {
+        case pending
+        case unknown
         case cloneProjects(paths: [String])
         case cloneSource(source: CloneSource)
         case cloneChunk(data: Data)

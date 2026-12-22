@@ -42,6 +42,7 @@ final class IPadHostTransferController: ObservableObject, Identifiable {
     @Published private(set) var status = ""
     @Published private(set) var problem: String?
     @Published private(set) var outcome: Outcome?
+    @Published private(set) var recovering = false
     private var work: Task<Void, Never>?
 
     init(model: IPadModel, hosts: HostsModel, folder: URL) {
@@ -140,6 +141,7 @@ final class IPadHostTransferController: ObservableObject, Identifiable {
                     }
                 }
                 connection = open
+                open.onRecovery = { [weak self] in self?.recovering = $0 }
                 lap("connect")
                 status = "Sending history and changes…"
                 let root = preview.root
@@ -206,7 +208,9 @@ struct IPadHostTransferSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    if transfer.stage != .done {
+                    if transfer.recovering {
+                        Button("Stop Waiting") { transfer.cancel(); dismiss() }
+                    } else if transfer.stage != .done {
                         Button("Cancel") { dismiss() }
                             .disabled(transfer.stage == .sending)
                     }
@@ -248,7 +252,7 @@ struct IPadHostTransferSheet: View {
             Section {
                 HStack(spacing: 10) {
                     ProgressView()
-                    Text(transfer.status).foregroundStyle(.secondary)
+                    Text(transfer.recovering ? "Checking the transfer. The host may still finish." : transfer.status).foregroundStyle(.secondary)
                 }
             }
         }

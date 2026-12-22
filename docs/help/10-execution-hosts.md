@@ -66,6 +66,10 @@ Hosts work on Git copies of your workspace; Pre never copies folders or edits fi
 
 Ignored files, the `.pre` folder, Git settings, remotes and credentials are never sent. A link is sent as a link; a target outside the repository stays on this Mac. Click **Send**. Pre sends only the Git objects the host doesn't have yet, then the host rebuilds the same HEAD, staged changes and files in a separate worktree and checks them before reporting **Ready**. Your branches, index, remotes and files don't change; the approved version is kept under a private `refs/pre/snapshots/` ref that branch lists and pushes ignore.
 
+If SSH disconnects while sending or preparing the copy, Pre reconnects and keeps checking while the request is pending. Choose **Stop Waiting** to close the sheet. The host may still finish. If you stop waiting or see **Outcome unknown**, check the host’s worktrees before choosing **Send** again to avoid creating another copy.
+
+In **Prototype → Localhost Run Proof**, choose **Disconnect** to leave the fixture running. **Reattach** picks up after the last output you saw and checks the run’s status. The log warns you if older output expired. When the run finishes, choose **Retrieve Result** to review it.
+
 If the folder isn't a Git repository yet, Pre offers **Initialize Git**. That only runs `git init`: nothing is committed, and a repository with no commits can be sent as it is.
 
 Pre refuses, with the reason, a repository it can't send faithfully: unresolved conflicts, a merge or rebase in progress, submodules, a shallow or partial clone, or SHA-256 object names.
