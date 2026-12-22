@@ -93,6 +93,7 @@ struct ExecutionWorktreesSection: View {
     let openWindow: OpenWindowAction
     @ObservedObject private var hosts = ExecutionHostsModel.shared
     @ObservedObject private var leases = RunWorktreeLeases.shared
+    @ObservedObject private var destinations = RunDestinations.shared
 
     init(state: ExecutionWorktreesState, window: WorkspaceWindowModel, repo: GitWorkspace, openWindow: OpenWindowAction) {
         self.state = state

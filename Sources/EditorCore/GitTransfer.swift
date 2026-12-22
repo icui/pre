@@ -277,10 +277,20 @@ public struct HostProjectIDs: Codable, Equatable, Sendable {
         AppSupport.folder().appending(path: "HostProjects.json", directoryHint: .notDirectory)
     }
 
+    private static func key(for root: URL) -> String {
+        #if os(iOS)
+        // iPadOS moves the app's own folder when it updates or reinstalls the app.
+        let home = URL(filePath: NSHomeDirectory(), directoryHint: .isDirectory).resolvingSymlinksInPath().path
+        let path = root.resolvingSymlinksInPath().path
+        if path.hasPrefix(home + "/") { return "~" + path.dropFirst(home.count) }
+        #endif
+        return FileNode.canonical(root).path
+    }
+
     /// The identity for `root`, made and saved the first time.
     public static func identity(for root: URL, in url: URL = defaultURL()) throws -> Identity<Workspace> {
         var store = (try? JSONDecoder().decode(HostProjectIDs.self, from: Data(contentsOf: url))) ?? HostProjectIDs()
-        let key = FileNode.canonical(root).path
+        let key = key(for: root)
         if let id = store.projects[key] { return Identity(id) }
         let id = UUID()
         store.projects[key] = id

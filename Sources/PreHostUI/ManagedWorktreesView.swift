@@ -194,6 +194,10 @@ public struct ManagedWorktreesList<Extra: View>: View {
         }
         .alert("Keep as Regular Worktree", isPresented: isSet(\.promoting), presenting: model.promoting) { worktree in
             TextField("New branch name", text: $model.branch)
+                .autocorrectionDisabled()
+                #if os(iOS)
+                .textInputAutocapitalization(.never)
+                #endif
             Button("Keep") { model.confirmPromotion(worktree) }
             Button("Cancel", role: .cancel) {}
         } message: { worktree in

@@ -128,6 +128,8 @@ public struct TerminalSession: Identifiable, Equatable, Sendable {
     }
 
     public var isRunning: Bool { state == .busy }
+    /// Its process still exists, also while a shell waits at its prompt.
+    public var isAlive: Bool { if case .exited = state { false } else { true } }
 
     /// When the process ends: a shell the user ends leaves the sidebar; a command that ends
     /// on its own stays, marked Exited with its code (DESIGN.md Terminal lifetime).
