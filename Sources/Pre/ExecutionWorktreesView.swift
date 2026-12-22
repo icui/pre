@@ -144,7 +144,11 @@ struct ExecutionWorktreesSection: View {
                 }
                 ForEach(hosts.list.hosts) { host in
                     Divider()
-                    ManagedWorktreesList(model: state.hostModel(host, for: window))
+                    ManagedWorktreesList(model: state.hostModel(host, for: window)) { worktree in
+                        if worktree.problem == nil {
+                            Button("Open Terminal Here…") { window.showTerminalOptions(hostID: host.id, joining: worktree.id) }
+                        }
+                    }
                 }
             }
         }
@@ -165,7 +169,7 @@ struct ExecutionWorktreesSection: View {
             reloadLocal()
         }
         Button("Open Terminal Here") {
-            window.newTerminal(in: folder)
+            if let record = window.worktreeManager?.record(worktree.id) { window.newTerminal(inWorktree: record) }
             reloadLocal()
         }
     }

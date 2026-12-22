@@ -26,6 +26,7 @@ struct PreiPadApp: App {
         if !TextKitLab.enabled { hosts.connectSelected() }
         model.hosts = hosts
         TaskProbe.runIfRequested(model)
+        TerminalProbe.runIfRequested(model, hosts)
         _hosts = StateObject(wrappedValue: hosts)
     }
 
@@ -58,6 +59,7 @@ struct IPadCommands: Commands {
         }
         CommandGroup(after: .sidebar) {
             Divider()
+            button(.newTerminalWithOptions)
             button(.unifiedInput)
             button(.findInFiles)
             button(.togglePreview)

@@ -16,6 +16,24 @@ In a terminal popup, **New Terminal** opens the shell in the same popup. Any pre
 
 With the on-device model on, a finished command or a closed shell gets a short title from the commands it ran. The title replaces the terminal's name in the sidebar, Past Terminals and the chat Context picker once you move focus and the pointer out of the sidebar.
 
+### Terminals in a worktree or on a host
+
+Choose **Workspace → New Terminal with Options…** (on iPad, **Workspace (⋯) → New Terminal…**) and pick:
+
+- **Open on**: this Mac, or a host from **Settings → Hosts**. The iPad has no local shell, so it lists hosts only.
+- **Folder**: the current workspace (this Mac only), a **New Worktree**, or **Join** a worktree a task already uses. Joining opens it exactly as it is. On a host you can also **Reattach** to a shell that's still running there.
+
+A new worktree on a host sends your project first: check what goes, then choose **Send and Open Terminal**. **Open Terminal Here** in the worktree lists does the same as Join.
+
+A strip above a host terminal shows the host, the shell's current folder, and the running command or the connection's state.
+
+- **The shell belongs to the host.** Closing the window, quitting Pre, sleep and a lost connection only detach. Pre reconnects and continues after the last output you saw. Nothing typed while disconnected is sent later. If the connection drops while you type, Pre says your last input may not have arrived and doesn't repeat it.
+- **Long output.** The host keeps the last 2 MB for reattaching. The strip says so when earlier output is missing.
+- **Ending it.** Type `exit`, or close the terminal on the Mac (on iPad, choose **Close** on its sidebar row; closing its pane only hides it). Pre asks first if a command is still running, also for a terminal you haven’t opened since launch. If the host can't be reached, you can keep the terminal listed or remove it from Pre.
+- **Its files stay.** A worktree you opened a terminal in is marked **Kept** until you release or remove it. Edits stay in it and are never copied into your workspace by themselves.
+
+A terminal uses your account on that computer. The worktree is where it starts, not a limit on what it can change.
+
 ## Define a task
 
 Choose **Workspace → Tasks → Configure Tasks** to add a task in the form editor, or **Workspace → Tasks → Edit Workspace Tasks** to edit `.pre/tasks.json` directly. Workspace tasks override global tasks with the same label.

@@ -116,7 +116,7 @@ extension WorkspaceWindowModel {
         showTerminalReturn = from.map { ($0, responder) }
     }
 
-    private func show(_ id: SmartEntry.ID, splitting edge: MainAreaLayout.Edge? = nil, asPopup: Bool? = nil) {
+    func show(_ id: SmartEntry.ID, splitting edge: MainAreaLayout.Edge? = nil, asPopup: Bool? = nil) {
         guard let session = terminals.session(id) else { return }
         showSession(session.entry, launcher: SmartEntry.terminalLauncherID, splitting: edge, asPopup: asPopup)
         focusTerminal(id)
@@ -153,6 +153,7 @@ extension WorkspaceWindowModel {
 
     /// Ends the shell and removes its panes. A pane close can reopen the saved transcript.
     func closeTerminal(_ id: SmartEntry.ID, rememberingPane pane: MainAreaLayout.PaneID? = nil) {
+        if terminals.session(id)?.host != nil { return endHostTerminal(id) }
         if let controller = terminalControllers[id], let session = terminals.session(id),
            settings.int(for: .terminalHistoryLimit) > 0 {
             let exitCode: Int32? = if case .exited(let code) = session.state { code } else { nil }
@@ -172,6 +173,10 @@ extension WorkspaceWindowModel {
         }
         terminalControllers.removeValue(forKey: id)?.close()
         commandAdditions.removeValue(forKey: id)
+        removeTerminalEntry(id)
+    }
+
+    func removeTerminalEntry(_ id: SmartEntry.ID) {
         guard terminals.session(id) != nil else { return }
         clearClosingRow(id)
         var area = self.area
@@ -222,11 +227,15 @@ extension WorkspaceWindowModel {
         }
     }
 
+    /// The window is closing or Pre is quitting. Host terminals only detach: they keep running,
+    /// and stay listed and in their panes for next time.
     func closeAllTerminals() {
-        for id in terminals.sessions.map(\.id) { closeTerminal(id) }
+        for session in terminals.sessions {
+            if session.host == nil { closeTerminal(session.id) } else { terminalControllers[session.id]?.close() }
+        }
     }
 
-    var busyTerminals: [TerminalSession] { terminals.busy }
+    var busyTerminals: [TerminalSession] { terminals.busyHere }
 
     /// Asks before ending running terminal commands, running tasks or chats' background work. `terminate` runs only on confirmation.
     func confirmTerminate(_ ids: [SmartEntry.ID], scope: UnsavedChanges.Scope, terminate: @escaping () -> Void) {

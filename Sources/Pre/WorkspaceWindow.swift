@@ -1,5 +1,6 @@
 import Combine
 import EditorCore
+import PreHostUI
 import PreWorkspaceUI
 import SwiftUI
 
@@ -210,6 +211,7 @@ final class WorkspaceWindowModel: ObservableObject {
     @Published var runOptions: RunOptionsController?
     /// Workspace › Tasks › Send to Host… (step 31).
     @Published var hostTransfer: HostTransferController?
+    @Published var terminalOptions: TerminalOptionsModel?
     /// Files each worktree build entry's last run changed relative to its baseline.
     @Published var taskWorktreeEdits: [SmartEntry.ID: [String]] = [:]
     var directWorktrees: [URL: Worktree] = [:]
@@ -2096,6 +2098,7 @@ final class WorkspaceWindowModel: ObservableObject {
         window?.representedURL = main
         restoreWorkspaceSize()
         refreshGit()
+        restoreHostTerminals(main: main)
         restoreArea(main: main)
         restoreDrafts(main: main)
         reconcileChatAutoArchive()
@@ -2871,6 +2874,7 @@ struct WorkspaceWindow: View {
         .sheet(item: $model.runProof) { RunProofSheet(proof: $0) }
         .sheet(item: $model.runOptions) { RunOptionsSheet(options: $0) }
         .sheet(item: $model.hostTransfer) { HostTransferSheet(transfer: $0) }
+        .sheet(item: $model.terminalOptions) { TerminalOptionsSheet(options: $0) }
         // Selecting an entry opens it at its kind's default location.
         .onChange(of: model.selection) {
             if let id = model.selection, let entry = model.entry(id: id) {

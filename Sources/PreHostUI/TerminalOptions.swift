@@ -1,0 +1,309 @@
+import PreCore
+import PreHostClient
+import SwiftUI
+
+/// New Terminal with Options: which machine and which copy of the project a shell opens in, or
+/// a shell already running on a host to come back to.
+@MainActor
+public final class TerminalOptionsModel: ObservableObject, Identifiable {
+    public enum Folder: Hashable, Sendable {
+        case current, newWorktree, join(String), reattach(ProcessRunID)
+    }
+
+    public enum Choice {
+        case local(Folder)
+        /// The project is sent first, with its own approval.
+        case newOnHost(UUID)
+        /// Running, over a connection it can keep using.
+        case attach(HostTerminalRecord, HostConnection)
+    }
+
+    /// Nil is this device.
+    @Published public var hostID: UUID? { didSet { if hostID != oldValue { load() } } }
+    @Published public var folder: Folder
+    @Published public private(set) var worktrees: [ManagedWorktreeStatus] = []
+    @Published public private(set) var running: [RunInfo] = []
+    @Published public private(set) var isLoading = false
+    @Published public private(set) var isOpening = false
+    @Published public private(set) var problem: String?
+
+    public let hosts: [ExecutionHostProfile]
+    let localWorktrees: (() async throws -> [ManagedWorktreeStatus])?
+    let hasGit: Bool
+    private let backend: any HostBackend
+    private let project: () throws -> Identity<Workspace>
+    private let shown: Set<ProcessRunID>
+    private let choose: (Choice) -> Void
+    private let preferred: String?
+    private var connection: HostConnection?
+    private var work: Task<Void, Never>?
+    private var isClosed = false
+
+    /// `localWorktrees` lists this device's copies, or is nil where nothing runs locally (iPad).
+    /// `shown` are the host terminals already open here. `joining` preselects a worktree.
+    public init(hosts: HostsModel, hostID: UUID?, joining: String? = nil, hasGit: Bool, shown: Set<ProcessRunID>,
+                localWorktrees: (() async throws -> [ManagedWorktreeStatus])? = nil,
+                project: @escaping () throws -> Identity<Workspace>, choose: @escaping (Choice) -> Void) {
+        self.hosts = hosts.list.hosts
+        backend = hosts.backend
+        self.hasGit = hasGit
+        self.shown = shown
+        self.localWorktrees = localWorktrees
+        self.project = project
+        self.choose = choose
+        preferred = joining
+        let place = hostID ?? (localWorktrees == nil ? hosts.list.hosts.first?.id : nil)
+        self.hostID = place
+        folder = place == nil ? .current : .newWorktree
+        load()
+    }
+
+    public var host: ExecutionHostProfile? { hosts.first { $0.id == hostID } }
+
+    public var canOpen: Bool {
+        guard !isOpening, hostID == nil || host != nil else { return false }
+        switch folder {
+        case .current: return hostID == nil && localWorktrees != nil
+        case .newWorktree: return hasGit || hostID != nil
+        case .join, .reattach: return !isLoading
+        }
+    }
+
+    public func load() {
+        work?.cancel()
+        close()
+        isClosed = false
+        problem = nil
+        worktrees = []
+        running = []
+        folder = hostID == nil && localWorktrees != nil ? .current : .newWorktree
+        // Without Git there are no copies yet. Send to Host offers to initialize it.
+        guard hasGit, hostID == nil || host != nil else { isLoading = false; return }
+        isLoading = true
+        let host = host
+        work = Task { [weak self] in
+            guard let self else { return }
+            do {
+                if let host {
+                    let open = try await backend.open(host, workspace: project()) { _ in }
+                    guard !Task.isCancelled, !isClosed else { return open.close() }
+                    connection = open
+                    let list = try await open.worktrees()
+                    guard case .runs(let runs) = try await open.call(.runs) else { throw HostConnectionError.unexpected("runs") }
+                    guard !Task.isCancelled else { return }
+                    worktrees = list.filter { $0.problem == nil }
+                    running = runs.filter { $0.terminal != nil && $0.outcome == nil && !self.shown.contains($0.run.id) }
+                } else {
+                    let list = try await localWorktrees?() ?? []
+                    guard !Task.isCancelled else { return }
+                    worktrees = list.filter { $0.problem == nil }
+                }
+                if let preferred, worktrees.contains(where: { $0.id == preferred }) { folder = .join(preferred) }
+            } catch {
+                guard !Task.isCancelled else { return }
+                problem = error.localizedDescription
+            }
+            isLoading = false
+        }
+    }
+
+    public func open() {
+        guard canOpen else { return }
+        guard let host else { return choose(.local(folder)) }
+        problem = nil
+        switch folder {
+        case .current: return
+        case .newWorktree:
+            close()
+            choose(.newOnHost(host.id))
+        case .reattach(let id):
+            guard let info = running.first(where: { $0.run.id == id }), let connection, let instance = connection.info?.instance else { return load() }
+            hand(over: HostTerminalRecord(hostID: host.id, hostName: host.name, instance: instance, run: info.run,
+                                          path: path(of: info) ?? info.terminal?.directory ?? ""), connection)
+        case .join(let id):
+            guard let status = worktrees.first(where: { $0.id == id }), let value = UUID(uuidString: id), let connection else { return load() }
+            isOpening = true
+            work = Task { [weak self] in
+                guard let self else { return }
+                do {
+                    let tree = Worktree(id: Identity(value), workspace: try project(), host: Identity(host.id))
+                    hand(over: try await RemoteTerminal.start(in: tree, path: status.path, host: host, over: connection), connection)
+                } catch {
+                    problem = error.localizedDescription
+                }
+                isOpening = false
+                if isClosed { close() }
+            }
+        }
+    }
+
+    private func hand(over record: HostTerminalRecord, _ connection: HostConnection) {
+        self.connection = nil
+        choose(.attach(record, connection))
+    }
+
+    /// The sheet went away. A shell being opened right then is still handed over.
+    public func close() {
+        isClosed = true
+        guard !isOpening else { return }
+        connection?.close()
+        connection = nil
+    }
+
+    func path(of info: RunInfo) -> String? {
+        worktrees.first { $0.id == info.run.worktree.id.value.uuidString.lowercased() }?.path
+    }
+}
+
+/// The sheet's fields, for a Mac form or an iPad one. Buttons belong to each app's sheet.
+public struct TerminalOptionsFields: View {
+    @ObservedObject var options: TerminalOptionsModel
+
+    public init(_ options: TerminalOptionsModel) { self.options = options }
+
+    private typealias Picks = DestinationPicker<UUID?, TerminalOptionsModel.Folder>
+
+    public var body: some View {
+        Picks("Open on", places: places, place: $options.hostID,
+              "Folder", folders: folders, folder: $options.folder)
+            .disabled(options.isOpening)
+    }
+
+    private var places: [Picks.Choice<UUID?>] {
+        (options.localWorktrees == nil ? [] : [.init("This Mac", nil)]) + options.hosts.map { .init($0.name, $0.id) }
+    }
+
+    private var folders: [[Picks.Choice<TerminalOptionsModel.Folder>]] {
+        var fresh: [Picks.Choice<TerminalOptionsModel.Folder>] = []
+        if options.hostID == nil, options.localWorktrees != nil { fresh.append(.init("Current Workspace", .current)) }
+        if options.hasGit || options.hostID != nil { fresh.append(.init("New Worktree", .newWorktree)) }
+        return [fresh,
+                options.running.map { info in
+                    .init("Reattach to \(info.terminal?.foreground ?? "shell") in \(info.run.worktree.id.value.uuidString.lowercased().prefix(8))",
+                          .reattach(info.run.id))
+                },
+                options.worktrees.map { .init("Join \($0.id.prefix(8)) · \($0.label)", .join($0.id)) }]
+    }
+}
+
+/// What the choice means, under the fields.
+public struct TerminalOptionsDetails: View {
+    @ObservedObject var options: TerminalOptionsModel
+
+    public init(_ options: TerminalOptionsModel) { self.options = options }
+
+    public var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if options.isLoading {
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.small)
+                    Text("Looking for worktrees on \(options.host?.name ?? "this Mac")…")
+                }
+                .foregroundStyle(.secondary)
+            }
+            if options.hosts.isEmpty, options.localWorktrees == nil {
+                Text("Add and verify a host in Hosts first.").foregroundStyle(.secondary)
+            } else {
+                Text(explanation).foregroundStyle(.secondary)
+                if let path { Text(path).font(.callout.monospaced()).textSelection(.enabled) }
+                if let host = options.host {
+                    Text("The shell uses your account on \(host.name) and can change any file it can. It keeps running there when you disconnect.")
+                        .foregroundStyle(.secondary)
+                }
+            }
+            if let problem = options.problem {
+                HStack(alignment: .firstTextBaseline) {
+                    Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.red).textSelection(.enabled)
+                    Button("Retry") { options.load() }.controlSize(.small)
+                }
+            }
+        }
+        .font(.callout)
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityIdentifier("PreTerminalDestination")
+    }
+
+    private var path: String? {
+        switch options.folder {
+        case .join(let id): options.worktrees.first { $0.id == id }?.path
+        case .reattach(let id):
+            options.running.first { $0.run.id == id }.flatMap { $0.terminal?.directory ?? options.path(of: $0) }
+        default: nil
+        }
+    }
+
+    private var explanation: String {
+        switch options.folder {
+        case .current: return "Opens in the workspace folder and can change its files."
+        case .newWorktree:
+            return options.host.map { "Sends a copy of this project to \($0.name) after you approve what goes, then opens a shell in it." }
+                ?? "Copies HEAD and your changes into a separate worktree and opens a shell in it. Your files stay as they are."
+        case .join(let id):
+            let status = options.worktrees.first { $0.id == id }
+            return "Opens in this worktree exactly as it is. " + (status.map { $0.summary + "." } ?? "")
+        case .reattach: return "Continues this shell where it is."
+        }
+    }
+}
+
+/// Above a host terminal: which machine and folder it's in, and anything wrong with the connection.
+public struct HostTerminalBar: View {
+    @ObservedObject var remote: RemoteTerminal
+
+    public init(_ remote: RemoteTerminal) { self.remote = remote }
+
+    public var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                Label(remote.record.hostName, systemImage: "server.rack").fontWeight(.medium).fixedSize()
+                Text(remote.terminal?.directory ?? remote.record.path)
+                    .foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
+                    .textSelection(.enabled)
+                    .help(remote.record.path)
+                Spacer(minLength: 0)
+                status
+            }
+            if let detail { message(detail) }
+            if let notice = remote.notice {
+                HStack(alignment: .firstTextBaseline) {
+                    message(notice)
+                    Spacer(minLength: 0)
+                    Button { remote.notice = nil } label: { Image(systemName: "xmark") }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel("Dismiss")
+                }
+            }
+        }
+        .font(.callout)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("PreHostTerminalBar")
+    }
+
+    private func message(_ text: String) -> some View {
+        Label(text, systemImage: "exclamationmark.triangle").foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var detail: String? {
+        switch remote.state {
+        case .waiting(let reason), .stopped(let reason), .lost(let reason): reason
+        default: nil
+        }
+    }
+
+    @ViewBuilder private var status: some View {
+        switch remote.state {
+        case .attached: Text(remote.terminal?.foreground ?? "Connected").foregroundStyle(.secondary).fixedSize()
+        case .connecting:
+            HStack(spacing: 6) {
+                ProgressView().controlSize(.small)
+                Text("Connecting…").foregroundStyle(.secondary)
+            }
+            .fixedSize()
+        case .waiting, .stopped: Button("Retry") { remote.attach() }.controlSize(.small)
+        case .detached: Button("Attach") { remote.attach() }.controlSize(.small)
+        case .ended, .lost: Text("Ended").foregroundStyle(.secondary).fixedSize()
+        }
+    }
+}

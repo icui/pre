@@ -46,6 +46,8 @@ public final class HostConnection {
     /// True while checking a mutation whose acknowledgement was lost.
     public var onRecovery: ((Bool) -> Void)?
     public var onEvent: ((ProcessRunID, ExecutionEvent) -> Void)?
+    /// An attached terminal's directory or foreground command changed.
+    public var onTerminal: ((ProcessRunID, TerminalState) -> Void)?
     /// Called once when the session ends, with its last error output.
     public var onClose: ((String) -> Void)?
 
@@ -71,7 +73,7 @@ public final class HostConnection {
     private var buffer = Data()
     private var stderr = Data()
     private var nextID = 0
-    private var pending: [Int: CheckedContinuation<ServerMessage.Reply, Error>] = [:]
+    private var pending: [Int: (Result<ServerMessage.Reply, Error>) -> Void] = [:]
 
     public private(set) var cursors: [ProcessRunID: Int] = [:]
     private var reopen: (() async throws -> HostConnection)?
@@ -198,15 +200,8 @@ public final class HostConnection {
     /// Send one request and wait for its reply. A failure reply throws.
     @discardableResult
     public func call(_ op: ServerRequest.Operation, operationID: UUID = UUID()) async throws -> ServerMessage.Reply {
-        if let replacement { return try await replacement.call(op, operationID: operationID) }
-        guard isOpen, let channel else { throw HostConnectionError.closed(lastError) }
-        nextID += 1
-        let id = nextID
-        let line = try LineCodec.encode(ServerRequest(id: id, op: op, operationID: operationID, instance: info?.instance))
-        bytesSent += line.count
         let reply = try await withCheckedThrowingContinuation { continuation in
-            pending[id] = continuation
-            channel.write(line)
+            post(op, operationID: operationID) { continuation.resume(with: $0) }
         }
         if case .unknown = reply {
             if case .lookup(let key) = op { throw HostConnectionError.uncertain(key) }
@@ -214,6 +209,21 @@ public final class HostConnection {
         }
         if case .failure(let reason) = reply { throw HostConnectionError.failure(reason) }
         return reply
+    }
+
+    /// Send one request now, in call order, and hand its raw reply to `completion`. A connection
+    /// that closes first completes it with `.closed`: whether the host acted on it is unknown.
+    public func post(_ op: ServerRequest.Operation, operationID: UUID = UUID(),
+                     completion: @escaping (Result<ServerMessage.Reply, Error>) -> Void) {
+        if let replacement { return replacement.post(op, operationID: operationID, completion: completion) }
+        guard isOpen, let channel else { return completion(.failure(HostConnectionError.closed(lastError))) }
+        nextID += 1
+        do {
+            let line = try LineCodec.encode(ServerRequest(id: nextID, op: op, operationID: operationID, instance: info?.instance))
+            bytesSent += line.count
+            pending[nextID] = completion
+            channel.write(line)
+        } catch { completion(.failure(error)) }
     }
 
     private var heartbeat: Task<Void, Never>?
@@ -273,6 +283,10 @@ public final class HostConnection {
             guard let self, let fresh, self.replacement === fresh else { return }
             self.cursors[run] = fresh.cursors[run]
             self.onEvent?(run, event)
+        }
+        fresh.onTerminal = { [weak self, weak fresh] run, state in
+            guard let self, let fresh, self.replacement === fresh else { return }
+            self.onTerminal?(run, state)
         }
         fresh.onClose = { [weak self, weak fresh] detail in
             guard let self, let fresh, self.replacement === fresh else { return }
@@ -403,11 +417,12 @@ public final class HostConnection {
             case .stream:
                 guard !line.isEmpty, let message = try? JSONDecoder().decode(ServerMessage.self, from: line) else { continue }
                 switch message {
-                case .reply(let id, let reply): pending.removeValue(forKey: id)?.resume(returning: reply)
+                case .reply(let id, let reply): pending.removeValue(forKey: id)?(.success(reply))
                 case .event(let run, let sequence, let event):
                     guard isOpen, sequence > cursors[run, default: 0] else { continue }
                     cursors[run] = sequence
                     onEvent?(run, event)
+                case .terminal(let run, let state): onTerminal?(run, state)
                 }
             }
         }
@@ -434,8 +449,9 @@ public final class HostConnection {
         case .failed(let error): error.description
         default: lastError.isEmpty ? "\(end)" : lastError
         }
-        for continuation in pending.values { continuation.resume(throwing: HostConnectionError.closed(detail)) }
+        let unanswered = pending
         pending = [:]
+        for id in unanswered.keys.sorted() { unanswered[id]?(.failure(HostConnectionError.closed(detail))) }
         onClose?(detail)
     }
 }

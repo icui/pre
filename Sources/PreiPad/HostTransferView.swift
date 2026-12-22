@@ -34,6 +34,8 @@ final class IPadHostTransferController: ObservableObject, Identifiable {
     weak var model: IPadModel?
     let hostsModel: HostsModel
     let folder: URL
+    /// Continue into a shell in the new copy, for New Terminal.
+    let opensTerminal: Bool
     @Published private(set) var stage = Stage.loading
     @Published var hostID: UUID?
     @Published private(set) var preview: GitTransfer.Preview?
@@ -45,11 +47,12 @@ final class IPadHostTransferController: ObservableObject, Identifiable {
     @Published private(set) var recovering = false
     private var work: Task<Void, Never>?
 
-    init(model: IPadModel, hosts: HostsModel, folder: URL) {
+    init(model: IPadModel, hosts: HostsModel, folder: URL, hostID: UUID? = nil, opensTerminal: Bool = false) {
+        self.opensTerminal = opensTerminal
         self.model = model
         self.hostsModel = hosts
         self.folder = folder
-        self.hostID = hosts.selected?.id ?? hosts.list.hosts.first?.id
+        self.hostID = hostID ?? hosts.selected?.id ?? hosts.list.hosts.first?.id
         reload()
     }
 
@@ -150,8 +153,17 @@ final class IPadHostTransferController: ObservableObject, Identifiable {
                 }
                 lap("transfer")
                 status = "Rebuilding and checking the copy on \(host.name)…"
-                let path = try await open.prepare(Worktree(workspace: project, host: Identity(host.id)), baseline: baseline)
+                let tree = Worktree(workspace: project, host: Identity(host.id))
+                let path = try await open.prepare(tree, baseline: baseline)
                 lap("prepare")
+                if opensTerminal, let model {
+                    status = "Opening a terminal on \(host.name)…"
+                    let record = try await RemoteTerminal.start(in: tree, path: path, host: host, over: open)
+                    open.onRecovery = nil
+                    model.hostTransfer = nil
+                    model.openHostTerminal(record, over: open)
+                    return
+                }
                 open.close()
                 outcome = Outcome(host: host.name, project: report.project, worktree: path, bytes: report.bytes, phases: phases)
                 stage = .done
@@ -220,7 +232,7 @@ struct IPadHostTransferSheet: View {
                     case .notRepository:
                         Button("Initialize Git") { transfer.initializeGit() }
                     case .preview:
-                        Button("Send") { transfer.send() }
+                        Button(transfer.opensTerminal ? "Send and Open Terminal" : "Send") { transfer.send() }
                             .disabled(!transfer.canSend)
                     case .sending:
                         ProgressView()

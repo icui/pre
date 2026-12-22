@@ -160,7 +160,7 @@ extension WorkspaceWindowModel {
             }
         }
         if let terminalID = focusedTerminalID ?? (area.activeEntry.flatMap { terminals.session($0)?.id }),
-           let session = terminals.session(terminalID) {
+           let session = terminals.session(terminalID), session.host == nil {
             let directory = terminalControllers[terminalID]?.directory ?? session.workingDirectory
             return containingFolderTarget(for: directory).map { ($0.folder, $0.select, false) }
         }

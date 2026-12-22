@@ -69,7 +69,7 @@ struct HostsView: View {
     var body: some View {
         NavigationStack {
             Form {
-                HostsSections(model: model, explanation: "Choosing a host connects to it over SSH with this iPad's key and installs Pre Server there if needed. Nothing runs on it from the iPad yet.")
+                HostsSections(model: model, explanation: "Choosing a host connects to it over SSH with this iPad's key and installs Pre Server there if needed. Terminals open on it with New Terminal in the Workspace menu.")
                 Section {
                     Button("Add Host…", systemImage: "plus") { isAdding = true }
                         .accessibilityIdentifier("PreAddHostButton")

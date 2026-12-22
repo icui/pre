@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import Network
 import PreCore
@@ -35,6 +36,7 @@ public final class HostsModel: ObservableObject {
     public let localTarget: String?
     private let listURL: URL
     private var sessions: [UUID: HostSession] = [:]
+    private let wakes = PassthroughSubject<Void, Never>()
     private let pathMonitor = NWPathMonitor()
 
     public init(listURL: URL, backend: any HostBackend, localTarget: String?) {
@@ -95,6 +97,17 @@ public final class HostsModel: ObservableObject {
     /// The device woke or the app came back to the foreground: retry waiting connections now.
     public func noteWake() {
         for session in sessions.values { session.noteWake() }
+        wakes.send()
+    }
+
+    /// This device's end of a host terminal, reaching the host as it's set up in Settings now.
+    public func terminal(_ record: HostTerminalRecord, initial: HostConnection? = nil) -> RemoteTerminal {
+        let terminal = RemoteTerminal(record, initial: initial) { [weak self] in
+            guard let self, let host = list.hosts.first(where: { $0.id == record.hostID }) else { throw RemoteTerminal.HostRemoved() }
+            return try await backend.open(host, workspace: record.run.worktree.workspace) { _ in }
+        }
+        terminal.wakes = wakes.sink { [weak terminal] in terminal?.noteWake() }
+        return terminal
     }
 
     private func save() {

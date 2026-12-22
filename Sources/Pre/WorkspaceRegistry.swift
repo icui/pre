@@ -85,7 +85,7 @@ final class WorkspaceRegistry: ObservableObject {
             if let main = window.mainFolder, isInside(main) { users.append("its window") }
             // Where each shell is now, after any `cd`. One at its prompt would lose its folder too.
             users += window.terminals.sessions.filter { session in
-                guard session.isAlive else { return false }
+                guard session.isAlive, session.host == nil else { return false }
                 let controller = window.terminalControllers[session.id]
                 controller?.refreshDirectory()
                 return isInside(controller?.directory ?? session.workingDirectory)

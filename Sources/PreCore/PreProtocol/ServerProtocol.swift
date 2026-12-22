@@ -8,10 +8,12 @@ import Foundation
 /// every release must keep their wire shape unchanged, because a new bridge uses them to judge
 /// an owner from another release before anything else is negotiated.
 public enum ServerProtocol {
-    public static let version = 8
-    public static let serverVersion = "0.4.0-dev"
+    public static let version = 9
+    public static let serverVersion = "0.5.0-dev"
     /// Largest `upload` chunk and `retrieve` bundle, so every line stays under the owner's 4 MB limit.
     public static let maxChunk = 1024 * 1024
+    /// Largest `input` a client sends in one request.
+    public static let maxInput = 64 * 1024
     /// How often a greeted client sends `ping`.
     public static let heartbeatInterval: Duration = .seconds(15)
     /// A greeted session silent this long stops counting as busy (an iPad suspended in the
@@ -75,12 +77,22 @@ public struct ServerRequest: Codable, Equatable, Sendable {
         /// Start a noninteractive task in the worktree's prepared checkout. `argv[0]` must be
         /// an absolute executable path. Each run has its own cursor and captured result.
         case start(worktree: Worktree, argv: [String])
+        /// Open the account's login shell on a terminal in one of this workspace's managed
+        /// worktrees, exactly as the worktree is. It runs until it exits or is stopped, whether or
+        /// not anyone is attached.
+        case startTerminal(worktree: Worktree, columns: Int, rows: Int)
+        /// Type into a terminal. `ok` means the host took the bytes. Never sent twice: when the
+        /// reply is lost, nobody knows whether they arrived.
+        case input(run: ProcessRunID, data: Data)
+        case resize(run: ProcessRunID, columns: Int, rows: Int)
         /// Runs in this session's workspace.
         case runs
         /// Replay retained output, then stream live events for this run on this connection.
         case attach(run: ProcessRunID, after: Int = 0)
         case lookup(operation: UUID)
         case detach(run: ProcessRunID)
+        /// End a run. A terminal hangs up, as when its window closes; one that already ended is
+        /// forgotten with its output.
         case stop(run: ProcessRunID)
         case cloneProjects
         case previewClone(path: String)
@@ -187,6 +199,23 @@ public struct RunApproval: Codable, Equatable, Sendable {
     }
 }
 
+/// What a terminal is doing now.
+public struct TerminalState: Codable, Equatable, Sendable {
+    public var columns: Int
+    public var rows: Int
+    /// The shell's working directory on the host.
+    public var directory: String
+    /// The command holding the foreground, or nil at the shell's prompt.
+    public var foreground: String?
+
+    public init(columns: Int, rows: Int, directory: String, foreground: String? = nil) {
+        self.columns = columns
+        self.rows = rows
+        self.directory = directory
+        self.foreground = foreground
+    }
+}
+
 public struct RunInfo: Codable, Equatable, Sendable {
     public let run: ExecutionRun
     public let outcome: ProcessOutcome?
@@ -198,9 +227,12 @@ public struct RunInfo: Codable, Equatable, Sendable {
     public let capture: Capture
     public let cursor: Int
     public let gap: Bool
+    /// For terminals only.
+    public let terminal: TerminalState?
 
     public init(run: ExecutionRun, outcome: ProcessOutcome?, capture: Capture = .waiting,
-                cursor: Int = 0, gap: Bool = false, approvals: [RunApproval] = []) {
+                cursor: Int = 0, gap: Bool = false, approvals: [RunApproval] = [], terminal: TerminalState? = nil) {
+        self.terminal = terminal
         self.approvals = approvals
         self.capture = capture
         self.cursor = cursor
@@ -249,6 +281,8 @@ public enum ServerFailure: Error, Codable, Equatable, Sendable {
 public enum ServerMessage: Codable, Equatable, Sendable {
     case reply(id: Int, reply: Reply)
     case event(run: ProcessRunID, sequence: Int, event: ExecutionEvent)
+    /// An attached terminal's directory or foreground command changed.
+    case terminal(run: ProcessRunID, state: TerminalState)
 
     public enum Reply: Codable, Equatable, Sendable {
         case pending

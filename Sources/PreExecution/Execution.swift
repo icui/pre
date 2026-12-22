@@ -60,7 +60,9 @@ public final class ExecutionService {
         case .output(_, let data), .pty(let data):
             record.bytes += data.count
             record.history.append(event)
-            while record.bytes > 2 * 1024 * 1024 || record.history.count > 8192 {
+            // Typing in a terminal makes many tiny events; the byte limit is the one that matters.
+            let limit = record.run.kind == .terminal ? 65536 : 8192
+            while record.bytes > 2 * 1024 * 1024 || record.history.count > limit {
                 if record.history.startIndex >= 8192 { record.history = ArraySlice(Array(record.history)) }
                 // A slice can keep its discarded prefix alive. Release byte buffers immediately.
                 let oldest = record.history.startIndex

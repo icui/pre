@@ -119,6 +119,8 @@ struct RootView: View {
             if phase == .active { model.refreshProjects() }
             // Back in the foreground: retry a host connection now instead of after its backoff.
             if phase == .active { hosts.noteWake() }
+            if phase == .active { model.resumeHostTerminals() }
+            if phase == .background { model.suspendHostTerminals() }
         }
     }
 
@@ -313,19 +315,19 @@ private struct SidebarEntryRow: View {
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             if let url = entry.url, model.buffers[url]?.isEdited == true {
                 Button("Save", systemImage: "square.and.arrow.down") { model.save(url) }
-            } else if !decorated.isPersistent {
+            } else if !decorated.isPersistent || entry.kind == .terminal {
                 Button("Close", systemImage: "xmark") { model.closeEntry(entry.id) }
             }
-            if entry.kind != .mainFolder && entry.kind != .changes {
+            if entry.kind != .mainFolder && entry.kind != .changes && entry.kind != .terminal {
                 pinAction(decorated).tint(.orange)
             }
         }
         .foregroundStyle(.primary)
         .contextMenu {
-            if entry.kind != .mainFolder && entry.kind != .changes { pinAction(decorated) }
+            if entry.kind != .mainFolder && entry.kind != .changes && entry.kind != .terminal { pinAction(decorated) }
             Button("Open as Popup", systemImage: "rectangle.on.rectangle") { model.showPopup(decorated, fromSidebar: true) }
             OpenInSplitButtons(entry: decorated)
-            if !decorated.isPersistent {
+            if !decorated.isPersistent || entry.kind == .terminal {
                 Divider()
                 Button("Close", systemImage: "xmark", role: .destructive) { model.closeEntry(entry.id) }
             }

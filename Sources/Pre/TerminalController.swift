@@ -1,5 +1,7 @@
 import AppKit
 import EditorCore
+import PreHostClient
+import PreHostUI
 import SwiftTerm
 import SwiftUI
 
@@ -29,6 +31,8 @@ final class TerminalController: NSObject, @preconcurrency LocalProcessTerminalVi
     let started = Date()
     private(set) var directory: URL?
     private(set) var shell = ""
+    /// Set for a shell on a host; there's no process here then.
+    private(set) var remote: RemoteTerminal?
 
     func configureLinks(workingDirectory: URL, singleClick: Bool) {
         view.linkWorkingDirectory = workingDirectory
@@ -83,6 +87,28 @@ final class TerminalController: NSObject, @preconcurrency LocalProcessTerminalVi
         }
     }
 
+    /// Shows a shell that runs on a host. It attaches once the view is on screen and has its size.
+    func start(on remote: RemoteTerminal) {
+        self.remote = remote
+        view.remote = remote
+        view.onFirstShown = { [weak remote] in if remote?.state == .detached { remote?.attach() } }
+        remote.onOutput = { [weak self] in self?.view.receive($0, isReplay: $1) }
+        remote.onReset = { [weak self] in
+            self?.view.getTerminal().resetToInitialState()
+            self?.clearScrollback()
+        }
+        remote.onStateChange = { [weak self, weak remote] in
+            guard let self, let remote, !isClosing else { return }
+            let next: TerminalSession.State = remote.terminal?.foreground != nil && !remote.isOver ? .busy : .idle
+            if next != state {
+                state = next
+                stateChanged(next)
+            }
+            // Not within the change itself: listeners close this.
+            if case .ended(let outcome) = remote.state { DispatchQueue.main.async { self.exited(TerminalExit.code(outcome)) } }
+        }
+    }
+
     private func refreshState() {
         let fd = view.process.childfd
         guard fd >= 0, shellPid > 0 else { return }
@@ -131,6 +157,7 @@ final class TerminalController: NSObject, @preconcurrency LocalProcessTerminalVi
         poll = nil
         deferredFindRefreshTask?.cancel()
         deferredFindRefreshTask = nil
+        remote?.detach()
         let pid = shellPid
         let fd = view.process.childfd
         let foreground = fd >= 0 ? tcgetpgrp(fd) : -1
@@ -168,7 +195,7 @@ final class TerminalController: NSObject, @preconcurrency LocalProcessTerminalVi
     func clearScreen() {
         let terminal = view.getTerminal()
         terminal.clearScrollback()
-        if state == .idle, view.process.running {
+        if state == .idle, view.takesInput {
             view.send([0x0c])
         } else {
             view.feed(text: "\u{1b}[H\u{1b}[2J")
@@ -377,6 +404,49 @@ final class PreTerminalView: LocalProcessTerminalView {
         return text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : text
     }
 
+    var remote: RemoteTerminal?
+    /// The view is in a window at its real size.
+    var onFirstShown: (() -> Void)?
+    private var isFeeding = false, isReplaying = false
+
+    /// Its shell can be typed to.
+    var takesInput: Bool { remote.map { $0.state == .attached } ?? process.running }
+
+    func receive(_ data: Data, isReplay: Bool) {
+        isFeeding = true
+        isReplaying = isReplay
+        dataReceived(slice: ArraySlice(data))
+        isFeeding = false
+        isReplaying = false
+    }
+
+    override func send(source: TerminalView, data: ArraySlice<UInt8>) {
+        guard let remote else { return super.send(source: source, data: data) }
+        // While output is fed in, this is the emulator answering a query in it. The answer to an
+        // old one would arrive as typing, and nobody typed what can't be sent.
+        if isFeeding, isReplaying || remote.state != .attached { return }
+        remote.send(Data(data))
+    }
+
+    override func sizeChanged(source: TerminalView, newCols: Int, newRows: Int) {
+        guard let remote else { return super.sizeChanged(source: source, newCols: newCols, newRows: newRows) }
+        remote.resize(columns: newCols, rows: newRows)
+    }
+
+    /// A program on a host never reads this Mac's clipboard, and old output never replaces it.
+    override func clipboardRead(source: TerminalView) -> Data? { remote == nil ? super.clipboardRead(source: source) : nil }
+    override func clipboardCopy(source: TerminalView, content: Data) {
+        if !isReplaying { super.clipboardCopy(source: source, content: content) }
+    }
+
+    override func layout() {
+        super.layout()
+        guard let remote, let onFirstShown, window != nil, bounds.width > 0 else { return }
+        remote.resize(columns: getTerminal().cols, rows: getTerminal().rows)
+        self.onFirstShown = nil
+        DispatchQueue.main.async { onFirstShown() }
+    }
+
     override func selectionChanged(source: Terminal) {
         super.selectionChanged(source: source)
         onSelectionChanged?()
@@ -491,7 +561,7 @@ final class PreTerminalView: LocalProcessTerminalView {
         let hasSelection = !selected.isEmpty
         let run = model.taskRuns.run(id)
         let session = model.terminals.session(id)
-        let processRunning = process.running
+        let processRunning = takesInput
 
         if let link = detectedLink(at: event) {
             let column = link.column.map { ":\($0)" } ?? ""
@@ -532,11 +602,21 @@ final class PreTerminalView: LocalProcessTerminalView {
             if session.command != nil, !session.isRunning {
                 menu.addItem(ActionMenuItem("Rerun") { model.rerunTerminal(id) })
             }
-            controller?.refreshDirectory()
-            let directory = controller?.directory ?? session.workingDirectory
-            menu.addItem(ActionMenuItem("New Terminal Here") { model.newTerminal(in: directory) })
-            menu.addItem(ActionMenuItem(EditorCommand.openContainingFolder.descriptor.title) { model.openContainingFolder(directory) })
-            menu.addItem(ActionMenuItem("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([directory]) })
+            if let record = session.host {
+                menu.addItem(ActionMenuItem("New Terminal in This Worktree…") {
+                    model.showTerminalOptions(hostID: record.hostID, joining: record.worktreeID)
+                })
+                menu.addItem(ActionMenuItem("Copy Remote Path") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(controller?.remote?.terminal?.directory ?? record.path, forType: .string)
+                })
+            } else {
+                controller?.refreshDirectory()
+                let directory = controller?.directory ?? session.workingDirectory
+                menu.addItem(ActionMenuItem("New Terminal Here") { model.newTerminal(in: directory) })
+                menu.addItem(ActionMenuItem(EditorCommand.openContainingFolder.descriptor.title) { model.openContainingFolder(directory) })
+                menu.addItem(ActionMenuItem("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([directory]) })
+            }
         }
 
         if let entry = model.entry(id: id) {
@@ -669,6 +749,10 @@ struct SearchableTerminalView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            if let remote = controller.remote {
+                HostTerminalBar(remote)
+                Divider()
+            }
             if findState.isPresented {
                 EditorFindBar(buffer: controller, state: findState, title: title)
                 Divider()

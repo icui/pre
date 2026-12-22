@@ -1,4 +1,5 @@
 import Foundation
+import PreHostClient
 
 /// How a terminal's process is started on its PTY: the user's login shell in the main folder,
 /// with the captured login-shell environment (process-runner skill) and terminal variables.
@@ -110,8 +111,10 @@ public struct TerminalSession: Identifiable, Equatable, Sendable {
     public let historyID = TerminalHistory.idPrefix + UUID().uuidString
     public fileprivate(set) var requestedTitle = false
     public var title: String
-    /// The folder the terminal started in, shown as the row's detail.
+    /// The folder the terminal started in, shown as the row's detail. For a host terminal, a path there.
     public let workingDirectory: URL
+    /// Set for a shell in an execution copy on a host. That host's Pre Server owns it.
+    public var host: HostTerminalRecord?
     public var state: State
     /// The command line of a command terminal (`$ swift build`); nil for an interactive shell.
     public let command: String?
@@ -123,7 +126,7 @@ public struct TerminalSession: Identifiable, Equatable, Sendable {
         case .exited(let code): .exited(code: code)
         }
         return SmartEntry(id: id, kind: .terminal, title: title,
-                          detail: TerminalSession.abbreviate(workingDirectory),
+                          detail: host.map { String($0.worktreeID.prefix(8)) } ?? TerminalSession.abbreviate(workingDirectory),
                           badge: badge, isPersistent: true)
     }
 
@@ -167,11 +170,7 @@ public struct TerminalSessions: Equatable, Sendable {
     @discardableResult
     public mutating func add(shell: String, workingDirectory: URL, command: String? = nil) -> TerminalSession {
         let name = command.map { Self.title(forCommand: $0) } ?? (shell as NSString).lastPathComponent
-        let taken = Set(sessions.map(\.title))
-        var title = name
-        var n = 2
-        while taken.contains(title) { title = "\(name) \(n)"; n += 1 }
-        let session = TerminalSession(id: Self.idPrefix + String(nextNumber), title: title,
+        let session = TerminalSession(id: Self.idPrefix + String(nextNumber), title: freeTitle(name),
                                       workingDirectory: workingDirectory,
                                       state: command == nil ? .idle : .busy, command: command)
         nextNumber += 1
@@ -193,6 +192,25 @@ public struct TerminalSessions: Equatable, Sendable {
         return flat.count > limit ? String(flat.prefix(limit - 1)) + "…" : flat
     }
 
+    /// Lists a host terminal under its host's name. Its record gives the ID, so panes find it after a relaunch.
+    @discardableResult
+    public mutating func add(host record: HostTerminalRecord) -> TerminalSession {
+        if let known = session(record.id) { return known }
+        let session = TerminalSession(id: record.id, title: freeTitle(record.hostName),
+                                      workingDirectory: URL(filePath: record.path, directoryHint: .isDirectory),
+                                      host: record, state: .idle, command: nil)
+        sessions.append(session)
+        return session
+    }
+
+    private func freeTitle(_ name: String) -> String {
+        let taken = Set(sessions.map(\.title))
+        var title = name
+        var n = 2
+        while taken.contains(title) { title = "\(name) \(n)"; n += 1 }
+        return title
+    }
+
     public mutating func markTitleRequested(_ id: SmartEntry.ID) {
         guard let index = sessions.firstIndex(where: { $0.id == id }) else { return }
         sessions[index].requestedTitle = true
@@ -207,6 +225,9 @@ public struct TerminalSessions: Equatable, Sendable {
     public mutating func remove(_ id: SmartEntry.ID) {
         sessions.removeAll { $0.id == id }
     }
+
+    /// Running a command that ends with this app. Host terminals keep running without it.
+    public var busyHere: [TerminalSession] { busy.filter { $0.host == nil } }
 
     public var busy: [TerminalSession] { sessions.filter { $0.state == .busy } }
 
@@ -223,6 +244,14 @@ public struct TerminalSessions: Equatable, Sendable {
 }
 
 public enum TerminalExit {
+    public static func code(_ outcome: ProcessOutcome) -> Int32 {
+        switch outcome {
+        case .exited(let code): code
+        case .signaled(let signal): 128 + signal
+        default: -1
+        }
+    }
+
     /// The exit code for a `waitpid` status: the exit status, or 128 + the signal number
     /// for a process killed by a signal, as shells report it.
     public static func code(waitStatus status: Int32) -> Int32 {

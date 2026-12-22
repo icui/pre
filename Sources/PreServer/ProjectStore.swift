@@ -306,6 +306,16 @@ final class ProjectStore {
         } catch is ManagedWorktreeError { throw ServerFailure.notPrepared }
     }
 
+    /// The worktree's folder, once Git confirms it's this workspace's own managed copy.
+    func verifiedPath(_ worktree: Worktree) async throws -> String {
+        try await mapped {
+            let manager = try manager(worktree.workspace), id = Self.worktreeID(worktree)
+            guard let record = manager.record(id) else { throw ManagedWorktreeError.unknown(id) }
+            try await manager.verify(record)
+            return record.path
+        }
+    }
+
     /// The run is over: note it, and keep its worktree for review if anything changed there or
     /// that can't be told.
     func end(_ run: ProcessRunID, in worktree: Worktree) async {

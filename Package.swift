@@ -56,7 +56,8 @@ let package = Package(
         ),
         .executableTarget(
             name: "PreiPad",
-            dependencies: ["EditorCore", "PreCore", "PreFiles", "PreHostClient", "PreHostUI", "PreSSH", "PreWorkspaceUI"] + (hasLibgit2 ? ["PreGit"] : []),
+            dependencies: ["EditorCore", "PreCore", "PreFiles", "PreHostClient", "PreHostUI", "PreSSH", "PreWorkspaceUI",
+                           .product(name: "SwiftTerm", package: "SwiftTerm")] + (hasLibgit2 ? ["PreGit"] : []),
             path: "Sources/PreiPad"
         ),
         .executableTarget(name: "PreMCP", dependencies: ["EditorCore"], path: "Sources/PreMCP"),

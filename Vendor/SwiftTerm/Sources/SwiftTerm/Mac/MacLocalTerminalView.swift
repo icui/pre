@@ -101,7 +101,8 @@ open class LocalProcessTerminalView: TerminalView, TerminalViewDelegate, LocalPr
     /**
      * This method is invoked to notify the client of the new columsn and rows that have been set by the UI
      */
-    public func sizeChanged(source: TerminalView, newCols: Int, newRows: Int) {
+    // Pre: `open`, as are `clipboardCopy` and `clipboardRead`, for terminals whose shell is on a host.
+    open func sizeChanged(source: TerminalView, newCols: Int, newRows: Int) {
         guard process.running else {
             return
         }
@@ -111,7 +112,7 @@ open class LocalProcessTerminalView: TerminalView, TerminalViewDelegate, LocalPr
         processDelegate?.sizeChanged (source: self, newCols: newCols, newRows: newRows)
     }
     
-    public func clipboardCopy(source: TerminalView, content: Data) {
+    open func clipboardCopy(source: TerminalView, content: Data) {
         if let str = String (bytes: content, encoding: .utf8) {
             let pasteBoard = NSPasteboard.general
             pasteBoard.clearContents()
@@ -119,7 +120,7 @@ open class LocalProcessTerminalView: TerminalView, TerminalViewDelegate, LocalPr
         }
     }
     
-    public func clipboardRead(source: TerminalView) -> Data? {
+    open func clipboardRead(source: TerminalView) -> Data? {
         guard let str = NSPasteboard.general.string(forType: .string) else {
             return nil
         }

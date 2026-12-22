@@ -182,7 +182,7 @@ extension WorkspaceWindowModel {
                 // Only unsaved edits a worktree can hold: ignored files stay out, saved or not.
                 let drafts = await self.sendableDrafts(in: root)
                 guard let include = includeDrafts ?? (drafts.isEmpty ? false : nil) else {
-                    self.askToIncludeDrafts(drafts.count, task: task) { [weak self] include in
+                    self.askToIncludeDrafts(drafts.count, for: "“\(task.label)”") { [weak self] include in
                         self?.startRun(task, variables: variables, resolved: resolved, destination: destination,
                                        includeDrafts: include, preserveHidden: preserveHidden)
                     }
@@ -226,9 +226,9 @@ extension WorkspaceWindowModel {
         return resolved
     }
 
-    private func askToIncludeDrafts(_ count: Int, task: TaskDefinition, answer: @escaping (Bool) -> Void) {
+    func askToIncludeDrafts(_ count: Int, for user: String, answer: @escaping (Bool) -> Void) {
         let alert = NSAlert()
-        alert.messageText = "Include unsaved changes in the worktree for “\(task.label)”?"
+        alert.messageText = "Include unsaved changes in the worktree for \(user)?"
         alert.informativeText = (count == 1 ? "1 open file has" : "\(count) open files have")
             + " unsaved changes. The worktree can start from them or from the saved files. Your editors stay unsaved either way."
         alert.addButton(withTitle: "Include Unsaved Changes")

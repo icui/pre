@@ -28,6 +28,8 @@ final class HostTransferController: ObservableObject, Identifiable {
 
     weak var window: WorkspaceWindowModel?
     let folder: URL
+    /// Continue into a shell in the new copy, for New Terminal.
+    let opensTerminal: Bool
     @Published private(set) var stage = Stage.loading
     @Published var hostID: UUID?
     @Published private(set) var preview: GitTransfer.Preview?
@@ -39,11 +41,14 @@ final class HostTransferController: ObservableObject, Identifiable {
     @Published private(set) var recovering = false
     private var work: Task<Void, Never>?
 
-    init(window: WorkspaceWindowModel, folder: URL) {
+    init(window: WorkspaceWindowModel, folder: URL, hostID chosen: UUID? = nil, opensTerminal: Bool = false) {
         self.window = window
         self.folder = folder
+        self.opensTerminal = opensTerminal
         let hosts = ExecutionHostsModel.shared.list.hosts
-        if case .remote(let id, _) = window.runDestinationPreference.host, hosts.contains(where: { $0.id == id }) {
+        if let chosen {
+            hostID = chosen
+        } else if case .remote(let id, _) = window.runDestinationPreference.host, hosts.contains(where: { $0.id == id }) {
             hostID = id
         } else {
             hostID = hosts.first?.id
@@ -133,8 +138,17 @@ final class HostTransferController: ObservableObject, Identifiable {
                 let report = try await open.send(baseline, project: preview.root.lastPathComponent, root: preview.root)
                 lap("transfer")
                 status = "Rebuilding and checking the copy on \(host.name)…"
-                let path = try await open.prepare(Worktree(workspace: project, host: Identity(host.id)), baseline: baseline)
+                let tree = Worktree(workspace: project, host: Identity(host.id))
+                let path = try await open.prepare(tree, baseline: baseline)
                 lap("prepare")
+                if opensTerminal, let window {
+                    status = "Opening a terminal on \(host.name)…"
+                    let record = try await RemoteTerminal.start(in: tree, path: path, host: host, over: open)
+                    open.onRecovery = nil
+                    window.hostTransfer = nil
+                    window.openHostTerminal(record, over: open)
+                    return
+                }
                 open.close()
                 outcome = Outcome(host: host.name, project: report.project, worktree: path, bytes: report.bytes, phases: phases)
                 stage = .done
@@ -359,7 +373,7 @@ struct HostTransferSheet: View {
                 if transfer.stage == .preview {
                     Button("Preview Again") { transfer.reload() }
                 }
-                Button("Send") { transfer.send() }
+                Button(transfer.opensTerminal ? "Send and Open Terminal" : "Send") { transfer.send() }
                     .keyboardShortcut(.defaultAction)
                     .disabled(!transfer.canSend)
             case .done:

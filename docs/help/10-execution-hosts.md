@@ -17,7 +17,7 @@ Pick a host under **Run on**. Pre connects (and reconnects when it next opens), 
 - **Host key**: the fingerprints Pre checks the host against.
 - **Pre Server**: its version, platform, release and what it can run.
 
-Choosing **This Mac** disconnects the previous host. Terminals and chats still run on this Mac for now. Each workspace picks where its tasks run under **Workspace → Tasks → Run on** (see [Where a task runs](04-terminal-and-tasks.md#where-a-task-runs)).
+Choosing **This Mac** disconnects the previous host. Chats still run on this Mac for now. To work on a host yourself, open a [terminal there](04-terminal-and-tasks.md#terminals-in-a-worktree-or-on-a-host). Each workspace picks where its tasks run under **Workspace → Tasks → Run on** (see [Where a task runs](04-terminal-and-tasks.md#where-a-task-runs)).
 
 ## Host keys
 
@@ -54,7 +54,7 @@ Tap **Hosts** (the server icon above the project list). Execution hosts on iPad 
 - Host keys are checked only against the keys you trusted on the iPad. The first connection shows **Show Host Key…** and **Trust and Connect**, as on the Mac. If the host sends no key within 10 seconds, tap **Show Host Key…** to retry. Closing Hosts cancels the lookup.
 - The host must offer an Ed25519 or ECDSA host key and AES-GCM encryption, which current OpenSSH servers do by default. RSA keys aren't supported on iPad.
 - **Run on** starts at **None**: the iPad has no local execution. Tasks run on the host you choose here (see [Tasks on iPad](04-terminal-and-tasks.md#tasks-on-ipad)).
-- Connections retry when Pre comes back to the foreground.
+- Connections retry when Pre comes back to the foreground. Terminals detach while Pre is in the background and reattach when you return.
 
 ## Send a workspace to a host
 
@@ -80,7 +80,7 @@ The first transfer makes an ordinary checkout of the project in `~/Pre Workspace
 
 ### Work with the copies
 
-On the Mac, open **Worktrees**, expand **Execution Worktrees** and click **Show** beside the host. On iPad, choose **Workspace (⋯) → Host Worktrees…**. You can copy a remote path, keep a copy, turn it into a regular worktree on the host, or remove it (see [Execution worktrees](05-git.md#execution-worktrees)).
+On the Mac, open **Worktrees**, expand **Execution Worktrees** and click **Show** beside the host. On iPad, choose **Workspace (⋯) → Host Worktrees…**. You can open a terminal in a copy, copy its remote path, keep it, turn it into a regular worktree on the host, or remove it (see [Execution worktrees](05-git.md#execution-worktrees)).
 
 At the host's own terminal, use `~/.pre/server/pre-server`:
 

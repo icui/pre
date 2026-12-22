@@ -36,6 +36,10 @@ public final class ServerOwner {
     private var watchers: [ProcessRunID: Set<Int>] = [:]
     private let instance = UUID()
     private var captureState: [ProcessRunID: RunInfo.Capture] = [:]
+    /// Shells still running.
+    private var terminals: [ProcessRunID: HostTerminal] = [:]
+    /// Each terminal's last state, kept after it ends.
+    private var terminalStates: [ProcessRunID: TerminalState] = [:]
 
     // The owner is private to one SSH account. Reserve before suspending for Git.
     private struct Receipt {
@@ -127,9 +131,9 @@ public final class ServerOwner {
         self.listenFD = listenFD
         self.log = log
         #if os(macOS)
-        service = ExecutionService(capabilities: [.task])
+        service = ExecutionService(capabilities: [.task, .terminal])
         #else
-        service = ExecutionService(capabilities: [])
+        service = ExecutionService(capabilities: [.terminal])
         #endif
     }
 
@@ -290,6 +294,13 @@ public final class ServerOwner {
                 throw ServerFailure.noResult(message: "the result is larger than this early transfer path allows")
             }
             return .result(RunResult(snapshot: checkout.snapshot, result: result, bundle: bundle))
+        case .startTerminal(let worktree, let columns, let rows):
+            guard worktree.workspace == workspace else { throw ServerFailure.wrongWorkspace }
+            let path = try await store.verifiedPath(worktree)
+            let info = try startTerminal(worktree, path: path, columns: columns, rows: rows)
+            // Someone worked here by hand: it stays until they release or remove it.
+            try? await store.keep(ProjectStore.worktreeID(worktree), true, in: workspace)
+            return .run(info: info)
         case .worktrees:
             return .worktrees(list: try await store.worktrees(workspace))
         case .keepWorktree(let id, let keep):
@@ -345,7 +356,7 @@ public final class ServerOwner {
         case .upload(let transfer, let chunk):
             try store.append(chunk, to: transfer, in: workspace)
             return .ok
-        case .beginClone, .haves, .importSnapshot, .prepare, .retrieve, .worktrees, .keepWorktree, .removeWorktree, .promoteWorktree:
+        case .beginClone, .haves, .importSnapshot, .prepare, .retrieve, .startTerminal, .worktrees, .keepWorktree, .removeWorktree, .promoteWorktree:
             throw ServerFailure.invalidRequest(message: "not a synchronous operation")
         case .start(let worktree, let argv):
             guard worktree.workspace == workspace else { throw ServerFailure.wrongWorkspace }
@@ -372,9 +383,115 @@ public final class ServerOwner {
             unwatch(id, by: connection.id)
             return .ok
         case .stop(let id):
-            _ = try authorized(id, in: workspace)
-            try service.stop(id)
+            let run = try authorized(id, in: workspace)
+            if run.kind == .terminal, try service.result(id) != nil {
+                service.close(id)
+                runs[id] = nil
+                terminalStates[id] = nil
+            } else {
+                try service.stop(id)
+            }
             return .ok
+        case .input(let id, let data):
+            _ = try authorized(id, in: workspace)
+            guard data.count <= ServerProtocol.maxInput, terminals[id]?.write(data) == true else {
+                throw ServerFailure.invalidRequest(message: "the terminal isn’t taking input")
+            }
+            return .ok
+        case .resize(let id, let columns, let rows):
+            _ = try authorized(id, in: workspace)
+            try Self.checkSize(columns, rows)
+            terminals[id]?.resize(columns: columns, rows: rows)
+            terminalStates[id] = terminals[id]?.state ?? terminalStates[id]
+            return .ok
+        }
+    }
+
+    private static func checkSize(_ columns: Int, _ rows: Int) throws {
+        guard (1...4096).contains(columns), (1...4096).contains(rows) else { throw ServerFailure.invalidRequest(message: "invalid terminal size") }
+    }
+
+    private func startTerminal(_ worktree: Worktree, path: String, columns: Int, rows: Int) throws -> RunInfo {
+        try Self.checkSize(columns, rows)
+        let id = ProcessRunID()
+        // One hold for the owner, until the worktree's edits are noted, and one the shell inherits.
+        let lease = try store.begin(id, label: "Terminal", in: worktree)
+        let terminal: HostTerminal
+        do {
+            guard let inherited = WorktreeLease.take(on: path) else { throw ServerFailure.worktreeInUse }
+            terminal = try HostTerminal(directory: path, worktree: ProjectStore.worktreeID(worktree), home: store.home,
+                                        columns: columns, rows: rows, lease: inherited)
+        } catch {
+            Task { await store.end(id, in: worktree) }
+            if let failure = error as? HostTerminal.Failure { throw ServerFailure.invalidRequest(message: failure.message) }
+            throw error
+        }
+        let run = try service.start(id: id, in: worktree, kind: .terminal) { _, emit in
+            terminal.onOutput = { emit(.pty($0)) }
+            terminal.onExit = { [weak self] outcome in
+                guard let self else { return }
+                terminals[id] = nil
+                pendingWork += 1
+                Task {
+                    // Edits stay in the worktree, marked for review.
+                    await self.store.end(id, in: worktree)
+                    withExtendedLifetime(lease) {}
+                    self.pendingWork -= 1
+                }
+                emit(.finished(outcome))
+            }
+            return { terminal.hangUp() }
+        }
+        terminal.onState = { [weak self] state in
+            guard let self else { return }
+            terminalStates[id] = state
+            for target in watchers[id] ?? [] {
+                if let connection = connections[target] { send(.terminal(run: id, state: state), to: connection) }
+            }
+        }
+        terminals[id] = terminal
+        terminalStates[id] = terminal.state
+        runs[id] = run
+        return snapshot(run)
+    }
+
+    // MARK: Slow terminal clients
+
+    /// Output waits once this much is queued for a client, so a fast command slows down to what
+    /// the network carries instead of losing the connection.
+    private static let pauseAbove = 1024 * 1024, resumeBelow = 256 * 1024
+    /// A client that takes nothing for this long no longer holds the terminal back.
+    private static let stallLimit: Duration = .seconds(5)
+
+    private func pauseIfBehind(_ id: ProcessRunID) {
+        guard let terminal = terminals[id], terminal.pausedSince == nil,
+              (watchers[id] ?? []).contains(where: { (connections[$0]?.pending ?? 0) > Self.pauseAbove }) else { return }
+        terminal.pause()
+        checkStall(id, pending: [:])
+    }
+
+    /// Drop attached clients whose queue hasn't moved since the last look.
+    private func checkStall(_ id: ProcessRunID, pending last: [Int: Int]) {
+        guard let since = terminals[id]?.pausedSince else { return }
+        var now: [Int: Int] = [:]
+        for target in watchers[id] ?? [] {
+            guard let connection = connections[target] else { continue }
+            if connection.pending > Self.resumeBelow, last[target] == connection.pending {
+                log("dropped a terminal client that stopped reading")
+                disconnect(connection, discardingOutput: true)
+            } else {
+                now[target] = connection.pending
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + .seconds(Int(Self.stallLimit.components.seconds))) { [weak self] in
+            guard let self, self.terminals[id]?.pausedSince == since else { return }
+            self.checkStall(id, pending: now)
+        }
+    }
+
+    private func resumeCaughtUp() {
+        for (id, terminal) in terminals where terminal.pausedSince != nil {
+            if (watchers[id] ?? []).allSatisfy({ (connections[$0]?.pending ?? 0) < Self.resumeBelow }) { terminal.unpause() }
         }
     }
 
@@ -436,7 +553,7 @@ public final class ServerOwner {
     private func snapshot(_ run: ExecutionRun, gap: Bool = false) -> RunInfo {
         RunInfo(run: run, outcome: try? service.result(run.id), capture: captureState[run.id] ?? .waiting,
                 cursor: (try? service.cursor(run.id)) ?? 0, gap: gap,
-                approvals: (try? service.approvals(run.id)) ?? [])
+                approvals: (try? service.approvals(run.id)) ?? [], terminal: terminalStates[run.id])
     }
 
     private func deliver(_ event: ExecutionEvent, for id: ProcessRunID) {
@@ -446,6 +563,7 @@ public final class ServerOwner {
         for target in targets {
             if let connection = connections[target] { send(.event(run: id, sequence: sequence, event: event), to: connection) }
         }
+        pauseIfBehind(id)
     }
 
     private func unwatch(_ id: ProcessRunID, by connection: Int) {
@@ -467,7 +585,10 @@ public final class ServerOwner {
         let data = line.withUnsafeBytes { DispatchData(bytes: $0) }
         connection.channel.write(offset: 0, data: data, queue: .main) { [weak self] done, _, error in
             MainActor.assumeIsolated {
-                if done { connection.pending -= line.count }
+                if done {
+                    connection.pending -= line.count
+                    self?.resumeCaughtUp()
+                }
                 if error != 0 { self?.disconnect(connection) }
             }
         }
@@ -479,6 +600,7 @@ public final class ServerOwner {
         connection.open = false
         for (run, ids) in watchers where ids.contains(connection.id) { unwatch(run, by: connection.id) }
         connections[connection.id] = nil
+        resumeCaughtUp()
         connection.channel.close(flags: discardingOutput ? .stop : [])
     }
 
@@ -523,7 +645,7 @@ public final class ServerOwner {
 extension ServerRequest.Operation {
     var recordsOutcome: Bool {
         switch self {
-        case .upload, .importSnapshot, .prepare, .start, .stop, .keepWorktree, .removeWorktree, .promoteWorktree: true
+        case .upload, .importSnapshot, .prepare, .start, .startTerminal, .stop, .keepWorktree, .removeWorktree, .promoteWorktree: true
         default: false
         }
     }
@@ -531,7 +653,7 @@ extension ServerRequest.Operation {
     /// Operations that run Git and reply asynchronously.
     var isGitOperation: Bool {
         switch self {
-        case .beginClone, .haves, .importSnapshot, .prepare, .retrieve,
+        case .beginClone, .haves, .importSnapshot, .prepare, .retrieve, .startTerminal,
              .worktrees, .keepWorktree, .removeWorktree, .promoteWorktree: true
         default: false
         }

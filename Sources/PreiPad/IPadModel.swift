@@ -1,5 +1,7 @@
 #if os(iOS)
 import EditorCore
+import PreCore
+import PreHostClient
 import PreHostUI
 import PreWorkspaceUI
 import Foundation
@@ -94,9 +96,17 @@ final class IPadModel: ObservableObject {
     /// Nil until remote builds: runs end with an explanation (`PendingHostRunner`).
     var taskRunner: IPadTaskRunner? = FixtureTaskRunner.requested()
 
-    func showHostTransfer() {
+    // MARK: Host terminals (implemented in IPadTerminals.swift)
+    @Published var terminals = TerminalSessions()
+    @Published var terminalOptions: TerminalOptionsModel?
+    @Published var terminalAlert: IPadTerminalAlert?
+    /// Made when first shown.
+    var hostTerminals: [SmartEntry.ID: IPadTerminal] = [:]
+    var suspendedTerminals: [SmartEntry.ID] = []
+
+    func showHostTransfer(to hostID: UUID? = nil, opensTerminal: Bool = false) {
         guard let root = workspace?.root, let hosts else { return }
-        hostTransfer = IPadHostTransferController(model: self, hosts: hosts, folder: root)
+        hostTransfer = IPadHostTransferController(model: self, hosts: hosts, folder: root, hostID: hostID, opensTerminal: opensTerminal)
     }
 
     func showHostWorktrees() {
@@ -250,6 +260,7 @@ final class IPadModel: ObservableObject {
         taskRuns = TaskRuns()
         taskOutputs.removeAll()
         problems = WindowProblems()
+        leaveHostTerminals()
         selectedProject = id
         folder = nil
         projectError = nil
@@ -265,6 +276,7 @@ final class IPadModel: ObservableObject {
         library.lastOpened = OpenedPlace(project: id, file: nil)
         persist()
         if folder != nil {
+            restoreHostTerminals(id)
             restoreLayout(id)
             refreshGit()
         }
@@ -330,11 +342,12 @@ final class IPadModel: ObservableObject {
         } else if gitRepositoryError != nil {
             base.append(.changes(count: 0))
         }
-        return SidebarList(entries: pins.apply(to: base + taskSidebarEntries + recent.entries))
+        return SidebarList(entries: pins.apply(to: base + terminals.entries + taskSidebarEntries + recent.entries))
     }
 
     func entry(id: SmartEntry.ID) -> SmartEntry? {
         if id == mainEntry?.id { return mainEntry }
+        if let session = terminals.session(id) { return session.entry }
         if let task = taskEntry(id: id) { return task }
         if id == "persistent.changes" { return git?.changes ?? .changes(count: 0) }
         if id == SmartEntry.findID { return .find() }
@@ -569,8 +582,13 @@ final class IPadModel: ObservableObject {
 
     /// Takes an entry out of the sidebar and the main area (a row's Close).
     func closeEntry(_ id: SmartEntry.ID) {
+        if terminals.session(id) != nil { return closeHostTerminal(id) }
         if let url = entry(id: id)?.url { previews.remove(url) }
         forgetTaskRun(id)
+        removeFromLayout(id)
+    }
+
+    func removeFromLayout(_ id: SmartEntry.ID) {
         area.remove(id)
         recent.remove(id)
         popupMotion.sync(with: area, entryLookup: entry(id:))
@@ -578,7 +596,7 @@ final class IPadModel: ObservableObject {
 
     private func record(_ entry: SmartEntry) {
         guard entry.id != mainEntry?.id, entry.id != "persistent.changes",
-              entry.kind != .build, entry.kind != .problems else { return }
+              entry.kind != .build, entry.kind != .problems, entry.kind != .terminal else { return }
         // Store the raw entry. Only the sidebar applies pin overrides and live badges.
         var raw = entry
         raw.isPersistent = false
@@ -592,7 +610,7 @@ final class IPadModel: ObservableObject {
     /// Window commands the iPad offers, with the Mac's titles and shortcuts.
     static let menuCommands: [EditorCommand] = [
         .save, .togglePreview, .close, .closeSplit, .expandPopup, .splitRight, .splitLeft, .splitAbove, .splitBelow,
-        .resetSplitSizes, .findInFiles, .settings, .userGuide, .quickStart
+        .resetSplitSizes, .newTerminalWithOptions, .findInFiles, .settings, .userGuide, .quickStart
     ]
 
     func available(_ command: EditorCommand) -> Bool {
@@ -607,7 +625,7 @@ final class IPadModel: ObservableObject {
         case .expandPopup: return area.popup != nil
         case .splitRight, .splitLeft, .splitAbove, .splitBelow: return workspace != nil
         case .resetSplitSizes: return !layout.splitFractions.isEmpty
-        case .findInFiles, .settings, .unifiedInput, .userGuide, .quickStart: return workspace != nil
+        case .newTerminalWithOptions, .findInFiles, .settings, .unifiedInput, .userGuide, .quickStart: return workspace != nil
         default: return false
         }
     }
@@ -631,6 +649,7 @@ final class IPadModel: ObservableObject {
         case .resetSplitSizes:
             withAnimation(reduceMotion ? nil : Motion.spring) { area.resetAllSplitFractions() }
         case .unifiedInput: setShowingCommands(true)
+        case .newTerminalWithOptions: showTerminalOptions()
         case .findInFiles: open(.find())
         case .settings: open(.settings())
         case .userGuide, .quickStart:
@@ -686,7 +705,7 @@ final class IPadModel: ObservableObject {
         recent = restored
         var area = stored.area
         area.prune { id in
-            id == mainEntry?.id || id == "persistent.changes" || restored.entries.contains { $0.id == id }
+            id == mainEntry?.id || terminals.session(id) != nil || id == "persistent.changes" || restored.entries.contains { $0.id == id }
         }
         self.area = area
         for entry in recent.entries where area.shownEntries.contains(entry.id) {

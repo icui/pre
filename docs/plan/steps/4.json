@@ -12,8 +12,8 @@
   "order" : 74.75,
   "priority" : "normal",
   "schemaVersion" : 1,
-  "status" : "todo",
+  "status" : "started",
   "title" : "Attach persistent terminals to approved execution copies",
-  "updatedAt" : "2026-12-19T01:43:45.548Z",
-  "updatedBy" : "agent:codex"
+  "updatedAt" : "2026-12-22T20:51:53.248Z",
+  "updatedBy" : "human"
 }

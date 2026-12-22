@@ -1,5 +1,6 @@
 import AppKit
 import EditorCore
+import PreHostUI
 import SwiftUI
 
 /// This Mac's Run on and Isolation choice for each workspace (step 37). App-wide so every
@@ -106,9 +107,9 @@ extension WorkspaceWindowModel {
     }
 
     /// Preview and send this workspace's repository to a host (step 31).
-    func showHostTransfer() {
+    func showHostTransfer(to hostID: UUID? = nil, opensTerminal: Bool = false) {
         guard let mainFolder else { NSSound.beep(); return }
-        hostTransfer = HostTransferController(window: self, folder: mainFolder)
+        hostTransfer = HostTransferController(window: self, folder: mainFolder, hostID: hostID, opensTerminal: opensTerminal)
     }
 
     /// Shows the worktree in Finder. Other apps can change it from there and never say when they're
@@ -270,24 +271,8 @@ struct RunOptionsSheet: View {
                 Picker("Task", selection: $options.taskLabel) {
                     ForEach(options.tasks, id: \.label) { Text($0.label).tag($0.label) }
                 }
-                Picker("Run on", selection: $options.host) {
-                    ForEach(options.window?.runHosts ?? [.thisMac], id: \.self) { Text($0.displayName).tag($0) }
-                }
-                Picker("Isolation", selection: $options.isolation) {
-                    if options.host == .thisMac {
-                        Text("Current Workspace").tag(RunOptionsController.Isolation.current)
-                    }
-                    if options.window?.git != nil {
-                        Text("New Worktree").tag(RunOptionsController.Isolation.newWorktree)
-                    }
-                    if !options.worktrees.isEmpty {
-                        Divider()
-                        ForEach(options.worktrees) { record in
-                            Text("Join \(record.id) · \(record.label)\(record.awaitingReview ? " · awaiting review" : "")")
-                                .tag(RunOptionsController.Isolation.join(record))
-                        }
-                    }
-                }
+                Picks("Run on", places: (options.window?.runHosts ?? [.thisMac]).map { .init($0.displayName, $0) }, place: $options.host,
+                      "Isolation", folders: folders, folder: $options.isolation)
             }
             .formStyle(.columns)
             details
@@ -304,6 +289,17 @@ struct RunOptionsSheet: View {
         .padding(20)
         .frame(width: 520)
         .accessibilityIdentifier("PreRunOptionsSheet")
+    }
+
+    private typealias Picks = DestinationPicker<TaskHost, RunOptionsController.Isolation>
+
+    private var folders: [[Picks.Choice<RunOptionsController.Isolation>]] {
+        var fresh: [Picks.Choice<RunOptionsController.Isolation>] = []
+        if options.host == .thisMac { fresh.append(.init("Current Workspace", .current)) }
+        if options.window?.git != nil { fresh.append(.init("New Worktree", .newWorktree)) }
+        return [fresh, options.worktrees.map { record in
+            .init("Join \(record.id) · \(record.label)\(record.awaitingReview ? " · awaiting review" : "")", .join(record))
+        }]
     }
 
     @ViewBuilder private var details: some View {

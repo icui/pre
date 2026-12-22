@@ -36,6 +36,7 @@ struct MainAreaView: View {
                         } else if !model.hasGitDirectory {
                             Button("Initialize Git Repository", systemImage: "arrow.triangle.branch") { model.initializeRepository() }
                         }
+                        Button("New Terminal…", systemImage: "terminal") { model.perform(.newTerminalWithOptions) }
                         Button("Send to Host…", systemImage: "arrow.up.circle") { model.showHostTransfer() }
                         Button("Host Worktrees…", systemImage: "square.stack.3d.up") { model.showHostWorktrees() }
                         Divider()
@@ -50,6 +51,19 @@ struct MainAreaView: View {
             }
             .sheet(item: $model.hostTransfer) { IPadHostTransferSheet(transfer: $0) }
             .sheet(item: $model.hostWorktrees) { IPadHostWorktreesSheet(worktrees: $0) }
+            .sheet(item: $model.terminalOptions) { IPadTerminalOptionsSheet(options: $0) }
+            .alert(model.terminalAlert?.title ?? "",
+                   isPresented: Binding(get: { model.terminalAlert != nil }, set: { if !$0 { model.terminalAlert = nil } }),
+                   presenting: model.terminalAlert) { alert in
+                switch alert {
+                case .busy(let id, _, _):
+                    Button("End", role: .destructive) { model.closeHostTerminal(id, confirmed: true) }
+                    Button("Cancel", role: .cancel) {}
+                case .unreachable(let id, _):
+                    Button("Remove from Pre", role: .destructive) { model.forgetHostTerminal(id) }
+                    Button("Keep", role: .cancel) {}
+                }
+            } message: { Text($0.message) }
             .alert(model.fileAction?.rawValue ?? "",
                    isPresented: Binding(get: { model.fileAction != nil }, set: { if !$0 { model.fileAction = nil } }),
                    presenting: model.fileAction) { action in
@@ -1318,6 +1332,8 @@ private struct EntryContent: View {
                 IPadTaskView(entryID: entry.id, inPopup: inPopup)
             case .problems:
                 IPadProblemsView(inPopup: inPopup)
+            case .terminal:
+                IPadTerminalPane(entryID: entry.id)
             default:
                 ContentUnavailableView("Not Available on iPad Yet", systemImage: entry.kind.symbolName)
             }

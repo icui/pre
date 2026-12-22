@@ -76,6 +76,9 @@ public final class WorktreeLease: @unchecked Sendable {
     private init(_ descriptor: Int32) { self.descriptor = descriptor }
     deinit { close(descriptor) }
 
+    /// For handing the hold to a child process.
+    public var fileDescriptor: Int32 { descriptor }
+
     /// Nil when the lock is taken in a conflicting way or the worktree is going away.
     public static func take(on worktree: String, exclusive: Bool = false, inherited: Bool = false) -> WorktreeLease? {
         let path = worktree + ".lock"
