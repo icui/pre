@@ -4,7 +4,7 @@ import Foundation
 import Testing
 
 /// Opt-in check of step 22's Mac transport over real SSH (`PRE_LIVE_HOSTS=1`): an SSH alias from
-/// `~/.ssh/config` (`PRE_LIVE_ALIAS`, default `nuc`, a Linux x86_64 host) and a manual localhost
+/// `~/.ssh/config` (`PRE_LIVE_ALIAS`, default `nuc`, Linux x86_64; `mac` is macOS arm64) and a manual localhost
 /// destination verified through Pre's own trusted-keys file. Covers host key trust, changed keys,
 /// missing credentials, cancellation, reconnect, a busy mismatch held by an open session and an
 /// idle upgrade, all through `ReconnectController` as Settings › Hosts drives it. Needs
@@ -139,7 +139,9 @@ struct LiveHostConnect {
         guard case .stopped(.hostIdentity) = try await settle(changed) else { Issue.record("expected changed key, got \(changed.state)"); return }
         log(alias, "changed key stopped")
 
-        try await exercise(alias, destination, platform: ServerPlatform(os: "Linux", arch: "x86_64"), packaged: packaged,
+        let uname = await shell(destination, "uname -sm").stdoutText.split(whereSeparator: \.isWhitespace).map(String.init)
+        try #require(uname.count == 2)
+        try await exercise(alias, destination, platform: ServerPlatform(os: uname[0], arch: uname[1]), packaged: packaged,
                            wrongKeyAddress: .manual(user: identity.user, host: identity.hostname, port: identity.port, identityFile: wrong.path),
                            knownForWrongKey: .system(trusted: trusted.path))
     }
