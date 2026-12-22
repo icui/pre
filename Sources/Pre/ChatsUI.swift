@@ -3350,6 +3350,24 @@ final class AgentModelStore: ObservableObject {
         update(options, for: .codex)
     }
 
+    private static let claudeBinaryKey = "PreClaudeModelsBinary"
+
+    /// Claude Code reports its models only when a process starts, so after a CLI update the saved
+    /// list is stale until the next chat turn. When the `claude` binary changed since the last
+    /// check, runs the zero-turn usage read, whose `initialize` reply carries the new list.
+    func refreshClaudeCatalog(using window: WorkspaceWindowModel) async {
+        let environment = await AppEnvironmentStore.shared.environment()
+        guard !Task.isCancelled,
+              let binary = ShellEnvironment.resolveExecutable(named: window.agentExecutable(.claude), in: environment)?
+                .resolvingSymlinksInPath(),
+              let modified = try? FileManager.default.attributesOfItem(atPath: binary.path)[.modificationDate] as? Date
+        else { return }
+        let stamp = "\(binary.path)@\(modified.timeIntervalSince1970)"
+        guard UserDefaults.standard.string(forKey: Self.claudeBinaryKey) != stamp else { return }
+        UserDefaults.standard.set(stamp, forKey: Self.claudeBinaryKey)
+        window.refreshAgentUsage(for: .claude, trigger: .manual)
+    }
+
     func update(_ models: [AgentModelOption], for provider: ChatProvider) {
         guard !models.isEmpty, catalogs[provider] != models else { return }
         reconcile(models, for: provider)
@@ -3448,6 +3466,9 @@ private struct ChatModelPicker: View {
         .task(id: composer.choosingModel) {
             if session.provider == .codex || (composer.choosingModel && session.canChangeProvider) {
                 await store.refreshCodexCatalog(codexHome: window.agentProfile?.configFolder(for: .codex))
+            }
+            if session.provider == .claude || (composer.choosingModel && session.canChangeProvider) {
+                await store.refreshClaudeCatalog(using: window)
             }
         }
     }

@@ -2108,6 +2108,8 @@ private struct SettingModelPickerRow: View {
             .task(id: provider) {
                 if provider == .codex {
                     await store.refreshCodexCatalog(codexHome: context.window.agentProfile?.configFolder(for: .codex))
+                } else if provider == .claude {
+                    await store.refreshClaudeCatalog(using: context.window)
                 }
             }
         }

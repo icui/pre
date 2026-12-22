@@ -536,7 +536,8 @@ public enum AntigravityUsageFetcher {
 
 /// Reads Claude's plan usage with the `get_usage` control request (0 turns, 0 tokens): launches
 /// `claude -p --input-format stream-json --output-format stream-json --verbose`, sends `initialize`
-/// and `get_usage` with `skip_behaviors`, and stops the process once the answer arrives.
+/// and `get_usage` with `skip_behaviors`, and stops the process once the answer arrives. The
+/// `initialize` reply lists the installed CLI's models, handed to `onModels` before the usage.
 public enum ClaudeUsageFetcher {
     static let requestID = "pre-usage"
 
@@ -545,7 +546,8 @@ public enum ClaudeUsageFetcher {
         workingDirectory: URL,
         environment: @escaping @Sendable () async -> [String: String] = { ProcessInfo.processInfo.environment },
         runner: ProcessRunner = .shared,
-        timeout: TimeInterval = 15
+        timeout: TimeInterval = 15,
+        onModels: (@Sendable ([AgentModelOption]) -> Void)? = nil
     ) async -> AgentRateLimitSnapshot? {
         var input = ClaudeControlCodec.initializeRequest(requestID: "pre-usage-init") ?? Data()
         input.append(AgentJSON.encodeLine([
@@ -570,8 +572,12 @@ public enum ClaudeUsageFetcher {
                 for line in state.append(chunk) {
                     guard let object = (try? JSONSerialization.jsonObject(with: Data(line.utf8))) as? [String: Any],
                           AgentJSON.string(object, "type") == "control_response",
-                          let response = AgentJSON.dict(object, "response"),
-                          AgentJSON.string(response, "request_id") == requestID else { continue }
+                          let response = AgentJSON.dict(object, "response") else { continue }
+                    guard AgentJSON.string(response, "request_id") == requestID else {
+                        let models = AgentJSON.dict(response, "response").map(AgentModelOption.claudeModels(from:)) ?? []
+                        if !models.isEmpty { onModels?(models) }
+                        continue
+                    }
                     let snapshot = AgentJSON.dict(response, "response").flatMap { AgentRateLimitParser.parseClaudeUsageResponse($0) }
                     state.finish(snapshot)
                     return

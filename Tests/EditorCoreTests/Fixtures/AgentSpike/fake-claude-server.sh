@@ -3,7 +3,7 @@
 # Claude's long-lived process per chat (PLAN step 19d). Message shapes follow
 # claude-live-approval-edit.jsonl and claude-live-resume.jsonl (Claude Code 2.1.329). It answers
 # each line Pre writes as it arrives and keeps running until stdin closes:
-#   initialize control_request → control_response success
+#   initialize control_request → control_response success, listing one model
 #   get_usage control_request → claude-live-get-usage.jsonl with the request's id
 #   set_model / set_permission_mode control_request → control_response success, or an error with
 #     FAKE_CLAUDE_REFUSE_SWITCH
@@ -84,7 +84,7 @@ while IFS= read -r line; do
   printf '%s\n' "$line" >> "$log"
   case "$line" in
     *'"subtype":"initialize"'*)
-      printf '{"type":"control_response","response":{"subtype":"success","request_id":"pre-init","response":{"commands":[]}}}\n' ;;
+      printf '{"type":"control_response","response":{"subtype":"success","request_id":"pre-init","response":{"commands":[],"models":[{"value":"opus","displayName":"Fixture Opus","description":"","supportsEffort":true,"supportedEffortLevels":["low","high"]}]}}}\n' ;;
     *'"subtype":"get_usage"'*)
       rid=$(printf '%s' "$line" | sed -n 's/.*"request_id":"\([^"]*\)".*/\1/p')
       sed "s/\"request_id\":\"usage-1\"/\"request_id\":\"$rid\"/" "$(dirname "$0")/claude-live-get-usage.jsonl" ;;

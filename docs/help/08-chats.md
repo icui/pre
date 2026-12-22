@@ -158,7 +158,7 @@ When Claude starts a command in the background and ends its reply, the chat look
 
 ### Model and thinking effort
 
-The model button shows the model the next message uses, such as **Fable 5.2 · High**, or **Claude** for Claude Code's default. Click it to pick a model and drag the **Thinking effort** slider. The list comes from your Claude Code install and updates after each reply. Before the first reply it shows Claude's short names (Opus, Sonnet, Fable, Haiku). **Default** leaves the choice to Claude Code. A change applies from the next message, also in the middle of a chat, and is saved with the chat.
+The model button shows the model the next message uses, such as **Fable 5.2 · High**, or **Claude** for Claude Code's default. Click it to pick a model and drag the **Thinking effort** slider. The list comes from your Claude Code install. It updates when Claude starts, and when you open a Claude chat or the model picker after updating Claude Code. Until Claude first reports its models, it shows Claude's short names (Opus, Sonnet, Fable, Haiku). **Default** leaves the choice to Claude Code. A change applies from the next message, also in the middle of a chat, and is saved with the chat.
 
 A new chat starts with **Settings → Agents → Claude Model** and **Claude Reasoning Effort** when set.
 

@@ -141,11 +141,17 @@ struct AgentRateLimitTests {
     @Test("Fetches Claude usage via ClaudeUsageFetcher using fake-claude-server")
     func claudeFetcherUsesFixture() async throws {
         let script = Self.fixturesDir.appending(path: "fake-claude-server.sh").path
+        let (reported, report) = AsyncStream.makeStream(of: [AgentModelOption].self)
         let snapshot = try #require(await ClaudeUsageFetcher.fetch(
             executable: script,
             workingDirectory: Self.fixturesDir,
-            timeout: 5
+            timeout: 5,
+            onModels: { report.yield($0) }
         ))
+        report.finish()
+        var models: [AgentModelOption] = []
+        for await list in reported { models += list }
+        #expect(models == [AgentModelOption(value: "opus", displayName: "Fixture Opus", effortLevels: ["low", "high"])])
         #expect(snapshot.fiveHour?.usedPercent == 44)
         #expect(snapshot.weekly?.usedPercent == 5)
     }

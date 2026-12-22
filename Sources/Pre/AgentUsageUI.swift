@@ -88,7 +88,10 @@ final class AgentUsageStore: ObservableObject {
                 fetched = await ClaudeUsageFetcher.fetch(
                     executable: window.agentExecutable(.claude),
                     workingDirectory: folder,
-                    environment: window.agentEnvironment(for: .claude, profile: profile)
+                    environment: window.agentEnvironment(for: .claude, profile: profile),
+                    onModels: { models in
+                        Task { @MainActor in AgentModelStore.shared.update(models, for: .claude) }
+                    }
                 )
             case .fixture:
                 fetched = nil
