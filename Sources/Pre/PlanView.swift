@@ -508,6 +508,7 @@ private final class PlanStepsSplitState: ObservableObject {
 private struct PlanStepsWorkspace: View {
     @ObservedObject var window: WorkspaceWindowModel
     let plan: PlanDocument
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @StateObject private var splitState = PlanStepsSplitState()
     @AppStorage("plan.stepsSideBySideFraction") private var sideBySideFraction = 0.42
     @AppStorage("plan.stepsStackedFraction") private var stackedFraction = 0.38
@@ -523,52 +524,58 @@ private struct PlanStepsWorkspace: View {
         GeometryReader { proxy in
             let sideBySide = proxy.size.width >= 660
             let showsDetail = sideBySide || (selectedStep != nil && splitState.isStackedDetailOpen)
-            Group {
-                if !showsDetail {
-                    stepList(sideBySide: sideBySide, showsSelection: false)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else {
-                    let handle: CGFloat = 8
-                    let extent = sideBySide ? proxy.size.width : proxy.size.height
-                    let available = max(0, extent - handle)
-                    let fraction = sideBySide ? $sideBySideFraction : $stackedFraction
-                    let minimum = min(sideBySide ? 240.0 : 140.0, available / 2)
-                    let maximum = available - min(sideBySide ? 300.0 : 160.0, available / 2)
-                    let length = min(max(available * fraction.wrappedValue, minimum), maximum)
-                    let resize: (CGFloat) -> Void = { position in
-                        guard available > 0 else { return }
-                        fraction.wrappedValue = min(max(position, minimum), maximum) / available
-                    }
-                    let layout = sideBySide ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
-                    layout {
-                        stepList(sideBySide: sideBySide, showsSelection: true)
-                            .frame(width: sideBySide ? length : nil, height: sideBySide ? nil : length)
-                        Color.clear
-                            .overlay {
-                                Rectangle().fill(.separator)
-                                    .frame(width: sideBySide ? 1 : nil, height: sideBySide ? nil : 1)
-                            }
-                            .frame(width: sideBySide ? handle : nil, height: sideBySide ? nil : handle)
-                            .contentShape(Rectangle())
-                            .pointerStyle(sideBySide ? .columnResize : .rowResize)
-                            .gesture(
-                                DragGesture(minimumDistance: 1, coordinateSpace: .named("planStepsSplit"))
-                                    .onChanged { drag in
-                                        resize((sideBySide ? drag.location.x : drag.location.y) - handle / 2)
-                                    }
-                            )
-                            .accessibilityElement()
-                            .accessibilityLabel("Plan steps divider")
-                            .accessibilityValue(Text(length / max(available, 1), format: .percent))
-                            .accessibilityAdjustableAction { direction in
-                                resize(length + (direction == .increment ? 0.05 : -0.05) * available)
-                            }
-                        stepDetailContainer(sideBySide: sideBySide)
+            let handle: CGFloat = 8
+            let extent = sideBySide ? proxy.size.width : proxy.size.height
+            let available = max(0, extent - handle)
+            let fraction = sideBySide ? $sideBySideFraction : $stackedFraction
+            let minimum = min(sideBySide ? 240.0 : 140.0, available / 2)
+            let maximum = available - min(sideBySide ? 300.0 : 160.0, available / 2)
+            let length = min(max(available * fraction.wrappedValue, minimum), maximum)
+            let detailExtent = max(0, available - length)
+            let resize: (CGFloat) -> Void = { position in
+                guard available > 0 else { return }
+                fraction.wrappedValue = min(max(position, minimum), maximum) / available
+            }
+            let layout = sideBySide ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
+            layout {
+                stepList(sideBySide: sideBySide, showsSelection: showsDetail)
+                    .frame(
+                        width: sideBySide ? length : nil,
+                        height: sideBySide ? nil : (showsDetail ? length : proxy.size.height)
+                    )
+                    .frame(maxWidth: sideBySide ? nil : .infinity, maxHeight: sideBySide ? .infinity : nil)
+                if showsDetail {
+                    if sideBySide {
+                        splitDivider(
+                            sideBySide: true,
+                            handle: handle,
+                            length: length,
+                            available: available,
+                            resize: resize
+                        )
+                        stepDetailContainer(sideBySide: true)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    } else {
+                        VStack(spacing: 0) {
+                            splitDivider(
+                                sideBySide: false,
+                                handle: handle,
+                                length: length,
+                                available: available,
+                                resize: resize
+                            )
+                            stepDetailContainer(sideBySide: false)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        }
+                        .frame(height: handle + detailExtent)
+                        .background(Color(nsColor: .entryCardBackground))
+                        .transition(reduceMotion ? .opacity : .move(edge: .bottom))
+                        .zIndex(1)
                     }
-                    .coordinateSpace(name: "planStepsSplit")
                 }
             }
+            .clipped()
+            .coordinateSpace(name: "planStepsSplit")
             .onAppear {
                 if window.planStepIDToFocus != nil {
                     splitState.isStackedDetailOpen = true
@@ -576,10 +583,41 @@ private struct PlanStepsWorkspace: View {
             }
             .onChange(of: window.planStepIDToFocus) { _, newID in
                 if newID != nil {
-                    splitState.isStackedDetailOpen = true
+                    withAnimation(Motion.spring) {
+                        splitState.isStackedDetailOpen = true
+                    }
                 }
             }
         }
+    }
+
+    private func splitDivider(
+        sideBySide: Bool,
+        handle: CGFloat,
+        length: CGFloat,
+        available: CGFloat,
+        resize: @escaping (CGFloat) -> Void
+    ) -> some View {
+        Color.clear
+            .overlay {
+                Rectangle().fill(.separator)
+                    .frame(width: sideBySide ? 1 : nil, height: sideBySide ? nil : 1)
+            }
+            .frame(width: sideBySide ? handle : nil, height: sideBySide ? nil : handle)
+            .contentShape(Rectangle())
+            .pointerStyle(sideBySide ? .columnResize : .rowResize)
+            .gesture(
+                DragGesture(minimumDistance: 1, coordinateSpace: .named("planStepsSplit"))
+                    .onChanged { drag in
+                        resize((sideBySide ? drag.location.x : drag.location.y) - handle / 2)
+                    }
+            )
+            .accessibilityElement()
+            .accessibilityLabel("Plan steps divider")
+            .accessibilityValue(Text(length / max(available, 1), format: .percent))
+            .accessibilityAdjustableAction { direction in
+                resize(length + (direction == .increment ? 0.05 : -0.05) * available)
+            }
     }
 
     private func stepList(sideBySide: Bool, showsSelection: Bool) -> some View {
@@ -594,13 +632,13 @@ private struct PlanStepsWorkspace: View {
                     window.openPlanStep(stepID, placement: placement)
                 } else if !sideBySide {
                     if window.selectedPlanStepID == stepID, splitState.isStackedDetailOpen {
-                        withAnimation(.easeInOut(duration: 0.16)) {
+                        withAnimation(Motion.spring) {
                             splitState.isStackedDetailOpen = false
                         }
                     } else {
                         window.selectedPlanStepID = stepID
                         if !splitState.isStackedDetailOpen {
-                            withAnimation(.easeInOut(duration: 0.16)) {
+                            withAnimation(Motion.spring) {
                                 splitState.isStackedDetailOpen = true
                             }
                         }
@@ -622,7 +660,7 @@ private struct PlanStepsWorkspace: View {
                 compactTopPadding: !sideBySide,
                 onOpenAsPopup: { window.openPlanStep(step.id, placement: .popup) },
                 onCloseDetail: sideBySide ? nil : {
-                    withAnimation(.easeInOut(duration: 0.16)) {
+                    withAnimation(Motion.spring) {
                         splitState.isStackedDetailOpen = false
                     }
                 }
