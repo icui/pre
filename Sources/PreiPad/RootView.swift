@@ -209,6 +209,8 @@ private struct EntrySidebar: View {
                     }
                 }
                 .listStyle(.sidebar)
+                .scrollContentBackground(.hidden)
+                .background(Color(uiColor: .systemGroupedBackground))
                 .environment(\.defaultMinListRowHeight, 8)
             }
         }
@@ -223,6 +225,28 @@ private struct EntrySidebar: View {
 }
 
 private struct SidebarEntryRow: View {
+    private static let cornerRadius: CGFloat = 12
+    private static let shape = RoundedRectangle(cornerRadius: cornerRadius)
+
+    private struct RowStyle: ButtonStyle {
+        let selected: Bool
+
+        func makeBody(configuration: Configuration) -> some View {
+            configuration.label
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+                .contentShape(Rectangle())
+                // The menu lifts the button without the list row background. Keep the
+                // lifted surface opaque so its shadow stays outside the rounded edge.
+                .background {
+                    shape.fill(Color(uiColor: .systemGroupedBackground))
+                    shape.fill(Color.secondary.opacity(configuration.isPressed ? 0.22 : selected ? 0.16 : 0))
+                }
+                .contentShape([.contextMenuPreview, .dragPreview], shape)
+        }
+    }
+
+    @Environment(\.self) private var environment
     @EnvironmentObject private var model: IPadModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let entry: SmartEntry
@@ -243,6 +267,8 @@ private struct SidebarEntryRow: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel(decorated.accessibilityLabel(modeLabel: nil, outsideLocation: nil, rankingReason: nil))
         }
+        .buttonStyle(RowStyle(selected: selected))
+        .listRowInsets(EdgeInsets())
         .background {
             SidebarRightSwipeRecognizer(
                 entryID: entry.id, rows: model.sidebarRows,
@@ -254,15 +280,36 @@ private struct SidebarEntryRow: View {
                 onPeek: { model.showPopup(decorated, fromSidebar: true) }
             )
             IPadEntryDragSource(
-                entryID: entry.id, attachToCell: true,
+                entryID: entry.id,
+                sidebarPreview: { cell in
+                    // The context menu can hide the live cell before UIKit snapshots it.
+                    let preview = HStack(spacing: 5) {
+                        SmartEntryIcon(entry: decorated, isInPane: isInPane, emphasized: false)
+                        Text(decorated.title)
+                            .font(.callout)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 8)
+                    .frame(maxWidth: min(240, cell.bounds.width))
+                    .foregroundStyle(.primary)
+                    .environment(\.colorScheme, environment.colorScheme)
+                    .environment(\.dynamicTypeSize, environment.dynamicTypeSize)
+                    .environment(\.iconPack, environment.iconPack)
+                    let renderer = ImageRenderer(content: preview)
+                    renderer.scale = environment.displayScale
+                    guard let image = renderer.uiImage else { return nil }
+                    let parameters = UIDragPreviewParameters()
+                    parameters.visiblePath = UIBezierPath(roundedRect: CGRect(origin: .zero, size: image.size),
+                                                          cornerRadius: Self.cornerRadius)
+                    return UIDragPreview(view: UIImageView(image: image), parameters: parameters)
+                },
                 onBeginDrag: { model.beginDrag(entry.id, isPopup: false) },
                 onEndDrag: { model.endDrag() }
             )
         }
-        .listRowBackground(
-            RoundedRectangle(cornerRadius: 12)
-                .fill(selected ? Color.secondary.opacity(0.16) : .clear)
-        )
+        .listRowBackground(Color.clear)
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             if let url = entry.url, model.buffers[url]?.isEdited == true {
                 Button("Save", systemImage: "square.and.arrow.down") { model.save(url) }

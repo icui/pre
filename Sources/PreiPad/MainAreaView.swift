@@ -740,7 +740,7 @@ extension UIView {
 /// cancelled (keeping `draggingEntryID` and dragged popups from getting stuck).
 struct IPadEntryDragSource: UIViewRepresentable {
     let entryID: SmartEntry.ID
-    var attachToCell = false
+    var sidebarPreview: ((UIView) -> UIDragPreview?)?
     let onBeginDrag: () -> Void
     let onEndDrag: () -> Void
 
@@ -806,8 +806,8 @@ struct IPadEntryDragSource: UIViewRepresentable {
         func attach(anchor: UIView, to host: UIView) {
             // SwiftUI hosts the list context menu on the cell. Share its hit area
             // so a held row can transition from the menu into a native drag.
-            let host = parent.attachToCell ? (anchor.enclosingCell ?? host) : host
-            anchorView = parent.attachToCell ? host : anchor
+            let host = parent.sidebarPreview != nil ? (anchor.enclosingCell ?? host) : host
+            anchorView = parent.sidebarPreview != nil ? host : anchor
             guard hostView !== host else { return }
             detach()
             host.addInteraction(interaction)
@@ -831,6 +831,17 @@ struct IPadEntryDragSource: UIViewRepresentable {
             let item = UIDragItem(itemProvider: PaneDrag.itemProvider(for: parent.entryID))
             item.localObject = parent.entryID
             return [item]
+        }
+
+        func dragInteraction(_ interaction: UIDragInteraction, previewForLifting item: UIDragItem,
+                             session: UIDragSession) -> UITargetedDragPreview? {
+            guard let cell = hostView else { return nil }
+            guard let preview = parent.sidebarPreview?(cell) else {
+                return UITargetedDragPreview(view: cell)
+            }
+            // Use the compact label from lift onward, including the handoff from the menu.
+            let target = UIDragPreviewTarget(container: cell, center: session.location(in: cell))
+            return UITargetedDragPreview(view: preview.view, parameters: preview.parameters, target: target)
         }
 
         func dragInteraction(_ interaction: UIDragInteraction, sessionWillBegin session: UIDragSession) {

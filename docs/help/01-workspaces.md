@@ -122,7 +122,7 @@ On iPad, the **Projects** list has two kinds of folders:
 
 Tap a project to open it. The sidebar then lists its entries, as on the Mac: the project's folder at the top, then the files, folders and guide you opened, most recent first. Tap **‹** to go back to Projects. A file with unsaved edits shows a dot.
 
-Swipe left on a sidebar entry to **Pin** or **Unpin** it above the divider, save an edited file, or close an unpinned entry. Touch and hold a sidebar entry to show its menu. Lift your finger to choose an action, or keep holding and drag the entry to a pane edge to split it. To open a popup with a right swipe, start moving without pausing.
+Swipe left on a sidebar entry to **Pin** or **Unpin** it above the divider, save an edited file, or close an unpinned entry. Touch and hold a sidebar entry to show its menu. Lift your finger to choose an action, or keep holding and drag the entry to a pane edge to split it. A small label with the entry’s icon and name follows your finger. To open a popup with a right swipe, start moving without pausing.
 
 Tap the centered project title in the toolbar or press **⌘L** to open the floating command palette and search recent entries, files and folders in the project root or folders already browsed, and available commands. Use ↑ and ↓ to select a match and Return to open it; press Escape or tap outside to dismiss it. The **⋯** workspace menu opens **Settings** (**⌘,**), **Quick Start** and the **Pre User Guide**. In Settings, choose whether utilities and command bar entries open as popups. These switches apply across projects on this iPad.
 

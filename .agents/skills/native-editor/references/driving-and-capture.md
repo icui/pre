@@ -48,3 +48,7 @@ Run `scripts/launch-ipad-sim.sh build/PreiPad.app -PreiPadFixture sample -PreiPa
 For simulated iPad touch drags, a temporary copy of `scripts/pointer.swift` with the window owner changed from `Pre Dev` to `Device Hub` works. Bring DeviceHub forward first. Measure the display inset from a cropped Device Hub window capture, since the toolbar and device bezel put the screen origin below the window origin. `scripts/capture-ipad-sim.sh` captures just the screen.
 
 For Shift-click in the iPad simulator, hold Shift through System Events (`key down shift` before the click, `key up shift` immediately after). Setting only the CGEvent mouse flags did not extend the selection in Device Hub. Read copied text with `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcrun simctl pbpaste booted`.
+
+For iPad sidebar drags, a UIKit preview of the live list cell can be blank after the context menu lifts it (observed on the iPadOS 27.3 simulator with both `previewProvider` and `previewForLifting`). Render the row label with `ImageRenderer` and set `UIDragPreviewParameters.visiblePath` to match the row.
+
+For sidebar drags, provide the rendered label in `dragInteraction(_:previewForLifting:session:)` to control the initial lift. Setting only `UIDragItem.previewProvider` leaves UIKit free to lift the full interaction view first. Returning nil from the lift delegate suppresses the lift, so return `UITargetedDragPreview(view:)` for the standard header lift.
