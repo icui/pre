@@ -22,16 +22,16 @@ import Testing
         #expect(target(400, 60, showingPopup: false) == .paneTitle("right"))
         #expect(target(100, 84, showingPopup: false) == .paneBody("left"))
         #expect(target(100, 150, showingPopup: false) == .paneBody("left"))
-        #expect(target(30, 150, showingPopup: false) == .sidebar("left", hasPane: true))
-        #expect(target(30, 150, showingPopup: false, row: "sidebarOnly") == .sidebar("sidebarOnly", hasPane: false))
+        #expect(target(30, 150, showingPopup: false) == .sidebar("left"))
+        #expect(target(30, 150, showingPopup: false, row: "sidebarOnly") == .sidebar("sidebarOnly"))
         #expect(CardSwipeTarget.at(CGPoint(x: 30, y: 400), popup: nil, panes: panes, row: nil, headerHeight: 44) == nil)
         // Starting on a Git status badge carries its peek mode for both open and closed rows.
         #expect(CardSwipeTarget.at(CGPoint(x: 55, y: 150), popup: nil, panes: panes, row: "left",
                                    headerHeight: 44, gitBadge: (entry: "left", mode: .unstaged))
-                == .sidebar("left", hasPane: true, peekMode: .unstaged))
+                == .sidebar("left", peekMode: .unstaged))
         #expect(CardSwipeTarget.at(CGPoint(x: 55, y: 200), popup: nil, panes: panes, row: nil,
                                    headerHeight: 44, gitBadge: (entry: "sidebarOnly", mode: .staged))
-                == .sidebar("sidebarOnly", hasPane: false, peekMode: .staged))
+                == .sidebar("sidebarOnly", peekMode: .staged))
         // An open popup that covers the sidebar still takes priority over sidebar Git badges.
         #expect(CardSwipeTarget.at(CGPoint(x: 55, y: 150), popup: popup, panes: panes, row: "left",
                                    headerHeight: 44, inSidebar: true,
@@ -41,16 +41,16 @@ import Testing
         #expect(CardSwipeTarget.at(CGPoint(x: 30, y: 150), popup: popup, popupEntry: "settings",
                                    panes: panes, row: "sidebarOnly", headerHeight: 44,
                                    inSidebar: true, sidebarInteractiveWithPopup: true)
-                == .sidebar("sidebarOnly", hasPane: false))
+                == .sidebar("sidebarOnly"))
         #expect(CardSwipeTarget.at(CGPoint(x: 30, y: 150), popup: popup, popupEntry: "settings",
                                    panes: panes, row: "settings", headerHeight: 44,
                                    inSidebar: true, sidebarInteractiveWithPopup: true)
-                == .sidebar("settings", hasPane: true))
+                == .sidebar("settings", isPopup: true))
         #expect(CardSwipeTarget.at(CGPoint(x: 55, y: 150), popup: popup, popupEntry: "settings",
                                    panes: panes, row: "left", headerHeight: 44,
                                    inSidebar: true, gitBadge: (entry: "left", mode: .unstaged),
                                    sidebarInteractiveWithPopup: true)
-                == .sidebar("left", hasPane: true, peekMode: .unstaged))
+                == .sidebar("left", peekMode: .unstaged))
         // Blank sidebar space and main-area backdrop still control the popup.
         #expect(CardSwipeTarget.at(CGPoint(x: 30, y: 400), popup: popup, popupEntry: "settings",
                                    panes: panes, row: nil, headerHeight: 44,
@@ -154,7 +154,7 @@ import Testing
                                    revealedClose: "dirty") == .revealedClose("dirty"))
         #expect(CardSwipeTarget.at(CGPoint(x: 80, y: 60), popup: nil, panes: panes,
                                    row: "other", headerHeight: 44, inSidebar: true,
-                                   revealedClose: "dirty") == .sidebar("other", hasPane: false))
+                                   revealedClose: "dirty") == .sidebar("other"))
     }
 
     @Test func offsetResistsPastLimit() {
@@ -189,7 +189,13 @@ import Testing
         #expect(CardSwipeTarget.paneTitle("a").action(for: swipe, releasing: false) == .floatPane("a"))
         #expect(CardSwipeTarget.paneBody("a").action(for: swipe, releasing: false) == nil)
         #expect(CardSwipeTarget.paneBody("a").action(for: swipe, releasing: true) == .history("a", forward: true))
-        #expect(CardSwipeTarget.sidebar("a", hasPane: false).action(for: swipe, releasing: false) == nil)
+        #expect(CardSwipeTarget.sidebar("a").action(for: swipe, releasing: false) == nil)
+        var right = SwipeTracker()
+        right.move(dx: 34, dy: 0)
+        #expect(CardSwipeTarget.sidebar("a").action(for: right, releasing: false) == .peek("a", nil))
+        #expect(CardSwipeTarget.sidebar("a", isPopup: true).action(for: right, releasing: false) == nil)
+        #expect(CardSwipeTarget.sidebar("a", isPopup: true, peekMode: .staged).action(for: right, releasing: false)
+                == .peek("a", .staged))
     }
 
     @Test func triggerThresholdsFireInBothDirections() {

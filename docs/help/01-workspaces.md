@@ -132,7 +132,7 @@ If the item is already open in a pane, the popup grows from that pane. Otherwise
 
 In a folder's explorer, tap a file to open it in that pane's layout. From a popup, it opens as another popup in front. Touch and hold an explorer row to choose **Open in Pane** or any of the four split directions.
 
-Swipe right on a sidebar entry that isn’t in a pane to open it as a popup, or touch and hold an entry and choose **Open as Popup**. When popups stack, tap a recessed card peeking behind the active popup to jump back to it. Swipe left on a pane header to float it. On a popup header, swipe right to expand or left to dismiss. Tap **−** in a pane’s header or pinch in on a pane or popup to minimize it.
+Swipe right on a sidebar entry to open it as a popup (an entry open in a pane floats out of it), or touch and hold an entry and choose **Open as Popup**. When popups stack, tap a recessed card peeking behind the active popup to jump back to it. Swipe left on a pane header to float it. On a popup header, swipe right to expand or left to dismiss. Tap **−** in a pane’s header or pinch in on a pane or popup to minimize it.
 
 Drag a sidebar entry, pane header, or popup header over a pane—an accent highlight previews the center (replace/swap) or edge (split) drop zone before you let go.
 

@@ -431,7 +431,7 @@ struct SidebarEntryRow: View {
         let showDirtyActions = shownActions != nil
         let isMovingHighlight = isSelected && !popupSelected && isLeftSwiping
         let movingEmphasized = controlActiveState == .key && window.isSidebarFocused
-        // Already showing in a pane: a right swipe won't open a popup, so the icon fills in.
+        // Already showing in a pane: the icon fills in (a right swipe floats that pane).
         let isInPane = window.area.layout.pane(containing: entry.id) != nil
         let canTogglePin = window.canTogglePin(entry)
         let isPinInteractive = canTogglePin && !isClosing && !isRevealed && !isLeftSwiping && window.area.popup == nil

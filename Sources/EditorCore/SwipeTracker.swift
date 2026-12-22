@@ -126,8 +126,10 @@ public struct SwipeTracker: Sendable, Equatable {
 }
 
 /// Resolve once at touch-down so crossing a card edge cannot change the gesture.
+/// A sidebar row peeks on a right swipe, floating its pane if it has one; `isPopup` marks the
+/// row of the popup already on top, which has nothing to peek.
 public enum CardSwipeTarget: Equatable, Sendable {
-    case popup, paneBody(String), paneTitle(String), sidebar(String, hasPane: Bool, peekMode: FileViewMode? = nil)
+    case popup, paneBody(String), paneTitle(String), sidebar(String, isPopup: Bool = false, peekMode: FileViewMode? = nil)
     /// A row currently showing trailing Save / Discard swipe actions (swipe right cancels).
     case revealedClose(String)
 
@@ -146,8 +148,8 @@ public enum CardSwipeTarget: Equatable, Sendable {
         case .popup: return left ? .dismiss : .expand
         case .paneTitle(let id): return left ? .floatPane(id) : nil
         case .paneBody(let id): return releasing ? .history(id, forward: left) : nil
-        case let .sidebar(id, hasPane, mode):
-            return !left && (!hasPane || mode != nil) ? .peek(id, mode) : nil
+        case let .sidebar(id, isPopup, mode):
+            return !left && (!isPopup || mode != nil) ? .peek(id, mode) : nil
         case .revealedClose: return nil
         }
     }
@@ -165,10 +167,10 @@ public enum CardSwipeTarget: Equatable, Sendable {
                     return .revealedClose(revealedClose)
                 }
                 if let gitBadge {
-                    return .sidebar(gitBadge.entry, hasPane: panes[gitBadge.entry] != nil, peekMode: gitBadge.mode)
+                    return .sidebar(gitBadge.entry, peekMode: gitBadge.mode)
                 }
                 if let row {
-                    return .sidebar(row, hasPane: panes[row] != nil || row == popupEntry)
+                    return .sidebar(row, isPopup: row == popupEntry)
                 }
                 return .popup
             }
@@ -182,8 +184,8 @@ public enum CardSwipeTarget: Equatable, Sendable {
             return point.y < pane.value.minY + headerHeight ? .paneTitle(pane.key) : .paneBody(pane.key)
         }
         if let gitBadge {
-            return .sidebar(gitBadge.entry, hasPane: panes[gitBadge.entry] != nil, peekMode: gitBadge.mode)
+            return .sidebar(gitBadge.entry, peekMode: gitBadge.mode)
         }
-        return row.map { .sidebar($0, hasPane: panes[$0] != nil) }
+        return row.map { .sidebar($0) }
     }
 }

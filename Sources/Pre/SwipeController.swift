@@ -997,8 +997,8 @@ final class SwipeController: ObservableObject {
                 case let .paneBody(id):
                     historyHint.entry = historyAction(id, current.travelX < 0) == nil ? nil : id
                     historyHint.travel = current.travelX
-                case let .sidebar(id, hasPane, peekMode):
-                    let canOpen = !hasPane || peekMode != nil
+                case let .sidebar(id, isPopup, peekMode):
+                    let canOpen = !isPopup || peekMode != nil
                     if canOpen || current.travelX <= 0 || swipingID != nil {
                         track(current, id: id, canOpen: canOpen)
                     }

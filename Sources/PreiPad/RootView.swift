@@ -272,7 +272,7 @@ private struct SidebarEntryRow: View {
         .background {
             SidebarRightSwipeRecognizer(
                 entryID: entry.id, rows: model.sidebarRows,
-                canPeek: !isInPane,
+                canPeek: model.area.popup?.entry != entry.id,
                 onNudge: { offset in nudgeX = offset },
                 onEndNudge: {
                     withAnimation(reduceMotion ? nil : Motion.spring) { nudgeX = 0 }

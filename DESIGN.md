@@ -114,7 +114,7 @@ Nothing else lives in the sidebar: no section pages, no toolbars, no input box.
 | --- | --- |
 | **Click** | Opens the entry in the main area according to its group's placement setting (or focuses it if already visible). |
 | **Drag into the main area** | Drop zones on the target pane: **center** replaces that pane (dropping an already-open pane onto another occupied pane swaps them); **top**, **left**, **right** or **bottom** splits it on that side. |
-| **Swipe right on a sidebar entry** | If the entry is only in the sidebar, its row transforms into a popup. Right swipe on the row body is disabled for an open pane; right swipe on an interactive Git status badge peeks the file’s diff as a popup (for both closed and open files) without changing an open file pane’s view mode. |
+| **Swipe right on a sidebar entry** | If the entry is only in the sidebar, its row transforms into a popup. If it is open in a pane, that pane floats as a popup, as with a left swipe on its title bar; expanding puts it back in its place. Right swipe on an interactive Git status badge peeks the file’s diff as a popup (for both closed and open files) without changing an open file pane’s view mode. |
 | **Swipe right on the popup title bar or blank area** | The popup expands smoothly into its pane, using the same placement as the Expand button and ⌘Return. |
 | **Swipe left on a pane title bar** | That pane becomes a popup. Expanding it restores its place in the split if the layout still permits. |
 | **Swipe left on the popup title bar or blank area** | The popup minimizes into its sidebar row. Its entry stays available there with its edits and ongoing work. |
