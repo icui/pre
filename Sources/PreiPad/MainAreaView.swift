@@ -37,6 +37,7 @@ struct MainAreaView: View {
                             Button("Initialize Git Repository", systemImage: "arrow.triangle.branch") { model.initializeRepository() }
                         }
                         Button("Send to Host…", systemImage: "arrow.up.circle") { model.showHostTransfer() }
+                        Button("Host Worktrees…", systemImage: "square.stack.3d.up") { model.showHostWorktrees() }
                         Divider()
                         Button("Find in Files…", systemImage: "magnifyingglass") { model.perform(.findInFiles) }
                         Button("Settings…", systemImage: "gearshape") { model.perform(.settings) }
@@ -48,6 +49,7 @@ struct MainAreaView: View {
                 }
             }
             .sheet(item: $model.hostTransfer) { IPadHostTransferSheet(transfer: $0) }
+            .sheet(item: $model.hostWorktrees) { IPadHostWorktreesSheet(worktrees: $0) }
             .alert(model.fileAction?.rawValue ?? "",
                    isPresented: Binding(get: { model.fileAction != nil }, set: { if !$0 { model.fileAction = nil } }),
                    presenting: model.fileAction) { action in

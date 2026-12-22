@@ -91,7 +91,9 @@ A worktree run starts from your workspace as it is: the same HEAD, the same stag
 
 Each run gets its own worktree, so two tasks running at once never share files. **Rerun** uses the same worktree as it is. To run another task in an existing worktree, choose it under **Isolation** in **Run Task with Options…**. Pre shows what's running in it and which workspace files changed since it was made; joining never refreshes it. The same task can't run twice in one worktree.
 
-The task's header shows **Worktree** with its ID and how many files the run changed. Click it to **Reveal in Finder**, **Open in New Window** or **Discard Worktree…**. A worktree with edits stays until you discard it, even after you close the task. Pre never removes a worktree while a task runs in it. When you close a task whose worktree has no edits, Pre removes that worktree.
+The task's header shows **Worktree** with its ID and how many files the run changed. Click it to **Reveal in Finder**, **Open in New Window** or **Discard Worktree…**. A worktree with edits stays until you discard it, even after you close the task. Pre never removes a worktree while a task runs in it. When you close a task whose worktree has no edits, Pre removes that worktree, unless you kept it, revealed it in Finder or saved a chat in it.
+
+To see every copy, keep one, or turn one into an ordinary worktree, open **Worktrees** and expand **Execution Worktrees** (see [Execution worktrees](05-git.md#execution-worktrees)).
 
 ## Context menu
 

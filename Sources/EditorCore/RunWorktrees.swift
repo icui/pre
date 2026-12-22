@@ -4,83 +4,54 @@ import Foundation
 /// `<parent>/<project>-worktrees/.pre/<worktree-id>/`, locked against pruning, never on a branch
 /// and never with the project's `.pre/` folder (chats, proposals and settings stay in the
 /// main checkout).
-public struct IsolatedWorktreeRequest: Equatable, Sendable {
+public struct IsolatedWorktreeRequest: Sendable {
     public let worktreeID: String
-    public let mainCheckout: URL
+    public let manager: ManagedWorktrees
+    /// The checkout whose HEAD, staged state and files are copied.
+    public let source: URL
     public let destination: URL
     public let lockReason: String
     /// Always false: `.pre/` is private to the main checkout.
     public let copiesDotPre = false
 
-    public init(worktreeID: String = RunWorktrees.newID(), mainCheckout: URL) {
-        let main = FileNode.canonical(mainCheckout)
+    /// `source` defaults to the manager's checkout.
+    public init(worktreeID: String = RunWorktrees.newID(), manager: ManagedWorktrees, source: URL? = nil) {
         self.worktreeID = worktreeID
-        self.mainCheckout = main
-        destination = RunWorktrees.container(for: main).appending(path: worktreeID, directoryHint: .isDirectory)
+        self.manager = manager
+        self.source = FileNode.canonical(source ?? URL(filePath: manager.checkout, directoryHint: .isDirectory))
+        destination = URL(filePath: manager.containers[0], directoryHint: .isDirectory)
+            .appending(path: worktreeID, directoryHint: .isDirectory)
         lockReason = "Pre run worktree \(worktreeID)"
     }
 }
 
-/// A prepared run worktree and the approved baseline it was built from. Kept as
-/// `<project>-worktrees/.pre/<id>.json` beside the checkout, so it survives relaunch.
-public struct RunWorktree: Codable, Equatable, Hashable, Sendable, Identifiable {
-    public let id: String
-    public let path: String
-    /// HEAD, the staged state and the working files (with the approved untracked and unsaved
-    /// inputs) when the worktree was made.
-    public let baseline: GitBaseline
-    public let inputs: GitSnapshot.Inputs
-    public let created: Date
-    /// The task that first ran in it.
-    public let label: String
-    /// A run left edits here that nobody has reviewed yet. Pre never removes or refreshes it.
-    public var awaitingReview: Bool
-
-    public var folder: URL { URL(filePath: path, directoryHint: .isDirectory) }
-    public var exists: Bool { FileManager.default.fileExists(atPath: path) }
-}
-
-/// Preparing, listing, checking and discarding run worktrees. Every step leaves the main
-/// checkout's index, HEAD, branches and files alone.
+/// The Mac's side of managed worktrees: preparing one from the workspace, and asking whether a
+/// run may join. Records, ownership, removal and promotion are `ManagedWorktrees`, shared with
+/// Pre Server. Every step leaves the main checkout's index, HEAD, branches and files alone.
 public enum RunWorktrees {
     public static func newID() -> String {
         String(UUID().uuidString.lowercased().replacingOccurrences(of: "-", with: "").prefix(8))
     }
 
-    /// `<parent>/<project>-worktrees/.pre`.
-    public static func container(for mainCheckout: URL) -> URL {
-        GitWorktree.defaultWorktreesDirectory(for: mainCheckout).appending(path: PreFolder.name, directoryHint: .isDirectory)
-    }
-
-    public static func baselineRef(_ id: String) -> String { "refs/pre/worktrees/\(id)" }
-
-    /// `<container>/<id>.json` beside the worktree folder `<container>/<id>/`.
-    private static func manifestURL(for folder: URL) -> URL {
-        let folder = FileNode.canonical(folder)
-        return folder.deletingLastPathComponent().appending(path: folder.lastPathComponent + ".json", directoryHint: .notDirectory)
-    }
-
-    private static func decode(_ file: URL) -> RunWorktree? {
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        return (try? Data(contentsOf: file)).flatMap { try? decoder.decode(RunWorktree.self, from: $0) }
-    }
-
-    /// Run worktrees of this checkout whose folder still exists, newest first.
-    public static func list(mainCheckout: URL) -> [RunWorktree] {
-        let folder = container(for: FileNode.canonical(mainCheckout))
-        let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
-        return files.filter { $0.pathExtension == "json" }.compactMap(decode)
-            .filter(\.exists)
-            .sorted { $0.created > $1.created }
+    /// The managed worktrees of `project`, whose main checkout is `mainCheckout`. `parents` are
+    /// folders chosen for managed copies, current first; without one they go beside the checkout.
+    public static func manager(project: UUID, mainCheckout: URL, parents: [URL] = []) -> ManagedWorktrees {
+        let main = FileNode.canonical(mainCheckout)
+        let sibling = main.deletingLastPathComponent()
+        var containers: [String] = []
+        for parent in parents + [sibling] {
+            let path = ManagedWorktrees.container(in: FileNode.canonical(parent).path, projectName: main.lastPathComponent)
+            if !containers.contains(path) { containers.append(path) }
+        }
+        return ManagedWorktrees(project: project, checkout: main.path, containers: containers, git: GitSnapshot.runner)
     }
 
     /// Capture the approved inputs as a baseline (kept by a private ref), then rebuild it in a
     /// detached, locked worktree at the request's destination: the same HEAD, staged state and
     /// files. `drafts` maps repository-relative paths to unsaved bytes the person approved.
-    /// Nothing in the main checkout changes.
+    /// Nothing in the source checkout changes.
     public static func prepare(_ request: IsolatedWorktreeRequest, label: String, drafts allDrafts: [String: Data] = [:]) async throws -> RunWorktree {
-        let root = request.mainCheckout
+        let root = request.source
         let git = GitSnapshot.runner
         // Unsaved edits to ignored files stay out, as the files themselves do.
         let sendable = Set(await GitSnapshot.sendableDrafts(Array(allDrafts.keys), root: root))
@@ -91,34 +62,20 @@ public enum RunWorktrees {
         let working = try await GitBaselines.workingTree(at: root.path, head: head, untracked: .all, drafts: drafts, git: git)
         let baseline = try await GitBaselines.commit(index: index, working: working, head: head,
                                                      branch: await GitSnapshot.branch(root), in: root.path, git: git)
-        let ref = baselineRef(request.worktreeID)
+        let ref = ManagedWorktrees.baselineRef(request.worktreeID)
         _ = try await GitSnapshot.git(["update-ref", ref, baseline.snapshot.value], in: root)
         do {
             try FileManager.default.createDirectory(at: request.destination.deletingLastPathComponent(), withIntermediateDirectories: true)
             try await GitBaselines.checkOut(baseline.snapshot, from: root.path, at: request.destination.path,
-                                            unbornBranch: "pre/\(request.worktreeID)", lockReason: request.lockReason, git: git)
-            let record = RunWorktree(id: request.worktreeID, path: request.destination.path, baseline: baseline,
-                                     inputs: inputs, created: Date(timeIntervalSince1970: Date.now.timeIntervalSince1970.rounded(.down)), label: label, awaitingReview: false)
-            try save(record)
+                                            unbornBranch: ManagedWorktrees.standInBranch(request.worktreeID), lockReason: request.lockReason, git: git)
+            let record = RunWorktree(id: request.worktreeID, project: request.manager.project, path: request.destination.path,
+                                     baseline: baseline, inputs: inputs, created: ManagedWorktrees.now(), label: label)
+            try request.manager.add(record)
             return record
         } catch {
             _ = try? await GitSnapshot.git(["update-ref", "-d", ref], in: root)
             throw error
         }
-    }
-
-    public static func save(_ record: RunWorktree) throws {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        encoder.dateEncodingStrategy = .iso8601
-        try encoder.encode(record).write(to: manifestURL(for: record.folder), options: .atomic)
-    }
-
-    /// Files the worktree's runs changed relative to the baseline (tracked and untracked, not ignored).
-    public static func edits(in record: RunWorktree) async throws -> [String] {
-        let git = GitSnapshot.runner
-        let tree = try await GitBaselines.workingTree(at: record.path, head: try await GitSnapshot.head(record.folder), untracked: .all, git: git)
-        return try await GitBaselines.changedPaths(from: record.baseline.snapshot.value, to: tree, in: record.path, git: git)
     }
 
     /// Workspace files (including `drafts`) that changed since the worktree's baseline. A joined
@@ -140,42 +97,10 @@ public enum RunWorktrees {
         }
         return nil
     }
-
-    /// Unlock and remove the worktree with its files, its baseline ref and its record. Refused
-    /// while a run uses it. `mainCheckout` is any checkout of the repository.
-    @MainActor
-    public static func discard(_ record: RunWorktree, mainCheckout: URL, leases: RunWorktreeLeases = .shared) async throws {
-        let users = leases.users(of: record.folder)
-        guard users.isEmpty else {
-            throw GitSnapshot.Failure.refused("Worktree \(record.id) is in use by \(users.map { "“\($0.label)”" }.joined(separator: ", ")).")
-        }
-        let root = FileNode.canonical(mainCheckout)
-        if record.exists {
-            _ = try? await GitSnapshot.git(["worktree", "unlock", record.path], in: root)
-            _ = try await GitSnapshot.git(["worktree", "remove", "--force", record.path], in: root)
-        }
-        _ = try? await GitSnapshot.git(["update-ref", "-d", baselineRef(record.id)], in: root)
-        try? FileManager.default.removeItem(at: manifestURL(for: record.folder))
-        // Remove `.pre` and then `<project>-worktrees` once nothing else is in them. `rmdir`
-        // refuses a folder that isn't empty.
-        var folder = record.folder.deletingLastPathComponent()
-        for _ in 0..<2 {
-            try? FileManager.default.removeItem(at: folder.appending(path: ".DS_Store"))
-            guard rmdir(folder.path) == 0 else { break }
-            folder = folder.deletingLastPathComponent()
-        }
-    }
-
-    /// The run worktree at `folder`, read fresh from its record, or nil when `folder` isn't one.
-    public static func record(at folder: URL) -> RunWorktree? {
-        guard let record = decode(manifestURL(for: folder)),
-              FileNode.canonical(record.folder).path == FileNode.canonical(folder).path, record.exists else { return nil }
-        return record
-    }
 }
 
-/// Runs currently using each worktree, app-wide. A lease is taken before a run starts and
-/// released when it ends; Pre never removes or refreshes a leased worktree.
+/// Runs of this app using each worktree. A lease is taken before a run starts and released when
+/// it ends; Pre never removes, moves or refreshes a leased worktree.
 @MainActor
 public final class RunWorktreeLeases: ObservableObject {
     public struct User: Equatable, Sendable {
@@ -183,16 +108,26 @@ public final class RunWorktreeLeases: ObservableObject {
         public let label: String
     }
 
+    private struct Held {
+        let lease: WorktreeLease
+        let manager: ManagedWorktrees
+        let worktree: String
+    }
+
     public static let shared = RunWorktreeLeases()
     @Published public private(set) var users: [String: [User]] = [:]
+    private var held: [ProcessRunID: Held] = [:]
 
     public init() {}
 
-    public func acquire(_ folder: URL, runID: ProcessRunID, label: String) {
-        users[key(folder), default: []].append(User(runID: runID, label: label))
+    /// Throws when the worktree is gone or being removed; the run must not start then.
+    public func acquire(_ record: RunWorktree, manager: ManagedWorktrees, runID: ProcessRunID, label: String) throws {
+        held[runID] = Held(lease: try manager.begin(runID, label: label, in: record.id), manager: manager, worktree: record.id)
+        users[key(record.folder), default: []].append(User(runID: runID, label: label))
     }
 
     public func release(_ runID: ProcessRunID) {
+        if let ended = held.removeValue(forKey: runID) { ended.manager.end(runID, in: ended.worktree) }
         for (path, list) in users where list.contains(where: { $0.runID == runID }) {
             let rest = list.filter { $0.runID != runID }
             users[path] = rest.isEmpty ? nil : rest
@@ -287,6 +222,9 @@ public struct RunDestination: Equatable, Sendable {
 /// which other devices may share).
 public struct RunDestinationStore: Codable, Equatable, Sendable {
     public private(set) var workspaces: [String: RunDestinationPreference] = [:]
+    /// Parent folders chosen for a project's managed worktrees, by main checkout, current first.
+    /// Earlier ones stay listed so copies already there are still found.
+    public private(set) var worktreeParents: [String: [String]] = [:]
 
     public init() {}
 
@@ -313,5 +251,16 @@ public struct RunDestinationStore: Codable, Equatable, Sendable {
 
     public mutating func set(_ preference: RunDestinationPreference, for workspace: URL) {
         workspaces[FileNode.canonical(workspace).path] = preference == RunDestinationPreference() ? nil : preference
+    }
+
+    public func worktreeParents(for mainCheckout: URL) -> [URL] {
+        (worktreeParents[FileNode.canonical(mainCheckout).path] ?? []).map { URL(filePath: $0, directoryHint: .isDirectory) }
+    }
+
+    /// Put new managed worktrees in `parent`, or beside the main checkout again when nil.
+    public mutating func setWorktreeParent(_ parent: URL?, for mainCheckout: URL) {
+        let main = FileNode.canonical(mainCheckout)
+        let chosen = FileNode.canonical(parent ?? main.deletingLastPathComponent()).path
+        worktreeParents[main.path] = [chosen] + (worktreeParents[main.path] ?? []).filter { $0 != chosen }
     }
 }

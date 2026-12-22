@@ -109,6 +109,7 @@ final class WorkspaceWindowModel: ObservableObject {
     @Published var showResolvedReviewComments = false
     /// Inline New Worktree form state for the Worktrees view (PLAN step 15).
     let worktreeCreationState = WorktreeCreationState()
+    let executionWorktrees = ExecutionWorktreesState()
     /// Opens a folder in its own window (or focuses its existing window), injected from SwiftUI environment.
     var chooseMainFolder: (() -> Void)?
     var expandPresentedPopup: (() -> Void)?
@@ -2721,7 +2722,7 @@ enum SidebarSource {
         if let fixture = SidebarFixture(rawValue: name) { return fixture.entries }
         let gitEntries: [SmartEntry] = git.map { repo in
             var result = [repo.changes]
-            if repo.worktrees.count > 1 || folders.isWorktreesShown {
+            if repo.userWorktrees.count > 1 || !repo.managedWorktreePaths.isEmpty || folders.isWorktreesShown {
                 result.append(repo.worktreesEntry)
             }
             if folders.isGitHubShown {

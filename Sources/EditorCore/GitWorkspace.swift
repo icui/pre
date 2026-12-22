@@ -34,6 +34,8 @@ public struct GitWorkspace: Equatable {
     public let operation: GitOperation?
     /// Worktrees reported by `git worktree list --porcelain -z`.
     public let worktrees: [GitWorktree]
+    /// Paths of `worktrees` that Pre made to run things in.
+    public let managedWorktreePaths: Set<String>
     /// Uncommitted change counts keyed by `GitWorktree.path`.
     public let worktreeChangeCounts: [String: Int]
     /// Per-file added/removed line counts for Staged, Unstaged and Untracked changes.
@@ -47,7 +49,7 @@ public struct GitWorkspace: Equatable {
 
     public init(root: URL, status: GitStatus, canTrashUntracked: Bool, commits: [SmartEntry], branches: [String] = [],
          remotes: [String] = [], operation: GitOperation? = nil,
-         worktrees: [GitWorktree] = [], worktreeChangeCounts: [String: Int] = [:],
+         worktrees: [GitWorktree] = [], managedWorktreePaths: Set<String> = [], worktreeChangeCounts: [String: Int] = [:],
          stagedLineStats: [String: GitLineStat] = [:],
          unstagedLineStats: [String: GitLineStat] = [:],
          untrackedLineStats: [String: GitLineStat] = [:]) {
@@ -59,6 +61,7 @@ public struct GitWorkspace: Equatable {
         self.remotes = remotes
         self.operation = operation
         self.worktrees = worktrees
+        self.managedWorktreePaths = managedWorktreePaths
         self.worktreeChangeCounts = worktreeChangeCounts
         self.stagedLineStats = stagedLineStats
         self.unstagedLineStats = unstagedLineStats
@@ -91,7 +94,12 @@ public struct GitWorkspace: Equatable {
     }
 
     public var changes: SmartEntry { .changes(count: status.changes.count) }
-    public var worktreesEntry: SmartEntry { .worktrees(count: worktrees.count) }
+    public var worktreesEntry: SmartEntry { .worktrees(count: userWorktrees.count) }
+    /// The person's own worktrees, and this window's folder whatever it is. Pre lists managed
+    /// ones apart.
+    public var userWorktrees: [GitWorktree] {
+        worktrees.filter { !managedWorktreePaths.contains($0.path) || $0.matches(folder: root) }
+    }
     public var mainWorktree: GitWorktree? { GitWorktree.mainWorktree(in: worktrees) }
     public var currentWorktree: GitWorktree? { GitWorktree.current(for: root, in: worktrees) }
     /// Non-nil when this window's folder is a linked worktree rather than the main checkout.

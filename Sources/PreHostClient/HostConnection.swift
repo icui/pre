@@ -22,6 +22,7 @@ public enum HostConnectionError: Error, Equatable, LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .closed(let detail): "The connection to Pre Server closed. \(detail)"
+        case .failure(.git(let message)), .failure(.worktreeHasWork(let message)): message
         case .failure(let failure): "Pre Server refused: \(failure)"
         case .unexpected(let detail): "Unexpected reply from Pre Server: \(detail)"
         }
@@ -237,6 +238,20 @@ public final class HostConnection {
     public func prepare(_ worktree: Worktree, baseline: GitBaseline) async throws -> String {
         guard case .prepared(let path) = try await call(.prepare(worktree: worktree, snapshot: baseline.snapshot)) else {
             throw HostConnectionError.unexpected("prepare")
+        }
+        return path
+    }
+
+    /// This project's managed worktrees on the host.
+    public func worktrees() async throws -> [ManagedWorktreeStatus] {
+        guard case .worktrees(let list) = try await call(.worktrees) else { throw HostConnectionError.unexpected("worktrees") }
+        return list
+    }
+
+    /// Turn a managed worktree into an ordinary one on the host. Returns its new path there.
+    public func promote(_ worktree: String, branch: String, base: CommitID?) async throws -> String {
+        guard case .promoted(let path) = try await call(.promoteWorktree(worktree: worktree, branch: branch, base: base)) else {
+            throw HostConnectionError.unexpected("promoteWorktree")
         }
         return path
     }

@@ -17,6 +17,11 @@ final class RunDestinations: ObservableObject {
         store.set(preference, for: workspace)
         try? store.save()
     }
+
+    func setWorktreeParent(_ parent: URL?, for mainCheckout: URL) {
+        store.setWorktreeParent(parent, for: mainCheckout)
+        try? store.save()
+    }
 }
 
 extension WorkspaceWindowModel {
@@ -47,10 +52,18 @@ extension WorkspaceWindowModel {
                           isGitRepository: git != nil, hostProblem: runHostProblem(destination.host))
     }
 
-    /// Existing run worktrees of this window's repository, newest first.
-    var runWorktrees: [RunWorktree] {
-        git.map { RunWorktrees.list(mainCheckout: $0.root) } ?? []
+    /// The repository's main checkout, which every window of the repository shares.
+    var mainCheckoutFolder: URL? { git.map { $0.mainWorktree?.url ?? $0.root } }
+
+    /// The managed worktrees of this window's repository on this Mac.
+    var worktreeManager: ManagedWorktrees? {
+        guard let main = mainCheckoutFolder, let project = try? HostProjectIDs.identity(for: main) else { return nil }
+        return RunWorktrees.manager(project: project.value, mainCheckout: main,
+                                    parents: RunDestinations.shared.store.worktreeParents(for: main))
     }
+
+    /// Existing run worktrees of this window's repository, newest first.
+    var runWorktrees: [RunWorktree] { worktreeManager?.records() ?? [] }
 
     /// Unsaved text of files inside the repository, by repository-relative path, as it would be saved.
     func unsavedDrafts(in root: URL) -> [String: Data] {
@@ -98,7 +111,10 @@ extension WorkspaceWindowModel {
         hostTransfer = HostTransferController(window: self, folder: mainFolder)
     }
 
+    /// Shows the worktree in Finder. Other apps can change it from there and never say when they're
+    /// done, so it's held until it's released or removed on purpose.
     func revealRunWorktree(_ record: RunWorktree) {
+        _ = try? worktreeManager?.update(record.id) { $0.openedOutside = true }
         NSWorkspace.shared.activateFileViewerSelecting([record.folder])
     }
 
@@ -107,18 +123,12 @@ extension WorkspaceWindowModel {
     }
 
     /// Asks, then removes the worktree and everything in it. The workspace isn't touched.
-    func discardRunWorktree(_ record: RunWorktree, then done: (() -> Void)? = nil) {
-        guard let root = git?.root else { return }
-        let users = RunWorktreeLeases.shared.users(of: record.folder)
+    func discardRunWorktree(_ record: RunWorktree) {
+        guard let manager = worktreeManager else { return }
+        let users = WorkspaceRegistry.shared.worktreeUsers(of: record.folder)
         guard users.isEmpty else {
             presentRunError(title: "Worktree \(record.id) Is in Use",
-                            message: "Stop \(users.map { "“\($0.label)”" }.joined(separator: ", ")) before discarding it.")
-            return
-        }
-        // Its own window may be running terminals, tasks or chats in it.
-        guard WorkspaceRegistry.shared.window(for: record.folder) == nil else {
-            presentRunError(title: "Worktree \(record.id) Is Open",
-                            message: "Close its window before discarding it.")
+                            message: "Stop or close \(users.joined(separator: ", ")) before discarding it.")
             return
         }
         let edits = taskWorktreeEdits.first { taskRuns.run($0.key)?.worktree?.id == record.id }?.value.count
@@ -126,15 +136,17 @@ extension WorkspaceWindowModel {
         alert.alertStyle = .warning
         alert.messageText = "Discard worktree \(record.id)?"
         alert.informativeText = (edits.map { $0 == 1 ? "Its 1 edited file is" : "Its \($0) edited files are" } ?? "Its files are")
-            + " deleted with the folder \(TerminalSession.abbreviate(record.folder)). Your workspace isn’t changed."
+            + " deleted with the folder \(TerminalSession.abbreviate(record.folder)). Chats saved in it are deleted too. Your workspace isn’t changed."
         alert.addButton(withTitle: "Discard").hasDestructiveAction = true
         alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
         let perform = { [weak self] in
             Task { @MainActor in
                 do {
-                    try await RunWorktrees.discard(record, mainCheckout: root)
+                    let users = WorkspaceRegistry.shared.worktreeUsers(of: record.folder)
+                    guard users.isEmpty else { throw ManagedWorktreeError.inUse(record.id) }
+                    try manager.update(record.id) { $0.openedOutside = false }
+                    try await manager.remove(record.id, discardingChanges: true)
                     self?.refreshRelatedRepoWindows(mainWorktreePath: self?.git?.mainWorktree?.path)
-                    done?()
                 } catch {
                     self?.presentRunError(title: "Couldn’t Discard Worktree \(record.id)", message: error.localizedDescription)
                 }

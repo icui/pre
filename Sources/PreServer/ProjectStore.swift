@@ -16,7 +16,7 @@ import PreExecution
 ///     ~/Pre Workspaces/<project>/                            ordinary checkout; its branch and files are the person's
 ///     ~/Pre Workspaces/<project>/.pre/execution.json         host-only metadata (ignored through .git/info/exclude)
 ///     ~/Pre Workspaces/<project>-worktrees/.pre/<id>/        one run worktree, detached and locked
-///     ~/Pre Workspaces/<project>-worktrees/.pre/<id>.json    its record
+///     ~/Pre Workspaces/<project>-worktrees/.pre/<id>.json    its record (`ManagedWorktrees`)
 ///     ~/.pre/server/transfers/<workspace>/<transfer>.bundle  an upload in progress
 ///
 ///     refs/pre/snapshots/<commit>, refs/pre/results/<run>
@@ -55,14 +55,6 @@ final class ProjectStore {
         var created: Date
         /// When each baseline was last imported or prepared, by snapshot commit.
         var snapshots: [String: Date] = [:]
-    }
-
-    /// `<checkout>-worktrees/.pre/<id>.json`.
-    struct WorktreeRecord: Codable, Equatable {
-        let id: UUID
-        let snapshot: CommitID
-        let prepared: Date
-        var started: Bool
     }
 
     // MARK: Checkouts
@@ -110,7 +102,10 @@ final class ProjectStore {
         try RuntimeDirectory.ensurePrivate(base: path, components: [".pre"], uid: uid, verifyBase: true)
         try save(Metadata(workspace: workspace.value, created: Self.now()), checkout: path)
         var registry = try HostRegistry.load(home: home)
-        registry.register(.init(path: path, git: try HostPaths.check(path + "/.git"), workspace: workspace.value))
+        // A checkout made after the old one went away still knows where the old one's worktrees are.
+        let previous = registry.entry(for: workspace)
+        registry.register(.init(path: path, git: try HostPaths.check(path + "/.git"), workspace: workspace.value,
+                                worktreeParent: previous?.worktreeParent, worktrees: previous?.worktrees))
         try registry.save(home: home, uid: uid)
         return path
     }
@@ -237,41 +232,111 @@ final class ProjectStore {
 
     // MARK: Worktrees and results
 
-    private func container(_ checkout: String) throws -> String {
-        let parent = (checkout as NSString).deletingLastPathComponent
-        let name = (checkout as NSString).lastPathComponent
-        try RuntimeDirectory.ensurePrivate(base: parent, components: [name + "-worktrees", ".pre"], uid: uid, verifyBase: true)
-        return parent + "/" + name + "-worktrees/.pre"
+    /// The managed worktrees of `workspace`: the shared manager over its registered folders.
+    func manager(_ workspace: Identity<Workspace>) throws -> ManagedWorktrees {
+        let checkout = try requireCheckout(workspace)
+        let entry = try HostRegistry.load(home: home).entry(for: workspace)
+        return ManagedWorktrees(project: workspace.value, checkout: checkout, containers: entry?.worktrees ?? [], git: git)
     }
 
-    func worktreePath(_ worktree: Worktree) throws -> String {
-        try container(requireCheckout(worktree.workspace)) + "/" + worktree.id.value.uuidString.lowercased()
+    /// Where a new worktree goes: the project's own folder inside its chosen parent (or beside
+    /// the checkout), created privately and remembered in the registry before anything is in it.
+    private func container(_ workspace: Identity<Workspace>) throws -> String {
+        let checkout = try requireCheckout(workspace)
+        var registry = try HostRegistry.load(home: home)
+        guard var entry = registry.entry(for: workspace) else { throw HostPaths.refused }
+        let parent = entry.worktreeParent ?? (checkout as NSString).deletingLastPathComponent
+        let name = (checkout as NSString).lastPathComponent
+        try HostPaths.check(parent)
+        try RuntimeDirectory.ensurePrivate(base: parent, components: [name + "-worktrees", ".pre"], uid: uid, verifyBase: true)
+        let container = ManagedWorktrees.container(in: parent, projectName: name)
+        if entry.worktrees?.first != container {
+            entry.worktrees = [container] + (entry.worktrees ?? []).filter { $0 != container }
+            registry.register(entry)
+            try registry.save(home: home, uid: uid)
+        }
+        return container
     }
+
+    /// Put this project's new managed worktrees in `parent`, or beside its checkout when nil.
+    func setWorktreeParent(_ parent: String?, for workspace: Identity<Workspace>) throws {
+        if let parent { try HostPaths.check(parent) }
+        var registry = try HostRegistry.load(home: home)
+        guard var entry = registry.entry(for: workspace) else { throw HostPaths.refused }
+        entry.worktreeParent = parent
+        registry.register(entry)
+        try registry.save(home: home, uid: uid)
+    }
+
+    /// Projects clients sent here, by checkout path.
+    func projects() throws -> [(path: String, workspace: Identity<Workspace>)] {
+        try HostRegistry.load(home: home).projects.compactMap { entry in entry.workspace.map { (entry.path, Identity($0)) } }
+    }
+
+    static func worktreeID(_ worktree: Worktree) -> String { worktree.id.value.uuidString.lowercased() }
 
     /// Rebuild an imported baseline in a new worktree for `worktree` and verify it. An existing
     /// worktree is never reused or reset. The main checkout isn't touched.
     func prepare(_ worktree: Worktree, snapshot: CommitID) async throws -> String {
         try await mapped {
             let checkout = try requireCheckout(worktree.workspace)
-            let path = try worktreePath(worktree)
-            guard !HostPaths.exists(path) else { throw ServerFailure.worktreeInUse }
+            let id = Self.worktreeID(worktree)
+            let path = try container(worktree.workspace) + "/" + id
+            guard !HostPaths.exists(path), !HostPaths.exists(path + ".json") else { throw ServerFailure.worktreeInUse }
             guard await git.succeeds(["rev-parse", "--verify", "--quiet", GitBaseline.snapshotRef(snapshot) + "^{commit}"], in: checkout) else {
                 throw ServerFailure.git(message: "The host doesn’t have baseline \(snapshot.value.prefix(9)). Send it again.")
             }
-            let id = worktree.id.value.uuidString.lowercased()
-            try await GitBaselines.checkOut(snapshot, from: checkout, at: path, unbornBranch: "pre/" + id.prefix(8),
+            let (index, head) = try await GitBaselines.read(snapshot, in: checkout, git: git)
+            try await GitBaselines.checkOut(snapshot, from: checkout, at: path, unbornBranch: ManagedWorktrees.standInBranch(id),
                                             lockReason: "Pre execution worktree \(id)", git: git)
-            try save(WorktreeRecord(id: worktree.id.value, snapshot: snapshot, prepared: Self.now(), started: false), at: path)
+            try manager(worktree.workspace).add(RunWorktree(
+                id: id, project: worktree.workspace.value, path: path,
+                baseline: GitBaseline(snapshot: snapshot, index: index, head: head, branch: nil),
+                created: ManagedWorktrees.now(), label: (checkout as NSString).lastPathComponent))
             try noteUse(of: snapshot, checkout: checkout)
             return path
         }
     }
 
-    /// Mark the worktree used, so it's kept for review instead of expiring unused.
-    func markStarted(_ path: String) {
-        guard var record = record(at: path) else { return }
-        record.started = true
-        try? save(record, at: path)
+    /// Lease the worktree for `run` and note the run in its record, before the run starts.
+    /// Refused once the worktree was removed or promoted, on this connection or from a shell.
+    func begin(_ run: ProcessRunID, label: String, in worktree: Worktree) throws -> WorktreeLease {
+        do {
+            return try manager(worktree.workspace).begin(run, label: label, in: Self.worktreeID(worktree))
+        } catch is ManagedWorktreeError { throw ServerFailure.notPrepared }
+    }
+
+    /// The run is over: note it, and keep its worktree for review if anything changed there or
+    /// that can't be told.
+    func end(_ run: ProcessRunID, in worktree: Worktree) async {
+        guard let manager = try? manager(worktree.workspace) else { return }
+        let id = Self.worktreeID(worktree)
+        manager.end(run, in: id)
+        guard let record = manager.record(id) else { return }
+        let changed = try? await manager.changedFiles(in: record)
+        if changed?.isEmpty != true { _ = try? manager.update(id) { $0.awaitingReview = true } }
+    }
+
+    func worktrees(_ workspace: Identity<Workspace>) async throws -> [ManagedWorktreeStatus] {
+        guard try checkout(workspace) != nil else { return [] }
+        return try await manager(workspace).statuses()
+    }
+
+    func keep(_ id: String, _ keep: Bool, in workspace: Identity<Workspace>) async throws {
+        try await mapped {
+            _ = try manager(workspace).update(id) { record in
+                record.kept = keep
+                if !keep { record.openedOutside = false }
+            }
+        }
+    }
+
+    func remove(_ id: String, discardingChanges: Bool, in workspace: Identity<Workspace>) async throws {
+        try await mapped { try await manager(workspace).remove(id, discardingChanges: discardingChanges) }
+    }
+
+    func promote(_ id: String, branch: String, base: CommitID?, in workspace: Identity<Workspace>) async throws -> String {
+        try await mapped { try await manager(workspace).promote(id, branch: branch, base: base) }
     }
 
     /// Record the worktree's files, including new and deleted ones but not ignored ones or
@@ -312,24 +377,20 @@ final class ProjectStore {
                 }
             }
         }
-        guard let container = try? container(checkout) else { return }
-        var used: Set<String> = []
-        for name in (try? FileManager.default.contentsOfDirectory(atPath: container)) ?? [] where name.hasSuffix(".json") {
-            let path = container + "/" + String(name.dropLast(5))
-            guard let record = record(at: path) else { continue }
-            if !record.started, !active.contains(record.id), record.prepared < now.addingTimeInterval(-Self.idleWorktreeLifetime) {
-                _ = try? await git.data(["worktree", "unlock", "--", path], in: checkout)
-                _ = try? await git.data(["worktree", "remove", "--force", "--", path], in: checkout)
-                if HostPaths.exists(path) { used.insert(record.snapshot.value) } else { unlink(path + ".json") }
-            } else {
-                used.insert(record.snapshot.value)
-            }
+        // Without the project's own metadata nothing here can be told apart, so nothing goes.
+        guard var metadata = metadata(checkout), metadata.workspace == workspace.value,
+              let manager = try? manager(workspace) else { return }
+        for record in manager.records() where record.uses.isEmpty && !active.contains(where: { $0.uuidString.lowercased() == record.id })
+            && record.created < now.addingTimeInterval(-Self.idleWorktreeLifetime) {
+            // Refuses anything leased, kept, open elsewhere, awaiting review or changed.
+            try? await manager.remove(record.id, discardingChanges: false)
         }
+        // A record that can't be read may need any baseline.
+        guard var used = manager.neededSnapshots() else { return }
         let results = (try? await git.text(["for-each-ref", "--format=%(objectname)^", "refs/pre/results/"], in: checkout)) ?? ""
         for line in results.split(separator: "\n") {
             if let parent = try? await git.text(["rev-parse", String(line)], in: checkout) { used.insert(parent) }
         }
-        guard var metadata = metadata(checkout) else { return }
         let refs = (try? await git.text(["for-each-ref", "--format=%(objectname)", "refs/pre/snapshots/"], in: checkout)) ?? ""
         for snapshot in refs.split(separator: "\n").map(String.init) where !used.contains(snapshot) {
             if let last = metadata.snapshots[snapshot], last > now.addingTimeInterval(-Self.snapshotLifetime) { continue }
@@ -355,14 +416,6 @@ final class ProjectStore {
         try save(metadata, checkout: checkout)
     }
 
-    private func record(at path: String) -> WorktreeRecord? {
-        try? Self.decoder.decode(WorktreeRecord.self, from: Data(contentsOf: URL(fileURLWithPath: path + ".json")))
-    }
-
-    private func save(_ record: WorktreeRecord, at path: String) throws {
-        try HostPaths.writePrivate(Self.encoder.encode(record), to: path + ".json")
-    }
-
     private static func now() -> Date { Date(timeIntervalSince1970: Date().timeIntervalSince1970.rounded(.down)) }
 
     private static let encoder: JSONEncoder = {
@@ -383,6 +436,8 @@ final class ProjectStore {
         do { return try await body() }
         catch let failure as ServerFailure { throw failure }
         catch let failure as GitProcess.Failure { throw ServerFailure.git(message: failure.message) }
+        catch ManagedWorktreeError.needsConfirmation(let message) { throw ServerFailure.worktreeHasWork(message: message) }
+        catch let failure as ManagedWorktreeError { throw ServerFailure.git(message: failure.localizedDescription) }
         catch let failure as GitBaselineError { throw ServerFailure.git(message: failure.localizedDescription) }
         catch let failure as RuntimeDirectoryError { throw ServerFailure.git(message: String(describing: failure)) }
     }

@@ -1,5 +1,6 @@
 import AppKit
 import EditorCore
+import PreHostUI
 import SwiftUI
 
 /// Per-window UI state for creating a Git worktree (owned by `WorkspaceWindowModel`; no `@State` for CLT builds).
@@ -211,8 +212,14 @@ extension WorkspaceWindowModel {
             pruneWorktrees()
             return
         }
+        // A copy Pre made but can't account for may belong to another copy of Pre.
+        if git.managedWorktreePaths.contains(worktree.path), let owner = ManagedWorktrees.record(at: worktree.path),
+           owner.project != worktreeManager?.project {
+            presentRunError(title: "Couldn’t Remove \(worktree.name)", message: "Another copy of Pre manages this worktree. Remove it there.")
+            return
+        }
         // A run worktree goes with its baseline and record, and never while a run uses it.
-        if let record = RunWorktrees.record(at: worktree.url) {
+        if let record = worktreeManager?.records().first(where: { worktree.matches(folder: $0.folder) }) {
             discardRunWorktree(record)
             return
         }
@@ -287,6 +294,7 @@ extension WorkspaceWindowModel {
                         remotes: current.remotes,
                         operation: current.operation,
                         worktrees: remaining,
+                        managedWorktreePaths: current.managedWorktreePaths,
                         worktreeChangeCounts: counts
                     )
                 }
@@ -379,13 +387,13 @@ struct WorktreesView: View {
                                 openWindow: openWindow
                             )
                         }
-                        if repo.worktrees.isEmpty {
+                        if repo.userWorktrees.isEmpty {
                             Text("No worktrees reported by Git.")
                                 .foregroundStyle(.paneSecondary)
                                 .padding(.vertical, 12)
                         } else {
                             VStack(spacing: 4) {
-                                ForEach(repo.worktrees) { worktree in
+                                ForEach(repo.userWorktrees) { worktree in
                                     WorktreeRow(
                                         worktree: worktree,
                                         repo: repo,
@@ -399,6 +407,7 @@ struct WorktreesView: View {
                                 }
                             }
                         }
+                        ExecutionWorktreesSection(state: model.executionWorktrees, window: model, repo: repo, openWindow: openWindow)
                     }
                     .padding(12)
                 }
@@ -415,7 +424,7 @@ struct WorktreesView: View {
 
     private func header(repo: GitWorkspace) -> some View {
         HStack(spacing: 8) {
-            let count = repo.worktrees.count
+            let count = repo.userWorktrees.count
             Text(count == 1 ? "1 worktree" : "\(count) worktrees")
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.paneSecondary)
@@ -750,11 +759,11 @@ private struct CreateWorktreeForm: View {
 }
 
 @MainActor
-private final class WorktreeRowHoverState: ObservableObject {
+final class WorktreeRowHoverState: ObservableObject {
     @Published var isHovered = false
 }
 
-private struct WorktreeRow: View {
+struct WorktreeRow: View {
     let worktree: GitWorktree
     let repo: GitWorkspace
     @ObservedObject var model: WorkspaceWindowModel

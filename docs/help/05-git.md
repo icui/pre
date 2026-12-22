@@ -166,3 +166,19 @@ Local iPad projects clone, fetch, pull and push with embedded Git, without Pre S
 **Sign-in**: when a server asks for credentials, or refuses the saved ones, Pre asks for a user name and access token and tries again. Pre saves them in this iPad's Keychain only after they work, and **Settings › Git Credentials** lists them; swipe left to remove one. These are separate from the sign-ins of execution hosts.
 
 **Supported remotes**: `https://` URLs, with the server's certificate checked against the trusted certificates on the iPad. Pre won't connect to a server whose certificate isn't trusted, and sends nothing to it. SSH remotes (`git@host:…`, `ssh://`), `git://` and plain `http://` to another machine aren't supported; use the repository's `https://` URL instead.
+
+## Execution worktrees
+
+Copies Pre makes to run things in are listed apart from your own worktrees. Open **Worktrees** and expand **Execution Worktrees**. **This Mac** lists local copies. Click **Show** beside a host to list the copies you sent there.
+
+Each row shows whether the copy is in use, how many files changed, and whether it's awaiting review or kept. Its **…** menu has:
+
+- **Open in New Window**, **Reveal in Finder** and **Open Terminal Here** (this Mac only). After Reveal in Finder, Pre holds the copy until you choose **Release**, because it can't tell when another app is done with it.
+- **Copy Path**, or **Copy Remote Path** for a host.
+- **Keep**: Pre doesn't clean it up. **Release** undoes it.
+- **Keep as Regular Worktree…**: enter a new branch name. Pre moves the copy to `<project>-worktrees/<branch>` and puts it on that branch, starting from the commit shown. Staged and unstaged changes stay as they are and nothing is pushed. From then on it's an ordinary worktree that Pre never cleans up.
+- **Remove…**: deletes the copy after you confirm.
+
+A copy in use can't be removed or turned into a regular worktree. Stop its tasks and close its terminals and window first. Pre only cleans up a copy with no changes, staged or not, that nobody uses, kept or needs to review. A copy where you saved a chat, tasks or settings stays too. If Pre can't confirm that it made a copy, for example because the project's Git data is missing, it leaves the copy alone.
+
+The folder button beside the heading chooses where new copies go. Pre makes its own `<project>-worktrees` folder inside the one you choose. Existing copies stay where they are.

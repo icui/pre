@@ -189,29 +189,7 @@ public extension GitWorktree {
 
     /// Turns a branch name (e.g. `feature/worktree-ui`) into a safe single folder name suffix.
     static func sanitizeFolderComponent(_ raw: String) -> String {
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return "worktree" }
-        var result = ""
-        var lastWasDash = false
-        for scalar in trimmed.unicodeScalars {
-            let isAllowed = CharacterSet.alphanumerics.contains(scalar) || scalar == "_" || scalar == "." || scalar == "-"
-            if isAllowed {
-                if scalar == "-" {
-                    if !lastWasDash {
-                        result.append("-")
-                        lastWasDash = true
-                    }
-                } else {
-                    result.unicodeScalars.append(scalar)
-                    lastWasDash = false
-                }
-            } else if !lastWasDash {
-                result.append("-")
-                lastWasDash = true
-            }
-        }
-        let cleaned = result.trimmingCharacters(in: CharacterSet(charactersIn: "-."))
-        return cleaned.isEmpty ? "worktree" : cleaned
+        ManagedWorktrees.folderName(raw)
     }
 
     /// Default container directory for linked worktrees of `mainCheckout` (`<parent>/<repo>-worktrees`).

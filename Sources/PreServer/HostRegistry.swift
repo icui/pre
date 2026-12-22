@@ -13,7 +13,8 @@ import PreExecution
 /// `scripts/register-host-project.py` adds existing ones for Clone Repository. Each entry pins
 /// the checkout's Git directory (`device:inode`), so a moved or replaced checkout stops matching.
 ///
-///     {"projects": [{"path": "/home/me/Pre Workspaces/app", "git": "2049:131", "workspace": "<uuid>"}]}
+///     {"projects": [{"path": "/home/me/Pre Workspaces/app", "git": "2049:131", "workspace": "<uuid>",
+///                    "worktrees": ["/home/me/Pre Workspaces/app-worktrees/.pre"]}]}
 ///
 /// The file is private (0600 in a 0700 `~/.pre`) and never part of a transfer.
 struct HostRegistry: Codable, Equatable {
@@ -22,6 +23,11 @@ struct HostRegistry: Codable, Equatable {
         var git: String
         /// The client workspace this checkout holds, for checkouts Pre Server made.
         var workspace: UUID?
+        /// Folder chosen on the host for this project's managed worktrees; beside the checkout when nil.
+        var worktreeParent: String?
+        /// Managed worktree folders this project has used, current first, so copies stay findable
+        /// after the location or the checkout changes.
+        var worktrees: [String]?
     }
 
     var projects: [Entry] = []

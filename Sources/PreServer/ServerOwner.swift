@@ -254,9 +254,28 @@ public final class ServerOwner {
                 throw ServerFailure.noResult(message: "the result is larger than this early transfer path allows")
             }
             return .result(RunResult(snapshot: checkout.snapshot, result: result, bundle: bundle))
+        case .worktrees:
+            return .worktrees(list: try await store.worktrees(workspace))
+        case .keepWorktree(let id, let keep):
+            try await store.keep(id, keep, in: workspace)
+            return .ok
+        case .removeWorktree(let id, let discardingChanges):
+            try await store.remove(id, discardingChanges: discardingChanges, in: workspace)
+            forgetCheckout(id)
+            return .ok
+        case .promoteWorktree(let id, let branch, let base):
+            let path = try await store.promote(id, branch: branch, base: base, in: workspace)
+            forgetCheckout(id)
+            return .promoted(path: path)
         default:
             throw ServerFailure.invalidRequest(message: "not a Git operation")
         }
+    }
+
+    /// A worktree that was removed or promoted takes no new runs. One whose run ended keeps its
+    /// snapshot here, so that run's captured result can still be fetched.
+    private func forgetCheckout(_ id: String) {
+        for (key, checkout) in checkouts where checkout.run == nil && key.value.uuidString.lowercased() == id { checkouts[key] = nil }
     }
 
     private func handle(_ op: ServerRequest.Operation, on connection: Connection) throws -> ServerMessage.Reply {
@@ -288,7 +307,7 @@ public final class ServerOwner {
         case .upload(let transfer, let chunk):
             try store.append(chunk, to: transfer, in: workspace)
             return .ok
-        case .beginClone, .haves, .importSnapshot, .prepare, .retrieve:
+        case .beginClone, .haves, .importSnapshot, .prepare, .retrieve, .worktrees, .keepWorktree, .removeWorktree, .promoteWorktree:
             throw ServerFailure.invalidRequest(message: "not a synchronous operation")
         case .start(let worktree, let argv):
             guard worktree.workspace == workspace else { throw ServerFailure.wrongWorkspace }
@@ -332,7 +351,10 @@ public final class ServerOwner {
         let request = ProcessRequest(executable: executable, arguments: Array(argv.dropFirst()),
                                      workingDirectory: URL(fileURLWithPath: checkout.path, isDirectory: true))
         let snapshot = checkout.snapshot, path = checkout.path
-        let run = try service.start(in: worktree, kind: .task) { id, emit in
+        // The lease comes first, so nothing can remove or move the worktree under the run.
+        let runID = ProcessRunID()
+        let lease = try store.begin(runID, label: (executable as NSString).lastPathComponent, in: worktree)
+        let run = try service.start(id: runID, in: worktree, kind: .task) { id, emit in
             let process = ProcessRunner.shared.startRaw(request, runID: id) { stream, bytes in
                 DispatchQueue.main.async { emit(.output(stream, bytes)) }
             } onFinished: { outcome in
@@ -343,10 +365,13 @@ public final class ServerOwner {
                     self?.captures[id] = Task { [weak self] in
                         guard let self else { throw CancellationError() }
                         defer { self.pendingWork -= 1 }
-                        let result = try await self.store.capture(checkout: path, snapshot: snapshot, run: id,
-                                                                  in: worktree.workspace)
+                        let result = await Result { try await self.store.capture(checkout: path, snapshot: snapshot, run: id,
+                                                                                in: worktree.workspace) }
+                        await self.store.end(id, in: worktree)
+                        withExtendedLifetime(lease) {}
+                        let commit = try result.get()
                         self.unfetched.insert(id)
-                        return result
+                        return commit
                     }
                     emit(.finished(outcome))
                 }
@@ -355,7 +380,6 @@ public final class ServerOwner {
         }
         checkout.run = run.id
         checkouts[worktree.id] = checkout
-        store.markStarted(path)
         runs[run.id] = run
         return RunInfo(run: run, outcome: try service.result(run.id))
         #else
@@ -445,7 +469,8 @@ extension ServerRequest.Operation {
     /// Operations that run Git and reply asynchronously.
     var isGitOperation: Bool {
         switch self {
-        case .beginClone, .haves, .importSnapshot, .prepare, .retrieve: true
+        case .beginClone, .haves, .importSnapshot, .prepare, .retrieve,
+             .worktrees, .keepWorktree, .removeWorktree, .promoteWorktree: true
         default: false
         }
     }

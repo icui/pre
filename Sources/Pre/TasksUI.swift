@@ -167,7 +167,7 @@ extension WorkspaceWindowModel {
         case .current:
             launchTask(task, resolved: resolved, preserveHidden: preserveHidden)
         case .join(let record):
-            guard let current = RunWorktrees.record(at: record.folder) else { fail("Worktree \(record.id) no longer exists."); return }
+            guard let current = worktreeManager?.record(record.id) else { fail("Worktree \(record.id) no longer exists."); return }
             if let problem = RunWorktrees.joinProblem(current, label: task.label) { fail(problem); return }
             do {
                 launchTask(task, resolved: try relocate(task, variables: variables, to: current), worktree: current,
@@ -176,7 +176,7 @@ extension WorkspaceWindowModel {
                 fail(error.localizedDescription)
             }
         case .newWorktree:
-            guard let root = git?.root else { fail("This folder isn’t a Git repository."); return }
+            guard let root = git?.root, let manager = worktreeManager else { fail("This folder isn’t a Git repository."); return }
             Task { [weak self] in
                 guard let self else { return }
                 // Only unsaved edits a worktree can hold: ignored files stay out, saved or not.
@@ -189,14 +189,14 @@ extension WorkspaceWindowModel {
                     return
                 }
                 do {
-                    let record = try await RunWorktrees.prepare(IsolatedWorktreeRequest(mainCheckout: root), label: task.label,
-                                                                drafts: include ? drafts : [:])
+                    let record = try await RunWorktrees.prepare(IsolatedWorktreeRequest(manager: manager, source: root),
+                                                                label: task.label, drafts: include ? drafts : [:])
                     let launch: ResolvedTaskLaunch
                     do {
                         launch = try self.relocate(task, variables: variables, to: record)
                     } catch {
                         // Nothing will run in it, so don't leave the copy behind.
-                        try? await RunWorktrees.discard(record, mainCheckout: root)
+                        try? await manager.remove(record.id, discardingChanges: false)
                         throw error
                     }
                     self.refreshRelatedRepoWindows(mainWorktreePath: self.git?.mainWorktree?.path)
@@ -351,7 +351,7 @@ extension WorkspaceWindowModel {
         // A rerun stays where its entry ran: the same worktree, as it is, or the workspace folder.
         var worktree: RunWorktree?
         if let previous = run.worktree {
-            guard let current = RunWorktrees.record(at: previous.folder) else {
+            guard let current = worktreeManager?.record(previous.id) else {
                 presentTaskError(title: "Couldn’t Rerun “\(taskToRun.label)”",
                                  message: "Worktree \(previous.id) no longer exists. Nothing was started.")
                 return
@@ -460,9 +460,12 @@ extension WorkspaceWindowModel {
         controller.view.optionAsMetaKey = settings.bool(for: .terminalOptionAsMeta)
         let folder = run.workingDirectory
         taskWorktreeEdits[id] = nil
-        // The lease is taken before the process starts and released when it ends.
-        if let worktree = run.worktree { RunWorktreeLeases.shared.acquire(worktree.folder, runID: runID, label: run.title) }
         do {
+            // The lease is taken before the process starts and released when it ends.
+            if let worktree = run.worktree {
+                guard let manager = worktreeManager else { throw ManagedWorktreeError.unknown(worktree.id) }
+                try RunWorktreeLeases.shared.acquire(worktree, manager: manager, runID: runID, label: run.title)
+            }
             guard let workspace = localWorkspace else { throw LocalWorkspaceError.wrongWorkspace }
             // Runs in one folder share a worktree; output and diagnostics stay bound to each run's ID.
             let tree = directWorktrees[folder] ?? Worktree(workspace: workspace.id, host: Self.localHost)
@@ -476,8 +479,9 @@ extension WorkspaceWindowModel {
                 return { [weak controller] in controller?.stop() }
             }
         } catch {
-            receiveTaskEvent(.output(.stderr, Data(String(describing: error).utf8)), runID: runID)
-            receiveTaskEvent(.finished(.failedToLaunch(String(describing: error))), runID: runID)
+            let message = (error as? ManagedWorktreeError)?.localizedDescription ?? String(describing: error)
+            receiveTaskEvent(.output(.stderr, Data(message.utf8)), runID: runID)
+            receiveTaskEvent(.finished(.failedToLaunch(message)), runID: runID)
         }
     }
 
@@ -502,12 +506,10 @@ extension WorkspaceWindowModel {
 
     /// Finds what a worktree run changed and keeps the worktree for review when it changed anything.
     private func noteWorktreeRunEnded(_ id: SmartEntry.ID, worktree: RunWorktree) {
+        guard let manager = worktreeManager else { return }
         Task { [weak self] in
-            guard let edits = try? await RunWorktrees.edits(in: worktree) else { return }
-            if !edits.isEmpty, var record = RunWorktrees.record(at: worktree.folder), !record.awaitingReview {
-                record.awaitingReview = true
-                try? RunWorktrees.save(record)
-            }
+            guard let edits = try? await manager.changedFiles(in: worktree) else { return }
+            if !edits.isEmpty { _ = try? manager.update(worktree.id) { $0.awaitingReview = true } }
             self?.taskWorktreeEdits[id] = edits
         }
     }
@@ -575,18 +577,15 @@ extension WorkspaceWindowModel {
         taskWorktreeEdits[id] = nil
     }
 
-    /// After its entry closes, a worktree nobody uses and no run changed has nothing to review,
-    /// so it goes. One with edits, or awaiting review, stays until it is discarded.
+    /// After its entry closes, a worktree nobody uses, keeps or changed has nothing to review,
+    /// so it goes. Any other stays until someone removes it.
     private func removeUnchangedWorktree(_ worktree: RunWorktree) {
-        guard let root = git?.root else { return }
+        guard let manager = worktreeManager else { return }
         Task { [weak self] in
-            guard let record = RunWorktrees.record(at: worktree.folder), !record.awaitingReview,
-                  RunWorktreeLeases.shared.users(of: record.folder).isEmpty,
-                  // Opened as its own workspace, it may have runs of its own.
-                  WorkspaceRegistry.shared.window(for: record.folder) == nil,
-                  let edits = try? await RunWorktrees.edits(in: record), edits.isEmpty,
-                  self?.taskRuns.runs.contains(where: { $0.worktree?.id == record.id }) != true else { return }
-            try? await RunWorktrees.discard(record, mainCheckout: root)
+            guard WorkspaceRegistry.shared.worktreeUsers(of: worktree.folder).isEmpty,
+                  self?.taskRuns.runs.contains(where: { $0.worktree?.id == worktree.id }) != true,
+                  // Refuses anything leased, kept, open elsewhere, awaiting review or changed.
+                  (try? await manager.remove(worktree.id, discardingChanges: false)) != nil else { return }
             self?.refreshRelatedRepoWindows(mainWorktreePath: self?.git?.mainWorktree?.path)
         }
     }

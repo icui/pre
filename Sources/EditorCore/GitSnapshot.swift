@@ -6,30 +6,7 @@ import Foundation
 /// themselves are `GitBaselines`, shared with Pre Server; this runs them with the Mac's Git.
 /// Used by local worktree runs (step 37) and host transfers (`GitTransfer`, step 31).
 public enum GitSnapshot {
-    /// What a snapshot holds beyond HEAD, by repository-relative path.
-    public struct Inputs: Codable, Equatable, Hashable, Sendable {
-        public var staged: [String]
-        public var unstaged: [String]
-        public var untracked: [String]
-        /// Unsaved editor text the person approved for this snapshot.
-        public var drafts: [String]
-
-        public init(staged: [String] = [], unstaged: [String] = [], untracked: [String] = [], drafts: [String] = []) {
-            self.staged = staged
-            self.unstaged = unstaged
-            self.untracked = untracked
-            self.drafts = drafts
-        }
-
-        public var isEmpty: Bool { staged.isEmpty && unstaged.isEmpty && untracked.isEmpty && drafts.isEmpty }
-
-        /// "2 staged, 1 unstaged, 1 unsaved" or "No local changes".
-        public var summary: String {
-            let parts = [(staged.count, "staged"), (unstaged.count, "unstaged"), (untracked.count, "untracked"), (drafts.count, "unsaved")]
-                .filter { $0.0 > 0 }.map { "\($0.0) \($0.1)" }
-            return parts.isEmpty ? "No local changes" : parts.joined(separator: ", ")
-        }
-    }
+    public typealias Inputs = SnapshotInputs
 
     public enum Failure: Error, LocalizedError, Equatable {
         case git(String)

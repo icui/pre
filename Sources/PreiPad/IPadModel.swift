@@ -90,12 +90,18 @@ final class IPadModel: ObservableObject {
     var editorSelections: [URL: NSRange] = [:]
     weak var hosts: HostsModel?
     @Published var hostTransfer: IPadHostTransferController?
+    @Published var hostWorktrees: IPadHostWorktrees?
     /// Nil until remote builds: runs end with an explanation (`PendingHostRunner`).
     var taskRunner: IPadTaskRunner? = FixtureTaskRunner.requested()
 
     func showHostTransfer() {
         guard let root = workspace?.root, let hosts else { return }
         hostTransfer = IPadHostTransferController(model: self, hosts: hosts, folder: root)
+    }
+
+    func showHostWorktrees() {
+        guard let root = workspace?.root, let hosts else { return }
+        hostWorktrees = IPadHostWorktrees(folder: root, hosts: hosts)
     }
 
     func unsavedDrafts(in root: URL) -> [String: Data] {

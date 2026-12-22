@@ -73,6 +73,21 @@ final class WorkspaceRegistry: ObservableObject {
         }
     }
 
+    /// What in this app is using a managed worktree: runs, terminals and windows on it.
+    func worktreeUsers(of folder: URL) -> [String] {
+        let root = Self.resolvedPath(for: folder)
+        func isInside(_ url: URL) -> Bool {
+            let path = Self.resolvedPath(for: url)
+            return path == root || path.hasPrefix(root + "/")
+        }
+        var users = RunWorktreeLeases.shared.users(of: folder).map { "“\($0.label)”" }
+        for window in windows {
+            if let main = window.mainFolder, isInside(main) { users.append("its window") }
+            users += window.terminals.sessions.filter { $0.isRunning && isInside($0.workingDirectory) }.map { "terminal “\($0.title)”" }
+        }
+        return users
+    }
+
     func isOpen(_ url: URL) -> Bool {
         let target = Self.resolvedPath(for: url)
         if resolvedFolders.values.contains(target) { return true }

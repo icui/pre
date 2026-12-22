@@ -11,8 +11,8 @@
   "order" : 74.25,
   "priority" : "normal",
   "schemaVersion" : 1,
-  "status" : "todo",
+  "status" : "done",
   "title" : "Manage private execution worktrees and promote retained work",
-  "updatedAt" : "2026-12-18T19:47:29.386Z",
-  "updatedBy" : "agent:codex"
+  "updatedAt" : "2026-12-22T17:47:11.501Z",
+  "updatedBy" : "agent:claude"
 }

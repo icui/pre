@@ -8,8 +8,8 @@ import Foundation
 /// every release must keep their wire shape unchanged, because a new bridge uses them to judge
 /// an owner from another release before anything else is negotiated.
 public enum ServerProtocol {
-    public static let version = 6
-    public static let serverVersion = "0.3.0-dev"
+    public static let version = 7
+    public static let serverVersion = "0.4.0-dev"
     /// Largest `upload` chunk and `retrieve` bundle, so every line stays under the owner's 4 MB limit.
     public static let maxChunk = 1024 * 1024
     /// How often a greeted client sends `ping`.
@@ -85,6 +85,17 @@ public struct ServerRequest: Codable, Equatable, Sendable {
         case readClone
         /// The result the host captured when the run ended, as a bundle relative to its snapshot.
         case retrieve(run: ProcessRunID)
+        /// This workspace's managed worktrees, with the runs that used each and what holds it.
+        case worktrees
+        /// Keep a worktree until it's removed on purpose, or release it (Keep, and any hold from
+        /// opening it in another app on the host).
+        case keepWorktree(worktree: String, keep: Bool)
+        /// Delete a worktree and its files. Refused while it's in use or held and, unless
+        /// `discardingChanges`, when it holds anything worth keeping (`worktreeHasWork`).
+        case removeWorktree(worktree: String, discardingChanges: Bool)
+        /// Turn a worktree into an ordinary one on the host, on a new branch at `base`, which must
+        /// still be its HEAD.
+        case promoteWorktree(worktree: String, branch: String, base: CommitID?)
     }
 
     public init(id: Int, op: Operation) {
@@ -198,6 +209,8 @@ public enum ServerFailure: Error, Codable, Equatable, Sendable {
     /// The run has not finished, or its result could not be captured.
     case noResult(message: String)
     case git(message: String)
+    /// The worktree holds changes, a review or a Keep that only a confirmed removal may delete.
+    case worktreeHasWork(message: String)
 }
 
 public enum ServerMessage: Codable, Equatable, Sendable {
@@ -217,6 +230,9 @@ public enum ServerMessage: Codable, Equatable, Sendable {
         case project(HostProject)
         case prepared(path: String)
         case result(RunResult)
+        case worktrees(list: [ManagedWorktreeStatus])
+        /// Where a promoted worktree went.
+        case promoted(path: String)
         case ok
         case failure(reason: ServerFailure)
     }

@@ -70,9 +70,9 @@ private struct TitlebarBranchControl: View {
             Button("New Branch…") { model.newBranch() }
             Divider()
             Button("Open Changes") { model.open(repo.changes) }
-            if repo.worktrees.count > 1 {
+            if repo.userWorktrees.count > 1 {
                 Menu("Worktrees") {
-                    ForEach(repo.worktrees) { worktree in
+                    ForEach(repo.userWorktrees) { worktree in
                         let folder = URL(fileURLWithPath: worktree.path).lastPathComponent
                         let title = worktree.branch.map { "\($0) · \(folder)" } ?? folder
                         Toggle(title, isOn: Binding(

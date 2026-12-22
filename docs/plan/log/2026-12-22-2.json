@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "**Changed**\n- `ManagedWorktrees` (PreExecution) is shared by the Mac and Pre Server. Ownership comes from a record (project + worktree ID) confirmed by Git. Runs and shells hold leases; removal and promotion need the worktree alone.\n- Worktrees has a collapsed Execution Worktrees section for this Mac and hosts, with open, reveal, terminal, copy path, Keep/Release, Keep as Regular Worktree and Remove, plus a location chooser. iPad has Workspace (⋯) › Host Worktrees.\n- Hosts have `~/.pre/server/pre-server` commands: worktrees, path, shell, open, reveal, keep, release, promote, remove, location.\n- Promotion keeps edits uncommitted on a new branch without Pre's private commits.\n- Review fixes: automatic cleanup now also protects staged-only edits and chats, tasks or settings saved in `.pre/`; promotion deletes only the stand-in branch Pre made. A second review found no issues that matter.\n\n**Verified**\n- After the review fixes: RunWorktreeTests (13) passed, and the Host transfer suite passed with its live SSH test skipped. Pre Dev, the iPad app and the macOS/Linux servers build.\n- Before the review fixes: `liveManagedWorktrees` passed over SSH on macOS and Linux (find, edit, survive a server restart, refuse removal while in use or changed, promote, remove). In Pre Dev, an isolated run, Keep, Release, promotion and Remove worked. Neither was rerun after the fixes.\n\n**Needs a human check**\n- Mac: Open in New Window, Reveal in Finder, Open Terminal Here and the folder location chooser in Execution Worktrees.\n- Mac: Execution Worktrees for a host that has copies.\n- Mac: save a chat in a copy, then check that its row says \"Saved chats or settings\" and Remove… offers Remove Anyway.\n- iPad: the Workspace (⋯) › Host Worktrees… sheet and its actions.\n- Mac host: `pre-server open` and `pre-server reveal`.\n\n**Note**\n- A host copy takes one run started from Pre; shells can attach alongside. Two attached runs were tested locally only.\n- Files Git ignores don't count as changes, apart from saved `.pre/` files. Chats in a subfolder workspace where Git tracks nothing are still missed.\n- A local copy left when Pre quits during a run stays until someone removes it.\n- Retrieve Changes is left to step 36.\n- The work was uncommitted when this was logged.",
+  "createdAt" : "2026-12-22T17:47:11.810Z",
+  "date" : "2026-12-22",
+  "id" : "2026-12-22-2",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+    "34"
+  ],
+  "title" : "Managed execution worktrees and promotion",
+  "updatedAt" : "2026-12-22T17:47:11.810Z",
+  "updatedBy" : "agent:claude"
+}

@@ -72,7 +72,29 @@ Pre refuses, with the reason, a repository it can't send faithfully: unresolved 
 
 ### On the host
 
-The first transfer makes an ordinary checkout of the project in `~/Pre Workspaces/<project>/` on your branch. Use it on the host as you like: later transfers never change its branch or files. Its `.pre/execution.json` holds host-only details and stays out of Git. Each transfer gets its own worktree in `~/Pre Workspaces/<project>-worktrees/.pre/<id>/`, detached and locked. A worktree nothing has run in is removed after a day, and a version no worktree or result uses after a week. Pre finds the checkout again through `~/.pre/workspaces.json`, even after the host restarts. If you delete or move the checkout, the next transfer makes a new one (named `<project> 2` while the old `<project>-worktrees` folder is still there); a moved folder is left as it is. If you replace it with a different repository, Pre stops instead: put the original back, or remove its entry from `~/.pre/workspaces.json`.
+The first transfer makes an ordinary checkout of the project in `~/Pre Workspaces/<project>/` on your branch. Use it on the host as you like: later transfers never change its branch or files. Its `.pre/execution.json` holds host-only details and stays out of Git. Each transfer gets its own worktree in `~/Pre Workspaces/<project>-worktrees/.pre/<id>/`, detached and locked. A worktree nothing has run in or changed is removed after a day, and a version no worktree or result uses after a week. Pre finds the checkout again through `~/.pre/workspaces.json`, even after the host restarts. If you delete or move the checkout, the next transfer makes a new one (named `<project> 2` while the old `<project>-worktrees` folder is still there); a moved folder is left as it is. If you replace it with a different repository, Pre stops instead: put the original back, or remove its entry from `~/.pre/workspaces.json`.
+
+### Work with the copies
+
+On the Mac, open **Worktrees**, expand **Execution Worktrees** and click **Show** beside the host. On iPad, choose **Workspace (⋯) → Host Worktrees…**. You can copy a remote path, keep a copy, turn it into a regular worktree on the host, or remove it (see [Execution worktrees](05-git.md#execution-worktrees)).
+
+At the host's own terminal, use `~/.pre/server/pre-server`:
+
+```
+~/.pre/server/pre-server worktrees              # every copy, its state and its runs
+~/.pre/server/pre-server path <id>              # its folder
+~/.pre/server/pre-server shell <id>             # a shell in it
+~/.pre/server/pre-server open <id> [app]        # open it in an app (Mac hosts)
+~/.pre/server/pre-server keep <id>
+~/.pre/server/pre-server release <id>
+~/.pre/server/pre-server promote <id> <branch>  # make it an ordinary worktree
+~/.pre/server/pre-server remove <id> [--discard-changes]
+~/.pre/server/pre-server location <checkout> <folder>
+```
+
+`<id>` is a worktree's ID, the start of one, or the ID of a run that worked in it. A copy is in use until its shell, and everything started from it, exits. `open` holds the copy until you `release` it. `location` puts a project's new copies in another folder (`default` puts them back beside the checkout).
+
+Edits you make there stay on the host. Pre never copies them into your files by itself. A copy that ran something, has changes, or is kept or in use is never cleaned up automatically. Deleting the host checkout or its `.pre` folder doesn't delete any copies.
 
 ## Suggest a checkout in Clone Repository
 
