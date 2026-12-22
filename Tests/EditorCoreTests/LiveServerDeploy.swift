@@ -166,19 +166,21 @@ struct LiveServerDeploy {
         _ = try? await one.call(.haves)
         _ = try? await two.call(.haves)
         var running: ProcessRunID?
+        // Both hosts take transfers into their own checkouts; only macOS runs tasks so far.
+        let repo = try await tinyRepository()
+        let baseline = try await GitTransfer.capture(try await GitTransfer.preview(workspace: repo))
+        let sentOne = try await one.send(baseline, project: "deploy-one", root: repo)
+        let second = try await two.send(baseline, project: "deploy-two", root: repo)
+        let tree = Worktree(workspace: w2, host: .init())
+        _ = try await two.prepare(tree, baseline: baseline)
         if host.platform.os == "Darwin" {
-            let repo = try await tinyRepository()
-            let snapshot = try await SnapshotTransfer.capture(try await SnapshotTransfer.preview(root: repo))
-            _ = try await two.sendSnapshot(snapshot, root: repo)
-            let tree = Worktree(workspace: w2, host: .init())
-            try await two.call(.prepare(worktree: tree, snapshot: snapshot))
             guard case .run(let started) = try await two.call(.start(worktree: tree, argv: ["/bin/sleep", "8"])) else {
                 Issue.record("no run"); return
             }
             running = started.run.id
         }
         one.close()
-        let removed = await shell(host, "test -d .pre/server/projects/\(w1.value.uuidString) && rm -rf .pre/server/projects/\(w1.value.uuidString) && echo removed")
+        let removed = await shell(host, "test -d '\(sentOne.project.path)' && rm -rf '\(sentOne.project.path)' && echo removed")
         #expect(removed.stdoutText == "removed\n")
         guard case .runs(let runs) = try await two.call(.runs) else { Issue.record("no runs"); return }
         #expect(runs.count == (running == nil ? 0 : 1) && runs.allSatisfy { $0.outcome == nil })
@@ -196,6 +198,7 @@ struct LiveServerDeploy {
 
         // Uncertain: a stopped owner is reported, never replaced.
         two.close()
+        await shell(host, "rm -rf '\(second.project.path)' '\(second.project.path)-worktrees'; true")
         if let running {
             // Finished with nobody attached: its unfetched result still holds the owner.
             try await Task.sleep(for: .seconds(8))

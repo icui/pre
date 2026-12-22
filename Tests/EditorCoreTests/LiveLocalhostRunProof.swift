@@ -91,23 +91,24 @@ struct LiveLocalhostRunProof {
 
         // Content changed after the preview, with the same M status, is refused.
         try append("Previewed.\n", to: fileURL)
-        let stale = try await SnapshotTransfer.preview(root: repo)
+        let stale = try await GitTransfer.preview(workspace: repo)
         try append("Edited after the preview.\n", to: fileURL)
         await #expect(throws: SnapshotTransfer.Failure.refused("Files changed after the preview. Preview again.")) {
-            try await SnapshotTransfer.capture(stale)
+            try await GitTransfer.capture(stale)
         }
 
         // Approve one tracked edit.
         try append("Local edit before the run.\n", to: fileURL)
-        let plan = try await SnapshotTransfer.preview(root: repo)
-        #expect(plan.changes == [SnapshotTransfer.Change(status: "M", path: file)])
-        let snapshot = try await SnapshotTransfer.capture(plan)
+        let plan = try await GitTransfer.preview(workspace: repo)
+        #expect(plan.unstaged == [GitTransfer.Change(status: "M", path: file)] && plan.staged.isEmpty)
+        let snapshot = try await GitTransfer.capture(plan)
         #expect(try await SnapshotTransfer.state(repo) == plan.state)
 
         var connection = try await HostConnection.open(destination, artifacts: try Self.artifacts(), workspace: workspace)
-        _ = try await connection.sendSnapshot(snapshot, root: repo)
+        let project = try await connection.send(snapshot, project: "pre", root: repo).project
+        defer { Self.forget(project) }
         let worktree = tree(workspace)
-        try await connection.call(.prepare(worktree: worktree, snapshot: snapshot))
+        _ = try await connection.prepare(worktree, baseline: snapshot)
         guard case .run(let started) = try await connection.call(.start(worktree: worktree, argv: Self.fixture(file, wait: 2))) else {
             Issue.record("start failed"); return
         }
@@ -130,54 +131,54 @@ struct LiveLocalhostRunProof {
         let patch = try await SnapshotTransfer.patch(result, root: repo)
         #expect(patch.contains("+Edited on the host by the run."))
         #expect(!patch.contains("+Local edit before the run."))
-        guard case .ready = try await SnapshotTransfer.check(result, plan: plan, root: repo) else {
+        guard case .ready = try await SnapshotTransfer.check(result, baseline: snapshot, root: repo) else {
             Issue.record("expected ready"); return
         }
-        #expect(try await SnapshotTransfer.apply(result, plan: plan, root: repo) == [file])
+        #expect(try await SnapshotTransfer.apply(result, baseline: snapshot, root: repo) == [file])
         let applied = try String(contentsOf: fileURL, encoding: .utf8)
         #expect(applied.hasSuffix("Local edit before the run.\nEdited on the host by the run.\n"))
         #expect(applied.components(separatedBy: "Edited on the host by the run.").count == 2)
-        #expect(try await SnapshotTransfer.check(result, plan: plan, root: repo) == .alreadyApplied)
-        await #expect(throws: SnapshotTransfer.Failure.self) { try await SnapshotTransfer.apply(result, plan: plan, root: repo) }
+        #expect(try await SnapshotTransfer.check(result, baseline: snapshot, root: repo) == .alreadyApplied)
+        await #expect(throws: SnapshotTransfer.Failure.self) { try await SnapshotTransfer.apply(result, baseline: snapshot, root: repo) }
         // No index, HEAD, branch, tag, remote or remote-configuration change.
         #expect(try await SnapshotTransfer.state(repo) == plan.state)
 
         // Rejection: nothing written, private refs dropped.
-        let rejectPlan = try await SnapshotTransfer.preview(root: repo)
-        let rejectSnapshot = try await SnapshotTransfer.capture(rejectPlan)
-        let rejectBytes = try await connection.sendSnapshot(rejectSnapshot, root: repo)
+        let rejectPlan = try await GitTransfer.preview(workspace: repo)
+        let rejectSnapshot = try await GitTransfer.capture(rejectPlan)
+        let rejectBytes = try await connection.send(rejectSnapshot, project: "pre", root: repo).bytes
         let rejectTree = tree(workspace)
-        try await connection.call(.prepare(worktree: rejectTree, snapshot: rejectSnapshot))
+        _ = try await connection.prepare(rejectTree, baseline: rejectSnapshot)
         guard case .run(let rejectRun) = try await connection.call(.start(worktree: rejectTree, argv: Self.fixture(file, wait: 0.2))) else {
             Issue.record("start failed"); return
         }
         _ = try await waitForFinish(connection, run: rejectRun.run.id)
         let rejected = try await connection.retrieveResult(rejectRun.run.id, root: repo)
         let before = try Data(contentsOf: fileURL)
-        await SnapshotTransfer.release(run: rejectRun.run.id, snapshot: rejectSnapshot, root: repo)
+        await SnapshotTransfer.release(run: rejectRun.run.id, baseline: rejectSnapshot, root: repo)
         #expect(try Data(contentsOf: fileURL) == before)
         #expect(try await sh("git", "for-each-ref", SnapshotTransfer.resultRef(rejectRun.run.id), in: repo).isEmpty)
         _ = rejected
         print("[PROOF] incremental snapshot after apply: \(rejectBytes) bytes")
 
         // A concurrent local edit: refused, both versions kept.
-        let racePlan = try await SnapshotTransfer.preview(root: repo)
-        let raceSnapshot = try await SnapshotTransfer.capture(racePlan)
-        _ = try await connection.sendSnapshot(raceSnapshot, root: repo)
+        let racePlan = try await GitTransfer.preview(workspace: repo)
+        let raceSnapshot = try await GitTransfer.capture(racePlan)
+        _ = try await connection.send(raceSnapshot, project: "pre", root: repo).bytes
         let raceTree = tree(workspace)
-        try await connection.call(.prepare(worktree: raceTree, snapshot: raceSnapshot))
+        _ = try await connection.prepare(raceTree, baseline: raceSnapshot)
         guard case .run(let raceRun) = try await connection.call(.start(worktree: raceTree, argv: Self.fixture(file, wait: 1))) else {
             Issue.record("start failed"); return
         }
         try append("Concurrent local edit.\n", to: fileURL)
         _ = try await waitForFinish(connection, run: raceRun.run.id)
         let raced = try await connection.retrieveResult(raceRun.run.id, root: repo)
-        guard case .changedBase(let reasons) = try await SnapshotTransfer.check(raced, plan: racePlan, root: repo) else {
+        guard case .changedBase(let reasons) = try await SnapshotTransfer.check(raced, baseline: raceSnapshot, root: repo) else {
             Issue.record("expected changed base"); return
         }
         #expect(reasons == ["\(file) changed locally since the snapshot."])
         let local = try Data(contentsOf: fileURL)
-        await #expect(throws: SnapshotTransfer.Failure.self) { try await SnapshotTransfer.apply(raced, plan: racePlan, root: repo) }
+        await #expect(throws: SnapshotTransfer.Failure.self) { try await SnapshotTransfer.apply(raced, baseline: raceSnapshot, root: repo) }
         #expect(try Data(contentsOf: fileURL) == local)
         #expect(String(decoding: local, as: UTF8.self).hasSuffix("Concurrent local edit.\n"))
         #expect(try await sh("git", "rev-parse", SnapshotTransfer.resultRef(raceRun.run.id), in: repo)
@@ -208,26 +209,42 @@ struct LiveLocalhostRunProof {
                 var last = clock.now
                 func mark(_ name: String) { let now = clock.now; marks.append((name, now - last)); last = now }
 
-                let plan = try await SnapshotTransfer.preview(root: repo); mark("preview")
-                let snapshot = try await SnapshotTransfer.capture(plan); mark("capture")
+                let plan = try await GitTransfer.preview(workspace: repo); mark("preview")
+                let snapshot = try await GitTransfer.capture(plan); mark("capture")
                 let connection = try await HostConnection.open(destination, artifacts: try Self.artifacts(), workspace: workspace); mark("connect")
-                let bundle = try await connection.sendSnapshot(snapshot, root: repo); mark("transfer")
+                let report = try await connection.send(snapshot, project: "pre", root: repo); mark("transfer")
+                let bundle = report.bytes
                 let worktree = tree(workspace)
-                try await connection.call(.prepare(worktree: worktree, snapshot: snapshot)); mark("prepare")
+                _ = try await connection.prepare(worktree, baseline: snapshot); mark("prepare")
                 guard case .run(let run) = try await connection.call(.start(worktree: worktree, argv: ["/usr/bin/true"])) else {
                     Issue.record("start failed"); return
                 }
                 _ = try await waitForFinish(connection, run: run.run.id); mark("run")
                 let result = try await connection.retrieveResult(run.run.id, root: repo); mark("retrieve")
-                _ = try await SnapshotTransfer.check(result, plan: plan, root: repo); mark("check")
+                _ = try await SnapshotTransfer.check(result, baseline: snapshot, root: repo); mark("check")
                 let total = marks.reduce(Duration.zero) { $0 + $1.1 }
                 let phases = marks.map { "\($0.0) \(Self.ms($0.1))" }.joined(separator: ", ")
                 print("[PROOF] \(edit ? "one-file edit" : "unchanged") \(temperature): total \(Self.ms(total)); \(phases); "
                       + "bundle \(bundle) B, result \(result.bundle.count) B, ssh sent \(connection.bytesSent) B, "
                       + "received \(connection.bytesReceived) B")
                 connection.close()
-                await SnapshotTransfer.release(run: run.run.id, snapshot: snapshot, root: repo)
+                await SnapshotTransfer.release(run: run.run.id, baseline: snapshot, root: repo)
+                if temperature == "warm" { Self.forget(report.project) }
             }
+        }
+    }
+
+    /// Remove a host checkout this proof made (it runs on this account) and its registration.
+    static func forget(_ project: HostProject) {
+        try? FileManager.default.removeItem(atPath: project.path)
+        try? FileManager.default.removeItem(atPath: project.path + "-worktrees")
+        let registry = URL(fileURLWithPath: NSHomeDirectory() + "/.pre/workspaces.json")
+        guard let data = try? Data(contentsOf: registry),
+              var object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let projects = object["projects"] as? [[String: Any]] else { return }
+        object["projects"] = projects.filter { $0["path"] as? String != project.path }
+        if let updated = try? JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys]) {
+            try? updated.write(to: registry, options: .atomic)
         }
     }
 

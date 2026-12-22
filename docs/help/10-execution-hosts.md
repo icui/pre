@@ -56,8 +56,26 @@ Tap **Hosts** (the server icon above the project list). Execution hosts on iPad 
 - **Run on** starts at **None**: the iPad has no local execution. Tasks run on the host you choose here (see [Tasks on iPad](04-terminal-and-tasks.md#tasks-on-ipad)).
 - Connections retry when Pre comes back to the foreground.
 
+## Send a workspace to a host
+
+Hosts work on Git copies of your workspace; Pre never copies folders or edits files on the host directly. Choose **Workspace → Tasks → Send to Host…**, pick the host, and check what will be sent:
+
+- **History**: every commit reachable from HEAD, including commits you haven't pushed. Pre warns that old commits can still hold files deleted later, such as keys, and when the workspace is only part of a larger repository.
+- **Staged** and **Unstaged** changes, including renames and deletions, exactly as they are now.
+- **Untracked** files and **unsaved edits**: nothing is included until you check it. Names that often hold secrets (such as `.env` or `*.pem`) are marked.
+
+Ignored files, the `.pre` folder, Git settings, remotes and credentials are never sent. A link is sent as a link; a target outside the repository stays on this Mac. Click **Send**. Pre sends only the Git objects the host doesn't have yet, then the host rebuilds the same HEAD, staged changes and files in a separate worktree and checks them before reporting **Ready**. Your branches, index, remotes and files don't change; the approved version is kept under a private `refs/pre/snapshots/` ref that branch lists and pushes ignore.
+
+If the folder isn't a Git repository yet, Pre offers **Initialize Git**. That only runs `git init`: nothing is committed, and a repository with no commits can be sent as it is.
+
+Pre refuses, with the reason, a repository it can't send faithfully: unresolved conflicts, a merge or rebase in progress, submodules, a shallow or partial clone, or SHA-256 object names.
+
+### On the host
+
+The first transfer makes an ordinary checkout of the project in `~/Pre Workspaces/<project>/` on your branch. Use it on the host as you like: later transfers never change its branch or files. Its `.pre/execution.json` holds host-only details and stays out of Git. Each transfer gets its own worktree in `~/Pre Workspaces/<project>-worktrees/.pre/<id>/`, detached and locked. A worktree nothing has run in is removed after a day, and a version no worktree or result uses after a week. Pre finds the checkout again through `~/.pre/workspaces.json`, even after the host restarts. If you delete or move the checkout, the next transfer makes a new one (named `<project> 2` while the old `<project>-worktrees` folder is still there); a moved folder is left as it is. If you replace it with a different repository, Pre stops instead: put the original back, or remove its entry from `~/.pre/workspaces.json`.
+
 ## Suggest a checkout in Clone Repository
 
-Run `python3 /path/to/pre/scripts/register-host-project.py` on the host from the checkout root. You can copy the script there on its own. It records the absolute path and Git directory identity in `~/.pre/workspaces.json` for this account. Custom locations work across restarts.
+Run `python3 /path/to/pre/scripts/register-host-project.py` on the host from the checkout root. You can copy the script there on its own. It records the absolute path and Git directory identity in `~/.pre/workspaces.json` for this account (checkouts made by **Send to Host…** are listed there too). Custom locations work across restarts.
 
 Registration only supplies a suggestion. Pre checks ownership, access and identity again before cloning. If you replace a checkout, register the new one before using that path again.

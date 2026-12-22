@@ -204,12 +204,8 @@ extension ServiceBackend {
             return await ProcessRunner.shared.startBuffered(request).wait(timeout: 120)
         }
     }, snapshot: { repo in
-        guard await HostGit.run(["rev-parse", "--verify", "-q", "HEAD"], in: repo).outcome.isSuccess else {
-            throw ContractError.notImplemented("SnapshotTransfer needs a commit; step 31 adds empty history")
-        }
-        let plan = try await SnapshotTransfer.preview(root: repo)
-        let commit = try await SnapshotTransfer.capture(plan)
-        return ["snapshot \(commit.value)", "staged-tree \(try await stagedTree(repo))"]
+        let baseline = try await GitTransfer.capture(try await GitTransfer.preview(workspace: repo))
+        return ["snapshot \(baseline.snapshot.value)", "index \(baseline.index.value)", "staged-tree \(try await stagedTree(repo))"]
     })
 
     /// The live index's tree, written from a copy of the index so the live file isn't touched.
@@ -233,9 +229,8 @@ extension ServiceBackend {
             EmbeddedGitService(root: repo) { _ in signature }
         }, snapshot: { repo in
             do {
-                let result = try GitRepository.open(at: repo).snapshot(signature: GitSignature(
-                    name: "Pre", email: "pre@localhost", date: Fixed.date, timeZone: TimeZone(secondsFromGMT: 0)))
-                return ["snapshot \(result.commit)", "staged-tree \(result.stagedTree)"]
+                let result = try GitRepository.open(at: repo).baseline()
+                return ["snapshot \(result.snapshot)", "index \(result.index)", "staged-tree \(result.stagedTree)"]
             } catch let error as GitError {
                 throw ContractError.failed(error.description)
             }

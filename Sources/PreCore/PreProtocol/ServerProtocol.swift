@@ -8,7 +8,7 @@ import Foundation
 /// every release must keep their wire shape unchanged, because a new bridge uses them to judge
 /// an owner from another release before anything else is negotiated.
 public enum ServerProtocol {
-    public static let version = 5
+    public static let version = 6
     public static let serverVersion = "0.3.0-dev"
     /// Largest `upload` chunk and `retrieve` bundle, so every line stays under the owner's 4 MB limit.
     public static let maxChunk = 1024 * 1024
@@ -57,14 +57,18 @@ public struct ServerRequest: Codable, Equatable, Sendable {
         case hello(protocolVersion: Int, workspace: Identity<Workspace>)
         /// After `hello`, every `heartbeatInterval`: keeps the session counted as busy (reply `ok`).
         case ping
-        /// Snapshot and result commits the host already stores for this workspace, so the
-        /// client can send only missing objects.
+        /// Commits the host's checkout of this workspace already holds (branch, snapshot and
+        /// result tips), so the client sends only missing objects. Empty before the first transfer.
         case haves
         /// Append up to `ServerProtocol.maxChunk` bytes of a Git bundle to a pending transfer.
         case upload(transfer: UUID, chunk: Data)
-        /// Verify and import a finished transfer. `snapshot` must be one of the bundle's refs.
-        case importSnapshot(transfer: UUID, snapshot: CommitID)
-        /// Check out an imported snapshot into a new isolated checkout for `worktree`.
+        /// Check a finished transfer's `size`, import its objects into this workspace's host
+        /// checkout (made under `~/Pre Workspaces/<project>` the first time) and keep the baseline
+        /// under a private ref. The bundle must name `refs/pre/snapshots/<snapshot>`. With no
+        /// upload, the checkout must already hold the baseline's commits.
+        case importSnapshot(transfer: UUID, baseline: GitBaseline, size: Int, project: String)
+        /// Rebuild an imported baseline's HEAD, staged state and working files in a new isolated
+        /// checkout for `worktree`, and verify them before replying `prepared`.
         case prepare(worktree: Worktree, snapshot: CommitID)
         /// Start a noninteractive task in the worktree's prepared checkout. `argv[0]` must be
         /// an absolute executable path. A checkout holds at most one run.
@@ -210,6 +214,8 @@ public enum ServerMessage: Codable, Equatable, Sendable {
         case run(info: RunInfo)
         case runs(list: [RunInfo])
         case commits(list: [CommitID])
+        case project(HostProject)
+        case prepared(path: String)
         case result(RunResult)
         case ok
         case failure(reason: ServerFailure)

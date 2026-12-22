@@ -38,6 +38,8 @@ public final class ServerOwner {
     private var replayTarget: Int?
     /// Prepared checkouts by worktree, and the single run each may hold.
     private var checkouts: [Identity<Worktree>: Checkout] = [:]
+    /// Worktrees being built, so a retried `prepare` can't build the same one twice.
+    private var preparing: Set<Identity<Worktree>> = []
     /// Result capture, started on the host when a run ends whether or not anyone is attached.
     private var captures: [ProcessRunID: Task<CommitID, Error>] = [:]
     private let log: (String) -> Void
@@ -227,15 +229,17 @@ public final class ServerOwner {
             return .ok
         case .haves:
             return .commits(list: try await store.haves(workspace))
-        case .importSnapshot(let transfer, let snapshot):
-            try await store.importSnapshot(transfer, snapshot: snapshot, in: workspace)
-            return .ok
+        case .importSnapshot(let transfer, let baseline, let size, let project):
+            return .project(try await store.importSnapshot(transfer, baseline: baseline, size: size, name: project,
+                                                           in: workspace, keeping: Set(checkouts.keys.map(\.value))))
         case .prepare(let worktree, let snapshot):
             guard worktree.workspace == workspace else { throw ServerFailure.wrongWorkspace }
-            guard checkouts[worktree.id] == nil else { throw ServerFailure.worktreeInUse }
+            guard checkouts[worktree.id] == nil, !preparing.contains(worktree.id) else { throw ServerFailure.worktreeInUse }
+            preparing.insert(worktree.id)
+            defer { preparing.remove(worktree.id) }
             let path = try await store.prepare(worktree, snapshot: snapshot)
             checkouts[worktree.id] = Checkout(path: path, snapshot: snapshot)
-            return .ok
+            return .prepared(path: path)
         case .retrieve(let id):
             let run = try authorized(id, in: workspace)
             guard let capture = captures[id], let checkout = checkouts[run.worktree.id] else {
@@ -351,6 +355,7 @@ public final class ServerOwner {
         }
         checkout.run = run.id
         checkouts[worktree.id] = checkout
+        store.markStarted(path)
         runs[run.id] = run
         return RunInfo(run: run, outcome: try service.result(run.id))
         #else

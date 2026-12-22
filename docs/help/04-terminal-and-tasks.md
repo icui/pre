@@ -78,7 +78,7 @@ In a task popup, **Run** and **Rerun** show output in place. **Edit Task** and *
 
 **Workspace → Tasks** sets where this workspace's tasks run on this Mac:
 
-- **Run on**: **This Mac**, or a host from Settings › Hosts. Tasks from the Mac can't run on a host yet, so choosing one stops every run with an error instead of running it here.
+- **Run on**: **This Mac**, or a host from Settings › Hosts. Tasks from the Mac can't run on a host yet, so choosing one stops every run with an error instead of running it here. **Send to Host…** already copies the workspace there (see [Send a workspace to a host](10-execution-hosts.md#send-a-workspace-to-a-host)).
 - **Isolation**: **Current Workspace** runs in your folder and works without Git. **Worktree** (Git projects only) runs each task in its own copy of the repository, so it can't change your files.
 
 The menu shows where the next run goes. The choice is remembered per workspace on this Mac only.
@@ -87,7 +87,7 @@ To change it for one run, choose **Run Task with Options…**. Pick the task, th
 
 ### Worktree runs
 
-A worktree run starts from HEAD plus your staged, unstaged and untracked files. When open files have unsaved changes, Pre asks whether to include them; the editors stay unsaved either way. The copy is a detached checkout in `<project>-worktrees/.pre/<id>/` next to your project. It has no branch and no `.pre` folder, and your index, branches and files don't change.
+A worktree run starts from your workspace as it is: the same HEAD, the same staged changes, and your unstaged and untracked files on top, so `git status` in the copy looks like yours. When open files have unsaved changes, Pre asks whether to include them; the editors stay unsaved either way. The copy is a detached checkout in `<project>-worktrees/.pre/<id>/` next to your project. It has no branch and no `.pre` folder, and your index, branches and files don't change.
 
 Each run gets its own worktree, so two tasks running at once never share files. **Rerun** uses the same worktree as it is. To run another task in an existing worktree, choose it under **Isolation** in **Run Task with Options…**. Pre shows what's running in it and which workspace files changed since it was made; joining never refreshes it. The same task can't run twice in one worktree.
 

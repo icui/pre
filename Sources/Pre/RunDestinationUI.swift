@@ -66,6 +66,13 @@ extension WorkspaceWindowModel {
         return drafts
     }
 
+    /// `unsavedDrafts(in:)` without ignored files, which no worktree or transfer holds.
+    func sendableDrafts(in root: URL) async -> [String: Data] {
+        let drafts = unsavedDrafts(in: root)
+        let sendable = Set(await GitSnapshot.sendableDrafts(Array(drafts.keys), root: root))
+        return drafts.filter { sendable.contains($0.key) }
+    }
+
     /// The workspace folder inside a copy of the repository at `worktree`.
     func runWorkspaceFolder(in worktree: RunWorktree) -> URL? {
         guard let mainFolder, let root = git?.root else { return nil }
@@ -83,6 +90,12 @@ extension WorkspaceWindowModel {
             return
         }
         runOptions = RunOptionsController(window: self, task: first)
+    }
+
+    /// Preview and send this workspace's repository to a host (step 31).
+    func showHostTransfer() {
+        guard let mainFolder else { NSSound.beep(); return }
+        hostTransfer = HostTransferController(window: self, folder: mainFolder)
     }
 
     func revealRunWorktree(_ record: RunWorktree) {
@@ -169,7 +182,6 @@ final class RunOptionsController: ObservableObject, Identifiable {
         host = preference.host
         isolation = preference.isolation == .worktree ? .newWorktree : .current
         worktrees = window.runWorktrees
-        if let root = window.git?.root { draftPaths = window.unsavedDrafts(in: root).keys.sorted() }
         refreshDetails()
     }
 
@@ -208,19 +220,23 @@ final class RunOptionsController: ObservableObject, Identifiable {
         inputs = nil
         changedInputs = nil
         guard let root = window?.git?.root else { return }
-        let drafts = includeDrafts ? (window?.unsavedDrafts(in: root) ?? [:]) : [:]
-        switch destination.folder {
-        case .current:
-            return
-        case .newWorktree:
-            details = Task { [weak self] in
+        let include = includeDrafts
+        let folder = destination.folder
+        details = Task { [weak self] in
+            // Ignored files' unsaved edits are never copied, so they aren't offered or counted.
+            let sendable = await self?.window?.sendableDrafts(in: root) ?? [:]
+            guard !Task.isCancelled, let self else { return }
+            draftPaths = sendable.keys.sorted()
+            let drafts = include ? sendable : [:]
+            switch folder {
+            case .current:
+                return
+            case .newWorktree:
                 let summary = (try? await GitSnapshot.inputs(root: root, drafts: drafts.keys.sorted()))?.summary
-                if !Task.isCancelled { self?.inputs = summary ?? "Couldn’t read the repository." }
-            }
-        case .join(let record):
-            details = Task { [weak self] in
+                if !Task.isCancelled { inputs = summary ?? "Couldn’t read the repository." }
+            case .join(let record):
                 let changed = (try? await RunWorktrees.changedInputs(since: record, mainCheckout: root, drafts: drafts)) ?? []
-                if !Task.isCancelled { self?.changedInputs = changed }
+                if !Task.isCancelled { changedInputs = changed }
             }
         }
     }
@@ -355,6 +371,7 @@ struct RunDestinationMenus: View {
             }
             Button("Run Task with Options…") { window.showRunOptions() }
                 .disabled(window.tasksCatalog.tasks.isEmpty)
+            Button("Send to Host…") { window.showHostTransfer() }
         }
     }
 }

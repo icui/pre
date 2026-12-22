@@ -177,19 +177,20 @@ extension WorkspaceWindowModel {
             }
         case .newWorktree:
             guard let root = git?.root else { fail("This folder isn’t a Git repository."); return }
-            let drafts = unsavedDrafts(in: root)
-            guard let include = includeDrafts ?? (drafts.isEmpty ? false : nil) else {
-                askToIncludeDrafts(drafts.count, task: task) { [weak self] include in
-                    self?.startRun(task, variables: variables, resolved: resolved, destination: destination,
-                                   includeDrafts: include, preserveHidden: preserveHidden)
-                }
-                return
-            }
             Task { [weak self] in
+                guard let self else { return }
+                // Only unsaved edits a worktree can hold: ignored files stay out, saved or not.
+                let drafts = await self.sendableDrafts(in: root)
+                guard let include = includeDrafts ?? (drafts.isEmpty ? false : nil) else {
+                    self.askToIncludeDrafts(drafts.count, task: task) { [weak self] include in
+                        self?.startRun(task, variables: variables, resolved: resolved, destination: destination,
+                                       includeDrafts: include, preserveHidden: preserveHidden)
+                    }
+                    return
+                }
                 do {
                     let record = try await RunWorktrees.prepare(IsolatedWorktreeRequest(mainCheckout: root), label: task.label,
                                                                 drafts: include ? drafts : [:])
-                    guard let self else { return }
                     let launch: ResolvedTaskLaunch
                     do {
                         launch = try self.relocate(task, variables: variables, to: record)

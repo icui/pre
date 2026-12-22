@@ -26,10 +26,9 @@ public struct IsolatedWorktreeRequest: Equatable, Sendable {
 public struct RunWorktree: Codable, Equatable, Hashable, Sendable, Identifiable {
     public let id: String
     public let path: String
-    /// The main checkout's HEAD when the baseline was taken.
-    public let head: CommitID
-    /// HEAD plus the approved staged, unstaged, untracked and unsaved inputs.
-    public let baseline: CommitID
+    /// HEAD, the staged state and the working files (with the approved untracked and unsaved
+    /// inputs) when the worktree was made.
+    public let baseline: GitBaseline
     public let inputs: GitSnapshot.Inputs
     public let created: Date
     /// The task that first ran in it.
@@ -76,22 +75,29 @@ public enum RunWorktrees {
             .sorted { $0.created > $1.created }
     }
 
-    /// Capture the approved inputs as a baseline commit (kept by a private ref), then check it
-    /// out detached and locked at the request's destination. `drafts` maps repository-relative
-    /// paths to unsaved bytes the person approved. Nothing in the main checkout changes.
-    public static func prepare(_ request: IsolatedWorktreeRequest, label: String, drafts: [String: Data] = [:]) async throws -> RunWorktree {
+    /// Capture the approved inputs as a baseline (kept by a private ref), then rebuild it in a
+    /// detached, locked worktree at the request's destination: the same HEAD, staged state and
+    /// files. `drafts` maps repository-relative paths to unsaved bytes the person approved.
+    /// Nothing in the main checkout changes.
+    public static func prepare(_ request: IsolatedWorktreeRequest, label: String, drafts allDrafts: [String: Data] = [:]) async throws -> RunWorktree {
         let root = request.mainCheckout
+        let git = GitSnapshot.runner
+        // Unsaved edits to ignored files stay out, as the files themselves do.
+        let sendable = Set(await GitSnapshot.sendableDrafts(Array(allDrafts.keys), root: root))
+        let drafts = allDrafts.filter { sendable.contains($0.key) }
         let head = try await GitSnapshot.head(root)
         let inputs = try await GitSnapshot.inputs(root: root, drafts: drafts.keys.sorted())
-        let tree = try await GitSnapshot.workingTree(root: root, includeUntracked: true, drafts: drafts)
-        let baseline = try await GitSnapshot.commit(tree: tree, parent: head, message: "Pre run baseline \(request.worktreeID)", root: root)
+        let index = try await GitBaselines.indexTree(at: root.path, head: head, git: git)
+        let working = try await GitBaselines.workingTree(at: root.path, head: head, untracked: .all, drafts: drafts, git: git)
+        let baseline = try await GitBaselines.commit(index: index, working: working, head: head,
+                                                     branch: await GitSnapshot.branch(root), in: root.path, git: git)
         let ref = baselineRef(request.worktreeID)
-        _ = try await GitSnapshot.git(["update-ref", ref, baseline.value], in: root)
+        _ = try await GitSnapshot.git(["update-ref", ref, baseline.snapshot.value], in: root)
         do {
             try FileManager.default.createDirectory(at: request.destination.deletingLastPathComponent(), withIntermediateDirectories: true)
-            _ = try await GitSnapshot.git(["worktree", "add", "--detach", "--lock", "--reason", request.lockReason,
-                                           request.destination.path, baseline.value], in: root)
-            let record = RunWorktree(id: request.worktreeID, path: request.destination.path, head: head, baseline: baseline,
+            try await GitBaselines.checkOut(baseline.snapshot, from: root.path, at: request.destination.path,
+                                            unbornBranch: "pre/\(request.worktreeID)", lockReason: request.lockReason, git: git)
+            let record = RunWorktree(id: request.worktreeID, path: request.destination.path, baseline: baseline,
                                      inputs: inputs, created: Date(timeIntervalSince1970: Date.now.timeIntervalSince1970.rounded(.down)), label: label, awaitingReview: false)
             try save(record)
             return record
@@ -110,15 +116,19 @@ public enum RunWorktrees {
 
     /// Files the worktree's runs changed relative to the baseline (tracked and untracked, not ignored).
     public static func edits(in record: RunWorktree) async throws -> [String] {
-        let tree = try await GitSnapshot.workingTree(root: record.folder, includeUntracked: true)
-        return try await GitSnapshot.changedPaths(from: record.baseline.value, to: tree, root: record.folder)
+        let git = GitSnapshot.runner
+        let tree = try await GitBaselines.workingTree(at: record.path, head: try await GitSnapshot.head(record.folder), untracked: .all, git: git)
+        return try await GitBaselines.changedPaths(from: record.baseline.snapshot.value, to: tree, in: record.path, git: git)
     }
 
     /// Workspace files (including `drafts`) that changed since the worktree's baseline. A joined
     /// run doesn't see them: joining never refreshes the worktree.
     public static func changedInputs(since record: RunWorktree, mainCheckout: URL, drafts: [String: Data] = [:]) async throws -> [String] {
-        let tree = try await GitSnapshot.workingTree(root: mainCheckout, includeUntracked: true, drafts: drafts)
-        return try await GitSnapshot.changedPaths(from: record.baseline.value, to: tree, root: mainCheckout)
+        let git = GitSnapshot.runner
+        let sendable = Set(await GitSnapshot.sendableDrafts(Array(drafts.keys), root: mainCheckout))
+        let tree = try await GitBaselines.workingTree(at: mainCheckout.path, head: try await GitSnapshot.head(mainCheckout),
+                                                      untracked: .all, drafts: drafts.filter { sendable.contains($0.key) }, git: git)
+        return try await GitBaselines.changedPaths(from: record.baseline.snapshot.value, to: tree, in: mainCheckout.path, git: git)
     }
 
     /// Why `label` can't run in `record` now, or nil when it may join.

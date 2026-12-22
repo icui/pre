@@ -15,8 +15,8 @@
   "order" : 74,
   "priority" : "normal",
   "schemaVersion" : 1,
-  "status" : "todo",
+  "status" : "started",
   "title" : "[Deep] Transfer approved Git history and working changes to Pre Server",
-  "updatedAt" : "2026-12-18T21:44:15.976Z",
-  "updatedBy" : "agent:codex"
+  "updatedAt" : "2026-12-22T01:16:51.697Z",
+  "updatedBy" : "human"
 }

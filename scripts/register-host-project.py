@@ -14,10 +14,13 @@ registry = Path.home() / ".pre" / "workspaces.json"
 registry.parent.mkdir(mode=0o700, exist_ok=True)
 if registry.parent.is_symlink() or registry.is_symlink():
     raise SystemExit("Refusing a linked registry.")
-entries = json.loads(registry.read_text()) if registry.exists() else {}
+data = json.loads(registry.read_text()) if registry.exists() else {}
+projects = [p for p in data.get("projects", []) if p.get("path") != str(root)]
 info = git.stat()
-entries[str(root)] = f"{info.st_dev}:{info.st_ino}"
+projects.append({"path": str(root), "git": f"{info.st_dev}:{info.st_ino}"})
+projects.sort(key=lambda p: p["path"])
 with tempfile.NamedTemporaryFile(mode="w", dir=registry.parent, delete=False) as output:
-    json.dump(entries, output, indent=2)
+    json.dump({"projects": projects}, output, indent=2)
+os.chmod(output.name, 0o600)
 os.replace(output.name, registry)
 print(root)

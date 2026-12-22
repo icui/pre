@@ -1,9 +1,10 @@
 import CryptoKit
 import Foundation
 
-/// A working version of a repository captured as a Git tree without touching the live index,
-/// HEAD, branches or the person's unsaved buffers. Shared by the localhost transfer proof
-/// (step 38), local worktree runs (step 37) and the production transfer (step 31).
+/// The Mac's side of capturing a working version of a repository without touching the live
+/// index, HEAD, branches or the person's unsaved buffers. The capture, rebuild and verification
+/// themselves are `GitBaselines`, shared with Pre Server; this runs them with the Mac's Git.
+/// Used by local worktree runs (step 37) and host transfers (`GitTransfer`, step 31).
 public enum GitSnapshot {
     /// What a snapshot holds beyond HEAD, by repository-relative path.
     public struct Inputs: Codable, Equatable, Hashable, Sendable {
@@ -41,75 +42,66 @@ public enum GitSnapshot {
         }
     }
 
-    public static func head(_ root: URL) async throws -> CommitID {
+    /// The Mac's Git for `GitBaselines`.
+    public static let runner = GitRunner { directory, arguments, environment, stdin in
+        try await gitData(arguments, in: URL(fileURLWithPath: directory, isDirectory: true), environment: environment, stdin: stdin)
+    }
+
+    /// HEAD's commit, or nil before the first commit. Throws when `root` isn't in a repository.
+    public static func head(_ root: URL) async throws -> CommitID? {
         do {
-            return try CommitID(try await git(["rev-parse", "--verify", "HEAD^{commit}"], in: root))
-        } catch is Failure {
-            throw Failure.refused("\(root.lastPathComponent) has no commits yet, so it can’t be copied into a worktree.")
+            _ = try await git(["rev-parse", "--git-dir"], in: root)
+        } catch {
+            throw Failure.refused("\(root.lastPathComponent) isn’t a Git repository.")
         }
+        guard let head = try? await git(["rev-parse", "--verify", "--quiet", "HEAD^{commit}"], in: root) else { return nil }
+        return try CommitID(head)
+    }
+
+    /// The branch HEAD names, even before its first commit, or nil when detached.
+    public static func branch(_ root: URL) async -> String? {
+        guard let ref = try? await git(["symbolic-ref", "--quiet", "HEAD"], in: root).trimmingCharacters(in: .newlines),
+              ref.hasPrefix("refs/heads/") else { return nil }
+        return String(ref.dropFirst("refs/heads/".count))
+    }
+
+    /// HEAD's commit, or the empty tree before the first commit, for diffs against it.
+    static func headOrEmptyTree(_ head: CommitID?, root: URL) async throws -> String {
+        if let head { return head.value }
+        return try await git(["hash-object", "-t", "tree", "--stdin"], in: root, stdin: Data()).trimmingCharacters(in: .newlines)
     }
 
     /// Staged, unstaged and untracked (not ignored) paths. `.pre/` is never part of a snapshot.
     public static func inputs(root: URL, drafts: [String] = []) async throws -> Inputs {
+        let base = try await headOrEmptyTree(try await head(root), root: root)
         func list(_ args: [String]) async throws -> [String] {
             try await git(args, in: root).split(separator: "\0").map(String.init).filter { !isPrivate($0) }
         }
-        return Inputs(staged: try await list(["diff", "--cached", "--name-only", "-z", "--no-renames", "HEAD"]),
+        return Inputs(staged: try await list(["diff", "--cached", "--name-only", "-z", "--no-renames", base]),
                       unstaged: try await list(["diff", "--name-only", "-z", "--no-renames"]),
                       untracked: try await list(["ls-files", "--others", "--exclude-standard", "-z"]),
                       drafts: drafts.filter { !isPrivate($0) })
     }
 
-    /// The working files as a tree, built in a copy of the live index: staged and unstaged
-    /// tracked files, untracked files when asked, then `drafts` (repository-relative path to the
-    /// unsaved bytes) on top. `.pre/` is left out. The live index's stat cache spares rehashing
-    /// unchanged files; the live index itself isn't touched.
-    public static func workingTree(root: URL, includeUntracked: Bool, drafts: [String: Data] = [:]) async throws -> String {
-        let live = URL(fileURLWithPath: try await git(["rev-parse", "--path-format=absolute", "--git-path", "index"], in: root)
-            .trimmingCharacters(in: .newlines))
-        let temporary = FileManager.default.temporaryDirectory.appending(path: "pre-index-\(UUID().uuidString)")
-        defer { try? FileManager.default.removeItem(at: temporary) }
-        if FileManager.default.fileExists(atPath: live.path) {
-            try FileManager.default.copyItem(at: live, to: temporary)
-        }
-        let env = ["GIT_INDEX_FILE": temporary.path]
-        _ = try await git(["add", includeUntracked ? "--all" : "--update", "--", "."], in: root, environment: env)
-        _ = try await git(["rm", "--cached", "-r", "-q", "--ignore-unmatch", "--", ".pre"], in: root, environment: env)
-        for (path, data) in drafts.sorted(by: { $0.key < $1.key }) where !isPrivate(path) {
-            let relative = try RelativePath(path).value
-            let blob = try await git(["hash-object", "-w", "--stdin", "--path=\(relative)"], in: root, stdin: data)
-                .trimmingCharacters(in: .newlines)
-            let staged = try await git(["ls-files", "--stage", "--", relative], in: root, environment: env)
-            let mode = staged.hasPrefix("100755") ? "100755" : "100644"
-            _ = try await git(["update-index", "--add", "--cacheinfo", "\(mode),\(blob),\(relative)"], in: root, environment: env)
-        }
-        return try await git(["write-tree"], in: root, environment: env).trimmingCharacters(in: .newlines)
-    }
-
-    /// A commit of `tree` on `parent`, made without hooks or the person's identity.
-    public static func commit(tree: String, parent: CommitID, message: String, root: URL) async throws -> CommitID {
-        try CommitID(try await git(["commit-tree", tree, "-p", parent.value, "-m", message], in: root, environment: identity))
-    }
-
-    /// Paths that differ between two trees or commits.
-    public static func changedPaths(from: String, to: String, root: URL) async throws -> [String] {
-        try await git(["diff-tree", "-r", "-z", "--no-renames", "--name-only", from, to], in: root)
-            .split(separator: "\0").map(String.init)
+    /// The drafts a snapshot can hold: unsaved edits to tracked files or to untracked files Git
+    /// doesn't ignore. Ignored files are never sent, unsaved or not.
+    public static func sendableDrafts(_ paths: [String], root: URL) async -> [String] {
+        let candidates = paths.filter { !isPrivate($0) }
+        guard !candidates.isEmpty else { return [] }
+        // Untracked files Git ignores, among these. (`check-ignore` refuses `--literal-pathspecs`.)
+        let ignored = (try? await git(["ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--"] + candidates, in: root))
+            .map { Set($0.split(separator: "\0").map(String.init)) } ?? []
+        return candidates.filter { !ignored.contains($0) }
     }
 
     /// `.pre/` and anything in it, which no snapshot includes.
     public static func isPrivate(_ path: String) -> Bool {
-        path == ".pre" || path.hasPrefix(".pre/")
+        GitBaselines.isPrivate(path)
     }
 
     static func digest(_ data: Data) -> String {
         SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
-
-    static let identity = [
-        "GIT_AUTHOR_NAME": "Pre", "GIT_AUTHOR_EMAIL": "pre@localhost",
-        "GIT_COMMITTER_NAME": "Pre", "GIT_COMMITTER_EMAIL": "pre@localhost"
-    ]
 
     static func git(_ args: [String], in root: URL, environment: [String: String] = [:], stdin: Data? = nil) async throws -> String {
         String(decoding: try await gitData(args, in: root, environment: environment, stdin: stdin), as: UTF8.self)

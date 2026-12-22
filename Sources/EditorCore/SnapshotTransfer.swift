@@ -1,30 +1,11 @@
 import Darwin
 import Foundation
 
-/// The Mac side of sending a working version to Pre Server and bringing a run's result back.
-/// Everything here leaves the live index, HEAD, branches and remotes alone: the snapshot is
-/// built in a temporary index, and results arrive as objects under private `refs/pre/` refs.
-/// An early narrow path (step 38): tracked files only, no untracked or unsaved content.
+/// The Mac side of bringing a host run's result back and applying it (sending is
+/// `GitTransfer`). Results arrive as objects under private `refs/pre/results/` refs; the live
+/// index, HEAD, branches and remotes are left alone. Still step 38's narrow review path until
+/// steps 29 and 36 replace it.
 public enum SnapshotTransfer {
-    public struct Change: Equatable, Sendable {
-        public let status: String
-        public let path: String
-
-        public init(status: String, path: String) {
-            self.status = status
-            self.path = path
-        }
-    }
-
-    /// What the person approves: the repository, its revision and the tracked edits on top.
-    public struct Plan: Equatable, Sendable {
-        public let root: URL
-        public let head: CommitID
-        /// The exact tree previewed. Capture refuses unless it builds the same tree again.
-        public let tree: String
-        public let changes: [Change]
-        public let state: RepositoryState
-    }
 
     /// The parts of a repository a transfer and apply must not change.
     public struct RepositoryState: Equatable, Sendable {
@@ -53,44 +34,6 @@ public enum SnapshotTransfer {
 
     public typealias Failure = GitSnapshot.Failure
 
-    // MARK: Snapshot
-
-    public static func preview(root: URL) async throws -> Plan {
-        let head = try await GitSnapshot.head(root)
-        let tree = try await GitSnapshot.workingTree(root: root, includeUntracked: false)
-        let listed = try await git(["diff-tree", "-r", "-z", "--no-renames", "--name-status", head.value, tree], in: root)
-        return Plan(root: root, head: head, tree: tree, changes: parseNameStatus(listed), state: try await state(root))
-    }
-
-    /// Build the approved working version as a commit on HEAD and keep it as
-    /// `refs/pre/snapshots/<commit>`. Refuses if HEAD or any file's content changed after the preview.
-    public static func capture(_ plan: Plan) async throws -> CommitID {
-        let root = plan.root
-        guard try await git(["rev-parse", "--verify", "HEAD^{commit}"], in: root).hasPrefix(plan.head.value) else {
-            throw Failure.refused("HEAD moved after the preview. Preview again.")
-        }
-        guard try await GitSnapshot.workingTree(root: root, includeUntracked: false) == plan.tree else {
-            throw Failure.refused("Files changed after the preview. Preview again.")
-        }
-        let commit = try await GitSnapshot.commit(tree: plan.tree, parent: plan.head, message: "Pre snapshot", root: root)
-        _ = try await git(["update-ref", snapshotRef(commit), commit.value], in: root)
-        return commit
-    }
-
-    /// A bundle of `snapshot` without the objects reachable from `haves` this repository also has.
-    /// Returns `nil` when the host already holds the snapshot.
-    public static func bundle(_ snapshot: CommitID, excluding haves: [CommitID], root: URL) async throws -> Data? {
-        if haves.contains(snapshot) { return nil }
-        var known: [String] = []
-        for have in haves where (try? await git(["cat-file", "-e", have.value + "^{commit}"], in: root)) != nil {
-            known.append("^" + have.value)
-        }
-        let file = FileManager.default.temporaryDirectory.appending(path: "pre-\(UUID().uuidString).bundle")
-        defer { try? FileManager.default.removeItem(at: file) }
-        _ = try await git(["bundle", "create", "--quiet", file.path, snapshotRef(snapshot)] + known, in: root)
-        return try Data(contentsOf: file)
-    }
-
     // MARK: Result
 
     /// Import a retrieved result's objects and keep it as `refs/pre/results/<run>`.
@@ -112,11 +55,14 @@ public enum SnapshotTransfer {
         try await git(["diff", "--no-ext-diff", "--no-color", result.snapshot.value, result.result.value], in: root)
     }
 
-    /// Compare the local revision and files with the snapshot the run started from.
-    public static func check(_ result: RunResult, plan: Plan, root: URL) async throws -> ApplyCheck {
+    /// Compare the local revision and files with the baseline the run started from.
+    public static func check(_ result: RunResult, baseline: GitBaseline, root: URL) async throws -> ApplyCheck {
         var reasons: [String] = []
-        let head = try await git(["rev-parse", "--verify", "HEAD^{commit}"], in: root).trimmingCharacters(in: .newlines)
-        if head != plan.head.value { reasons.append("HEAD moved from \(plan.head.value.prefix(9)) to \(head.prefix(9)).") }
+        let current = try await GitSnapshot.head(root)
+        let head = current?.value ?? "no commit"
+        let original = baseline.head?.value ?? "no commit"
+        let sameHead = current == baseline.head
+        if !sameHead { reasons.append("HEAD moved from \(original.prefix(9)) to \(head.prefix(9)).") }
         let edits = try await fileEdits(result, root: root)
         var applied = true
         for edit in edits {
@@ -124,14 +70,14 @@ public enum SnapshotTransfer {
             if current != edit.after { applied = false }
             if current != edit.before { reasons.append("\(edit.path) changed locally since the snapshot.") }
         }
-        if applied && !edits.isEmpty && head == plan.head.value { return .alreadyApplied }
+        if applied && !edits.isEmpty && sameHead { return .alreadyApplied }
         return reasons.isEmpty ? .ready(edits) : .changedBase(reasons)
     }
 
     /// Recheck, then write the result's version of each file. Refuses without writing anything
     /// unless every file still matches the snapshot.
-    public static func apply(_ result: RunResult, plan: Plan, root: URL) async throws -> [String] {
-        guard case .ready(let edits) = try await check(result, plan: plan, root: root) else {
+    public static func apply(_ result: RunResult, baseline: GitBaseline, root: URL) async throws -> [String] {
+        guard case .ready(let edits) = try await check(result, baseline: baseline, root: root) else {
             throw Failure.refused("The local revision or files changed. Nothing was applied.")
         }
         var contents: [String: Data] = [:]
@@ -160,9 +106,9 @@ public enum SnapshotTransfer {
     }
 
     /// Drop the local refs for a rejected result. The files are untouched.
-    public static func release(run: ProcessRunID, snapshot: CommitID, root: URL) async {
+    public static func release(run: ProcessRunID, baseline: GitBaseline, root: URL) async {
         _ = try? await git(["update-ref", "-d", resultRef(run)], in: root)
-        _ = try? await git(["update-ref", "-d", snapshotRef(snapshot)], in: root)
+        await GitTransfer.release(baseline, root: root)
     }
 
     public static func state(_ root: URL) async throws -> RepositoryState {
@@ -176,7 +122,6 @@ public enum SnapshotTransfer {
                                index: digest(staged), refs: digest(refs + remotes))
     }
 
-    public static func snapshotRef(_ commit: CommitID) -> String { "refs/pre/snapshots/\(commit)" }
     public static func resultRef(_ run: ProcessRunID) -> String { "refs/pre/results/\(run)" }
 
     // MARK: Helpers
@@ -228,11 +173,6 @@ public enum SnapshotTransfer {
             }
         }
         return root.appending(path: relative.value)
-    }
-
-    private static func parseNameStatus(_ text: String) -> [Change] {
-        let fields = text.split(separator: "\0").map(String.init)
-        return stride(from: 0, to: fields.count - 1, by: 2).map { Change(status: fields[$0], path: fields[$0 + 1]) }
     }
 
     private static func digest(_ data: Data) -> String { GitSnapshot.digest(data) }

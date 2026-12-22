@@ -133,6 +133,13 @@ struct TaskRunView: View {
         window.problems.problems(for: run.id)
     }
 
+    private func worktreeHelp(_ worktree: RunWorktree, edits: [String]) -> String {
+        let head = worktree.baseline.head.map { "HEAD \($0.value.prefix(9))" } ?? "no commits yet"
+        var text = "\(TerminalSession.abbreviate(worktree.folder))\nBaseline: \(head) with \(worktree.inputs.summary.lowercased())"
+        if !edits.isEmpty { text += "\nEdited: " + edits.prefix(8).joined(separator: ", ") }
+        return text
+    }
+
     /// Where an isolated run works and what it changed there, with ways to look at it.
     @ViewBuilder private func worktreeControls(_ worktree: RunWorktree) -> some View {
         let edits = window.taskWorktreeEdits[run.id]
@@ -150,8 +157,7 @@ struct TaskRunView: View {
         .menuStyle(.button)
         .buttonStyle(.borderless)
         .fixedSize()
-        .help("\(TerminalSession.abbreviate(worktree.folder))\nBaseline: HEAD \(worktree.head.value.prefix(9)) with \(worktree.inputs.summary.lowercased())"
-              + ((edits ?? []).isEmpty ? "" : "\nEdited: " + (edits ?? []).prefix(8).joined(separator: ", ")))
+        .help(worktreeHelp(worktree, edits: edits ?? []))
         .accessibilityIdentifier("PreTaskRunWorktree")
     }
 

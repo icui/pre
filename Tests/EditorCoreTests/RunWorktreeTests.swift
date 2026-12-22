@@ -94,7 +94,11 @@ struct RunWorktreeTests {
         #expect(try await SnapshotTransfer.state(repo) == before)
         #expect(try await git("status", "--porcelain=v1", "-uall") == liveStatus)
         #expect(read("draft.txt", in: repo) == "base\n")
+        // The copy has the workspace's HEAD (detached), staged state and working files.
         #expect(try await git("rev-parse", "--abbrev-ref", "HEAD", in: record.folder) == "HEAD\n")
+        #expect(try await git("rev-parse", "HEAD", in: record.folder) == git("rev-parse", "HEAD"))
+        #expect(Set(try await git("status", "--porcelain=v1", "-uall", in: record.folder).split(separator: "\n"))
+                == ["M  staged.txt", " M unstaged.txt", " M draft.txt", "?? untracked.txt"])
         #expect(try await git("worktree", "list", "--porcelain").contains("locked Pre run worktree \(record.id)"))
         #expect(RunWorktrees.list(mainCheckout: repo) == [record])
 
@@ -122,10 +126,13 @@ struct RunWorktreeTests {
         let live = try await git("rev-parse", "--path-format=absolute", "--git-path", "index")
         #expect(Set([indexA, indexB, live]).count == 3)
 
+        // Each copy starts with the workspace's staged state; staging in one leaves the other's alone.
+        let stagedB = try await git("diff", "--cached", in: b.folder)
+        #expect(try await git("diff", "--cached", "--name-only", in: b.folder) == "staged.txt\n")
         try write("only a\n", "staged.txt", in: a.folder)
         try await git("add", "staged.txt", in: a.folder)
         #expect(read("staged.txt", in: b.folder) == "staged\n")
-        #expect(try await git("diff", "--cached", "--name-only", in: b.folder).isEmpty)
+        #expect(try await git("diff", "--cached", in: b.folder) == stagedB)
     }
 
     @Test func joiningSharesWithoutRefreshAndInUseWorktreesStay() async throws {

@@ -16,7 +16,7 @@ final class RunProofController: ObservableObject, Identifiable {
     let workspace: Identity<Workspace>
     let destination: SSHDestination
     @Published private(set) var stage = Stage.preview
-    @Published private(set) var plan: SnapshotTransfer.Plan?
+    @Published private(set) var plan: GitTransfer.Preview?
     @Published private(set) var status = "Reading the repository…"
     @Published private(set) var problem: String?
     @Published private(set) var log: [String] = []
@@ -28,7 +28,7 @@ final class RunProofController: ObservableObject, Identifiable {
     @Published private(set) var check: SnapshotTransfer.ApplyCheck?
     @Published private(set) var busy = false
     private var connection: HostConnection?
-    private var snapshot: CommitID?
+    private var baseline: GitBaseline?
     private var result: RunResult?
 
     static let knownHostsURL = AppSupport.folder().appending(path: "localhost_known_hosts")
@@ -50,7 +50,7 @@ final class RunProofController: ObservableObject, Identifiable {
     /// The first modified regular file. Never a link, which the fixture's shell would follow out of
     /// the checkout; capture refuses if the previewed file is later swapped for one.
     var fixtureFile: String? {
-        plan?.changes.first { change in
+        plan.map { $0.staged + $0.unstaged }?.first { change in
             var info = stat()
             return change.status == "M" && lstat(root.appending(path: change.path).path, &info) == 0
                 && info.st_mode & S_IFMT == S_IFREG
@@ -59,7 +59,7 @@ final class RunProofController: ObservableObject, Identifiable {
 
     func refreshPreview() async {
         await perform("Reading the repository…") {
-            plan = try await SnapshotTransfer.preview(root: root)
+            plan = try await GitTransfer.preview(workspace: root)
             status = fixtureFile == nil ? "Edit a tracked text file first, then preview again." : "Review what will be sent."
         }
     }
@@ -74,17 +74,17 @@ final class RunProofController: ObservableObject, Identifiable {
                 log.append("\(text) (\((clock.now - start).formatted(.units(allowed: [.milliseconds]))))")
                 start = clock.now
             }
-            let snapshot = try await SnapshotTransfer.capture(plan)
-            self.snapshot = snapshot
-            lap("Captured snapshot \(snapshot.value.prefix(9)) in a temporary index")
+            let baseline = try await GitTransfer.capture(plan)
+            self.baseline = baseline
+            lap("Captured baseline \(baseline.snapshot.value.prefix(9)) in a temporary index")
             try SSHDestination.writeLocalhostKnownHosts(to: Self.knownHostsURL)
             let connection = try await open()
             lap("Connected to Pre Server \(connection.info?.version ?? "") (pid \(connection.info?.pid ?? 0)) over SSH")
-            let bytes = try await connection.sendSnapshot(snapshot, root: root)
-            lap("Sent \(bytes.formatted(.byteCount(style: .file))) of Git objects")
+            let report = try await connection.send(baseline, project: root.lastPathComponent, root: root)
+            lap("Sent \(report.bytes.formatted(.byteCount(style: .file))) of Git objects to \(report.project.path)")
             let worktree = Worktree(workspace: workspace, host: .init())
-            try await connection.call(.prepare(worktree: worktree, snapshot: snapshot))
-            lap("Prepared an isolated checkout")
+            let path = try await connection.prepare(worktree, baseline: baseline)
+            lap("Prepared and verified \(path)")
             let argv = ["/bin/sh", "-c", """
                 echo "Waiting \(Self.fixtureDelay) s before editing $1…"; sleep \(Self.fixtureDelay)
                 printf '\\nEdited on the host by run %s.\\n' "$2" >> "$1"; echo "Changed $1."
@@ -116,38 +116,38 @@ final class RunProofController: ObservableObject, Identifiable {
     }
 
     func retrieve() async {
-        guard let run, let connection, let plan else { return }
+        guard let run, let connection, let baseline else { return }
         await perform("Retrieving the result…") {
             let result = try await connection.retrieveResult(run, root: root)
             self.result = result
             log.append("Retrieved result \(result.result.value.prefix(9)) (\(result.bundle.count.formatted(.byteCount(style: .file))))")
             patch = GitColors.patch(try await SnapshotTransfer.patch(result, root: root))
-            check = try await SnapshotTransfer.check(result, plan: plan, root: root)
+            check = try await SnapshotTransfer.check(result, baseline: baseline, root: root)
             stage = .reviewing
             status = "Review the host’s changes."
         }
     }
 
     func recheck() async {
-        guard let result, let plan else { return }
-        await perform("Checking…") { check = try await SnapshotTransfer.check(result, plan: plan, root: root) }
+        guard let result, let baseline else { return }
+        await perform("Checking…") { check = try await SnapshotTransfer.check(result, baseline: baseline, root: root) }
     }
 
     func apply() async {
-        guard let result, let plan else { return }
+        guard let result, let plan, let baseline else { return }
         await perform("Applying…") {
-            let paths = try await SnapshotTransfer.apply(result, plan: plan, root: root)
+            let paths = try await SnapshotTransfer.apply(result, baseline: baseline, root: root)
             let unchanged = try await SnapshotTransfer.state(root) == plan.state
             log.append("Applied \(paths.joined(separator: ", ")). Index, HEAD, branches and remotes "
                        + (unchanged ? "unchanged." : "changed since the preview."))
-            check = try await SnapshotTransfer.check(result, plan: plan, root: root)
+            check = try await SnapshotTransfer.check(result, baseline: baseline, root: root)
         }
         if problem != nil { await recheck() }
     }
 
     func reject() async {
-        guard let run, let snapshot else { return }
-        await SnapshotTransfer.release(run: run, snapshot: snapshot, root: root)
+        guard let run, let baseline else { return }
+        await SnapshotTransfer.release(run: run, baseline: baseline, root: root)
         log.append("Rejected; the local files are unchanged and the private refs were removed.")
         result = nil
         check = nil
@@ -232,13 +232,13 @@ struct RunProofSheet: View {
 
     @ViewBuilder private var preview: some View {
         if let plan = proof.plan {
-            Text("Send HEAD \(plan.head.value.prefix(9)) with these tracked changes. Untracked files and unsaved edits aren’t included. "
+            Text("Send HEAD \(plan.head?.value.prefix(9) ?? "(no commits)") with these tracked changes. Untracked files and unsaved edits aren’t included. "
                  + "The fixture waits \(RunProofController.fixtureDelay) s, then adds a line to \(proof.fixtureFile ?? "the first modified file").")
                 .font(.callout).fixedSize(horizontal: false, vertical: true)
-            List(plan.changes, id: \.path) { change in
+            List(plan.staged + plan.unstaged, id: \.self) { change in
                 HStack {
                     Text(change.status).monospaced().foregroundStyle(.secondary).frame(width: 18)
-                    Text(change.path).lineLimit(1).truncationMode(.middle)
+                    Text(change.description).lineLimit(1).truncationMode(.middle)
                 }
             }
             .frame(height: 120)

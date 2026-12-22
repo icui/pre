@@ -822,31 +822,81 @@ extension GitRepository {
         }
     }
 
-    /// Captures the tracked worktree as a commit on HEAD (or a root commit before the first
-    /// commit) under `refs/pre/snapshots/<commit>`, and returns it with the staged tree. Builds
-    /// both trees in memory: the live index file, HEAD and branches are untouched.
-    public func snapshot(signature: GitSignature, message: String = "Pre snapshot\n") throws -> (commit: String, stagedTree: String) {
+    /// The identity and date of baseline commits, the same as host Git's (`GitBaselines.identity`),
+    /// so a Mac and an iPad make the same commits from the same HEAD, staged state and files.
+    public static let baselineSignature = GitSignature(name: "Pre", email: "pre@localhost",
+                                                       date: Date(timeIntervalSince1970: 1_000_000_000),
+                                                       timeZone: TimeZone(secondsFromGMT: 0))
+
+    /// Records a baseline (`GitBaseline`) without touching the live index file, HEAD or branches:
+    /// an index commit holding the staged tree (on HEAD, or a root commit before the first
+    /// commit) and a snapshot commit on it holding the working files (tracked files as they are,
+    /// the chosen `untracked` paths, then `drafts`), kept under `refs/pre/snapshots/<snapshot>`.
+    /// `.pre/` is left as HEAD has it. Both trees are built in memory.
+    public func baseline(untracked: [String] = [], drafts: [String: Data] = [:])
+        throws -> (snapshot: String, index: String, head: String?, stagedTree: String) {
         let index = try self.index()
         defer { git_index_free(index) }
         // Throw away the in-memory additions; nothing here writes the index file.
         defer { _ = git_index_read(index, 1) }
+        let parent = try headCommitObject()
+        defer { if parent != nil { git_commit_free(parent) } }
+        try resetPrivate(index, head: parent)
         var staged = git_oid()
         try GitError.check(git_index_write_tree(&staged, index))
         try GitError.check(git_index_update_all(index, nil, nil, nil))
-        var treeID = git_oid()
-        try GitError.check(git_index_write_tree(&treeID, index))
-        var tree: OpaquePointer?
-        try GitError.check(git_tree_lookup(&tree, pointer, &treeID))
-        defer { git_tree_free(tree) }
-        let parent = try headCommitObject()
-        defer { if parent != nil { git_commit_free(parent) } }
-        let commitID = try createCommit(updating: nil, author: signature, committer: signature, message: message,
-                                        tree: tree, parents: parent.map { [$0] } ?? [])
-        var target = commitID
+        for path in untracked where !Self.isPrivate(path) {
+            try GitError.check(git_index_add_bypath(index, path))
+        }
+        for (path, data) in drafts.sorted(by: { $0.key < $1.key }) where !Self.isPrivate(path) {
+            var entry = git_index_entry()
+            let existing = git_index_get_bypath(index, path, 0)
+            entry.mode = existing?.pointee.mode == 0o100755 ? 0o100755 : 0o100644
+            try path.withCString { cPath in
+                entry.path = cPath
+                try data.withUnsafeBytes { bytes in
+                    try GitError.check(git_index_add_from_buffer(index, &entry, bytes.baseAddress, bytes.count))
+                }
+            }
+        }
+        try resetPrivate(index, head: parent)
+        var working = git_oid()
+        try GitError.check(git_index_write_tree(&working, index))
+        let signature = Self.baselineSignature
+        var stagedTree: OpaquePointer?
+        try GitError.check(git_tree_lookup(&stagedTree, pointer, &staged))
+        defer { git_tree_free(stagedTree) }
+        var indexID = try createCommit(updating: nil, author: signature, committer: signature, message: "Pre index\n",
+                                       tree: stagedTree, parents: parent.map { [$0] } ?? [])
+        var indexCommit: OpaquePointer?
+        try GitError.check(git_commit_lookup(&indexCommit, pointer, &indexID))
+        defer { git_commit_free(indexCommit) }
+        var workingTree: OpaquePointer?
+        try GitError.check(git_tree_lookup(&workingTree, pointer, &working))
+        defer { git_tree_free(workingTree) }
+        var snapshot = try createCommit(updating: nil, author: signature, committer: signature, message: "Pre snapshot\n",
+                                        tree: workingTree, parents: [indexCommit])
         var ref: OpaquePointer?
-        try GitError.check(git_reference_create(&ref, pointer, "refs/pre/snapshots/\(Self.hex(commitID))", &target, 0, nil))
+        try GitError.check(git_reference_create(&ref, pointer, "refs/pre/snapshots/\(Self.hex(snapshot))", &snapshot, 1, nil))
         git_reference_free(ref)
-        return (Self.hex(commitID), Self.hex(staged))
+        return (Self.hex(snapshot), Self.hex(indexID), parent.map { Self.hex(git_commit_id($0).pointee) }, Self.hex(staged))
+    }
+
+    /// Same rule as host Git's `GitBaselines.isPrivate`: any `.pre` folder.
+    static func isPrivate(_ path: String) -> Bool { path.split(separator: "/").contains(".pre") }
+
+    /// Drop `.pre/` from the in-memory index. A HEAD that tracks files there isn't supported yet
+    /// (host Git keeps HEAD's version), so it's refused rather than sent differently.
+    private func resetPrivate(_ index: OpaquePointer?, head: OpaquePointer?) throws {
+        try GitError.check(git_index_remove_directory(index, ".pre", 0))
+        guard let head else { return }
+        var tree: OpaquePointer?
+        try GitError.check(git_commit_tree(&tree, head))
+        defer { git_tree_free(tree) }
+        var entry: OpaquePointer?
+        guard git_tree_entry_bypath(&entry, tree, ".pre") == 0 else { return }
+        git_tree_entry_free(entry)
+        throw GitError(code: -1, message: "This repository tracks files in .pre, which can’t be sent from this device yet.")
     }
 
     /// libgit2 otherwise reads the user's global, XDG and system Git

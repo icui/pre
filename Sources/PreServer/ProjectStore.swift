@@ -8,52 +8,141 @@ import Musl
 import Foundation
 import PreExecution
 
-/// Per-user, per-workspace Git storage on the host: a private bare repository holding the
-/// snapshots clients send and the results runs leave, and one isolated checkout per worktree.
+/// Per-user, per-project Git storage on the host. Each client workspace gets one ordinary
+/// checkout, made the first time it sends a baseline and registered in `~/.pre/workspaces.json`.
+/// Its objects hold everything clients sent; private refs keep baselines and results out of
+/// branch lists and pushes. Runs get managed worktrees beside it.
 ///
-///     <home>/.pre/server/projects/<workspace>/repo.git      refs/pre/snapshots/<commit>, refs/pre/results/<run>
-///     <home>/.pre/server/projects/<workspace>/checkouts/<worktree>
-///     <home>/.pre/server/projects/<workspace>/incoming/<transfer>.bundle
+///     ~/Pre Workspaces/<project>/                            ordinary checkout; its branch and files are the person's
+///     ~/Pre Workspaces/<project>/.pre/execution.json         host-only metadata (ignored through .git/info/exclude)
+///     ~/Pre Workspaces/<project>-worktrees/.pre/<id>/        one run worktree, detached and locked
+///     ~/Pre Workspaces/<project>-worktrees/.pre/<id>.json    its record
+///     ~/.pre/server/transfers/<workspace>/<transfer>.bundle  an upload in progress
 ///
-/// Paths come from the account's home and server-generated identities only. Clients name
-/// commits and transfers, never folders.
+///     refs/pre/snapshots/<commit>, refs/pre/results/<run>
+///
+/// Clients name commits, transfers and a display name for a new checkout, never a path.
 @MainActor
 final class ProjectStore {
     let home: String
     let uid: uid_t
+    private let git: GitRunner
     /// Largest accepted bundle, so a client can't fill the disk through one transfer.
     static let maxTransfer = 2 * 1024 * 1024 * 1024
+    static let workspacesFolder = "Pre Workspaces"
+    /// How long an unused baseline, a never-used worktree and a stalled upload are kept.
+    static let snapshotLifetime: TimeInterval = 7 * 24 * 3600
+    static let idleWorktreeLifetime: TimeInterval = 24 * 3600
 
     init(home: String, uid: uid_t) {
-        self.home = home
+        // Registered paths are compared canonically, so a home reached through a link resolves first.
+        if let resolved = realpath(home, nil) {
+            self.home = String(cString: resolved)
+            free(resolved)
+        } else {
+            self.home = home
+        }
         self.uid = uid
+        git = GitProcess.runner(home: home, identity: [
+            "GIT_AUTHOR_NAME": "Pre Server", "GIT_AUTHOR_EMAIL": "pre-server@localhost",
+            "GIT_COMMITTER_NAME": "Pre Server", "GIT_COMMITTER_EMAIL": "pre-server@localhost"
+        ])
     }
 
-    private func directory(_ workspace: Identity<Workspace>, _ more: String...) throws -> String {
-        let components = [".pre", "server", "projects", workspace.value.uuidString] + more
-        try RuntimeDirectory.ensurePrivate(base: home, components: components, uid: uid, verifyBase: true)
-        return ([home] + components).joined(separator: "/")
+    /// `<checkout>/.pre/execution.json`.
+    struct Metadata: Codable, Equatable {
+        var workspace: UUID
+        var created: Date
+        /// When each baseline was last imported or prepared, by snapshot commit.
+        var snapshots: [String: Date] = [:]
     }
 
-    func repository(_ workspace: Identity<Workspace>) throws -> String {
-        try directory(workspace) + "/repo.git"
+    /// `<checkout>-worktrees/.pre/<id>.json`.
+    struct WorktreeRecord: Codable, Equatable {
+        let id: UUID
+        let snapshot: CommitID
+        let prepared: Date
+        var started: Bool
     }
 
-    private func incoming(_ workspace: Identity<Workspace>, _ transfer: UUID) throws -> String {
-        try directory(workspace, "incoming") + "/" + transfer.uuidString + ".bundle"
+    // MARK: Checkouts
+
+    /// This workspace's registered checkout, or nil before its first transfer or once it's gone
+    /// (deleted or moved; the next transfer makes a new one). Refuses one replaced by another
+    /// repository rather than making a second.
+    func checkout(_ workspace: Identity<Workspace>) throws -> String? {
+        guard let entry = try HostRegistry.load(home: home).entry(for: workspace) else { return nil }
+        guard HostPaths.exists(entry.path) else { return nil }
+        guard (try? HostPaths.check(entry.path)) != nil, (try? HostPaths.check(entry.path + "/.git")) == entry.git else {
+            throw ServerFailure.git(message: "The host checkout at \(entry.path) was moved or replaced. Put it back, or remove its entry from ~/.pre/workspaces.json to make a new one.")
+        }
+        return entry.path
     }
 
-    func checkoutPath(_ worktree: Worktree) throws -> String {
-        try directory(worktree.workspace, "checkouts") + "/" + worktree.id.value.uuidString
+    private func requireCheckout(_ workspace: Identity<Workspace>) throws -> String {
+        guard let path = try checkout(workspace) else {
+            throw ServerFailure.git(message: "This project hasn’t been sent to the host yet.")
+        }
+        return path
+    }
+
+    /// Make `~/Pre Workspaces/<name>` (or `<name> 2`…) as a new repository on `branch`, keep
+    /// `.pre/` out of Git, write its metadata and register it.
+    private func provision(_ workspace: Identity<Workspace>, name: String, branch: String?) async throws -> String {
+        let parent = home + "/" + Self.workspacesFolder
+        if !HostPaths.exists(parent) { mkdir(parent, 0o755) }
+        try HostPaths.check(parent)
+        let base = Self.folderName(name)
+        var path: String?
+        for number in 1...99 {
+            let candidate = parent + "/" + (number == 1 ? base : "\(base) \(number)")
+            guard !HostPaths.exists(candidate), !HostPaths.exists(candidate + "-worktrees") else { continue }
+            if mkdir(candidate, 0o755) == 0 { path = candidate; break }
+        }
+        guard let path else { throw ServerFailure.git(message: "Couldn’t find a free folder for \(base) in ~/\(Self.workspacesFolder).") }
+        var initial = "main"
+        if let branch, await git.succeeds(["check-ref-format", "--branch", branch], in: parent) { initial = branch }
+        _ = try await git.data(["init", "--quiet", "--initial-branch=" + initial], in: path)
+        let exclude = path + "/.git/info/exclude"
+        let existing = (try? String(contentsOfFile: exclude, encoding: .utf8)) ?? ""
+        try Data((existing + (existing.isEmpty || existing.hasSuffix("\n") ? "" : "\n") + "/.pre/\n").utf8)
+            .write(to: URL(fileURLWithPath: exclude))
+        try RuntimeDirectory.ensurePrivate(base: path, components: [".pre"], uid: uid, verifyBase: true)
+        try save(Metadata(workspace: workspace.value, created: Self.now()), checkout: path)
+        var registry = try HostRegistry.load(home: home)
+        registry.register(.init(path: path, git: try HostPaths.check(path + "/.git"), workspace: workspace.value))
+        try registry.save(home: home, uid: uid)
+        return path
+    }
+
+    /// A single folder name from a client's project name.
+    static func folderName(_ name: String) -> String {
+        var cleaned = String(name.unicodeScalars.map { $0 == "/" || $0 == ":" || $0.properties.generalCategory == .control ? "-" : Character($0) })
+        cleaned = cleaned.trimmingCharacters(in: .whitespaces)
+        while cleaned.hasPrefix(".") || cleaned.hasPrefix("-") { cleaned.removeFirst() }
+        cleaned = String(cleaned.prefix(80)).trimmingCharacters(in: .whitespaces)
+        return cleaned.isEmpty ? "Project" : cleaned
     }
 
     // MARK: Transfer
 
+    /// Commits the checkout already holds, so the client sends only what's missing.
     func haves(_ workspace: Identity<Workspace>) async throws -> [CommitID] {
-        let repo = try repository(workspace)
-        guard FileManager.default.fileExists(atPath: repo) else { return [] }
-        let output = try await git(["for-each-ref", "--format=%(objectname)", "refs/pre/"], gitDir: repo)
-        return Array(Set(try output.split(separator: "\n").map { try CommitID(String($0)) }))
+        try await mapped {
+            guard let checkout = try checkout(workspace) else { return [] }
+            let output = try await git.text(["for-each-ref", "--format=%(objectname)", "refs/heads/", "refs/pre/"], in: checkout)
+            return Array(Set(try output.split(separator: "\n").map { try CommitID(String($0)) }))
+        }
+    }
+
+    private func incoming(_ workspace: Identity<Workspace>, _ transfer: UUID) throws -> String {
+        try transfers(workspace) + "/" + transfer.uuidString + ".bundle"
+    }
+
+    private func transfers(_ workspace: Identity<Workspace>) throws -> String {
+        let components = [".pre", "server", "transfers", workspace.value.uuidString]
+        try RuntimeDirectory.ensurePrivate(base: home, components: components, uid: uid, verifyBase: true)
+        return ([home] + components).joined(separator: "/")
     }
 
     func append(_ chunk: Data, to transfer: UUID, in workspace: Identity<Workspace>) throws {
@@ -71,91 +160,241 @@ final class ProjectStore {
         guard UnixSocket.writeAll(fd, chunk) else { throw RuntimeDirectoryError.system("write \(path)", errno: errno) }
     }
 
-    /// Verify the bundle against what the repository already has, import its objects and keep
-    /// `snapshot` under a private ref. The bundle file is removed either way.
-    func importSnapshot(_ transfer: UUID, snapshot: CommitID, in workspace: Identity<Workspace>) async throws {
-        let path = try incoming(workspace, transfer)
-        defer { unlink(path) }
-        guard FileManager.default.fileExists(atPath: path) else { throw ServerFailure.invalidRequest(message: "unknown transfer") }
-        let repo = try repository(workspace)
-        if !FileManager.default.fileExists(atPath: repo) {
-            _ = try await git(["init", "--bare", "--quiet", repo], gitDir: nil)
+    /// Import a finished upload (or nothing, when the checkout already holds the baseline),
+    /// check the baseline's shape and keep it under `refs/pre/snapshots/<snapshot>`. Makes the
+    /// checkout on the first transfer and, while it's still empty, checks out the client's
+    /// branch there. The upload is removed either way.
+    func importSnapshot(_ transfer: UUID, baseline: GitBaseline, size: Int, name: String,
+                        in workspace: Identity<Workspace>, keeping active: Set<UUID>) async throws -> HostProject {
+        let file = try incoming(workspace, transfer)
+        defer { unlink(file) }
+        return try await mapped {
+            var info = stat()
+            let uploaded = lstat(file, &info) == 0
+            let existing = try self.checkout(workspace)
+            guard uploaded || existing != nil else { throw ServerFailure.invalidRequest(message: "unknown transfer") }
+            let checkout: String
+            if let existing { checkout = existing } else { checkout = try await provision(workspace, name: name, branch: baseline.branch) }
+            do {
+                return try await importBaseline(file, uploaded: uploaded, info: info, baseline: baseline, size: size,
+                                                checkout: checkout, workspace: workspace, keeping: active,
+                                                created: existing == nil)
+            } catch {
+                // A first transfer that fails leaves no empty checkout behind.
+                if existing == nil { try? unprovision(checkout) }
+                throw error
+            }
         }
-        _ = try await git(["bundle", "verify", "--quiet", path], gitDir: repo)
-        let listed = try await git(["bundle", "unbundle", path], gitDir: repo)
-        let tips = listed.split(separator: "\n").compactMap { $0.split(separator: " ").first.map(String.init) }
-        guard tips.contains(snapshot.value) else { throw ServerFailure.git(message: "the bundle doesn't contain \(snapshot)") }
-        guard try await git(["cat-file", "-t", snapshot.value], gitDir: repo).hasPrefix("commit") else {
-            throw ServerFailure.git(message: "\(snapshot) is not a commit")
-        }
-        _ = try await git(["update-ref", "refs/pre/snapshots/\(snapshot)", snapshot.value], gitDir: repo)
     }
 
-    // MARK: Checkouts and results
+    private func importBaseline(_ file: String, uploaded: Bool, info: stat, baseline: GitBaseline, size: Int, checkout: String,
+                                workspace: Identity<Workspace>, keeping active: Set<UUID>, created: Bool) async throws -> HostProject {
+        if uploaded {
+            guard info.st_mode & S_IFMT == S_IFREG, Int(info.st_size) == size else {
+                throw ServerFailure.git(message: "The transfer arrived incomplete. Send it again.")
+            }
+            _ = try await git.data(["bundle", "verify", "--quiet", file], in: checkout)
+            let listed = try await git.text(["bundle", "unbundle", file], in: checkout)
+            guard listed.split(separator: "\n").contains(where: { $0.hasPrefix(baseline.snapshot.value + " ") }) else {
+                throw ServerFailure.git(message: "The transfer doesn’t contain \(baseline.snapshot.value.prefix(9)).")
+            }
+        } else {
+            guard await git.succeeds(["cat-file", "-e", baseline.snapshot.value + "^{commit}"], in: checkout) else {
+                throw ServerFailure.invalidRequest(message: "unknown transfer")
+            }
+        }
+        let (index, head) = try await GitBaselines.read(baseline.snapshot, in: checkout, git: git)
+        guard index == baseline.index, head == baseline.head else {
+            throw ServerFailure.git(message: "The transfer doesn’t match the approved baseline.")
+        }
+        _ = try await git.data(["update-ref", GitBaseline.snapshotRef(baseline.snapshot), baseline.snapshot.value], in: checkout)
+        try await startBranch(checkout, baseline: baseline)
+        try noteUse(of: baseline.snapshot, checkout: checkout)
+        await expire(checkout: checkout, workspace: workspace, keeping: active)
+        return HostProject(path: checkout, created: created)
+    }
 
-    /// A new detached checkout of an imported snapshot. An existing checkout is never reused or reset.
+    /// Remove a checkout this transfer just made, and its registration.
+    private func unprovision(_ checkout: String) throws {
+        var registry = try HostRegistry.load(home: home)
+        registry.projects.removeAll { $0.path == checkout }
+        try registry.save(home: home, uid: uid)
+        try FileManager.default.removeItem(atPath: checkout)
+    }
+
+    /// Check out the client's branch in a checkout that has no branch, commit or files yet.
+    /// After that the checkout belongs to whoever uses it on the host; transfers never touch it.
+    private func startBranch(_ checkout: String, baseline: GitBaseline) async throws {
+        guard let head = baseline.head, let branch = baseline.branch,
+              !(await git.succeeds(["rev-parse", "--verify", "--quiet", "HEAD"], in: checkout)),
+              try await git.text(["for-each-ref", "refs/heads/"], in: checkout).isEmpty,
+              try FileManager.default.contentsOfDirectory(atPath: checkout).allSatisfy({ $0 == ".git" || $0 == ".pre" }),
+              await git.succeeds(["check-ref-format", "--branch", branch], in: checkout) else { return }
+        _ = try await git.data(["update-ref", "refs/heads/" + branch, head.value], in: checkout)
+        _ = try await git.data(["symbolic-ref", "HEAD", "refs/heads/" + branch], in: checkout)
+        _ = try await git.data(["read-tree", "--reset", "-u", "HEAD"], in: checkout)
+    }
+
+    // MARK: Worktrees and results
+
+    private func container(_ checkout: String) throws -> String {
+        let parent = (checkout as NSString).deletingLastPathComponent
+        let name = (checkout as NSString).lastPathComponent
+        try RuntimeDirectory.ensurePrivate(base: parent, components: [name + "-worktrees", ".pre"], uid: uid, verifyBase: true)
+        return parent + "/" + name + "-worktrees/.pre"
+    }
+
+    func worktreePath(_ worktree: Worktree) throws -> String {
+        try container(requireCheckout(worktree.workspace)) + "/" + worktree.id.value.uuidString.lowercased()
+    }
+
+    /// Rebuild an imported baseline in a new worktree for `worktree` and verify it. An existing
+    /// worktree is never reused or reset. The main checkout isn't touched.
     func prepare(_ worktree: Worktree, snapshot: CommitID) async throws -> String {
-        let repo = try repository(worktree.workspace)
-        let path = try checkoutPath(worktree)
-        var info = stat()
-        guard lstat(path, &info) != 0 else { throw ServerFailure.worktreeInUse }
-        _ = try await git(["rev-parse", "--verify", "--quiet", "refs/pre/snapshots/\(snapshot)^{commit}"], gitDir: repo)
-        _ = try await git(["worktree", "add", "--quiet", "--detach", path, snapshot.value], gitDir: repo)
-        return path
+        try await mapped {
+            let checkout = try requireCheckout(worktree.workspace)
+            let path = try worktreePath(worktree)
+            guard !HostPaths.exists(path) else { throw ServerFailure.worktreeInUse }
+            guard await git.succeeds(["rev-parse", "--verify", "--quiet", GitBaseline.snapshotRef(snapshot) + "^{commit}"], in: checkout) else {
+                throw ServerFailure.git(message: "The host doesn’t have baseline \(snapshot.value.prefix(9)). Send it again.")
+            }
+            let id = worktree.id.value.uuidString.lowercased()
+            try await GitBaselines.checkOut(snapshot, from: checkout, at: path, unbornBranch: "pre/" + id.prefix(8),
+                                            lockReason: "Pre execution worktree \(id)", git: git)
+            try save(WorktreeRecord(id: worktree.id.value, snapshot: snapshot, prepared: Self.now(), started: false), at: path)
+            try noteUse(of: snapshot, checkout: checkout)
+            return path
+        }
     }
 
-    /// Record the checkout's files, including new and deleted ones but not ignored ones, as a
-    /// commit on top of the snapshot.
-    func capture(checkout: String, snapshot: CommitID, run: ProcessRunID, in workspace: Identity<Workspace>) async throws -> CommitID {
-        let repo = try repository(workspace)
-        _ = try await git(["add", "--all"], workTree: checkout)
-        let tree = try await git(["write-tree"], workTree: checkout).trimmingCharacters(in: .whitespacesAndNewlines)
-        let commit = try CommitID(try await git(["commit-tree", tree, "-p", snapshot.value, "-m", "Pre result \(run)"],
-                                                workTree: checkout))
-        _ = try await git(["update-ref", "refs/pre/results/\(run)", commit.value], gitDir: repo)
-        return commit
+    /// Mark the worktree used, so it's kept for review instead of expiring unused.
+    func markStarted(_ path: String) {
+        guard var record = record(at: path) else { return }
+        record.started = true
+        try? save(record, at: path)
+    }
+
+    /// Record the worktree's files, including new and deleted ones but not ignored ones or
+    /// `.pre/`, as a commit on top of the snapshot. The worktree's own index isn't changed.
+    func capture(checkout path: String, snapshot: CommitID, run: ProcessRunID, in workspace: Identity<Workspace>) async throws -> CommitID {
+        try await mapped {
+            let checkout = try requireCheckout(workspace)
+            let head = try? CommitID(try await git.text(["rev-parse", "--verify", "--quiet", "HEAD^{commit}"], in: path))
+            let tree = try await GitBaselines.workingTree(at: path, head: head, untracked: .all, git: git)
+            let commit = try CommitID(try await git.text(["commit-tree", tree, "-p", snapshot.value, "-m", "Pre result \(run)"], in: path))
+            _ = try await git.data(["update-ref", "refs/pre/results/\(run)", commit.value], in: checkout)
+            return commit
+        }
     }
 
     func bundle(result: CommitID, run: ProcessRunID, snapshot: CommitID, in workspace: Identity<Workspace>) async throws -> Data {
-        let repo = try repository(workspace)
-        let path = try incoming(workspace, UUID())
-        defer { unlink(path) }
-        _ = try await git(["bundle", "create", "--quiet", path, "refs/pre/results/\(run)", "^" + snapshot.value], gitDir: repo)
-        return try Data(contentsOf: URL(fileURLWithPath: path))
-    }
-
-    // MARK: Git
-
-    private static let environment = [
-        "GIT_TERMINAL_PROMPT": "0", "LC_ALL": "C", "GIT_OPTIONAL_LOCKS": "0",
-        "GIT_AUTHOR_NAME": "Pre Server", "GIT_AUTHOR_EMAIL": "pre-server@localhost",
-        "GIT_COMMITTER_NAME": "Pre Server", "GIT_COMMITTER_EMAIL": "pre-server@localhost"
-    ]
-
-    private func git(_ args: [String], gitDir: String?) async throws -> String {
-        try await run(args, gitDir: gitDir, workTree: nil)
-    }
-
-    private func git(_ args: [String], workTree: String) async throws -> String {
-        try await run(args, gitDir: nil, workTree: workTree)
-    }
-
-    private func run(_ args: [String], gitDir: String?, workTree: String?) async throws -> String {
-        #if os(macOS)
-        // Hooks never run: the repository and checkouts hold client content.
-        var prefix = ["-c", "core.hooksPath=/dev/null", "--literal-pathspecs", "--no-pager"]
-        if let gitDir { prefix += ["--git-dir", gitDir] }
-        let request = ProcessRequest(executable: "git", arguments: prefix + args,
-                                     workingDirectory: URL(fileURLWithPath: workTree ?? home, isDirectory: true),
-                                     environmentAdditions: Self.environment)
-        let output = await ProcessRunner.shared.run(request, timeout: 300)
-        guard output.outcome.isSuccess else {
-            let message = output.stderrText.trimmingCharacters(in: .whitespacesAndNewlines)
-            throw ServerFailure.git(message: "git \(args.first ?? ""): " + (message.isEmpty ? "\(output.outcome)" : message))
+        try await mapped {
+            let checkout = try requireCheckout(workspace)
+            let path = try incoming(workspace, UUID())
+            defer { unlink(path) }
+            _ = try await git.data(["bundle", "create", "--quiet", path, "refs/pre/results/\(run)", "^" + snapshot.value], in: checkout)
+            return try Data(contentsOf: URL(fileURLWithPath: path))
         }
-        return output.stdoutText
+    }
+
+    // MARK: Expiry
+
+    /// Drop stalled uploads, worktrees prepared but never used (unless this owner still holds
+    /// them) and baselines nothing uses any more. Worktrees that ran, and the baselines and
+    /// results they need, stay for review.
+    func expire(checkout: String, workspace: Identity<Workspace>, keeping active: Set<UUID>, now: Date = Date()) async {
+        if let folder = try? transfers(workspace), let names = try? FileManager.default.contentsOfDirectory(atPath: folder) {
+            for name in names {
+                let path = folder + "/" + name
+                var info = stat()
+                if lstat(path, &info) == 0, Double(info.st_mtimespec_seconds) < now.timeIntervalSince1970 - Self.idleWorktreeLifetime {
+                    unlink(path)
+                }
+            }
+        }
+        guard let container = try? container(checkout) else { return }
+        var used: Set<String> = []
+        for name in (try? FileManager.default.contentsOfDirectory(atPath: container)) ?? [] where name.hasSuffix(".json") {
+            let path = container + "/" + String(name.dropLast(5))
+            guard let record = record(at: path) else { continue }
+            if !record.started, !active.contains(record.id), record.prepared < now.addingTimeInterval(-Self.idleWorktreeLifetime) {
+                _ = try? await git.data(["worktree", "unlock", "--", path], in: checkout)
+                _ = try? await git.data(["worktree", "remove", "--force", "--", path], in: checkout)
+                if HostPaths.exists(path) { used.insert(record.snapshot.value) } else { unlink(path + ".json") }
+            } else {
+                used.insert(record.snapshot.value)
+            }
+        }
+        let results = (try? await git.text(["for-each-ref", "--format=%(objectname)^", "refs/pre/results/"], in: checkout)) ?? ""
+        for line in results.split(separator: "\n") {
+            if let parent = try? await git.text(["rev-parse", String(line)], in: checkout) { used.insert(parent) }
+        }
+        guard var metadata = metadata(checkout) else { return }
+        let refs = (try? await git.text(["for-each-ref", "--format=%(objectname)", "refs/pre/snapshots/"], in: checkout)) ?? ""
+        for snapshot in refs.split(separator: "\n").map(String.init) where !used.contains(snapshot) {
+            if let last = metadata.snapshots[snapshot], last > now.addingTimeInterval(-Self.snapshotLifetime) { continue }
+            _ = try? await git.data(["update-ref", "-d", "refs/pre/snapshots/\(snapshot)"], in: checkout)
+            metadata.snapshots[snapshot] = nil
+        }
+        try? save(metadata, checkout: checkout)
+    }
+
+    // MARK: Records
+
+    private func metadata(_ checkout: String) -> Metadata? {
+        try? Self.decoder.decode(Metadata.self, from: Data(contentsOf: URL(fileURLWithPath: checkout + "/.pre/execution.json")))
+    }
+
+    private func save(_ metadata: Metadata, checkout: String) throws {
+        try HostPaths.writePrivate(Self.encoder.encode(metadata), to: checkout + "/.pre/execution.json")
+    }
+
+    private func noteUse(of snapshot: CommitID, checkout: String) throws {
+        guard var metadata = metadata(checkout) else { return }
+        metadata.snapshots[snapshot.value] = Self.now()
+        try save(metadata, checkout: checkout)
+    }
+
+    private func record(at path: String) -> WorktreeRecord? {
+        try? Self.decoder.decode(WorktreeRecord.self, from: Data(contentsOf: URL(fileURLWithPath: path + ".json")))
+    }
+
+    private func save(_ record: WorktreeRecord, at path: String) throws {
+        try HostPaths.writePrivate(Self.encoder.encode(record), to: path + ".json")
+    }
+
+    private static func now() -> Date { Date(timeIntervalSince1970: Date().timeIntervalSince1970.rounded(.down)) }
+
+    private static let encoder: JSONEncoder = {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        encoder.dateEncodingStrategy = .iso8601
+        return encoder
+    }()
+
+    private static let decoder: JSONDecoder = {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return decoder
+    }()
+
+    /// Git and baseline failures as replies the client can show.
+    private func mapped<T>(_ body: () async throws -> T) async throws -> T {
+        do { return try await body() }
+        catch let failure as ServerFailure { throw failure }
+        catch let failure as GitProcess.Failure { throw ServerFailure.git(message: failure.message) }
+        catch let failure as GitBaselineError { throw ServerFailure.git(message: failure.localizedDescription) }
+        catch let failure as RuntimeDirectoryError { throw ServerFailure.git(message: String(describing: failure)) }
+    }
+}
+
+private extension stat {
+    /// Modification time in seconds on both Darwin and Linux.
+    var st_mtimespec_seconds: Int {
+        #if canImport(Darwin)
+        Int(st_mtimespec.tv_sec)
         #else
-        throw ServerFailure.unsupported(kind: .task)
+        Int(st_mtim.tv_sec)
         #endif
     }
 }
