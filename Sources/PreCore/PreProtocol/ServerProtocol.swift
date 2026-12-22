@@ -8,7 +8,7 @@ import Foundation
 /// every release must keep their wire shape unchanged, because a new bridge uses them to judge
 /// an owner from another release before anything else is negotiated.
 public enum ServerProtocol {
-    public static let version = 4
+    public static let version = 5
     public static let serverVersion = "0.3.0-dev"
     /// Largest `upload` chunk and `retrieve` bundle, so every line stays under the owner's 4 MB limit.
     public static let maxChunk = 1024 * 1024
@@ -75,6 +75,10 @@ public struct ServerRequest: Codable, Equatable, Sendable {
         case attach(run: ProcessRunID)
         case detach(run: ProcessRunID)
         case stop(run: ProcessRunID)
+        case cloneProjects
+        case previewClone(path: String)
+        case beginClone(source: CloneSource)
+        case readClone
         /// The result the host captured when the run ended, as a bundle relative to its snapshot.
         case retrieve(run: ProcessRunID)
     }
@@ -197,6 +201,9 @@ public enum ServerMessage: Codable, Equatable, Sendable {
     case event(run: ProcessRunID, event: ExecutionEvent)
 
     public enum Reply: Codable, Equatable, Sendable {
+        case cloneProjects(paths: [String])
+        case cloneSource(source: CloneSource)
+        case cloneChunk(data: Data)
         case status(owner: OwnerStatus)
         case retiring
         case hello(info: ServerInfo)
@@ -228,5 +235,17 @@ public enum LineCodec {
         }
         if start > buffer.startIndex { buffer = Data(buffer[start...]) }
         return lines
+    }
+}
+
+public struct CloneSource: Codable, Equatable, Sendable {
+    public let path: String
+    public let identity: String
+    public let branch: String
+
+    public init(path: String, identity: String, branch: String) {
+        self.path = path
+        self.identity = identity
+        self.branch = branch
     }
 }

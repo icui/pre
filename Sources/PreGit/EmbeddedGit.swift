@@ -240,6 +240,23 @@ public final class GitRepository {
         }
     }
 
+    static func defaultBranch(_ remote: String, transport: GitTransportCallbacks) throws -> String {
+        EmbeddedGit.start()
+        var handle: OpaquePointer?
+        try GitError.check(git_remote_create_detached(&handle, remote))
+        defer { git_remote_free(handle) }
+        return try transport.withCallbacks { callbacks in
+            try GitError.check(git_remote_connect(handle, GIT_DIRECTION_FETCH, &callbacks, nil, nil))
+            defer { git_remote_disconnect(handle) }
+            var buffer = git_buf()
+            defer { git_buf_dispose(&buffer) }
+            let result = git_remote_default_branch(&buffer, handle)
+            if result == GIT_ENOTFOUND.rawValue { return "No default branch advertised" }
+            try GitError.check(result)
+            return String(String(cString: buffer.ptr).dropFirst("refs/heads/".count))
+        }
+    }
+
     /// References and their target IDs on `remote` without fetching (`git ls-remote`).
     public static func listRemote(_ remote: String, transport: GitTransportCallbacks = GitTransportCallbacks()) throws -> [String: String] {
         EmbeddedGit.start()

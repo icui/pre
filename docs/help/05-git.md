@@ -2,6 +2,14 @@
 
 Inspect diffs, stage individual hunks, commit changes, manage branches, and work in parallel checkouts from **Changes** and **Worktrees**.
 
+## Clone a repository
+
+On Mac choose **File › Clone Repository…** and choose a parent folder. On iPad choose **Projects › + › Clone Repository…**. Enter an HTTPS URL or choose **Execution Host**. Preview the branch, check the new folder name and destination, then choose **Clone**. Use a new name even if an existing folder is empty.
+
+For a host, first verify it in **Settings › Hosts**. Enter the full physical path to a checkout owned by your SSH account, or choose **Registered Projects › Load Projects** and reopen the menu to pick a suggestion. The checkout needs its own `.git` directory and a checked-out local branch with commits.
+
+A host clone copies that branch’s committed history once. Local edits on the host, other branches, execution refs and Git sign-ins stay there. You can edit and inspect history offline. The clone has no upstream. Turn on **Use this execution host after cloning** to select it as this device’s execution target.
+
 ## Stage and commit changes
 
 1. Open **Changes** in a Git workspace. Each modified file lists its added and removed line counts.
@@ -147,7 +155,7 @@ Local iPad projects use embedded Git without needing a Git CLI or a server:
 
 Local iPad projects clone, fetch, pull and push with embedded Git, without Pre Server, a Mac or the GitHub CLI.
 
-**Clone a repository**: in Projects, tap **+ › Clone Repository…**, enter the repository's `https://` URL and a project name, and tap **Clone**. For a private repository, also enter your user name and a password or access token (for GitHub, a personal access token). The project appears under **On This iPad** only once the whole clone has arrived, so an interrupted clone leaves nothing behind.
+**Clone a repository**: in Projects, tap **+ › Clone Repository…**, enter the repository's `https://` URL and a project name, and tap **Preview**, then **Clone**. For a private repository, also enter your user name and a password or access token (for GitHub, a personal access token). The project appears under **On This iPad** only once the whole clone has arrived, so an interrupted clone leaves nothing behind.
 
 **Fetch, Pull and Push** work from the branch controls in **Changes**, as on the Mac:
 

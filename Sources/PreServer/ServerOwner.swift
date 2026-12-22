@@ -51,6 +51,7 @@ public final class ServerOwner {
     @MainActor private final class Connection {
         let id: Int
         let channel: DispatchIO
+        var clone: FileHandle?
         var buffer = Data()
         var workspace: Identity<Workspace>?
         var open = true
@@ -194,7 +195,7 @@ public final class ServerOwner {
                 pendingWork += 1
                 Task { [weak self] in
                     guard let self else { return }
-                    let reply = await Self.reply { try await self.handleGit(request.op, in: workspace) }
+                    let reply = await Self.reply { try await self.handleGit(request.op, in: workspace, on: connection) }
                     self.pendingWork -= 1
                     self.send(.reply(id: request.id, reply: reply), to: connection)
                 }
@@ -218,8 +219,12 @@ public final class ServerOwner {
         catch { return .failure(reason: .invalidRequest(message: String(describing: error))) }
     }
 
-    private func handleGit(_ op: ServerRequest.Operation, in workspace: Identity<Workspace>) async throws -> ServerMessage.Reply {
+    private func handleGit(_ op: ServerRequest.Operation, in workspace: Identity<Workspace>, on connection: Connection) async throws -> ServerMessage.Reply {
         switch op {
+        case .beginClone(let source):
+            let home = store.home
+            connection.clone = try await Task.detached { try HostClone(home: home).export(source) }.value
+            return .ok
         case .haves:
             return .commits(list: try await store.haves(workspace))
         case .importSnapshot(let transfer, let snapshot):
@@ -267,10 +272,19 @@ public final class ServerOwner {
             throw ServerFailure.alreadyGreeted
         case .ping:
             return .ok
+        case .cloneProjects:
+            return .cloneProjects(paths: try HostClone(home: store.home).projects())
+        case .previewClone(let path):
+            return .cloneSource(source: try HostClone(home: store.home).preview(path))
+        case .readClone:
+            guard let file = connection.clone else { throw ServerFailure.invalidRequest(message: "No clone in progress") }
+            let data = try file.read(upToCount: ServerProtocol.maxChunk) ?? Data()
+            if data.isEmpty { connection.clone = nil }
+            return .cloneChunk(data: data)
         case .upload(let transfer, let chunk):
             try store.append(chunk, to: transfer, in: workspace)
             return .ok
-        case .haves, .importSnapshot, .prepare, .retrieve:
+        case .beginClone, .haves, .importSnapshot, .prepare, .retrieve:
             throw ServerFailure.invalidRequest(message: "not a synchronous operation")
         case .start(let worktree, let argv):
             guard worktree.workspace == workspace else { throw ServerFailure.wrongWorkspace }
@@ -426,7 +440,7 @@ extension ServerRequest.Operation {
     /// Operations that run Git and reply asynchronously.
     var isGitOperation: Bool {
         switch self {
-        case .haves, .importSnapshot, .prepare, .retrieve: true
+        case .beginClone, .haves, .importSnapshot, .prepare, .retrieve: true
         default: false
         }
     }

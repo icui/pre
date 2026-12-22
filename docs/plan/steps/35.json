@@ -13,8 +13,8 @@
   "order" : 73.5,
   "priority" : "normal",
   "schemaVersion" : 1,
-  "status" : "todo",
+  "status" : "done",
   "title" : "Clone a repository from an execution host",
-  "updatedAt" : "2026-12-18T19:47:30.360Z",
-  "updatedBy" : "agent:codex"
+  "updatedAt" : "2026-12-22T00:16:46.583Z",
+  "updatedBy" : "human"
 }

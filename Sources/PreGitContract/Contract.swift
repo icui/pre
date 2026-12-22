@@ -39,6 +39,7 @@ indirect enum WriteOp: Sendable {
     case continueOperation
     /// `fetch --all --prune`, `pull` (merging) and `push` through the service.
     case fetch
+    case cloneBundle
     case pull
     case push(force: Bool)
     /// A pull that must stop on a conflict with a merge in progress; the value is the merge
@@ -306,6 +307,7 @@ let contractCases: [ContractCase] = [
 
     // Remotes over a local bare origin. Authentication, server identity and lost replies need a
     // network server: scripts/verify-ipad-git-remotes.sh checks those in the iPad simulator.
+    .init("remote.clone-bundle", "remote", .write(.cloneBundle)),
     .init("remote.fetch", "remote", .write(.sequence([
         .originCommit(path: "file.txt", text: "one\ntwo\nthree\nfour\n", message: "Upstream 4"), .fetch, .originRefs]))),
     .init("remote.fetch-prune", "remote", .write(.sequence([

@@ -200,6 +200,16 @@ public struct EmbeddedGitService: GitService {
         }
     }
 
+    public static func previewBranch(_ url: String, credentials: @escaping Credentials) throws -> String {
+        if let problem = GitRemoteURL.problem(url) { throw GitRemoteError.unsupportedURL(problem) }
+        let transport = transport(credentials)
+        do {
+            return try GitRepository.defaultBranch(url, transport: transport)
+        } catch let error as GitError {
+            throw remoteError(error, url: url, transport: transport)
+        }
+    }
+
     /// Clones `url` into `folder` (which may exist only if empty) and checks out the default branch.
     /// A failed clone leaves no repository behind.
     public static func clone(_ url: String, into folder: URL, credentials: @escaping Credentials) async throws {

@@ -593,6 +593,7 @@ extension IPadModel: GitChangesModel {
 
     enum CloneOutcome {
         case cloned
+        case preview(String)
         case failed(String)
         /// The server wants credentials (`refused`: the ones offered didn't work).
         case needsCredentials(host: String, refused: Bool)
@@ -601,7 +602,7 @@ extension IPadModel: GitChangesModel {
     /// Clones `url` into a new project in On My iPad › Pre, offering `credential` (typed in
     /// the clone sheet) before the Keychain's. The clone is made in a temporary folder and moved
     /// into place only when complete, so an interrupted clone leaves no project behind.
-    func cloneRepository(from rawURL: String, named rawName: String, credential: GitCredentialRequest.Entered?) async -> CloneOutcome {
+    func cloneRepository(from rawURL: String, named rawName: String, credential: GitCredentialRequest.Entered?, preview: Bool = false) async -> CloneOutcome {
         #if canImport(PreGit)
         let url = rawURL.trimmingCharacters(in: .whitespacesAndNewlines)
         let name = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -616,6 +617,10 @@ extension IPadModel: GitChangesModel {
         if let credential, let key = GitRemoteURL.credentialKey(url) { pendingGitCredentials = [key: credential] }
         let credentials = gitCredentials
         do {
+            if preview {
+                defer { pendingGitCredentials = [:] }
+                return .preview(try await Task.detached { try EmbeddedGitService.previewBranch(url, credentials: credentials) }.value)
+            }
             try await Task.detached { try await EmbeddedGitService.clone(url, into: staging, credentials: credentials) }.value
             try FileManager.default.moveItem(at: staging, to: destination)
         } catch {

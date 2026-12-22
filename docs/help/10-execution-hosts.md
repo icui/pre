@@ -55,3 +55,9 @@ Tap **Hosts** (the server icon above the project list). Execution hosts on iPad 
 - The host must offer an Ed25519 or ECDSA host key and AES-GCM encryption, which current OpenSSH servers do by default. RSA keys aren't supported on iPad.
 - **Run on** starts at **None**: the iPad has no local execution. Tasks run on the host you choose here (see [Tasks on iPad](04-terminal-and-tasks.md#tasks-on-ipad)).
 - Connections retry when Pre comes back to the foreground.
+
+## Suggest a checkout in Clone Repository
+
+Run `python3 /path/to/pre/scripts/register-host-project.py` on the host from the checkout root. You can copy the script there on its own. It records the absolute path and Git directory identity in `~/.pre/workspaces.json` for this account. Custom locations work across restarts.
+
+Registration only supplies a suggestion. Pre checks ownership, access and identity again before cloning. If you replace a checkout, register the new one before using that path again.

@@ -1,5 +1,6 @@
 #if os(iOS)
 import EditorCore
+import PreHostUI
 import SwiftUI
 #if canImport(PreGit)
 import PreGit
@@ -11,7 +12,10 @@ struct CloneRepositoryView: View {
     @Environment(\.dismiss) private var dismiss
     let opened: (Identity<Workspace>) -> Void
 
+    @EnvironmentObject private var hosts: HostsModel
+    @State private var fromHost = false
     @State private var url = ""
+    @State private var branch: String?
     @State private var name = ""
     @State private var nameEdited = false
     @State private var user = ""
@@ -23,37 +27,63 @@ struct CloneRepositoryView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section {
-                    TextField("https://github.com/owner/repository.git", text: $url)
-                        .keyboardType(.URL)
-                        .textContentType(.URL)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .onChange(of: url) { _, value in if !nameEdited { name = Self.folderName(value) } }
-                        .accessibilityIdentifier("PreCloneURL")
-                    TextField("Project name", text: Binding(get: { name }, set: { name = $0; nameEdited = true }))
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                } header: {
-                    Text("Repository")
-                } footer: {
-                    Text("HTTPS repositories. The project appears in On My iPad › Pre.")
-                }
-                Section {
-                    TextField("User name", text: $user)
-                        .textContentType(.username)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                    SecureField("Password or access token", text: $secret)
-                } header: {
-                    Text("Sign In")
-                } footer: {
-                    Text(signInNote ?? "Only for private repositories. Leave empty to use credentials saved for this server. Pre saves new ones in this iPad’s Keychain once the clone works.")
-                }
-                if let error {
-                    Section { Text(error).foregroundStyle(.red) }
+                Picker("Source", selection: $fromHost) {
+                    Text("URL").tag(false)
+                    Text("Execution Host").tag(true)
+                }.pickerStyle(.segmented)
+                if fromHost {
+                    #if canImport(PreGit)
+                    HostCloneFields(hosts: hosts, busy: $isCloning, parent: model.library.documents) { bundle, folder, branch in
+                        try await Task.detached { try GitRepository.cloneBundle(bundle, into: folder, branch: branch) }.value
+                    } opened: { destination in
+                        model.refreshProjects()
+                        if let project = model.library.projects.first(where: { $0.location == .appManaged(name: destination.lastPathComponent) }) {
+                            model.select(project.id)
+                            opened(project.id)
+                        }
+                        dismiss()
+                    }
+                    #endif
+                } else {
+                    Section {
+                        TextField("https://github.com/owner/repository.git", text: $url)
+                            .keyboardType(.URL)
+                            .textContentType(.URL)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .onChange(of: url) { _, value in branch = nil; if !nameEdited { name = Self.folderName(value) } }
+                            .accessibilityIdentifier("PreCloneURL")
+                        TextField("Project name", text: Binding(get: { name }, set: { name = $0; nameEdited = true }))
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                    } header: {
+                        Text("Repository")
+                    } footer: {
+                        Text("HTTPS repositories. The project appears in On My iPad › Pre.")
+                    }
+                    Section {
+                        TextField("User name", text: $user)
+                            .textContentType(.username)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                        SecureField("Password or access token", text: $secret)
+                    } header: {
+                        Text("Sign In")
+                    } footer: {
+                        Text(signInNote ?? "Only for private repositories. Leave empty to use credentials saved for this server. Pre saves new ones in this iPad’s Keychain once the clone works.")
+                    }
+                    if let branch {
+                        Section {
+                            LabeledContent("Branch", value: branch)
+                            Text("On My iPad › Pre › \(name)")
+                        }
+                    }
+                    if let error {
+                        Section { Text(error).foregroundStyle(.red) }
+                    }
                 }
             }
+            .disabled(isCloning)
             .navigationTitle("Clone Repository")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -63,8 +93,8 @@ struct CloneRepositoryView: View {
                 ToolbarItem(placement: .confirmationAction) {
                     if isCloning {
                         ProgressView()
-                    } else {
-                        Button("Clone") { clone() }
+                    } else if !fromHost {
+                        Button(branch == nil ? "Preview" : "Clone") { clone() }
                             .disabled(url.trimmingCharacters(in: .whitespaces).isEmpty || name.trimmingCharacters(in: .whitespaces).isEmpty)
                     }
                 }
@@ -79,9 +109,10 @@ struct CloneRepositoryView: View {
         let typed = user.trimmingCharacters(in: .whitespacesAndNewlines)
         let credential = typed.isEmpty || secret.isEmpty ? nil : GitCredentialRequest.Entered(user: typed, secret: secret)
         Task {
-            let outcome = await model.cloneRepository(from: url, named: name, credential: credential)
+            let outcome = await model.cloneRepository(from: url, named: name, credential: credential, preview: branch == nil)
             isCloning = false
             switch outcome {
+            case .preview(let value): branch = value
             case .cloned:
                 if let id = model.selectedProject { opened(id) }
                 dismiss()

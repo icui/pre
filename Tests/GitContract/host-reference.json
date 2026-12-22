@@ -1972,6 +1972,36 @@
         "* main -> origin/main"
       ]
     },
+    "remote.clone-bundle" : {
+      "detail" : "",
+      "state" : [
+        "HEAD -> refs/heads/main",
+        "ref refs/heads/feature 9cc90acbf211d02810aebf0b5f0de9fc90a7aaf5",
+        "ref refs/heads/main 9ffd7ea2644fadb794e78bf31a8fdfb159527943",
+        "ref refs/remotes/origin/HEAD 181843a2491a392d60e998456e5c34ca647d508c",
+        "ref refs/remotes/origin/main 181843a2491a392d60e998456e5c34ca647d508c",
+        "index 100644 814f4a422927b82f5f8a43f8fab6d3839e3983f2 0 file.txt",
+        "index 100644 ecebf015fac53e7c416397649d75dd283bfa44c2 0 local.txt",
+        "file file.txt file c3f9c8c283a2b1f2",
+        "file local.txt file a75598f5f09512c3",
+        "operation none",
+        "config branch.main.merge=refs/heads/main",
+        "config branch.main.remote=origin",
+        "config remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*",
+        "config remote.origin.url=<work>/current/remote-origin.git",
+        "fsck ok"
+      ],
+      "status" : "pass",
+      "value" : [
+        "branch main",
+        "head 9ffd7ea2644fadb794e78bf31a8fdfb159527943",
+        "operation none",
+        "9ffd7ea2644fadb794e78bf31a8fdfb159527943 [d0deb6f8fb0213e4a7cc27082e604d0c2fe4fb9f] Pre Fixture 1767225900 Unpushed 2",
+        "d0deb6f8fb0213e4a7cc27082e604d0c2fe4fb9f [5200ce3358f43cf3116bf0114698d9397caebab6] Pre Fixture 1767225840 Unpushed 1",
+        "5200ce3358f43cf3116bf0114698d9397caebab6 [81e47286fd811cecdc38d53709aae2c290bb40d4] Pre Fixture 1767225720 Upstream 2",
+        "81e47286fd811cecdc38d53709aae2c290bb40d4 [] Pre Fixture 1767225660 Upstream 1"
+      ]
+    },
     "remote.compare" : {
       "detail" : "",
       "status" : "pass",

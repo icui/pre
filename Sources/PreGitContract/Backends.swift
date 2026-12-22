@@ -121,6 +121,23 @@ struct ServiceBackend: GitContractBackend {
                 try await git.abortOperation()
             case .continueOperation:
                 try await git.continueOperation()
+            case .cloneBundle:
+                let temp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+                try FileManager.default.createDirectory(at: temp, withIntermediateDirectories: false)
+                defer { try? FileManager.default.removeItem(at: temp) }
+                let bundle = temp.appendingPathComponent("clone.bundle")
+                let folder = temp.appendingPathComponent("checkout")
+                try await hostGit(["bundle", "create", "--version=2", bundle.path, "refs/heads/main"], in: repo)
+                if name == "host" {
+                    try await hostGit(["clone", "--branch", "main", "--", bundle.path, folder.path], in: temp)
+                    try await hostGit(["remote", "remove", "origin"], in: folder)
+                } else {
+                    #if PRE_EMBEDDED_GIT
+                    try GitRepository.cloneBundle(bundle, into: folder, branch: "main")
+                    #endif
+                }
+                let status = try await read(.status, folder)
+                return status + (try await read(.history, folder))
             case .fetch:
                 try await git.fetch()
             case .pull:

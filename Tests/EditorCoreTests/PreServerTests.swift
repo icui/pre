@@ -14,6 +14,36 @@ import Testing
         return url.resolvingSymlinksInPath().path
     }
 
+    @Test func cloneRechecksRegisteredCheckout() throws {
+        let fm = FileManager.default
+        let scratchPath = try scratch()
+        let canonical = try #require(realpath(scratchPath, nil))
+        defer { free(canonical) }
+        let home = String(cString: canonical)
+        defer { try? fm.removeItem(atPath: home) }
+        let root = home + "/custom root"
+        let git = root + "/.git"
+        for path in [home + "/.pre", git + "/objects", git + "/refs"] {
+            try fm.createDirectory(atPath: path, withIntermediateDirectories: true)
+        }
+        try "ref: refs/heads/topic\n".write(toFile: git + "/HEAD", atomically: true, encoding: .utf8)
+        let store = HostClone(home: home)
+        let source = try store.preview(root)
+        #expect(try store.projects().isEmpty)
+        let registry = URL(fileURLWithPath: home + "/.pre/workspaces.json")
+        try JSONEncoder().encode([root: source.identity]).write(to: registry)
+        #expect(try HostClone(home: home).projects() == [root])
+        try fm.createSymbolicLink(atPath: home + "/alias", withDestinationPath: root)
+        #expect(throws: ServerFailure.self) { try store.preview(home + "/alias") }
+        chmod(git, 0)
+        #expect(try store.projects().isEmpty)
+        #expect(throws: ServerFailure.self) { try store.export(source) }
+        chmod(git, 0o700)
+        try JSONEncoder().encode([root: "stale"]).write(to: registry)
+        #expect(try store.projects().isEmpty)
+        #expect(throws: ServerFailure.self) { try store.preview(root) }
+    }
+
     @Test func runtimeDirectoryChecks() throws {
         let home = try scratch()
         defer { try? FileManager.default.removeItem(atPath: home) }
