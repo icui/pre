@@ -724,11 +724,23 @@ private struct MinimizePinch: ViewModifier {
     }
 }
 
+extension UIView {
+    var enclosingCell: UIView? {
+        var cursor = superview
+        while let current = cursor {
+            if current is UICollectionViewCell || current is UITableViewCell { return current }
+            cursor = current.superview
+        }
+        return nil
+    }
+}
+
 /// Native `UIDragInteraction` attached to a sidebar row, pane header, or popup header so both
 /// touch-and-hold and pointer drags start cleanly and always notify `onEndDrag` even when
 /// cancelled (keeping `draggingEntryID` and dragged popups from getting stuck).
 struct IPadEntryDragSource: UIViewRepresentable {
     let entryID: SmartEntry.ID
+    var attachToCell = false
     let onBeginDrag: () -> Void
     let onEndDrag: () -> Void
 
@@ -792,7 +804,10 @@ struct IPadEntryDragSource: UIViewRepresentable {
         }
 
         func attach(anchor: UIView, to host: UIView) {
-            anchorView = anchor
+            // SwiftUI hosts the list context menu on the cell. Share its hit area
+            // so a held row can transition from the menu into a native drag.
+            let host = parent.attachToCell ? (anchor.enclosingCell ?? host) : host
+            anchorView = parent.attachToCell ? host : anchor
             guard hostView !== host else { return }
             detach()
             host.addInteraction(interaction)

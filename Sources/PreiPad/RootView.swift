@@ -254,7 +254,7 @@ private struct SidebarEntryRow: View {
                 onPeek: { model.showPopup(decorated, fromSidebar: true) }
             )
             IPadEntryDragSource(
-                entryID: entry.id,
+                entryID: entry.id, attachToCell: true,
                 onBeginDrag: { model.beginDrag(entry.id, isPopup: false) },
                 onEndDrag: { model.endDrag() }
             )
@@ -360,7 +360,7 @@ private struct SidebarRightSwipeRecognizer: UIViewRepresentable {
         uiView.onAttach = { [weak coordinator = context.coordinator] host in
             coordinator?.attach(to: host)
         }
-        if let host = uiView.enclosingCellOrSuperview {
+        if let host = uiView.enclosingCell {
             context.coordinator.attach(to: host)
         }
     }
@@ -383,20 +383,35 @@ private struct SidebarRightSwipeRecognizer: UIViewRepresentable {
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
-            if window != nil, let host = enclosingCellOrSuperview {
+            if window != nil, let host = enclosingCell {
                 onAttach?(host)
             }
         }
+    }
 
-        var enclosingCellOrSuperview: UIView? {
-            var cursor = superview
-            while let current = cursor {
-                if current is UICollectionViewCell || current is UITableViewCell {
-                    return current
-                }
-                cursor = current.superview
+    // Only an immediate finger swipe can peek. Once the finger rests, leave the
+    // touch to UIKit's menu and drag interactions, even when it moves right.
+    private final class PeekPan: UIPanGestureRecognizer {
+        private var fingerDown: TimeInterval?
+
+        override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+            if let touch = touches.first, touch.type == .direct {
+                fingerDown = touch.timestamp
             }
-            return superview
+            super.touchesBegan(touches, with: event)
+        }
+
+        override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
+            if state == .possible, let fingerDown, event.timestamp - fingerDown >= 0.35 {
+                state = .failed
+                return
+            }
+            super.touchesMoved(touches, with: event)
+        }
+
+        override func reset() {
+            fingerDown = nil
+            super.reset()
         }
     }
 
@@ -405,8 +420,9 @@ private struct SidebarRightSwipeRecognizer: UIViewRepresentable {
         var parent: SidebarRightSwipeRecognizer
         private weak var attachedView: UIView?
         private lazy var pan: UIPanGestureRecognizer = {
-            let recognizer = UIPanGestureRecognizer(target: self, action: #selector(handlePan(_:)))
+            let recognizer = PeekPan(target: self, action: #selector(handlePan(_:)))
             recognizer.delegate = self
+            recognizer.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
             recognizer.allowedScrollTypesMask = .continuous
             recognizer.cancelsTouchesInView = true
             recognizer.delaysTouchesBegan = false
