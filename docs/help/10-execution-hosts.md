@@ -58,7 +58,7 @@ Tap **Hosts** (the server icon above the project list). Execution hosts on iPad 
 
 ## Send a workspace to a host
 
-Hosts work on Git copies of your workspace; Pre never copies folders or edits files on the host directly. Choose **Workspace → Tasks → Send to Host…**, pick the host, and check what will be sent:
+Hosts work on Git copies of your workspace; Pre never copies folders or edits files on the host directly. Choose **Workspace → Tasks → Send to Host…** on Mac (or **Workspace (⋯) → Send to Host…** on iPad), pick the host, and check what will be sent:
 
 - **History**: every commit reachable from HEAD, including commits you haven't pushed. Pre warns that old commits can still hold files deleted later, such as keys, and when the workspace is only part of a larger repository.
 - **Staged** and **Unstaged** changes, including renames and deletions, exactly as they are now.

@@ -2,6 +2,18 @@ import CryptoKit
 import Foundation
 import PreCore
 
+/// What one transfer did, for the person and for timing records.
+public struct HostTransferReport: Equatable, Sendable {
+    /// Bundle bytes sent (0 when the host already had every object).
+    public let bytes: Int
+    public let project: HostProject
+
+    public init(bytes: Int, project: HostProject) {
+        self.bytes = bytes
+        self.project = project
+    }
+}
+
 public enum HostConnectionError: Error, Equatable, LocalizedError {
     case closed(String)
     case failure(ServerFailure)
@@ -198,6 +210,35 @@ public final class HostConnection {
     /// End the session. Runs keep going on the host.
     public func close() {
         channel?.close()
+    }
+
+    /// Send the baseline's objects the host's checkout of this workspace doesn't have yet and
+    /// import them there, making the checkout (named after `project`) the first time.
+    public func send(_ baseline: GitBaseline, project: String,
+                     makeBundle: ([CommitID]) async throws -> Data?) async throws -> HostTransferReport {
+        guard case .commits(let haves) = try await call(.haves) else { throw HostConnectionError.unexpected("haves") }
+        let bundle = try await makeBundle(haves) ?? Data()
+        let transfer = UUID()
+        var offset = 0
+        while offset < bundle.count {
+            let end = min(offset + ServerProtocol.maxChunk, bundle.count)
+            try await call(.upload(transfer: transfer, chunk: bundle.subdata(in: offset..<end)))
+            offset = end
+        }
+        guard case .project(let host) = try await call(.importSnapshot(transfer: transfer, baseline: baseline, size: bundle.count,
+                                                                       project: project)) else {
+            throw HostConnectionError.unexpected("importSnapshot")
+        }
+        return HostTransferReport(bytes: bundle.count, project: host)
+    }
+
+    /// Rebuild a sent baseline in a new isolated worktree on the host, verified there.
+    /// Returns the worktree's path on the host.
+    public func prepare(_ worktree: Worktree, baseline: GitBaseline) async throws -> String {
+        guard case .prepared(let path) = try await call(.prepare(worktree: worktree, snapshot: baseline.snapshot)) else {
+            throw HostConnectionError.unexpected("prepare")
+        }
+        return path
     }
 
     private var lastError: String {

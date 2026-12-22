@@ -374,4 +374,94 @@ struct HostTransferTests {
         let refs = try await git("for-each-ref", "--format=%(objectname)", "refs/pre/snapshots", in: checkout)
         #expect(refs == used.snapshot.value + "\n")
     }
+
+    /// Opt-in live check (`PRE_LIVE_HOSTS=1`) from Mac to an SSH alias (`PRE_LIVE_ALIAS`, default `nuc`,
+    /// Linux x86_64): cold, unchanged repeat (0 B), dirty host checkout surviving a new incremental
+    /// transfer, and git log/blame/status verification on the Linux host, then cleanup.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["PRE_LIVE_HOSTS"] == "1"), .timeLimit(.minutes(5)))
+    func liveTransferToLinuxHost() async throws {
+        defer { try? FileManager.default.removeItem(atPath: home) }
+        let alias = ProcessInfo.processInfo.environment["PRE_LIVE_ALIAS"] ?? "nuc"
+        let repoRoot = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let artifacts = try ServerArtifacts(folder: repoRoot.appending(path: "build/server"))
+        let destination = SSHDestination(address: .alias(alias),
+                                         knownHosts: .system(trusted: home + "/trusted_known_hosts"))
+
+        let repo = try await repository("mac-to-linux")
+        try write("a1\n", "a.txt", in: repo)
+        try write("b1\n", "b.txt", in: repo)
+        try write("old\n", "old.txt", in: repo)
+        try write("gone\n", "gone.txt", in: repo)
+        try write("build/\n", ".gitignore", in: repo)
+        try FileManager.default.createSymbolicLink(atPath: repo + "/link-out", withDestinationPath: "../outside.txt")
+        try await git("add", "-A", in: repo)
+        try await git("commit", "-q", "-m", "one", in: repo)
+        try write("a2\n", "a.txt", in: repo)
+        try await git("commit", "-q", "-am", "two", in: repo)
+
+        // Partial staging, rename, deletion, untracked, ignored, .pre, draft.
+        try write("b2\n", "b.txt", in: repo)
+        try await git("add", "b.txt", in: repo)
+        try write("b3\n", "b.txt", in: repo)
+        try await git("mv", "old.txt", "new.txt", in: repo)
+        try FileManager.default.removeItem(atPath: repo + "/gone.txt")
+        try write("keep\n", "keep.txt", in: repo)
+        try write("skip\n", "skip.txt", in: repo)
+        try write("obj\n", "build/out.o", in: repo)
+        try write("{}\n", ".pre/settings.json", in: repo)
+
+        let preview = try await GitTransfer.preview(workspace: URL(fileURLWithPath: repo), drafts: ["a.txt", "build/out.o"])
+        let baseline = try await GitTransfer.capture(preview, untracked: ["keep.txt"], drafts: ["a.txt": Data("a-draft\n".utf8)])
+
+        let workspace = Identity<Workspace>()
+        let connection = try await HostConnection.open(destination, artifacts: artifacts, workspace: workspace)
+        defer { connection.close() }
+
+        let cold = try await connection.send(baseline, project: "mac-to-linux", root: URL(fileURLWithPath: repo))
+        let checkout = cold.project.path
+        func remote(_ cmd: String) async throws -> String {
+            let out = await ProcessRunner.shared.run(ProcessRequest(executable: "/usr/bin/ssh",
+                                                                    arguments: destination.arguments(running: cmd)), timeout: 60)
+            guard out.outcome.isSuccess else { throw GitSnapshot.Failure.git(out.stderrText) }
+            return out.stdoutText
+        }
+        let cleanup = """
+        rm -rf '\(checkout)' '\(checkout)-worktrees' && python3 -c "import json,os; p=os.path.expanduser('~/.pre/workspaces.json'); d=json.load(open(p)); d['projects']=[e for e in d.get('projects',[]) if e.get('path')!='\(checkout)']; json.dump(d,open(p,'w'),indent=2,sort_keys=True)"
+        """
+        do {
+            #expect(cold.bytes > 0 && cold.project.created)
+            let wt = try await connection.prepare(Worktree(workspace: workspace, host: .init()), baseline: baseline)
+
+            // Verify status, log, blame, staged diff, draft, symlink, exclusions on Linux host.
+            let wtStatus = Set(try await remote("git -C '\(wt)' status --porcelain=v1 -uall").split(separator: "\n").map(String.init))
+            #expect(wtStatus == [" M a.txt", "MM b.txt", " D gone.txt", "R  old.txt -> new.txt", "?? keep.txt"])
+            let wtLog = try await remote("git -C '\(wt)' log --format=%s").split(separator: "\n").map(String.init)
+            #expect(wtLog == ["two", "one"])
+            #expect(try await remote("git -C '\(wt)' blame --porcelain HEAD -- a.txt").contains("summary two"))
+            #expect(try await remote("cat '\(wt)/a.txt'") == "a-draft\n")
+            #expect(try await remote("readlink '\(wt)/link-out'").trimmingCharacters(in: .newlines) == "../outside.txt")
+            #expect(try await remote("for p in skip.txt build .pre gone.txt old.txt; do [ -e '\(wt)/'\"$p\" ] && echo \"$p\"; done || true").isEmpty)
+
+            // Unchanged repeat sends 0 bytes.
+            let repeatSend = try await connection.send(baseline, project: "mac-to-linux", root: URL(fileURLWithPath: repo))
+            #expect(repeatSend.bytes == 0 && !repeatSend.project.created)
+
+            // Dirty host main checkout survives an incremental transfer & new worktree.
+            _ = try await remote("printf 'host edit\\n' > '\(checkout)/a.txt' && git -C '\(checkout)' switch -q -c host-topic")
+            try write("b4\n", "b.txt", in: repo)
+            let edited = try await GitTransfer.capture(try await GitTransfer.preview(workspace: URL(fileURLWithPath: repo)))
+            let inc = try await connection.send(edited, project: "mac-to-linux", root: URL(fileURLWithPath: repo))
+            #expect(inc.bytes > 0 && inc.bytes < cold.bytes)
+            let incWT = try await connection.prepare(Worktree(workspace: workspace, host: .init()), baseline: edited)
+            #expect(try await remote("cat '\(incWT)/b.txt'") == "b4\n")
+            #expect(try await remote("cat '\(checkout)/a.txt'") == "host edit\n")
+            #expect(try await remote("git -C '\(checkout)' symbolic-ref --short HEAD").trimmingCharacters(in: .newlines) == "host-topic")
+            print("[TRANSFER] Mac -> \(alias): cold \(cold.bytes) B, repeat \(repeatSend.bytes) B, incremental \(inc.bytes) B")
+            _ = try? await remote(cleanup)
+        } catch {
+            _ = try? await remote(cleanup)
+            throw error
+        }
+    }
 }

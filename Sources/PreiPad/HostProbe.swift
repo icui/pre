@@ -1,7 +1,12 @@
 #if os(iOS)
+import EditorCore
 import Foundation
+import PreCore
 import PreHostClient
 import PreSSH
+#if canImport(PreGit)
+import PreGit
+#endif
 
 /// `-PreiPadHostProbe key|run` (simulator checks only, see docs/TEMPORARY.md), driven by
 /// scripts/verify-ipad-ssh.sh. `key` writes this iPad's public key to
@@ -30,6 +35,8 @@ enum HostProbe {
                     try Data((key.publicKeyLine + "\n").utf8).write(to: folder.appending(path: "device_key.pub"))
                 case "run":
                     try await run(key)
+                case "transfer":
+                    try await runTransfer(key)
                 default:
                     break
                 }
@@ -56,6 +63,170 @@ enum HostProbe {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         try encoder.encode(reports).write(to: result)
+    }
+
+    struct TransferHostResult: Codable {
+        var host: String
+        var emptyCheckout: String
+        var emptyWorktree: String
+        var checkout: String
+        var worktree: String
+        var incrementalWorktree: String
+        var snapshot: String
+        var head: String
+        var coldBytes: Int
+        var repeatBytes: Int
+        var incrementalBytes: Int
+        var corruptRefused: Bool
+        var localUnchanged: Bool
+    }
+
+    private static func runTransfer(_ key: SSHClientKey) async throws {
+        #if canImport(PreGit)
+        let resultFile = folder.appending(path: "transfer-result.json")
+        try? FileManager.default.removeItem(at: resultFile)
+        let config = try JSONDecoder().decode(Config.self, from: Data(contentsOf: folder.appending(path: "config.json")))
+        let artifacts = try ServerArtifacts.bundled()
+        let knownHosts = KnownHostsFile(url: folder.appending(path: "known_hosts"))
+        let fm = FileManager.default
+
+        let sig = GitSignature(name: "T", email: "t@example.com")
+        let emptyDir = folder.appending(path: "ipad-empty-\(UUID().uuidString.prefix(6))")
+        let repoDir = folder.appending(path: "ipad-app-\(UUID().uuidString.prefix(6))")
+        defer {
+            try? fm.removeItem(at: emptyDir)
+            try? fm.removeItem(at: repoDir)
+        }
+
+        // 1. Newly initialized repository with staged + untracked, no commits.
+        try fm.createDirectory(at: emptyDir, withIntermediateDirectories: true)
+        try EmbeddedGitTransfer.initialize(emptyDir)
+        try Data("x\n".utf8).write(to: emptyDir.appending(path: "x.txt"))
+        try Data("y\n".utf8).write(to: emptyDir.appending(path: "y.txt"))
+        try GitRepository.open(at: emptyDir).stage(["x.txt"])
+        let emptyPreview = try EmbeddedGitTransfer.preview(workspace: emptyDir)
+        let emptyBaseline = try EmbeddedGitTransfer.capture(emptyPreview, untracked: ["y.txt"])
+
+        // 2. Repository with history, partial staging, rename, deletion, untracked, ignored, .pre, draft, external symlink.
+        try fm.createDirectory(at: repoDir, withIntermediateDirectories: true)
+        let repo = try GitRepository.create(at: repoDir, initialBranch: "main")
+        func writeFile(_ text: String, _ rel: String) throws {
+            let url = repoDir.appending(path: rel)
+            try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data(text.utf8).write(to: url)
+        }
+        try writeFile("a1\n", "a.txt")
+        try writeFile("b1\n", "b.txt")
+        try writeFile("old\n", "old.txt")
+        try writeFile("gone\n", "gone.txt")
+        try writeFile("s3cret\n", "docs/secret.txt")
+        try writeFile("build/\n", ".gitignore")
+        try fm.createSymbolicLink(atPath: repoDir.appending(path: "link-out").path, withDestinationPath: "../outside.txt")
+        try repo.stage(["a.txt", "b.txt", "old.txt", "gone.txt", "docs/secret.txt", ".gitignore", "link-out"])
+        _ = try repo.commit(message: "one", author: sig)
+        try fm.removeItem(at: repoDir.appending(path: "docs/secret.txt"))
+        try repo.stage(["docs/secret.txt"])
+        _ = try repo.commit(message: "two", author: sig)
+        try writeFile("a2\n", "a.txt")
+        try repo.stage(["a.txt"])
+        _ = try repo.commit(message: "three", author: sig)
+
+        // Working changes: partial stage on b.txt, rename old.txt -> new.txt, delete gone.txt, untracked, ignored, .pre.
+        try writeFile("b2\n", "b.txt")
+        try repo.stage(["b.txt"])
+        try writeFile("b3\n", "b.txt")
+        try fm.moveItem(at: repoDir.appending(path: "old.txt"), to: repoDir.appending(path: "new.txt"))
+        try repo.stage(["old.txt", "new.txt"])
+        try fm.removeItem(at: repoDir.appending(path: "gone.txt"))
+        try writeFile("keep\n", "keep.txt")
+        try writeFile("skip\n", "skip.txt")
+        try writeFile("obj\n", "build/out.o")
+        try writeFile("{}\n", ".pre/settings.json")
+
+        let statusBefore = try repo.status()
+        let preview = try EmbeddedGitTransfer.preview(workspace: repoDir, drafts: ["a.txt", "build/out.o"])
+        guard preview.problems.isEmpty, preview.commits == 3, preview.unpushed == 3,
+              preview.drafts == ["a.txt"], preview.externalLinks == ["link-out"] else {
+            throw GitSnapshot.Failure.refused("unexpected iPad preview: problems=\(preview.problems) commits=\(preview.commits) drafts=\(preview.drafts) links=\(preview.externalLinks)")
+        }
+        let baseline = try EmbeddedGitTransfer.capture(preview, untracked: ["keep.txt"], drafts: ["a.txt": Data("a-draft\n".utf8)])
+
+        var results: [TransferHostResult] = []
+        for host in config.hosts {
+            let dest = EmbeddedSSHDestination(user: host.user, host: host.host, port: host.port, key: key, trustedKeys: knownHosts)
+            if knownHosts.entries(for: dest.keyName).isEmpty {
+                let offer = try await EmbeddedSSHTransport.fetchHostKey(user: host.user, host: host.host, port: host.port)
+                try knownHosts.trust(offer)
+            }
+            let transport = EmbeddedSSHTransport(dest)
+
+            // Empty history repo
+            let emptyWorkspace = Identity<Workspace>()
+            let emptyConn = try await HostConnection.open(over: transport, artifacts: artifacts, workspace: emptyWorkspace)
+            let emptyReport = try await emptyConn.send(emptyBaseline, project: "ipad-empty") { haves in
+                try EmbeddedGitTransfer.bundle(emptyBaseline, excluding: haves, root: emptyDir)
+            }
+            let emptyWT = try await emptyConn.prepare(Worktree(workspace: emptyWorkspace, host: .init()), baseline: emptyBaseline)
+            emptyConn.close()
+
+            // Full repo: cold, repeat (0 bytes), corrupt (refused), incremental
+            let workspace = Identity<Workspace>()
+            let conn = try await HostConnection.open(over: transport, artifacts: artifacts, workspace: workspace)
+            let cold = try await conn.send(baseline, project: "ipad-app") { haves in
+                try EmbeddedGitTransfer.bundle(baseline, excluding: haves, root: repoDir)
+            }
+            let wt = try await conn.prepare(Worktree(workspace: workspace, host: .init()), baseline: baseline)
+
+            let repeated = try await conn.send(baseline, project: "ipad-app") { haves in
+                try EmbeddedGitTransfer.bundle(baseline, excluding: haves, root: repoDir)
+            }
+
+            // Corrupt bundle check
+            var corruptRefused = false
+            do {
+                let badTransfer = UUID()
+                let fake = Data("# v2 git bundle\ncorrupt".utf8)
+                try await conn.call(.upload(transfer: badTransfer, chunk: fake))
+                _ = try await conn.call(.importSnapshot(transfer: badTransfer, baseline: baseline, size: fake.count, project: "ipad-app"))
+            } catch {
+                corruptRefused = true
+            }
+
+            // Incremental edit
+            try writeFile("b4\n", "b.txt")
+            let editedPreview = try EmbeddedGitTransfer.preview(workspace: repoDir)
+            let editedBaseline = try EmbeddedGitTransfer.capture(editedPreview)
+            let inc = try await conn.send(editedBaseline, project: "ipad-app") { haves in
+                try EmbeddedGitTransfer.bundle(editedBaseline, excluding: haves, root: repoDir)
+            }
+            let incWT = try await conn.prepare(Worktree(workspace: workspace, host: .init()), baseline: editedBaseline)
+            conn.close()
+
+            // Restore b.txt so second host sees the same state
+            try writeFile("b3\n", "b.txt")
+            let statusAfter = try repo.status()
+            results.append(TransferHostResult(
+                host: host.name,
+                emptyCheckout: emptyReport.project.path,
+                emptyWorktree: emptyWT,
+                checkout: cold.project.path,
+                worktree: wt,
+                incrementalWorktree: incWT,
+                snapshot: baseline.snapshot.value,
+                head: baseline.head?.value ?? "",
+                coldBytes: cold.bytes,
+                repeatBytes: repeated.bytes,
+                incrementalBytes: inc.bytes,
+                corruptRefused: corruptRefused,
+                localUnchanged: statusAfter == statusBefore
+            ))
+        }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        try encoder.encode(results).write(to: resultFile)
+        #else
+        throw GitSnapshot.Failure.refused("PreGit is not compiled into this build.")
+        #endif
     }
 }
 #endif

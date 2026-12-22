@@ -43,9 +43,31 @@ public enum GitTransfer {
         public let externalLinks: [String]
         /// Why the repository can't be sent as it is. Nothing is sent while any remain.
         public let problems: [String]
-        let index: String
-        let tracked: String
-        public let state: SnapshotTransfer.RepositoryState
+        public let index: String
+        public let tracked: String
+        public let state: SnapshotTransfer.RepositoryState?
+
+        public init(root: URL, workspace: URL, head: CommitID?, branch: String?, commits: Int, unpushed: Int,
+                    remotes: [String], staged: [Change], unstaged: [Change], untracked: [String],
+                    drafts: [String], externalLinks: [String], problems: [String],
+                    index: String, tracked: String, state: SnapshotTransfer.RepositoryState? = nil) {
+            self.root = root
+            self.workspace = workspace
+            self.head = head
+            self.branch = branch
+            self.commits = commits
+            self.unpushed = unpushed
+            self.remotes = remotes
+            self.staged = staged
+            self.unstaged = unstaged
+            self.untracked = untracked
+            self.drafts = drafts
+            self.externalLinks = externalLinks
+            self.problems = problems
+            self.index = index
+            self.tracked = tracked
+            self.state = state
+        }
 
         public var hasChanges: Bool { !staged.isEmpty || !unstaged.isEmpty }
         public var isOnlyPartOfRepository: Bool { FileNode.canonical(workspace).path != FileNode.canonical(root).path }
@@ -121,8 +143,9 @@ public enum GitTransfer {
         var index = "", tracked = ""
         var staged: [Change] = [], unstaged: [Change] = []
         if unmerged.isEmpty {
-            index = try await GitBaselines.indexTree(at: r, head: head, git: git)
-            tracked = try await GitBaselines.workingTree(at: r, head: head, untracked: .none, git: git)
+            let trees = try await GitBaselines.trees(at: r, head: head, untracked: .none, git: git)
+            index = trees.index
+            tracked = trees.working
             staged = try await changes(from: base, to: index, root: root)
             unstaged = try await changes(from: index, to: tracked, root: root)
         }
@@ -164,10 +187,11 @@ public enum GitTransfer {
         guard try await GitSnapshot.head(root) == preview.head else {
             throw Failure.refused("HEAD moved after the preview. Preview again.")
         }
-        guard try await GitBaselines.indexTree(at: r, head: preview.head, git: git) == preview.index else {
+        let current = try await GitBaselines.trees(at: r, head: preview.head, untracked: .none, git: git)
+        guard current.index == preview.index else {
             throw Failure.refused("Staged changes changed after the preview. Preview again.")
         }
-        guard try await GitBaselines.workingTree(at: r, head: preview.head, untracked: .none, git: git) == preview.tracked else {
+        guard current.working == preview.tracked else {
             throw Failure.refused("Files changed after the preview. Preview again.")
         }
         let offered = Set(preview.untracked)

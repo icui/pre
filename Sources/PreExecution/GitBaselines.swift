@@ -64,6 +64,40 @@ public enum GitBaselines {
 
     // MARK: Trees
 
+    /// Both the staged tree and the working tree from a single copy of the index, sparing a
+    /// second index copy and `.pre/` reset when both are needed together.
+    public static func trees(at checkout: String, head: CommitID?, untracked: Untracked,
+                             drafts: [String: Data] = [:], git: GitRunner) async throws -> (index: String, working: String) {
+        try await withIndexCopy(of: checkout, git: git) { env in
+            try await resetPrivate(checkout, head: head, env: env, git: git)
+            let index = try await writeTree(checkout, env: env, git: git)
+            switch untracked {
+            case .none:
+                _ = try await git.data(["add", "--update"], in: checkout, environment: env)
+            case .all:
+                _ = try await git.data(["add", "--all"], in: checkout, environment: env)
+            case .paths(let paths):
+                _ = try await git.data(["add", "--update"], in: checkout, environment: env)
+                let chosen = try paths.filter { !isPrivate($0) }.map { try RelativePath($0).value }
+                if !chosen.isEmpty {
+                    let list = Data(chosen.joined(separator: "\0").utf8)
+                    _ = try await git.data(["add", "--pathspec-from-file=-", "--pathspec-file-nul"], in: checkout,
+                                           environment: env, stdin: list)
+                }
+            }
+            for (path, data) in drafts.sorted(by: { $0.key < $1.key }) where !isPrivate(path) {
+                let relative = try RelativePath(path).value
+                let blob = try await git.text(["hash-object", "-w", "--stdin", "--path=\(relative)"], in: checkout, stdin: data)
+                let staged = try await git.text(["ls-files", "--stage", "--", relative], in: checkout, environment: env)
+                let mode = staged.hasPrefix("100755") ? "100755" : "100644"
+                _ = try await git.data(["update-index", "--add", "--cacheinfo", "\(mode),\(blob),\(relative)"], in: checkout, environment: env)
+            }
+            try await resetPrivate(checkout, head: head, env: env, git: git)
+            let working = try await writeTree(checkout, env: env, git: git)
+            return (index, working)
+        }
+    }
+
     /// The staged state as a tree, from a copy of the index, with `.pre/` as HEAD has it.
     /// Refuses while files are unmerged.
     public static func indexTree(at checkout: String, head: CommitID?, git: GitRunner) async throws -> String {

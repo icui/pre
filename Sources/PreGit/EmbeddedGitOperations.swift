@@ -887,7 +887,7 @@ extension GitRepository {
 
     /// Drop `.pre/` from the in-memory index. A HEAD that tracks files there isn't supported yet
     /// (host Git keeps HEAD's version), so it's refused rather than sent differently.
-    private func resetPrivate(_ index: OpaquePointer?, head: OpaquePointer?) throws {
+    func resetPrivate(_ index: OpaquePointer?, head: OpaquePointer?) throws {
         try GitError.check(git_index_remove_directory(index, ".pre", 0))
         guard let head else { return }
         var tree: OpaquePointer?

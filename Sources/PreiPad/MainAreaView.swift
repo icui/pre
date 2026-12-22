@@ -36,6 +36,7 @@ struct MainAreaView: View {
                         } else if !model.hasGitDirectory {
                             Button("Initialize Git Repository", systemImage: "arrow.triangle.branch") { model.initializeRepository() }
                         }
+                        Button("Send to Host…", systemImage: "arrow.up.circle") { model.showHostTransfer() }
                         Divider()
                         Button("Find in Files…", systemImage: "magnifyingglass") { model.perform(.findInFiles) }
                         Button("Settings…", systemImage: "gearshape") { model.perform(.settings) }
@@ -46,6 +47,7 @@ struct MainAreaView: View {
                     }
                 }
             }
+            .sheet(item: $model.hostTransfer) { IPadHostTransferSheet(transfer: $0) }
             .alert(model.fileAction?.rawValue ?? "",
                    isPresented: Binding(get: { model.fileAction != nil }, set: { if !$0 { model.fileAction = nil } }),
                    presenting: model.fileAction) { action in

@@ -88,8 +88,25 @@ final class IPadModel: ObservableObject {
     /// Each editor's last cursor or selection (UTF-16), for `${line}`, `${column}` and `${selection}`.
     var editorSelections: [URL: NSRange] = [:]
     weak var hosts: HostsModel?
+    @Published var hostTransfer: IPadHostTransferController?
     /// Nil until remote builds: runs end with an explanation (`PendingHostRunner`).
     var taskRunner: IPadTaskRunner? = FixtureTaskRunner.requested()
+
+    func showHostTransfer() {
+        guard let root = workspace?.root, let hosts else { return }
+        hostTransfer = IPadHostTransferController(model: self, hosts: hosts, folder: root)
+    }
+
+    func unsavedDrafts(in root: URL) -> [String: Data] {
+        let prefix = FileNode.canonical(root).path + "/"
+        var result: [String: Data] = [:]
+        for (url, buffer) in buffers where buffer.isEdited {
+            let path = FileNode.canonical(url).path
+            guard path.hasPrefix(prefix) else { continue }
+            result[String(path.dropFirst(prefix.count))] = Data(buffer.text.utf8)
+        }
+        return result
+    }
 
     // MARK: Git state (implemented in IPadGit.swift)
     @Published var git: GitWorkspace?
