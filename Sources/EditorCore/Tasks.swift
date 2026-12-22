@@ -629,6 +629,17 @@ public struct TaskVariables: Equatable, Sendable {
         self.selection = selection.flatMap { $0.isEmpty ? nil : $0 }
     }
 
+    /// The same variables for a copy of the workspace at `folder`: the root, and the current
+    /// file when it lies inside the workspace, point into the copy.
+    public func relocated(to folder: URL) -> TaskVariables {
+        let root = workspaceRoot.path + "/"
+        let mapped = file.map { url -> URL in
+            guard url.path.hasPrefix(root) else { return url }
+            return folder.appending(path: String(url.path.dropFirst(root.count)))
+        }
+        return TaskVariables(workspaceRoot: folder, file: mapped, line: line, column: column, selection: selection)
+    }
+
     public func value(for name: String) -> String? {
         switch name {
         case "workspaceRoot": workspaceRoot.path

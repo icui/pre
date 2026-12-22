@@ -205,6 +205,10 @@ final class WorkspaceWindowModel: ObservableObject {
     private(set) var localWorkspace: LocalWorkspace?
     /// Temporary step 38 proof sheet (Prototype › Localhost Run Proof).
     @Published var runProof: RunProofController?
+    /// Run with Options (step 37).
+    @Published var runOptions: RunOptionsController?
+    /// Files each worktree build entry's last run changed relative to its baseline.
+    @Published var taskWorktreeEdits: [SmartEntry.ID: [String]] = [:]
     var directWorktrees: [URL: Worktree] = [:]
     var taskControllers: [SmartEntry.ID: TerminalController] = [:]
     var paneFindControllers: [PaneFindRegistrationKey: any FindBarController] = [:]
@@ -2862,6 +2866,7 @@ struct WorkspaceWindow: View {
         .focusedSceneObject(model)
         .focusedSceneObject(swipe.commandState)
         .sheet(item: $model.runProof) { RunProofSheet(proof: $0) }
+        .sheet(item: $model.runOptions) { RunOptionsSheet(options: $0) }
         // Selecting an entry opens it at its kind's default location.
         .onChange(of: model.selection) {
             if let id = model.selection, let entry = model.entry(id: id) {

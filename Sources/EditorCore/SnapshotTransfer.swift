@@ -1,4 +1,3 @@
-import CryptoKit
 import Darwin
 import Foundation
 
@@ -52,23 +51,13 @@ public enum SnapshotTransfer {
         case changedBase([String])
     }
 
-    public enum Failure: Error, LocalizedError, Equatable {
-        case git(String)
-        case refused(String)
-
-        public var errorDescription: String? {
-            switch self {
-            case .git(let message): message
-            case .refused(let message): message
-            }
-        }
-    }
+    public typealias Failure = GitSnapshot.Failure
 
     // MARK: Snapshot
 
     public static func preview(root: URL) async throws -> Plan {
-        let head = try CommitID(try await git(["rev-parse", "--verify", "HEAD^{commit}"], in: root))
-        let tree = try await workingTree(root: root, head: head)
+        let head = try await GitSnapshot.head(root)
+        let tree = try await GitSnapshot.workingTree(root: root, includeUntracked: false)
         let listed = try await git(["diff-tree", "-r", "-z", "--no-renames", "--name-status", head.value, tree], in: root)
         return Plan(root: root, head: head, tree: tree, changes: parseNameStatus(listed), state: try await state(root))
     }
@@ -80,26 +69,12 @@ public enum SnapshotTransfer {
         guard try await git(["rev-parse", "--verify", "HEAD^{commit}"], in: root).hasPrefix(plan.head.value) else {
             throw Failure.refused("HEAD moved after the preview. Preview again.")
         }
-        guard try await workingTree(root: root, head: plan.head) == plan.tree else {
+        guard try await GitSnapshot.workingTree(root: root, includeUntracked: false) == plan.tree else {
             throw Failure.refused("Files changed after the preview. Preview again.")
         }
-        let commit = try CommitID(try await git(["commit-tree", plan.tree, "-p", plan.head.value, "-m", "Pre snapshot"],
-                                                in: root, environment: identity))
+        let commit = try await GitSnapshot.commit(tree: plan.tree, parent: plan.head, message: "Pre snapshot", root: root)
         _ = try await git(["update-ref", snapshotRef(commit), commit.value], in: root)
         return commit
-    }
-
-    /// The tracked working files as a tree, built in a copy of the live index: the same files as
-    /// `diff HEAD`, and its stat cache spares rehashing unchanged files. The live index isn't touched.
-    private static func workingTree(root: URL, head: CommitID) async throws -> String {
-        let live = URL(fileURLWithPath: try await git(["rev-parse", "--path-format=absolute", "--git-path", "index"], in: root)
-            .trimmingCharacters(in: .newlines))
-        let temporary = FileManager.default.temporaryDirectory.appending(path: "pre-index-\(UUID().uuidString)")
-        defer { try? FileManager.default.removeItem(at: temporary) }
-        try FileManager.default.copyItem(at: live, to: temporary)
-        let env = ["GIT_INDEX_FILE": temporary.path]
-        _ = try await git(["add", "--update", "--", "."], in: root, environment: env)
-        return try await git(["write-tree"], in: root, environment: env).trimmingCharacters(in: .newlines)
     }
 
     /// A bundle of `snapshot` without the objects reachable from `haves` this repository also has.
@@ -260,28 +235,13 @@ public enum SnapshotTransfer {
         return stride(from: 0, to: fields.count - 1, by: 2).map { Change(status: fields[$0], path: fields[$0 + 1]) }
     }
 
-    private static func digest(_ data: Data) -> String {
-        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    private static func digest(_ data: Data) -> String { GitSnapshot.digest(data) }
+
+    private static func git(_ args: [String], in root: URL) async throws -> String {
+        try await GitSnapshot.git(args, in: root)
     }
 
-    private static let identity = [
-        "GIT_AUTHOR_NAME": "Pre", "GIT_AUTHOR_EMAIL": "pre@localhost",
-        "GIT_COMMITTER_NAME": "Pre", "GIT_COMMITTER_EMAIL": "pre@localhost"
-    ]
-
-    private static func git(_ args: [String], in root: URL, environment: [String: String] = [:]) async throws -> String {
-        String(decoding: try await gitData(args, in: root, environment: environment), as: UTF8.self)
-    }
-
-    private static func gitData(_ args: [String], in root: URL, environment: [String: String] = [:]) async throws -> Data {
-        let request = ProcessRequest(executable: "git", arguments: ["-c", "core.hooksPath=/dev/null"] + GitRead.arguments(args),
-                                     workingDirectory: root,
-                                     environmentAdditions: GitRead.environment.merging(environment) { $1 })
-        let output = await ProcessRunner.shared.run(request, timeout: 300)
-        guard output.outcome.isSuccess else {
-            let message = output.stderrText.trimmingCharacters(in: .whitespacesAndNewlines)
-            throw Failure.git("git \(args.first ?? ""): " + (message.isEmpty ? "\(output.outcome)" : message))
-        }
-        return output.stdout
+    private static func gitData(_ args: [String], in root: URL) async throws -> Data {
+        try await GitSnapshot.gitData(args, in: root)
     }
 }

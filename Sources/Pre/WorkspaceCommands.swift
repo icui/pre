@@ -319,6 +319,8 @@ struct TasksMenu: View {
                 }
             }
             Divider()
+            RunDestinationMenus(window: window)
+            Divider()
             windowCommandButton(.configureTasks, window)
             windowCommandButton(.editWorkspaceTasks, window)
             windowCommandButton(.editGlobalTasks, window)

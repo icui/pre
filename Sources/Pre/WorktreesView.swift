@@ -211,6 +211,11 @@ extension WorkspaceWindowModel {
             pruneWorktrees()
             return
         }
+        // A run worktree goes with its baseline and record, and never while a run uses it.
+        if let record = RunWorktrees.record(at: worktree.url) {
+            discardRunWorktree(record)
+            return
+        }
         let mainPath = git.mainWorktree?.path
         let cachedUncommitted = git.worktreeChangeCounts[worktree.path] ?? 0
         let openWin = WorkspaceRegistry.shared.window(for: worktree.url)
@@ -312,6 +317,12 @@ extension WorkspaceWindowModel {
 
     func unlockWorktree(_ worktree: GitWorktree) {
         guard let git, worktree.isLocked else { return }
+        let users = RunWorktreeLeases.shared.users(of: worktree.url)
+        guard users.isEmpty else {
+            presentRunError(title: "Worktree Is in Use",
+                            message: "\(users.map { "“\($0.label)”" }.joined(separator: ", ")) is running in it. Stop it before unlocking.")
+            return
+        }
         let mainPath = git.mainWorktree?.path
         Task {
             if await runWorktreeWrite({ try await $0.unlockWorktree(path: worktree.path) }) != nil {
@@ -328,61 +339,6 @@ extension WorkspaceWindowModel {
                 refreshRelatedRepoWindows(mainWorktreePath: mainPath)
             }
         }
-    }
-
-    // MARK: - Step 20 hook: isolated agent run worktree provisioning
-
-    enum IsolatedWorktreeError: LocalizedError {
-        case invalidRequest
-        case gitFailed(String)
-
-        var errorDescription: String? {
-            switch self {
-            case .invalidRequest: "Invalid isolated worktree request."
-            case .gitFailed(let message): message
-            }
-        }
-    }
-
-    /// Creates a locked worktree for an isolated agent run (PLAN step 20 hook), copying selected
-    /// personal `.pre/` files and returning the newly created `GitWorktree`.
-    func provisionIsolatedWorktree(_ request: IsolatedWorktreeRequest) async throws -> GitWorktree {
-        guard let git, let mainFolder else { throw IsolatedWorktreeError.invalidRequest }
-        let parent = request.destination.deletingLastPathComponent()
-        try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
-        guard await runWorktreeWrite({
-            try await $0.addWorktree(destination: request.destination.path,
-                                     mode: .newBranch(name: request.branchName, startPoint: request.baseRef),
-                                     lockReason: request.lockReason)
-        }) != nil else {
-            throw IsolatedWorktreeError.gitFailed(gitActionError ?? "Failed to create isolated worktree.")
-        }
-        _ = try GitWorktreeDotPreCopy.copyPersonalFiles(
-            from: mainFolder,
-            to: request.destination,
-            options: request.copyDotPre,
-            keepOutOfGit: keepsDotPreOutOfGit
-        )
-        let parsed = (try? await hostGit(at: git.root).worktrees()) ?? []
-        refreshRelatedRepoWindows(mainWorktreePath: git.mainWorktree?.path)
-        return parsed.first { $0.matches(folder: request.destination) }
-            ?? GitWorktree(path: request.destination.path, branch: request.branchName, lockedReason: request.lockReason)
-    }
-
-    /// Unlocks (if needed) and removes an isolated agent worktree (PLAN step 20 hook).
-    func removeIsolatedWorktree(at destination: URL, force: Bool = false) async throws {
-        guard let git else { throw IsolatedWorktreeError.invalidRequest }
-        let mainPath = git.mainWorktree?.path
-        _ = await runWorktreeWrite { try await $0.unlockWorktree(path: destination.path) }
-        guard await runWorktreeWrite({ try await $0.removeWorktree(path: destination.path, force: force) }) != nil else {
-            throw IsolatedWorktreeError.gitFailed(gitActionError ?? "Failed to remove isolated worktree.")
-        }
-        let mainURL = mainPath.map { URL(filePath: $0, directoryHint: .isDirectory) } ?? git.root
-        GitWorktree.removeEmptyWorktreesDirectoryIfNeeded(
-            forRemovedWorktree: destination,
-            mainCheckout: mainURL
-        )
-        refreshRelatedRepoWindows(mainWorktreePath: mainPath)
     }
 }
 

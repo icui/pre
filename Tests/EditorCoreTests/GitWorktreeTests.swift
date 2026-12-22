@@ -249,15 +249,6 @@ import Testing
         #expect(keptSettings.contains("8"))
     }
 
-    @Test func isolatedAgentWorktreeRequestBuildsDeterministicHook() {
-        let main = URL(filePath: "/Users/dev/project", directoryHint: .isDirectory)
-        let req = IsolatedWorktreeRequest.make(runID: "run/01", mainCheckout: main, baseRef: "main")
-        #expect(req.branchName == "pre/agent/run-01")
-        #expect(req.destination.path == "/Users/dev/project-worktrees/run-01")
-        #expect(req.lockReason == "Pre agent run run-01")
-        #expect(req.baseRef == "main")
-    }
-
     @Test func mergeCherryPickAndWorktreeCommands() {
         #expect(GitOperation.inProgress(paths: ["m", "rm", "ra", "cp"]) { $0 == "cp" } == .cherryPick)
         #expect(GitOperation.inProgress(paths: ["m", "rm", "ra"]) { $0 == "m" } == .merge)
@@ -345,25 +336,5 @@ import Testing
         let refused = await failure { try await worktrees.removeWorktree(path: dirtyURL.path, force: false) }
         guard case .dirty = refused else { Issue.record("expected dirty, got \(String(describing: refused))"); return }
         #expect(await failure { try await worktrees.removeWorktree(path: dirtyURL.path, force: true) } == nil)
-
-        // 5. Step 20 hook: isolated agent worktree is created locked, refuses remove until unlocked.
-        let isolated = IsolatedWorktreeRequest.make(runID: "agent-1", mainCheckout: mainRepo)
-        try FileManager.default.createDirectory(at: isolated.destination.deletingLastPathComponent(), withIntermediateDirectories: true)
-        #expect(await failure {
-            try await worktrees.addWorktree(destination: isolated.destination.path,
-                                            mode: .newBranch(name: isolated.branchName, startPoint: isolated.baseRef),
-                                            lockReason: isolated.lockReason)
-        } == nil)
-
-        let isoList = try await worktrees.worktrees()
-        let isoTree = try #require(isoList.first { $0.matches(folder: isolated.destination) })
-        #expect(isoTree.isLocked)
-        #expect(isoTree.lockedReason == "Pre agent run agent-1")
-
-        let lockedRemove = await failure { try await worktrees.removeWorktree(path: isolated.destination.path, force: true) }
-        #expect(lockedRemove.map { GitWorktree.failedAsLocked($0.message) } == true)
-
-        #expect(await failure { try await worktrees.unlockWorktree(path: isolated.destination.path) } == nil)
-        #expect(await failure { try await worktrees.removeWorktree(path: isolated.destination.path, force: false) } == nil)
     }
 }

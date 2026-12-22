@@ -17,7 +17,7 @@ Pick a host under **Run on**. Pre connects (and reconnects when it next opens), 
 - **Host key**: the fingerprints Pre checks the host against.
 - **Pre Server**: its version, platform, release and what it can run.
 
-Choosing **This Mac** disconnects the previous host. Tasks, terminals and chats still run on this Mac for now.
+Choosing **This Mac** disconnects the previous host. Terminals and chats still run on this Mac for now. Each workspace picks where its tasks run under **Workspace → Tasks → Run on** (see [Where a task runs](04-terminal-and-tasks.md#where-a-task-runs)).
 
 ## Host keys
 

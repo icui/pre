@@ -133,6 +133,28 @@ struct TaskRunView: View {
         window.problems.problems(for: run.id)
     }
 
+    /// Where an isolated run works and what it changed there, with ways to look at it.
+    @ViewBuilder private func worktreeControls(_ worktree: RunWorktree) -> some View {
+        let edits = window.taskWorktreeEdits[run.id]
+        let editText = edits.map { $0.isEmpty ? "no edits" : $0.count == 1 ? "1 edited file" : "\($0.count) edited files" }
+        Menu {
+            Button("Reveal in Finder") { window.revealRunWorktree(worktree) }
+            Button("Open in New Window") { window.openRunWorktree(worktree) }
+            Divider()
+            Button("Discard Worktree…") { window.discardRunWorktree(worktree) }
+                .disabled(run.isRunning)
+        } label: {
+            Label("Worktree \(worktree.id)" + (editText.map { " · \($0)" } ?? ""), systemImage: "arrow.triangle.branch")
+                .font(.caption)
+        }
+        .menuStyle(.button)
+        .buttonStyle(.borderless)
+        .fixedSize()
+        .help("\(TerminalSession.abbreviate(worktree.folder))\nBaseline: HEAD \(worktree.head.value.prefix(9)) with \(worktree.inputs.summary.lowercased())"
+              + ((edits ?? []).isEmpty ? "" : "\nEdited: " + (edits ?? []).prefix(8).joined(separator: ", ")))
+        .accessibilityIdentifier("PreTaskRunWorktree")
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
@@ -144,11 +166,15 @@ struct TaskRunView: View {
                     .truncationMode(.middle)
                     .help("\(run.resolvedCommand)\n\(run.workingDirectory.path)")
                 Spacer(minLength: 8)
-                Text(TerminalSession.abbreviate(run.workingDirectory))
-                    .font(.caption)
-                    .foregroundStyle(.paneTertiary)
-                    .lineLimit(1)
-                    .truncationMode(.head)
+                if let worktree = run.worktree {
+                    worktreeControls(worktree)
+                } else {
+                    Text(TerminalSession.abbreviate(run.workingDirectory))
+                        .font(.caption)
+                        .foregroundStyle(.paneTertiary)
+                        .lineLimit(1)
+                        .truncationMode(.head)
+                }
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 6)

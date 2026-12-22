@@ -74,6 +74,25 @@ Closing a task’s pane with **×** or **⌘W** stops the task if it is running 
 
 In a task popup, **Run** and **Rerun** show output in place. **Edit Task** and **Show Problems** open over the task. Press ⌘W to return.
 
+## Where a task runs
+
+**Workspace → Tasks** sets where this workspace's tasks run on this Mac:
+
+- **Run on**: **This Mac**, or a host from Settings › Hosts. Tasks from the Mac can't run on a host yet, so choosing one stops every run with an error instead of running it here.
+- **Isolation**: **Current Workspace** runs in your folder and works without Git. **Worktree** (Git projects only) runs each task in its own copy of the repository, so it can't change your files.
+
+The menu shows where the next run goes. The choice is remembered per workspace on this Mac only.
+
+To change it for one run, choose **Run Task with Options…**. Pick the task, the host and the isolation, check the destination shown, then click **Run**. Your workspace choice stays as it was.
+
+### Worktree runs
+
+A worktree run starts from HEAD plus your staged, unstaged and untracked files. When open files have unsaved changes, Pre asks whether to include them; the editors stay unsaved either way. The copy is a detached checkout in `<project>-worktrees/.pre/<id>/` next to your project. It has no branch and no `.pre` folder, and your index, branches and files don't change.
+
+Each run gets its own worktree, so two tasks running at once never share files. **Rerun** uses the same worktree as it is. To run another task in an existing worktree, choose it under **Isolation** in **Run Task with Options…**. Pre shows what's running in it and which workspace files changed since it was made; joining never refreshes it. The same task can't run twice in one worktree.
+
+The task's header shows **Worktree** with its ID and how many files the run changed. Click it to **Reveal in Finder**, **Open in New Window** or **Discard Worktree…**. A worktree with edits stays until you discard it, even after you close the task. Pre never removes a worktree while a task runs in it. When you close a task whose worktree has no edits, Pre removes that worktree.
+
 ## Context menu
 
 Right-click (or Control-click) in a terminal or task output for:

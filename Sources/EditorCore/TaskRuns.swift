@@ -671,6 +671,8 @@ public struct TaskRun: Identifiable, Equatable, Sendable {
     public var title: String
     public var resolvedCommand: String
     public var workingDirectory: URL
+    /// The isolated worktree this run uses, or nil when it runs in the workspace folder.
+    public var worktree: RunWorktree?
     public var state: State
     public var problemCount: Int
 
@@ -690,6 +692,7 @@ public struct TaskRun: Identifiable, Equatable, Sendable {
         }
         var detail = statusText
         if host != .thisMac { detail += " · \(host.displayName)" }
+        if let worktree { detail += " · Worktree \(worktree.id)" }
         if problemCount > 0 {
             let noun = problemCount == 1 ? "problem" : "problems"
             detail += " · \(problemCount) \(noun)"
@@ -740,7 +743,8 @@ public struct TaskRuns: Equatable, Sendable {
         host: TaskHost,
         task: TaskDefinition,
         resolvedCommand: String,
-        workingDirectory: URL
+        workingDirectory: URL,
+        worktree: RunWorktree? = nil
     ) -> TaskRun {
         let entryID: SmartEntry.ID
         let title: String
@@ -766,6 +770,7 @@ public struct TaskRuns: Equatable, Sendable {
             title: title,
             resolvedCommand: resolvedCommand,
             workingDirectory: FileNode.canonical(workingDirectory),
+            worktree: worktree,
             state: .running,
             problemCount: 0
         )
@@ -781,7 +786,8 @@ public struct TaskRuns: Equatable, Sendable {
         host: TaskHost,
         task: TaskDefinition? = nil,
         resolvedCommand: String,
-        workingDirectory: URL
+        workingDirectory: URL,
+        worktree: RunWorktree? = nil
     ) -> TaskRun? {
         guard let index = runs.firstIndex(where: { $0.id == id }) else { return nil }
         if let task { runs[index].task = task }
@@ -789,6 +795,7 @@ public struct TaskRuns: Equatable, Sendable {
         runs[index].host = host
         runs[index].resolvedCommand = resolvedCommand
         runs[index].workingDirectory = FileNode.canonical(workingDirectory)
+        runs[index].worktree = worktree
         runs[index].state = .running
         runs[index].problemCount = 0
         return runs[index]
