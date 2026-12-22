@@ -118,6 +118,64 @@ struct MainAreaView: View {
     static let space = "PreMainArea"
 }
 
+/// NavigationSplitView clips the detail column. Only the moving surface crosses the
+/// divider. The live editor stays in the canvas ForEach through opening and docking.
+struct SidebarPopupMotion: View {
+    @EnvironmentObject private var model: IPadModel
+    @ObservedObject var popupMotion: PopupMotionCoordinator
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        GeometryReader { proxy in
+            let origin = proxy.frame(in: .global).origin
+            let canvas = model.canvasFrame
+            if !reduceMotion {
+                ForEach(popupMotion.popups) { popup in
+                    SidebarPopupSurface(
+                        entry: popup.entry, source: popup.sourceFrame,
+                        target: popupMotion.targetFrame(for: popup),
+                        fraction: popup.hasRowSource ? popup.fraction : 1
+                    )
+                    .offset(x: canvas.minX - origin.x, y: canvas.minY - origin.y)
+                    .transition(.identity)
+                }
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+private struct SidebarPopupSurface: View, Animatable {
+    let entry: SmartEntry
+    let source: CGRect
+    let target: CGRect
+    var fraction: Double
+
+    nonisolated var animatableData: Double {
+        get { fraction }
+        set { fraction = newValue }
+    }
+
+    var body: some View {
+        if fraction > 0, fraction < 1 {
+            let frame = PopupHandoff.interpolate(source, target, fraction)
+            let radius = 6 + (PopupMetrics.cornerRadius - 6) * fraction
+            RoundedRectangle(cornerRadius: radius)
+                .fill(PaneColors.cardBackground)
+                .shadow(color: .black.opacity(0.22 * fraction), radius: 3 + 13 * fraction, y: 1 + 5 * fraction)
+                .overlay(alignment: .topLeading) {
+                    SmartEntryLabel(entry: entry, selected: false, emphasized: false)
+                        .padding(.horizontal, PopupMetrics.titleInset)
+                        .frame(height: min(frame.height, PopupMetrics.headerHeight))
+                }
+                .frame(width: frame.width, height: frame.height)
+                .opacity(PopupHandoff.ramp(fraction, 0, 0.25) * (1 - PopupHandoff.ramp(fraction, 0.55, 1)))
+                .position(x: frame.midX, y: frame.midY)
+        }
+    }
+}
+
 /// Canvas laying out sibling pane cards, blank slots, dividers, and stacked popups with
 /// `PreWorkspaceUI`'s shared `CardMotionChrome`, `PopupStackLayout`, and `Motion.spring`.
 private struct MainAreaCanvas: View {
@@ -256,8 +314,9 @@ private struct MainAreaCanvas: View {
             .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
             .coordinateSpace(.named(MainAreaView.space))
             .animation(reduceMotion ? nil : Motion.spring, value: layout.root)
-            .onChange(of: bounds, initial: true) { _, next in
-                popupMotion.bounds = next
+            .onChange(of: proxy.frame(in: .global), initial: true) { _, frame in
+                popupMotion.bounds = CGRect(origin: .zero, size: frame.size)
+                model.canvasFrame = frame
             }
             .onChange(of: Dictionary(panes.map { ($0.entryID, $0.frame) }, uniquingKeysWith: { first, _ in first }), initial: true) { _, frames in
                 popupMotion.paneFrames = frames
@@ -302,7 +361,7 @@ private struct IPadCardView: View {
             y: bounds.height > 0 ? target.midY / bounds.height : 0.5
         )
         let cardTransition: AnyTransition = if let floating {
-            (floating.paneFraction == 0 && floating.fixedTarget == nil)
+            (!floating.hasRowSource && floating.paneFraction == 0 && floating.fixedTarget == nil)
                 ? Motion.inPlacePopupTransition(reduceMotion: reduceMotion, anchor: insertionAnchor)
                 : .identity
         } else {

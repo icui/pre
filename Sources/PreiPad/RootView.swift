@@ -75,6 +75,7 @@ struct RootView: View {
         } detail: {
             MainAreaView()
         }
+        .overlay { SidebarPopupMotion(popupMotion: model.popupMotion) }
         .onAppear {
             if let id = model.selectedProject, sidebarPath.isEmpty { sidebarPath = [id] }
         }
@@ -232,7 +233,7 @@ private struct SidebarEntryRow: View {
         let selected = model.area.activeEntry == entry.id
         let isInPane = model.area.layout.pane(containing: entry.id) != nil
         Button {
-            model.open(decorated)
+            model.open(decorated, fromSidebar: true)
         } label: {
             SmartEntryLabel(entry: decorated, selected: selected, emphasized: false,
                             isInPane: isInPane,
@@ -244,12 +245,13 @@ private struct SidebarEntryRow: View {
         }
         .background {
             SidebarRightSwipeRecognizer(
+                entryID: entry.id, rows: model.sidebarRows,
                 canPeek: !isInPane,
                 onNudge: { offset in nudgeX = offset },
                 onEndNudge: {
                     withAnimation(reduceMotion ? nil : Motion.spring) { nudgeX = 0 }
                 },
-                onPeek: { model.showPopup(decorated) }
+                onPeek: { model.showPopup(decorated, fromSidebar: true) }
             )
             IPadEntryDragSource(
                 entryID: entry.id,
@@ -274,7 +276,7 @@ private struct SidebarEntryRow: View {
         .foregroundStyle(.primary)
         .contextMenu {
             if entry.kind != .mainFolder && entry.kind != .changes { pinAction(decorated) }
-            Button("Open as Popup", systemImage: "rectangle.on.rectangle") { model.showPopup(decorated) }
+            Button("Open as Popup", systemImage: "rectangle.on.rectangle") { model.showPopup(decorated, fromSidebar: true) }
             OpenInSplitButtons(entry: decorated)
             if !decorated.isPersistent {
                 Divider()
@@ -332,6 +334,8 @@ private struct DisableSidebarInteractivePop: UIViewRepresentable {
 /// a popup via `EditorCore.SwipeTracker`, matching Mac without fighting vertical scrolling,
 /// trailing swipe actions, or drag-to-split.
 private struct SidebarRightSwipeRecognizer: UIViewRepresentable {
+    let entryID: SmartEntry.ID
+    let rows: NSMapTable<NSString, UIView>
     let canPeek: Bool
     let onNudge: (CGFloat) -> Void
     let onEndNudge: () -> Void
@@ -348,6 +352,10 @@ private struct SidebarRightSwipeRecognizer: UIViewRepresentable {
     }
 
     func updateUIView(_ uiView: AnchorView, context: Context) {
+        if context.coordinator.parent.entryID != entryID {
+            rows.removeObject(forKey: context.coordinator.parent.entryID as NSString)
+        }
+        rows.setObject(uiView, forKey: entryID as NSString)
         context.coordinator.parent = self
         uiView.onAttach = { [weak coordinator = context.coordinator] host in
             coordinator?.attach(to: host)

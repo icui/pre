@@ -395,8 +395,7 @@ public struct PresentedPopup: PopupStackItem, Equatable {
 }
 
 /// Platform-independent popup and pane-minimize motion choreography driven by `Motion.spring`.
-/// Uses the shared `hasRowSource == false` in-place open/dismiss path and `paneFraction`
-/// interpolation for floating docked panes into popups.
+/// A visible sidebar row supplies the start or end frame for the base popup.
 @MainActor
 public final class PopupMotionCoordinator: ObservableObject {
     @Published public private(set) var popups: [PresentedPopup] = []
@@ -415,8 +414,8 @@ public final class PopupMotionCoordinator: ObservableObject {
     }
 
     /// Presents `entry` as a popup: floats out of its pane if currently docked (when not stacking),
-    /// deduplicates by popping to an existing entry in the stack, or opens in place with a zoom/fade.
-    public func present(_ entry: SmartEntry, reduceMotion: Bool, keepsPane: Bool = false) {
+    /// deduplicates by popping to an existing entry in the stack, or opens from the sidebar or in place.
+    public func present(_ entry: SmartEntry, reduceMotion: Bool, rowFrame: CGRect? = nil, keepsPane: Bool = false) {
         if let open = topPopup, open.entry.id == entry.id { return }
         if let existing = popups.first(where: { !$0.isDismissing && $0.entry.id == entry.id }) {
             popTo(id: existing.id, reduceMotion: reduceMotion)
@@ -426,12 +425,13 @@ public final class PopupMotionCoordinator: ObservableObject {
         let isStacking = topPopup != nil
         let paneFrame = isStacking ? nil : paneFrames[entry.id]
         let fromPane = !keepsPane && paneFrame != nil
-        let startFrame = fromPane ? target : PopupMetrics.inPlaceStartFrame(for: target)
+        let row = (fromPane || isStacking || reduceMotion) ? nil : rowFrame
+        let startFrame = fromPane ? target : (row ?? PopupMetrics.inPlaceStartFrame(for: target))
         let next = PresentedPopup(
             entry: entry,
             sourceFrame: startFrame,
-            hasRowSource: false,
-            fraction: 1,
+            hasRowSource: row != nil,
+            fraction: row == nil ? 1 : 0,
             paneFraction: fromPane ? 1 : 0,
             sourcePaneFrame: fromPane ? paneFrame : nil,
             fixedTarget: nil,
@@ -439,38 +439,39 @@ public final class PopupMotionCoordinator: ObservableObject {
             keepsPane: keepsPane
         )
         let id = next.id
-        if fromPane {
+        if fromPane || row != nil {
             popups.append(next)
             DispatchQueue.main.async { [weak self] in
                 guard let self, let idx = self.popups.firstIndex(where: { $0.id == id && !$0.isDismissing }) else { return }
                 withAnimation(reduceMotion ? nil : Motion.spring) {
                     var updated = self.popups
+                    updated[idx].fraction = 1
                     updated[idx].paneFraction = 0
                     self.popups = updated
                 }
             }
         } else {
-            withAnimation(reduceMotion ? nil : Motion.spring) {
+            withAnimation(reduceMotion ? .easeOut(duration: 0.15) : Motion.spring) {
                 popups.append(next)
             }
         }
     }
 
-    /// Dismisses the top active popup in place (`hasRowSource == false`), springing any underlying
-    /// recessed popups forward simultaneously.
-    public func dismissTop(reduceMotion: Bool) {
+    /// Only the base popup can return to a visible sidebar row.
+    public func dismissTop(reduceMotion: Bool, rowFrame: CGRect? = nil) {
         guard let topIndex = popups.lastIndex(where: { !$0.isDismissing }) else { return }
         let id = popups[topIndex].id
         if reduceMotion {
-            popups.removeAll { $0.id == id }
+            withAnimation(.easeOut(duration: 0.15)) { popups.removeAll { $0.id == id } }
             return
         }
+        let row = popups[..<topIndex].contains { !$0.isDismissing } ? nil : rowFrame
         let target = targetFrame(for: popups[topIndex])
         withAnimation(Motion.spring) {
             var updated = popups
             if let idx = updated.firstIndex(where: { $0.id == id }) {
-                updated[idx].sourceFrame = PopupMetrics.inPlaceStartFrame(for: target)
-                updated[idx].hasRowSource = false
+                updated[idx].sourceFrame = row ?? PopupMetrics.inPlaceStartFrame(for: target)
+                updated[idx].hasRowSource = row != nil
                 updated[idx].isDismissing = true
                 updated[idx].fraction = 0
             }

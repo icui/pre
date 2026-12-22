@@ -4,6 +4,7 @@ import PreHostUI
 import PreWorkspaceUI
 import Foundation
 import SwiftUI
+import UIKit
 
 /// A file's text as edited, and the disk version it was read from. Kept while the app runs,
 /// so switching files or projects never drops an unsaved edit.
@@ -162,6 +163,27 @@ final class IPadModel: ObservableObject {
     let commands = CommandRegistry()
     let guide = GuideLibrary()
     let popupMotion = PopupMotionCoordinator()
+    let sidebarRows = NSMapTable<NSString, UIView>.strongToWeakObjects()
+    @Published var canvasFrame = CGRect.zero
+
+    /// Resolve at gesture time so scrolling and recent-entry reordering need no per-frame updates.
+    private func sidebarFrame(_ id: SmartEntry.ID) -> CGRect? {
+        guard !reduceMotion, !canvasFrame.isEmpty,
+              let row = sidebarRows.object(forKey: id as NSString), let window = row.window else { return nil }
+        let frame = row.convert(row.bounds, to: window)
+        guard !frame.isEmpty, window.bounds.contains(frame), !frame.intersects(canvasFrame) else { return nil }
+        var ancestor: UIView? = row
+        while let view = ancestor {
+            if view.isHidden || view.alpha == 0 { return nil }
+            if let scroll = view as? UIScrollView,
+               !scroll.bounds.inset(by: scroll.adjustedContentInset).contains(window.convert(frame, to: scroll)) {
+                return nil
+            }
+            ancestor = view.superview
+        }
+        return frame.offsetBy(dx: -canvasFrame.minX, dy: -canvasFrame.minY)
+    }
+
     var reduceMotion = false
     private let layoutsFolder: URL
     private var isRestoring = false
@@ -360,9 +382,9 @@ final class IPadModel: ObservableObject {
 
     /// A sidebar row or a menu command: utilities open as popups when Settings say so,
     /// everything else in a pane, by the same rule as the Mac.
-    func open(_ entry: SmartEntry, splitting edge: MainAreaLayout.Edge? = nil, fromCommandBar: Bool = false) {
+    func open(_ entry: SmartEntry, splitting edge: MainAreaLayout.Edge? = nil, fromCommandBar: Bool = false, fromSidebar: Bool = false) {
         if edge == nil, EntryPlacement.opensAsPopup(entry, in: area.layout, settings: settings, fromCommandBar: fromCommandBar) {
-            showPopup(entry)
+            showPopup(entry, fromSidebar: fromSidebar)
             return
         }
         record(entry)
@@ -389,10 +411,11 @@ final class IPadModel: ObservableObject {
         popupMotion.present(entry, reduceMotion: reduceMotion)
     }
 
-    func showPopup(_ entry: SmartEntry) {
+    func showPopup(_ entry: SmartEntry, fromSidebar: Bool = false) {
+        let row = fromSidebar ? sidebarFrame(entry.id) : nil
         record(entry)
         area.openPopup(entry)
-        popupMotion.present(entry, reduceMotion: reduceMotion)
+        popupMotion.present(entry, reduceMotion: reduceMotion, rowFrame: row)
     }
 
     func beginDrag(_ entryID: SmartEntry.ID, isPopup: Bool) {
@@ -419,7 +442,8 @@ final class IPadModel: ObservableObject {
 
     func closePopup() {
         area.closePopup()
-        popupMotion.dismissTop(reduceMotion: reduceMotion)
+        let row = popupMotion.topPopup.flatMap { sidebarFrame($0.entry.id) }
+        popupMotion.dismissTop(reduceMotion: reduceMotion, rowFrame: row)
     }
 
     func popToPopup(id: UUID) {
