@@ -500,66 +500,132 @@ struct PlanView: View {
 
 // MARK: - Steps Section (Grouped List + Responsive Detail Inspector)
 
+@MainActor
+private final class PlanStepsSplitState: ObservableObject {
+    @Published var isStackedDetailOpen = false
+}
+
 private struct PlanStepsWorkspace: View {
     @ObservedObject var window: WorkspaceWindowModel
     let plan: PlanDocument
+    @StateObject private var splitState = PlanStepsSplitState()
+    @AppStorage("plan.stepsSideBySideFraction") private var sideBySideFraction = 0.42
+    @AppStorage("plan.stepsStackedFraction") private var stackedFraction = 0.38
+
+    private var selectedStep: PlanStep? {
+        guard let stepID = window.selectedPlanStepID,
+              let step = plan.step(id: stepID),
+              !step.archived else { return nil }
+        return step
+    }
 
     var body: some View {
         GeometryReader { proxy in
-            let wide = proxy.size.width >= 660
+            let sideBySide = proxy.size.width >= 660
+            let showsDetail = sideBySide || (selectedStep != nil && splitState.isStackedDetailOpen)
             Group {
-                if wide {
-                    HStack(spacing: 0) {
-                        PlanStepListColumn(
-                            window: window,
-                            plan: plan,
-                            onOpenDetail: { stepID in
-                                let placement = LinkPlacement.forClick
-                                if placement != .popup {
-                                    window.openPlanStep(stepID, placement: placement)
-                                }
+                if !showsDetail {
+                    stepList(sideBySide: sideBySide, showsSelection: false)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    let handle: CGFloat = 8
+                    let extent = sideBySide ? proxy.size.width : proxy.size.height
+                    let available = max(0, extent - handle)
+                    let fraction = sideBySide ? $sideBySideFraction : $stackedFraction
+                    let minimum = min(sideBySide ? 240.0 : 140.0, available / 2)
+                    let maximum = available - min(sideBySide ? 300.0 : 160.0, available / 2)
+                    let length = min(max(available * fraction.wrappedValue, minimum), maximum)
+                    let resize: (CGFloat) -> Void = { position in
+                        guard available > 0 else { return }
+                        fraction.wrappedValue = min(max(position, minimum), maximum) / available
+                    }
+                    let layout = sideBySide ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
+                    layout {
+                        stepList(sideBySide: sideBySide, showsSelection: true)
+                            .frame(width: sideBySide ? length : nil, height: sideBySide ? nil : length)
+                        Color.clear
+                            .overlay {
+                                Rectangle().fill(.separator)
+                                    .frame(width: sideBySide ? 1 : nil, height: sideBySide ? nil : 1)
                             }
-                        )
-                        .frame(width: min(max(proxy.size.width * 0.42, 270), 360))
-
-                        Divider()
-
-                        stepDetailContainer
+                            .frame(width: sideBySide ? handle : nil, height: sideBySide ? nil : handle)
+                            .contentShape(Rectangle())
+                            .pointerStyle(sideBySide ? .columnResize : .rowResize)
+                            .gesture(
+                                DragGesture(minimumDistance: 1, coordinateSpace: .named("planStepsSplit"))
+                                    .onChanged { drag in
+                                        resize((sideBySide ? drag.location.x : drag.location.y) - handle / 2)
+                                    }
+                            )
+                            .accessibilityElement()
+                            .accessibilityLabel("Plan steps divider")
+                            .accessibilityValue(Text(length / max(available, 1), format: .percent))
+                            .accessibilityAdjustableAction { direction in
+                                resize(length + (direction == .increment ? 0.05 : -0.05) * available)
+                            }
+                        stepDetailContainer(sideBySide: sideBySide)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
-                } else {
-                    PlanStepListColumn(
-                        window: window,
-                        plan: plan,
-                        onOpenDetail: { stepID in
-                            window.openPlanStep(stepID, placement: .forClick)
-                        }
-                    )
+                    .coordinateSpace(name: "planStepsSplit")
                 }
             }
             .onAppear {
-                if proxy.size.width > 0, !wide, let stepID = window.planStepIDToFocus {
-                    window.openPlanStep(stepID, placement: .popup)
+                if window.planStepIDToFocus != nil {
+                    splitState.isStackedDetailOpen = true
                 }
             }
             .onChange(of: window.planStepIDToFocus) { _, newID in
-                if proxy.size.width > 0, !wide, let newID {
-                    window.openPlanStep(newID, placement: .popup)
+                if newID != nil {
+                    splitState.isStackedDetailOpen = true
                 }
             }
         }
     }
 
+    private func stepList(sideBySide: Bool, showsSelection: Bool) -> some View {
+        PlanStepListColumn(
+            window: window,
+            plan: plan,
+            showsSelection: showsSelection,
+            onSelectStep: { stepID in
+                let placement = LinkPlacement.forClick
+                if placement != .popup {
+                    window.selectedPlanStepID = stepID
+                    window.openPlanStep(stepID, placement: placement)
+                } else if !sideBySide {
+                    if window.selectedPlanStepID == stepID, splitState.isStackedDetailOpen {
+                        withAnimation(.easeInOut(duration: 0.16)) {
+                            splitState.isStackedDetailOpen = false
+                        }
+                    } else {
+                        window.selectedPlanStepID = stepID
+                        if !splitState.isStackedDetailOpen {
+                            withAnimation(.easeInOut(duration: 0.16)) {
+                                splitState.isStackedDetailOpen = true
+                            }
+                        }
+                    }
+                } else {
+                    window.selectedPlanStepID = stepID
+                }
+            }
+        )
+    }
+
     @ViewBuilder
-    private var stepDetailContainer: some View {
-        if let stepID = window.selectedPlanStepID,
-           let step = plan.step(id: stepID),
-           !step.archived {
+    private func stepDetailContainer(sideBySide: Bool) -> some View {
+        if let step = selectedStep {
             PlanStepDetailView(
                 window: window,
                 plan: plan,
                 step: step,
-                onOpenAsPopup: { window.openPlanStep(step.id, placement: .popup) }
+                compactTopPadding: !sideBySide,
+                onOpenAsPopup: { window.openPlanStep(step.id, placement: .popup) },
+                onCloseDetail: sideBySide ? nil : {
+                    withAnimation(.easeInOut(duration: 0.16)) {
+                        splitState.isStackedDetailOpen = false
+                    }
+                }
             )
             .id(step.id)
         } else {
@@ -568,7 +634,7 @@ private struct PlanStepsWorkspace: View {
             } description: {
                 Text(plan.activeSteps.isEmpty
                      ? "Add a step to outline what to build next."
-                     : "Choose a step on the left to edit its instruction, completion check, blockers, and linked docs.")
+                     : "Choose a step to edit its instruction, completion check, blockers, and linked docs.")
             } actions: {
                 if plan.activeSteps.isEmpty {
                     Button("Add Step") { _ = window.perform(.addPlanStep) }
@@ -583,7 +649,8 @@ private struct PlanStepsWorkspace: View {
 private struct PlanStepListColumn: View {
     @ObservedObject var window: WorkspaceWindowModel
     let plan: PlanDocument
-    let onOpenDetail: (String) -> Void
+    var showsSelection: Bool = true
+    let onSelectStep: (String) -> Void
     @StateObject private var drag = PlanStepDragState()
 
     var body: some View {
@@ -777,7 +844,7 @@ private struct PlanStepListColumn: View {
     }
 
     private func stepRow(_ step: PlanStep, items: [PlanStepListItem]) -> some View {
-        let isSelected = window.selectedPlanStepID == step.id
+        let isSelected = showsSelection && window.selectedPlanStepID == step.id
         let isNext = plan.nextStep?.id == step.id
         let blockerCount = step.blockerStepIDs.count
         let docCount = plan.docs(forStep: step.id).count
@@ -868,8 +935,7 @@ private struct PlanStepListColumn: View {
         )
         .contentShape(Rectangle())
         .onTapGesture {
-            window.selectedPlanStepID = step.id
-            onOpenDetail(step.id)
+            onSelectStep(step.id)
         }
         .gesture(
             DragGesture(minimumDistance: 5, coordinateSpace: .named("PlanStepList"))
@@ -994,11 +1060,13 @@ private struct PlanStepDetailView: View {
     @ObservedObject var window: WorkspaceWindowModel
     let plan: PlanDocument
     let step: PlanStep
+    var compactTopPadding: Bool = false
     var previousStepID: String? = nil
     var nextStepID: String? = nil
     var onSelectStep: ((String) -> Void)? = nil
     var onOpenPlanSection: ((PlanPaneSection) -> Void)? = nil
     var onOpenAsPopup: (() -> Void)? = nil
+    var onCloseDetail: (() -> Void)? = nil
     @FocusState private var titleFocused: Bool
 
     var body: some View {
@@ -1015,7 +1083,9 @@ private struct PlanStepDetailView: View {
                 relatedSection
                 metadataFooter
             }
-            .padding(18)
+            .padding(.horizontal, 16)
+            .padding(.top, compactTopPadding ? 10 : 14)
+            .padding(.bottom, 16)
             .frame(maxWidth: 740, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -1140,6 +1210,19 @@ private struct PlanStepDetailView: View {
                 }
                 .menuStyle(.borderlessButton)
                 .fixedSize()
+
+                if let onCloseDetail {
+                    Button {
+                        onCloseDetail()
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.caption.weight(.semibold))
+                    }
+                    .buttonStyle(.borderless)
+                    .help("Close Detail")
+                    .accessibilityLabel("Close Step Detail")
+                    .accessibilityIdentifier("PlanStepCloseDetailButton")
+                }
             }
 
             PlanInlineTextField(
