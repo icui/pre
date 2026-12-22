@@ -338,6 +338,7 @@ private struct IPadCardView: View {
             decorator: IPadCardChromeDecorator(
                 isFloatingPopup: isFloatingPopup,
                 isMinimizing: isMinimizing,
+                isDismissing: floating?.isDismissing == true,
                 depth: depth,
                 pane: card.pane,
                 entryID: card.entryID,
@@ -356,6 +357,7 @@ private struct IPadCardView: View {
 private struct IPadCardChromeDecorator: CardChromeDecorator {
     let isFloatingPopup: Bool
     let isMinimizing: Bool
+    let isDismissing: Bool
     let depth: Int
     let pane: MainAreaLayout.PaneID?
     let entryID: SmartEntry.ID
@@ -367,6 +369,7 @@ private struct IPadCardChromeDecorator: CardChromeDecorator {
         Modifier(
             isFloatingPopup: isFloatingPopup,
             isMinimizing: isMinimizing,
+            isDismissing: isDismissing,
             depth: depth,
             pane: pane,
             entryID: entryID,
@@ -379,6 +382,7 @@ private struct IPadCardChromeDecorator: CardChromeDecorator {
     struct Modifier: ViewModifier {
         let isFloatingPopup: Bool
         let isMinimizing: Bool
+        let isDismissing: Bool
         let depth: Int
         let pane: MainAreaLayout.PaneID?
         let entryID: SmartEntry.ID
@@ -387,26 +391,32 @@ private struct IPadCardChromeDecorator: CardChromeDecorator {
         let model: IPadModel
 
         func body(content: Content) -> some View {
-            if isMinimizing || depth > 0 {
-                content
-            } else if isFloatingPopup {
-                content
-                    .offset(x: headerSwipeOffsetX)
-                    .modifier(MinimizePinch {
+            let isInteractive = !isMinimizing && !isDismissing && depth == 0
+            let isInteractivePane = isInteractive && !isFloatingPopup && pane != nil
+            content
+                .offset(x: isInteractive ? headerSwipeOffsetX : 0)
+                .overlay {
+                    if isInteractivePane, let pane {
+                        IPadDropHighlight(pane: pane, size: size)
+                    }
+                }
+                .onDrop(
+                    of: isInteractivePane ? [.paneEntry] : [],
+                    delegate: IPadPaneDropDelegate(pane: pane, size: size, model: model)
+                )
+                .modifier(MinimizePinch(isEnabled: isInteractive && (isFloatingPopup || pane != nil)) {
+                    if isFloatingPopup {
                         if model.area.popup?.entry == entryID { model.closePopup() }
-                    })
-            } else if let pane {
-                content
-                    .offset(x: headerSwipeOffsetX)
-                    .overlay { IPadDropHighlight(pane: pane, size: size) }
-                    .onDrop(of: [.paneEntry], delegate: IPadPaneDropDelegate(pane: pane, size: size, model: model))
-                    .modifier(MinimizePinch {
+                    } else if let pane {
                         if model.area.layout.entry(in: pane) == entryID { model.minimizePane(pane) }
-                    })
-                    .simultaneousGesture(TapGesture().onEnded { model.focus(pane) })
-            } else {
-                content
-            }
+                    }
+                })
+                .simultaneousGesture(
+                    TapGesture().onEnded {
+                        if isInteractivePane, let pane { model.focus(pane) }
+                    },
+                    isEnabled: isInteractivePane
+                )
         }
     }
 }
@@ -607,10 +617,12 @@ private struct HeaderSwipe: ViewModifier {
 /// Pinch-in over a pane or popup with live scale resistance and spring-back on cancel.
 private struct MinimizePinch: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let isEnabled: Bool
     let minimize: () -> Void
     @GestureState private var active = false
     @State private var tracker = PinchTracker()
     @State private var pinchScale: CGFloat = 1
+    @State private var dismissed = false
 
     func body(content: Content) -> some View {
         content
@@ -618,9 +630,10 @@ private struct MinimizePinch: ViewModifier {
             .simultaneousGesture(MagnifyGesture()
                 .updating($active) { _, active, _ in active = true }
                 .onChanged { value in
+                    guard !dismissed else { return }
                     if tracker.move(value.magnification - 1 - tracker.magnification) {
                         UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                        pinchScale = 1
+                        dismissed = true
                         minimize()
                     } else if !tracker.triggered {
                         let inward = max(0, 1 - value.magnification)
@@ -628,12 +641,19 @@ private struct MinimizePinch: ViewModifier {
                     }
                 }
                 .onEnded { _ in
-                    if !tracker.triggered { springBack() }
-                })
+                    if !tracker.triggered && !dismissed { springBack() }
+                },
+                isEnabled: isEnabled)
             .onChange(of: active) {
                 if !active {
                     tracker = PinchTracker()
-                    if pinchScale != 1 { springBack() }
+                    if !dismissed, pinchScale != 1 { springBack() }
+                }
+            }
+            .onChange(of: isEnabled) { _, enabled in
+                if enabled, dismissed {
+                    dismissed = false
+                    pinchScale = 1
                 }
             }
     }

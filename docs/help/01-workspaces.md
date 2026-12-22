@@ -162,3 +162,5 @@ Editing a match keeps your place in the list. Save to refresh the results. Searc
 ## Install a local build
 
 Run `scripts/install.sh` to build and install Pre locally. It quits Pre, replaces `~/Applications/Pre.app`, and opens it, moving the release app out of `build/`.
+
+Run `scripts/install-sim.sh` to build `build/PreiPad.app`, install it on the iPad Simulator, and launch it.
