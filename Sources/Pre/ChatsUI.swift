@@ -3350,22 +3350,46 @@ final class AgentModelStore: ObservableObject {
         update(options, for: .codex)
     }
 
-    private static let claudeBinaryKey = "PreClaudeModelsBinary"
+    private static func binaryKey(_ provider: AgentProvider) -> String { "PreModelsBinary.\(provider.rawValue)" }
 
-    /// Claude Code reports its models only when a process starts, so after a CLI update the saved
-    /// list is stale until the next chat turn. When the `claude` binary changed since the last
-    /// check, runs the zero-turn usage read, whose `initialize` reply carries the new list.
-    func refreshClaudeCatalog(using window: WorkspaceWindowModel) async {
-        let environment = await AppEnvironmentStore.shared.environment()
+    /// Claude Code and Antigravity report their models only when a chat runs, so after a CLI update
+    /// the saved list is stale until the next message. When the CLI's binary changed since the last
+    /// check, asks it for the list without a prompt: Claude through the zero-turn usage read (its
+    /// `initialize` reply carries the models), Antigravity through `agy models`.
+    func refreshCatalogAfterUpdate(of chatProvider: ChatProvider, using window: WorkspaceWindowModel) async {
+        guard let provider = chatProvider.agentProvider else { return }
+        let profile = window.agentProfile
+        // `agy models` takes no config folder, so it can't list a profile's own account.
+        if provider == .antigravity, profile?.arguments(for: provider).isEmpty == false { return }
+        let environment = await window.agentEnvironment(for: provider, profile: profile)()
         guard !Task.isCancelled,
-              let binary = ShellEnvironment.resolveExecutable(named: window.agentExecutable(.claude), in: environment)?
+              let binary = ShellEnvironment.resolveExecutable(named: window.agentExecutable(chatProvider), in: environment)?
                 .resolvingSymlinksInPath(),
               let modified = try? FileManager.default.attributesOfItem(atPath: binary.path)[.modificationDate] as? Date
         else { return }
         let stamp = "\(binary.path)@\(modified.timeIntervalSince1970)"
-        guard UserDefaults.standard.string(forKey: Self.claudeBinaryKey) != stamp else { return }
-        UserDefaults.standard.set(stamp, forKey: Self.claudeBinaryKey)
-        window.refreshAgentUsage(for: .claude, trigger: .manual)
+        guard UserDefaults.standard.string(forKey: Self.binaryKey(provider)) != stamp else { return }
+        switch provider {
+        case .claude:
+            // Later usage reads report the models too, so a failed one needs no retry here.
+            UserDefaults.standard.set(stamp, forKey: Self.binaryKey(provider))
+            window.refreshAgentUsage(for: .claude, trigger: .manual)
+        case .antigravity:
+            let request = ProcessRequest(executable: binary.path, arguments: ["models"],
+                                         workingDirectory: window.mainFolder ?? FileManager.default.homeDirectoryForCurrentUser,
+                                         environment: environment)
+            // Not tied to the view that asked: closing the picker shouldn't drop the answer.
+            Task {
+                let result = await ProcessRunner.shared.run(request, timeout: 15)
+                let models = AgentModelOption.antigravityModels(fromList: String(decoding: result.stdout, as: UTF8.self))
+                // Offline or signed out: keep the old stamp, so the next look asks again.
+                guard result.outcome.isSuccess, !models.isEmpty else { return }
+                update(models, for: .antigravity)
+                UserDefaults.standard.set(stamp, forKey: Self.binaryKey(provider))
+            }
+        case .codex:
+            break
+        }
     }
 
     func update(_ models: [AgentModelOption], for provider: ChatProvider) {
@@ -3467,8 +3491,9 @@ private struct ChatModelPicker: View {
             if session.provider == .codex || (composer.choosingModel && session.canChangeProvider) {
                 await store.refreshCodexCatalog(codexHome: window.agentProfile?.configFolder(for: .codex))
             }
-            if session.provider == .claude || (composer.choosingModel && session.canChangeProvider) {
-                await store.refreshClaudeCatalog(using: window)
+            for provider in [ChatProvider.claude, .antigravity]
+            where session.provider == provider || (composer.choosingModel && session.canChangeProvider) {
+                await store.refreshCatalogAfterUpdate(of: provider, using: window)
             }
         }
     }

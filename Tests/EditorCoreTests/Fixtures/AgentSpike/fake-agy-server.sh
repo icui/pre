@@ -23,6 +23,10 @@ case "${1:-}" in
       exit 0
     fi
     exit 2 ;;
+  models)
+    echo "models $$" >> "${FAKE_AGY_LAUNCH_LOG:-/dev/null}"
+    cat "$(dirname "$0")/antigravity-live-models.txt"
+    exit 0 ;;
   acp) ;;
   *) exit 2 ;;
 esac

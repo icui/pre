@@ -83,6 +83,35 @@ public struct AgentModelOption: Identifiable, Hashable, Codable, Sendable {
         }
     }
 
+    /// Parses `agy models`: one `<id>\t<name>` line per model and thinking level
+    /// (`gemini-4-neon-high`, `Gemini Neon (High)`), grouped into families after the CLI's default,
+    /// as `AntigravityACPClient.models(in:)` reports them. Empty when no line fits.
+    public static func antigravityModels(fromList text: String) -> [AgentModelOption] {
+        var families: [AgentModelOption] = []
+        for line in text.split(whereSeparator: \.isNewline) {
+            let parts = line.split(separator: "\t", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
+            guard parts.count == 2, !parts[0].isEmpty, !parts[1].isEmpty else { continue }
+            var (value, name) = (parts[0], parts[1])
+            // "Orchestrator (Neon)" isn't a level: the ID and the name must both end with the same one.
+            let level = claudeEffortLevels.first {
+                value.hasSuffix("-" + $0) && name.lowercased().hasSuffix(" (\($0))")
+            }
+            if let level {
+                value.removeLast(level.count + 1)
+                name.removeLast(level.count + 3)
+            }
+            if !families.contains(where: { $0.value == value }) {
+                families.append(AgentModelOption(value: value, displayName: name))
+            }
+            if let level, let index = families.firstIndex(where: { $0.value == value }) {
+                families[index].effortLevels = claudeEffortLevels.filter {
+                    $0 == level || families[index].effortLevels.contains($0)
+                }
+            }
+        }
+        return families.isEmpty ? [] : builtInModels(for: .antigravity) + families
+    }
+
     /// Parses `models` from Claude Code's `initialize` `control_response` body.
     static func claudeModels(from response: [String: Any]) -> [AgentModelOption] {
         guard let models = AgentJSON.array(response, "models") else { return [] }

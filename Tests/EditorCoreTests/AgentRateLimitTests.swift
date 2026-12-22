@@ -156,6 +156,19 @@ struct AgentRateLimitTests {
         #expect(snapshot.weekly?.usedPercent == 5)
     }
 
+    @Test("Groups the recorded `agy models` list into families with their levels")
+    func antigravityModelList() throws {
+        let text = try String(contentsOf: Self.fixturesDir.appending(path: "antigravity-live-models.txt"), encoding: .utf8)
+        let models = AgentModelOption.antigravityModels(fromList: text)
+        #expect(models.map(\.value) == ["default", "gemini-4-neon", "gemini-4-carbon", "gemini-helium", "gemini-4-hydrogen",
+                                        "gemini-pro-orchestrator-neon", "gemini-pro-orchestrator", "claude-opus-5-5", "claude-sonnet-5-5"])
+        #expect(models[1] == AgentModelOption(value: "gemini-4-neon", displayName: "Gemini Neon",
+                                              effortLevels: ["low", "medium", "high", "xhigh"]))
+        #expect(models[5] == AgentModelOption(value: "gemini-pro-orchestrator-neon", displayName: "Orchestrator (Neon)"))
+        #expect(models[7].effortLevels == ["low", "medium", "high"])
+        #expect(AgentModelOption.antigravityModels(fromList: "Please sign in\n").isEmpty)
+    }
+
     @Test("Fetches Antigravity usage via AntigravityUsageFetcher using fake-agy-server")
     func antigravityFetcherUsesFixture() async throws {
         let script = Self.fixturesDir.appending(path: "fake-agy-server.sh").path
