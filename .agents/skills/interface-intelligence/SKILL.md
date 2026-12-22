@@ -62,6 +62,10 @@ Measured on **AFM 3 Core Advanced (8192 tokens)** with `samplingMode: .greedy`:
 
 AFM3 is used only for the intent preview, Ask about Pre, Find in Files search plans, chat context suggestions, sidebar extra entries, commit messages, pull request drafts, and chat/terminal titles; chats go to the CLI agents (decision `afm3-interface-only`). The on-device chat adapter and its prompt budgeting were removed.
 
+## Commit messages
+
+Never put earlier commit subjects in the `generateCommitMessage` prompt, even labelled "for style reference". AFM3 copies them verbatim over an unrelated diff, and each copied commit then reinforces the next (replayed on 7 commits of this repo, 2026-12-22: 6/7 repeated an old subject with them, 0/7 without).
+
 ## Chat titles
 
 `generateChatTitle` runs once per chat, after `finishRun` for its first turn (ended, failed or stopped), from `ChatSession.titleRequest`: the first message, the start of the reply, and the edited files. It is skipped for plan-step chats, and the result is dropped unless the title is still the first-line title (`hasFirstLineTitle`). It is applied after the sidebar hold ends. It is uncached because each chat asks once.

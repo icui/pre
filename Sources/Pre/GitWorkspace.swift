@@ -402,12 +402,10 @@ extension WorkspaceWindowModel {
         }
 
         let diffExcerpt = CommitDiffBudgeter.budget(rawDiffParts.joined(separator: "\n"), maxTotalChars: diffBudget)
-        let recentSubjects = (amend ? git.commits.dropFirst() : git.commits[...]).prefix(5).map(\.title)
         return CommitMessageRequest(
             branch: git.status.branch,
             files: files,
             diffExcerpt: diffExcerpt,
-            recentCommitSubjects: recentSubjects,
             isAmend: amend
         )
     }

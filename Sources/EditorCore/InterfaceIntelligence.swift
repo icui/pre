@@ -1249,33 +1249,30 @@ public struct CommitMessageFileSummary: Equatable, Hashable, Sendable {
     }
 }
 
-/// Bounded Git change summary sent to AFM3 to draft a commit message.
+/// Bounded Git change summary sent to AFM3 to draft a commit message. It leaves out earlier commit
+/// subjects: the model copies them instead of describing the diff.
 public struct CommitMessageRequest: Equatable, Hashable, Sendable {
     public let branch: String?
     public let files: [CommitMessageFileSummary]
     public let diffExcerpt: String
-    public let recentCommitSubjects: [String]
     public let isAmend: Bool
 
     public init(
         branch: String? = nil,
         files: [CommitMessageFileSummary],
         diffExcerpt: String,
-        recentCommitSubjects: [String] = [],
         isAmend: Bool = false
     ) {
         self.branch = branch
         self.files = files
         self.diffExcerpt = diffExcerpt
-        self.recentCommitSubjects = recentCommitSubjects
         self.isAmend = isAmend
     }
 
     public var cacheKey: String {
         var parts: [String] = [
             branch ?? "-",
-            isAmend ? "amend" : "commit",
-            recentCommitSubjects.prefix(5).joined(separator: ";")
+            isAmend ? "amend" : "commit"
         ]
         for file in files {
             parts.append("\(file.status):\(file.path):+\(file.addedLines)-\(file.removedLines)")

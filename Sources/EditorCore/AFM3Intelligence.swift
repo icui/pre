@@ -666,12 +666,6 @@ public final class AFM3InterfaceIntelligence: InterfaceIntelligenceProvider, @un
         if request.isAmend {
             promptLines.append("Amending last commit: yes")
         }
-        if !request.recentCommitSubjects.isEmpty {
-            promptLines.append("Recent commit subjects (for style reference):")
-            for subject in request.recentCommitSubjects.prefix(5) {
-                promptLines.append("- \(sanitizeSingleLine(subject, maxLength: 80))")
-            }
-        }
         if !request.files.isEmpty {
             let listedFiles: [CommitMessageFileSummary] = request.files.count > maxFiles
                 ? Array(request.files.sorted { ($0.addedLines + $0.removedLines) > ($1.addedLines + $1.removedLines) }.prefix(maxFiles))
