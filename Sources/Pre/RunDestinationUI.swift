@@ -51,6 +51,12 @@ extension WorkspaceWindowModel {
         mainFolder.flatMap { RunDestinations.shared.remoteFolder(for: $0) }
     }
 
+    /// The host this workspace's tasks and terminals run on, or nil for This Mac.
+    var remoteHostName: String? {
+        guard case .remote(_, let name) = runDestinationPreference.host else { return nil }
+        return name
+    }
+
     /// The hosts a run can name: This Mac and Settings › Hosts.
     var runHosts: [TaskHost] {
         [.thisMac] + ExecutionHostsModel.shared.list.hosts.map { .remote(id: $0.id, name: $0.name) }

@@ -13,6 +13,7 @@ struct TitlebarContent: View {
     @ObservedObject var model: WorkspaceWindowModel
     @ObservedObject var layoutState: SwipeController.LayoutState
     @StateObject private var metrics = TitlebarMetrics()
+    @ObservedObject private var destinations = RunDestinations.shared
 
     var body: some View {
         let makeMenu: () -> NSMenu? = { [weak model] in
@@ -41,7 +42,10 @@ struct TitlebarContent: View {
                     let gap: CGFloat = 10
                     let leadingStart = max(main.minX + edgeMargin, minLeadingX(edgeMargin: edgeMargin))
                     let leadingInset = leadingStart - main.minX
-                    let showLeading = main.width - leadingInset >= 308
+                    let showsAllLeading = main.width - leadingInset >= 308
+                    // The host outlasts the branch: it changes where commands run.
+                    let showLeading = showsAllLeading || (main.width - leadingInset >= 220
+                        && model.remoteHostName != nil && model.showsTitlebarItem(.host))
                     let leadingW = showLeading ? metrics.leadingWidth : 0
                     let trailingW = metrics.trailingWidth
                     let leadingReserve = leadingW > 0 ? leadingInset + leadingW + gap : leadingInset
@@ -54,7 +58,7 @@ struct TitlebarContent: View {
                     let boxLeft = max(minLeft, min(centeredLeft, maxLeft))
 
                     if showLeading {
-                        TitlebarLeadingControls(model: model)
+                        TitlebarLeadingControls(model: model, showsOnlyHost: !showsAllLeading)
                             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
                                 if abs(metrics.leadingWidth - width) > 0.5 {
                                     metrics.leadingWidth = width

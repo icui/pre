@@ -14,17 +14,23 @@ final class TitlebarMetrics: ObservableObject {
     @Published var trailingWidth: CGFloat = 0
 }
 
-// MARK: - Leading controls (Branch & Worktree, PR & Checks)
+// MARK: - Leading controls (Branch & Worktree, Execution Host, PR & Checks)
 
 struct TitlebarLeadingControls: View {
     @ObservedObject var model: WorkspaceWindowModel
+    /// In a very narrow main area only the host stays.
+    var showsOnlyHost = false
+    @ObservedObject private var destinations = RunDestinations.shared
 
     var body: some View {
         HStack(spacing: 4) {
-            if model.showsTitlebarItem(.branch), let repo = model.git {
+            if !showsOnlyHost, model.showsTitlebarItem(.branch), let repo = model.git {
                 TitlebarBranchControl(model: model, repo: repo)
             }
-            if model.showsTitlebarItem(.pullRequest), model.git != nil,
+            if model.showsTitlebarItem(.host), let name = model.remoteHostName {
+                TitlebarHostControl(model: model, name: name)
+            }
+            if !showsOnlyHost, model.showsTitlebarItem(.pullRequest), model.git != nil,
                let pr = model.gitHub.pullRequest, pr.state == .open {
                 TitlebarPullRequestControl(model: model, pr: pr)
             }
@@ -104,6 +110,66 @@ private struct TitlebarBranchControl: View {
         .help(isLinkedWorktree ? "Worktree branch: \(labelText). Click to switch branch or worktree." : "Current branch: \(labelText). Click to switch branch or worktree.")
         .accessibilityLabel("Branch \(labelText)")
         .accessibilityIdentifier("PreTitlebarBranchButton")
+    }
+}
+
+/// The remote host this workspace's tasks and terminals run on, shown only while Run on names
+/// one. It says where work runs, not whether the host is reachable: no connection is held per
+/// workspace.
+private struct TitlebarHostControl: View {
+    @ObservedObject var model: WorkspaceWindowModel
+    let name: String
+    @ObservedObject private var hosts = ExecutionHostsModel.shared
+
+    var body: some View {
+        let host = model.runDestinationPreference.host
+        let problem = model.runHostProblem(host)
+        let hostID: UUID? = if case .remote(let id, _) = host { id } else { nil }
+        Menu {
+            Section(problem ?? "Tasks and terminals run on \(name)") {
+                if let folder = model.linkedRemoteFolder, folder.hostID == hostID {
+                    Text(folder.path)
+                    Button("Copy Remote Folder Path") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(folder.path, forType: .string)
+                    }
+                }
+            }
+            Divider()
+            Button("New Terminal on \(name)") { model.newTerminal() }
+                .disabled(problem != nil)
+            Button("New Terminal with Options…") { model.showTerminalOptions() }
+            if model.git != nil {
+                Button("Worktrees on \(name)") {
+                    model.executionWorktrees.isExpanded = true
+                    model.showWorktrees()
+                }
+                .disabled(problem != nil)
+            }
+            Button("Send to \(name)…") { model.showHostTransfer(to: hostID) }
+                .disabled(problem != nil)
+            Divider()
+            RunOnMenu(window: model)
+            Button("Host Settings…") { model.showHostSettings() }
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: problem == nil ? "server.rack" : "exclamationmark.triangle")
+                    .font(.system(size: 11, weight: .medium))
+                Text(name)
+                    .font(.system(size: 12, weight: .medium))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .frame(maxWidth: 120, alignment: .leading)
+            }
+            .foregroundStyle(problem == nil ? Color.accentColor : Color.orange)
+        }
+        .menuStyle(.button)
+        .menuIndicator(.hidden)
+        .buttonStyle(FlatToolbarButtonStyle(flexibleWidth: true, elevatesWhenPressed: true))
+        .fixedSize()
+        .help(problem ?? "Tasks and terminals run on \(name). Click for terminals, worktrees and other hosts.")
+        .accessibilityLabel("Execution host \(name)")
+        .accessibilityIdentifier("PreTitlebarHostButton")
     }
 }
 

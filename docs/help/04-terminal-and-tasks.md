@@ -101,6 +101,8 @@ In a task popup, **Run** and **Rerun** show output in place. **Edit Task** and *
 - **Current Workspace** runs in your folder and works without Git.
 - **Worktree** (Git projects only) runs each task in an isolated copy of the repository. Remote tasks always run in a worktree on the host.
 
+While **Run on** is set to a host, the title bar shows a button with the host's name. It marks where work runs, not whether the host is reachable right now. Click it to see the remote folder (for a project cloned from that host), open a terminal there, see its worktrees, send the project, switch **Run on**, or open **Settings → Hosts**.
+
 The choice is remembered per workspace on this Mac only. When you clone a repository from an execution host with **Use this execution host after cloning** on, **Run on** starts on that host and remote terminals default to its original folder. Local Mac tasks and terminals continue to work offline.
 
 To change it for one run, choose **Run Task with Options…**. Pick the task, the host and the isolation, check the destination shown, then click **Run**. Your workspace choice stays as it was.
