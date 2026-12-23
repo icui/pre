@@ -11,9 +11,15 @@ import PreGit
 /// Workspace › Host Worktrees… on iPad: the copies this project has on each execution host.
 @MainActor
 final class IPadHostWorktrees: ObservableObject, Identifiable {
+    let root: URL
     let models: [(id: UUID, model: ManagedWorktreesModel)]
 
     init(folder: URL, hosts: HostsModel) {
+        #if canImport(PreGit)
+        root = (try? EmbeddedGitTransfer.repositoryRoot(folder)) ?? folder
+        #else
+        root = folder
+        #endif
         models = hosts.list.hosts.map { host in
             (host.id, ManagedWorktreesModel(source: HostWorktreeSource(host: host, backend: hosts.backend) {
                 #if canImport(PreGit)
@@ -42,7 +48,8 @@ struct IPadHostWorktreesSheet: View {
                 }
                 ForEach(worktrees.models, id: \.id) { entry in
                     Section {
-                        ManagedWorktreesList(model: entry.model) { worktree in
+                        ManagedWorktreesList(model: entry.model, root: worktrees.root, drafts: { model.unsavedDrafts(in: worktrees.root) },
+                                             onApply: { model.refreshContents() }) { worktree in
                             if worktree.problem == nil {
                                 Button("Open Terminal Here…") {
                                     dismiss()

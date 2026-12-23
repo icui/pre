@@ -29,6 +29,10 @@ enum HostProbe {
         Task { @MainActor in
             do {
                 try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                if mode == "retrieval" {
+                    try checkRetrieval()
+                    return
+                }
                 let key = try DeviceSSHKey.loadOrCreate()
                 switch mode {
                 case "key":
@@ -44,6 +48,43 @@ enum HostProbe {
                 try? Data("{\"error\": \"\(error)\"}".utf8).write(to: folder.appending(path: "result.json"))
             }
         }
+    }
+
+    /// Device-side file and receipt behavior, independent of host authentication.
+    private static func checkRetrieval() throws {
+        let scratch = folder.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: scratch) }
+        try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
+        let local = scratch.appending(path: "file")
+        let missing = scratch.appending(path: "deleted")
+        let original = Data("one\ntwo\nthree\n".utf8)
+        let newer = Data("one\ntwo\nlocal\n".utf8)
+        try newer.write(to: local)
+        try original.write(to: missing)
+        var result = WorktreeChanges(baseline: "base", revision: "first")
+        result.files["file"] = .init(before: original, after: Data("host\ntwo\nthree\n".utf8))
+        result.files["added"] = .init(before: nil, after: original, afterExecutable: true)
+        result.files["deleted"] = .init(before: original, after: nil)
+        result.files["../outside"] = .init(before: nil, after: original)
+        func preview() throws -> ChangeRetrieval {
+            try ChangeRetrieval(result: result, root: scratch, drafts: [:], key: "probe", position: 0, storage: scratch)
+        }
+        let first = try preview()
+        try first.apply(["file"], latest: result, drafts: [:])
+        guard try Data(contentsOf: local) == Data("host\ntwo\nlocal\n".utf8) else {
+            throw GitSnapshot.Failure.refused("Merge lost local edits.")
+        }
+        try newer.write(to: local)
+        let resumed = try preview()
+        guard resumed.items.map(\.id) == ["added", "deleted"] else {
+            throw GitSnapshot.Failure.refused("Unexpected remaining paths.")
+        }
+        try resumed.apply(["added", "deleted"], latest: result, drafts: [:])
+        guard try Data(contentsOf: local) == newer, !FileManager.default.fileExists(atPath: missing.path),
+              try Data(contentsOf: scratch.appending(path: "added")) == original,
+              (try FileManager.default.attributesOfItem(atPath: scratch.appending(path: "added").path)[.posixPermissions] as? Int ?? 0) & 0o100 != 0,
+              try preview().items.isEmpty else { throw GitSnapshot.Failure.refused("Unexpected retrieval result.") }
+        try Data("retrieval and executable mode passed".utf8).write(to: folder.appending(path: "retrieval.txt"))
     }
 
     private static func run(_ key: SSHClientKey) async throws {

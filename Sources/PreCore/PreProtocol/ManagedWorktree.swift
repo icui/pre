@@ -2,6 +2,7 @@ import Foundation
 
 /// One run that worked in a managed worktree.
 public struct WorktreeUse: Codable, Equatable, Hashable, Sendable {
+    public var approvedBaseline: CommitID?
     public let run: ProcessRunID
     public let label: String
     public let started: Date
@@ -25,6 +26,7 @@ public struct ManagedWorktreeStatus: Codable, Equatable, Sendable, Identifiable 
     /// Its current HEAD, or nil before the first commit.
     public var head: CommitID?
     public var headSubject: String?
+    public var savedResults: [ProcessRunID] = []
     public var uses: [WorktreeUse]
     /// A run or a shell holds a lease on it.
     public var inUse: Bool

@@ -34,7 +34,7 @@ final class ChatComposer: ObservableObject {
 /// Chats in a window (PLAN step 17): starting, sending, streaming, stopping and finishing.
 /// A writable turn's pre-run snapshot and the paths its agent reported editing.
 struct RunStart {
-    let snapshot: RunSnapshot
+    let snapshot: DirectComparison
     var reported: Set<String> = []
     /// Paths another chat's overlapping run reported editing; left out of this run's review
     /// unless this run reported them too.
@@ -812,12 +812,8 @@ extension WorkspaceWindowModel {
         let snapshotRoot = mainFolder
         chatTasks[id] = Task { [weak self] in
             if let root = snapshotRoot, let self, self.runStarts[id] == nil {
-                let previous = self.lastRunSnapshot
-                let start = await Task.detached(priority: .userInitiated) {
-                    RunSnapshot.capture(root: root, reusing: previous)
-                }.value
+                let start = await DirectComparison.begin(root: root)
                 guard !Task.isCancelled else { return }
-                self.lastRunSnapshot = start
                 self.runStarts[id] = RunStart(snapshot: start)
             }
             // A pinned Codex skill resolves only once Codex has listed its skills (for example the
@@ -938,18 +934,10 @@ extension WorkspaceWindowModel {
     func finishRun(_ id: SmartEntry.ID) async -> Bool {
         guard let start = runStarts.removeValue(forKey: id) else { return false }
         for other in runStarts.keys { runStarts[other]?.reportedElsewhere.formUnion(start.reported) }
-        let root = start.snapshot.root
-        let previous = lastRunSnapshot ?? start.snapshot
-        let end = await Task.detached(priority: .userInitiated) {
-            RunSnapshot.capture(root: root, reusing: previous)
-        }.value
-        lastRunSnapshot = end
+        let review = await start.snapshot.review(reported: start.reported)
         let elsewhere = runStarts.values.reduce(start.reportedElsewhere) { $0.union($1.reported) }
-        let changes = await Task.detached(priority: .userInitiated) {
-            start.snapshot.changes(to: end, reported: start.reported)
-                .filter { $0.isReported || !elsewhere.contains($0.path) }
-        }.value
-        chats.update(id) { $0.addReview(changes: changes, isTruncated: end.isTruncated) }
+        let changes = review.changes.filter { $0.isReported || !elsewhere.contains($0.path) }
+        chats.update(id) { $0.addReview(changes: changes, isTruncated: review.isTruncated, changesUnavailable: review.changesUnavailable) }
         return !changes.isEmpty
     }
 
@@ -2232,8 +2220,8 @@ private struct RunReviewCard: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
                 let count = review.changes.count
-                Label("Changed \(count) \(count == 1 ? "file" : "files")",
-                      systemImage: review.isReviewed ? "checkmark.circle" : "plus.forwardslash.minus")
+                Label(review.changesUnavailable ? "Changes unavailable" : "Changed \(count) \(count == 1 ? "file" : "files")",
+                      systemImage: review.changesUnavailable ? "exclamationmark.triangle" : review.isReviewed ? "checkmark.circle" : "plus.forwardslash.minus")
                     .font(.callout.weight(.medium))
                     .lineLimit(1)
                 if review.isReviewed {
@@ -2242,12 +2230,15 @@ private struct RunReviewCard: View {
                         .foregroundStyle(.paneSecondary)
                 }
                 Spacer(minLength: 8)
-                reviewInMenu
+                if !review.changesUnavailable { reviewInMenu }
             }
             ForEach(review.changes) { change in
                 fileRow(change)
             }
-            if review.isTruncated {
+            if review.changesUnavailable {
+                Text("Pre couldn’t compare the workspace after this turn. Check your files for edits.")
+                    .font(.caption).foregroundStyle(.paneSecondary)
+            } else if review.isTruncated {
                 Text("The folder has more than 20,000 files; changes past those weren’t checked.")
                     .font(.caption).foregroundStyle(.paneSecondary)
             }
@@ -2274,14 +2265,14 @@ private struct RunReviewCard: View {
     private var actionsFooter: some View {
         let open = review.changes.filter { !review.revertedPaths.contains($0.path) }
         let commitRepo: GitWorkspace? = {
-            guard let repo = window.git,
+            guard !review.changesUnavailable, let repo = window.git,
                   (isLatest && !repo.status.changes.isEmpty) || state.showCommitPopover else { return nil }
             return repo
         }()
         let previous = window.chats.session(chatID)?.review(before: review.id)
         if !open.isEmpty || !review.isReviewed || commitRepo != nil || previous != nil {
             HStack(spacing: 8) {
-                if let previous {
+                if let previous, !previous.changesUnavailable, !review.changesUnavailable {
                     Button("Stack Previous") {
                         window.stackPreviousRun(review.id, chatID: chatID)
                     }
@@ -2715,7 +2706,7 @@ struct RunChangeDiffView: View {
                 .padding(.vertical, 8)
                 Divider()
                 if change.hunks.isEmpty {
-                    Text(change.hasDiff ? "No textual differences." : "Binary or over 1 MB, so the earlier version wasn’t kept.")
+                    Text(change.hasDiff ? "No textual differences." : "A text version wasn’t available for this comparison.")
                         .font(.callout)
                         .foregroundStyle(.paneSecondary)
                         .padding(12)

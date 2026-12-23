@@ -155,6 +155,7 @@ public struct ManagedWorktrees: Sendable {
             for name in names where name.hasSuffix(".json") {
                 guard let record = Self.read(String(name.dropLast(5)), in: container) else { return nil }
                 needed.insert(record.baseline.snapshot.value)
+                needed.formUnion(record.uses.compactMap { $0.approvedBaseline?.value })
             }
         }
         return needed
@@ -221,9 +222,9 @@ public struct ManagedWorktrees: Sendable {
         guard let record = record(id) else { throw ManagedWorktreeError.unknown(id) }
         guard let lease = WorktreeLease.take(on: record.path) else { throw ManagedWorktreeError.inUse(id) }
         try update(id) { record in
-            // Enough to find recent runs without the record growing for as long as it's kept.
-            while record.uses.count >= 100, let old = record.uses.firstIndex(where: { $0.ended != nil }) { record.uses.remove(at: old) }
-            record.uses.append(WorktreeUse(run: run, label: label, started: Self.now()))
+            var use = WorktreeUse(run: run, label: label, started: Self.now())
+            use.approvedBaseline = record.baseline.snapshot
+            record.uses.append(use)
         }
         return lease
     }
@@ -286,6 +287,11 @@ public struct ManagedWorktrees: Sendable {
                                            openedOutside: record.openedOutside, awaitingReview: record.awaitingReview)
         do {
             try await verify(record)
+            if status.uses.contains(where: { $0.ended != nil }) {
+                let refs = try await git.text(["for-each-ref", "--format=%(refname)", "refs/pre/results/"], in: checkout)
+                let available = Set(refs.split(separator: "\n").map(String.init))
+                status.savedResults = status.uses.map(\.run).filter { available.contains("refs/pre/results/\($0)") }
+            }
             status.head = await head(of: record)
             status.headMoved = status.head != record.baseline.head
             if let head = status.head { status.headSubject = try? await git.text(["log", "-1", "--format=%s", head.value], in: record.path) }
@@ -418,6 +424,9 @@ public struct ManagedWorktrees: Sendable {
 
     /// Drop the record and what only it needed, then the managed folders once they're empty.
     private func forget(_ record: RunWorktree) async {
+        for use in record.uses {
+            _ = try? await git.data(["update-ref", "-d", "refs/pre/results/\(use.run)"], in: checkout)
+        }
         _ = try? await git.data(["update-ref", "-d", Self.baselineRef(record.id)], in: checkout)
         unlink(record.path + ".json")
         unlink(record.path + ".lock")
@@ -469,5 +478,89 @@ public enum WorktreeFiles {
         guard let resolved = realpath(path, nil) else { return nil }
         defer { free(resolved) }
         return String(cString: resolved)
+    }
+}
+
+extension ManagedWorktrees {
+    public func saveResult(_ run: ProcessRunID, in id: String) async throws {
+        guard let record = record(id) else { throw ManagedWorktreeError.unknown(id) }
+        try await verify(record)
+        let tree = try await GitBaselines.workingTree(at: record.path, head: await head(of: record), untracked: .all, git: git)
+        let commit = try await git.text(["commit-tree", tree, "-p", record.baseline.snapshot.value, "-m", "Pre result \(run)"],
+                                        in: checkout, environment: GitBaselines.identity)
+        _ = try await git.data(["update-ref", "refs/pre/results/\(run)", commit], in: checkout)
+    }
+
+    public func changes(_ id: String, run: ProcessRunID?) async throws -> WorktreeChanges {
+        guard let record = record(id), let lease = WorktreeLease.take(on: record.path) else {
+            throw ManagedWorktreeError.unknown(id)
+        }
+        defer { withExtendedLifetime(lease) {} }
+        try await verify(record)
+        var base = record.baseline.snapshot.value
+        let tree: String
+        if let run {
+            guard let approved = record.uses.first(where: { $0.run == run })?.approvedBaseline else {
+                throw ManagedWorktreeError.unknown(id)
+            }
+            base = approved.value
+            tree = try await git.text(["rev-parse", "--verify", "refs/pre/results/\(run)^{tree}"], in: checkout)
+        } else {
+            tree = try await GitBaselines.workingTree(at: record.path, head: await head(of: record), untracked: .all, git: git)
+        }
+        return try await GitBaselines.changes(from: base, to: tree, in: checkout, git: git)
+    }
+}
+
+extension GitBaselines {
+    /// The blob contains a Git LFS reference, not the bytes of the working file.
+    public static func isLFSPointer(_ data: Data) -> Bool {
+        data.starts(with: "version https://git-lfs.github.com/spec/v1".utf8)
+            || data.starts(with: "version https://hawser.github.com/spec/v1".utf8)
+    }
+
+    public struct FilePair: Sendable {
+        public let path: String
+        public let modes: [String]
+        public let hashes: [String]
+
+        public var regular: Bool { modes.allSatisfy { ["100644", "000000", "100755"].contains($0) } }
+    }
+
+    /// List paths before deciding which versions can be displayed locally or sent over the wire.
+    public static func filePairs(from base: String, to tree: String, in checkout: String, git: GitRunner) async throws -> [FilePair] {
+        let raw = try await git.data(["diff-tree", "--raw", "--no-abbrev", "--no-renames", "-r", "-z", base, tree], in: checkout)
+        var fields = raw.split(separator: 0).makeIterator()
+        var pairs: [FilePair] = []
+        while let header = fields.next(), let bytes = fields.next() {
+            let parts = String(decoding: header, as: UTF8.self).dropFirst().split(separator: " ")
+            guard parts.count == 5, let path = String(data: bytes, encoding: .utf8), !isPrivate(path) else { continue }
+            pairs.append(FilePair(path: path, modes: parts.prefix(2).map(String.init), hashes: parts[2...3].map(String.init)))
+        }
+        return pairs
+    }
+
+    public static func changes(from base: String, to tree: String, in checkout: String, git: GitRunner) async throws -> WorktreeChanges {
+        var result = WorktreeChanges(baseline: base, revision: tree)
+        var remaining = 1_500_000
+        for pair in try await filePairs(from: base, to: tree, in: checkout, git: git) {
+            guard pair.regular, WorktreeChanges.allowed(pair.path),
+                  result.files.count < 500 else { result.skipped += 1; continue }
+            var versions = [Data?]()
+            for hash in pair.hashes {
+                if hash.allSatisfy({ $0 == "0" }) { versions.append(nil); continue }
+                let size = try await git.text(["cat-file", "-s", String(hash)], in: checkout)
+                guard let count = Int(size), count <= min(remaining, 512 * 1024) else { break }
+                let data = try await git.data(["cat-file", "blob", String(hash)], in: checkout)
+                guard !isLFSPointer(data), !data.contains(0), let text = String(data: data, encoding: .utf8),
+                      !text.contains("PRIVATE KEY-----") else { break }
+                remaining -= data.count
+                versions.append(data)
+            }
+            guard versions.count == 2 else { result.skipped += 1; continue }
+            result.files[pair.path] = .init(before: versions[0], after: versions[1],
+                                            beforeExecutable: pair.modes[0] == "100755", afterExecutable: pair.modes[1] == "100755")
+        }
+        return result
     }
 }

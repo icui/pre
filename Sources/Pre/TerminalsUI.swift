@@ -81,6 +81,21 @@ extension WorkspaceWindowModel {
         terminalControllers[id] = controller
         observeChatSelection(controller)
         controller.view.optionAsMetaKey = settings.bool(for: .terminalOptionAsMeta)
+        if let record = ManagedWorktrees.record(at: session.workingDirectory.path),
+           let manager = worktreeManager, record.project == manager.project {
+            let run = ProcessRunID()
+            do {
+                try RunWorktreeLeases.shared.acquire(record, manager: manager, runID: run, label: session.title)
+                controller.isolatedRun = run
+            } catch {
+                presentRunError(title: "Open Terminal", message: error.localizedDescription)
+                closeTerminal(id)
+                return
+            }
+        } else if let root = mainFolder, session.workingDirectory.path == root.path ||
+            session.workingDirectory.path.hasPrefix(root.path + "/") {
+            controller.direct.window = self
+        }
         controller.start(launch, pollsForeground: session.command == nil)
     }
 

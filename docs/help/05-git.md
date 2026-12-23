@@ -182,3 +182,13 @@ Each row shows whether the copy is in use, how many files changed, and whether i
 A copy in use can't be removed or turned into a regular worktree. Stop its tasks and close its terminals and window first. Pre only cleans up a copy with no changes, staged or not, that nobody uses, kept or needs to review. A copy where you saved a chat, tasks or settings stays too. If Pre can't confirm that it made a copy, for example because the project's Git data is missing, it leaves the copy alone.
 
 The folder button beside the heading chooses where new copies go. Pre makes its own `<project>-worktrees` folder inside the one you choose. Existing copies stay where they are.
+
+### Retrieve Changes
+
+On Mac, open **Worktrees → Execution Worktrees**. On iPad, open **Workspace → Host Worktrees**. Choose **… → Retrieve Changes** beside a copy.
+
+Choose a finished run for its saved result, or **Current worktree** to include later edits. Review the text diffs, select files and choose **Apply Selected**. Cancel leaves your files alone. A rename appears as a deletion and an addition. Select both to move the file. A script can show **Make executable** or **Remove execute permission** even if its text hasn’t changed.
+
+Pre merges independent edits and leaves conflicts and unsaved files alone. Save or resolve them locally and retrieve again. If the preview goes stale, reopen it. Pre remembers accepted versions on this device, so you can return for other files and newer edits. Staging, commits and pushes stay local.
+
+Private paths, links, Git LFS pointers, binary files and oversized changes are omitted. Check generated files before selecting them.

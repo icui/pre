@@ -19,6 +19,10 @@ private final class LocalWorktreeSource: ManagedWorktreeSource {
         return manager
     }
 
+    func changes(_ id: String, run: ProcessRunID?) async throws -> WorktreeChanges {
+        try await manager().changes(id, run: run)
+    }
+
     func list() async throws -> [ManagedWorktreeStatus] {
         try await manager().statuses().map { status in
             var status = status
@@ -102,6 +106,12 @@ struct ExecutionWorktreesSection: View {
         self.openWindow = openWindow
     }
 
+    private func drafts() -> [String: Data] {
+        WorkspaceRegistry.shared.windows.reduce(into: [:]) { drafts, window in
+            drafts.merge(window.unsavedDrafts(in: repo.root)) { first, _ in first }
+        }
+    }
+
     /// Git lists them and Pre locked them, but no readable record says whose they are.
     private var unaccounted: [GitWorktree] {
         repo.worktrees.filter { worktree in
@@ -135,7 +145,7 @@ struct ExecutionWorktreesSection: View {
                 if state.isExpanded { locationMenu }
             }
             if state.isExpanded {
-                ManagedWorktreesList(model: state.localModel(for: window)) { localActions($0) }
+                ManagedWorktreesList(model: state.localModel(for: window), root: repo.root, drafts: drafts) { localActions($0) }
                 ForEach(unaccounted) { worktree in
                     WorktreeRow(worktree: worktree, repo: repo, model: window, isCurrent: false,
                                 isOpenWindow: WorkspaceRegistry.shared.isOpenResolvedPath(worktree.path),
@@ -144,7 +154,7 @@ struct ExecutionWorktreesSection: View {
                 }
                 ForEach(hosts.list.hosts) { host in
                     Divider()
-                    ManagedWorktreesList(model: state.hostModel(host, for: window)) { worktree in
+                    ManagedWorktreesList(model: state.hostModel(host, for: window), root: repo.root, drafts: drafts) { worktree in
                         if worktree.problem == nil {
                             Button("Open Terminal Here…") { window.showTerminalOptions(hostID: host.id, joining: worktree.id) }
                         }

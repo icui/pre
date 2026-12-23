@@ -3,17 +3,18 @@
   "blockerNote" : "",
   "blockerStepIDs" : [
     "8",
-    "7"
+    "7",
+    "36"
   ],
-  "completionCheck" : "With fixtures test local Mac folders with and without Git and Git-backed runs from both clients. Detach before completion. Verify earlier edits excluded, unreported shell or manual edits marked observed and concurrent chats attributed correctly. Check stopped and failed turns, diff navigation, search, attachments and Review with the final reply. Verify direct edits show no Apply action and newer edits survive revert. Compare the same file changes across direct and isolated runs.",
+  "completionCheck" : "With fixtures test local Mac folders with and without Git and Git-backed runs from both clients. Detach before completion. Verify earlier edits excluded, unreported shell or manual edits marked observed and concurrent chats attributed correctly. Check stopped and failed turns, diff navigation, search, attachments and Review with the final reply. Verify reopening a retained worktree and retrieving later edits preserves the original Changed Files card.",
   "id" : "29",
-  "instruction" : "Use one change set for direct and isolated work, tasks, terminals, agents and manual retrieval. Record before and result versions, added, modified and deleted paths, attribution and conflict information. Use private Git objects for repositories and retain RunSnapshot for plain local folders. In-place edits are already applied. Offer conflict-aware revert there and never apply them twice.\n\nCapture before each writable turn and after completion, cancellation or failure on the machine doing the work. Retain the exact before and after state for review. Preserve file counts, additions, deletions, per-chat attribution and observed changes. Distinguish the initial transfer baseline from the baseline for later turns. Capture on the executing machine even while detached. Treat edits by other tools in a shared directory as observed unless attributed to another chat.",
+  "instruction" : "Reuse the change sets and review operations from step 36 for direct and isolated agent turns. Keep final turn results immutable.\n\nCapture before each writable turn and after completion, cancellation or failure on the machine doing the work. Retain the exact before and after state for review. Preserve file counts, additions, deletions, per-chat attribution and observed changes. Distinguish the initial transfer baseline from the baseline for later turns. Capture on the executing machine even while detached. Treat edits by other tools in a shared directory as observed unless attributed to another chat.",
   "notes" : "A remote card describes the execution copy. Opening a diff must not apply it locally. Edits on the host after the turn belong to a later retrieval.",
   "order" : 82,
   "priority" : "normal",
   "schemaVersion" : 1,
   "status" : "todo",
-  "title" : "[Deep] Share change sets and preserve per-turn Changed Files review",
-  "updatedAt" : "2026-12-18T21:44:17.981Z",
+  "title" : "[Deep] Connect shared change sets to per-turn Changed Files review",
+  "updatedAt" : "2026-12-23T14:55:50.534Z",
   "updatedBy" : "agent:codex"
 }

@@ -423,3 +423,230 @@ struct RunWorktreeTests {
         #expect(read("notes.txt", in: parent) == "mine\n")
     }
 }
+
+extension RunWorktreeTests {
+    @Test func retrieveSubsetAndResume() async throws {
+        defer { try? FileManager.default.removeItem(at: scratch) }
+        try await makeRepository()
+        let record = try await prepare()
+        let run = ProcessRunID()
+        let lease = try manager.begin(run, label: "build", in: record.id)
+        defer { withExtendedLifetime(lease) {} }
+        try write("first\n", "staged.txt", in: record.folder)
+        try write("added", "created", in: record.folder)
+        try write("secret", ".env", in: record.folder)
+        try await manager.saveResult(run, in: record.id)
+        manager.end(run, in: record.id)
+        let first = try await manager.changes(record.id, run: run)
+        #expect(first.files[".env"] == nil)
+        let review = try ChangeRetrieval(result: first, root: repo, drafts: [:], key: record.id, position: 0, storage: scratch)
+        try review.apply(["staged.txt"], latest: first, drafts: [:])
+        #expect(read("staged.txt", in: repo) == "first\n")
+        #expect(read("created", in: repo) == nil)
+        #expect(try await git("show", ":staged.txt") == "staged\n")
+        try write("local\n", "staged.txt")
+        try write("second\n", "created", in: record.folder)
+        let next = try await manager.changes(record.id, run: nil)
+        #expect(try await manager.changes(record.id, run: run) == first)
+        let remaining = try ChangeRetrieval(result: next, root: repo, drafts: [:], key: record.id, position: 1, storage: scratch)
+        #expect(remaining.items.map(\.id) == ["created"])
+        #expect(throws: (any Error).self) { try remaining.apply(["created"], latest: first, drafts: [:]) }
+        #expect(throws: (any Error).self) { try remaining.apply(["created"], latest: next, drafts: ["created": Data()]) }
+        try remaining.apply(["created"], latest: next, drafts: [:])
+        #expect(read("created", in: repo) == "second\n")
+        #expect(read("staged.txt", in: repo) == "local\n")
+    }
+}
+
+extension RunWorktreeTests {
+    @Test func directAndIsolatedVersions() async throws {
+        defer { try? FileManager.default.removeItem(at: scratch) }
+        try await makeRepository()
+        try write("1\n2\n3\n", "draft.txt")
+        let start = await DirectComparison.begin(root: repo)
+        let record = try await prepare()
+        for folder in [record.folder, repo] {
+            try write("first\n2\n3\n", "draft.txt", in: folder)
+            try FileManager.default.moveItem(at: folder.appending(path: "staged.txt"), to: folder.appending(path: "renamed"))
+        }
+        let direct = await start.review()
+        let result = try await manager.changes(record.id, run: nil)
+        #expect(Set(direct.changes.map(\.path)) == Set(result.files.keys))
+        let change = try #require(direct.changes.first { $0.path == "draft.txt" })
+        try write("first\n2\nlast\n", "draft.txt")
+        try RunRevertPlan.make(for: change, root: repo).apply(root: repo)
+        #expect(read("draft.txt", in: repo) == "1\n2\nlast\n")
+        let review = try ChangeRetrieval(result: result, root: repo, drafts: [:], key: record.id, position: 0, storage: scratch)
+        try review.apply(["draft.txt"], latest: result, drafts: [:])
+        #expect(read("draft.txt", in: repo) == "first\n2\nlast\n")
+    }
+}
+
+extension RunWorktreeTests {
+    @Test func retrievalRefusesOverlapsEscapesAndStaleFiles() async throws {
+        defer { try? FileManager.default.removeItem(at: scratch) }
+        try await makeRepository()
+        let record = try await prepare()
+        try write("remote\n", "draft.txt", in: record.folder)
+        try write("other\n", "staged.txt", in: record.folder)
+        try write("extra\n", "nested/file", in: record.folder)
+        try write("local\n", "draft.txt")
+        try FileManager.default.createSymbolicLink(at: repo.appending(path: "nested"), withDestinationURL: scratch)
+        let result = try await manager.changes(record.id, run: nil)
+        let review = try ChangeRetrieval(result: result, root: repo, drafts: [:], key: record.id, position: 0, storage: scratch)
+        #expect(review.items.filter { $0.warning != nil }.map(\.id) == ["draft.txt", "nested/file"])
+        #expect(throws: (any Error).self) { try review.apply(["nested/file"], latest: result, drafts: [:]) }
+        #expect(read("file", in: scratch) == nil)
+        try write("after preview\n", "staged.txt")
+        #expect(throws: (any Error).self) { try review.apply(["staged.txt"], latest: result, drafts: [:]) }
+        #expect(read("staged.txt", in: repo) == "after preview\n")
+        #expect(read("draft.txt", in: repo) == "local\n")
+        try await manager.remove(record.id, discardingChanges: true)
+        await #expect(throws: ManagedWorktreeError.unknown(record.id)) { try await manager.changes(record.id, run: nil) }
+    }
+}
+
+extension RunWorktreeTests {
+    @Test func directReviewKeepsLocalPathsAndUnavailableVersions() async throws {
+        defer { try? FileManager.default.removeItem(at: scratch) }
+        for gitFolder in [false, true] {
+            if gitFolder { try await makeRepository() }
+            let start = await DirectComparison.begin(root: repo)
+            let mark = gitFolder ? "git" : "plain"
+            try write(mark, ".env.example")
+            try write(mark, ".config/settings")
+            try write(mark, "Credentials/sample")
+            try write(String(repeating: mark, count: gitFolder ? 210_000 : 120_000), "app.lock")
+            try write(mark + "\0", "image.png")
+            try write(String(repeating: mark, count: 400_000), "large")
+            let review = await start.review(reported: ["image.png"])
+            #expect(!review.isTruncated)
+            let files = Dictionary(uniqueKeysWithValues: review.changes.map { ($0.path, $0) })
+            for path in [".env.example", ".config/settings", "Credentials/sample", "app.lock"] {
+                #expect(files[path]?.hasDiff == true)
+            }
+            #expect(files["image.png"]?.isReported == true)
+            #expect(files["image.png"]?.after == .unavailable)
+            #expect(files["large"]?.after == .unavailable)
+        }
+    }
+
+    @Test func savedRunWaitsForShutdownAndKeepsExecutableChanges() async throws {
+        defer { try? FileManager.default.removeItem(at: scratch) }
+        try await makeRepository()
+        let record = try await prepare()
+        let leases = RunWorktreeLeases()
+        let id = ProcessRunID()
+        try leases.acquire(record, manager: manager, runID: id, label: "task")
+        let path = "scripts/deploy.sh"
+        let script = record.folder.appending(path: path)
+        let changed = record.folder.appending(path: "draft.txt")
+        let shutdown = Task {
+            do {
+                try write("echo done\n", path, in: record.folder)
+                for file in [script, changed] {
+                    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: file.path)
+                }
+            } catch { Issue.record(error) }
+        }
+        leases.release(id, capture: true, after: shutdown)
+        #expect(leases.pendingCaptures(in: record.folder).count == 1)
+        await leases.waitForCaptures()
+        #expect(!leases.hasPendingCaptures)
+        #expect(try await manager.statuses().first?.savedResults == [id])
+        try write("rerun", path, in: record.folder)
+        let snapshot = try await manager.changes(record.id, run: id)
+        let result = try JSONDecoder().decode(WorktreeChanges.self, from: JSONEncoder().encode(snapshot))
+        let review = try ChangeRetrieval(result: result, root: repo, drafts: [:], key: record.id, position: 1, storage: scratch)
+        #expect(review.items.filter { $0.modeChange != nil }.count == 2)
+        try review.apply([path, "draft.txt"], latest: result, drafts: [:])
+        #expect(read(path, in: repo) == "echo done\n")
+        for name in [path, "draft.txt"] {
+            #expect(FileManager.default.isExecutableFile(atPath: repo.appending(path: name).path))
+        }
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: changed.path)
+        let later = try await manager.changes(record.id, run: nil)
+        let update = try ChangeRetrieval(result: later, root: repo, drafts: [:], key: record.id, position: 1, storage: scratch)
+        try update.apply(["draft.txt"], latest: later, drafts: [:])
+        #expect(!FileManager.default.isExecutableFile(atPath: repo.appending(path: "draft.txt").path))
+    }
+}
+
+extension RunWorktreeTests {
+    @Test func directNestedRepositoryReview() async throws {
+        defer { try? FileManager.default.removeItem(at: scratch) }
+        try await makeRepository()
+        let child = repo.appending(path: "nested")
+        try await git("init", "-q", "nested")
+        try write("before\n", "nested/file")
+        try await git("add", "file", in: child)
+        try await git("commit", "-qm", "nested", in: child)
+        try await git("add", "nested")
+        let start = await DirectComparison.begin(root: repo)
+        try write("after\n", "nested/file")
+        let review = await start.review(reported: ["nested/file"])
+        let change = try #require(review.changes.first)
+        #expect(change.path == "nested/file" && change.isReported)
+        #expect(change.before == .text("before\n"))
+        #expect(change.after == .text("after\n"))
+        try RunRevertPlan.make(for: change, root: repo).apply(root: repo)
+        #expect(read("nested/file", in: repo) == "before\n")
+    }
+
+    @Test func failedFinalComparisonLeavesReviewCard() async throws {
+        defer { try? FileManager.default.removeItem(at: scratch) }
+        try await makeRepository()
+        let start = await DirectComparison.begin(root: repo)
+        try await git("init", "-q", "new")
+        try write("new", "new/file")
+        let review = await start.review()
+        #expect(review.changesUnavailable && !review.isTruncated)
+        var chat = ChatSession(id: "chat:1", title: "test", provider: .claude)
+        chat.send(ChatDraft(text: "edit"))
+        chat.apply(.turnCompleted(summary: nil, usage: nil))
+        chat.addReview(changes: review.changes, changesUnavailable: review.changesUnavailable)
+        #expect(chat.reviews.first?.changesUnavailable == true)
+        #expect(chat.run.badge == .review)
+    }
+
+    @Test func lfsPointersNeverRestoredOrRetrieved() async throws {
+        defer { try? FileManager.default.removeItem(at: scratch) }
+        try await makeRepository()
+        let pointer = "version https://git-lfs.github.com/spec/v1\noid sha256:" + String(repeating: "a", count: 64) + "\nsize 5000\n"
+        try write(pointer, "logo.png")
+        let start = await DirectComparison.begin(root: repo)
+        try FileManager.default.removeItem(at: repo.appending(path: "logo.png"))
+        let review = await start.review()
+        let change = try #require(review.changes.first)
+        #expect(change.path == "logo.png" && change.before == .unavailable)
+        #expect(RunRevertPlan.make(for: change, root: repo).action() == nil)
+        let record = try await prepare()
+        try write(pointer, "logo.png", in: record.folder)
+        let result = try await manager.changes(record.id, run: nil)
+        #expect(result.skipped == 1 && result.files["logo.png"] == nil)
+    }
+
+    @Test func directBatchManyFiles() async throws {
+        defer { try? FileManager.default.removeItem(at: scratch) }
+        try await makeRepository()
+        for i in 0..<2_000 { try write("old \(i)\n", "file-\(i)") }
+        let start = await DirectComparison.begin(root: repo)
+        for i in 0..<2_000 { try write("new \(i)\n", "file-\(i)") }
+        try write("", "empty")
+        try write("no newline", "no-newline")
+        try write("a\0b\nc", "binary")
+        let clock = ContinuousClock()
+        let began = clock.now
+        let review = await start.review()
+        print("2,000 modified files and three additions reviewed in \(began.duration(to: clock.now))")
+        #expect(review.changes.count == 2_003)
+        let files = Dictionary(uniqueKeysWithValues: review.changes.map { ($0.path, $0) })
+        #expect(files["empty"]?.after == .text(""))
+        #expect(files["no-newline"]?.after == .text("no newline"))
+        #expect(files["binary"]?.after == .unavailable)
+        #expect((0..<2_000).allSatisfy { i in
+            let file = files["file-\(i)"]
+            return file?.before == .text("old \(i)\n") && file?.after == .text("new \(i)\n")
+        })
+    }
+}

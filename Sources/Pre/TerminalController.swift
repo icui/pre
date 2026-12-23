@@ -12,6 +12,16 @@ final class TerminalController: NSObject, @preconcurrency LocalProcessTerminalVi
     let id: SmartEntry.ID
     let view: PreTerminalView
     let findState = EditorFindState()
+    let direct = DirectRunReview()
+    var isolatedRun: ProcessRunID?
+    private(set) var shutdown: Task<Void, Never>?
+
+    private func finishIsolatedRun() {
+        if let isolatedRun {
+            RunWorktreeLeases.shared.release(isolatedRun, capture: true, after: shutdown)
+            self.isolatedRun = nil
+        }
+    }
     var supportsUseSelectionForFind: Bool { true }
     let findDisplayName: String?
     /// The foreground job started or ended.
@@ -87,7 +97,28 @@ final class TerminalController: NSObject, @preconcurrency LocalProcessTerminalVi
 
     /// `pollsForeground`: interactive shells report busy while a job holds the foreground;
     /// a command or task terminal is busy until it exits, so it skips the poll.
-    func start(_ launch: TerminalLaunch, pollsForeground: Bool = true) {
+    func start(_ launch: TerminalLaunch, pollsForeground: Bool = true, after captures: [Task<Void, Never>] = []) {
+        if !captures.isEmpty {
+            Task { [weak self] in
+                for capture in captures { await capture.value }
+                guard let self, !isClosing else { return }
+                guard !isStopping else { exited(130); return }
+                launchProcess(launch, pollsForeground: pollsForeground)
+            }
+        } else if let root = direct.window?.mainFolder {
+            Task { [weak self] in
+                let comparison = await DirectComparison.begin(root: root)
+                guard let self, !isClosing else { return }
+                guard !isStopping else { exited(130); return }
+                direct.comparison = comparison
+                launchProcess(launch, pollsForeground: pollsForeground)
+            }
+        } else {
+            launchProcess(launch, pollsForeground: pollsForeground)
+        }
+    }
+
+    private func launchProcess(_ launch: TerminalLaunch, pollsForeground: Bool) {
         view.startProcess(executable: launch.executable, args: launch.arguments,
                           environment: launch.environment, execName: launch.execName,
                           currentDirectory: launch.workingDirectory)
@@ -168,6 +199,7 @@ final class TerminalController: NSObject, @preconcurrency LocalProcessTerminalVi
     func close() {
         guard !isClosing else { return }
         isClosing = true
+        defer { finishIsolatedRun() }
         poll?.invalidate()
         poll = nil
         deferredFindRefreshTask?.cancel()
@@ -187,7 +219,7 @@ final class TerminalController: NSObject, @preconcurrency LocalProcessTerminalVi
         let parentExists = kill(pid, 0) == 0 || errno != ESRCH
         let groupExists = kill(-pid, 0) == 0 || errno != ESRCH
         guard parentExists || groupExists else { return }
-        DispatchQueue.global(qos: .utility).async {
+        shutdown = Task.detached(priority: .utility) {
             var status: Int32 = 0
             var reaped = !parentExists
             for _ in 0..<20 {
@@ -396,6 +428,8 @@ final class TerminalController: NSObject, @preconcurrency LocalProcessTerminalVi
         poll = nil
         guard !isClosing else { return }
         shellPid = 0
+        finishIsolatedRun()
+        direct.finish()
         exited(TerminalExit.code(waitStatus: exitCode ?? 0))
     }
 }
@@ -774,6 +808,7 @@ struct SearchableTerminalView: View {
                 EditorFindBar(buffer: controller, state: findState, title: title)
                 Divider()
             }
+            DirectReviewBar(model: controller.direct)
             TerminalHostView(controller: controller)
                 .id(ObjectIdentifier(controller))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)

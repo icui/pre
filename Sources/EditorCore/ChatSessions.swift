@@ -148,7 +148,7 @@ public struct ChatAttachment: Identifiable, Hashable, Codable, Sendable {
             if change.hasDiff {
                 line += " (+\(change.added) -\(change.removed))"
             } else {
-                line += " (binary or over 1 MB, diff unavailable)"
+                line += " (diff unavailable)"
             }
             if !change.isReported {
                 line += " [observed during this run]"
@@ -630,9 +630,9 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
 
     /// Adds a finished run's changes below the transcript's current end; a run that changed
     /// nothing adds nothing.
-    public mutating func addReview(changes: [RunFileChange], isTruncated: Bool = false) {
-        guard !changes.isEmpty else { return }
-        reviews.append(RunReview(afterMessageID: messages.last?.id, changes: changes, isTruncated: isTruncated))
+    public mutating func addReview(changes: [RunFileChange], isTruncated: Bool = false, changesUnavailable: Bool = false) {
+        guard changesUnavailable || !changes.isEmpty else { return }
+        reviews.append(RunReview(afterMessageID: messages.last?.id, changes: changes, isTruncated: isTruncated, changesUnavailable: changesUnavailable))
         run.hasUnreviewedEdits = true
     }
 

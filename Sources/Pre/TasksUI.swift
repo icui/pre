@@ -539,12 +539,14 @@ extension WorkspaceWindowModel {
         remoteTasks.removeValue(forKey: id)?.detach()
         remoteTaskStates[id] = nil
         remoteTaskNotices[id] = nil
-        if let runID = taskRuns.run(id)?.runID {
-            execution.close(runID)
-            RunWorktreeLeases.shared.release(runID)
+        let controller = taskControllers.removeValue(forKey: id)
+        let runID = taskRuns.run(id)?.runID
+        if let runID { execution.close(runID) }
+        controller?.close()
+        if let runID {
+            RunWorktreeLeases.shared.release(runID, capture: true, after: controller?.shutdown)
             taskOutputs[runID] = nil
         }
-        taskControllers.removeValue(forKey: id)?.close()
     }
 
     /// Starts a remote build on `hostID`, either against a verified clean snapshot (reusing an idle
@@ -1013,12 +1015,14 @@ extension WorkspaceWindowModel {
             // Runs in one folder share a worktree; output and diagnostics stay bound to each run's ID.
             let tree = directWorktrees[folder] ?? Worktree(workspace: workspace.id, host: Self.localHost)
             directWorktrees[folder] = tree
+            if run.worktree == nil { controller.direct.window = self }
             try execution.start(id: runID, in: tree, kind: .task) { [weak self] event in
                 self?.receiveTaskEvent(event, runID: runID)
             } launch: { _, emit in
                 controller.onDataReceived = { emit(.pty(Data($0))) }
                 controller.exited = { emit(.finished(.exited($0))) }
-                controller.start(resolved.launch, pollsForeground: false)
+                let pending = run.worktree.map { RunWorktreeLeases.shared.pendingCaptures(in: $0.folder) } ?? []
+                controller.start(resolved.launch, pollsForeground: false, after: pending)
                 return { [weak controller] in controller?.stop() }
             }
         } catch {
@@ -1043,7 +1047,7 @@ extension WorkspaceWindowModel {
         }
         if case .finished(let outcome) = event {
             taskRuns.finish(runID, outcome: outcome)
-            RunWorktreeLeases.shared.release(runID)
+            RunWorktreeLeases.shared.release(runID, capture: true)
             if let worktree = run.worktree { noteWorktreeRunEnded(run.id, worktree: worktree) }
             refreshStaleProblems(for: run.id)
         }

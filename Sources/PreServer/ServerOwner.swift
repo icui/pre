@@ -363,6 +363,8 @@ public final class ServerOwner {
             // Someone worked here by hand: it stays until they release or remove it.
             try? await store.keep(ProjectStore.worktreeID(worktree), true, in: workspace)
             return .run(info: info)
+        case .reviewWorktree(let id, let run):
+            return .worktreeChanges(try await store.manager(workspace).changes(id, run: run))
         case .worktrees:
             return .worktrees(list: try await store.worktrees(workspace))
         case .keepWorktree(let id, let keep):
@@ -428,7 +430,7 @@ public final class ServerOwner {
         case .upload(let transfer, let chunk):
             try store.append(chunk, to: transfer, in: workspace)
             return .ok
-        case .beginClone, .haves, .importSnapshot, .prepare, .start, .retrieve, .startTerminal, .worktrees, .keepWorktree, .removeWorktree, .promoteWorktree:
+        case .beginClone, .haves, .importSnapshot, .prepare, .start, .retrieve, .startTerminal, .worktrees, .reviewWorktree, .keepWorktree, .removeWorktree, .promoteWorktree:
             throw ServerFailure.invalidRequest(message: "not a synchronous operation")
         case .runs:
             return .runs(list: runs.values.filter { $0.worktree.workspace == workspace }
@@ -516,7 +518,8 @@ public final class ServerOwner {
                 terminals[id] = nil
                 pendingWork += 1
                 Task {
-                    // Edits stay in the worktree, marked for review.
+                    let manager = try? self.store.manager(worktree.workspace)
+                    try? await manager?.saveResult(id, in: ProjectStore.worktreeID(worktree))
                     await self.store.end(id, in: worktree)
                     withExtendedLifetime(lease) {}
                     self.pendingWork -= 1
@@ -783,7 +786,7 @@ extension ServerRequest.Operation {
     var isGitOperation: Bool {
         switch self {
         case .beginClone, .haves, .importSnapshot, .prepare, .start, .retrieve, .startTerminal,
-             .worktrees, .keepWorktree, .removeWorktree, .promoteWorktree: true
+             .worktrees, .reviewWorktree, .keepWorktree, .removeWorktree, .promoteWorktree: true
         default: false
         }
     }

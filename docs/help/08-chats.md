@@ -195,7 +195,9 @@ When an agent that can edit files answers a message, Pre notes the workspace's f
 
 Files the agent changes update in open editors as it works, as with any change on disk. An editor without unsaved edits shows the new text right away, and ⌘Z brings back what it showed before. An editor with unsaved edits keeps them and shows a banner: **Use Disk Version** takes the agent's version (⌘Z brings yours back), and **Keep Mine** keeps your text and saves the agent's version in Pre's Recovered folder. Until you review a run, unreverted files the agent reported editing rank higher among the sidebar's recent entries.
 
-Pre leaves out `.git`, `.pre` and anything your `.gitignore` files ignore. Binary files and files over 1 MB are listed without a diff. Only the first 20,000 files are checked. Cards are saved with the chat, so after Pre restarts each card is still there with its diffs, reverted files and reviewed state.
+Pre leaves out `.git`, `.pre` and anything your `.gitignore` files ignore. Direct reviews include local files such as `.env.example`. Binary files, files over 1 MB and files beyond the 64 MB text budget for each version are listed without a diff. In plain folders and workspaces with nested repositories or submodules, Pre checks up to 20,000 files, including files inside those repositories. Git LFS pointers are listed without a diff and can’t be reverted. Cards are saved with the chat, so after Pre restarts each card is still there with its diffs, reverted files and reviewed state.
+
+If the card says **Changes unavailable**, Pre couldn’t compare the workspace after the turn. Check your files before continuing.
 
 ## One editing chat at a time
 

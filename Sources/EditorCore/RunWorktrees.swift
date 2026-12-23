@@ -112,6 +112,7 @@ public final class RunWorktreeLeases: ObservableObject {
         let lease: WorktreeLease
         let manager: ManagedWorktrees
         let worktree: String
+        let path: String
     }
 
     public static let shared = RunWorktreeLeases()
@@ -122,12 +123,38 @@ public final class RunWorktreeLeases: ObservableObject {
 
     /// Throws when the worktree is gone or being removed; the run must not start then.
     public func acquire(_ record: RunWorktree, manager: ManagedWorktrees, runID: ProcessRunID, label: String) throws {
-        held[runID] = Held(lease: try manager.begin(runID, label: label, in: record.id), manager: manager, worktree: record.id)
+        held[runID] = Held(lease: try manager.begin(runID, label: label, in: record.id), manager: manager, worktree: record.id, path: key(record.folder))
         users[key(record.folder), default: []].append(User(runID: runID, label: label))
     }
 
-    public func release(_ runID: ProcessRunID) {
-        if let ended = held.removeValue(forKey: runID) { ended.manager.end(runID, in: ended.worktree) }
+    private var captures: [ProcessRunID: (path: String, task: Task<Void, Never>)] = [:]
+
+    public var hasPendingCaptures: Bool { !captures.isEmpty }
+
+    public func waitForCaptures() async {
+        while let pending = captures.values.first { await pending.task.value }
+    }
+
+    public func pendingCaptures(in folder: URL) -> [Task<Void, Never>] {
+        let path = key(folder)
+        return captures.values.filter { $0.path == path }.map(\.task)
+    }
+
+    public func release(_ runID: ProcessRunID, capture: Bool = false, after shutdown: Task<Void, Never>? = nil) {
+        if let ended = held.removeValue(forKey: runID) {
+            if capture {
+                let task = Task {
+                    await shutdown?.value
+                    try? await ended.manager.saveResult(runID, in: ended.worktree)
+                    ended.manager.end(runID, in: ended.worktree)
+                    withExtendedLifetime(ended.lease) {}
+                    captures[runID] = nil
+                }
+                captures[runID] = (ended.path, task)
+            } else {
+                ended.manager.end(runID, in: ended.worktree)
+            }
+        }
         for (path, list) in users where list.contains(where: { $0.runID == runID }) {
             let rest = list.filter { $0.runID != runID }
             users[path] = rest.isEmpty ? nil : rest

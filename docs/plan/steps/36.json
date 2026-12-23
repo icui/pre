@@ -4,18 +4,17 @@
   "blockerStepIDs" : [
     "34",
     "25",
-    "7",
-    "29"
+    "7"
   ],
-  "completionCheck" : "On both clients try an external edit after a job ends, overlapping edits, rename, deletion, new file, expired run and interrupted retrieval. Reject without side effects. Applying twice must not duplicate edits. Preserve unrelated drafts, local index and upstream. Never import credentials, private state or path escapes. Verify reopening a retained worktree and retrieving later edits preserves the original Changed Files card. Repeat locally on Mac. Apply a subset, edit locally, then retrieve again and verify both remaining and newer edits are accounted for.",
+  "completionCheck" : "On both clients try an external edit after a job ends, overlapping edits, rename, deletion, new file, expired run and interrupted retrieval. Reject without side effects. Applying twice must not duplicate edits. Preserve unrelated drafts, local index and upstream. Never import credentials, private state or path escapes. Verify reopening a retained worktree and retrieving later edits preserves the original captured result. Repeat locally on Mac. Apply a subset, edit locally, then retrieve again and verify both remaining and newer edits are accounted for. Compare the same file changes across direct and isolated runs. Verify direct edits show no Apply action and newer edits survive revert.",
   "id" : "36",
-  "instruction" : "Use step 29 change sets for Retrieve Changes on isolated Mac and remote worktrees for a retained terminal, build or manually edited copy. Capture a stable result and compare the approved baseline, current local state including dirty buffers and remote result. Preview selected changes and conflicts. Recheck revisions before application. Keep staging and commits local. Reuse this path for agent review.\n\nUse a three-way merge against the exact source snapshot for the selected result. Keep turn comparisons separate from cumulative retrieval. Track applied paths and revisions so a later retrieval cannot reapply or undo an earlier selection. Preserve later manual changes separately and release private refs only after all dependent reviews and retained work are resolved.",
-  "notes" : "Keep final agent turn results immutable. Later host edits are a separate retrieval. Do not auto-apply generated artifacts.",
-  "order" : 82.5,
+  "instruction" : "Use one change set for direct and isolated work, tasks, terminals, agents and manual retrieval. Record before and result versions, added, modified and deleted paths, attribution and conflict information. Use private Git objects for repositories and retain RunSnapshot for plain local folders. In-place edits are already applied. Offer conflict-aware revert there and never apply them twice.\n\nUse these change sets for Retrieve Changes on isolated Mac and remote worktrees for a retained terminal, build or manually edited copy. Capture a stable result and compare the approved baseline, current local state including dirty buffers and remote result. Preview selected changes and conflicts. Recheck revisions before application. Keep staging and commits local. Reuse this path for agent review.\n\nUse a three-way merge against the exact source snapshot for the selected result. Keep turn comparisons separate from cumulative retrieval. Track applied paths and revisions so a later retrieval cannot reapply or undo an earlier selection. Preserve later manual changes separately and release private refs only after all dependent reviews and retained work are resolved.",
+  "notes" : "Do not auto-apply generated artifacts. Step 29 connects this same model to chat turns and checks the original Changed Files card. Keep suggested and pinned chat attachments in step 8. Retrieval uses the approved execution baseline independently of chat context.",
+  "order" : 79,
   "priority" : "normal",
   "schemaVersion" : 1,
-  "status" : "todo",
-  "title" : "[Deep] Review and apply isolated changes on Mac and iPad",
-  "updatedAt" : "2026-12-18T21:44:18.983Z",
-  "updatedBy" : "agent:codex"
+  "status" : "started",
+  "title" : "[Deep] Share change sets and retrieve isolated changes on Mac and iPad",
+  "updatedAt" : "2026-12-23T14:56:47.408Z",
+  "updatedBy" : "human"
 }

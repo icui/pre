@@ -1,0 +1,160 @@
+import Foundation
+import PreCore
+import PreExecution
+import CryptoKit
+
+/// A cumulative review advances each selected path independently. A run's original
+/// comparison stays immutable, even when the retained copy changes again.
+public struct ChangeRetrieval {
+    struct Receipt: Codable, Equatable {
+        let version: WorktreeChanges.File
+        let revision: String
+        let position: Int
+    }
+    public struct Item: Identifiable {
+        public var id: String { change.path }
+        public let change: RunFileChange
+        public let warning: String?
+        public let modeChange: String?
+        let permissions: Int?
+        let executable: Bool
+        let current: Data?
+        let output: Data?
+        let version: WorktreeChanges.File
+    }
+
+    public let result: WorktreeChanges
+    public private(set) var items: [Item] = []
+    private let root: URL
+    private let ledger: URL
+    private let position: Int
+    private var receipts: [String: Receipt]
+
+    private static func load(_ url: URL) throws -> [String: Receipt] {
+        guard FileManager.default.fileExists(atPath: url.path) else { return [:] }
+        return try JSONDecoder().decode([String: Receipt].self, from: Data(contentsOf: url))
+    }
+
+    private struct LocalFile: Equatable {
+        let data: Data
+        let permissions: Int
+        var executable: Bool { permissions & 0o100 != 0 }
+    }
+
+    private static func read(_ path: String, root: URL) throws -> LocalFile? {
+        guard WorktreeChanges.allowed(path) else { throw GitSnapshot.Failure.refused("Unsafe path.") }
+        var url = root
+        let components = path.components(separatedBy: "/")
+        for (i, name) in components.enumerated() {
+            url.appendPathComponent(name)
+            if !WorktreeFiles.exists(url.path) { return nil }
+            if i == components.count - 1, WorktreeFiles.isRegular(url.path),
+               (try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? Int.max) <= 1 << 20 {
+                let data = try Data(contentsOf: url)
+                if !data.contains(0), String(data: data, encoding: .utf8) != nil,
+                   let permissions = try FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions] as? Int {
+                    return LocalFile(data: data, permissions: permissions)
+                }
+            }
+            guard WorktreeFiles.isDirectory(url.path), i < components.count - 1,
+                  !WorktreeFiles.exists(url.appendingPathComponent(".git").path) else {
+                throw GitSnapshot.Failure.refused("Cannot safely replace \(path).")
+            }
+        }
+        return nil
+    }
+
+    public init(result: WorktreeChanges, root: URL, drafts: [String: Data], key: String, position: Int,
+                storage: URL = HostProjectIDs.defaultURL().deletingLastPathComponent().appendingPathComponent("Retrieval")) throws {
+        self.result = result
+        self.root = root
+        self.position = position
+        let digest = SHA256.hash(data: Data((key + "/" + result.baseline).utf8))
+        ledger = storage.appendingPathComponent(digest.map { String(format: "%02x", $0) }.joined())
+        receipts = try Self.load(ledger)
+        var files = result.files
+        // Only a complete diff proves that an absent path returned to baseline.
+        if result.skipped == 0 {
+            for (path, receipt) in receipts where files[path] == nil {
+                files[path] = .init(before: receipt.version.before, after: receipt.version.before,
+                                    beforeExecutable: receipt.version.beforeExecutable, afterExecutable: receipt.version.beforeExecutable)
+            }
+        }
+        for path in files.keys.sorted() {
+            guard let file = files[path], WorktreeChanges.allowed(path) else { continue }
+            let prior = receipts[path]
+            if let prior, prior.position > position || prior.revision == result.revision { continue }
+            let base = prior == nil ? file.before : prior?.version.after
+            let baseExecutable = prior?.version.afterExecutable ?? file.beforeExecutable
+            guard base != file.after || baseExecutable != file.afterExecutable else { continue }
+            var warning: String?
+            var local: LocalFile?
+            do { local = try Self.read(path, root: root) }
+            catch { warning = error.localizedDescription }
+            var current = local?.data
+            let localExecutable = local?.executable ?? false
+            let executable = baseExecutable == file.afterExecutable && base != nil ? localExecutable : file.afterExecutable
+            if local != nil && base == nil && localExecutable != file.afterExecutable ||
+                local != nil && file.after == nil && localExecutable != baseExecutable ||
+                local == nil && base != nil && file.after != nil {
+                warning = "Conflicting creation or deletion."
+            }
+            if let draft = drafts[path] { current = draft; warning = "Save unsaved edits first." }
+            var output = file.after
+            if current != base && current != file.after {
+                if let base, let current, let after = file.after {
+                    let merge = ThreeWayMerge(base: String(decoding: base, as: UTF8.self),
+                                              mine: String(decoding: current, as: UTF8.self),
+                                              theirs: String(decoding: after, as: UTF8.self))
+                    if merge.hasConflicts { warning = "Conflict with local edits." }
+                    else { output = Data(merge.text().utf8) }
+                } else { warning = "Conflicting creation or deletion." }
+            }
+            if warning == nil && current == output && localExecutable == executable { continue }
+            let modeChange = output != nil && executable != localExecutable
+                ? (executable ? "Make executable" : "Remove execute permission") : nil
+            let old = warning == nil ? current : base
+            let change = RunFileChange(path: path, kind: old == nil ? .created : output == nil ? .deleted : .modified,
+                                       before: old.map { .text(String(decoding: $0, as: UTF8.self)) },
+                                       after: output.map { .text(String(decoding: $0, as: UTF8.self)) }, isReported: false)
+            items.append(Item(change: change, warning: warning, modeChange: modeChange, permissions: local?.permissions,
+                              executable: executable, current: current, output: output, version: file))
+        }
+    }
+
+    @MainActor public func apply(_ selected: Set<String>, latest: WorktreeChanges, drafts: [String: Data]) throws {
+        let choices = items.filter { selected.contains($0.id) }
+        let stale = GitSnapshot.Failure.refused("Files changed. Retrieve again before applying.")
+        guard latest == result, try Self.load(ledger) == receipts,
+              Set(choices.map { $0.id.lowercased() }).count == selected.count else { throw stale }
+        func check(_ item: Item) throws {
+            let local = try Self.read(item.id, root: root)
+            guard item.warning == nil, drafts[item.id] == nil, local?.data == item.current,
+                  local?.permissions == item.permissions else { throw stale }
+        }
+        try choices.forEach(check)
+        try FileManager.default.createDirectory(at: ledger.deletingLastPathComponent(), withIntermediateDirectories: true)
+        var updated = receipts
+        for item in choices {
+            try check(item)
+            let url = root.appendingPathComponent(item.id)
+            if let output = item.output {
+                try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+                if output != item.current { try output.write(to: url, options: .atomic) }
+                if item.permissions != nil || item.executable {
+                    // Match Git's owner execute bit. Only grant execution to readers.
+                    let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
+                    guard var mode = item.permissions ?? (attributes[.posixPermissions] as? Int) else { throw stale }
+                    if item.modeChange != nil {
+                        mode = item.executable ? mode | 0o100 | ((mode & 0o044) >> 2) : mode & ~0o111
+                    }
+                    try FileManager.default.setAttributes([.posixPermissions: mode & 0o777], ofItemAtPath: url.path)
+                }
+            } else {
+                try FileManager.default.removeItem(at: url)
+            }
+            updated[item.id] = Receipt(version: item.version, revision: result.revision, position: position)
+            try JSONEncoder().encode(updated).write(to: ledger, options: .atomic)
+        }
+    }
+}

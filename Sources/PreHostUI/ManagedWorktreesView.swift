@@ -1,3 +1,4 @@
+import EditorCore
 import PreCore
 import PreHostClient
 import SwiftUI
@@ -13,6 +14,7 @@ public protocol ManagedWorktreeSource: AnyObject {
     /// "This Mac" or the host's name.
     var place: String { get }
     var isRemote: Bool { get }
+    func changes(_ id: String, run: ProcessRunID?) async throws -> WorktreeChanges
     func list() async throws -> [ManagedWorktreeStatus]
     func keep(_ id: String, _ keep: Bool) async throws
     func remove(_ id: String, discardingChanges: Bool) async throws
@@ -43,6 +45,15 @@ public final class HostWorktreeSource: ManagedWorktreeSource {
         return try await body(connection)
     }
 
+    public func changes(_ id: String, run: ProcessRunID?) async throws -> WorktreeChanges {
+        try await connected { connection in
+            guard case .worktreeChanges(let result) = try await connection.call(.reviewWorktree(worktree: id, run: run)) else {
+                throw HostConnectionError.unexpected("reviewWorktree")
+            }
+            return result
+        }
+    }
+
     public func list() async throws -> [ManagedWorktreeStatus] { try await connected { try await $0.worktrees() } }
 
     public func keep(_ id: String, _ keep: Bool) async throws {
@@ -65,6 +76,7 @@ public final class ManagedWorktreesModel: ObservableObject {
     @Published public private(set) var isWorking = false
     @Published public var problem: String?
     @Published public private(set) var notice: String?
+    @Published var reviewing: ManagedWorktreeStatus?
     @Published var removing: ManagedWorktreeStatus?
     @Published var promoting: ManagedWorktreeStatus?
     @Published var branch = ""
@@ -156,8 +168,16 @@ public struct ManagedWorktreesList<Extra: View>: View {
     @ObservedObject var model: ManagedWorktreesModel
     let extra: (ManagedWorktreeStatus) -> Extra
 
-    public init(model: ManagedWorktreesModel, @ViewBuilder extra: @escaping (ManagedWorktreeStatus) -> Extra) {
+    let root: URL
+    let drafts: () -> [String: Data]
+    let onApply: () -> Void
+
+    /// `onApply` runs after Retrieve Changes writes to `root`, even if it stopped partway.
+    public init(model: ManagedWorktreesModel, root: URL, drafts: @escaping () -> [String: Data], onApply: @escaping () -> Void = {}, @ViewBuilder extra: @escaping (ManagedWorktreeStatus) -> Extra) {
         self.model = model
+        self.root = root
+        self.drafts = drafts
+        self.onApply = onApply
         self.extra = extra
     }
 
@@ -185,6 +205,9 @@ public struct ManagedWorktreesList<Extra: View>: View {
                 Label(problem, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.red)
                     .fixedSize(horizontal: false, vertical: true)
             }
+        }
+        .sheet(item: $model.reviewing) { worktree in
+            RetrieveSheet(source: model.source, worktree: worktree, root: root, drafts: drafts, onApply: onApply)
         }
         .alert("Remove worktree \(model.removing?.id ?? "")?", isPresented: isSet(\.removing), presenting: model.removing) { worktree in
             Button(worktree.isDisposable ? "Remove" : "Remove Anyway", role: .destructive) { model.confirmRemoval(worktree) }
@@ -230,6 +253,9 @@ public struct ManagedWorktreesList<Extra: View>: View {
     }
 
     @ViewBuilder private func actions(_ worktree: ManagedWorktreeStatus) -> some View {
+        if worktree.problem == nil {
+            Button("Retrieve Changes…") { model.reviewing = worktree }
+        }
         extra(worktree)
         Button(model.source.isRemote ? "Copy Remote Path" : "Copy Path") { ManagedWorktreesModel.copy(worktree.path) }
         if worktree.problem == nil {
@@ -269,6 +295,92 @@ public struct ManagedWorktreesList<Extra: View>: View {
     }
 }
 
-public extension ManagedWorktreesList where Extra == EmptyView {
-    init(model: ManagedWorktreesModel) { self.init(model: model) { _ in EmptyView() } }
+
+private struct RetrieveSheet: View {
+    let source: any ManagedWorktreeSource
+    let worktree: ManagedWorktreeStatus
+    let root: URL
+    let drafts: () -> [String: Data]
+    let onApply: () -> Void
+    @Environment(\.dismiss) private var dismiss
+    @StateObject private var state = Selection()
+    private final class Selection: ObservableObject {
+        @Published var run: ProcessRunID?
+        @Published var review: ChangeRetrieval?
+        @Published var selected = Set<String>()
+        @Published var problem: String?
+        @Published var applying = false
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Retrieve Changes").font(.title2.bold())
+            Text("\(worktree.label) · \(source.place) → \(root.lastPathComponent)")
+            Picker("Result", selection: $state.run) {
+                Text("Current worktree").tag(ProcessRunID?.none)
+                ForEach(worktree.uses.filter { worktree.savedResults.contains($0.run) }.reversed(), id: \.run) { use in
+                    Text("\(use.label) · \(use.started.formatted())").tag(Optional(use.run))
+                }
+            }
+            if let problem = state.problem { Text(problem).foregroundStyle(.red) }
+            if let review = state.review {
+                if review.result.skipped > 0 {
+                    Text("\(review.result.skipped) private, unsupported or oversized changes omitted.").foregroundStyle(.secondary)
+                }
+                if review.items.isEmpty { Text("No new text changes.") }
+                List(review.items) { item in
+                    VStack(alignment: .leading) {
+                        Toggle("\(item.change.kind.code)   \(item.id)", isOn: Binding(
+                            get: { state.selected.contains(item.id) },
+                            set: { if $0 { state.selected.insert(item.id) } else { state.selected.remove(item.id) } }
+                        )).disabled(item.warning != nil)
+                        if let mode = item.modeChange { Text(mode).font(.caption) }
+                        if let warning = item.warning { Text(warning).foregroundStyle(.orange) }
+                        Text(item.change.hunks.map(\.text).joined(separator: "\n"))
+                            .font(.system(.caption, design: .monospaced)).textSelection(.enabled)
+                    }
+                }
+            } else if state.problem == nil { ProgressView() }
+            Spacer()
+            HStack {
+                Button("Cancel") { dismiss() }
+                Spacer()
+                Button("Apply Selected (\(state.selected.count))") {
+                    guard let review = state.review else { return }
+                    state.applying = true
+                    Task {
+                        defer { state.applying = false }
+                        do {
+                            let latest = try await source.changes(worktree.id, run: state.run)
+                            // A failure partway can leave some files written.
+                            defer { onApply() }
+                            try review.apply(state.selected, latest: latest, drafts: drafts())
+                            dismiss()
+                        } catch { state.problem = error.localizedDescription }
+                    }
+                }.disabled(state.selected.isEmpty || state.problem != nil)
+            }
+        }
+        .disabled(state.applying)
+        .interactiveDismissDisabled(state.applying)
+        .padding()
+        #if os(macOS)
+        .frame(minWidth: 580, minHeight: 480)
+        #endif
+        .task(id: state.run) {
+            state.review = nil
+            state.problem = nil
+            state.selected.removeAll()
+            do {
+                let project = try HostProjectIDs.identity(for: root)
+                let result = try await source.changes(worktree.id, run: state.run)
+                try Task.checkCancellation()
+                let position = worktree.uses.firstIndex { $0.run == state.run } ?? worktree.uses.count
+                state.review = try ChangeRetrieval(result: result, root: root, drafts: drafts(),
+                                             key: "\(project.value)/\(worktree.id)", position: position)
+            } catch {
+                if !Task.isCancelled { state.problem = error.localizedDescription }
+            }
+        }
+    }
 }

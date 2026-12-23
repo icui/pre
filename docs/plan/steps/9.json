@@ -12,12 +12,12 @@
   "completionCheck" : "Check non-Git folders, Git history and offline commits. On all four SSH routes verify clone, consent, snapshot fidelity, host access, builds, terminals, fixture agents, scoped MCP, retention and merge review. Test repeated outages, upgrade refusal, lost replies and recovery without duplicate jobs or local overwrites. No general remote editor. Check available touch Mac hardware. Use the simulator for iPad rows. Step 45 requires physical iPad evidence for release. Verify user branches, host edits and pending reviews survive restart and cleanup. Within the local Mac row verify direct and isolated execution. On all execution routes verify a shared agent, terminal and build directory, separate independent jobs, safe release and no silent destination fallback.",
   "id" : "9",
   "instruction" : "Verification only. Test Mac and iPad offline, then each client against macOS and Linux execution hosts. Record pass, fail, unavailable or inapplicable with evidence. Route failures to their owning steps.\n\nInclude managed worktree visibility, access, reuse, promotion and cleanup in all four remote execution cases.",
-  "notes" : "Separate simulated evidence from real-device checks. Local and remote runs must preserve the same client workspace identity.\n\n[Light] Suitable for a lower-cost model. Run the prescribed verification matrix and record evidence. Route failures to the owning step. Leave physical checks to the human.",
+  "notes" : "Separate simulated evidence from real-device checks. Local and remote runs must preserve the same client workspace identity.\n\n[Light] Suitable for a lower-cost model. Run the prescribed verification matrix and record evidence. Route failures to the owning step. Leave physical checks to the human.\nUse existing evidence for unchanged coverage, including non-chat checks completed before step 8. Run remaining and affected checks together once the agent routes are ready. Avoid a second six-configuration pass.",
   "order" : 90,
   "priority" : "normal",
   "schemaVersion" : 1,
   "status" : "todo",
   "title" : "[Light] Verify six local and hybrid combinations",
-  "updatedAt" : "2026-12-19T01:43:46.131Z",
+  "updatedAt" : "2026-12-23T14:55:51.076Z",
   "updatedBy" : "agent:codex"
 }

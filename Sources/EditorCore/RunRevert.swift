@@ -200,7 +200,7 @@ public struct RunRevertPlan: Equatable, Sendable {
         restoresMissing = change.before == nil
         currentMissing = current == nil
         guard change.hasDiff else {
-            status = .unavailable("Binary or over 1 MB, so the version from before the run wasn’t kept.")
+            status = .unavailable("A text version wasn’t available for this comparison.")
             merge = nil
             return
         }

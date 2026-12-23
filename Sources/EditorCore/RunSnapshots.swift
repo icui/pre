@@ -1,4 +1,5 @@
 import Foundation
+import PreExecution
 
 /// How much a run snapshot may hold. A file past `maxFileBytes`, a binary file, or one read
 /// after `maxTotalBytes` is spent is still listed (size and modification date), so a change
@@ -96,7 +97,7 @@ public struct RunSnapshot: Equatable, Sendable {
 
     /// UTF-8 text without NUL bytes; nil for anything else (treated as binary).
     static func text(at url: URL) -> String? {
-        guard let data = try? Data(contentsOf: url), !data.contains(0) else { return nil }
+        guard let data = try? Data(contentsOf: url), !data.contains(0), !GitBaselines.isLFSPointer(data) else { return nil }
         return String(data: data, encoding: .utf8)
     }
 
@@ -201,16 +202,19 @@ public struct RunReview: Identifiable, Equatable, Codable, Sendable {
     public let changes: [RunFileChange]
     /// The folder had more files than a snapshot watches.
     public let isTruncated: Bool
+    /// A failed comparison must not be presented as a successful turn with no edits.
+    public let changesUnavailable: Bool
     public var isReviewed = false
     /// Files reverted to their pre-run version from this card (step 20c).
     public var revertedPaths: Set<String> = []
     /// An inline auto-review run from this card's "Review in…" menu.
     public var agentReview: RunAgentReview?
 
-    public init(id: UUID = UUID(), afterMessageID: UUID?, changes: [RunFileChange], isTruncated: Bool = false) {
+    public init(id: UUID = UUID(), afterMessageID: UUID?, changes: [RunFileChange], isTruncated: Bool = false, changesUnavailable: Bool = false) {
         self.id = id
         self.afterMessageID = afterMessageID
         self.changes = changes
+        self.changesUnavailable = changesUnavailable
         self.isTruncated = isTruncated
     }
 

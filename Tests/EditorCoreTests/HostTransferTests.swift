@@ -423,6 +423,16 @@ struct HostTransferTests {
         await store.expire(checkout: checkout, workspace: workspace, keeping: [], now: Date().addingTimeInterval(30 * 24 * 3600))
         #expect(try await Set(list(client).map(\.path)) == [ran, idle])
 
+        try write("later", "file.txt", in: ran)
+        guard case .worktreeChanges(let finished)? = try await client.call(.reviewWorktree(worktree: id, run: info.run.id)),
+              case .worktreeChanges(let latest)? = try await client.call(.reviewWorktree(worktree: id, run: nil)) else {
+            Issue.record("review after restart"); return
+        }
+        #expect(finished.files["file.txt"]?.before == Data("one\n".utf8))
+        #expect(finished.files["file.txt"]?.after == Data("two\n".utf8))
+        #expect(latest.files["file.txt"]?.after == Data("later".utf8))
+        try write("two\n", "file.txt", in: ran)
+
         // At the host's shell: list, find by run, edit in a shell that holds the copy, promote.
         var printed: [String] = [], problems: [String] = []
         let commands = WorktreeCommands(home: home) { printed.append($0) } error: { problems.append($0) }
@@ -607,6 +617,12 @@ struct HostTransferTests {
             #expect(try await remote("\(server) path \(ids[0])") == paths[0] + "\n")
             #expect(try await remote("echo 'echo host >> file.txt; pwd; echo $PRE_WORKTREE' | \(server) shell \(ids[0])").hasSuffix("\(paths[0])\n\(ids[0])\n"))
             #expect(try await remote("cat '\(paths[0])/file.txt'") == "two\nhost\n")
+            _ = try await remote("chmod +x '\(paths[0])/file.txt'")
+            let result = try await connection.call(.reviewWorktree(worktree: ids[0], run: nil))
+            _ = try await remote("chmod -x '\(paths[0])/file.txt'")
+            guard case .worktreeChanges(let changes) = result else { throw GitSnapshot.Failure.git("missing review") }
+            #expect(changes.files["file.txt"]?.after == Data("two\nhost\n".utf8))
+            #expect(changes.files["file.txt"]?.afterExecutable == true)
             // The first process of the held shell exits; what it started keeps the lease.
             _ = try await remote("\(server) shell \(ids[1]) sh -c 'nohup sleep 41 >/dev/null 2>&1 </dev/null & exit 0'")
             #expect(try await connection.worktrees().first { $0.id == ids[1] }?.inUse == true)

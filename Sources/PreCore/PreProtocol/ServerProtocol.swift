@@ -8,7 +8,7 @@ import Foundation
 /// every release must keep their wire shape unchanged, because a new bridge uses them to judge
 /// an owner from another release before anything else is negotiated.
 public enum ServerProtocol {
-    public static let version = 12
+    public static let version = 14
     public static let serverVersion = "0.5.0-dev"
     /// Largest `upload` chunk and `retrieve` bundle, so every line stays under the owner's 4 MB limit.
     public static let maxChunk = 1024 * 1024
@@ -118,6 +118,7 @@ public struct ServerRequest: Codable, Equatable, Sendable {
         case worktrees
         /// Keep a worktree until it's removed on purpose, or release it (Keep, and any hold from
         /// opening it in another app on the host).
+        case reviewWorktree(worktree: String, run: ProcessRunID?)
         case keepWorktree(worktree: String, keep: Bool)
         /// Delete a worktree and its files. Refused while it's in use or held and, unless
         /// `discardingChanges`, when it holds anything worth keeping (`worktreeHasWork`).
@@ -384,6 +385,7 @@ public enum ServerMessage: Codable, Equatable, Sendable {
         case result(RunResult)
         case worktrees(list: [ManagedWorktreeStatus])
         /// Where a promoted worktree went.
+        case worktreeChanges(WorktreeChanges)
         case promoted(path: String)
         case ok
         case failure(reason: ServerFailure)

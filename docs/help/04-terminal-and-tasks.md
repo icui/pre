@@ -144,3 +144,9 @@ Tasks run on the execution host chosen in **Hosts**, never on the iPad itself. W
 A task's pane shows its status, command, host and folder, **Stop** while it runs and **Rerun** after. **Rerun** uses the host the task last ran on, even if you have since chosen another in **Hosts**, and stays dimmed while the new run is being sent. Tap a line with a `path:line` location, or a problem below the output, to open the file at that line. Remote compiler paths map back to your local project, and diagnostics for files edited after the build started are flagged as **Changed since run** and confirm before jumping. **Problems** lists every reported error and warning by file. The same 2 MB output and 1,000-problem limits apply.
 
 When a host is chosen, Pre sends a verified clean snapshot over SSH (asking before including unsaved edits or untracked files), reuses an idle clean build worktree when safe, and keeps generated files on the host. Choose **Run with Options…** in a task pane to pick individual untracked files or build inside an existing live worktree on the host. Without a host (or while offline), local editing and Git remain available.
+
+## Review changes on Mac
+
+In a local workspace terminal or task, choose **Check Changes** while it runs or open **Changed Files** after it finishes. These changes are already in your folder. Choose **Revert** for a file to review what would be restored and choose which overlapping edits to keep. The comparison includes other edits made in the folder during the same period.
+
+For an isolated copy, use **Retrieve Changes** in the worktree menu described in Git help. On Mac, closing or rerunning a task saves its result before the next run starts. Quitting waits for isolated task and terminal results. If a result couldn’t be saved, choose **Current worktree** for the files still there.
