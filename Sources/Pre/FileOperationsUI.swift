@@ -870,9 +870,9 @@ extension WorkspaceWindowModel {
         return folder.lastPathComponent
     }
 
-    private func presentNameSheet(title: String, information: String, placeholder: String,
-                                  initialValue: String, selectionRange: NSRange?, confirmTitle: String,
-                                  onConfirm: @escaping @MainActor (String) -> Void) {
+    func presentNameSheet(title: String, information: String, placeholder: String,
+                          initialValue: String, selectionRange: NSRange?, confirmTitle: String,
+                          onConfirm: @escaping @MainActor (String) -> Void) {
         let alert = NSAlert()
         alert.messageText = title
         alert.informativeText = information

@@ -232,10 +232,10 @@ extension WorkspaceWindowModel {
         let connection = AgentConnection<Client>(spec: spec, workingDirectory: folder,
                                                  environment: { await AppEnvironmentStore.shared.environment() },
                                                  idleTimeout: timeout)
-        let profileName = agentProfile?.name
+        let account = activeAgentAccount(for: spec.provider)
         connection.onRateLimits = { snapshot in
             Task { @MainActor in
-                AgentUsageStore.shared.record(snapshot, profile: profileName)
+                AgentUsageStore.shared.record(snapshot, account: account)
             }
         }
         agentConnections[spec.provider] = connection
@@ -367,6 +367,33 @@ extension WorkspaceWindowModel {
     /// the CLIs' default accounts. Read from global settings only.
     var agentProfile: AgentProfile? {
         AgentProfile.profile(for: mainFolder, in: AgentProfile.list(settings.resolve(key: AgentProfile.settingKey)?.value))
+    }
+
+    /// The execution account binding for local Mac runs in this window, including the provider's
+    /// resolved config folder so editing a profile's folder without renaming it still resets
+    /// session IDs, session approval grants, and usage isolation.
+    func activeAgentAccount(for provider: AgentProvider) -> AgentAccountBinding {
+        let profile = agentProfile
+        return .local(profile: profile?.name, configFolder: profile?.configFolder(for: provider))
+    }
+
+    func activeAgentAccount(for provider: ChatProvider) -> AgentAccountBinding {
+        if let agent = provider.agentProvider { return activeAgentAccount(for: agent) }
+        return .local(profile: agentProfile?.name)
+    }
+
+    /// Resolves the trusted execution account for `destination` (This Mac or a remote host)
+    /// using this window's main folder, independent of temporary worktree directory names.
+    func resolvedAgentAccount(for destination: TaskHost, provider: AgentProvider? = nil) -> ResolvedAgentAccount {
+        let localProfiles = AgentProfile.list(settings.resolve(key: AgentProfile.settingKey)?.value)
+        return AgentAccountResolver.resolve(
+            destination: destination,
+            sourceProject: mainFolder,
+            provider: provider,
+            localProfiles: localProfiles,
+            hostBindings: HostAgentProfileStore.shared.bindings,
+            trustedHostProfiles: HostAgentProfileStore.shared.profilesByHost
+        )
     }
 
     /// The login-shell environment with `profile`'s variables for `provider` on top.
@@ -661,6 +688,7 @@ extension WorkspaceWindowModel {
             && session.provider.agentProvider?.supportsSteering == true
             && chatControls[session.id]?.permission == session.permission
             && chatControls[session.id]?.skills == sendableSkills(session)
+            && chatControls[session.id]?.account == activeAgentAccount(for: session.provider)
     }
 
     /// Whether any chat in this workspace is currently running a turn that can edit files without asking.
@@ -737,7 +765,14 @@ extension WorkspaceWindowModel {
             return
         }
         let help = helpSelector.passage(for: draft.text)
-        let history = retryHistory ?? session.messages
+        let account = activeAgentAccount(for: session.provider)
+        if session.accountBinding != nil && session.accountBinding != account {
+            closeAgentSession(for: session)
+        }
+        var profileChanged = false
+        chats.update(id) { profileChanged = $0.prepareForTurn(under: account) }
+        let updatedSession = chats.session(id) ?? session
+        let history = retryHistory ?? updatedSession.messages
         if selfStarted != nil {
             chats.update(id) {
                 $0.streamingMessageID = nil
@@ -756,19 +791,18 @@ extension WorkspaceWindowModel {
             cancelAutoCommitMessageGeneration()
         }
         if selfStarted == nil { sidebarActivity.record(id) }
-        let adapter = chatAdapter(for: session.provider)
+        let adapter = chatAdapter(for: updatedSession.provider)
         let sandbox = (adapter as? CodexChatAdapter)?.sandbox(for: draft.permission)
-        let resumeID = retryHistory == nil ? session.agentSessionID : nil
-        let pinnedSkills = skillCatalog.pinned(named: draft.skills, for: session.provider)
+        let resumeID = (retryHistory == nil && !profileChanged) ? updatedSession.agentSessionID : nil
+        let pinnedSkills = skillCatalog.pinned(named: draft.skills, for: updatedSession.provider)
         var request = ChatTurnRequest(history: history, message: draft, help: help,
                                       permission: draft.permission,
                                       pinnedSkills: pinnedSkills,
-                                      resumeSessionID: resumeID, model: session.model, effort: session.effort,
-                                      planServer: planServer(for: session))
-        let provider = session.provider
+                                      resumeSessionID: resumeID, model: updatedSession.model, effort: updatedSession.effort,
+                                      planServer: planServer(for: updatedSession))
+        let provider = updatedSession.provider
         let turnStartedAt = Date()
-        let profileName = agentProfile?.name
-        let control = ChatTurnControl(permission: draft.permission, skills: draft.skills)
+        let control = ChatTurnControl(permission: draft.permission, skills: draft.skills, account: account)
         chatControls[id] = control
         chatVoice.handleTurnStarted(for: id)
         let selfStartedStream = selfStarted.flatMap { (adapter as? ClaudeChatAdapter)?.selfStartedStream(session: $0, control: control) }
@@ -809,24 +843,30 @@ extension WorkspaceWindowModel {
                     break
                 }
                 if case let .modelsReported(models) = event { AgentModelStore.shared.update(models, for: provider) }
-                if case let .rateLimitsReported(snapshot) = event { AgentUsageStore.shared.record(snapshot, profile: profileName) }
+                if case let .rateLimitsReported(snapshot) = event { AgentUsageStore.shared.record(snapshot, account: account) }
                 if case let .fileEdited(edits) = event { self.runStarts[id]?.reported.formUnion(edits.map(\.path)) }
-                if case let .approvalRequested(approval) = event,
-                   let session = self.chats.session(id),
-                   session.sessionGrants.contains(approval.sessionGrantKey),
-                   control.answer(approval.id, .approveOnce) {
-                    self.chats.update(id) {
-                        $0.messages.append(ChatMessage(role: .notice,
-                            text: "Allowed for session \(approval.toolName): \(approval.summary)"))
-                        $0.streamingMessageID = nil
+                var deliveredEvent = event
+                if case var .approvalRequested(approval) = event {
+                    approval.account = account
+                    approval.sessionID = self.chats.session(id)?.agentSessionID
+                    deliveredEvent = .approvalRequested(approval)
+                    if let session = self.chats.session(id),
+                       session.accountBinding == account,
+                       session.sessionGrants.contains(approval.sessionGrantKey),
+                       control.answer(approval, .approveOnce, expectedAccount: account) {
+                        self.chats.update(id) {
+                            $0.messages.append(ChatMessage(role: .notice,
+                                text: "Allowed for session \(approval.toolName): \(approval.summary)"))
+                            $0.streamingMessageID = nil
+                        }
+                        continue
                     }
-                    continue
                 }
                 self.chats.update(id) {
-                    if case .sessionStarted = event { $0.codexSandbox = sandbox }
-                    $0.apply(event, isShown: self.area.shownEntries.contains(id))
+                    if case .sessionStarted = deliveredEvent { $0.codexSandbox = sandbox }
+                    $0.apply(deliveredEvent, isShown: self.area.shownEntries.contains(id))
                 }
-                self.chatVoice.handleChatEvent(event, for: id, providerName: provider.displayName)
+                self.chatVoice.handleChatEvent(deliveredEvent, for: id, providerName: provider.displayName)
             }
             guard let self, !Task.isCancelled else { return }
             self.chatTasks[id] = nil
@@ -850,7 +890,7 @@ extension WorkspaceWindowModel {
             let edited = await self.finishRun(id)
             self.nameChatAfterFirstTurn(id)
             self.chatVoice.handleTurnFinished(for: id)
-            let receivedUsage = AgentUsageStore.shared.receivedUpdate(for: provider, profile: profileName, since: turnStartedAt)
+            let receivedUsage = AgentUsageStore.shared.receivedUpdate(for: provider, account: account, since: turnStartedAt)
             self.refreshAgentUsage(for: provider, trigger: .turnFinished(receivedUsageDuringTurn: receivedUsage))
             // Chats already waiting to write go before this chat's own follow-ups.
             self.startWaitingWrites()
@@ -1050,10 +1090,10 @@ extension WorkspaceWindowModel {
                               permission: .plan)
         let request = ChatTurnRequest(history: [], message: draft, permission: .plan,
                                       resumeSessionID: nil, model: model, effort: nil, planServer: nil)
-        let control = ChatTurnControl(permission: .plan, skills: [])
+        let account = activeAgentAccount(for: provider)
+        let control = ChatTurnControl(permission: .plan, skills: [], account: account)
         reviewControls[review.id] = control
         let reviewID = review.id
-        let profileName = agentProfile?.name
 
         reviewTasks[reviewID] = Task { [weak self] in
             var reducer = RunAgentReviewReducer()
@@ -1067,7 +1107,7 @@ extension WorkspaceWindowModel {
                 case let .modelsReported(models):
                     AgentModelStore.shared.update(models, for: provider)
                 case let .rateLimitsReported(snapshot):
-                    AgentUsageStore.shared.record(snapshot, profile: profileName)
+                    AgentUsageStore.shared.record(snapshot, account: account)
                 case let .approvalRequested(approval):
                     if autoApproveCommands, approval.kind == .command, control.answer(approval.id, .approveOnce) {
                         self.chats.update(chatID) { session in
@@ -1184,7 +1224,17 @@ extension WorkspaceWindowModel {
     /// allows this request once and answers matching requests in this chat itself.
     func answerChatApproval(_ id: SmartEntry.ID, request: AgentApprovalRequest, decision: AgentApprovalDecision) {
         let sent = decision == .approveForSession && !request.allowsSessionGrant ? AgentApprovalDecision.approveOnce : decision
-        guard chatControls[id]?.answer(request.id, sent) == true else {
+        // Validate against the live turn's bound account, not `activeAgentAccount`: changing profile
+        // settings mid-turn takes effect on the next turn and must not strand a live approval or block Deny.
+        guard let control = chatControls[id],
+              let session = chats.session(id),
+              session.isApprovalValid(request, for: control.account),
+              control.answer(request, sent, expectedAccount: control.account) else {
+            chats.update(id) { session in
+                session.apply(.approvalResolved(id: request.id))
+                session.messages.append(ChatMessage(role: .notice, text: "Ignored stale approval from a previous session or profile."))
+                session.streamingMessageID = nil
+            }
             NSSound.beep()
             return
         }

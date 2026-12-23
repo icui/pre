@@ -33,12 +33,13 @@ public final class ExecutionService {
     }
 
     /// `id` lets a client bind its records to the run before any event arrives (a launch can
-    /// fail synchronously). It must be fresh.
+    /// fail synchronously). It must be fresh. `account` is immutable once the run starts.
     @discardableResult
-    public func start(id: ProcessRunID = ProcessRunID(), in worktree: Worktree, kind: RunKind, observe: Observer? = nil,
+    public func start(id: ProcessRunID = ProcessRunID(), in worktree: Worktree, kind: RunKind,
+                      account: AgentAccountBinding? = nil, observe: Observer? = nil,
                       launch: (ProcessRunID, @escaping Observer) -> Stop) throws -> ExecutionRun {
         guard capabilities.contains(kind) else { throw ExecutionError.unsupported(kind) }
-        let run = ExecutionRun(id: id, worktree: worktree, kind: kind)
+        let run = ExecutionRun(id: id, worktree: worktree, kind: kind, account: account)
         let record = Record(run, observer: observe)
         records[run.id] = record
         let stop = launch(run.id) { [weak self] event in self?.receive(event, for: run.id) }
@@ -91,10 +92,17 @@ public final class ExecutionService {
     }
 
     /// Replay the retained tail before switching to live delivery.
-    public func reattach(_ id: ProcessRunID, observe: @escaping Observer) throws -> ExecutionRun {
+    /// Reattachment cannot switch accounts: if `expectedAccount` is set and differs from the
+    /// run's bound account, throws `ExecutionError.accountMismatch`.
+    public func reattach(_ id: ProcessRunID, expectedAccount: AgentAccountBinding? = nil,
+                         observe: @escaping Observer) throws -> ExecutionRun {
+        let record = try lookup(id)
+        if let expectedAccount, record.run.account != expectedAccount {
+            throw ExecutionError.accountMismatch
+        }
         try replay(id, after: 0) { _, event in observe(event) }
         try self.observe(id, with: observe)
-        return try lookup(id).run
+        return record.run
     }
 
     public func setApprovals(_ approvals: [RunApproval], for id: ProcessRunID) throws {

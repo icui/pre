@@ -8,7 +8,7 @@ import Foundation
 /// every release must keep their wire shape unchanged, because a new bridge uses them to judge
 /// an owner from another release before anything else is negotiated.
 public enum ServerProtocol {
-    public static let version = 11
+    public static let version = 12
     public static let serverVersion = "0.5.0-dev"
     /// Largest `upload` chunk and `retrieve` bundle, so every line stays under the owner's 4 MB limit.
     public static let maxChunk = 1024 * 1024
@@ -94,8 +94,14 @@ public struct ServerRequest: Codable, Equatable, Sendable {
         case resize(run: ProcessRunID, columns: Int, rows: Int)
         /// Runs in this session's workspace.
         case runs
+        /// Trusted CLI profiles configured on this execution host (`~/.pre/agent-profiles.json`).
+        case agentProfiles
+        /// Replace the trusted CLI profiles configured on this execution host. Refused with
+        /// `agentProfilesChanged` when the host's list is no longer `replacing`, the list the edit started from.
+        case saveAgentProfiles(profiles: [HostAgentProfile], replacing: [HostAgentProfile])
         /// Replay retained output, then stream live events for this run on this connection.
-        case attach(run: ProcessRunID, after: Int = 0)
+        /// When `expectedAccount` is set, reattachment is refused if the run is bound to another account.
+        case attach(run: ProcessRunID, after: Int = 0, expectedAccount: AgentAccountBinding? = nil)
         case lookup(operation: UUID)
         case detach(run: ProcessRunID)
         /// End a run. A terminal hangs up, as when its window closes; one that already ended is
@@ -194,16 +200,28 @@ public enum ActivationReport: Codable, Equatable, Sendable {
     case failed(reason: String)
 }
 
-/// An unanswered request survives output eviction. Only its issuing run can resolve it.
+/// An unanswered request survives output eviction. Only its issuing run, session and account can resolve it.
 public struct RunApproval: Codable, Equatable, Sendable {
     public let id: String
     public let summary: String
     public let detail: String?
+    public let account: AgentAccountBinding?
+    public let sessionID: String?
 
-    public init(id: String, summary: String, detail: String? = nil) {
+    public init(id: String, summary: String, detail: String? = nil,
+                account: AgentAccountBinding? = nil, sessionID: String? = nil) {
         self.id = id
         self.summary = summary
         self.detail = detail
+        self.account = account
+        self.sessionID = sessionID
+    }
+
+    /// Whether this approval is still valid for the given account and session.
+    public func isValid(for expectedAccount: AgentAccountBinding?, sessionID expectedSessionID: String?) -> Bool {
+        if let account, account != expectedAccount { return false }
+        if let sessionID, let expectedSessionID, sessionID != expectedSessionID { return false }
+        return true
     }
 }
 
@@ -336,6 +354,8 @@ public enum ServerFailure: Error, Codable, Equatable, Sendable {
     case git(message: String)
     /// The worktree holds changes, a review or a Keep that only a confirmed removal may delete.
     case worktreeHasWork(message: String)
+    /// Another device saved agent profiles since this client last read them. Nothing was written.
+    case agentProfilesChanged
 }
 
 public enum ServerMessage: Codable, Equatable, Sendable {
@@ -357,6 +377,7 @@ public enum ServerMessage: Codable, Equatable, Sendable {
         case hello(info: ServerInfo)
         case run(info: RunInfo)
         case runs(list: [RunInfo])
+        case agentProfiles(list: [HostAgentProfile])
         case commits(list: [CommitID])
         case project(HostProject)
         case prepared(PreparedWorktree)

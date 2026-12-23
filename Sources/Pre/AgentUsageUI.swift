@@ -8,7 +8,8 @@ import SwiftUI
 final class AgentUsageStore: ObservableObject {
     static let shared = AgentUsageStore()
 
-    /// Keyed by provider and agent profile (`claude`, `claude@Acme`): each profile is its own account.
+    /// Keyed by provider, execution target, and profile (`claude@local`, `claude@local:Acme`,
+    /// `claude@host:<uuid>:Work`): each execution account is isolated.
     @Published private(set) var snapshots: [String: AgentRateLimitSnapshot] = [:]
     @Published private(set) var refreshing: Set<String> = []
 
@@ -17,8 +18,8 @@ final class AgentUsageStore: ObservableObject {
 
     private static let defaultsPrefix = "PreAgentUsage."
 
-    static func key(_ provider: ChatProvider, profile: String?) -> String {
-        profile.map { "\(provider.rawValue)@\($0)" } ?? provider.rawValue
+    static func key(_ provider: ChatProvider, account: AgentAccountBinding) -> String {
+        account.usageKey(providerRawValue: provider.rawValue)
     }
 
     private init() {
@@ -30,16 +31,16 @@ final class AgentUsageStore: ObservableObject {
         }
     }
 
-    func snapshot(for provider: ChatProvider, profile: String?) -> AgentRateLimitSnapshot? {
-        snapshots[Self.key(provider, profile: profile)]
+    func snapshot(for provider: ChatProvider, account: AgentAccountBinding) -> AgentRateLimitSnapshot? {
+        snapshots[Self.key(provider, account: account)]
     }
 
-    func isRefreshing(_ provider: ChatProvider, profile: String?) -> Bool {
-        refreshing.contains(Self.key(provider, profile: profile))
+    func isRefreshing(_ provider: ChatProvider, account: AgentAccountBinding) -> Bool {
+        refreshing.contains(Self.key(provider, account: account))
     }
 
-    func record(_ snapshot: AgentRateLimitSnapshot, profile: String?) {
-        let key = Self.key(snapshot.provider, profile: profile)
+    func record(_ snapshot: AgentRateLimitSnapshot, account: AgentAccountBinding) {
+        let key = Self.key(snapshot.provider, account: account)
         let merged = snapshots[key]?.merging(snapshot) ?? snapshot
         snapshots[key] = merged
         lastPassiveUpdateAt[key] = Date()
@@ -48,15 +49,16 @@ final class AgentUsageStore: ObservableObject {
         }
     }
 
-    func receivedUpdate(for provider: ChatProvider, profile: String?, since date: Date) -> Bool {
-        guard let last = lastPassiveUpdateAt[Self.key(provider, profile: profile)] else { return false }
+    func receivedUpdate(for provider: ChatProvider, account: AgentAccountBinding, since date: Date) -> Bool {
+        guard let last = lastPassiveUpdateAt[Self.key(provider, account: account)] else { return false }
         return last >= date
     }
 
     func refreshIfNeeded(for provider: ChatProvider, trigger: AgentUsageRefreshTrigger, using window: WorkspaceWindowModel) {
         let now = Date()
         let profile = window.agentProfile
-        let key = Self.key(provider, profile: profile?.name)
+        let account = window.activeAgentAccount(for: provider)
+        let key = Self.key(provider, account: account)
         guard AgentUsageRefreshPolicy.default.shouldRefresh(
             provider: provider,
             trigger: trigger,
@@ -97,7 +99,7 @@ final class AgentUsageStore: ObservableObject {
                 fetched = nil
             }
             if let fetched {
-                self?.record(fetched, profile: profile?.name)
+                self?.record(fetched, account: account)
             }
         }
     }
@@ -116,8 +118,9 @@ struct ChatUsageBadge: View {
     @StateObject private var popover = PopoverState()
 
     var body: some View {
-        let snapshot = store.snapshot(for: session.provider, profile: window.agentProfile?.name)
-        let isRefreshing = store.isRefreshing(session.provider, profile: window.agentProfile?.name)
+        let account = window.activeAgentAccount(for: session.provider)
+        let snapshot = store.snapshot(for: session.provider, account: account)
+        let isRefreshing = store.isRefreshing(session.provider, account: account)
         let modelValue = window.chatModel(session).option.value
 
         if session.provider.agentProvider != nil || snapshot != nil {
@@ -317,8 +320,9 @@ struct AgentUsagePopover: View {
     var body: some View {
         TimelineView(.periodic(from: .now, by: 60)) { context in
             let now = context.date
-            let snapshot = store.snapshot(for: provider, profile: window.agentProfile?.name)
-            let isRefreshing = store.isRefreshing(provider, profile: window.agentProfile?.name)
+            let account = window.activeAgentAccount(for: provider)
+            let snapshot = store.snapshot(for: provider, account: account)
+            let isRefreshing = store.isRefreshing(provider, account: account)
             let canRefresh = AgentUsageRefreshPolicy.supportsActiveRefresh(provider)
 
             VStack(alignment: .leading, spacing: 12) {
@@ -525,8 +529,9 @@ struct AgentProviderUsageView: View {
 
     @ViewBuilder
     private func content(now: Date) -> some View {
-        let snapshot = store.snapshot(for: provider, profile: window.agentProfile?.name)
-        let isRefreshing = store.isRefreshing(provider, profile: window.agentProfile?.name)
+        let account = window.activeAgentAccount(for: provider)
+        let snapshot = store.snapshot(for: provider, account: account)
+        let isRefreshing = store.isRefreshing(provider, account: account)
         let canRefresh = AgentUsageRefreshPolicy.supportsActiveRefresh(provider)
 
         VStack(alignment: .leading, spacing: 8) {

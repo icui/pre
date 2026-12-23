@@ -288,12 +288,28 @@ public final class HostConnection {
     }
 
     /// Restore a stream from the last event actually delivered, independently of other runs.
-    /// The owner validates the run in this session's workspace before replay.
+    /// The owner validates the run in this session's workspace and its bound account before replay.
     public func resume(_ run: ExecutionRun, after cursor: Int) async throws -> RunInfo {
-        guard case .run(let state) = try await call(.attach(run: run.id, after: cursor)),
+        guard case .run(let state) = try await call(.attach(run: run.id, after: cursor, expectedAccount: run.account)),
               state.run == run else { throw HostConnectionError.unexpected("run identity") }
         cursors[run.id] = max(cursor, cursors[run.id, default: 0])
         return state
+    }
+
+    /// Lists the trusted CLI profiles configured on this execution host (`~/.pre/agent-profiles.json`).
+    public func agentProfiles() async throws -> [HostAgentProfile] {
+        guard case .agentProfiles(let list) = try await call(.agentProfiles) else {
+            throw HostConnectionError.unexpected("agentProfiles")
+        }
+        return list
+    }
+
+    /// Replaces the trusted CLI profiles configured on this execution host, if they are still `replacing`.
+    public func saveAgentProfiles(_ profiles: [HostAgentProfile], replacing: [HostAgentProfile]) async throws -> [HostAgentProfile] {
+        guard case .agentProfiles(let list) = try await call(.saveAgentProfiles(profiles: profiles, replacing: replacing)) else {
+            throw HostConnectionError.unexpected("agentProfiles")
+        }
+        return list
     }
 
     private func reconnectForLookup() async throws -> HostConnection {

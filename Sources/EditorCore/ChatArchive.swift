@@ -5,7 +5,7 @@ import Foundation
 /// streaming comes back stopped, with a notice saying so.
 public enum ChatArchive {
     public static let folderName = "chats"
-    static let version = 7
+    static let version = 8
 
     public static func folder(main: URL) -> URL {
         PreFolder.url(main: main).appending(path: folderName, directoryHint: .isDirectory)
@@ -37,9 +37,10 @@ public enum ChatArchive {
         /// Run reviews, with reverted paths and the last verification.
         var reviews: [RunReview]
         var finished: Date?
-        /// The CLI session to resume.
+        /// The CLI session to resume and the execution account it belongs to.
         var codexSandbox: CodexSandboxMode?
         var agentSessionID: String?
+        var accountBinding: AgentAccountBinding?
         /// The chat's model and effort choice.
         var model: String?
         var effort: String?
@@ -65,6 +66,7 @@ public enum ChatArchive {
                             permission: session.permission, pinnedSkills: session.pinnedSkills, stepID: session.stepID,
                             pinnedContext: session.pinnedContext, messages: session.messages, reviews: session.reviews, finished: session.finished,
                             codexSandbox: session.codexSandbox, agentSessionID: session.agentSessionID,
+                            accountBinding: session.accountBinding,
                             model: session.model, effort: session.effort, createdAt: session.createdAt.timeIntervalSince1970,
                             lastUsedAt: session.lastUsedAt, interrupted: session.isRunning,
                             isUnread: session.isUnread ? true : nil,
@@ -97,6 +99,7 @@ public enum ChatArchive {
         session.run.hasUnreviewedEdits = stored.reviews.contains { !$0.isReviewed }
         session.finished = stored.finished
         session.agentSessionID = stored.agentSessionID
+        session.accountBinding = stored.accountBinding
         session.codexSandbox = stored.codexSandbox
         session.model = stored.model
         session.effort = stored.effort
@@ -156,7 +159,7 @@ public enum ChatArchive {
         a.title == b.title && a.provider == b.provider && a.permission == b.permission && a.pinnedSkills == b.pinnedSkills
             && a.stepID == b.stepID && a.lastUsedAt == b.lastUsedAt
             && a.messages == b.messages && a.reviews == b.reviews && a.pinnedContext == b.pinnedContext && a.finished == b.finished && a.isRunning == b.isRunning
-            && a.codexSandbox == b.codexSandbox && a.agentSessionID == b.agentSessionID && a.model == b.model && a.effort == b.effort
+            && a.codexSandbox == b.codexSandbox && a.agentSessionID == b.agentSessionID && a.accountBinding == b.accountBinding && a.model == b.model && a.effort == b.effort
             && a.isUnread == b.isUnread
             && a.run.lastFailure?.kind == b.run.lastFailure?.kind
             && a.run.lastFailure?.message == b.run.lastFailure?.message

@@ -175,6 +175,9 @@ public struct AgentApprovalRequest: Equatable, Sendable {
     public var summary: String
     public var detail: String?
     public var allowsSessionGrant: Bool
+    /// The execution account and CLI session that issued this approval; mismatched answers are stale.
+    public var account: AgentAccountBinding?
+    public var sessionID: String?
 
     public init(
         id: String,
@@ -182,7 +185,9 @@ public struct AgentApprovalRequest: Equatable, Sendable {
         toolName: String,
         summary: String,
         detail: String? = nil,
-        allowsSessionGrant: Bool = false
+        allowsSessionGrant: Bool = false,
+        account: AgentAccountBinding? = nil,
+        sessionID: String? = nil
     ) {
         self.id = id
         self.kind = kind
@@ -190,6 +195,15 @@ public struct AgentApprovalRequest: Equatable, Sendable {
         self.summary = summary
         self.detail = detail
         self.allowsSessionGrant = allowsSessionGrant
+        self.account = account
+        self.sessionID = sessionID
+    }
+
+    /// Whether this approval is still valid for the given account and CLI session.
+    public func isValid(for expectedAccount: AgentAccountBinding, sessionID expectedSessionID: String?) -> Bool {
+        if let account, account != expectedAccount { return false }
+        if let sessionID, let expectedSessionID, sessionID != expectedSessionID { return false }
+        return true
     }
 
     /// What Allow for Session covers when Pre remembers the grant itself: every command in this

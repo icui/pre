@@ -433,8 +433,17 @@ public final class ServerOwner {
         case .runs:
             return .runs(list: runs.values.filter { $0.worktree.workspace == workspace }
                 .map { snapshot($0) })
-        case .attach(let id, let after):
+        case .agentProfiles:
+            let stored = try HostAgentProfiles.load(home: store.home)
+            return .agentProfiles(list: stored.profiles)
+        case .saveAgentProfiles(let profiles, let replacing):
+            let saved = try HostAgentProfiles.save(profiles, replacing: replacing, home: store.home, uid: expectedUID)
+            return .agentProfiles(list: saved)
+        case .attach(let id, let after, let expectedAccount):
             let run = try authorized(id, in: workspace)
+            if let expectedAccount, run.account != expectedAccount {
+                throw ServerFailure.invalidRequest(message: "Cannot reattach run under a different account.")
+            }
             guard watchers[id]?.contains(connection.id) != true else { throw ServerFailure.alreadyAttached(run: id) }
             guard after >= 0, after <= (try service.cursor(id)) else {
                 throw ServerFailure.invalidRequest(message: "Invalid run cursor")

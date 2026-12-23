@@ -449,6 +449,44 @@ extension PreServerTests {
         var info = stat()
         #expect(lstat(runtime.socketPath, &info) == 0)
     }
+
+    @Test func hostAgentProfilesRoundTripOverSocket() async throws {
+        let home = try scratch()
+        defer { try? FileManager.default.removeItem(atPath: home) }
+        let runtime = try RuntimeDirectory.prepare(home: home)
+        let owner = try #require(try ServerOwner.start(runtime: runtime, home: home))
+        defer { owner.shutdown() }
+
+        let client = try Client(runtime)
+        defer { client.close() }
+        #expect(try await client.call(.hello(protocolVersion: ServerProtocol.version, workspace: .init())) != nil)
+
+        // Initially empty.
+        #expect(try await client.call(.agentProfiles) == .agentProfiles(list: []))
+
+        // Save two trusted host profiles and read them back.
+        let work = HostAgentProfile(name: "Work", claudeConfigDir: "~/.claude-work", codexHome: "~/.codex-work")
+        let personal = HostAgentProfile(name: "Personal", claudeConfigDir: "~/.claude-personal", antigravityDir: "~/.gemini-personal")
+        #expect(try await client.call(.saveAgentProfiles(profiles: [work, personal], replacing: [])) == .agentProfiles(list: [work, personal]))
+        #expect(try await client.call(.agentProfiles) == .agentProfiles(list: [work, personal]))
+
+        // File is stored privately (0600) under ~/.pre/agent-profiles.json.
+        var info = stat()
+        let path = HostAgentProfiles.url(home: home).path
+        #expect(lstat(path, &info) == 0 && info.st_mode & 0o777 == 0o600)
+
+        // Duplicate profile names are refused.
+        if case .failure(.invalidRequest)? = try await client.call(.saveAgentProfiles(profiles: [work, work], replacing: [work, personal])) {
+            // expected
+        } else {
+            Issue.record("Expected duplicate host profile name to be rejected")
+        }
+
+        // A save based on a stale list is refused and leaves the stored profiles alone.
+        #expect(try await client.call(.saveAgentProfiles(profiles: [work], replacing: [work]))
+            == .failure(reason: .agentProfilesChanged))
+        #expect(try await client.call(.agentProfiles) == .agentProfiles(list: [work, personal]))
+    }
 }
 
 /// Blocking line client on a background thread, with a receive timeout so a dropped

@@ -76,18 +76,22 @@ public extension ChatAdapter {
 /// The way back into a running turn: the chat answers an `approvalRequested` event here and the
 /// adapter forwards it to the provider. Answers for a turn that has ended are ignored.
 public final class ChatTurnControl: @unchecked Sendable {
-    /// The permission level and pinned skills this running turn was started with, so mid-turn
-    /// changes queue instead of steering into a turn running under different settings.
+    /// The permission level, pinned skills, and execution account this running turn was started
+    /// with, so mid-turn changes queue instead of steering into a turn running under different
+    /// settings or another account.
     public let permission: AgentPermissionLevel
     public let skills: [String]
+    public let account: AgentAccountBinding
     private let lock = NSLock()
     private var handler: (@Sendable (String, AgentApprovalDecision) -> Bool)?
     private var userInputHandler: (@Sendable (String, AgentUserInputResponse) -> Bool)?
     private var steerHandler: (@Sendable (ChatDraft) -> Bool)?
 
-    public init(permission: AgentPermissionLevel = .ask, skills: [String] = []) {
+    public init(permission: AgentPermissionLevel = .ask, skills: [String] = [],
+                account: AgentAccountBinding = .local()) {
         self.permission = permission
         self.skills = skills
+        self.account = account
     }
 
     /// Set by the adapter while its turn can take answers; returns whether the answer was sent.
@@ -103,6 +107,18 @@ public final class ChatTurnControl: @unchecked Sendable {
         let handler = handler
         lock.unlock()
         return handler?(requestID, decision) ?? false
+    }
+
+    /// Account-checked approval reply: rejects stale approvals whose account or caller's active
+    /// account does not match the running turn's bound account.
+    @discardableResult
+    public func answer(_ request: AgentApprovalRequest, _ decision: AgentApprovalDecision,
+                       expectedAccount: AgentAccountBinding) -> Bool {
+        guard expectedAccount == account,
+              request.account == nil || request.account == account else {
+            return false
+        }
+        return answer(request.id, decision)
     }
 
     /// Set by the adapter while its turn can take answers to interactive user-input prompts.

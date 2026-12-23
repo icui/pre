@@ -281,7 +281,11 @@ Profiles are stored only in your global settings, so a repository's `.pre/settin
 ]
 ```
 
-If you change a window's profile, an existing chat continues in a new session under the new profile, with its recent history.
+If you change a window's profile, an existing chat continues in a new session under the new profile, with its recent history, and any session grants or pending approvals from the previous profile are cleared.
+
+### Remote host profiles
+
+In **Settings → Agents → Profiles**, each configured execution host has a section where you can add or edit trusted host profiles (stored in `~/.pre/agent-profiles.json` on that host) and choose which host profile to bind to the current project (or **Default** for the host's default CLI accounts). Provider credentials stay on the executing machine, and project-to-host bindings are stored on this device only (never in repository settings). If another device changed the host's profiles since you loaded them, your edit isn't saved; Pre shows the current list so you can make it again. Removing a profile keeps projects bound to its name, shown as **(not on host)**, until you choose another. **Add Host Profile…** asks for a name; reusing a removed profile's name reconnects the projects still bound to it, on every device. Remote chat execution will use these bindings once remote chats are enabled.
 
 ## Agent usage
 

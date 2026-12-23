@@ -27,6 +27,8 @@ public enum ExecutionError: Error, Equatable, Codable, Sendable {
     case invalidPath(String)
     case unsupported(RunKind)
     case unknownRun(ProcessRunID)
+    /// Attempted to reattach to an existing run under a different execution account/profile.
+    case accountMismatch
 }
 
 /// Lexical path for recorded files. Host filesystem containment is a separate check.
@@ -75,10 +77,14 @@ public struct ExecutionRun: Codable, Equatable, Sendable {
     public let id: ProcessRunID
     public let worktree: Worktree
     public let kind: RunKind
+    /// Immutable execution account binding for agent runs (nil for tasks and terminals).
+    public let account: AgentAccountBinding?
 
-    public init(id: ProcessRunID = ProcessRunID(), worktree: Worktree, kind: RunKind) {
+    public init(id: ProcessRunID = ProcessRunID(), worktree: Worktree, kind: RunKind,
+                account: AgentAccountBinding? = nil) {
         self.id = id
         self.worktree = worktree
         self.kind = kind
+        self.account = account
     }
 }

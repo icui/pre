@@ -425,6 +425,10 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
     /// The CLI's own session (`system:init` `session_id`), resumed by follow-ups and saved with the chat.
     public var codexSandbox: CodexSandboxMode?
     public var agentSessionID: String?
+    /// The execution account (local/host + profile) that owns `agentSessionID` and `sessionGrants`.
+    /// Changing profile clears `agentSessionID` and `sessionGrants` so the next turn starts a new
+    /// session with recent chat history instead of resuming across accounts.
+    public var accountBinding: AgentAccountBinding?
     /// The composer's model and effort for the next message; nil follows settings and CLI defaults.
     public var model: String? { didSet { if model != oldValue { recordUse() } } }
     public var effort: String? { didSet { if effort != oldValue { recordUse() } } }
@@ -478,6 +482,56 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
         pinnedSkills.removeAll { $0.caseInsensitiveCompare(name) == .orderedSame }
     }
 
+    /// Prepares this chat to start a turn under `account`.
+    /// If the chat previously ran under a different account/profile, clears the old CLI session ID,
+    /// session approval grants, and any stale pending approvals so the next turn starts a new
+    /// session with recent chat history. Returns `true` when the account changed.
+    @discardableResult
+    public mutating func prepareForTurn(under account: AgentAccountBinding) -> Bool {
+        guard let previous = accountBinding else {
+            accountBinding = account
+            return false
+        }
+        guard previous != account else { return false }
+        agentSessionID = nil
+        sessionGrants.removeAll()
+        run.pendingApprovals.removeAll { !$0.isValid(for: account, sessionID: nil) }
+        accountBinding = account
+        messages.append(ChatMessage(
+            role: .notice,
+            text: "Switched profile to \(account.displayName); starting a new session with recent chat history."
+        ))
+        streamingMessageID = nil
+        return true
+    }
+
+    /// Whether `request` is still pending and valid for `account` and this chat's current session.
+    public func isApprovalValid(_ request: AgentApprovalRequest, for account: AgentAccountBinding) -> Bool {
+        guard run.pendingApprovals.contains(where: { $0.id == request.id }) else { return false }
+        if let bound = accountBinding, bound != account { return false }
+        return request.isValid(for: account, sessionID: agentSessionID)
+    }
+
+    /// Filters restored pending approvals to only those still valid for `sessionID` and `account`.
+    public mutating func restorePendingApprovals(
+        _ approvals: [AgentApprovalRequest],
+        forSession sessionID: String?,
+        account: AgentAccountBinding
+    ) -> (accepted: [AgentApprovalRequest], rejected: [AgentApprovalRequest]) {
+        var accepted: [AgentApprovalRequest] = []
+        var rejected: [AgentApprovalRequest] = []
+        for approval in approvals {
+            let matchesBoundAccount = accountBinding == nil || accountBinding == account
+            if matchesBoundAccount && approval.isValid(for: account, sessionID: sessionID) {
+                accepted.append(approval)
+            } else {
+                rejected.append(approval)
+            }
+        }
+        run.pendingApprovals = accepted
+        return (accepted, rejected)
+    }
+
     public static func == (lhs: ChatSession, rhs: ChatSession) -> Bool {
         lhs.id == rhs.id && lhs.title == rhs.title && lhs.provider == rhs.provider
             && lhs.permission == rhs.permission && lhs.pinnedSkills == rhs.pinnedSkills
@@ -486,7 +540,8 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
             && lhs.finished == rhs.finished && lhs.streamingMessageID == rhs.streamingMessageID
             && lhs.isUnread == rhs.isUnread && lhs.writeWait == rhs.writeWait && lhs.reviews == rhs.reviews && lhs.sessionGrants == rhs.sessionGrants
             && lhs.codexSandbox == rhs.codexSandbox && lhs.turnCount == rhs.turnCount
-            && lhs.agentSessionID == rhs.agentSessionID && lhs.model == rhs.model && lhs.effort == rhs.effort
+            && lhs.agentSessionID == rhs.agentSessionID && lhs.accountBinding == rhs.accountBinding
+            && lhs.model == rhs.model && lhs.effort == rhs.effort
     }
 
     /// The window also checks for unsent text and attachments in the composer.
