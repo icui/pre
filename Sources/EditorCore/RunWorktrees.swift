@@ -272,7 +272,8 @@ public struct RunDestinationStore: Codable, Equatable, Sendable {
     /// Parent folders chosen for a project's managed worktrees, by main checkout, current first.
     /// Earlier ones stay listed so copies already there are still found.
     public private(set) var worktreeParents: [String: [String]] = [:]
-    /// Host checkout folder a workspace was cloned from, by canonical workspace path.
+    /// Host checkout folder a project was cloned from, by project key: the canonical folder path on
+    /// the Mac, the project's ID on the iPad (its container path can change when the app updates).
     public private(set) var remoteFolders: [String: RemoteWorkspaceFolder] = [:]
 
     public init() {}
@@ -313,11 +314,11 @@ public struct RunDestinationStore: Codable, Equatable, Sendable {
         worktreeParents[main.path] = [chosen] + (worktreeParents[main.path] ?? []).filter { $0 != chosen }
     }
 
-    public func remoteFolder(for workspace: URL) -> RemoteWorkspaceFolder? {
-        remoteFolders[FileNode.canonical(workspace).path]
+    public func remoteFolder(for project: String) -> RemoteWorkspaceFolder? {
+        remoteFolders[project]
     }
 
-    public mutating func setRemoteFolder(_ folder: RemoteWorkspaceFolder?, for workspace: URL) {
-        remoteFolders[FileNode.canonical(workspace).path] = folder
+    public mutating func setRemoteFolder(_ folder: RemoteWorkspaceFolder?, for project: String) {
+        remoteFolders[project] = folder
     }
 }

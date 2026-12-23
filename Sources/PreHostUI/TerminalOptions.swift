@@ -37,6 +37,7 @@ public final class TerminalOptionsModel: ObservableObject, Identifiable {
     private let shown: Set<ProcessRunID>
     private let choose: (Choice) -> Void
     private let preferred: String?
+    private let preferredHost: UUID?
     private var connection: HostConnection?
     private var work: Task<Void, Never>?
     private var isClosed = false
@@ -58,6 +59,7 @@ public final class TerminalOptionsModel: ObservableObject, Identifiable {
         self.choose = choose
         preferred = joining
         let place = hostID ?? (localWorktrees == nil ? hosts.list.hosts.first?.id : nil)
+        preferredHost = place
         self.hostID = place
         if let place {
             folder = remoteFolder(place) != nil ? .hostFolder : .newWorktree
@@ -74,7 +76,8 @@ public final class TerminalOptionsModel: ObservableObject, Identifiable {
         guard !isOpening, hostID == nil || host != nil else { return false }
         switch folder {
         case .current: return hostID == nil && localWorktrees != nil
-        case .hostFolder: return hostID != nil
+        // Not while loading: a worktree to join may still be selected, and opening reuses this connection.
+        case .hostFolder: return hostID != nil && !isLoading
         case .newWorktree: return hasGit || hostID != nil
         case .join, .reattach: return !isLoading
         }
@@ -104,7 +107,7 @@ public final class TerminalOptionsModel: ObservableObject, Identifiable {
                     let open = try await backend.open(host, workspace: workspaceID) { _ in }
                     guard !Task.isCancelled, !isClosed else { return open.close() }
                     connection = open
-                    let list = (try? await open.worktrees()) ?? []
+                    let list = try await open.worktrees()
                     guard case .runs(let runs) = try await open.call(.runs) else { throw HostConnectionError.unexpected("runs") }
                     guard !Task.isCancelled else { return }
                     worktrees = list.filter { $0.problem == nil }
@@ -114,7 +117,13 @@ public final class TerminalOptionsModel: ObservableObject, Identifiable {
                     guard !Task.isCancelled else { return }
                     worktrees = list.filter { $0.problem == nil }
                 }
-                if let preferred, worktrees.contains(where: { $0.id == preferred }) { folder = .join(preferred) }
+                if let preferred, hostID == preferredHost {
+                    if worktrees.contains(where: { $0.id == preferred }) {
+                        folder = .join(preferred)
+                    } else {
+                        problem = "Worktree \(preferred.prefix(8)) is no longer available."
+                    }
+                }
             } catch {
                 guard !Task.isCancelled else { return }
                 problem = error.localizedDescription

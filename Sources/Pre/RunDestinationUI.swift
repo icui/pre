@@ -25,11 +25,11 @@ final class RunDestinations: ObservableObject {
     }
 
     func remoteFolder(for workspace: URL) -> RemoteWorkspaceFolder? {
-        store.remoteFolder(for: workspace)
+        store.remoteFolder(for: FileNode.canonical(workspace).path)
     }
 
     func setRemoteFolder(_ folder: RemoteWorkspaceFolder?, for workspace: URL) {
-        store.setRemoteFolder(folder, for: workspace)
+        store.setRemoteFolder(folder, for: FileNode.canonical(workspace).path)
         try? store.save()
     }
 }

@@ -221,7 +221,7 @@ extension IPadModel {
 
     func showTerminalOptions(hostID: UUID? = nil, joining: String? = nil) {
         guard let root = workspace?.root, let hosts else { return }
-        let linked = RunDestinationStore.load().remoteFolder(for: root)
+        let linked = selectedProject.flatMap { RunDestinationStore.load().remoteFolder(for: $0.value.uuidString) }
         terminalOptions = TerminalOptionsModel(
             hosts: hosts, hostID: hostID ?? hosts.selected?.id, joining: joining,
             hasGit: git != nil || hasGitDirectory,
