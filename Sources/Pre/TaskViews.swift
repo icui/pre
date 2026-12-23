@@ -174,6 +174,20 @@ struct TaskRunView: View {
                 Spacer(minLength: 8)
                 if let worktree = run.worktree {
                     worktreeControls(worktree)
+                } else if run.host != .thisMac {
+                    HStack(spacing: 6) {
+                        Label(run.host.displayName, systemImage: "server.rack")
+                            .font(.caption)
+                            .foregroundStyle(.paneSecondary)
+                        if let remoteID = run.remoteWorktreeID {
+                            Text(run.isLiveWorktree ? "Live · \(remoteID.prefix(8))" : (run.reusedWorktree ? "Cached · \(remoteID.prefix(8))" : "Snapshot · \(remoteID.prefix(8))"))
+                                .font(.caption)
+                                .foregroundStyle(run.isLiveWorktree ? .orange : .paneTertiary)
+                                .help(run.isLiveWorktree
+                                      ? "Live inputs in host worktree \(remoteID) (starting revision \(run.startSnapshot?.value.prefix(9) ?? "captured"))"
+                                      : (run.reusedWorktree ? "Incrementally refreshed idle build worktree \(remoteID)" : "Fresh snapshot worktree \(remoteID)"))
+                        }
+                    }
                 } else {
                     Text(TerminalSession.abbreviate(run.workingDirectory))
                         .font(.caption)
@@ -185,6 +199,28 @@ struct TaskRunView: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
             .background(.bar)
+
+            if let banner = remoteBanner {
+                Divider()
+                HStack(spacing: 8) {
+                    Image(systemName: banner.symbol)
+                        .foregroundStyle(banner.color)
+                        .font(.caption)
+                    Text(banner.text)
+                        .font(.caption)
+                        .foregroundStyle(.paneSecondary)
+                        .lineLimit(2)
+                    Spacer(minLength: 8)
+                    if banner.canRetry {
+                        Button("Retry") { window.retryRemoteTask(run.id) }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                    }
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 5)
+                .background(.bar)
+            }
 
             Divider()
 
@@ -199,8 +235,7 @@ struct TaskRunView: View {
                         HStack(spacing: 6) {
                             ForEach(runProblems.prefix(20)) { problem in
                                 Button {
-                                    window.openProblemLocation(problem.fileURL, line: problem.line, column: problem.column,
-                                                                   showsProblems: true, placement: .forClick)
+                                    window.openTaskProblem(problem, showsProblems: true, placement: .forClick)
                                 } label: {
                                     HStack(spacing: 4) {
                                         Image(systemName: problem.severity.symbolName)
@@ -208,13 +243,18 @@ struct TaskRunView: View {
                                             .font(.caption2)
                                         Text("\(problem.fileURL.lastPathComponent):\(problem.locationLabel)")
                                             .font(.system(.caption, design: .monospaced))
+                                        if problem.isStale {
+                                            Text("Changed")
+                                                .font(.caption2.weight(.medium))
+                                                .foregroundStyle(.orange)
+                                        }
                                     }
                                     .padding(.horizontal, 7)
                                     .padding(.vertical, 3)
                                     .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 5))
                                 }
                                 .buttonStyle(.plain)
-                                .help("\(problem.displayPath):\(problem.locationLabel)\n\(problem.message)")
+                                .help("\(problem.displayPath):\(problem.locationLabel)\(problem.isStale ? " (file changed since build)" : "")\n\(problem.message)")
                                 .accessibilityLabel("Open \(problem.displayPath) line \(problem.line)")
                             }
                         }
@@ -237,6 +277,25 @@ struct TaskRunView: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("PreTaskRunView")
+    }
+
+    private var remoteBanner: (symbol: String, color: Color, text: String, canRetry: Bool)? {
+        if let state = window.remoteTaskStates[run.id] {
+            switch state {
+            case .connecting:
+                return ("network", .secondary, "Connecting to \(run.host.displayName)…", false)
+            case .waiting(let reason):
+                return ("exclamationmark.triangle", .orange, "Reconnecting to \(run.host.displayName): \(reason)", true)
+            case .stopped(let reason):
+                return ("wifi.slash", .red, "Disconnected from \(run.host.displayName): \(reason)", true)
+            case .attached, .detached, .ended, .lost:
+                break
+            }
+        }
+        if let notice = window.remoteTaskNotices[run.id], !notice.isEmpty {
+            return ("info.circle", .secondary, notice, false)
+        }
+        return nil
     }
 
     @ViewBuilder
@@ -397,17 +456,14 @@ struct ProblemsView: View {
                             Section {
                                 ForEach(group.problems) { problem in
                                     ProblemRow(problem: problem) {
-                                        window.openProblemLocation(problem.fileURL, line: problem.line, column: problem.column,
-                                                                   showsProblems: true, placement: .forClick)
+                                        window.openTaskProblem(problem, showsProblems: true, placement: .forClick)
                                     }
                                     .contextMenu {
                                         Button("Open") {
-                                            window.openProblemLocation(problem.fileURL, line: problem.line, column: problem.column,
-                                                                       showsProblems: true)
+                                            window.openTaskProblem(problem, showsProblems: true, placement: .popup)
                                         }
                                         Button("Open in Pane") {
-                                            window.openProblemLocation(problem.fileURL, line: problem.line, column: problem.column,
-                                                                       showsProblems: true, placement: .pane)
+                                            window.openTaskProblem(problem, showsProblems: true, placement: .pane)
                                         }
                                         Divider()
                                         AddToChatAction(window: window) { .problems([problem]) }
@@ -502,6 +558,14 @@ private struct ProblemRow: View {
                         Text(problem.taskLabel)
                             .font(.caption)
                             .foregroundStyle(.paneSecondary)
+                        if problem.isStale {
+                            Text("·")
+                                .font(.caption)
+                                .foregroundStyle(.paneTertiary)
+                            Text("Changed since run")
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(.orange)
+                        }
                     }
                 }
             }

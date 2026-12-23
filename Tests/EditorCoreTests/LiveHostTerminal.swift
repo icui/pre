@@ -60,10 +60,10 @@ struct LiveHostTerminal {
         """
         do {
             let tree = Worktree(workspace: workspace, host: .init())
-            let path = try await connection.prepare(tree, baseline: baseline)
+            let path = try await connection.prepare(tree, baseline: baseline).path
             var task: ExecutionRun?
-            if platform.os == "Darwin" {
-                guard case .run(let info) = try await connection.call(.start(worktree: tree, argv: ["/bin/sh", "-c", "echo made > built.txt; sleep 90"])) else {
+            if connection.info?.capabilities.contains(.task) == true {
+                guard case .run(let info) = try await connection.call(.start(worktree: tree, task: RemoteTaskSpec(argv: ["/bin/sh", "-c", "echo made > built.txt; sleep 90"]))) else {
                     Issue.record("task"); throw CancellationError()
                 }
                 task = info.run

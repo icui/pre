@@ -8,7 +8,7 @@ import Foundation
 /// every release must keep their wire shape unchanged, because a new bridge uses them to judge
 /// an owner from another release before anything else is negotiated.
 public enum ServerProtocol {
-    public static let version = 9
+    public static let version = 10
     public static let serverVersion = "0.5.0-dev"
     /// Largest `upload` chunk and `retrieve` bundle, so every line stays under the owner's 4 MB limit.
     public static let maxChunk = 1024 * 1024
@@ -71,12 +71,15 @@ public struct ServerRequest: Codable, Equatable, Sendable {
         /// under a private ref. The bundle must name `refs/pre/snapshots/<snapshot>`. With no
         /// upload, the checkout must already hold the baseline's commits.
         case importSnapshot(transfer: UUID, baseline: GitBaseline, size: Int, project: String)
-        /// Rebuild an imported baseline's HEAD, staged state and working files in a new isolated
-        /// checkout for `worktree`, and verify them before replying `prepared`.
-        case prepare(worktree: Worktree, snapshot: CommitID)
-        /// Start a noninteractive task in the worktree's prepared checkout. `argv[0]` must be
-        /// an absolute executable path. Each run has its own cursor and captured result.
-        case start(worktree: Worktree, argv: [String])
+        /// Rebuild an imported baseline's HEAD, staged state and working files in an isolated
+        /// checkout for `worktree`, and verify them before replying `prepared`. When `reusable` is
+        /// true, the host may incrementally refresh an idle, clean reusable build worktree for this
+        /// workspace (preserving ignored build caches) instead of creating a new checkout.
+        case prepare(worktree: Worktree, snapshot: CommitID, reusable: Bool = false)
+        /// Start a noninteractive task in a verified managed worktree (either freshly prepared or
+        /// an existing live worktree). When `live` is true, the host always verifies the worktree
+        /// and captures its current starting revision without using any cached preparation snapshot.
+        case start(worktree: Worktree, task: RemoteTaskSpec, live: Bool = false)
         /// Open the account's login shell on a terminal in one of this workspace's managed
         /// worktrees, exactly as the worktree is. It runs until it exits or is stopped, whether or
         /// not anyone is attached.
@@ -93,7 +96,8 @@ public struct ServerRequest: Codable, Equatable, Sendable {
         case detach(run: ProcessRunID)
         /// End a run. A terminal hangs up, as when its window closes; one that already ended is
         /// forgotten with its output.
-        case stop(run: ProcessRunID)
+        /// Closing a task also acknowledges its eventual result, even before cancellation completes.
+        case stop(run: ProcessRunID, discardResult: Bool = false)
         case cloneProjects
         case previewClone(path: String)
         case beginClone(source: CloneSource)
@@ -229,16 +233,68 @@ public struct RunInfo: Codable, Equatable, Sendable {
     public let gap: Bool
     /// For terminals only.
     public let terminal: TerminalState?
+    /// The worktree's path on the host, so clients map output paths back to the source workspace.
+    public let worktreePath: String?
+    /// The starting revision captured when the run began.
+    public let startSnapshot: CommitID?
 
     public init(run: ExecutionRun, outcome: ProcessOutcome?, capture: Capture = .waiting,
-                cursor: Int = 0, gap: Bool = false, approvals: [RunApproval] = [], terminal: TerminalState? = nil) {
+                cursor: Int = 0, gap: Bool = false, approvals: [RunApproval] = [], terminal: TerminalState? = nil,
+                worktreePath: String? = nil, startSnapshot: CommitID? = nil) {
         self.terminal = terminal
+        self.worktreePath = worktreePath
+        self.startSnapshot = startSnapshot
         self.approvals = approvals
         self.capture = capture
         self.cursor = cursor
         self.gap = gap
         self.run = run
         self.outcome = outcome
+    }
+}
+
+/// What the host runs for a remote task. Paths and tool availability resolve in the execution copy
+/// using the host account's login-shell environment; `cwd`, when set, is relative to the worktree root.
+public struct RemoteTaskSpec: Codable, Equatable, Hashable, Sendable {
+    public let label: String
+    public let command: String
+    public let args: [String]
+    /// Working directory relative to the worktree root, or nil for the worktree root itself.
+    public let cwd: String?
+    public let env: [String: String]
+    /// False runs `command` directly (resolved on the host's PATH or inside the worktree);
+    /// true runs via the host's shell (`<shell> -c <command> [-- args...]`).
+    public let shell: Bool
+
+    public init(label: String, command: String, args: [String] = [], cwd: String? = nil,
+                env: [String: String] = [:], shell: Bool = false) {
+        self.label = label
+        self.command = command
+        self.args = args
+        self.cwd = cwd
+        self.env = env
+        self.shell = shell
+    }
+
+    /// Direct execution from an argument vector (command + arguments).
+    public init(label: String? = nil, argv: [String], cwd: String? = nil, env: [String: String] = [:]) {
+        let cmd = argv.first ?? ""
+        self.init(label: label ?? (cmd as NSString).lastPathComponent,
+                  command: cmd, args: Array(argv.dropFirst()), cwd: cwd, env: env, shell: false)
+    }
+}
+
+/// Result of preparing (or incrementally refreshing) a worktree on the host.
+public struct PreparedWorktree: Codable, Equatable, Sendable {
+    public let worktree: Worktree
+    public let path: String
+    /// True when an idle, clean build worktree was refreshed incrementally, preserving caches.
+    public let reused: Bool
+
+    public init(worktree: Worktree, path: String, reused: Bool = false) {
+        self.worktree = worktree
+        self.path = path
+        self.reused = reused
     }
 }
 
@@ -297,7 +353,7 @@ public enum ServerMessage: Codable, Equatable, Sendable {
         case runs(list: [RunInfo])
         case commits(list: [CommitID])
         case project(HostProject)
-        case prepared(path: String)
+        case prepared(PreparedWorktree)
         case result(RunResult)
         case worktrees(list: [ManagedWorktreeStatus])
         /// Where a promoted worktree went.

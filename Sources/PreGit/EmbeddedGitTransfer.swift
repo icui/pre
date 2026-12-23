@@ -63,9 +63,38 @@ public enum EmbeddedGitTransfer {
         guard let repo = try? GitRepository.open(at: root) else { return }
         repo.releaseBaseline(baseline)
     }
+
+    /// Reads the blob bytes of `relativePath` from `snapshot` commit in `root`, or nil if absent.
+    /// Used offline to flag diagnostics whose local file changed since the run's baseline.
+    public static func blob(at relativePath: String, in snapshot: CommitID, root: URL) -> Data? {
+        guard let repo = try? GitRepository.open(at: root) else { return nil }
+        return repo.blob(at: relativePath, in: snapshot)
+    }
 }
 
 extension GitRepository {
+    func blob(at relativePath: String, in snapshot: CommitID) -> Data? {
+        var oid = git_oid()
+        guard git_oid_fromstr(&oid, snapshot.value) == 0 else { return nil }
+        var commit: OpaquePointer?
+        guard git_commit_lookup(&commit, pointer, &oid) == 0, let commit else { return nil }
+        defer { git_commit_free(commit) }
+        var tree: OpaquePointer?
+        guard git_commit_tree(&tree, commit) == 0, let tree else { return nil }
+        defer { git_tree_free(tree) }
+        var entry: OpaquePointer?
+        guard git_tree_entry_bypath(&entry, tree, relativePath) == 0, let entry else { return nil }
+        defer { git_tree_entry_free(entry) }
+        guard git_tree_entry_type(entry) == GIT_OBJECT_BLOB, let entryOID = git_tree_entry_id(entry) else { return nil }
+        var blob: OpaquePointer?
+        guard git_blob_lookup(&blob, pointer, entryOID) == 0, let blob else { return nil }
+        defer { git_blob_free(blob) }
+        let size = Int(git_blob_rawsize(blob))
+        guard size >= 0 else { return nil }
+        if size == 0 { return Data() }
+        guard let raw = git_blob_rawcontent(blob) else { return nil }
+        return Data(bytes: raw, count: size)
+    }
     func transferPreview(workspace: URL, root: URL, drafts: [String]) throws -> GitTransfer.Preview {
         let status = try self.status()
         let head = try status.head.map { try CommitID($0) }

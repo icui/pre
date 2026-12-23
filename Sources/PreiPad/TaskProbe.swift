@@ -85,6 +85,9 @@ enum TaskProbe {
     private static func snapshot(_ step: String, _ model: IPadModel) -> Snapshot {
         let prompt: String? = switch model.taskPrompt {
         case .approve(let approval)?: "approve \(approval.task.label) on \(approval.host.displayName): \(approval.resolved.displayCommand)"
+        case .includeDrafts(let approval, let count)?: "include \(count) drafts for \(approval.task.label)"
+        case .includeUntracked(let approval, let files)?: "include \(files.count) untracked for \(approval.task.label)"
+        case .unconfirmedStop(let record)?: "unconfirmed stop for \(record.label)"
         case .needsHost(let label)?: "needs host for \(label)"
         case nil: nil
         }

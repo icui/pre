@@ -223,6 +223,12 @@ final class WorkspaceWindowModel: ObservableObject {
     /// Each live run's bounded output and diagnostics, by execution run ID (off `@Published` to
     /// avoid per-chunk view rebuilds).
     var taskOutputs: [ProcessRunID: TaskRunOutput] = [:]
+    /// Active remote task sessions by smart entry ID.
+    var remoteTasks: [SmartEntry.ID: RemoteTask] = [:]
+    /// Entries whose remote rerun is being sent and hasn't started yet; another Rerun is refused.
+    var startingRemoteReruns: Set<SmartEntry.ID> = []
+    @Published var remoteTaskStates: [SmartEntry.ID: RemoteTask.State] = [:]
+    @Published var remoteTaskNotices: [SmartEntry.ID: String] = [:]
 
     func change(for entry: SmartEntry) -> GitChange? {
         guard fixture == nil, entry.kind == .file, let url = entry.url, let mainFolder,
@@ -2099,6 +2105,7 @@ final class WorkspaceWindowModel: ObservableObject {
         restoreWorkspaceSize()
         refreshGit()
         restoreHostTerminals(main: main)
+        restoreRemoteTasks(main: main)
         restoreArea(main: main)
         restoreDrafts(main: main)
         reconcileChatAutoArchive()

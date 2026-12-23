@@ -99,7 +99,9 @@ extension WorkspaceWindowModel {
                 return false
             }
             if bySwipe {
+                let pending = remoteTasks[entry.id] != nil && taskRuns.run(entry.id)?.isRunning == true
                 closeBuildEntryFromSidebar(entry)
+                return !pending
             } else {
                 withAnimation(Motion.spring) { closeBuildEntryFromSidebar(entry) }
             }

@@ -143,12 +143,20 @@ extension WorkspaceWindowModel {
         case .finishChat:
             confirmStopChat(id) { [weak self] in self?.finishChat(id); close() }
         case .resetTask:
-            confirmTerminate([id], scope: .pane) { [weak self] in self?.resetConfiguredTask(id); close() }
+            confirmTerminate([id], scope: .pane) { [weak self] in
+                self?.afterTaskStopForClose(id) { window in
+                    window.resetConfiguredTask(id)
+                    if window.area.layout.entry(in: pane) == id { close() }
+                }
+            }
         case .endTaskRun:
             confirmTerminate([id], scope: .pane) { [weak self] in
-                withAnimation(Motion.spring) {
-                    self?.closeTaskRun(id)
-                    if collapseSlot { self?.area.close(pane, collapseSlot: true) }
+                self?.afterTaskStopForClose(id) { window in
+                    let collapse = collapseSlot && window.area.layout.entry(in: pane) == id
+                    withAnimation(Motion.spring) {
+                        window.closeTaskRun(id)
+                        if collapse { window.area.close(pane, collapseSlot: true) }
+                    }
                 }
             }
         }
@@ -221,7 +229,10 @@ extension WorkspaceWindowModel {
     /// has saved or discarded (a cancel never calls it).
     func confirmWindowClose(proceed: @escaping () -> Void) -> Bool {
         let unsaved = unsavedBuffers
-        let busy = busyTerminals.map(\.id) + runningTaskRuns.map(\.id) + chatsWithBackgroundTasks.map(\.id)
+        // Remote builds belong to the host and detach cleanly when the window closes.
+        let busy = busyTerminals.map(\.id)
+            + runningTaskRuns.filter { $0.host == .thisMac }.map(\.id)
+            + chatsWithBackgroundTasks.map(\.id)
         guard !unsaved.isEmpty || !busy.isEmpty else { return true }
         // Then running terminal commands and tasks, once the files are dealt with.
         let confirmTerminals = { [weak self] (proceed: @escaping () -> Void) in
@@ -420,7 +431,12 @@ final class PreAppDelegate: NSObject, NSApplicationDelegate {
                 }
             }
 
-            let busy = windows.flatMap { $0.busyTerminals.map(\.title) + $0.runningTaskRuns.map(\.title) + $0.chatsWithBackgroundTasks.map(\.title) }
+            // Remote builds belong to the host and detach cleanly on quit (surviving relaunch).
+            let busy = windows.flatMap {
+                $0.busyTerminals.map(\.title)
+                + $0.runningTaskRuns.filter { $0.host == .thisMac }.map(\.title)
+                + $0.chatsWithBackgroundTasks.map(\.title)
+            }
             if !busy.isEmpty,
                WorkspaceWindowModel.terminateAlert(for: busy, scope: .app).runModal() != .alertFirstButtonReturn {
                 return .terminateCancel

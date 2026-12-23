@@ -30,3 +30,25 @@ Linux accepts transfers but advertises no task execution. For run timing, each d
 After packaging, run `PRE_LIVE_HOSTS=1 timeout 180 scripts/test.sh --filter lanPreparationReply` for Linux transfers and `python3 scripts/verify-recovery-relay.py` for the relay. Both accept `PRE_LIVE_ALIAS` for a trusted test host. The transfer check needs Python 3 on that host. Both passed the fourth repeated-disconnect trial. No disposable projects remained.
 
 `timeout 180 scripts/test.sh --filter 'PreServerTests|ExecutionServiceTests'` passed 12 tests covering independent cursors and results in one worktree, expired output with retained results, rejected foreign identities, duplicate operation IDs and owner restart. Repeat direct run timings with the terminal, task and fixture agent integrations in their steps and real workloads in step 32.
+
+## Direct remote builds and Linux recovery (step 32) on 2026-12-22
+
+With protocol 10 (`HostTask` on both macOS and Linux, reusable incremental build worktrees), direct remote builds and direct Linux run recovery were measured on the same arm64 Mac (macOS 27.3) against localhost (`Darwin/arm64`) and `nuc` (`Linux/x86_64`, CachyOS).
+
+**Workload:** two-file C project (`main.c`, `helper.c`, `helper.h`, `Makefile`, `.gitignore` ignoring `build/`) built with `make` + `cc`, plus `./build/app` warm-start dispatch trials.
+
+| Measurement (milliseconds) | Trial 1 | Trial 2 | Trial 3 | Target |
+| --- | ---: | ---: | ---: | ---: |
+| macOS (`localhost`) warm start ack (prepared run dispatch → host process start) | 1.9 | 1.9 | 2.1 | < 500 ms |
+| Linux (`nuc`) warm start ack (prepared run dispatch → host process start) | 8.5 | 7.8 | 10.6 | < 500 ms |
+| Linux (`nuc`) lost prepare reply to confirmed path | 208 | 199 | 213 | < 2,000 ms |
+| Linux (`nuc`) direct SSH reconnect to authoritative run state | 199 | 189 | 205 | < 2,000 ms |
+
+**Incremental cache reuse (confirmed via compiler output on both `localhost` and `nuc`):**
+- First build: compiled both `main.c` and `helper.c`.
+- Unchanged rebuild: reused the idle clean build worktree (`reused == true`), preserved `build/`, compiled 0 files.
+- One-file rebuild (`helper.c` edited): reused the same build worktree, preserved `build/` and `main.c` mtime, compiled only `helper.c`.
+
+**Bottlenecks noted:** Initial one-time upload of the static Linux `pre-server` binary (~55 MB) takes ~8–10 s over LAN on a new release; subsequent connections reuse the installed release in one SSH round trip.
+
+Repeat with `PRE_LIVE_HOSTS=1 PRE_LIVE_ALIAS=localhost|nuc timeout 180 scripts/test.sh --filter liveRemoteBuildMatrix` and `PRE_LIVE_HOSTS=1 PRE_LIVE_ALIAS=nuc timeout 180 scripts/test.sh --filter lanPreparationReply`.

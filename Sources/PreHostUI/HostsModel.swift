@@ -110,6 +110,16 @@ public final class HostsModel: ObservableObject {
         return terminal
     }
 
+    /// This device's end of a remote task run, reaching the host as it's set up in Settings now.
+    public func remoteTask(_ record: HostTaskRecord, initial: HostConnection? = nil) -> RemoteTask {
+        let task = RemoteTask(record, initial: initial) { [weak self] in
+            guard let self, let host = list.hosts.first(where: { $0.id == record.hostID }) else { throw RemoteTask.HostRemoved() }
+            return try await backend.open(host, workspace: record.run.worktree.workspace) { _ in }
+        }
+        task.wakes = wakes.sink { [weak task] in task?.noteWake() }
+        return task
+    }
+
     private func save() {
         do {
             try list.save(to: listURL)

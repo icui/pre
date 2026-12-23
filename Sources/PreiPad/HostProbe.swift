@@ -166,7 +166,7 @@ enum HostProbe {
             let emptyReport = try await emptyConn.send(emptyBaseline, project: "ipad-empty") { haves in
                 try EmbeddedGitTransfer.bundle(emptyBaseline, excluding: haves, root: emptyDir)
             }
-            let emptyWT = try await emptyConn.prepare(Worktree(workspace: emptyWorkspace, host: .init()), baseline: emptyBaseline)
+            let emptyWT = try await emptyConn.prepare(Worktree(workspace: emptyWorkspace, host: .init()), baseline: emptyBaseline).path
             emptyConn.close()
 
             // Full repo: cold, repeat (0 bytes), corrupt (refused), incremental
@@ -175,7 +175,7 @@ enum HostProbe {
             let cold = try await conn.send(baseline, project: "ipad-app") { haves in
                 try EmbeddedGitTransfer.bundle(baseline, excluding: haves, root: repoDir)
             }
-            let wt = try await conn.prepare(Worktree(workspace: workspace, host: .init()), baseline: baseline)
+            let wt = try await conn.prepare(Worktree(workspace: workspace, host: .init()), baseline: baseline).path
 
             let repeated = try await conn.send(baseline, project: "ipad-app") { haves in
                 try EmbeddedGitTransfer.bundle(baseline, excluding: haves, root: repoDir)
@@ -199,7 +199,7 @@ enum HostProbe {
             let inc = try await conn.send(editedBaseline, project: "ipad-app") { haves in
                 try EmbeddedGitTransfer.bundle(editedBaseline, excluding: haves, root: repoDir)
             }
-            let incWT = try await conn.prepare(Worktree(workspace: workspace, host: .init()), baseline: editedBaseline)
+            let incWT = try await conn.prepare(Worktree(workspace: workspace, host: .init()), baseline: editedBaseline).path
             conn.close()
 
             // Restore b.txt so second host sees the same state

@@ -13,8 +13,8 @@
   "order" : 76,
   "priority" : "normal",
   "schemaVersion" : 1,
-  "status" : "todo",
+  "status" : "started",
   "title" : "Run builds and tests remotely against a local snapshot",
-  "updatedAt" : "2026-12-18T20:11:37.523Z",
-  "updatedBy" : "agent:codex"
+  "updatedAt" : "2026-12-22T23:14:24.328Z",
+  "updatedBy" : "human"
 }

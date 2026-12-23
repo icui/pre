@@ -198,6 +198,69 @@ public enum GitBaselines {
         }
     }
 
+    /// Incrementally refresh an existing clean worktree from `previous` to `snapshot`, touching
+    /// only files whose content or mode changed so unchanged source files keep their mtimes and
+    /// ignored build caches (`.build/`, `target/`, `build/`, etc.) stay intact. Verifies the
+    /// resulting HEAD, index and working tree against `snapshot`.
+    public static func refresh(from previous: CommitID, to snapshot: CommitID, at path: String,
+                               unbornBranch: String, git: GitRunner) async throws {
+        let (index, head) = try await read(snapshot, in: path, git: git)
+        if let head {
+            _ = try await git.data(["update-ref", "--no-deref", "HEAD", head.value], in: path)
+        } else {
+            _ = try await git.data(["symbolic-ref", "HEAD", "refs/heads/" + unbornBranch], in: path)
+        }
+        _ = try await git.data(["read-tree", index.value + "^{tree}"], in: path)
+
+        if previous != snapshot {
+            let raw = try await git.data(["diff-tree", "-r", "-z", "--no-renames", "--raw",
+                                          previous.value, snapshot.value], in: path)
+            let fields = raw.split(separator: 0, omittingEmptySubsequences: false)
+                .map { String(decoding: $0, as: UTF8.self) }
+            var toDelete: [String] = []
+            var toCheckout: [String] = []
+            var cursor = 0
+            while cursor + 1 < fields.count, fields[cursor].hasPrefix(":") {
+                let parts = fields[cursor].dropFirst().split(separator: " ")
+                let file = fields[cursor + 1]
+                cursor += 2
+                guard parts.count == 5 else { continue }
+                let status = parts[4]
+                if status == "D" {
+                    toDelete.append(file)
+                } else {
+                    if status == "T" { toDelete.append(file) }
+                    toCheckout.append(file)
+                }
+            }
+
+            let root = path.hasSuffix("/") ? String(path.dropLast()) : path
+            for rel in toDelete {
+                let safe = try RelativePath(rel).value
+                let full = root + "/" + safe
+                unlink(full)
+                // Remove empty parent directories created for deleted files, stopping at worktree root.
+                var dir = (full as NSString).deletingLastPathComponent
+                while dir.count > root.count && dir.hasPrefix(root + "/") {
+                    if rmdir(dir) != 0 { break }
+                    dir = (dir as NSString).deletingLastPathComponent
+                }
+            }
+
+            if !toCheckout.isEmpty {
+                let stdin = Data((toCheckout.joined(separator: "\0") + "\0").utf8)
+                try await withScratch { scratch in
+                    let env = ["GIT_INDEX_FILE": scratch + "/files"]
+                    _ = try await git.data(["read-tree", snapshot.value + "^{tree}"], in: path, environment: env)
+                    _ = try await git.data(["checkout-index", "--force", "--stdin", "-z"], in: path, environment: env, stdin: stdin)
+                }
+            }
+        }
+
+        _ = try? await git.data(["update-index", "-q", "--refresh"], in: path)
+        try await verify(snapshot, at: path, git: git)
+    }
+
     /// Refuse unless the checkout's HEAD, index and files are exactly the baseline's.
     public static func verify(_ snapshot: CommitID, at checkout: String, git: GitRunner) async throws {
         let (index, head) = try await read(snapshot, in: checkout, git: git)

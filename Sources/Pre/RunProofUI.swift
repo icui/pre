@@ -92,7 +92,7 @@ final class RunProofController: ObservableObject, Identifiable {
                 echo "Waiting \(Self.fixtureDelay) s before editing $1…"; sleep \(Self.fixtureDelay)
                 printf '\\nEdited on the host by run %s.\\n' "$2" >> "$1"; echo "Changed $1."
                 """, "sh", file, String(UUID().uuidString.prefix(8))]
-            guard case .run(let info) = try await connection.performOnce(.start(worktree: worktree, argv: argv)) else { return }
+            guard case .run(let info) = try await connection.performOnce(.start(worktree: worktree, task: RemoteTaskSpec(argv: argv))) else { return }
             connected = connection.isOpen
             owner = connection.info?.instance
             run = info.run.id

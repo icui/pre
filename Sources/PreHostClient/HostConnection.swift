@@ -353,13 +353,22 @@ public final class HostConnection {
         return HostTransferReport(bytes: bundle.count, project: host)
     }
 
-    /// Rebuild a sent baseline in a new isolated worktree on the host, verified there.
-    /// Returns the worktree's path on the host.
-    public func prepare(_ worktree: Worktree, baseline: GitBaseline) async throws -> String {
-        guard case .prepared(let path) = try await performOnce(.prepare(worktree: worktree, snapshot: baseline.snapshot)) else {
+    /// Rebuild a sent baseline in an isolated worktree on the host, verified there.
+    /// When `reusable` is true, an idle, clean build worktree may be refreshed incrementally.
+    public func prepare(_ worktree: Worktree, baseline: GitBaseline, reusable: Bool = false) async throws -> PreparedWorktree {
+        guard case .prepared(let prepared) = try await performOnce(.prepare(worktree: worktree, snapshot: baseline.snapshot, reusable: reusable)) else {
             throw HostConnectionError.unexpected("prepare")
         }
-        return path
+        return prepared
+    }
+
+    /// Start a noninteractive task in a verified worktree on the host. A lost start reply is
+    /// reconciled via `lookup` so a duplicate build is never started.
+    public func startTask(_ worktree: Worktree, task: RemoteTaskSpec, live: Bool = false) async throws -> RunInfo {
+        guard case .run(let info) = try await performOnce(.start(worktree: worktree, task: task, live: live)) else {
+            throw HostConnectionError.unexpected("start")
+        }
+        return info
     }
 
     /// This project's managed worktrees on the host.

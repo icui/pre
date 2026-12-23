@@ -90,8 +90,8 @@ struct HostTransferTests {
 
     private func prepare(_ baseline: GitBaseline, workspace: Identity<Workspace>, over client: Client) async throws -> String {
         let reply = try await client.call(.prepare(worktree: Worktree(workspace: workspace, host: .init()), snapshot: baseline.snapshot))
-        guard case .prepared(let path)? = reply else { throw GitSnapshot.Failure.git("prepare: \(String(describing: reply))") }
-        return path
+        guard case .prepared(let prepared)? = reply else { throw GitSnapshot.Failure.git("prepare: \(String(describing: reply))") }
+        return prepared.path
     }
 
     private func statusLines(_ folder: String) async throws -> Set<String> {
@@ -358,11 +358,11 @@ struct HostTransferTests {
         }
         let idle = try await GitTransfer.capture(try await GitTransfer.preview(workspace: URL(fileURLWithPath: repo)))
         let checkout = try await send(idle)
-        let idlePath = try await store.prepare(Worktree(workspace: workspace, host: .init()), snapshot: idle.snapshot)
+        let idlePath = try await store.prepare(Worktree(workspace: workspace, host: .init()), snapshot: idle.snapshot).path
         try write("two\n", "file.txt", in: repo)
         let used = try await GitTransfer.capture(try await GitTransfer.preview(workspace: URL(fileURLWithPath: repo)))
         _ = try await send(used)
-        let usedPath = try await store.prepare(Worktree(workspace: workspace, host: .init()), snapshot: used.snapshot)
+        let usedPath = try await store.prepare(Worktree(workspace: workspace, host: .init()), snapshot: used.snapshot).path
         let usedWorktree = Worktree(id: .init(try #require(UUID(uuidString: (usedPath as NSString).lastPathComponent))), workspace: workspace, host: .init())
         let run = ProcessRunID()
         withExtendedLifetime(try store.begin(run, label: "build", in: usedWorktree)) {}
@@ -399,8 +399,9 @@ struct HostTransferTests {
 
         // A run in one worktree: found by its run ID, in use while it runs, for review after.
         let worktree = Worktree(workspace: workspace, host: .init())
-        guard case .prepared(let ran)? = try await client.call(.prepare(worktree: worktree, snapshot: baseline.snapshot)) else { Issue.record("prepare"); return }
-        guard case .run(let info)? = try await client.call(.start(worktree: worktree, argv: ["/bin/sh", "-c", "echo two > file.txt; sleep 1"])) else { Issue.record("start"); return }
+        guard case .prepared(let prepared)? = try await client.call(.prepare(worktree: worktree, snapshot: baseline.snapshot)) else { Issue.record("prepare"); return }
+        let ran = prepared.path
+        guard case .run(let info)? = try await client.call(.start(worktree: worktree, task: RemoteTaskSpec(argv: ["/bin/sh", "-c", "echo two > file.txt; sleep 1"]))) else { Issue.record("start"); return }
         let id = (ran as NSString).lastPathComponent
         #expect(try await list(client).first?.inUse == true)
         guard case .failure? = try await client.call(.removeWorktree(worktree: id, discardingChanges: true)) else { Issue.record("removed while in use"); return }
@@ -524,7 +525,7 @@ struct HostTransferTests {
         """
         do {
             #expect(cold.bytes > 0 && cold.project.created)
-            let wt = try await connection.prepare(Worktree(workspace: workspace, host: .init()), baseline: baseline)
+            let wt = try await connection.prepare(Worktree(workspace: workspace, host: .init()), baseline: baseline).path
 
             // Verify status, log, blame, staged diff, draft, symlink, exclusions on Linux host.
             let wtStatus = Set(try await remote("git -C '\(wt)' status --porcelain=v1 -uall").split(separator: "\n").map(String.init))
@@ -546,7 +547,7 @@ struct HostTransferTests {
             let edited = try await GitTransfer.capture(try await GitTransfer.preview(workspace: URL(fileURLWithPath: repo)))
             let inc = try await connection.send(edited, project: "mac-to-linux", root: URL(fileURLWithPath: repo))
             #expect(inc.bytes > 0 && inc.bytes < cold.bytes)
-            let incWT = try await connection.prepare(Worktree(workspace: workspace, host: .init()), baseline: edited)
+            let incWT = try await connection.prepare(Worktree(workspace: workspace, host: .init()), baseline: edited).path
             #expect(try await remote("cat '\(incWT)/b.txt'") == "b4\n")
             #expect(try await remote("cat '\(checkout)/a.txt'") == "host edit\n")
             #expect(try await remote("git -C '\(checkout)' symbolic-ref --short HEAD").trimmingCharacters(in: .newlines) == "host-topic")
@@ -600,7 +601,7 @@ struct HostTransferTests {
         """
         do {
             var paths: [String] = []
-            for _ in 0..<3 { paths.append(try await connection.prepare(Worktree(workspace: workspace, host: .init()), baseline: baseline)) }
+            for _ in 0..<3 { paths.append(try await connection.prepare(Worktree(workspace: workspace, host: .init()), baseline: baseline).path) }
             let ids = paths.map { ($0 as NSString).lastPathComponent }
             // Ordinary host tools: find it, enter it with the account's own shell, edit it.
             #expect(try await remote("\(server) path \(ids[0])") == paths[0] + "\n")

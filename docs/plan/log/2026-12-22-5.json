@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "Added HostTask on macOS and Linux, reusable build worktrees, live worktree builds on Mac, remote path mapping, changed-file warnings and run records in both apps.\n\nswift build passed. The 15 selected PreServerTests and RemoteBuildTests ran with 14 passed and liveRemoteBuildMatrix skipped. docs/remote-recovery-validation.md records warm starts of 1.9–2.1 ms on localhost and 7.8–10.6 ms on nuc, Linux reconnects of 189–205 ms and incremental reuse. The review did not repeat those live measurements.\n\nOpen before completion:\n1. Closing the Mac window or quitting deletes the run record and asks the host to stop. On quit the stop request may not be sent. Builds cannot be recovered after a normal relaunch.\n2. A build that finishes while the client is disconnected is replayed but never acknowledged. The host then reports an unfetched result and refuses server upgrades.\n3. Untracked files are silently omitted from remote builds, while the Mac options sheet counts them as sent.\n4. iPad has no live worktree choice and does not show connection state, Retry or missing-output notices.\n5. Live worktree diagnostics open local lines without a changed-file warning.\n\nNote. The interrupted build, offline edit, Stop, Rerun and stale diagnostic checks still need a run through both apps.",
+  "createdAt" : "2026-12-23T00:23:41.042Z",
+  "date" : "2026-12-22",
+  "id" : "2026-12-22-5",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+    "32"
+  ],
+  "title" : "Step 32 in progress: remote builds work, review found five open issues",
+  "updatedAt" : "2026-12-23T00:23:41.042Z",
+  "updatedBy" : "agent:claude"
+}

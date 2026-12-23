@@ -174,8 +174,10 @@ public struct RunDestination: Equatable, Sendable {
     public enum Folder: Equatable, Sendable {
         case current
         case newWorktree
-        /// Explicitly share an existing worktree, as it is.
+        /// Explicitly share an existing local worktree, as it is.
         case join(RunWorktree)
+        /// Explicitly build inside an existing remote worktree on the host, as it is (never cleaned or reset).
+        case joinRemote(id: String, path: String, label: String)
     }
 
     public var host: TaskHost
@@ -210,10 +212,16 @@ public struct RunDestination: Equatable, Sendable {
             guard isGitRepository else {
                 return .unavailable("\(workspaceName) isn’t a Git repository, so it can’t run in a worktree. Choose Current Workspace.")
             }
+            if case .remote = host {
+                return .ready("\(host.displayName) · Clean snapshot of \(workspaceName)")
+            }
             return .ready("\(host.displayName) · New worktree from \(workspaceName)")
         case .join(let record):
             guard isGitRepository, record.exists else { return .unavailable("Worktree \(record.id) no longer exists.") }
             return .ready("\(host.displayName) · Worktree \(record.id)")
+        case .joinRemote(let id, _, _):
+            guard case .remote = host else { return .unavailable("Remote worktree \(id.prefix(8)) requires a remote host.") }
+            return .ready("\(host.displayName) · Live worktree \(id.prefix(8))")
         }
     }
 }

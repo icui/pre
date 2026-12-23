@@ -275,26 +275,74 @@ final class ProjectStore {
 
     static func worktreeID(_ worktree: Worktree) -> String { worktree.id.value.uuidString.lowercased() }
 
-    /// Rebuild an imported baseline in a new worktree for `worktree` and verify it. An existing
-    /// worktree is never reused or reset. The main checkout isn't touched.
-    func prepare(_ worktree: Worktree, snapshot: CommitID) async throws -> String {
+    /// Rebuild an imported baseline in a worktree and verify it. When `reusable` is true, an idle,
+    /// clean reusable build worktree for this workspace (not in `excluding`) is refreshed
+    /// incrementally (preserving ignored build caches); otherwise a fresh detached worktree is created.
+    func prepare(_ worktree: Worktree, snapshot: CommitID, reusable: Bool = false, excluding: Set<String> = []) async throws -> PreparedWorktree {
         try await mapped {
             let checkout = try requireCheckout(worktree.workspace)
-            let id = Self.worktreeID(worktree)
-            let path = try container(worktree.workspace) + "/" + id
-            guard !HostPaths.exists(path), !HostPaths.exists(path + ".json") else { throw ServerFailure.worktreeInUse }
             guard await git.succeeds(["rev-parse", "--verify", "--quiet", GitBaseline.snapshotRef(snapshot) + "^{commit}"], in: checkout) else {
                 throw ServerFailure.git(message: "The host doesn’t have baseline \(snapshot.value.prefix(9)). Send it again.")
             }
             let (index, head) = try await GitBaselines.read(snapshot, in: checkout, git: git)
+            let baseline = GitBaseline(snapshot: snapshot, index: index, head: head, branch: nil)
+
+            if reusable {
+                let mgr = try manager(worktree.workspace)
+                for record in mgr.records() where record.reusable && !excluding.contains(record.id)
+                    && !record.kept && !record.openedOutside && !record.awaitingReview {
+                    guard let existingUUID = UUID(uuidString: record.id) else { continue }
+                    guard let lease = WorktreeLease.take(on: record.path, exclusive: true) else { continue }
+                    defer { withExtendedLifetime(lease) {} }
+                    // Re-read under exclusive lease to ensure no concurrent state change.
+                    guard let fresh = mgr.record(record.id),
+                          fresh.reusable && !fresh.kept && !fresh.openedOutside && !fresh.awaitingReview else { continue }
+                    guard (try? await mgr.verify(fresh)) != nil else { continue }
+                    let currentHead = try? CommitID(try await git.text(["rev-parse", "--verify", "--quiet", "HEAD^{commit}"], in: fresh.path))
+                    guard currentHead == fresh.baseline.head else { continue }
+                    guard let changed = try? await mgr.changedFiles(in: fresh), changed.isEmpty else { continue }
+                    guard (try? await mgr.hasSavedState(in: fresh)) == false else { continue }
+                    do {
+                        try await GitBaselines.refresh(from: fresh.baseline.snapshot, to: snapshot, at: fresh.path,
+                                                       unbornBranch: ManagedWorktrees.standInBranch(fresh.id), git: git)
+                        try mgr.update(fresh.id) { $0.baseline = baseline }
+                        try noteUse(of: snapshot, checkout: checkout)
+                        let reusedTree = Worktree(id: Identity(existingUUID), workspace: worktree.workspace, host: worktree.host)
+                        return PreparedWorktree(worktree: reusedTree, path: fresh.path, reused: true)
+                    } catch {
+                        // Refresh failed verification: leave the worktree alone and stop reusing it.
+                        _ = try? mgr.update(fresh.id) { $0.reusable = false }
+                    }
+                }
+            }
+
+            let id = Self.worktreeID(worktree)
+            let path = try container(worktree.workspace) + "/" + id
+            guard !HostPaths.exists(path), !HostPaths.exists(path + ".json") else { throw ServerFailure.worktreeInUse }
             try await GitBaselines.checkOut(snapshot, from: checkout, at: path, unbornBranch: ManagedWorktrees.standInBranch(id),
                                             lockReason: "Pre execution worktree \(id)", git: git)
             try manager(worktree.workspace).add(RunWorktree(
                 id: id, project: worktree.workspace.value, path: path,
-                baseline: GitBaseline(snapshot: snapshot, index: index, head: head, branch: nil),
-                created: ManagedWorktrees.now(), label: (checkout as NSString).lastPathComponent))
+                baseline: baseline,
+                created: ManagedWorktrees.now(), label: (checkout as NSString).lastPathComponent,
+                reusable: reusable))
             try noteUse(of: snapshot, checkout: checkout)
-            return path
+            return PreparedWorktree(worktree: worktree, path: path, reused: false)
+        }
+    }
+
+    /// Capture a live worktree's current state as a private snapshot commit without touching its
+    /// HEAD, index, or working files (for explicit builds in an existing agent/terminal worktree).
+    func captureStartingState(at path: String, in workspace: Identity<Workspace>) async throws -> CommitID {
+        try await mapped {
+            let checkout = try requireCheckout(workspace)
+            let head = try? CommitID(try await git.text(["rev-parse", "--verify", "--quiet", "HEAD^{commit}"], in: path))
+            let trees = try await GitBaselines.trees(at: path, head: head, untracked: .all, git: git)
+            let baseline = try await GitBaselines.commit(index: trees.index, working: trees.working, head: head,
+                                                         branch: nil, in: path, git: git)
+            _ = try await git.data(["update-ref", GitBaseline.snapshotRef(baseline.snapshot), baseline.snapshot.value], in: checkout)
+            try noteUse(of: baseline.snapshot, checkout: checkout)
+            return baseline.snapshot
         }
     }
 

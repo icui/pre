@@ -22,6 +22,8 @@ public final class ServerOwner {
     private var pendingWork = 0
     /// Runs whose result was captured and not yet fetched; they keep the owner from retiring.
     private var unfetched: Set<ProcessRunID> = []
+    /// Finished runs whose client already received completion and won't call `retrieve`.
+    private var acknowledged: Set<ProcessRunID> = []
     private let expectedUID: uid_t
     private let sessionTimeout: Duration
     private let store: ProjectStore
@@ -40,6 +42,14 @@ public final class ServerOwner {
     private var terminals: [ProcessRunID: HostTerminal] = [:]
     /// Each terminal's last state, kept after it ends.
     private var terminalStates: [ProcessRunID: TerminalState] = [:]
+    /// Running noninteractive tasks.
+    private var tasks: [ProcessRunID: HostTask] = [:]
+    /// Host path and starting snapshot per run, reported in `RunInfo` for path mapping and results.
+    private var runWorktreePaths: [ProcessRunID: String] = [:]
+    private var runStartSnapshots: [ProcessRunID: CommitID] = [:]
+    /// Cached login-shell environment for the host account.
+    private var hostEnvironment: [String: String]?
+    private var envCaptureTask: Task<[String: String], Never>?
 
     // The owner is private to one SSH account. Reserve before suspending for Git.
     private struct Receipt {
@@ -61,6 +71,10 @@ public final class ServerOwner {
     private var checkouts: [Identity<Worktree>: Checkout] = [:]
     /// Worktrees being built, so a retried `prepare` can't build the same one twice.
     private var preparing: Set<Identity<Worktree>> = []
+    /// Prepared worktrees reserved for a connection until its `start` takes the run lease (or the
+    /// connection closes), so a concurrent `prepare(reusable: true)` from another client cannot
+    /// refresh the worktree underneath a pending start.
+    private var reservedWorktrees: [Identity<Worktree>: Int] = [:]
     /// Result capture, started on the host when a run ends whether or not anyone is attached.
     private var captures: [ProcessRunID: Task<CommitID, Error>] = [:]
     private let log: (String) -> Void
@@ -130,11 +144,10 @@ public final class ServerOwner {
         self.lockFD = lockFD
         self.listenFD = listenFD
         self.log = log
-        #if os(macOS)
         service = ExecutionService(capabilities: [.task, .terminal])
-        #else
-        service = ExecutionService(capabilities: [.terminal])
-        #endif
+        // Warm the host login-shell environment in the background so the first task starts fast.
+        let envHome = home
+        envCaptureTask = Task.detached { HostEnvironment.capture(home: envHome) }
     }
 
     public var info: ServerInfo {
@@ -272,31 +285,50 @@ public final class ServerOwner {
         case .importSnapshot(let transfer, let baseline, let size, let project):
             return .project(try await store.importSnapshot(transfer, baseline: baseline, size: size, name: project,
                                                            in: workspace, keeping: Set(checkouts.keys.map(\.value))))
-        case .prepare(let worktree, let snapshot):
+        case .prepare(let worktree, let snapshot, let reusable):
             guard worktree.workspace == workspace else { throw ServerFailure.wrongWorkspace }
-            guard checkouts[worktree.id] == nil, !preparing.contains(worktree.id) else { throw ServerFailure.worktreeInUse }
+            if !reusable {
+                guard checkouts[worktree.id] == nil, !preparing.contains(worktree.id) else { throw ServerFailure.worktreeInUse }
+            } else {
+                guard !preparing.contains(worktree.id) else { throw ServerFailure.worktreeInUse }
+                // Let any just-finished run's result capture finish and release its worktree lease
+                // before checking whether a reusable build worktree is idle and clean.
+                for (runID, task) in captures where runs[runID]?.worktree.workspace == workspace {
+                    _ = try? await task.value
+                }
+            }
             preparing.insert(worktree.id)
             defer { preparing.remove(worktree.id) }
-            let path = try await store.prepare(worktree, snapshot: snapshot)
-            checkouts[worktree.id] = Checkout(path: path, snapshot: snapshot, tree: worktree)
-            return .prepared(path: path)
+            let excluded = Set(reservedWorktrees.keys.map { $0.value.uuidString.lowercased() })
+            let prepared = try await store.prepare(worktree, snapshot: snapshot, reusable: reusable, excluding: excluded)
+            checkouts[prepared.worktree.id] = Checkout(path: prepared.path, snapshot: snapshot, tree: prepared.worktree)
+            if connection.open {
+                reservedWorktrees[prepared.worktree.id] = connection.id
+            }
+            return .prepared(prepared)
+        case .start(let worktree, let task, let live):
+            guard worktree.workspace == workspace else { throw ServerFailure.wrongWorkspace }
+            return .run(info: try await startTask(worktree, task: task, live: live))
         case .retrieve(let id):
-            let run = try authorized(id, in: workspace)
-            guard let capture = captures[id], let checkout = checkouts[run.worktree.id] else {
+            _ = try authorized(id, in: workspace)
+            guard let capture = captures[id], let startSnapshot = runStartSnapshots[id] else {
                 throw ServerFailure.noResult(message: "the run has not finished")
             }
             let result: CommitID
             do { result = try await capture.value } catch { throw ServerFailure.noResult(message: String(describing: error)) }
-            let bundle = try await store.bundle(result: result, run: id, snapshot: checkout.snapshot, in: workspace)
+            let bundle = try await store.bundle(result: result, run: id, snapshot: startSnapshot, in: workspace)
             // Fetched, or too large for this path to ever deliver: either way it no longer holds the owner.
             unfetched.remove(id)
             guard bundle.count <= 2 * ServerProtocol.maxChunk else {
                 throw ServerFailure.noResult(message: "the result is larger than this early transfer path allows")
             }
-            return .result(RunResult(snapshot: checkout.snapshot, result: result, bundle: bundle))
+            return .result(RunResult(snapshot: startSnapshot, result: result, bundle: bundle))
         case .startTerminal(let worktree, let columns, let rows):
             guard worktree.workspace == workspace else { throw ServerFailure.wrongWorkspace }
             let path = try await store.verifiedPath(worktree)
+            // A terminal can edit files in this worktree, so any cached preparation snapshot is stale.
+            checkouts[worktree.id] = nil
+            reservedWorktrees[worktree.id] = nil
             let info = try startTerminal(worktree, path: path, columns: columns, rows: rows)
             // Someone worked here by hand: it stays until they release or remove it.
             try? await store.keep(ProjectStore.worktreeID(worktree), true, in: workspace)
@@ -356,11 +388,8 @@ public final class ServerOwner {
         case .upload(let transfer, let chunk):
             try store.append(chunk, to: transfer, in: workspace)
             return .ok
-        case .beginClone, .haves, .importSnapshot, .prepare, .retrieve, .startTerminal, .worktrees, .keepWorktree, .removeWorktree, .promoteWorktree:
+        case .beginClone, .haves, .importSnapshot, .prepare, .start, .retrieve, .startTerminal, .worktrees, .keepWorktree, .removeWorktree, .promoteWorktree:
             throw ServerFailure.invalidRequest(message: "not a synchronous operation")
-        case .start(let worktree, let argv):
-            guard worktree.workspace == workspace else { throw ServerFailure.wrongWorkspace }
-            return .run(info: try start(worktree, argv: argv))
         case .runs:
             return .runs(list: runs.values.filter { $0.worktree.workspace == workspace }
                 .map { snapshot($0) })
@@ -382,14 +411,19 @@ public final class ServerOwner {
             _ = try authorized(id, in: workspace)
             unwatch(id, by: connection.id)
             return .ok
-        case .stop(let id):
+        case .stop(let id, let discardResult):
             let run = try authorized(id, in: workspace)
-            if run.kind == .terminal, try service.result(id) != nil {
-                service.close(id)
-                runs[id] = nil
-                terminalStates[id] = nil
+            if try service.result(id) != nil {
+                acknowledged.insert(id)
+                unfetched.remove(id)
+                if run.kind == .terminal {
+                    service.close(id)
+                    runs[id] = nil
+                    terminalStates[id] = nil
+                }
             } else {
                 try service.stop(id)
+                if discardResult && run.kind == .task { acknowledged.insert(id) }
             }
             return .ok
         case .input(let id, let data):
@@ -500,60 +534,101 @@ public final class ServerOwner {
         return run
     }
 
-    private func start(_ worktree: Worktree, argv: [String]) throws -> RunInfo {
+    private func resolvedHostEnvironment() async -> [String: String] {
+        if let cached = hostEnvironment { return cached }
+        if let pending = envCaptureTask {
+            let captured = await pending.value
+            hostEnvironment = captured
+            envCaptureTask = nil
+            return captured
+        }
+        let home = store.home
+        let captured = await Task.detached { HostEnvironment.capture(home: home) }.value
+        hostEnvironment = captured
+        return captured
+    }
+
+    private func startTask(_ worktree: Worktree, task spec: RemoteTaskSpec, live: Bool = false) async throws -> RunInfo {
         guard service.capabilities.contains(.task) else { throw ServerFailure.unsupported(kind: .task) }
-        guard let executable = argv.first, executable.hasPrefix("/") else {
-            throw ServerFailure.invalidRequest(message: "argv[0] must be an absolute path")
+        guard !spec.command.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw ServerFailure.invalidRequest(message: "task command must not be empty")
         }
-        // Only a checkout this owner prepared, never a client-supplied folder (human, 2026-12-18).
-        guard let checkout = checkouts[worktree.id], checkout.tree == worktree else { throw ServerFailure.notPrepared }
-        #if os(macOS)
-        let request = ProcessRequest(executable: executable, arguments: Array(argv.dropFirst()),
-                                     workingDirectory: URL(fileURLWithPath: checkout.path, isDirectory: true))
-        let snapshot = checkout.snapshot, path = checkout.path
-        // The lease comes first, so nothing can remove or move the worktree under the run.
-        let runID = ProcessRunID()
-        let lease = try store.begin(runID, label: (executable as NSString).lastPathComponent, in: worktree)
-        let run = try service.start(id: runID, in: worktree, kind: .task) { id, emit in
-            let process = ProcessRunner.shared.startRaw(request, runID: id) { stream, bytes in
-                DispatchQueue.main.async { emit(.output(stream, bytes)) }
-            } onFinished: { outcome in
-                DispatchQueue.main.async { [weak self] in
-                    // Capture starts before anyone hears the run finished, so `retrieve` always finds it.
-                    // It counts as work until done, so an upgrade can't cut it short.
-                    self?.pendingWork += 1
-                    self?.captureState[id] = .capturing
-                    self?.captures[id] = Task { [weak self] in
-                        guard let self else { throw CancellationError() }
-                        defer { self.pendingWork -= 1 }
-                        let result = await Result { try await self.store.capture(checkout: path, snapshot: snapshot, run: id,
-                                                                                in: worktree.workspace) }
-                        await self.store.end(id, in: worktree)
-                        withExtendedLifetime(lease) {}
-                        switch result {
-                        case .success(let commit): self.captureState[id] = .ready(commit)
-                        case .failure(let error): self.captureState[id] = .failed(String(describing: error))
-                        }
-                        let commit = try result.get()
-                        self.unfetched.insert(id)
-                        return commit
-                    }
-                    emit(.finished(outcome))
-                }
+
+        let path: String
+        let startSnapshot: CommitID
+        if !live, let checkout = checkouts[worktree.id], checkout.tree == worktree, WorktreeFiles.isDirectory(checkout.path) {
+            path = checkout.path
+            startSnapshot = checkout.snapshot
+        } else {
+            // Explicit build of an existing managed worktree (e.g. an agent or terminal worktree):
+            // verify ownership, capture its starting revision without cleaning or resetting it.
+            do {
+                path = try await store.verifiedPath(worktree)
+            } catch {
+                throw ServerFailure.notPrepared
             }
-            return { process.cancel() }
+            startSnapshot = try await store.captureStartingState(at: path, in: worktree.workspace)
         }
+
+        let baseEnv = await resolvedHostEnvironment()
+        let runID = ProcessRunID()
+        let label = spec.label.isEmpty ? (spec.command as NSString).lastPathComponent : spec.label
+        let lease = try store.begin(runID, label: label, in: worktree)
+        // Run lease is now held on disk; release any pre-start prepare reservation.
+        reservedWorktrees[worktree.id] = nil
+        let hostTask: HostTask
+        do {
+            guard let inherited = WorktreeLease.take(on: path) else { throw ServerFailure.worktreeInUse }
+            hostTask = try HostTask(spec: spec, worktreePath: path, worktreeID: ProjectStore.worktreeID(worktree),
+                                    home: store.home, baseEnvironment: baseEnv, lease: inherited)
+        } catch {
+            Task { await store.end(runID, in: worktree) }
+            if let failure = error as? HostTask.Failure {
+                throw ServerFailure.invalidRequest(message: failure.message)
+            }
+            throw error
+        }
+
+        let run = try service.start(id: runID, in: worktree, kind: .task) { id, emit in
+            hostTask.onOutput = { stream, bytes in emit(.output(stream, bytes)) }
+            hostTask.onExit = { [weak self] outcome in
+                guard let self else { return }
+                self.tasks[id] = nil
+                // Capture starts before anyone hears the run finished, so `retrieve` always finds it.
+                // It counts as work until done, so an upgrade can't cut it short.
+                self.pendingWork += 1
+                self.captureState[id] = .capturing
+                self.captures[id] = Task { [weak self] in
+                    guard let self else { throw CancellationError() }
+                    defer { self.pendingWork -= 1 }
+                    let result = await Result { try await self.store.capture(checkout: path, snapshot: startSnapshot, run: id,
+                                                                            in: worktree.workspace) }
+                    await self.store.end(id, in: worktree)
+                    withExtendedLifetime(lease) {}
+                    switch result {
+                    case .success(let commit): self.captureState[id] = .ready(commit)
+                    case .failure(let error): self.captureState[id] = .failed(String(describing: error))
+                    }
+                    let commit = try result.get()
+                    if !self.acknowledged.contains(id) { self.unfetched.insert(id) }
+                    return commit
+                }
+                emit(.finished(outcome))
+            }
+            return { hostTask.cancel() }
+        }
+        tasks[run.id] = hostTask
+        runWorktreePaths[run.id] = path
+        runStartSnapshots[run.id] = startSnapshot
         runs[run.id] = run
         return self.snapshot(run)
-        #else
-        throw ServerFailure.unsupported(kind: .task)
-        #endif
     }
 
     private func snapshot(_ run: ExecutionRun, gap: Bool = false) -> RunInfo {
         RunInfo(run: run, outcome: try? service.result(run.id), capture: captureState[run.id] ?? .waiting,
                 cursor: (try? service.cursor(run.id)) ?? 0, gap: gap,
-                approvals: (try? service.approvals(run.id)) ?? [], terminal: terminalStates[run.id])
+                approvals: (try? service.approvals(run.id)) ?? [], terminal: terminalStates[run.id],
+                worktreePath: runWorktreePaths[run.id], startSnapshot: runStartSnapshots[run.id])
     }
 
     private func deliver(_ event: ExecutionEvent, for id: ProcessRunID) {
@@ -599,6 +674,9 @@ public final class ServerOwner {
         guard connection.open else { return }
         connection.open = false
         for (run, ids) in watchers where ids.contains(connection.id) { unwatch(run, by: connection.id) }
+        for (treeID, ownerConn) in reservedWorktrees where ownerConn == connection.id {
+            reservedWorktrees[treeID] = nil
+        }
         connections[connection.id] = nil
         resumeCaughtUp()
         connection.channel.close(flags: discardingOutput ? .stop : [])
@@ -653,7 +731,7 @@ extension ServerRequest.Operation {
     /// Operations that run Git and reply asynchronously.
     var isGitOperation: Bool {
         switch self {
-        case .beginClone, .haves, .importSnapshot, .prepare, .retrieve, .startTerminal,
+        case .beginClone, .haves, .importSnapshot, .prepare, .start, .retrieve, .startTerminal,
              .worktrees, .keepWorktree, .removeWorktree, .promoteWorktree: true
         default: false
         }

@@ -96,12 +96,23 @@ In a task popup, **Run** and **Rerun** show output in place. **Edit Task** and *
 
 **Workspace → Tasks** sets where this workspace's tasks run on this Mac:
 
-- **Run on**: **This Mac**, or a host from Settings › Hosts. Tasks from the Mac can't run on a host yet, so choosing one stops every run with an error instead of running it here. **Send to Host…** already copies the workspace there (see [Send a workspace to a host](10-execution-hosts.md#send-a-workspace-to-a-host)).
-- **Isolation**: **Current Workspace** runs in your folder and works without Git. **Worktree** (Git projects only) runs each task in its own copy of the repository, so it can't change your files.
+- **Run on**: **This Mac**, or a host from **Settings → Hosts**.
+- **Isolation**: **Current Workspace** runs in your folder and works without Git. **Worktree** (Git projects only) runs each task in an isolated copy of the repository. Remote hosts always run in a worktree on the host.
 
-The menu shows where the next run goes. The choice is remembered per workspace on this Mac only.
+The menu shows where the next run goes. The choice is remembered per workspace on this Mac only. Local Mac tasks continue to work offline.
 
 To change it for one run, choose **Run Task with Options…**. Pick the task, the host and the isolation, check the destination shown, then click **Run**. Your workspace choice stays as it was.
+
+### Remote builds on a host
+
+When you run a task on a remote host (macOS or Linux):
+
+- **Trust review**: Pre shows the host and command before the first run, and asks again if the task definition changes or you pick a different host.
+- **Clean snapshot and incremental caches**: By default, Pre sends a verified clean snapshot (HEAD, staged and unstaged changes, plus approved unsaved edits; ignored files and `.pre/` stay local) and refreshes an idle, clean build worktree on the host so build caches (`.build/`, `target/`, `build/`) are reused across rebuilds without carrying source edits across runs. Concurrent builds, unexpected edits, or worktrees awaiting review automatically allocate a fresh worktree.
+- **Untracked files**: New files not tracked by Git aren't sent unless you choose them. In **Run Task with Options…**, check individual untracked files (names that often hold secrets such as `.env` or `*.pem` are marked); on a direct run, Pre lists untracked files and asks whether to include them or send tracked files only. Unsaved edits to an unchecked untracked file are never sent.
+- **Explicit live worktree build**: In **Run Task with Options…** (Mac and iPad), pick an existing worktree on the host to build its live files in place. Pre shows that inputs are live, captures the starting revision, and never cleans or resets the worktree.
+- **Diagnostics and changed revisions**: Compiler paths from the host execution copy map back to your local workspace in **Problems** and task output. If you edit a file locally after a build starts (including while disconnected), or if a diagnostic came from a live host worktree, Pre flags it and asks before jumping to a potentially shifted line.
+- **Disconnect, window close, and recovery**: Builds belong to the host and keep running if SSH drops, you close the window, or you quit Pre. Reopening the workspace reattaches to running builds and replays missed output without duplicating the run. Closing a running build's entry or clicking **Stop** cancels the remote process group. If Pre can’t confirm cancellation, choose **Keep** to try again later or **Remove from Pre** to forget the run on this device. The build may still be running on the host. **Rerun** starts again with a fresh snapshot (or in place for a live worktree). Generated files stay remote.
 
 ### Worktree runs
 
@@ -130,6 +141,6 @@ The iPad reads the same tasks as the Mac: the project's `.pre/tasks.json` and ta
 
 Tasks run on the execution host chosen in **Hosts**, never on the iPad itself. With no host chosen, Pre asks you to choose one. The first run of a task shows its command, the host and the folder; tap **Run Task** to approve. The approval covers that task in this project on that host, and Pre asks again when the task changes or you pick another host.
 
-A task's pane shows its status, command, host and folder, **Stop** while it runs and **Rerun** after. Tap a line with a `path:line` location, or a problem below the output, to open the file at that line. **Problems** lists every reported error and warning by file. The same 2 MB output and 1,000-problem limits apply.
+A task's pane shows its status, command, host and folder, **Stop** while it runs and **Rerun** after. **Rerun** uses the host the task last ran on, even if you have since chosen another in **Hosts**, and stays dimmed while the new run is being sent. Tap a line with a `path:line` location, or a problem below the output, to open the file at that line. Remote compiler paths map back to your local project, and diagnostics for files edited after the build started are flagged as **Changed since run** and confirm before jumping. **Problems** lists every reported error and warning by file. The same 2 MB output and 1,000-problem limits apply.
 
-Starting runs on a host from the iPad isn't available yet: after you approve, the task ends with a note saying so. Run it from Pre on a Mac for now.
+When a host is chosen, Pre sends a verified clean snapshot over SSH (asking before including unsaved edits or untracked files), reuses an idle clean build worktree when safe, and keeps generated files on the host. Choose **Run with Options…** in a task pane to pick individual untracked files or build inside an existing live worktree on the host. Without a host (or while offline), local editing and Git remain available.

@@ -110,7 +110,7 @@ struct LiveLocalhostRunProof {
         let worktree = tree(workspace)
         _ = try await connection.prepare(worktree, baseline: snapshot)
         let key = UUID()
-        guard case .run(let started) = try await connection.call(.start(worktree: worktree, argv: Self.fixture(file, wait: 2)), operationID: key) else {
+        guard case .run(let started) = try await connection.call(.start(worktree: worktree, task: RemoteTaskSpec(argv: Self.fixture(file, wait: 2))), operationID: key) else {
             Issue.record("start failed"); return
         }
         // Disconnect while it runs. A retried start on the same checkout never runs twice.
@@ -148,7 +148,7 @@ struct LiveLocalhostRunProof {
         let rejectBytes = try await connection.send(rejectSnapshot, project: "pre", root: repo).bytes
         let rejectTree = tree(workspace)
         _ = try await connection.prepare(rejectTree, baseline: rejectSnapshot)
-        guard case .run(let rejectRun) = try await connection.call(.start(worktree: rejectTree, argv: Self.fixture(file, wait: 0.2))) else {
+        guard case .run(let rejectRun) = try await connection.call(.start(worktree: rejectTree, task: RemoteTaskSpec(argv: Self.fixture(file, wait: 0.2)))) else {
             Issue.record("start failed"); return
         }
         _ = try await waitForFinish(connection, run: rejectRun.run.id)
@@ -166,7 +166,7 @@ struct LiveLocalhostRunProof {
         _ = try await connection.send(raceSnapshot, project: "pre", root: repo).bytes
         let raceTree = tree(workspace)
         _ = try await connection.prepare(raceTree, baseline: raceSnapshot)
-        guard case .run(let raceRun) = try await connection.call(.start(worktree: raceTree, argv: Self.fixture(file, wait: 1))) else {
+        guard case .run(let raceRun) = try await connection.call(.start(worktree: raceTree, task: RemoteTaskSpec(argv: Self.fixture(file, wait: 1)))) else {
             Issue.record("start failed"); return
         }
         try append("Concurrent local edit.\n", to: fileURL)
@@ -215,7 +215,7 @@ struct LiveLocalhostRunProof {
                 let bundle = report.bytes
                 let worktree = tree(workspace)
                 _ = try await connection.prepare(worktree, baseline: snapshot); mark("prepare")
-                guard case .run(let run) = try await connection.call(.start(worktree: worktree, argv: ["/usr/bin/true"])) else {
+                guard case .run(let run) = try await connection.call(.start(worktree: worktree, task: RemoteTaskSpec(argv: ["/usr/bin/true"]))) else {
                     Issue.record("start failed"); return
                 }
                 _ = try await waitForFinish(connection, run: run.run.id); mark("run")
@@ -370,7 +370,7 @@ struct LiveLocalhostRunProof {
 
             func verify() async throws {
                 let checkout = tree(workspace)
-                let path = try await connection.prepare(checkout, baseline: baseline)
+                let path = try await connection.prepare(checkout, baseline: baseline).path
                 let elapsed = try #require(transport.dropped).duration(to: .now)
                 #expect(recovery == [true, false])
                 #expect(transport.droppedLookup == (trial == 3))
@@ -388,7 +388,7 @@ struct LiveLocalhostRunProof {
                     print("[RECOVERY] transfer only, host does not advertise task execution")
                     return
                 }
-                guard case .run(let started) = try await connection.call(.start(worktree: checkout, argv: ["/bin/echo", "done"])) else {
+                guard case .run(let started) = try await connection.call(.start(worktree: checkout, task: RemoteTaskSpec(argv: ["/bin/echo", "done"]))) else {
                     Issue.record("start failed"); return
                 }
                 _ = try await connection.resume(started.run, after: 0)

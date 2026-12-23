@@ -59,6 +59,9 @@ public struct TaskProblem: Identifiable, Equatable, Hashable, Codable, Sendable 
     public let severity: Severity
     public let message: String
     public let rawLine: String
+    /// True when the local file has changed since this run's baseline snapshot, so `line`/`column`
+    /// may have shifted and must not be applied silently.
+    public var isStale: Bool
 
     public init(
         id: String,
@@ -70,7 +73,8 @@ public struct TaskProblem: Identifiable, Equatable, Hashable, Codable, Sendable 
         column: Int? = nil,
         severity: Severity = .info,
         message: String,
-        rawLine: String
+        rawLine: String,
+        isStale: Bool = false
     ) {
         self.id = id
         self.taskRunID = taskRunID
@@ -82,6 +86,7 @@ public struct TaskProblem: Identifiable, Equatable, Hashable, Codable, Sendable 
         self.severity = severity
         self.message = message
         self.rawLine = rawLine
+        self.isStale = isStale
     }
 
     public var locationLabel: String {
@@ -139,6 +144,29 @@ public struct ProblemsSnapshot: Equatable, Codable, Sendable {
         self.totalCount = totalCount
         self.problems = problems
         self.buildErrorSignals = buildErrorSignals
+    }
+}
+
+/// Maps paths rooted in a remote execution copy back to the local source workspace.
+public struct OutputPathMapping: Equatable, Hashable, Sendable {
+    public let remoteRoot: String
+    public let localRoot: URL
+
+    public init(remoteRoot: String, localRoot: URL) {
+        let trimmed = remoteRoot.hasSuffix("/") && remoteRoot.count > 1 ? String(remoteRoot.dropLast()) : remoteRoot
+        self.remoteRoot = trimmed
+        self.localRoot = FileNode.canonical(localRoot)
+    }
+
+    /// Rewrites `rawPath` into `localRoot` when it lies inside `remoteRoot`; returns nil otherwise.
+    public func map(_ rawPath: String) -> URL? {
+        guard !remoteRoot.isEmpty else { return nil }
+        if rawPath == remoteRoot { return localRoot }
+        let prefix = remoteRoot + "/"
+        guard rawPath.hasPrefix(prefix) else { return nil }
+        let relative = String(rawPath.dropFirst(prefix.count))
+        guard !relative.isEmpty else { return localRoot }
+        return localRoot.appending(path: relative).standardizedFileURL
     }
 }
 
@@ -215,11 +243,14 @@ public enum OutputLinkDetector {
     }
 
     /// Detects every `path:line` or `path:line:column` reference in `line` whose resolved path
-    /// satisfies `fileExists`. Relative paths resolve against `workingDirectory`.
+    /// satisfies `fileExists`. Relative paths resolve against `workingDirectory`, and when
+    /// `pathMapping` is set, absolute paths inside the remote execution copy map back to the
+    /// local source workspace.
     public static func detect(
         in line: String,
         workingDirectory: URL,
         homeDirectory: String = NSHomeDirectory(),
+        pathMapping: OutputPathMapping? = nil,
         fileExists: (String) -> Bool = defaultRegularFileExists
     ) -> [DetectedOutputLink] {
         guard !line.isEmpty else { return [] }
@@ -288,7 +319,8 @@ public enum OutputLinkDetector {
                       !rawPath.first!.isWhitespace,
                       !rawPath.last!.isWhitespace,
                       !rawPath.contains("://") else { continue }
-                guard let resolved = resolvePath(rawPath, workingDirectory: workingDirectory, homeDirectory: homeDirectory),
+                guard let resolved = resolvePath(rawPath, workingDirectory: workingDirectory,
+                                                 homeDirectory: homeDirectory, pathMapping: pathMapping),
                       fileExists(resolved.path) else { continue }
                 let strStart = indices[start]
                 let strEnd = matchEnd < count ? indices[matchEnd] : line.endIndex
@@ -325,10 +357,12 @@ public enum OutputLinkDetector {
         in line: String,
         workingDirectory: URL,
         homeDirectory: String = NSHomeDirectory(),
+        pathMapping: OutputPathMapping? = nil,
         fileExists: (String) -> Bool = defaultRegularFileExists
     ) -> DetectedOutputLink? {
         guard column >= 0 else { return nil }
-        return detect(in: line, workingDirectory: workingDirectory, homeDirectory: homeDirectory, fileExists: fileExists)
+        return detect(in: line, workingDirectory: workingDirectory, homeDirectory: homeDirectory,
+                      pathMapping: pathMapping, fileExists: fileExists)
             .first { $0.characterRange.contains(column) }
     }
 
@@ -371,8 +405,16 @@ public enum OutputLinkDetector {
         return starts
     }
 
-    private static func resolvePath(_ raw: String, workingDirectory: URL, homeDirectory: String) -> URL? {
+    private static func resolvePath(_ raw: String, workingDirectory: URL, homeDirectory: String,
+                                    pathMapping: OutputPathMapping? = nil) -> URL? {
         guard !raw.isEmpty else { return nil }
+        if let pathMapping {
+            if let mapped = pathMapping.map(raw) { return mapped }
+            // For remote output, absolute paths outside the remote worktree belong to the host,
+            // not to the local machine.
+            if raw.hasPrefix("/") || raw.hasPrefix("~/") || raw == "~" { return nil }
+            return workingDirectory.appendingPathComponent(raw)
+        }
         let home = homeDirectory.hasSuffix("/") ? String(homeDirectory.dropLast()) : homeDirectory
         if raw == "~" { return URL(fileURLWithPath: home) }
         if raw.hasPrefix("~/") { return URL(fileURLWithPath: home + String(raw.dropFirst())) }
@@ -607,6 +649,33 @@ public struct WindowProblems: Equatable, Sendable {
         signalsByRun.removeAll()
     }
 
+    /// Marks every problem for `fileURL` in `runID` as stale (or current).
+    public mutating func setStale(_ isStale: Bool, forFile fileURL: URL, in runID: SmartEntry.ID) {
+        let canonical = FileNode.canonical(fileURL)
+        guard var list = problemsByRun[runID] else { return }
+        var changed = false
+        for i in list.indices where list[i].fileURL == canonical && list[i].isStale != isStale {
+            list[i].isStale = isStale
+            changed = true
+        }
+        if changed { problemsByRun[runID] = list }
+    }
+
+    /// Marks problems in `runID` whose canonical file URL is in `staleFiles` as stale, and others current.
+    public mutating func updateStaleFiles(_ staleFiles: Set<URL>, for runID: SmartEntry.ID) {
+        guard var list = problemsByRun[runID] else { return }
+        let canonicalSet = Set(staleFiles.map { FileNode.canonical($0) })
+        var changed = false
+        for i in list.indices {
+            let stale = canonicalSet.contains(list[i].fileURL)
+            if list[i].isStale != stale {
+                list[i].isStale = stale
+                changed = true
+            }
+        }
+        if changed { problemsByRun[runID] = list }
+    }
+
     private mutating func rebuildSignals(for runID: SmartEntry.ID, taskLabel: String, recordedAt: Date) {
         let items = problemsByRun[runID] ?? []
         var fileOrder: [URL] = []
@@ -671,8 +740,19 @@ public struct TaskRun: Identifiable, Equatable, Sendable {
     public var title: String
     public var resolvedCommand: String
     public var workingDirectory: URL
-    /// The isolated worktree this run uses, or nil when it runs in the workspace folder.
+    /// The isolated local worktree this run uses, or nil when it runs in the workspace folder or remotely.
     public var worktree: RunWorktree?
+    /// For remote runs: the host worktree ID and path on the host.
+    public var remoteWorktreeID: String?
+    public var remoteWorktreePath: String?
+    /// Local baseline snapshot sent for this run, used to flag stale diagnostics when files change locally.
+    public var baselineSnapshot: CommitID?
+    /// Starting revision captured on the host when the run began (also set for live worktree builds).
+    public var startSnapshot: CommitID?
+    /// True when explicitly running in an existing live host worktree (never cleaned or reset).
+    public var isLiveWorktree: Bool
+    /// True when an idle, clean build worktree was incrementally refreshed on the host.
+    public var reusedWorktree: Bool
     public var state: State
     public var problemCount: Int
 
@@ -692,7 +772,11 @@ public struct TaskRun: Identifiable, Equatable, Sendable {
         }
         var detail = statusText
         if host != .thisMac { detail += " · \(host.displayName)" }
-        if let worktree { detail += " · Worktree \(worktree.id)" }
+        if let worktree {
+            detail += " · Worktree \(worktree.id)"
+        } else if let remoteWorktreeID {
+            detail += isLiveWorktree ? " · Live worktree \(remoteWorktreeID.prefix(8))" : " · Worktree \(remoteWorktreeID.prefix(8))"
+        }
         if problemCount > 0 {
             let noun = problemCount == 1 ? "problem" : "problems"
             detail += " · \(problemCount) \(noun)"
@@ -744,7 +828,13 @@ public struct TaskRuns: Equatable, Sendable {
         task: TaskDefinition,
         resolvedCommand: String,
         workingDirectory: URL,
-        worktree: RunWorktree? = nil
+        worktree: RunWorktree? = nil,
+        remoteWorktreeID: String? = nil,
+        remoteWorktreePath: String? = nil,
+        baselineSnapshot: CommitID? = nil,
+        startSnapshot: CommitID? = nil,
+        isLiveWorktree: Bool = false,
+        reusedWorktree: Bool = false
     ) -> TaskRun {
         let entryID: SmartEntry.ID
         let title: String
@@ -771,6 +861,12 @@ public struct TaskRuns: Equatable, Sendable {
             resolvedCommand: resolvedCommand,
             workingDirectory: FileNode.canonical(workingDirectory),
             worktree: worktree,
+            remoteWorktreeID: remoteWorktreeID,
+            remoteWorktreePath: remoteWorktreePath,
+            baselineSnapshot: baselineSnapshot,
+            startSnapshot: startSnapshot,
+            isLiveWorktree: isLiveWorktree,
+            reusedWorktree: reusedWorktree,
             state: .running,
             problemCount: 0
         )
@@ -787,7 +883,13 @@ public struct TaskRuns: Equatable, Sendable {
         task: TaskDefinition? = nil,
         resolvedCommand: String,
         workingDirectory: URL,
-        worktree: RunWorktree? = nil
+        worktree: RunWorktree? = nil,
+        remoteWorktreeID: String? = nil,
+        remoteWorktreePath: String? = nil,
+        baselineSnapshot: CommitID? = nil,
+        startSnapshot: CommitID? = nil,
+        isLiveWorktree: Bool = false,
+        reusedWorktree: Bool = false
     ) -> TaskRun? {
         guard let index = runs.firstIndex(where: { $0.id == id }) else { return nil }
         if let task { runs[index].task = task }
@@ -796,6 +898,12 @@ public struct TaskRuns: Equatable, Sendable {
         runs[index].resolvedCommand = resolvedCommand
         runs[index].workingDirectory = FileNode.canonical(workingDirectory)
         runs[index].worktree = worktree
+        runs[index].remoteWorktreeID = remoteWorktreeID
+        runs[index].remoteWorktreePath = remoteWorktreePath
+        runs[index].baselineSnapshot = baselineSnapshot
+        runs[index].startSnapshot = startSnapshot
+        runs[index].isLiveWorktree = isLiveWorktree
+        runs[index].reusedWorktree = reusedWorktree
         runs[index].state = .running
         runs[index].problemCount = 0
         return runs[index]
@@ -843,6 +951,8 @@ public struct TaskRunOutput: Sendable {
     public let taskLabel: String
     public let workingDirectory: URL
     public let workspaceRoot: URL?
+    /// Maps remote worktree paths in compiler output back to the local source workspace.
+    public let pathMapping: OutputPathMapping?
     public private(set) var text = ""
     /// Bytes dropped from the start of `text` to stay within `maxBytes`.
     public private(set) var droppedBytes = 0
@@ -852,12 +962,14 @@ public struct TaskRunOutput: Sendable {
     private var scanner = IncrementalOutputScanner()
     private var finished = false
 
-    public init(runID: ProcessRunID, entryID: SmartEntry.ID, taskLabel: String, workingDirectory: URL, workspaceRoot: URL?) {
+    public init(runID: ProcessRunID, entryID: SmartEntry.ID, taskLabel: String, workingDirectory: URL,
+                workspaceRoot: URL?, pathMapping: OutputPathMapping? = nil) {
         self.runID = runID
         self.entryID = entryID
         self.taskLabel = taskLabel
         self.workingDirectory = workingDirectory
         self.workspaceRoot = workspaceRoot
+        self.pathMapping = pathMapping
     }
 
     /// Takes one event of this run. Returns the diagnostics it newly found.
@@ -890,7 +1002,8 @@ public struct TaskRunOutput: Sendable {
     private mutating func diagnose(_ lines: [String], fileExists: (String) -> Bool) -> [TaskProblem] {
         var found: [TaskProblem] = []
         for line in lines {
-            for link in OutputLinkDetector.detect(in: line, workingDirectory: workingDirectory, fileExists: fileExists) {
+            for link in OutputLinkDetector.detect(in: line, workingDirectory: workingDirectory,
+                                                  pathMapping: pathMapping, fileExists: fileExists) {
                 let duplicate = problems.contains {
                     $0.fileURL == link.fileURL && $0.line == link.line && $0.column == link.column && $0.message == link.message
                 }

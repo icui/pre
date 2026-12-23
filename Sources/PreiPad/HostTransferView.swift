@@ -154,11 +154,12 @@ final class IPadHostTransferController: ObservableObject, Identifiable {
                 lap("transfer")
                 status = "Rebuilding and checking the copy on \(host.name)…"
                 let tree = Worktree(workspace: project, host: Identity(host.id))
-                let path = try await open.prepare(tree, baseline: baseline)
+                let prepared = try await open.prepare(tree, baseline: baseline)
+                let path = prepared.path
                 lap("prepare")
                 if opensTerminal, let model {
                     status = "Opening a terminal on \(host.name)…"
-                    let record = try await RemoteTerminal.start(in: tree, path: path, host: host, over: open)
+                    let record = try await RemoteTerminal.start(in: prepared.worktree, path: path, host: host, over: open)
                     open.onRecovery = nil
                     model.hostTransfer = nil
                     model.openHostTerminal(record, over: open)

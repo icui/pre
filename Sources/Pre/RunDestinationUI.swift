@@ -44,8 +44,11 @@ extension WorkspaceWindowModel {
 
     /// Why `host` can't take a task from this window, if it can't.
     func runHostProblem(_ host: TaskHost) -> String? {
-        guard case .remote = host else { return nil }
-        return "Tasks from this Mac can’t run on \(host.displayName) yet. Choose This Mac."
+        guard case .remote(let id, _) = host else { return nil }
+        guard ExecutionHostsModel.shared.list.hosts.contains(where: { $0.id == id }) else {
+            return "\(host.displayName) is no longer in Settings › Hosts."
+        }
+        return nil
     }
 
     func checkRunDestination(_ destination: RunDestination) -> RunDestination.Check {
@@ -174,19 +177,35 @@ extension WorkspaceWindowModel {
 @MainActor
 final class RunOptionsController: ObservableObject, Identifiable {
     enum Isolation: Hashable {
-        case current, newWorktree, join(RunWorktree)
+        case current, newWorktree, join(RunWorktree), joinRemote(id: String, path: String, label: String)
     }
 
     weak var window: WorkspaceWindowModel?
     @Published var taskLabel: String
-    @Published var host: TaskHost { didSet { if host != .thisMac, isolation == .current { isolation = .newWorktree } } }
+    @Published var host: TaskHost {
+        didSet {
+            if host != .thisMac {
+                if case .current = isolation { isolation = .newWorktree }
+                if case .join = isolation { isolation = .newWorktree }
+            } else {
+                if case .joinRemote = isolation { isolation = .newWorktree }
+            }
+            refreshRemoteWorktrees()
+            refreshDetails()
+        }
+    }
     @Published var isolation: Isolation { didSet { refreshDetails() } }
     @Published var includeDrafts = true { didSet { refreshDetails() } }
+    @Published var selectedUntracked: Set<String> = [] { didSet { refreshDetails() } }
     @Published private(set) var worktrees: [RunWorktree]
+    @Published private(set) var remoteWorktrees: [ManagedWorktreeStatus] = []
+    @Published private(set) var loadingRemoteWorktrees = false
     @Published private(set) var inputs: String?
     @Published private(set) var changedInputs: [String]?
     @Published private(set) var draftPaths: [String] = []
+    @Published private(set) var untrackedPaths: [String] = []
     private var details: Task<Void, Never>?
+    private var remoteFetch: Task<Void, Never>?
 
     init(window: WorkspaceWindowModel, task: TaskDefinition) {
         self.window = window
@@ -195,6 +214,7 @@ final class RunOptionsController: ObservableObject, Identifiable {
         host = preference.host
         isolation = preference.isolation == .worktree ? .newWorktree : .current
         worktrees = window.runWorktrees
+        refreshRemoteWorktrees()
         refreshDetails()
     }
 
@@ -205,6 +225,7 @@ final class RunOptionsController: ObservableObject, Identifiable {
         case .current: RunDestination(host: host, folder: .current)
         case .newWorktree: RunDestination(host: host, folder: .newWorktree)
         case .join(let record): RunDestination(host: host, folder: .join(record))
+        case .joinRemote(let id, let path, let label): RunDestination(host: host, folder: .joinRemote(id: id, path: path, label: label))
         }
     }
 
@@ -224,7 +245,8 @@ final class RunOptionsController: ObservableObject, Identifiable {
     func run() {
         guard let window, let task = tasks.first(where: { $0.label == taskLabel }) else { return }
         window.runOptions = nil
-        window.runTask(task, destination: destination, includeDrafts: includeDrafts)
+        let untracked: [String]? = host == .thisMac ? nil : untrackedPaths.filter(selectedUntracked.contains)
+        window.runTask(task, destination: destination, includeDrafts: includeDrafts, includeUntracked: untracked)
     }
 
     /// Inputs for a new worktree, or what changed in the workspace since a joined one's baseline.
@@ -235,6 +257,8 @@ final class RunOptionsController: ObservableObject, Identifiable {
         guard let root = window?.git?.root else { return }
         let include = includeDrafts
         let folder = destination.folder
+        let isRemote = host != .thisMac
+        let chosenUntracked = selectedUntracked
         details = Task { [weak self] in
             // Ignored files' unsaved edits are never copied, so they aren't offered or counted.
             let sendable = await self?.window?.sendableDrafts(in: root) ?? [:]
@@ -245,11 +269,49 @@ final class RunOptionsController: ObservableObject, Identifiable {
             case .current:
                 return
             case .newWorktree:
-                let summary = (try? await GitSnapshot.inputs(root: root, drafts: drafts.keys.sorted()))?.summary
-                if !Task.isCancelled { inputs = summary ?? "Couldn’t read the repository." }
+                if let snap = try? await GitSnapshot.inputs(root: root, drafts: drafts.keys.sorted()), !Task.isCancelled {
+                    untrackedPaths = snap.untracked
+                    let pruned = selectedUntracked.intersection(snap.untracked)
+                    if pruned != selectedUntracked { selectedUntracked = pruned }
+                    if isRemote {
+                        // Remote snapshots only send untracked files explicitly opted in.
+                        let included = SnapshotInputs(staged: snap.staged, unstaged: snap.unstaged,
+                                                      untracked: snap.untracked.filter(chosenUntracked.contains),
+                                                      drafts: snap.drafts)
+                        inputs = included.summary
+                    } else {
+                        inputs = snap.summary
+                    }
+                } else if !Task.isCancelled {
+                    inputs = "Couldn’t read the repository."
+                }
             case .join(let record):
                 let changed = (try? await RunWorktrees.changedInputs(since: record, mainCheckout: root, drafts: drafts)) ?? []
                 if !Task.isCancelled { changedInputs = changed }
+            case .joinRemote:
+                return
+            }
+        }
+    }
+
+    /// Fetches existing managed worktrees on the chosen remote host so the user can explicitly
+    /// build inside an existing agent or terminal worktree without cleaning or resetting it.
+    private func refreshRemoteWorktrees() {
+        remoteFetch?.cancel()
+        remoteWorktrees = []
+        loadingRemoteWorktrees = false
+        guard case .remote(let hostID, _) = host,
+              let profile = ExecutionHostsModel.shared.list.hosts.first(where: { $0.id == hostID }),
+              let main = window?.mainCheckoutFolder,
+              let project = try? HostProjectIDs.identity(for: main) else { return }
+        loadingRemoteWorktrees = true
+        remoteFetch = Task { [weak self] in
+            defer { self?.loadingRemoteWorktrees = false }
+            let session = ExecutionHostsModel.shared.session(profile)
+            guard let connection = try? await session.backend.open(profile, workspace: project, progress: { _ in }) else { return }
+            defer { connection.close() }
+            if let list = try? await connection.worktrees(), !Task.isCancelled {
+                self?.remoteWorktrees = list.filter { $0.problem == nil }
             }
         }
     }
@@ -295,11 +357,19 @@ struct RunOptionsSheet: View {
 
     private var folders: [[Picks.Choice<RunOptionsController.Isolation>]] {
         var fresh: [Picks.Choice<RunOptionsController.Isolation>] = []
-        if options.host == .thisMac { fresh.append(.init("Current Workspace", .current)) }
-        if options.window?.git != nil { fresh.append(.init("New Worktree", .newWorktree)) }
-        return [fresh, options.worktrees.map { record in
-            .init("Join \(record.id) · \(record.label)\(record.awaitingReview ? " · awaiting review" : "")", .join(record))
-        }]
+        if options.host == .thisMac {
+            fresh.append(.init("Current Workspace", .current))
+            if options.window?.git != nil { fresh.append(.init("New Worktree", .newWorktree)) }
+            return [fresh, options.worktrees.map { record in
+                .init("Join \(record.id) · \(record.label)\(record.awaitingReview ? " · awaiting review" : "")", .join(record))
+            }]
+        } else {
+            if options.window?.git != nil { fresh.append(.init("Clean Snapshot", .newWorktree)) }
+            return [fresh, options.remoteWorktrees.map { status in
+                .init("Build in \(status.id.prefix(8)) · \(status.label) (\(status.summary))",
+                      .joinRemote(id: status.id, path: status.path, label: status.label))
+            }]
+        }
     }
 
     @ViewBuilder private var details: some View {
@@ -316,9 +386,15 @@ struct RunOptionsSheet: View {
                     Text("Runs directly in the workspace folder and can change its files.")
                         .foregroundStyle(.secondary)
                 case .newWorktree:
-                    Text("Copies HEAD with \(options.inputs ?? "…") into a separate detached checkout. "
-                         + "Your index, branches and files stay as they are.")
-                        .foregroundStyle(.secondary)
+                    if options.host == .thisMac {
+                        Text("Copies HEAD with \(options.inputs ?? "…") into a separate detached checkout. "
+                             + "Your index, branches and files stay as they are.")
+                            .foregroundStyle(.secondary)
+                    } else {
+                        Text("Sends a verified clean snapshot (HEAD with \(options.inputs ?? "…")) to \(options.host.displayName). "
+                             + "Reuses an idle clean build worktree and its caches when safe; generated files stay remote.")
+                            .foregroundStyle(.secondary)
+                    }
                     if !options.draftPaths.isEmpty {
                         Toggle("Include unsaved changes in \(options.draftPaths.count == 1 ? "1 file" : "\(options.draftPaths.count) files")",
                                isOn: $options.includeDrafts)
@@ -326,8 +402,42 @@ struct RunOptionsSheet: View {
                             .controlSize(.small)
                             .help(options.draftPaths.joined(separator: "\n"))
                     }
+                    if options.host != .thisMac, !options.untrackedPaths.isEmpty {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Untracked files (not sent unless checked):")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            ScrollView {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    ForEach(options.untrackedPaths, id: \.self) { path in
+                                        HStack(spacing: 6) {
+                                            Toggle(path, isOn: Binding(
+                                                get: { options.selectedUntracked.contains(path) },
+                                                set: { on in
+                                                    if on { options.selectedUntracked.insert(path) }
+                                                    else { options.selectedUntracked.remove(path) }
+                                                }
+                                            ))
+                                            .controlSize(.small)
+                                            if GitTransfer.looksSecret(path) {
+                                                Label("may hold a secret", systemImage: "key")
+                                                    .font(.caption2)
+                                                    .foregroundStyle(.orange)
+                                            }
+                                        }
+                                    }
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                            .frame(maxHeight: 96)
+                        }
+                    }
                 case .join:
                     joinDetails
+                case .joinRemote(let id, _, _):
+                    Text("Inputs are live in worktree \(id.prefix(8)) on \(options.host.displayName). "
+                         + "Pre captures its starting revision and never cleans or resets its files.")
+                        .foregroundStyle(.secondary)
                 }
             }
         }

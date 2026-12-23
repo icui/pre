@@ -17,8 +17,8 @@ public struct RunWorktree: Codable, Equatable, Hashable, Sendable, Identifiable 
     public let project: UUID
     public let path: String
     /// HEAD, the staged state and the working files (with the approved untracked and unsaved
-    /// inputs) when the worktree was made.
-    public let baseline: GitBaseline
+    /// inputs) when the worktree was made or last refreshed.
+    public var baseline: GitBaseline
     public let inputs: SnapshotInputs
     public let created: Date
     /// What it was made for: the task that first ran in it, or the project sent to a host.
@@ -29,11 +29,13 @@ public struct RunWorktree: Codable, Equatable, Hashable, Sendable, Identifiable 
     public var kept = false
     /// Opened in another app, which can't say when it's done. Held until released.
     public var openedOutside = false
+    /// Eligible for incremental refresh by future snapshot builds when idle and clean.
+    public var reusable = false
     /// Runs that worked here, oldest first.
     public var uses: [WorktreeUse] = []
 
     public init(id: String, project: UUID, path: String, baseline: GitBaseline, inputs: SnapshotInputs = .init(),
-                created: Date, label: String) {
+                created: Date, label: String, reusable: Bool = false) {
         self.id = id
         self.project = project
         self.path = path
@@ -41,6 +43,7 @@ public struct RunWorktree: Codable, Equatable, Hashable, Sendable, Identifiable 
         self.inputs = inputs
         self.created = created
         self.label = label
+        self.reusable = reusable
     }
 
     public var folder: URL { URL(fileURLWithPath: path, isDirectory: true) }
@@ -247,7 +250,7 @@ public struct ManagedWorktrees: Sendable {
 
     /// Whether a `.pre` folder in the copy holds something a person made there, such as a chat,
     /// tasks or settings. Copies start without any, and `changedFiles` leaves `.pre/` out.
-    func hasSavedState(in record: RunWorktree) async throws -> Bool {
+    public func hasSavedState(in record: RunWorktree) async throws -> Bool {
         func paths(_ arguments: [String]) async throws -> [String] {
             try await git.data(arguments, in: record.path).split(separator: 0).map { String(decoding: $0, as: UTF8.self) }
         }

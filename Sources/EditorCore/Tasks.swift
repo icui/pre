@@ -711,6 +711,74 @@ public struct ResolvedTaskLaunch: Equatable, Sendable {
 /// Substitutes task variables after parsing, resolves working directory and executable,
 /// and prepares a direct (`shell: false`) or shell (`shell: true`) `TerminalLaunch`.
 public enum TaskResolver {
+    /// Builds a `RemoteTaskSpec` for running `task` inside `remoteWorktreePath` on a host.
+    /// `${workspaceRoot}` and workspace-local `${file}` variables relocate into the remote copy;
+    /// `cwd` must remain inside the remote worktree.
+    public static func remoteSpec(
+        _ task: TaskDefinition,
+        variables: TaskVariables,
+        repositoryRoot: URL,
+        remoteWorktreePath: String
+    ) throws -> RemoteTaskSpec {
+        let localRepo = FileNode.canonical(repositoryRoot).path
+        let localWorkspace = FileNode.canonical(variables.workspaceRoot).path
+        guard localWorkspace == localRepo || localWorkspace.hasPrefix(localRepo + "/") else {
+            throw TaskResolutionError.missingWorkingDirectory(localWorkspace)
+        }
+        let workspaceRel = String(localWorkspace.dropFirst(localRepo.count))
+            .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        let trimmedRemote = remoteWorktreePath.hasSuffix("/") && remoteWorktreePath.count > 1
+            ? String(remoteWorktreePath.dropLast()) : remoteWorktreePath
+        let remoteWorkspacePath = workspaceRel.isEmpty ? trimmedRemote : trimmedRemote + "/" + workspaceRel
+        let remoteWorkspaceURL = URL(fileURLWithPath: remoteWorkspacePath, isDirectory: true)
+
+        let relocated = variables.relocated(to: remoteWorkspaceURL)
+        var missing: [String] = []
+
+        let cwdTemplate = task.cwd ?? "."
+        let substitutedCwd = substitute(cwdTemplate, variables: relocated, shellQuote: false, missing: &missing)
+        let resolvedCwdURL = resolveWorkingDirectory(substitutedCwd, workspaceRoot: remoteWorkspaceURL, homeDirectory: "~")
+        let resolvedCwdPath = resolvedCwdURL.standardizedFileURL.path
+        guard resolvedCwdPath == trimmedRemote || resolvedCwdPath.hasPrefix(trimmedRemote + "/") else {
+            throw TaskResolutionError.missingWorkingDirectory(substitutedCwd)
+        }
+        let relativeCWD: String?
+        if resolvedCwdPath == trimmedRemote {
+            relativeCWD = nil
+        } else {
+            relativeCWD = String(resolvedCwdPath.dropFirst(trimmedRemote.count + 1))
+        }
+
+        var envAdditions: [String: String] = [:]
+        for key in task.env.keys.sorted() {
+            guard let rawValue = task.env[key] else { continue }
+            envAdditions[key] = substitute(rawValue, variables: relocated, shellQuote: false, missing: &missing)
+        }
+
+        let resolvedCommand: String
+        let resolvedArgs: [String]
+        if task.shell {
+            resolvedCommand = substitute(task.command, variables: relocated, shellQuote: true, missing: &missing)
+            resolvedArgs = task.args.map { substitute($0, variables: relocated, shellQuote: false, missing: &missing) }
+        } else {
+            resolvedCommand = substitute(task.command, variables: relocated, shellQuote: false, missing: &missing)
+            resolvedArgs = task.args.map { substitute($0, variables: relocated, shellQuote: false, missing: &missing) }
+        }
+
+        if !missing.isEmpty {
+            throw TaskResolutionError.unsetVariables(missing)
+        }
+
+        return RemoteTaskSpec(
+            label: task.label,
+            command: resolvedCommand,
+            args: resolvedArgs,
+            cwd: relativeCWD,
+            env: envAdditions,
+            shell: task.shell
+        )
+    }
+
     public static func resolve(
         _ task: TaskDefinition,
         variables: TaskVariables,

@@ -34,9 +34,24 @@ final class TerminalController: NSObject, @preconcurrency LocalProcessTerminalVi
     /// Set for a shell on a host; there's no process here then.
     private(set) var remote: RemoteTerminal?
 
-    func configureLinks(workingDirectory: URL, singleClick: Bool) {
+    func configureLinks(workingDirectory: URL, pathMapping: OutputPathMapping? = nil, singleClick: Bool) {
         view.linkWorkingDirectory = workingDirectory
+        view.linkPathMapping = pathMapping
         view.singleClickOpensLinks = singleClick
+    }
+
+    /// Feeds noninteractive pipe output (LF line endings) into the terminal view.
+    func feedPipeOutput(_ data: Data) {
+        guard !data.isEmpty else { return }
+        var normalized = Data()
+        normalized.reserveCapacity(data.count + 32)
+        var prev: UInt8 = 0
+        for byte in data {
+            if byte == 0x0A && prev != 0x0D { normalized.append(0x0D) }
+            normalized.append(byte)
+            prev = byte
+        }
+        view.receive(normalized, isReplay: false)
     }
 
     func refreshDirectory() {
@@ -394,6 +409,7 @@ final class PreTerminalView: LocalProcessTerminalView {
     var onOutputReceived: (() -> Void)?
     var onOpenLink: ((DetectedOutputLink) -> Void)?
     var linkWorkingDirectory: URL?
+    var linkPathMapping: OutputPathMapping?
     /// The selection started, changed or cleared (chat suggestions follow it).
     var onSelectionChanged: (() -> Void)?
 
@@ -703,7 +719,8 @@ final class PreTerminalView: LocalProcessTerminalView {
         guard let (logicalLine, logicalCol) = unwrappedLogicalLine(atAbsoluteRow: absRow, column: col, in: terminal) else {
             return nil
         }
-        return OutputLinkDetector.link(atColumn: logicalCol, in: logicalLine, workingDirectory: workingDirectory)
+        return OutputLinkDetector.link(atColumn: logicalCol, in: logicalLine,
+                                       workingDirectory: workingDirectory, pathMapping: linkPathMapping)
     }
 
     /// Reconstructs a wrapped logical line across adjacent `BufferLine` rows so long paths

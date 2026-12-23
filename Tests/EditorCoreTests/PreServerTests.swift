@@ -117,10 +117,10 @@ import Testing
         #expect(try await first.call(.runs) == .failure(reason: .helloRequired))
         _ = try await first.call(.hello(protocolVersion: ServerProtocol.version, workspace: mine))
         let tree = try await prepared(first, workspace: mine, scratch: home)
-        #expect(try await first.call(.start(worktree: Worktree(workspace: theirs, host: .init()), argv: ["/bin/echo"]))
+        #expect(try await first.call(.start(worktree: Worktree(workspace: theirs, host: .init()), task: RemoteTaskSpec(argv: ["/bin/echo"])))
                 == .failure(reason: .wrongWorkspace))
         let key = UUID()
-        guard case .run(let started)? = try await first.call(.start(worktree: tree, argv: ["/bin/sleep", "5"]), operationID: key) else {
+        guard case .run(let started)? = try await first.call(.start(worktree: tree, task: RemoteTaskSpec(argv: ["/bin/sleep", "5"])), operationID: key) else {
             Issue.record("start failed"); return
         }
         let id = started.run.id
@@ -137,7 +137,7 @@ import Testing
         // The run outlived the first connection and is still running for its own workspace.
         let again = try Client(runtime)
         _ = try await again.call(.hello(protocolVersion: ServerProtocol.version, workspace: mine))
-        #expect(try await again.call(.runs) == .runs(list: [RunInfo(run: started.run, outcome: nil)]))
+        #expect(try await again.call(.runs) == .runs(list: [started]))
         #expect(try await again.call(.stop(run: id)) == .ok)
     }
 }
@@ -159,7 +159,7 @@ extension PreServerTests {
         // Two attachments both stream; closing one leaves the other with completion.
         let a = try await client(), b = try await client()
         let tree = try await prepared(a, workspace: workspace, scratch: home)
-        guard case .run(let started)? = try await a.call(.start(worktree: tree, argv: ["/bin/sh", "-c", "sleep 0.5; echo end"])) else {
+        guard case .run(let started)? = try await a.call(.start(worktree: tree, task: RemoteTaskSpec(argv: ["/bin/sh", "-c", "sleep 0.5; echo end"]))) else {
             Issue.record("start failed"); return
         }
         let id = started.run.id
@@ -172,7 +172,7 @@ extension PreServerTests {
         // A client that never reads is cut off once its queue passes the limit.
         let slow = try await client()
         let loudTree = try await prepared(slow, workspace: workspace, scratch: home)
-        guard case .run(let loud)? = try await slow.call(.start(worktree: loudTree, argv: ["/bin/sh", "-c", "sleep 0.2; head -c 30000000 /dev/zero"])) else {
+        guard case .run(let loud)? = try await slow.call(.start(worktree: loudTree, task: RemoteTaskSpec(argv: ["/bin/sh", "-c", "sleep 0.2; head -c 30000000 /dev/zero"]))) else {
             Issue.record("start failed"); return
         }
         _ = try await slow.call(.attach(run: loud.run.id))
@@ -233,10 +233,10 @@ extension PreServerTests {
         let imported = try await client.call(.importSnapshot(transfer: transfer, baseline: baseline, size: bundle.count, project: name))
         guard case .project? = imported else { throw ServerFailure.git(message: "import failed: \(String(describing: imported))") }
         let tree = Worktree(workspace: workspace, host: .init())
-        guard case .prepared(let path)? = try await client.call(.prepare(worktree: tree, snapshot: baseline.snapshot)) else {
+        guard case .prepared(let prepared)? = try await client.call(.prepare(worktree: tree, snapshot: baseline.snapshot)) else {
             throw ServerFailure.git(message: "prepare failed")
         }
-        return (tree, path)
+        return (tree, prepared.path)
     }
 
     /// Runs only in a checkout the owner prepared, once per checkout, and leave a result the
@@ -251,7 +251,7 @@ extension PreServerTests {
         let first = try Client(runtime)
         _ = try await first.call(.hello(protocolVersion: ServerProtocol.version, workspace: workspace))
 
-        #expect(try await first.call(.start(worktree: Worktree(workspace: workspace, host: .init()), argv: ["/bin/pwd"]))
+        #expect(try await first.call(.start(worktree: Worktree(workspace: workspace, host: .init()), task: RemoteTaskSpec(argv: ["/bin/pwd"])))
                 == .failure(reason: .notPrepared))
         let fake = CommitID.zero("a")
         #expect(try await first.call(.importSnapshot(transfer: UUID(), baseline: GitBaseline(snapshot: fake, index: fake, head: nil, branch: nil),
@@ -264,12 +264,12 @@ extension PreServerTests {
         let canonicalHome = String(cString: resolved)
         free(resolved)
         #expect(checkout == canonicalHome + "/Pre Workspaces/src-worktrees/.pre/\(tree.id.value.uuidString.lowercased())")
-        guard case .run(let started)? = try await first.call(.start(worktree: tree, argv: [
-            "/bin/sh", "-c", "pwd; sleep 0.5; echo two >> file.txt; echo new > added.txt"])) else {
+        guard case .run(let started)? = try await first.call(.start(worktree: tree, task: RemoteTaskSpec(argv: [
+            "/bin/sh", "-c", "pwd; sleep 0.5; echo two >> file.txt; echo new > added.txt"]))) else {
             Issue.record("start failed"); return
         }
         let key = UUID()
-        let command = ServerRequest.Operation.start(worktree: tree, argv: ["/bin/echo", "second"])
+        let command = ServerRequest.Operation.start(worktree: tree, task: RemoteTaskSpec(argv: ["/bin/echo", "second"]))
         guard case .run(let second)? = try await first.call(command, operationID: key) else {
             Issue.record("second run failed"); return
         }

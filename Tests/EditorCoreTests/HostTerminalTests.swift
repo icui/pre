@@ -43,7 +43,7 @@ import Testing
         defer { connection.close() }
         _ = try await connection.send(baseline, project: "src", root: repo)
         let tree = Worktree(workspace: workspace, host: Identity(host.id))
-        return (owner, line, tree, try await connection.prepare(tree, baseline: baseline))
+        return (owner, line, tree, try await connection.prepare(tree, baseline: baseline).path)
     }
 
     private final class Screen {
@@ -136,7 +136,7 @@ import Testing
         let (owner, line, tree, path) = try await setUp()
         defer { owner.shutdown() }
         let connection = try await line.open(workspace)
-        guard case .run(let task) = try await connection.call(.start(worktree: tree, argv: ["/bin/sh", "-c", "echo made > built.txt; sleep 60"])) else {
+        guard case .run(let task) = try await connection.call(.start(worktree: tree, task: RemoteTaskSpec(argv: ["/bin/sh", "-c", "echo made > built.txt; sleep 60"]))) else {
             Issue.record("task"); return
         }
         let record = try await RemoteTerminal.start(in: tree, path: path, host: host, over: connection)

@@ -173,8 +173,8 @@ struct LiveServerDeploy {
         let second = try await two.send(baseline, project: "deploy-two", root: repo)
         let tree = Worktree(workspace: w2, host: .init())
         _ = try await two.prepare(tree, baseline: baseline)
-        if host.platform.os == "Darwin" {
-            guard case .run(let started) = try await two.call(.start(worktree: tree, argv: ["/bin/sleep", "8"])) else {
+        if two.info?.capabilities.contains(.task) == true {
+            guard case .run(let started) = try await two.call(.start(worktree: tree, task: RemoteTaskSpec(argv: ["/bin/sleep", "8"]))) else {
                 Issue.record("no run"); return
             }
             running = started.run.id

@@ -87,10 +87,19 @@ final class IPadModel: ObservableObject {
     var taskOutputPending = false
     /// Each live run's bounded output and diagnostics, by run ID.
     var taskOutputs: [ProcessRunID: TaskRunOutput] = [:]
+    var remoteTasks: [SmartEntry.ID: RemoteTask] = [:]
+    /// Entries whose rerun is still being sent to its host, so a second tap can't start another build.
+    @Published var startingRemoteReruns: Set<SmartEntry.ID> = []
+    @Published var remoteTaskStates: [SmartEntry.ID: RemoteTask.State] = [:]
+    @Published var remoteTaskNotices: [SmartEntry.ID: String] = [:]
+    @Published var staleDiagnosticPrompt: IPadStaleDiagnosticPrompt?
     var taskTrust = TaskTrustStore.load(from: TaskTrustStore.defaultURL())
     /// Each editor's last cursor or selection (UTF-16), for `${line}`, `${column}` and `${selection}`.
     var editorSelections: [URL: NSRange] = [:]
-    weak var hosts: HostsModel?
+    /// Set after the last project has opened, so its remote runs reattach here.
+    weak var hosts: HostsModel? {
+        didSet { if let selectedProject, folder != nil { restoreRemoteTasks(selectedProject) } }
+    }
     @Published var hostTransfer: IPadHostTransferController?
     @Published var hostWorktrees: IPadHostWorktrees?
     /// Nil until remote builds: runs end with an explanation (`PendingHostRunner`).
@@ -256,6 +265,11 @@ final class IPadModel: ObservableObject {
         reads.removeAll()
         buffers = buffers.filter { $0.value.isEdited }
         clearGitState()
+        for run in taskRuns.runs where !run.isRunning && run.host != .thisMac { removeRemoteTaskRecord(run.runID) }
+        for remote in remoteTasks.values { remote.detach() }
+        remoteTasks.removeAll()
+        remoteTaskStates.removeAll()
+        remoteTaskNotices.removeAll()
         for run in taskRuns.running { stopTask(run.id) }
         taskRuns = TaskRuns()
         taskOutputs.removeAll()
@@ -281,6 +295,9 @@ final class IPadModel: ObservableObject {
             refreshGit()
         }
         reloadTasks()
+        if folder != nil {
+            restoreRemoteTasks(id)
+        }
     }
 
     func createProject(named name: String) {
@@ -584,6 +601,20 @@ final class IPadModel: ObservableObject {
     func closeEntry(_ id: SmartEntry.ID) {
         if terminals.session(id) != nil { return closeHostTerminal(id) }
         if let url = entry(id: id)?.url { previews.remove(url) }
+        if let remote = remoteTasks[id], taskRuns.run(id)?.isRunning == true {
+            Task { [weak self] in
+                let error = await remote.stop(discardResult: true)
+                guard let self, self.remoteTasks[id] === remote else { return }
+                if let error, !remote.isOver {
+                    self.remoteTaskNotices[id] = error
+                    self.taskPrompt = .unconfirmedStop(remote.record)
+                    return
+                }
+                self.forgetTaskRun(id)
+                self.removeFromLayout(id)
+            }
+            return
+        }
         forgetTaskRun(id)
         removeFromLayout(id)
     }
