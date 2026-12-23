@@ -1,4 +1,5 @@
 import Foundation
+import PreHostClient
 
 /// The plan tools `pre-mcp` serves over stdio MCP (newline-delimited JSON-RPC 2.0).
 ///
@@ -63,6 +64,7 @@ public final class PlanMCPServer {
     public static let toolNames = ["plan_summary", "plan_get_step", "plan_get_current_state", "plan_list", "plan_submit"]
 
     public let configuration: Configuration
+    fileprivate var authorizedLocation: ResolvedPlanLocation?
     private let now: () -> Date
 
     public init(configuration: Configuration, now: @escaping () -> Date = Date.init) {
@@ -135,6 +137,9 @@ public final class PlanMCPServer {
             workspace: configuration.workspace,
             configuredFolder: configuration.planFolder
         )
+        if let authorizedLocation, store.location != authorizedLocation {
+            throw PlanMCPOperation.DecodeError("The plan location changed. Request access again.")
+        }
         try store.reload()
         return store
     }
@@ -274,5 +279,40 @@ public struct PlanMCPLaunch: Equatable, Sendable {
     /// One entry of ACP `session/new` / `session/resume` `mcpServers`.
     public var acpServer: [String: Any] {
         ["name": PlanMCPServer.serverName, "command": executable, "args": arguments, "env": [[String: Any]]()]
+    }
+}
+
+/// One authorized remote chat. The client chooses the local workspace, agent and chat link.
+/// Renew access if the plan location changes. JSON-RPC IDs are scoped to this helper session.
+@MainActor
+public final class RemotePlanSession {
+    private let server: PlanMCPServer
+    private var submissions: [Data: (request: Data, reply: Data)] = [:]
+
+    public init(workspace: URL, chatID: String, agent: String, planFolder: String? = nil) throws {
+        let store = try PlanStore.open(workspace: workspace, configuredFolder: planFolder)
+        try store.reload()
+        guard let location = store.location, store.document != nil else { throw PlanStoreError.noPlan }
+        server = PlanMCPServer(configuration: .init(workspace: workspace, mode: .propose,
+                                                   chatID: chatID, agent: agent, planFolder: planFolder))
+        server.authorizedLocation = location
+    }
+
+    /// Pass the returned UUID as PRE_PLAN_SESSION only to this chat's pre-server mcp.
+    public func grant(on connection: HostConnection) async throws -> UUID {
+        try await connection.grantPlanAccess { [self] line in handle(line) }
+    }
+
+    func handle(_ line: String) -> Data? {
+        guard let message = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
+              let id = message["id"], !(id is NSNull) else { return nil }
+        guard message["method"] as? String == "tools/call",
+              let params = message["params"] as? [String: Any],
+              params["name"] as? String == "plan_submit" else { return server.handle(line: line) }
+        guard let key = MCPStdio.encode(["id": id]), let request = MCPStdio.encode(params) else { return nil }
+        if let prior = submissions[key] { return prior.request == request ? prior.reply : nil }
+        guard let reply = server.handle(line: line) else { return nil }
+        submissions[key] = (request, reply)
+        return reply
     }
 }

@@ -8,7 +8,7 @@ import Foundation
 /// every release must keep their wire shape unchanged, because a new bridge uses them to judge
 /// an owner from another release before anything else is negotiated.
 public enum ServerProtocol {
-    public static let version = 10
+    public static let version = 11
     public static let serverVersion = "0.5.0-dev"
     /// Largest `upload` chunk and `retrieve` bundle, so every line stays under the owner's 4 MB limit.
     public static let maxChunk = 1024 * 1024
@@ -61,6 +61,10 @@ public struct ServerRequest: Codable, Equatable, Sendable {
         case hello(protocolVersion: Int, workspace: Identity<Workspace>)
         /// After `hello`, every `heartbeatInterval`: keeps the session counted as busy (reply `ok`).
         case ping
+        // Only a greeted client can grant/revoke a chat or answer a forwarded request.
+        case planAccess(token: UUID, enabled: Bool)
+        case planAnswer(ticket: UUID, data: Data?)
+        case planRequest(token: UUID, line: String)
         /// Commits the host's checkout of this workspace already holds (branch, snapshot and
         /// result tips), so the client sends only missing objects. Empty before the first transfer.
         case haves
@@ -336,11 +340,13 @@ public enum ServerFailure: Error, Codable, Equatable, Sendable {
 
 public enum ServerMessage: Codable, Equatable, Sendable {
     case reply(id: Int, reply: Reply)
+    case planCall(token: UUID, ticket: UUID, line: String)
     case event(run: ProcessRunID, sequence: Int, event: ExecutionEvent)
     /// An attached terminal's directory or foreground command changed.
     case terminal(run: ProcessRunID, state: TerminalState)
 
     public enum Reply: Codable, Equatable, Sendable {
+        case planResult(data: Data?)
         case pending
         case unknown
         case cloneProjects(paths: [String])

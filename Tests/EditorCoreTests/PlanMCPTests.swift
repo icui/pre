@@ -41,6 +41,48 @@ import Testing
         ["op": "addLogEntry", "title": "Built it", "stepIDs": ["1"], "date": "2027-01-15"]
     ]]
 
+    @MainActor @Test func remotePlanIsPinnedAndProposalOnly() throws {
+        let dir = try workspace()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let session = try RemotePlanSession(workspace: dir, chatID: "origin", agent: "remote")
+        let read = #"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"plan_summary"}}"#
+        let summary = try #require(session.handle(read))
+        #expect(String(decoding: summary, as: UTF8.self).contains("Build it"))
+        func submit(_ id: Int, step: Int = 1) -> String {
+            #"{"jsonrpc":"2.0","id":\#(id),"method":"tools/call","params":{"name":"plan_submit","arguments":{"mode":"direct","chatID":"spoof","operations":[{"op":"setStepStatus","id":"\#(step)","status":"done"}]}}}"#
+        }
+        let reply = try #require(session.handle(submit(2)))
+        #expect(session.handle(submit(2)) == reply)
+        let inbox = PlanProposalStore(workspace: dir)
+        let proposals = inbox.loadAll()
+        #expect(proposals.count == 1)
+        #expect(proposals.first?.chatID == "origin")
+        let store = try PlanStore.open(workspace: dir)
+        try store.reload()
+        #expect(store.document?.step(id: "1")?.status != .done)
+        let proposal = try #require(proposals.first)
+        let item = try #require(proposal.pendingItems.first)
+        try inbox.accept(item.id, of: proposal, in: store, at: t1)
+        let afterAccept = try #require(session.handle(read))
+        #expect(String(decoding: afterAccept, as: UTF8.self).contains("[done] Build it"))
+
+        try store.apply(.addStep(title: "New work"), at: t2)
+        let followUp = try #require(session.handle(submit(3, step: 2)))
+        #expect(String(decoding: followUp, as: UTF8.self).contains("Proposed"))
+        let reviewed = inbox.loadAll()
+        #expect(reviewed.count == 2)
+
+        // Discovery now selects a different plan in the same workspace.
+        let committed = PlanStore(planDirectory: dir.appending(path: "docs/plan", directoryHint: .isDirectory))
+        try committed.createPlan(goal: "Different plan", at: t2)
+        try committed.apply(.addStep(title: "Other work"), at: t2)
+        for line in [read, submit(4)] {
+            let stale = try #require(session.handle(line))
+            #expect(String(decoding: stale, as: UTF8.self).contains("plan location changed"))
+        }
+        #expect(inbox.loadAll() == reviewed)
+    }
+
     @Test func initializeListsToolsAndIgnoresNotifications() throws {
         let dir = try workspace()
         defer { try? FileManager.default.removeItem(at: dir) }

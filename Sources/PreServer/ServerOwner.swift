@@ -207,6 +207,20 @@ public final class ServerOwner {
         }
     }
 
+    // No workspace lookup or plan storage here. A grant dies with the originating connection.
+    private var planClients: [UUID: Int] = [:]
+    private var planCalls: [UUID: (token: UUID, helper: Int, request: Int)] = [:]
+
+    private func finishPlanCall(_ ticket: UUID, data: Data? = nil) {
+        guard let call = planCalls.removeValue(forKey: ticket), let helper = connections[call.helper] else { return }
+        send(.reply(id: call.request, reply: .planResult(data: data)), to: helper)
+    }
+
+    private func revokePlan(_ token: UUID) {
+        planClients[token] = nil
+        for (ticket, call) in planCalls where call.token == token { finishPlanCall(ticket) }
+    }
+
     private func receive(_ bytes: Data, on connection: Connection) {
         connection.lastHeard = .now
         connection.buffer.append(bytes)
@@ -224,6 +238,22 @@ public final class ServerOwner {
                 let id = (try? JSONDecoder().decode(Envelope.self, from: line))?.id ?? 0
                 send(.reply(id: id, reply: .failure(reason: .invalidRequest(message: "unknown or malformed request"))),
                      to: connection)
+                continue
+            }
+            if case .planRequest(let token, let line) = request.op {
+                guard connection.workspace == nil, let id = planClients[token], let client = connections[id],
+                      ContinuousClock.now - client.lastHeard < sessionTimeout,
+                      line.utf8.count <= ServerProtocol.maxChunk else {
+                    send(.reply(id: request.id, reply: .planResult(data: nil)), to: connection)
+                    continue
+                }
+                let ticket = UUID()
+                planCalls[ticket] = (token, connection.id, request.id)
+                send(.planCall(token: token, ticket: ticket, line: line), to: client)
+                Task { [weak self] in
+                    try? await Task.sleep(for: .seconds(15))
+                    self?.finishPlanCall(ticket)
+                }
                 continue
             }
             if let workspace = connection.workspace {
@@ -374,6 +404,16 @@ public final class ServerOwner {
         switch op {
         case .hello, .status, .retire, .lookup:
             throw ServerFailure.alreadyGreeted
+        case .planRequest:
+            throw ServerFailure.alreadyGreeted
+        case .planAccess(let token, let enabled):
+            guard planClients[token] == nil || planClients[token] == connection.id else { return .unknown }
+            if enabled { planClients[token] = connection.id } else { revokePlan(token) }
+            return .ok
+        case .planAnswer(let ticket, let data):
+            guard let call = planCalls[ticket], planClients[call.token] == connection.id else { return .unknown }
+            finishPlanCall(ticket, data: data)
+            return .ok
         case .ping:
             return .ok
         case .cloneProjects:
@@ -673,6 +713,8 @@ public final class ServerOwner {
     private func disconnect(_ connection: Connection, discardingOutput: Bool = false) {
         guard connection.open else { return }
         connection.open = false
+        for (token, id) in planClients where id == connection.id { revokePlan(token) }
+        for (ticket, call) in planCalls where call.helper == connection.id { planCalls[ticket] = nil }
         for (run, ids) in watchers where ids.contains(connection.id) { unwatch(run, by: connection.id) }
         for (treeID, ownerConn) in reservedWorktrees where ownerConn == connection.id {
             reservedWorktrees[treeID] = nil

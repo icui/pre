@@ -884,7 +884,6 @@ private struct PlanStepListColumn: View {
     private func stepRow(_ step: PlanStep, items: [PlanStepListItem]) -> some View {
         let isSelected = showsSelection && window.selectedPlanStepID == step.id
         let isNext = plan.nextStep?.id == step.id
-        let blockerCount = step.blockerStepIDs.count
         let docCount = plan.docs(forStep: step.id).count
         let chatCount = window.chats.sessions(forStep: step.id).count
         let isDraggingThis = drag.isDraggingStep(step.id)
@@ -908,42 +907,7 @@ private struct PlanStepListColumn: View {
             .help("Change status (\(step.status.displayName))")
             .accessibilityLabel("Step \(step.id) status: \(step.status.displayName)")
 
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 5) {
-                    Text(step.id)
-                        .font(.caption.monospaced().weight(.medium))
-                        .foregroundStyle(.paneSecondary)
-                    Text(step.title)
-                        .font(.callout.weight(isNext ? .semibold : .regular))
-                        .strikethrough(step.status == .done)
-                        .lineLimit(2)
-                    Spacer(minLength: 4)
-                }
-
-                HStack(spacing: 6) {
-                    if isNext {
-                        planPill("Next", color: .accentColor)
-                    }
-                    if step.status == .blocked {
-                        planPill(blockerCount > 0 ? "Blocked (\(blockerCount))" : "Blocked", color: .orange)
-                    } else if blockerCount > 0 {
-                        planPill("Depends on \(blockerCount)", color: .secondary)
-                    }
-                    if step.priority != .normal {
-                        planPill(step.priority.displayName, color: .secondary)
-                    }
-                    if docCount > 0 {
-                        Label("\(docCount)", systemImage: "doc.text")
-                            .font(.caption2)
-                            .foregroundStyle(.paneSecondary)
-                    }
-                    if chatCount > 0 {
-                        Label("\(chatCount)", systemImage: "bubble.left")
-                            .font(.caption2)
-                            .foregroundStyle(.paneSecondary)
-                    }
-                }
-            }
+            PlanStepLabel(step: step, isNext: isNext, docCount: docCount, chatCount: chatCount)
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 8)

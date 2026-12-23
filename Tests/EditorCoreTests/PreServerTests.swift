@@ -98,6 +98,37 @@ import Testing
         #expect(hello == .hello(info: owner.info))
     }
 
+    @Test func remotePlanSocketScope() async throws {
+        let home = try scratch()
+        defer { try? FileManager.default.removeItem(atPath: home) }
+        let runtime = try RuntimeDirectory.prepare(home: home)
+        let owner = try #require(try ServerOwner.start(runtime: runtime, home: home))
+        defer { owner.shutdown() }
+        let client = try Client(runtime), helper = try Client(runtime), other = try Client(runtime)
+        defer { helper.close(); other.close() }
+        let hello = ServerRequest.Operation.hello(protocolVersion: ServerProtocol.version, workspace: .init())
+        _ = try await client.call(hello)
+        _ = try await other.call(hello)
+        let token = UUID()
+        let request = ServerRequest.Operation.planRequest(token: token, line: "request")
+        #expect(try await helper.call(request) == .planResult(data: nil))
+        #expect(try await client.call(.planAccess(token: token, enabled: true)) == .ok)
+        #expect(try await other.call(.planAccess(token: token, enabled: true)) == .unknown)
+        async let result = helper.call(request)
+        let message = await client.receivePlanCall()
+        guard case .planCall(token, let ticket, "request") = message else {
+            Issue.record("Missing forwarded call")
+            return
+        }
+        let data = Data("reply".utf8)
+        #expect(try await other.call(.planAnswer(ticket: ticket, data: data)) == .unknown)
+        #expect(try await client.call(.planAnswer(ticket: ticket, data: data)) == .ok)
+        let received = try await result
+        #expect(received == .planResult(data: data))
+        client.close()
+        #expect(try await helper.call(request) == .planResult(data: nil))
+    }
+
     @Test func rejectsOtherAccountsAndForeignRuns() async throws {
         let home = try scratch()
         defer { try? FileManager.default.removeItem(atPath: home) }
@@ -436,6 +467,20 @@ final class Client: @unchecked Sendable {
     }
 
     func close() { Darwin.close(fd) }
+
+    func receivePlanCall() async -> ServerMessage? {
+        await Task.detached { [self] in
+            while true {
+                if let line = LineCodec.takeLines(&buffer).first {
+                    return try? JSONDecoder().decode(ServerMessage.self, from: line)
+                }
+                var chunk = [UInt8](repeating: 0, count: 4096)
+                let count = read(fd, &chunk, chunk.count)
+                guard count > 0 else { return nil }
+                buffer.append(contentsOf: chunk.prefix(count))
+            }
+        }.value
+    }
 
     /// Live events for `run` up to its completion, or what arrived before the connection ended.
     func readUntilFinished(_ run: ProcessRunID) async -> [ExecutionEvent] {

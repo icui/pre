@@ -11,8 +11,8 @@
   "order" : 77,
   "priority" : "normal",
   "schemaVersion" : 1,
-  "status" : "todo",
+  "status" : "done",
   "title" : "Keep plan storage and proposal review local",
-  "updatedAt" : "2026-12-18T17:56:41.941Z",
+  "updatedAt" : "2026-12-23T04:23:18.237Z",
   "updatedBy" : "agent:codex"
 }

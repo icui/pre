@@ -12,6 +12,8 @@ import UniformTypeIdentifiers
 struct MainAreaView: View {
     @EnvironmentObject private var model: IPadModel
 
+    @State private var showingPlan = false
+
     var body: some View {
         if model.workspace == nil {
             ContentUnavailableView("No Project Open", systemImage: "folder",
@@ -36,6 +38,7 @@ struct MainAreaView: View {
                         } else if !model.hasGitDirectory {
                             Button("Initialize Git Repository", systemImage: "arrow.triangle.branch") { model.initializeRepository() }
                         }
+                        Button("Project Plan", systemImage: "list.bullet.clipboard") { showingPlan = true }
                         Button("New Terminal…", systemImage: "terminal") { model.perform(.newTerminalWithOptions) }
                         Button("Send to Host…", systemImage: "arrow.up.circle") { model.showHostTransfer() }
                         Button("Host Worktrees…", systemImage: "square.stack.3d.up") { model.showHostWorktrees() }
@@ -48,6 +51,9 @@ struct MainAreaView: View {
                         Label("Workspace", systemImage: "ellipsis.circle")
                     }
                 }
+            }
+            .sheet(isPresented: $showingPlan) {
+                if let root = model.workspace?.root { IPadPlan(root: root).id(root) }
             }
             .sheet(item: $model.hostTransfer) { IPadHostTransferSheet(transfer: $0) }
             .sheet(item: $model.hostWorktrees) { IPadHostWorktreesSheet(worktrees: $0) }

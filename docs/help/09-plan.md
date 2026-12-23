@@ -2,7 +2,11 @@
 
 Track a workspace’s goal, prioritized steps, blockers, linked Markdown docs, decisions, open questions, and handoff log in the **Plan** pane.
 
-## Open or create a plan
+## Review a plan on iPad
+
+Choose **Workspace → Project Plan** to see the open project’s steps. Tap a step for details. Pull down to refresh. Review pending changes with **Accept** or **Reject**. If a change is out of date, reject it and request a fresh proposal.
+
+## Open or create a plan on Mac
 
 **Plan** is a persistent entry near the top of the sidebar whenever a workspace folder is open, and appears in the **Go** menu and under **Workspace → Plan**. When a workspace has no plan yet, choose:
 

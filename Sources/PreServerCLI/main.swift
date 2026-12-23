@@ -94,6 +94,19 @@ case "mcp":
                                                         executable: context.executable)
     // Fail closed: without an owner of this release there is no MCP server.
     guard let socket = connected else { fail(ServerConnectError.activation(report)?.description ?? "no server") }
+    // The launching chat supplies a per-session capability, never a plan path.
+    if let raw = ProcessInfo.processInfo.environment["PRE_PLAN_SESSION"] {
+        guard let token = UUID(uuidString: raw) else { fail("Invalid plan session") }
+        while let line = readLine() {
+            guard let message = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
+                  message["id"] != nil else { continue }
+            guard let data = ServerActivation.planRequest(token: token, line: line, on: socket) else {
+                fail("The originating plan session is unavailable.")
+            }
+            FileHandle.standardOutput.write(data)
+        }
+        exit(0)
+    }
     // The owner going away ends the helper.
     Thread.detachNewThread {
         var byte: UInt8 = 0

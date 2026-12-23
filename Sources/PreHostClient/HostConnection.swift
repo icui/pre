@@ -46,6 +46,24 @@ public final class HostConnection {
     /// True while checking a mutation whose acknowledgement was lost.
     public var onRecovery: ((Bool) -> Void)?
     public var onEvent: ((ProcessRunID, ExecutionEvent) -> Void)?
+    private var planHandlers: [UUID: (String) -> Data?] = [:]
+
+    public func grantPlanAccess(_ handle: @escaping (String) -> Data?) async throws -> UUID {
+        if let replacement { return try await replacement.grantPlanAccess(handle) }
+        let token = UUID()
+        guard case .ok = try await call(.planAccess(token: token, enabled: true)) else {
+            throw HostConnectionError.unexpected("planAccess")
+        }
+        planHandlers[token] = handle
+        return token
+    }
+
+    public func revokePlanAccess(_ token: UUID) {
+        if let replacement { replacement.revokePlanAccess(token); return }
+        planHandlers[token] = nil
+        post(.planAccess(token: token, enabled: false)) { _ in }
+    }
+
     /// An attached terminal's directory or foreground command changed.
     public var onTerminal: ((ProcessRunID, TerminalState) -> Void)?
     /// Called once when the session ends, with its last error output.
@@ -241,6 +259,7 @@ public final class HostConnection {
 
     /// End the session. Runs keep going on the host.
     public func close() {
+        planHandlers.removeAll()
         closedByClient = true
         replacement?.close()
         channel?.close()
@@ -431,6 +450,10 @@ public final class HostConnection {
                     guard isOpen, sequence > cursors[run, default: 0] else { continue }
                     cursors[run] = sequence
                     onEvent?(run, event)
+                case .planCall(let token, let ticket, let line):
+                    let data = planHandlers[token]?(line)
+                    let bounded = data.flatMap { $0.count <= ServerProtocol.maxChunk ? $0 : nil }
+                    post(.planAnswer(ticket: ticket, data: bounded)) { _ in }
                 case .terminal(let run, let state): onTerminal?(run, state)
                 }
             }
@@ -444,6 +467,7 @@ public final class HostConnection {
 
     private func finished(_ end: ServerChannelEnd) {
         guard channelOpen else { return }
+        planHandlers.removeAll()
         channelOpen = false
         heartbeat?.cancel()
         let error: ServerConnectError = switch end {

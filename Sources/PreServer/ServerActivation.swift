@@ -90,26 +90,34 @@ public enum ServerActivation {
         return false
     }
 
-    /// One bootstrap request and its reply, read a byte at a time so nothing past the reply line
-    /// is consumed before the socket is handed to the bridge.
+    /// Forward a single MCP line over the helper’s private owner connection.
+    public static func planRequest(token: UUID, line: String, on fd: Int32) -> Data? {
+        guard case .planResult(let data)? = request(.planRequest(token: token, line: line), on: fd,
+                                                    deadline: Date().addingTimeInterval(20)) else { return nil }
+        return data
+    }
+
     static func request(_ op: ServerRequest.Operation, on fd: Int32, deadline: Date) -> ServerMessage.Reply? {
         guard let line = try? LineCodec.encode(ServerRequest(id: 0, op: op)), UnixSocket.writeAll(fd, line) else { return nil }
         var reply = Data()
-        var byte: UInt8 = 0
-        while reply.count < 64 * 1024 {
+        // Never read ahead on a bootstrap socket that will be handed to the bridge.
+        let isPlan: Bool
+        if case .planRequest = op { isPlan = true } else { isPlan = false }
+        var bytes = [UInt8](repeating: 0, count: isPlan ? 16384 : 1)
+        while reply.count < (isPlan ? 4 * 1024 * 1024 : 64 * 1024) {
             var poller = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
             let remaining = Int32(max(0, deadline.timeIntervalSinceNow) * 1000)
             let ready = poll(&poller, 1, remaining)
             if ready < 0, errno == EINTR { continue }
             guard ready > 0 else { return nil }
-            let count = read(fd, &byte, 1)
+            let count = read(fd, &bytes, bytes.count)
             if count < 0, errno == EINTR { continue }
-            guard count == 1 else { return nil }
-            if byte == 0x0A {
+            guard count > 0 else { return nil }
+            reply.append(contentsOf: bytes.prefix(count))
+            if reply.last == 0x0A {
                 guard case .reply(0, let answer)? = try? JSONDecoder().decode(ServerMessage.self, from: reply) else { return nil }
                 return answer
             }
-            reply.append(byte)
         }
         return nil
     }

@@ -1,0 +1,13 @@
+{
+  "archived" : false,
+  "body" : "Mac and iPad share step labels and review cards. Protocol 11 forwards authorized plan reads and proposal-only submissions to the originating client. Ordinary edits preserve access. Changing plan location blocks access. Private plan folders stay local.\n\nDisposable worktree and proposal checks covered local and committed discovery, pointers and chat links. Swift Testing reported 34 passes in the initial run, though timeout returned 124. After review fixes, timeout 180 scripts/test.sh --filter 'PlanMCPTests|remotePlanSocketScope' exited 0 with 20 passes, covering offline clients, stale locations, duplicate delivery, follow-up after acceptance and no direct writes. swift build, scripts/build-app.sh and scripts/build-ipad-sim.sh succeeded. In Pre Dev, Accept added the step and cleared the card. Checked Dark Mode after restoring pane colors.\n\nStill check Accept and Reject on iPad. Step 8 owns launching and binding the remote MCP helper. Verify a live remote chat can read, propose and continue after acceptance once that is wired.",
+  "createdAt" : "2026-12-23T04:23:18.639Z",
+  "id" : "2026-12-23-1",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+    "27"
+  ],
+  "title" : "Kept plan storage and proposal review on the originating client",
+  "updatedAt" : "2026-12-23T04:23:18.639Z",
+  "updatedBy" : "agent:codex"
+}
