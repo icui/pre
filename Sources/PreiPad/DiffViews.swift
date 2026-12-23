@@ -67,7 +67,7 @@ private enum DiffColors {
     static let addedHighlight = adaptive(.systemGreen.withAlphaComponent(0.26), .systemGreen.withAlphaComponent(0.36))
     static let emptyCell = adaptive(.label.withAlphaComponent(0.03), .label.withAlphaComponent(0.045))
     static let hunkHeader = adaptive(UIColor(red: 0, green: 0.52, blue: 0.62, alpha: 0.08), .systemCyan.withAlphaComponent(0.11))
-    static let fileHeader = UIColor.secondarySystemBackground
+    static let fileHeader = adaptive(.secondarySystemBackground, .paneInputBackground)
 }
 
 /// Both layouts in one table: file headers, hunk headers and one row per hunk. Hunk rows are

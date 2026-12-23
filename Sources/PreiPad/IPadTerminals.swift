@@ -84,8 +84,8 @@ final class IPadTerminalView: TerminalView {
     required init?(coder: NSCoder) { fatalError() }
 
     private func applyAppearance() {
-        nativeBackgroundColor = UIColor.systemBackground.resolvedColor(with: traitCollection)
-        nativeForegroundColor = UIColor.label.resolvedColor(with: traitCollection)
+        nativeBackgroundColor = UIColor.paneTerminalBackground.resolvedColor(with: traitCollection)
+        nativeForegroundColor = UIColor.paneLabel.resolvedColor(with: traitCollection)
         backgroundColor = nativeBackgroundColor
         setNeedsDisplay()
     }

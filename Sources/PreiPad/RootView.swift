@@ -150,9 +150,11 @@ private struct ProjectList: View {
                         Label(project.name, systemImage: "folder")
                     }
                     .foregroundStyle(.primary)
+                    .listRowBackground(PaneColors.cardBackground)
                 }
                 if local.isEmpty {
                     Text("Use + to create a project.").foregroundStyle(.secondary)
+                        .listRowBackground(PaneColors.cardBackground)
                 }
             }
             if !external.isEmpty {
@@ -162,6 +164,7 @@ private struct ProjectList: View {
                             Label(project.name, systemImage: "folder.badge.person.crop")
                         }
                         .foregroundStyle(.primary)
+                        .listRowBackground(PaneColors.cardBackground)
                         .contextMenu {
                             Button("Choose Folder Again…", systemImage: "folder") { chooseFolder(project.id) }
                             Button("Remove from List", systemImage: "minus.circle", role: .destructive) {
@@ -172,6 +175,8 @@ private struct ProjectList: View {
                 }
             }
         }
+        .scrollContentBackground(.hidden)
+        .background(PaneColors.canvasBackground)
         .navigationTitle("Projects")
     }
 }
@@ -212,7 +217,7 @@ private struct EntrySidebar: View {
                 }
                 .listStyle(.sidebar)
                 .scrollContentBackground(.hidden)
-                .background(Color(uiColor: .systemGroupedBackground))
+                .background(PaneColors.canvasBackground)
                 .environment(\.defaultMinListRowHeight, 8)
             }
         }
@@ -241,7 +246,7 @@ private struct SidebarEntryRow: View {
                 // The menu lifts the button without the list row background. Keep the
                 // lifted surface opaque so its shadow stays outside the rounded edge.
                 .background {
-                    shape.fill(Color(uiColor: .systemGroupedBackground))
+                    shape.fill(PaneColors.canvasBackground)
                     shape.fill(Color.secondary.opacity(configuration.isPressed ? 0.22 : selected ? 0.16 : 0))
                 }
                 .contentShape([.contextMenuPreview, .dragPreview], shape)

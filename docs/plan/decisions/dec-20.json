@@ -1,0 +1,13 @@
+{
+  "archived" : false,
+  "body" : "Use a content coloring system (syntax tokens plus optional editor/terminal canvas and ANSI colors) instead of a full UI chrome theming engine, keeping UI coloring separate from syntax highlighting. Match Mac's lifted dark charcoal surface hierarchy on iPad by default rather than UIKit's pitch-black dark backgrounds.",
+  "id" : "dec-20",
+  "schemaVersion" : 1,
+  "status" : "decided",
+  "stepIDs" : [
+
+  ],
+  "title" : "Use a content coloring system instead of full UI theming, and match Mac dark surfaces on iPad",
+  "updatedAt" : "2026-12-23T19:01:29.349Z",
+  "updatedBy" : "agent:antigravity"
+}

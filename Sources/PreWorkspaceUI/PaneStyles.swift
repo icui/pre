@@ -40,6 +40,37 @@ extension NSColor {
 }
 #else
 import UIKit
+
+extension UIColor {
+    /// Match Mac's dark charcoal surface hierarchy on iPad instead of UIKit's pitch-black
+    /// dark backgrounds, while keeping Light Mode on native UIKit system colors.
+    public static let paneCanvasBackground = paneAdaptive(
+        dark: UIColor(red: 0.1569, green: 0.1569, blue: 0.1569, alpha: 1),
+        light: .systemGroupedBackground
+    )
+    public static let entryCardBackground = paneAdaptive(
+        dark: UIColor(red: 0.2085, green: 0.2085, blue: 0.2085, alpha: 1),
+        light: .secondarySystemGroupedBackground
+    )
+    public static let paneInputBackground = paneAdaptive(
+        dark: UIColor(red: 0.1569, green: 0.1569, blue: 0.1569, alpha: 1),
+        light: .secondarySystemBackground
+    )
+    public static let paneTerminalBackground = paneAdaptive(
+        dark: UIColor(red: 0.1176, green: 0.1176, blue: 0.1176, alpha: 1),
+        light: .systemBackground
+    )
+
+    /// Card text, matching Mac's lifted Dark Mode label opacities (92 / 68 / 40% white) on
+    /// `entryCardBackground` and keeping native UIKit label colors in Light Mode.
+    public static let paneLabel = paneAdaptive(dark: UIColor(white: 1, alpha: 0.92), light: .label)
+    public static let paneSecondaryLabel = paneAdaptive(dark: UIColor(white: 1, alpha: 0.68), light: .secondaryLabel)
+    public static let paneTertiaryLabel = paneAdaptive(dark: UIColor(white: 1, alpha: 0.40), light: .tertiaryLabel)
+
+    private static func paneAdaptive(dark: UIColor, light: UIColor) -> UIColor {
+        UIColor { $0.userInterfaceStyle == .dark ? dark : light }
+    }
+}
 #endif
 
 extension ShapeStyle where Self == Color {
@@ -53,6 +84,7 @@ extension ShapeStyle where Self == Color {
 /// Pane colors in SwiftUI form for views shared by the Mac and iPad.
 public enum PaneColors {
     #if canImport(AppKit)
+    public static var canvasBackground: Color { Color(nsColor: .underPageBackgroundColor) }
     public static var cardBackground: Color { Color(nsColor: .entryCardBackground) }
     public static var secondary: Color { Color(nsColor: .paneSecondaryLabel) }
     public static var tertiary: Color { Color(nsColor: .paneTertiaryLabel) }
@@ -60,11 +92,12 @@ public enum PaneColors {
     public static var inputBackground: Color { Color(nsColor: .paneInputBackground) }
     public static var separator: Color { Color(nsColor: .separatorColor) }
     #else
-    public static var cardBackground: Color { Color(uiColor: .secondarySystemGroupedBackground) }
-    public static var secondary: Color { Color(uiColor: .secondaryLabel) }
-    public static var tertiary: Color { Color(uiColor: .tertiaryLabel) }
+    public static var canvasBackground: Color { Color(uiColor: .paneCanvasBackground) }
+    public static var cardBackground: Color { Color(uiColor: .entryCardBackground) }
+    public static var secondary: Color { Color(uiColor: .paneSecondaryLabel) }
+    public static var tertiary: Color { Color(uiColor: .paneTertiaryLabel) }
     public static var placeholder: Color { Color(uiColor: .placeholderText) }
-    public static var inputBackground: Color { Color(uiColor: .secondarySystemBackground) }
+    public static var inputBackground: Color { Color(uiColor: .paneInputBackground) }
     public static var separator: Color { Color(uiColor: .separator) }
     #endif
 }

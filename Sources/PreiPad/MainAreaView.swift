@@ -18,10 +18,12 @@ struct MainAreaView: View {
         if model.workspace == nil {
             ContentUnavailableView("No Project Open", systemImage: "folder",
                                    description: Text("Choose a project, or use + to add one."))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(PaneColors.canvasBackground)
         } else {
             ZStack(alignment: .top) {
                 MainAreaCanvas(popupMotion: model.popupMotion)
-                    .background(Color(uiColor: .systemGroupedBackground))
+                    .background(PaneColors.canvasBackground)
 
                 if model.showingCommands {
                     CommandPaletteOverlay()

@@ -1,0 +1,18 @@
+{
+  "archived" : false,
+  "blockerNote" : "",
+  "blockerStepIDs" : [
+
+  ],
+  "completionCheck" : "",
+  "id" : "49",
+  "instruction" : "",
+  "notes" : "Keep app chrome native (macOS/iPadOS materials, accent color, and shared PaneColors) and separate from syntax highlighting. Extend SyntaxTheme to optionally include code-canvas colors (editor background, foreground, selection, current-line highlight, gutter) and a terminal ANSI palette (16 colors + background/foreground/cursor), falling back to native PaneColors when omitted. Add a System/Light/Dark appearance preference. Do not build a full UI chrome theming engine.",
+  "order" : 180,
+  "priority" : "future",
+  "schemaVersion" : 1,
+  "status" : "deferred",
+  "title" : "Add content coloring system for editor and terminal",
+  "updatedAt" : "2026-12-23T19:01:29.035Z",
+  "updatedBy" : "agent:antigravity"
+}
