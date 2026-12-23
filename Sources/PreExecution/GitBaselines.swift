@@ -319,7 +319,14 @@ public enum GitBaselines {
         return try await withScratch { scratch in
             let copy = scratch + "/index"
             if FileManager.default.fileExists(atPath: live) {
+                let modified = try FileManager.default.attributesOfItem(atPath: live)[.modificationDate] as? Date
                 try FileManager.default.copyItem(atPath: live, toPath: copy)
+                // Git rereads files written in the index's own second. A newer copy (Linux doesn't
+                // keep the date) would hide a same-size edit made then.
+                if let modified {
+                    let second = Date(timeIntervalSince1970: modified.timeIntervalSince1970.rounded(.down))
+                    try FileManager.default.setAttributes([.modificationDate: second], ofItemAtPath: copy)
+                }
             }
             return try await body(["GIT_INDEX_FILE": copy])
         }

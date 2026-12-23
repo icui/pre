@@ -74,3 +74,5 @@ Host clones use a full v2 bundle naming one local branch. On macOS, Foundation U
 For raw file pairs use `git diff-tree --raw --no-abbrev --no-renames -r -z <before> <after>`. Apple Git rejects combined `-rz` with usage and exit 129. Each NUL-terminated header is followed by one NUL-terminated path.
 
 Direct review uses `git ls-tree -r -z --format=%(objectmode)` on the starting tree. Mode `160000` holds only a commit, so the outer tree misses edits in a submodule or embedded repository. A new nested repository without a commit can make `git add --all` fail. For many Git blobs, size them with `cat-file --batch-check` and read bounded groups with `cat-file --batch`. Each header is followed by the exact byte count and one LF, even for empty or binary data. LFS blobs can contain pointer text instead of the working bytes.
+
+A private copy of an index must keep the original’s modification date, rounded down to the second. Git rereads a file only when its recorded time isn’t older than the index, so a newer copy hides a same-size edit made in that second. `FileManager.copyItem` keeps the date on macOS but not on Linux (missed 12 of 12 on `nuc`, 2026-12-23).

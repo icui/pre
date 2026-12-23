@@ -364,7 +364,7 @@ public final class ServerOwner {
             try? await store.keep(ProjectStore.worktreeID(worktree), true, in: workspace)
             return .run(info: info)
         case .reviewWorktree(let id, let run):
-            return .worktreeChanges(try await store.manager(workspace).changes(id, run: run))
+            return .worktreeChanges(try await store.changes(id, run: run, in: workspace))
         case .worktrees:
             return .worktrees(list: try await store.worktrees(workspace))
         case .keepWorktree(let id, let keep):

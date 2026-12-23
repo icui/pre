@@ -52,3 +52,5 @@ For Shift-click in the iPad simulator, hold Shift through System Events (`key do
 For iPad sidebar drags, a UIKit preview of the live list cell can be blank after the context menu lifts it (observed on the iPadOS 27.3 simulator with both `previewProvider` and `previewForLifting`). Render the row label with `ImageRenderer` and set `UIDragPreviewParameters.visiblePath` to match the row.
 
 For sidebar drags, provide the rendered label in `dragInteraction(_:previewForLifting:session:)` to control the initial lift. Setting only `UIDragItem.previewProvider` leaves UIKit free to lift the full interaction view first. Returning nil from the lift delegate suppresses the lift, so return `UITargetedDragPreview(view:)` for the standard header lift.
+
+Device Hub’s accessibility tree lists the simulated iPad’s toolbar, menus, sheets and alerts, and `AXPress` works on them. A pane or the sidebar is one opaque group, so its contents need a real click at the HID event tap (`postToPid` clicks are ignored; `postToPid` keys work once Device Hub is active). Don’t read the tree while a task pane shows megabytes of output: UIKit builds an element per paragraph and hangs the app.

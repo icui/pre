@@ -489,6 +489,10 @@ final class ProjectStore {
         return decoder
     }()
 
+    func changes(_ id: String, run: ProcessRunID?, in workspace: Identity<Workspace>) async throws -> WorktreeChanges {
+        try await mapped { try await manager(workspace).changes(id, run: run) }
+    }
+
     /// Git and baseline failures as replies the client can show.
     private func mapped<T>(_ body: () async throws -> T) async throws -> T {
         do { return try await body() }

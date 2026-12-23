@@ -432,6 +432,10 @@ struct HostTransferTests {
         #expect(finished.files["file.txt"]?.after == Data("two\n".utf8))
         #expect(latest.files["file.txt"]?.after == Data("later".utf8))
         try write("two\n", "file.txt", in: ran)
+        guard case .failure(.git(let gone))? = try await client.call(.reviewWorktree(worktree: "gone", run: nil)) else {
+            Issue.record("reviewed a missing worktree"); return
+        }
+        #expect(gone == "Worktree gone no longer exists.")
 
         // At the host's shell: list, find by run, edit in a shell that holds the copy, promote.
         var printed: [String] = [], problems: [String] = []
@@ -623,6 +627,12 @@ struct HostTransferTests {
             guard case .worktreeChanges(let changes) = result else { throw GitSnapshot.Failure.git("missing review") }
             #expect(changes.files["file.txt"]?.after == Data("two\nhost\n".utf8))
             #expect(changes.files["file.txt"]?.afterExecutable == true)
+            // A same-size edit in the second Git last recorded the file.
+            _ = try await remote("cd '\(paths[0])' && touch file.txt && git add file.txt && printf 'TWO\\nhost\\n' > file.txt")
+            let quick = try await connection.call(.reviewWorktree(worktree: ids[0], run: nil))
+            _ = try await remote("cd '\(paths[0])' && printf 'two\\nhost\\n' > file.txt && git reset -q")
+            guard case .worktreeChanges(let edited) = quick else { throw GitSnapshot.Failure.git("missing review") }
+            #expect(edited.files["file.txt"]?.after == Data("TWO\nhost\n".utf8))
             // The first process of the held shell exits; what it started keeps the lease.
             _ = try await remote("\(server) shell \(ids[1]) sh -c 'nohup sleep 41 >/dev/null 2>&1 </dev/null & exit 0'")
             #expect(try await connection.worktrees().first { $0.id == ids[1] }?.inUse == true)
