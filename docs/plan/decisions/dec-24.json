@@ -1,0 +1,13 @@
+{
+  "archived" : false,
+  "body" : "A worktree someone creates runs local work in its own folder and has its own synced folder on each host. Pre never cleans up the worktree automatically. It starts with the main checkout's Run on choice but does not inherit Host Folder.\n\nWhy: it is a place to work for days, not a copy made for one run. Sharing a synced folder between branches would swap files under running work and invalidate caches. The linked host folder is probably on another branch, so using it silently could run the wrong code.\n\nTradeoff: each worktree needs one full build and its own disk space on each machine. Offer to remove its synced folder with it, unless that folder is in use or has host edits that were not retrieved.",
+  "id" : "dec-24",
+  "schemaVersion" : 1,
+  "status" : "decided",
+  "stepIDs" : [
+    "50"
+  ],
+  "title" : "Treat manually created worktrees as ordinary workspaces",
+  "updatedAt" : "2026-12-23T23:01:01.823Z",
+  "updatedBy" : "agent:claude"
+}

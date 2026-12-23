@@ -9,9 +9,10 @@
     "34",
     "35",
     "36",
-    "33"
+    "33",
+    "50"
   ],
   "title" : "Keep a normal host checkout and manage private execution worktrees beside it",
-  "updatedAt" : "2026-12-18T19:47:22.478Z",
-  "updatedBy" : "agent:codex"
+  "updatedAt" : "2026-12-23T23:01:02.061Z",
+  "updatedBy" : "agent:claude"
 }

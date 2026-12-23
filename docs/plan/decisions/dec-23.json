@@ -1,0 +1,13 @@
+{
+  "archived" : false,
+  "body" : "New Worktree is a one-run action or a per-task setting, not a workspace mode. The same rule applies locally and remotely: runs use the workspace's folder unless someone asks for a separate copy. In the UI, worktree always means a separate copy, and choices are named by the files they use. Show a location label only for exceptions.\n\nWhy: worktrees are valuable for parallel runs, fixed inputs, risky scripts and agent work awaiting review. As the default they cost a cold build and an extra retrieval step. Offering both as equal modes makes people choose on every run and makes it unclear which files are in use.\n\nA new worktree starts without in-project dependencies and compiled output, though per-user download caches still help. Do not copy caches at first, because build folders with absolute paths can break when moved. Agent chats keep separate worktrees by default because their edits need review.",
+  "id" : "dec-23",
+  "schemaVersion" : 1,
+  "status" : "decided",
+  "stepIDs" : [
+    "50"
+  ],
+  "title" : "Use worktrees for isolation on request",
+  "updatedAt" : "2026-12-23T23:01:01.704Z",
+  "updatedBy" : "agent:claude"
+}

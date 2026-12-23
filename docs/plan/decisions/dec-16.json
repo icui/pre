@@ -1,15 +1,16 @@
 {
   "archived" : false,
-  "body" : "Require Git at both ends for remote runs. Local folders and Mac tools work without Git. Transfer approved history and working changes via SSH. Require consent to initialize. No GitHub requirement, live .git copying, automatic application, upstream publication or file-sync fallback.",
+  "body" : "Require Git at both ends for remote runs that use local files. Local folders and Mac tools work without Git. Transfer approved history and working changes via SSH. Automatic sync is one-way, from the client to a Pre-managed folder, and uses the same Git transfer. Require consent to initialize a repository and to start syncing. No GitHub requirement, live .git copying, automatic application of host changes, upstream publication or file-sync fallback without Git.",
   "id" : "dec-16",
   "schemaVersion" : 1,
   "status" : "decided",
   "stepIDs" : [
     "31",
     "32",
-    "33"
+    "33",
+    "50"
   ],
   "title" : "Require Git for remote execution and keep client files authoritative",
-  "updatedAt" : "2026-12-18T17:55:44.708Z",
-  "updatedBy" : "agent:codex"
+  "updatedAt" : "2026-12-23T23:01:02.181Z",
+  "updatedBy" : "agent:claude"
 }

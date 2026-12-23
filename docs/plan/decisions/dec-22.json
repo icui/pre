@@ -1,0 +1,13 @@
+{
+  "archived" : false,
+  "body" : "Send local changes to the synced folder before each task and, while connected, on save. Bring host changes back only through Retrieve Changes. Never overwrite host edits. Pause sync for a file changed on both sides until someone chooses.\n\nWhy: the client stays the source of truth and nothing on a host can change local files without review. Two-way sync was rejected because it needs conflict handling in both directions, can spread deletions, and can make Git state disagree or corrupt it if .git is synced. Ignored files are often specific to a machine, so they stay where they are.\n\nAutomatic sync removes the review before each send, so approve it once per workspace and host and hold new untracked files until allowed. This prevents a new secret from being sent unnoticed.\n\nFor committed work done directly in an ordinary host checkout, use Git push and pull.",
+  "id" : "dec-22",
+  "schemaVersion" : 1,
+  "status" : "decided",
+  "stepIDs" : [
+    "50"
+  ],
+  "title" : "Sync automatically to the host and retrieve changes manually",
+  "updatedAt" : "2026-12-23T23:01:01.583Z",
+  "updatedBy" : "agent:claude"
+}
