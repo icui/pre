@@ -39,6 +39,17 @@ struct RunStart {
     /// Paths another chat's overlapping run reported editing; left out of this run's review
     /// unless this run reported them too.
     var reportedElsewhere: Set<String> = []
+    /// Whether this run could change files as far as Pre knows: its permission edits without
+    /// asking, or the person allowed something in it or for the session.
+    var canWrite: Bool
+    /// Files on the cards of overlapping runs that could change files and have ended.
+    var changedElsewhere: Set<String> = []
+}
+
+/// Where an Allow for Session holds: a new agent session or another permission level ends it.
+struct SessionGrantScope: Hashable {
+    let agentSessionID: String?
+    let permission: AgentPermissionLevel
 }
 
 extension WorkspaceWindowModel {
@@ -814,7 +825,10 @@ extension WorkspaceWindowModel {
             if let root = snapshotRoot, let self, self.runStarts[id] == nil {
                 let start = await DirectComparison.begin(root: root)
                 guard !Task.isCancelled else { return }
-                self.runStarts[id] = RunStart(snapshot: start)
+                self.runStarts[id] = RunStart(
+                    snapshot: start,
+                    canWrite: draft.permission.writesWithoutAsking || self.sessionGrantScopes.contains(
+                        SessionGrantScope(agentSessionID: updatedSession.agentSessionID, permission: draft.permission)))
             }
             // A pinned Codex skill resolves only once Codex has listed its skills (for example the
             // first message after reopening the workspace), so wait for that list before sending.
@@ -851,6 +865,7 @@ extension WorkspaceWindowModel {
                        session.accountBinding == account,
                        session.sessionGrants.contains(approval.sessionGrantKey),
                        control.answer(approval, .approveOnce, expectedAccount: account) {
+                        self.runStarts[id]?.canWrite = true
                         self.chats.update(id) {
                             $0.messages.append(ChatMessage(role: .notice,
                                 text: "Allowed for session \(approval.toolName): \(approval.summary)"))
@@ -930,13 +945,32 @@ extension WorkspaceWindowModel {
 
     /// Compares the folder with the turn's pre-run snapshot and adds the changed files to the
     /// chat for review. Runs when a turn ends, fails or is stopped. Returns whether the turn edited files.
+    /// Leaves out changes this run didn't report when another overlapping run reported them, or when
+    /// this run couldn't write and they're on the card of an overlapping run that could.
     @discardableResult
     func finishRun(_ id: SmartEntry.ID) async -> Bool {
         guard let start = runStarts.removeValue(forKey: id) else { return false }
+        let canWrite = start.canWrite || !start.reported.isEmpty
         for other in runStarts.keys { runStarts[other]?.reportedElsewhere.formUnion(start.reported) }
+        // Runs that overlap this one; a chat can start another run while this one is compared.
+        let overlapping = runStarts.mapValues(\.snapshot)
+        // Look at the other runs' edits before and after comparing: one can end meanwhile.
+        var elsewhere = runStarts.values.reduce(start.reportedElsewhere) { $0.union($1.reported) }
         let review = await start.snapshot.review(reported: start.reported)
-        let elsewhere = runStarts.values.reduce(start.reportedElsewhere) { $0.union($1.reported) }
+        if !canWrite, review.changes.contains(where: { !$0.isReported }) {
+            elsewhere.formUnion(start.changedElsewhere)
+            // A file changed before the other run began isn't in its comparison, so it stays here.
+            for writer in runStarts.values where writer.canWrite || !writer.reported.isEmpty {
+                elsewhere.formUnion(await writer.snapshot.review().changes.map(\.path))
+            }
+        }
+        elsewhere = runStarts.values.reduce(elsewhere) { $0.union($1.reported) }
         let changes = review.changes.filter { $0.isReported || !elsewhere.contains($0.path) }
+        if canWrite {
+            for (other, snapshot) in overlapping where runStarts[other]?.snapshot === snapshot {
+                runStarts[other]?.changedElsewhere.formUnion(changes.map(\.path))
+            }
+        }
         chats.update(id) { $0.addReview(changes: changes, isTruncated: review.isTruncated, changesUnavailable: review.changesUnavailable) }
         return !changes.isEmpty
     }
@@ -1231,6 +1265,11 @@ extension WorkspaceWindowModel {
         case .approveOnce: "Allowed"
         case .approveForSession: "Allowed for session"
         case .deny, .cancel: "Denied"
+        }
+        if decision == .approveOnce || decision == .approveForSession { runStarts[id]?.canWrite = true }
+        if sent == .approveForSession {
+            // The provider won't ask again. Grants Pre remembers itself mark each run as they're used.
+            sessionGrantScopes.insert(SessionGrantScope(agentSessionID: session.agentSessionID, permission: control.permission))
         }
         chats.update(id) { session in
             if decision == .approveForSession, !request.allowsSessionGrant || request.kind == .command {

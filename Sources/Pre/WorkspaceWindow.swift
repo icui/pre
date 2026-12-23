@@ -154,6 +154,8 @@ final class WorkspaceWindowModel: ObservableObject {
     @Published var reviewApprovals: [UUID: AgentApprovalRequest] = [:]
     /// Each running writable turn's pre-run snapshot and the paths its agent reported editing (step 20b).
     var runStarts: [SmartEntry.ID: RunStart] = [:]
+    /// Where a provider holds an Allow for Session, so a later run may change files without asking.
+    var sessionGrantScopes: Set<SessionGrantScope> = []
     /// Long-lived agent processes shared by this window's chats (PLAN step 19d), one per provider.
     var agentConnections: [AgentProvider: any AgentProcessConnection] = [:]
     /// Background commands and agents running in Claude's sessions, by session ID.
