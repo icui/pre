@@ -254,6 +254,8 @@ struct AgentProfilesSections: View {
                             update(index) { $0 = $0.renamed(to: trimmed, avoiding: AgentProfile.configFolders(of: others)) }
                             if wasExpanded { expansion.expandedNames.insert(trimmed) }
                         }
+                        // The disclosure group clips its content, which would cut the field's top edge.
+                        .padding(.top, 6)
                         LabeledContent("Folders") {
                             VStack(alignment: .trailing, spacing: 4) {
                                 ForEach(profile.folders, id: \.self) { folder in
@@ -421,6 +423,8 @@ private struct HostProfilesSection: View {
                         update(index, renamed: (old: oldName, new: trimmed)) { $0.name = trimmed }
                         if wasExpanded { expansion.expandedNames.insert(trimmed) }
                     }
+                    // The disclosure group clips its content, which would cut the field's top edge.
+                    .padding(.top, 6)
                     ProfileTextRow(title: "Claude Code Folder", value: profile.claudeConfigDir, placeholder: "Default (~/.claude)") { value in
                         update(index) { $0.claudeConfigDir = value }
                     }

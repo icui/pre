@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "Changes: AgentAccountBinding identifies local or host accounts for chats, runs, approvals and usage. Trusted host profiles live in private ~/.pre/agent-profiles.json on the host (protocol 12). Project-to-host choices stay on the device. Repository settings cannot override accounts.\n\nVerification: scripts/test.sh --filter 'AgentProfilesTests|hostAgentProfilesRoundTripOverSocket' passed 13 tests covering the completion check. In Pre Dev against nuc: add, choose, edit folder, rename (choice follows), duplicate name refused, remove shows (not on host), re-adding the name reconnects, and an edit on a stale list is refused with a message.\n\n**Note:** Remote chats do not exist yet, so no remote run uses these choices. Step 8 carries the remaining wiring and the host config folder fix. Cosmetic: the top edge of the Name field is clipped in an expanded host profile.",
+  "createdAt" : "2026-12-23T14:24:00.271Z",
+  "date" : "2026-12-23",
+  "id" : "2026-12-23-2",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+    "28"
+  ],
+  "title" : "Step 28 done: CLI profiles bound to the execution account",
+  "updatedAt" : "2026-12-23T14:24:00.271Z",
+  "updatedBy" : "agent:claude"
+}

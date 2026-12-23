@@ -11,8 +11,8 @@
   "order" : 78,
   "priority" : "normal",
   "schemaVersion" : 1,
-  "status" : "started",
+  "status" : "done",
   "title" : "Bind CLI profiles to the execution account",
-  "updatedAt" : "2026-12-23T04:24:53.325Z",
-  "updatedBy" : "human"
+  "updatedAt" : "2026-12-23T14:23:59.635Z",
+  "updatedBy" : "agent:claude"
 }
