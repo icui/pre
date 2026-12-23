@@ -27,6 +27,7 @@ extension WorkspaceWindowModel {
         guard let mainFolder else { NSSound.beep(); return }
         let preferred: UUID? = if case .remote(let id, _) = runDestinationPreference.host { id } else { nil }
         let hosts = ExecutionHostsModel.shared
+        let linked = linkedRemoteFolder
         terminalOptions = TerminalOptionsModel(
             hosts: hosts,
             hostID: hostID ?? preferred.flatMap { id in hosts.list.hosts.contains { $0.id == id } ? id : nil },
@@ -34,6 +35,7 @@ extension WorkspaceWindowModel {
             hasGit: git != nil,
             shown: Set(terminals.sessions.compactMap { $0.host?.run.id }),
             localWorktrees: { [weak self] in await self?.worktreeManager?.statuses() ?? [] },
+            remoteFolder: { id in linked?.hostID == id ? linked?.path : nil },
             project: { [weak self] in try HostProjectIDs.identity(for: self?.git?.root ?? mainFolder) },
             choose: { [weak self] choice in self?.openTerminal(choice) })
     }
@@ -47,12 +49,92 @@ extension WorkspaceWindowModel {
                 return presentRunError(title: "Couldn’t Open a Terminal", message: "Worktree \(id) no longer exists.")
             }
             newTerminal(inWorktree: record)
-        case .local: newTerminal()
+        case .local: newLocalTerminal()
         case .newOnHost(let id):
             // One sheet closes before the next opens.
             DispatchQueue.main.async { [weak self] in self?.showHostTransfer(to: id, opensTerminal: true) }
         case .attach(let record, let connection): openHostTerminal(record, over: connection)
         }
+    }
+
+    /// Opens a terminal on the workspace's chosen remote host: directly in the linked host folder
+    /// when this workspace was cloned from that host, otherwise via Send to Host in a worktree.
+    func newRemoteTerminal(on hostID: UUID, hostName: String,
+                           splitting edge: MainAreaLayout.Edge? = nil, asPopup: Bool? = nil) {
+        guard ExecutionHostsModel.shared.list.hosts.contains(where: { $0.id == hostID }) else {
+            presentRemoteTerminalError(hostName: hostName,
+                                       message: "\(hostName) is no longer in Settings › Hosts.",
+                                       splitting: edge, asPopup: asPopup)
+            return
+        }
+        if let linked = linkedRemoteFolder, linked.hostID == hostID {
+            openHostDirectoryTerminal(hostID: hostID, directory: linked.path, splitting: edge, asPopup: asPopup)
+        } else {
+            showHostTransfer(to: hostID, opensTerminal: true, splitting: edge, asPopup: asPopup)
+        }
+    }
+
+    /// Opens a login shell directly in `directory` on `hostID` (no worktree, no snapshot).
+    func openHostDirectoryTerminal(hostID: UUID, directory: String,
+                                   splitting edge: MainAreaLayout.Edge? = nil, asPopup: Bool? = nil) {
+        guard let mainFolder else { NSSound.beep(); return }
+        let hosts = ExecutionHostsModel.shared
+        guard let host = hosts.list.hosts.first(where: { $0.id == hostID }) else {
+            presentRemoteTerminalError(hostName: "Host", message: "This host is no longer in Settings › Hosts.",
+                                       splitting: edge, asPopup: asPopup)
+            return
+        }
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                let workspaceID = (try? HostProjectIDs.identity(for: self.git?.root ?? mainFolder)) ?? hosts.list.device
+                let connection = try await hosts.backend.open(host, workspace: workspaceID) { _ in }
+                do {
+                    let record = try await RemoteTerminal.start(inDirectory: directory, host: host, over: connection)
+                    self.openHostTerminal(record, over: connection, splitting: edge, asPopup: asPopup)
+                } catch {
+                    connection.close()
+                    throw error
+                }
+            } catch {
+                self.presentRemoteTerminalError(hostName: host.name, message: error.localizedDescription,
+                                                retry: { [weak self] in
+                                                    self?.openHostDirectoryTerminal(hostID: hostID, directory: directory,
+                                                                                    splitting: edge, asPopup: asPopup)
+                                                },
+                                                splitting: edge, asPopup: asPopup)
+            }
+        }
+    }
+
+    private func presentRemoteTerminalError(hostName: String, message: String, retry: (() -> Void)? = nil,
+                                            splitting edge: MainAreaLayout.Edge? = nil, asPopup: Bool? = nil) {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "Couldn’t Open Terminal on \(hostName)"
+        alert.informativeText = message
+        if retry != nil { alert.addButton(withTitle: "Retry") }
+        alert.addButton(withTitle: "Open Local Terminal")
+        alert.addButton(withTitle: "Options…")
+        alert.addButton(withTitle: "Cancel")
+        let handle = { [weak self] (response: NSApplication.ModalResponse) in
+            guard let self else { return }
+            if let retry {
+                switch response {
+                case .alertFirstButtonReturn: retry()
+                case .alertSecondButtonReturn: self.newLocalTerminal(splitting: edge, asPopup: asPopup)
+                case .alertThirdButtonReturn: self.showTerminalOptions()
+                default: break
+                }
+            } else {
+                switch response {
+                case .alertFirstButtonReturn: self.newLocalTerminal(splitting: edge, asPopup: asPopup)
+                case .alertSecondButtonReturn: self.showTerminalOptions()
+                default: break
+                }
+            }
+        }
+        if let window { alert.beginSheetModal(for: window, completionHandler: handle) } else { handle(alert.runModal()) }
     }
 
     /// A shell in a managed worktree here. The worktree stays until it's released or removed.
@@ -86,11 +168,12 @@ extension WorkspaceWindowModel {
 
     // MARK: Shells on hosts
 
-    func openHostTerminal(_ record: HostTerminalRecord, over connection: HostConnection) {
+    func openHostTerminal(_ record: HostTerminalRecord, over connection: HostConnection,
+                          splitting edge: MainAreaLayout.Edge? = nil, asPopup: Bool? = nil) {
         updateHostTerminals { $0.add(record, for: $1) }
         let session = terminals.add(host: record)
         connectHostTerminal(session, record, initial: connection)
-        show(session.id)
+        show(session.id, splitting: edge, asPopup: asPopup)
     }
 
     /// Before the saved layout is read, so its panes find them. Each attaches when it's first shown.

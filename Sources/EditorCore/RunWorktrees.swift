@@ -253,6 +253,18 @@ public struct RunDestination: Equatable, Sendable {
     }
 }
 
+/// The host folder a local workspace was cloned from, stored per device so remote terminals
+/// can open directly there without creating a worktree.
+public struct RemoteWorkspaceFolder: Codable, Equatable, Sendable {
+    public let hostID: UUID
+    public let path: String
+
+    public init(hostID: UUID, path: String) {
+        self.hostID = hostID
+        self.path = path
+    }
+}
+
 /// Each workspace's run destination on this device, in Application Support (never in `.pre/`,
 /// which other devices may share).
 public struct RunDestinationStore: Codable, Equatable, Sendable {
@@ -260,6 +272,8 @@ public struct RunDestinationStore: Codable, Equatable, Sendable {
     /// Parent folders chosen for a project's managed worktrees, by main checkout, current first.
     /// Earlier ones stay listed so copies already there are still found.
     public private(set) var worktreeParents: [String: [String]] = [:]
+    /// Host checkout folder a workspace was cloned from, by canonical workspace path.
+    public private(set) var remoteFolders: [String: RemoteWorkspaceFolder] = [:]
 
     public init() {}
 
@@ -297,5 +311,13 @@ public struct RunDestinationStore: Codable, Equatable, Sendable {
         let main = FileNode.canonical(mainCheckout)
         let chosen = FileNode.canonical(parent ?? main.deletingLastPathComponent()).path
         worktreeParents[main.path] = [chosen] + (worktreeParents[main.path] ?? []).filter { $0 != chosen }
+    }
+
+    public func remoteFolder(for workspace: URL) -> RemoteWorkspaceFolder? {
+        remoteFolders[FileNode.canonical(workspace).path]
+    }
+
+    public mutating func setRemoteFolder(_ folder: RemoteWorkspaceFolder?, for workspace: URL) {
+        remoteFolders[FileNode.canonical(workspace).path] = folder
     }
 }

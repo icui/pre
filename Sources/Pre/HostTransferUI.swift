@@ -30,6 +30,8 @@ final class HostTransferController: ObservableObject, Identifiable {
     let folder: URL
     /// Continue into a shell in the new copy, for New Terminal.
     let opensTerminal: Bool
+    let terminalSplit: MainAreaLayout.Edge?
+    let terminalAsPopup: Bool?
     @Published private(set) var stage = Stage.loading
     @Published var hostID: UUID?
     @Published private(set) var preview: GitTransfer.Preview?
@@ -41,10 +43,13 @@ final class HostTransferController: ObservableObject, Identifiable {
     @Published private(set) var recovering = false
     private var work: Task<Void, Never>?
 
-    init(window: WorkspaceWindowModel, folder: URL, hostID chosen: UUID? = nil, opensTerminal: Bool = false) {
+    init(window: WorkspaceWindowModel, folder: URL, hostID chosen: UUID? = nil, opensTerminal: Bool = false,
+         splitting edge: MainAreaLayout.Edge? = nil, asPopup: Bool? = nil) {
         self.window = window
         self.folder = folder
         self.opensTerminal = opensTerminal
+        self.terminalSplit = edge
+        self.terminalAsPopup = asPopup
         let hosts = ExecutionHostsModel.shared.list.hosts
         if let chosen {
             hostID = chosen
@@ -147,7 +152,7 @@ final class HostTransferController: ObservableObject, Identifiable {
                     let record = try await RemoteTerminal.start(in: prepared.worktree, path: path, host: host, over: open)
                     open.onRecovery = nil
                     window.hostTransfer = nil
-                    window.openHostTerminal(record, over: open)
+                    window.openHostTerminal(record, over: open, splitting: terminalSplit, asPopup: terminalAsPopup)
                     return
                 }
                 open.close()

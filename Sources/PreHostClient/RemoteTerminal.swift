@@ -11,15 +11,18 @@ public struct HostTerminalRecord: Codable, Equatable, Sendable, Identifiable {
     /// The server process that owns it. Another one never knows this shell.
     public let instance: UUID
     public let run: ExecutionRun
-    /// The worktree it was opened in.
+    /// The folder it was opened in (worktree path or live host directory).
     public let path: String
+    /// True when opened directly in a host directory rather than a managed execution worktree.
+    public let isHostFolder: Bool
 
-    public init(hostID: UUID, hostName: String, instance: UUID, run: ExecutionRun, path: String) {
+    public init(hostID: UUID, hostName: String, instance: UUID, run: ExecutionRun, path: String, isHostFolder: Bool = false) {
         self.hostID = hostID
         self.hostName = hostName
         self.instance = instance
         self.run = run
         self.path = path
+        self.isHostFolder = isHostFolder
     }
 
     public var id: String { Self.idPrefix + run.id.rawValue.uuidString }
@@ -114,7 +117,16 @@ public final class RemoteTerminal: ObservableObject {
                              columns: Int = 80, rows: Int = 24) async throws -> HostTerminalRecord {
         guard case .run(let info) = try await connection.performOnce(.startTerminal(worktree: worktree, columns: columns, rows: rows)),
               let instance = connection.info?.instance else { throw HostConnectionError.unexpected("startTerminal") }
-        return HostTerminalRecord(hostID: host.id, hostName: host.name, instance: instance, run: info.run, path: path)
+        return HostTerminalRecord(hostID: host.id, hostName: host.name, instance: instance, run: info.run, path: path, isHostFolder: false)
+    }
+
+    /// Open a shell directly in `directory` on `host` (empty string uses `$HOME`).
+    public static func start(inDirectory directory: String, host: ExecutionHostProfile, over connection: HostConnection,
+                             columns: Int = 80, rows: Int = 24) async throws -> HostTerminalRecord {
+        guard case .run(let info) = try await connection.performOnce(.startDirectoryTerminal(directory: directory, columns: columns, rows: rows)),
+              let instance = connection.info?.instance else { throw HostConnectionError.unexpected("startDirectoryTerminal") }
+        let resolved = info.terminal?.directory ?? directory
+        return HostTerminalRecord(hostID: host.id, hostName: host.name, instance: instance, run: info.run, path: resolved, isHostFolder: true)
     }
 
     // MARK: Connection
@@ -176,7 +188,8 @@ public final class RemoteTerminal: ObservableObject {
         initial = nil
         guard connection.info?.instance == record.instance else {
             connection.close()
-            lostReason = "Pre Server restarted on \(record.hostName), which ended this shell. Its files are still in the worktree."
+            lostReason = "Pre Server restarted on \(record.hostName), which ended this shell."
+                + (record.isHostFolder ? "" : " Its files are still in the worktree.")
             throw ServerConnectError.incompatible("restarted")
         }
         // Events can arrive before the attach reply says where the replay ends.

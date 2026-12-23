@@ -8,7 +8,7 @@ import Foundation
 /// every release must keep their wire shape unchanged, because a new bridge uses them to judge
 /// an owner from another release before anything else is negotiated.
 public enum ServerProtocol {
-    public static let version = 14
+    public static let version = 15
     public static let serverVersion = "0.5.0-dev"
     /// Largest `upload` chunk and `retrieve` bundle, so every line stays under the owner's 4 MB limit.
     public static let maxChunk = 1024 * 1024
@@ -88,6 +88,9 @@ public struct ServerRequest: Codable, Equatable, Sendable {
         /// worktrees, exactly as the worktree is. It runs until it exits or is stopped, whether or
         /// not anyone is attached.
         case startTerminal(worktree: Worktree, columns: Int, rows: Int)
+        /// Open the account's login shell on a terminal in an existing directory on the host
+        /// (not a managed worktree; no snapshot or result capture). Empty string uses `$HOME`.
+        case startDirectoryTerminal(directory: String, columns: Int, rows: Int)
         /// Type into a terminal. `ok` means the host took the bytes. Never sent twice: when the
         /// reply is lost, nobody knows whether they arrived.
         case input(run: ProcessRunID, data: Data)

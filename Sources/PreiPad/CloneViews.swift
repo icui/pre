@@ -35,9 +35,13 @@ struct CloneRepositoryView: View {
                     #if canImport(PreGit)
                     HostCloneFields(hosts: hosts, busy: $isCloning, parent: model.library.documents) { bundle, folder, branch in
                         try await Task.detached { try GitRepository.cloneBundle(bundle, into: folder, branch: branch) }.value
-                    } opened: { destination in
+                    } opened: { cloned in
+                        var store = RunDestinationStore.load()
+                        store.setRemoteFolder(RemoteWorkspaceFolder(hostID: cloned.hostID, path: cloned.remotePath),
+                                              for: cloned.localURL)
+                        try? store.save()
                         model.refreshProjects()
-                        if let project = model.library.projects.first(where: { $0.location == .appManaged(name: destination.lastPathComponent) }) {
+                        if let project = model.library.projects.first(where: { $0.location == .appManaged(name: cloned.localURL.lastPathComponent) }) {
                             model.select(project.id)
                             opened(project.id)
                         }
@@ -114,6 +118,10 @@ struct CloneRepositoryView: View {
             switch outcome {
             case .preview(let value): branch = value
             case .cloned:
+                let destination = model.library.documents.appendingPathComponent(name)
+                var store = RunDestinationStore.load()
+                store.setRemoteFolder(nil, for: destination)
+                try? store.save()
                 if let id = model.selectedProject { opened(id) }
                 dismiss()
             case .failed(let message):

@@ -7,7 +7,7 @@ import SwiftUI
 @MainActor
 public final class TerminalOptionsModel: ObservableObject, Identifiable {
     public enum Folder: Hashable, Sendable {
-        case current, newWorktree, join(String), reattach(ProcessRunID)
+        case current, hostFolder, newWorktree, join(String), reattach(ProcessRunID)
     }
 
     public enum Choice {
@@ -30,7 +30,9 @@ public final class TerminalOptionsModel: ObservableObject, Identifiable {
     public let hosts: [ExecutionHostProfile]
     let localWorktrees: (() async throws -> [ManagedWorktreeStatus])?
     let hasGit: Bool
+    let remoteFolder: (UUID) -> String?
     private let backend: any HostBackend
+    private let fallbackWorkspace: Identity<Workspace>
     private let project: () throws -> Identity<Workspace>
     private let shown: Set<ProcessRunID>
     private let choose: (Choice) -> Void
@@ -43,27 +45,36 @@ public final class TerminalOptionsModel: ObservableObject, Identifiable {
     /// `shown` are the host terminals already open here. `joining` preselects a worktree.
     public init(hosts: HostsModel, hostID: UUID?, joining: String? = nil, hasGit: Bool, shown: Set<ProcessRunID>,
                 localWorktrees: (() async throws -> [ManagedWorktreeStatus])? = nil,
+                remoteFolder: @escaping (UUID) -> String? = { _ in nil },
                 project: @escaping () throws -> Identity<Workspace>, choose: @escaping (Choice) -> Void) {
         self.hosts = hosts.list.hosts
         backend = hosts.backend
+        fallbackWorkspace = hosts.list.device
         self.hasGit = hasGit
         self.shown = shown
         self.localWorktrees = localWorktrees
+        self.remoteFolder = remoteFolder
         self.project = project
         self.choose = choose
         preferred = joining
         let place = hostID ?? (localWorktrees == nil ? hosts.list.hosts.first?.id : nil)
         self.hostID = place
-        folder = place == nil ? .current : .newWorktree
+        if let place {
+            folder = remoteFolder(place) != nil ? .hostFolder : .newWorktree
+        } else {
+            folder = .current
+        }
         load()
     }
 
     public var host: ExecutionHostProfile? { hosts.first { $0.id == hostID } }
+    public var linkedRemotePath: String? { hostID.flatMap(remoteFolder) }
 
     public var canOpen: Bool {
         guard !isOpening, hostID == nil || host != nil else { return false }
         switch folder {
         case .current: return hostID == nil && localWorktrees != nil
+        case .hostFolder: return hostID != nil
         case .newWorktree: return hasGit || hostID != nil
         case .join, .reattach: return !isLoading
         }
@@ -76,19 +87,24 @@ public final class TerminalOptionsModel: ObservableObject, Identifiable {
         problem = nil
         worktrees = []
         running = []
-        folder = hostID == nil && localWorktrees != nil ? .current : .newWorktree
-        // Without Git there are no copies yet. Send to Host offers to initialize it.
-        guard hasGit, hostID == nil || host != nil else { isLoading = false; return }
+        if let hostID {
+            folder = remoteFolder(hostID) != nil ? .hostFolder : .newWorktree
+        } else {
+            folder = localWorktrees != nil ? .current : .newWorktree
+        }
+        guard hostID != nil || hasGit else { isLoading = false; return }
+        guard hostID == nil || host != nil else { isLoading = false; return }
         isLoading = true
         let host = host
         work = Task { [weak self] in
             guard let self else { return }
             do {
                 if let host {
-                    let open = try await backend.open(host, workspace: project()) { _ in }
+                    let workspaceID = (try? project()) ?? fallbackWorkspace
+                    let open = try await backend.open(host, workspace: workspaceID) { _ in }
                     guard !Task.isCancelled, !isClosed else { return open.close() }
                     connection = open
-                    let list = try await open.worktrees()
+                    let list = (try? await open.worktrees()) ?? []
                     guard case .runs(let runs) = try await open.call(.runs) else { throw HostConnectionError.unexpected("runs") }
                     guard !Task.isCancelled else { return }
                     worktrees = list.filter { $0.problem == nil }
@@ -113,13 +129,35 @@ public final class TerminalOptionsModel: ObservableObject, Identifiable {
         problem = nil
         switch folder {
         case .current: return
+        case .hostFolder:
+            let directory = linkedRemotePath ?? ""
+            isOpening = true
+            work = Task { [weak self] in
+                guard let self else { return }
+                do {
+                    let openConnection: HostConnection
+                    if let existing = connection, existing.isOpen {
+                        openConnection = existing
+                    } else {
+                        let workspaceID = (try? project()) ?? fallbackWorkspace
+                        openConnection = try await backend.open(host, workspace: workspaceID) { _ in }
+                        connection = openConnection
+                    }
+                    hand(over: try await RemoteTerminal.start(inDirectory: directory, host: host, over: openConnection), openConnection)
+                } catch {
+                    problem = error.localizedDescription
+                }
+                isOpening = false
+                if isClosed { close() }
+            }
         case .newWorktree:
             close()
             choose(.newOnHost(host.id))
         case .reattach(let id):
             guard let info = running.first(where: { $0.run.id == id }), let connection, let instance = connection.info?.instance else { return load() }
+            let worktreePath = path(of: info)
             hand(over: HostTerminalRecord(hostID: host.id, hostName: host.name, instance: instance, run: info.run,
-                                          path: path(of: info) ?? info.terminal?.directory ?? ""), connection)
+                                          path: worktreePath ?? info.terminal?.directory ?? "", isHostFolder: worktreePath == nil), connection)
         case .join(let id):
             guard let status = worktrees.first(where: { $0.id == id }), let value = UUID(uuidString: id), let connection else { return load() }
             isOpening = true
@@ -176,11 +214,17 @@ public struct TerminalOptionsFields: View {
     private var folders: [[Picks.Choice<TerminalOptionsModel.Folder>]] {
         var fresh: [Picks.Choice<TerminalOptionsModel.Folder>] = []
         if options.hostID == nil, options.localWorktrees != nil { fresh.append(.init("Current Workspace", .current)) }
+        if options.hostID != nil {
+            fresh.append(.init(options.linkedRemotePath != nil ? "Host Folder" : "Host Home", .hostFolder))
+        }
         if options.hasGit || options.hostID != nil { fresh.append(.init("New Worktree", .newWorktree)) }
         return [fresh,
                 options.running.map { info in
-                    .init("Reattach to \(info.terminal?.foreground ?? "shell") in \(info.run.worktree.id.value.uuidString.lowercased().prefix(8))",
-                          .reattach(info.run.id))
+                    let whereText = options.path(of: info) != nil
+                        ? String(info.run.worktree.id.value.uuidString.lowercased().prefix(8))
+                        : (info.terminal?.directory ?? "host folder")
+                    return .init("Reattach to \(info.terminal?.foreground ?? "shell") in \(whereText)",
+                                 .reattach(info.run.id))
                 },
                 options.worktrees.map { .init("Join \($0.id.prefix(8)) · \($0.label)", .join($0.id)) }]
     }
@@ -225,6 +269,7 @@ public struct TerminalOptionsDetails: View {
 
     private var path: String? {
         switch options.folder {
+        case .hostFolder: options.linkedRemotePath ?? "~"
         case .join(let id): options.worktrees.first { $0.id == id }?.path
         case .reattach(let id):
             options.running.first { $0.run.id == id }.flatMap { $0.terminal?.directory ?? options.path(of: $0) }
@@ -235,6 +280,11 @@ public struct TerminalOptionsDetails: View {
     private var explanation: String {
         switch options.folder {
         case .current: return "Opens in the workspace folder and can change its files."
+        case .hostFolder:
+            if options.linkedRemotePath != nil {
+                return "Opens in the host’s live folder. Local edits here aren’t synced to it."
+            }
+            return "Opens a login shell in your home folder on \(options.host?.name ?? "the host"). Local edits here aren’t synced to it."
         case .newWorktree:
             return options.host.map { "Sends a copy of this project to \($0.name) after you approve what goes, then opens a shell in it." }
                 ?? "Copies HEAD and your changes into a separate worktree and opens a shell in it. Your files stay as they are."
@@ -256,6 +306,15 @@ public struct HostTerminalBar: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
                 Label(remote.record.hostName, systemImage: "server.rack").fontWeight(.medium).fixedSize()
+                if remote.record.isHostFolder {
+                    Text("Host folder")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 1)
+                        .background(.quaternary, in: Capsule())
+                        .fixedSize()
+                }
                 Text(remote.terminal?.directory ?? remote.record.path)
                     .foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
                     .textSelection(.enabled)

@@ -221,10 +221,12 @@ extension IPadModel {
 
     func showTerminalOptions(hostID: UUID? = nil, joining: String? = nil) {
         guard let root = workspace?.root, let hosts else { return }
+        let linked = RunDestinationStore.load().remoteFolder(for: root)
         terminalOptions = TerminalOptionsModel(
             hosts: hosts, hostID: hostID ?? hosts.selected?.id, joining: joining,
             hasGit: git != nil || hasGitDirectory,
             shown: Set(terminals.sessions.compactMap { $0.host?.run.id }),
+            remoteFolder: { id in linked?.hostID == id ? linked?.path : nil },
             project: {
                 #if canImport(PreGit)
                 // The identity Send to Host used for this repository.

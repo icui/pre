@@ -653,6 +653,23 @@ struct SidebarEntryRow: View {
                         Button("Finish Chat") { window.confirmStopChat(entry.id) { window.finishChat(entry.id) } }
                     }
                 }
+                if entry.id == SmartEntry.terminalLauncherID {
+                    Divider()
+                    Menu("Run on") {
+                        ForEach(window.runHosts, id: \.self) { host in
+                            Button {
+                                window.runDestinationPreference.host = host
+                            } label: {
+                                if window.runDestinationPreference.host == host {
+                                    Label(host.displayName, systemImage: "checkmark")
+                                } else {
+                                    Text(host.displayName)
+                                }
+                            }
+                        }
+                    }
+                    Button("New Terminal with Options…") { window.showTerminalOptions() }
+                }
                 if entry.id != SmartEntry.chatLauncherID, entry.id != SmartEntry.terminalLauncherID {
                     Divider()
                     AddToChatAction(window: window, title: "Add to Context") { await window.sidebarChatContext(entry) }

@@ -6,9 +6,27 @@ import SwiftUI
 /// Terminal sessions in a window (PLAN step 13): opening, closing and their sidebar state.
 extension WorkspaceWindowModel {
     /// The sidebar's terminal rows: sessions, or the Terminal entry while none runs.
-    var terminalSidebarEntries: [SmartEntry] { mainFolder == nil ? [] : terminals.sidebarEntries + terminalHistory.map(\.entry) }
+    var terminalSidebarEntries: [SmartEntry] {
+        guard mainFolder != nil else { return [] }
+        let entries = terminals.sidebarEntries.map { entry -> SmartEntry in
+            guard entry.id == SmartEntry.terminalLauncherID,
+                  case .remote(_, let hostName) = runDestinationPreference.host else { return entry }
+            var copy = entry
+            copy.detail = hostName
+            return copy
+        }
+        return entries + terminalHistory.map(\.entry)
+    }
 
     func newTerminal(in directory: URL? = nil, splitting edge: MainAreaLayout.Edge? = nil, asPopup: Bool? = nil) {
+        if directory == nil, case .remote(let hostID, let hostName) = runDestinationPreference.host {
+            newRemoteTerminal(on: hostID, hostName: hostName, splitting: edge, asPopup: asPopup)
+            return
+        }
+        newLocalTerminal(in: directory, splitting: edge, asPopup: asPopup)
+    }
+
+    func newLocalTerminal(in directory: URL? = nil, splitting edge: MainAreaLayout.Edge? = nil, asPopup: Bool? = nil) {
         guard let folder = directory ?? mainFolder else { NSSound.beep(); return }
         let launch = TerminalLaunch.shell(environment: AppEnvironmentStore.shared.effectiveEnvironment,
                                           workingDirectory: folder,

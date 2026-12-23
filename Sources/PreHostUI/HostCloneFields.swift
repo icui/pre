@@ -2,19 +2,35 @@ import SwiftUI
 import PreCore
 import PreHostClient
 
+public struct ClonedHostWorkspace: Sendable {
+    public let localURL: URL
+    public let hostID: UUID
+    public let hostName: String
+    public let remotePath: String
+    public let useHost: Bool
+
+    public init(localURL: URL, hostID: UUID, hostName: String, remotePath: String, useHost: Bool) {
+        self.localURL = localURL
+        self.hostID = hostID
+        self.hostName = hostName
+        self.remotePath = remotePath
+        self.useHost = useHost
+    }
+}
+
 public struct HostCloneFields: View {
     @ObservedObject var hosts: HostsModel
     @Binding var busy: Bool
     let parent: URL
     let install: (URL, URL, String) async throws -> Void
-    let opened: (URL) -> Void
+    let opened: (ClonedHostWorkspace) -> Void
     private final class Fields: ObservableObject {
         @Published var hostID: UUID?
         @Published var projects = [String]()
         @Published var path = ""
         @Published var name = ""
         @Published var preview: CloneSource?
-        @Published var remember = false
+        @Published var remember = true
         @Published var error: String?
 
         init(hostID: UUID?) { self.hostID = hostID }
@@ -24,7 +40,7 @@ public struct HostCloneFields: View {
 
     public init(hosts: HostsModel, busy: Binding<Bool>, parent: URL,
                 install: @escaping (URL, URL, String) async throws -> Void,
-                opened: @escaping (URL) -> Void) {
+                opened: @escaping (ClonedHostWorkspace) -> Void) {
         self.hosts = hosts
         _busy = busy
         self.parent = parent
@@ -131,6 +147,9 @@ public struct HostCloneFields: View {
         try await install(bundle, staging, source.branch)
         try fm.moveItem(at: staging, to: destination)
         if fields.remember { hosts.select(fields.hostID) }
-        opened(destination)
+        if let host {
+            opened(ClonedHostWorkspace(localURL: destination, hostID: host.id, hostName: host.name,
+                                       remotePath: source.path, useHost: fields.remember))
+        }
     }
 }

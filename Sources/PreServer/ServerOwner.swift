@@ -430,6 +430,14 @@ public final class ServerOwner {
         case .upload(let transfer, let chunk):
             try store.append(chunk, to: transfer, in: workspace)
             return .ok
+        case .startDirectoryTerminal(let directory, let columns, let rows):
+            let resolved = directory.isEmpty ? store.home : directory
+            var isDir: ObjCBool = false
+            guard FileManager.default.fileExists(atPath: resolved, isDirectory: &isDir), isDir.boolValue else {
+                throw ServerFailure.invalidRequest(message: "Folder not found on host: \(resolved)")
+            }
+            let info = try startDirectoryTerminal(resolved, in: workspace, columns: columns, rows: rows)
+            return .run(info: info)
         case .beginClone, .haves, .importSnapshot, .prepare, .start, .retrieve, .startTerminal, .worktrees, .reviewWorktree, .keepWorktree, .removeWorktree, .promoteWorktree:
             throw ServerFailure.invalidRequest(message: "not a synchronous operation")
         case .runs:
@@ -524,6 +532,40 @@ public final class ServerOwner {
                     withExtendedLifetime(lease) {}
                     self.pendingWork -= 1
                 }
+                emit(.finished(outcome))
+            }
+            return { terminal.hangUp() }
+        }
+        terminal.onState = { [weak self] state in
+            guard let self else { return }
+            terminalStates[id] = state
+            for target in watchers[id] ?? [] {
+                if let connection = connections[target] { send(.terminal(run: id, state: state), to: connection) }
+            }
+        }
+        terminals[id] = terminal
+        terminalStates[id] = terminal.state
+        runs[id] = run
+        return snapshot(run)
+    }
+
+    private func startDirectoryTerminal(_ path: String, in workspace: Identity<Workspace>, columns: Int, rows: Int) throws -> RunInfo {
+        try Self.checkSize(columns, rows)
+        let id = ProcessRunID()
+        let terminal: HostTerminal
+        do {
+            terminal = try HostTerminal(directory: path, worktree: nil, home: store.home,
+                                        columns: columns, rows: rows, lease: nil)
+        } catch {
+            if let failure = error as? HostTerminal.Failure { throw ServerFailure.invalidRequest(message: failure.message) }
+            throw error
+        }
+        let handle = Worktree(id: Identity(), workspace: workspace, host: Identity())
+        let run = try service.start(id: id, in: handle, kind: .terminal) { _, emit in
+            terminal.onOutput = { emit(.pty($0)) }
+            terminal.onExit = { [weak self] outcome in
+                guard let self else { return }
+                terminals[id] = nil
                 emit(.finished(outcome))
             }
             return { terminal.hangUp() }
@@ -777,7 +819,7 @@ public final class ServerOwner {
 extension ServerRequest.Operation {
     var recordsOutcome: Bool {
         switch self {
-        case .upload, .importSnapshot, .prepare, .start, .startTerminal, .stop, .keepWorktree, .removeWorktree, .promoteWorktree: true
+        case .upload, .importSnapshot, .prepare, .start, .startTerminal, .startDirectoryTerminal, .stop, .keepWorktree, .removeWorktree, .promoteWorktree: true
         default: false
         }
     }

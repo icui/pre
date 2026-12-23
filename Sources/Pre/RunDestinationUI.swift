@@ -23,6 +23,15 @@ final class RunDestinations: ObservableObject {
         store.setWorktreeParent(parent, for: mainCheckout)
         try? store.save()
     }
+
+    func remoteFolder(for workspace: URL) -> RemoteWorkspaceFolder? {
+        store.remoteFolder(for: workspace)
+    }
+
+    func setRemoteFolder(_ folder: RemoteWorkspaceFolder?, for workspace: URL) {
+        store.setRemoteFolder(folder, for: workspace)
+        try? store.save()
+    }
 }
 
 extension WorkspaceWindowModel {
@@ -34,7 +43,12 @@ extension WorkspaceWindowModel {
             // Remote runs always use a worktree.
             if preference.host != .thisMac { preference.isolation = .worktree }
             RunDestinations.shared.set(preference, for: mainFolder)
+            objectWillChange.send()
         }
+    }
+
+    var linkedRemoteFolder: RemoteWorkspaceFolder? {
+        mainFolder.flatMap { RunDestinations.shared.remoteFolder(for: $0) }
     }
 
     /// The hosts a run can name: This Mac and Settings › Hosts.
@@ -110,9 +124,11 @@ extension WorkspaceWindowModel {
     }
 
     /// Preview and send this workspace's repository to a host (step 31).
-    func showHostTransfer(to hostID: UUID? = nil, opensTerminal: Bool = false) {
+    func showHostTransfer(to hostID: UUID? = nil, opensTerminal: Bool = false,
+                          splitting edge: MainAreaLayout.Edge? = nil, asPopup: Bool? = nil) {
         guard let mainFolder else { NSSound.beep(); return }
-        hostTransfer = HostTransferController(window: self, folder: mainFolder, hostID: hostID, opensTerminal: opensTerminal)
+        hostTransfer = HostTransferController(window: self, folder: mainFolder, hostID: hostID,
+                                              opensTerminal: opensTerminal, splitting: edge, asPopup: asPopup)
     }
 
     /// Shows the worktree in Finder. Other apps can change it from there and never say when they're
@@ -463,10 +479,11 @@ struct RunOptionsSheet: View {
     }
 }
 
-/// The Tasks menu's Run on and Isolation choices for the workspace on this Mac.
-struct RunDestinationMenus: View {
+/// Workspace › Run on: chooses where this workspace's tasks and terminals run on this Mac.
+struct RunOnMenu: View {
     let window: WorkspaceWindowModel?
     @ObservedObject private var destinations = RunDestinations.shared
+    @ObservedObject private var hosts = ExecutionHostsModel.shared
 
     var body: some View {
         if let window, window.mainFolder != nil {
@@ -474,6 +491,18 @@ struct RunDestinationMenus: View {
             Picker("Run on", selection: Binding(get: { preference.host }, set: { window.runDestinationPreference.host = $0 })) {
                 ForEach(window.runHosts, id: \.self) { Text($0.displayName).tag($0) }
             }
+        }
+    }
+}
+
+/// The Tasks menu's Isolation and run options for the workspace on this Mac.
+struct RunDestinationMenus: View {
+    let window: WorkspaceWindowModel?
+    @ObservedObject private var destinations = RunDestinations.shared
+
+    var body: some View {
+        if let window, window.mainFolder != nil {
+            let preference = window.runDestinationPreference
             Picker("Isolation", selection: Binding(get: { preference.isolation }, set: { window.runDestinationPreference.isolation = $0 })) {
                 // Only choices that can run: remote runs need a worktree, worktrees need Git.
                 if preference.host == .thisMac {

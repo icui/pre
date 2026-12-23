@@ -653,12 +653,19 @@ final class PreTerminalView: LocalProcessTerminalView {
                 menu.addItem(ActionMenuItem("Rerun") { model.rerunTerminal(id) })
             }
             if let record = session.host {
-                menu.addItem(ActionMenuItem("New Terminal in This Worktree…") {
-                    model.showTerminalOptions(hostID: record.hostID, joining: record.worktreeID)
-                })
+                let remotePath = controller?.remote?.terminal?.directory ?? record.path
+                if record.isHostFolder {
+                    menu.addItem(ActionMenuItem("New Terminal Here") {
+                        model.openHostDirectoryTerminal(hostID: record.hostID, directory: remotePath)
+                    })
+                } else {
+                    menu.addItem(ActionMenuItem("New Terminal in This Worktree…") {
+                        model.showTerminalOptions(hostID: record.hostID, joining: record.worktreeID)
+                    })
+                }
                 menu.addItem(ActionMenuItem("Copy Remote Path") {
                     NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(controller?.remote?.terminal?.directory ?? record.path, forType: .string)
+                    NSPasteboard.general.setString(remotePath, forType: .string)
                 })
             } else {
                 controller?.refreshDirectory()

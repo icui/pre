@@ -18,14 +18,16 @@ With the on-device model on, a finished command or a closed shell gets a short t
 
 ### Terminals in a worktree or on a host
 
-Choose **Workspace → New Terminal with Options…** (on iPad, **Workspace (⋯) → New Terminal…**) and pick:
+**Workspace → Run on** sets where this workspace’s tasks and terminals run on this Mac (**This Mac** or a host from **Settings → Hosts**). When **Run on** is set to a remote host, the sidebar’s **Terminal** entry shows the host name and opens directly on that host: in the host’s live folder if this workspace was cloned from that host, or in a new worktree after you approve what goes. Right-click **Terminal** in the sidebar to switch **Run on** or open **New Terminal with Options…**.
+
+Choose **Workspace → New Terminal with Options…** (on iPad, **Workspace (⋯) → New Terminal…**) to override the destination for one shell and pick:
 
 - **Open on**: this Mac, or a host from **Settings → Hosts**. The iPad has no local shell, so it lists hosts only.
-- **Folder**: the current workspace (this Mac only), a **New Worktree**, or **Join** a worktree a task already uses. Joining opens it exactly as it is. On a host you can also **Reattach** to a shell that's still running there.
+- **Folder**: the current workspace (this Mac only), **Host Folder** (or **Host Home** on a host, opening a login shell directly on the host without creating a worktree or syncing local edits), a **New Worktree**, or **Join** a worktree a task already uses. Joining opens it exactly as it is. On a host you can also **Reattach** to a shell that's still running there.
 
 A new worktree on a host sends your project first: check what goes, then choose **Send and Open Terminal**. **Open Terminal Here** in the worktree lists does the same as Join.
 
-A strip above a host terminal shows the host, the shell's current folder, and the running command or the connection's state.
+A strip above a host terminal shows the host, whether it is a **Host folder** (not synced with local edits), the shell's current folder, and the running command or the connection's state.
 
 - **The shell belongs to the host.** Closing the window, quitting Pre, sleep and a lost connection only detach. Pre reconnects and continues after the last output you saw. Nothing typed while disconnected is sent later. If the connection drops while you type, Pre says your last input may not have arrived and doesn't repeat it.
 - **Long output.** The host keeps the last 2 MB for reattaching. The strip says so when earlier output is missing.
@@ -92,14 +94,14 @@ Closing a task’s pane with **×** or **⌘W** stops the task if it is running 
 
 In a task popup, **Run** and **Rerun** show output in place. **Edit Task** and **Show Problems** open over the task. Press ⌘W to return.
 
-## Where a task runs
+## Where tasks and terminals run
 
-**Workspace → Tasks** sets where this workspace's tasks run on this Mac:
+**Workspace → Run on** sets where this workspace's tasks and terminals run on this Mac (**This Mac**, or a host from **Settings → Hosts**). **Workspace → Tasks → Isolation** sets how tasks isolate files:
 
-- **Run on**: **This Mac**, or a host from **Settings → Hosts**.
-- **Isolation**: **Current Workspace** runs in your folder and works without Git. **Worktree** (Git projects only) runs each task in an isolated copy of the repository. Remote hosts always run in a worktree on the host.
+- **Current Workspace** runs in your folder and works without Git.
+- **Worktree** (Git projects only) runs each task in an isolated copy of the repository. Remote tasks always run in a worktree on the host.
 
-The menu shows where the next run goes. The choice is remembered per workspace on this Mac only. Local Mac tasks continue to work offline.
+The choice is remembered per workspace on this Mac only. When you clone a repository from an execution host with **Use this execution host after cloning** on, **Run on** starts on that host and remote terminals default to its original folder. Local Mac tasks and terminals continue to work offline.
 
 To change it for one run, choose **Run Task with Options…**. Pick the task, the host and the isolation, check the destination shown, then click **Run**. Your workspace choice stays as it was.
 

@@ -47,7 +47,18 @@ struct CloneRepository: View {
                     HostCloneFields(hosts: ExecutionHostsModel.shared, busy: $fields.busy, parent: fields.parent) { bundle, folder, branch in
                         _ = try await git(["clone", "--branch", branch, "--", bundle.path, folder.path])
                         _ = try await git(["-C", folder.path, "remote", "remove", "origin"])
-                    } opened: { finish($0) }
+                    } opened: { cloned in
+                        RunDestinations.shared.setRemoteFolder(
+                            RemoteWorkspaceFolder(hostID: cloned.hostID, path: cloned.remotePath),
+                            for: cloned.localURL)
+                        if cloned.useHost {
+                            RunDestinations.shared.set(
+                                RunDestinationPreference(host: .remote(id: cloned.hostID, name: cloned.hostName),
+                                                         isolation: .worktree),
+                                for: cloned.localURL)
+                        }
+                        finish(cloned.localURL)
+                    }
                 } else {
                     TextField("HTTPS repository URL", text: $fields.url)
                         .onChange(of: fields.url) { fields.branch = ""; fields.error = nil }
@@ -104,6 +115,8 @@ struct CloneRepository: View {
             defer { try? FileManager.default.removeItem(at: temp) }
             _ = try await git(["clone", "--branch", fields.branch, "--", fields.url, temp.path])
             try FileManager.default.moveItem(at: temp, to: destination)
+            RunDestinations.shared.setRemoteFolder(nil, for: destination)
+            RunDestinations.shared.set(RunDestinationPreference(), for: destination)
             finish(destination)
         }
     }
