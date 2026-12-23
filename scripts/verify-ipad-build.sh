@@ -1,0 +1,153 @@
+#!/usr/bin/env bash
+# Step 32 end-to-end iPad simulator remote build check (-PreiPadBuildProbe) on an SSH alias
+# (PRE_LIVE_ALIAS, default nuc): starts a build, disconnects (terminates app) while running, edits
+# locally while offline, relaunches and retrieves the same run, verifies stale diagnostic warning
+# (never silently jumps), verifies unchanged local Git HEAD, reruns with a fresh snapshot containing
+# the local edit, verifies Stop on a slow task, and verifies hostless local editing/Git.
+set -euo pipefail
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+export DEVELOPER_DIR="${PRE_XCODE_DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
+APP_DIR="$ROOT_DIR/build/PreiPad.app"
+ALIAS="${PRE_LIVE_ALIAS:-nuc}"
+MARK="pre-ipad-simulator-build"
+ID="$(plutil -extract CFBundleIdentifier raw "$APP_DIR/Info.plist")"
+on() { ssh -o BatchMode=yes -- "$ALIAS" "$@"; }
+SENT=""
+PROJECT_ID=""
+APPSUP=""
+BACKUP_DIR=""
+STATE_FILES=(execution-hosts.json known_hosts trusted-tasks.json HostTasks.json HostProjects.json)
+
+cleanup() {
+    xcrun simctl terminate booted "$ID" >/dev/null 2>&1 || true
+    if [ -n "$BACKUP_DIR" ] && [ -n "$APPSUP" ]; then
+        for f in "${STATE_FILES[@]}"; do
+            if [ -f "$BACKUP_DIR/$f" ]; then
+                cp -p "$BACKUP_DIR/$f" "$APPSUP/$f"
+            else
+                rm -f "$APPSUP/$f"
+            fi
+        done
+        rm -rf "$BACKUP_DIR"
+    fi
+    on "sed -i.pre-bak '/ $MARK\$/d' ~/.ssh/authorized_keys && rm -f ~/.ssh/authorized_keys.pre-bak" || true
+    if [ -n "$SENT" ] || [ -n "$PROJECT_ID" ]; then
+        on "python3 - '$SENT' '$PROJECT_ID'" <<'PY' || true
+import json, os, shutil, sys
+sent, ws_id = sys.argv[1], sys.argv[2].lower()
+reg = os.path.expanduser('~/.pre/workspaces.json')
+paths = set()
+if sent:
+    paths.add(sent)
+if os.path.exists(reg):
+    data = json.load(open(reg))
+    kept = []
+    for e in data.get('projects', []):
+        p = e.get('path', '')
+        w = (e.get('workspace') or '').lower()
+        if (sent and p == sent) or (ws_id and w == ws_id):
+            if p:
+                paths.add(p)
+        else:
+            kept.append(e)
+    data['projects'] = kept
+    json.dump(data, open(reg, 'w'), indent=2, sort_keys=True)
+    os.chmod(reg, 0o600)
+for path in paths:
+    if '/Pre Workspaces/' in path:
+        shutil.rmtree(path, ignore_errors=True)
+        shutil.rmtree(path + '-worktrees', ignore_errors=True)
+PY
+    fi
+}
+trap cleanup EXIT
+
+"$ROOT_DIR/scripts/launch-ipad-sim.sh" "$APP_DIR" -PreiPadHostProbe key >/dev/null
+DATA="$(xcrun simctl get_app_container booted "$ID" data)"
+APPSUP="$DATA/Library/Application Support"
+PROBE="$APPSUP/HostProbe"
+SAMPLE="$DATA/Documents/Sample"
+for _ in $(seq 40); do [ -s "$PROBE/device_key.pub" ] && break; sleep 0.5; done
+xcrun simctl terminate booted "$ID" >/dev/null 2>&1 || true
+
+# Preserve existing simulator hosts, approvals and run records so verification never clobbers them.
+BACKUP_DIR="$(mktemp -d)"
+for f in "${STATE_FILES[@]}"; do
+    [ -f "$APPSUP/$f" ] && cp -p "$APPSUP/$f" "$BACKUP_DIR/$f"
+done
+
+IP="$(on 'echo ${SSH_CLIENT%% *}')"
+printf 'restrict,from="%s" %s %s\n' "$IP" "$(cat "$PROBE/device_key.pub")" "$MARK" | on 'cat >> ~/.ssh/authorized_keys'
+eval "$(ssh -G -- "$ALIAS" | awk '$1=="user"{print "U="$2} $1=="hostname"{print "H="$2} $1=="port"{print "P="$2}')"
+
+# Start clean in Sample so git state is deterministic.
+rm -rf "$SAMPLE" "$APPSUP/HostTasks.json" "$PROBE/build-command.txt" "$PROBE/build.json"
+launch() { rm -f "$PROBE/build.json"; xcrun simctl launch booted "$ID" -PreiPadFixture sample -PreiPadBuildProbe YES >/dev/null; }
+tell() { printf '%s' "$1" > "$PROBE/build-command.txt"; }
+until_() {
+    for _ in $(seq 80); do
+        if python3 -I - "$PROBE/build.json" "$2" 2>/dev/null <<'PY'
+import json, sys
+s = json.load(open(sys.argv[1]))
+r = {x['entry']: x for x in s.get('runs', [])}
+sys.exit(0 if eval(sys.argv[2]) else 1)
+PY
+        then echo "PASS $1"; return; fi
+        sleep 0.5
+    done
+    echo "FAIL $1"; cat "$PROBE/build.json" 2>/dev/null || true; exit 1
+}
+
+launch; sleep 2
+tell "setup $H $U $P"
+until_ "setup initialized Git and tasks" "s.get('gitHead') is not None and s.get('hostProjectID') is not None"
+HEAD_BEFORE="$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["gitHead"])' "$PROBE/build.json")"
+PROJECT_ID="$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["hostProjectID"])' "$PROBE/build.json")"
+
+# 1. Start Check task -> trust prompt -> approve -> running on host.
+tell "run Check"
+until_ "first run asks for trust approval" "s.get('prompt') == 'approve:Check'"
+tell "approve"
+until_ "Check build started on host" "'task:Check' in r and 'BUILD_START' in r['task:Check']['output']"
+RUN1_ID="$(python3 -I -c 'import json,sys; print([x for x in json.load(open(sys.argv[1]))["runs"] if x["entry"]=="task:Check"][0]["runID"])' "$PROBE/build.json")"
+SENT="$(python3 -I -c 'import json,sys; print([x for x in json.load(open(sys.argv[1]))["runs"] if x["entry"]=="task:Check"][0]["worktreePath"].split("-worktrees/")[0])' "$PROBE/build.json")"
+
+# 2. Disconnect while build is running (terminate app), edit locally while offline!
+xcrun simctl terminate booted "$ID"
+printf '// offline local edit\nimport SwiftUI\n\n@main\nstruct App { let edited = true }\n' > "$SAMPLE/Sources/App.swift"
+sleep 5
+
+# 3. Relaunch -> reattaches to the SAME run, retrieves diagnostic, flags it stale, warns on open.
+launch
+until_ "relaunch recovered same run and marked diagnostic stale" \
+    "'task:Check' in r and r['task:Check']['runID'] == '$RUN1_ID' and r['task:Check']['state'] == 'exited(0)' and any(p['isStale'] and p['line'] == 2 for p in r['task:Check']['problems'])"
+tell "open_problem"
+until_ "opening stale diagnostic shows warning instead of jumping silently" \
+    "s.get('stalePrompt') == 'Sources/App.swift:2:live=false'"
+tell "confirm_stale"
+until_ "confirming stale prompt opens local file" \
+    "s.get('stalePrompt') is None and (s.get('activeEntry') or '').endswith('Sources/App.swift')"
+
+# 4. Verify local Git HEAD unchanged and only Sources/App.swift is modified.
+until_ "local Git HEAD unchanged and only App.swift modified" \
+    "s.get('gitHead') == '$HEAD_BEFORE' and s.get('gitModified') == ['Sources/App.swift']"
+
+# 5. Rerun with a fresh snapshot -> new run sees our local edit (`let edited = true`).
+tell "rerun Check"
+until_ "rerun started with fresh snapshot containing local edit" \
+    "'task:Check' in r and r['task:Check']['runID'] != '$RUN1_ID' and r['task:Check']['state'] == 'exited(0)' and 'let edited = true' in r['task:Check']['output']"
+
+# 6. Verify Stop cancels a running build on the host.
+tell "run Slow"
+until_ "Slow asks for approval" "s.get('prompt') == 'approve:Slow'"
+tell "approve"
+until_ "Slow started on host" "'task:Slow' in r and 'SLOW_START' in r['task:Slow']['output']"
+tell "stop Slow"
+until_ "Stop cancelled Slow on host" "'task:Slow' in r and r['task:Slow']['state'] == 'stopped'"
+
+# 7. Verify without a host: local Git still works, running a task prompts needsHost.
+tell "remove_hosts"
+sleep 1
+tell "run Check"
+until_ "without a host, local Git stays available and Run asks for a host" \
+    "s.get('gitHead') == '$HEAD_BEFORE' and s.get('prompt') == 'needsHost:Check'"

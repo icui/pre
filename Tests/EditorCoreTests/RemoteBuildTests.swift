@@ -56,7 +56,10 @@ struct RemoteBuildTests {
         for _ in 0..<200 where finished == nil {
             try await Task.sleep(for: .milliseconds(25))
         }
-        return (output, try #require(finished))
+        let outcome = try #require(finished)
+        // Acknowledge completion so the host clears unfetchedResults and doesn't block upgrades.
+        _ = try? await connection.call(.stop(run: id))
+        return (output, outcome)
     }
 
     // MARK: Reusable build worktree, cache preservation, concurrent builds, edit protection

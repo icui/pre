@@ -26,6 +26,7 @@ struct PreiPadApp: App {
         if !TextKitLab.enabled { hosts.connectSelected() }
         model.hosts = hosts
         TaskProbe.runIfRequested(model)
+        RemoteBuildProbe.runIfRequested(model, hosts)
         TerminalProbe.runIfRequested(model, hosts)
         _hosts = StateObject(wrappedValue: hosts)
     }

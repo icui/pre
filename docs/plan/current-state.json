@@ -4,7 +4,7 @@
   ],
   "next" : "",
   "schemaVersion" : 1,
-  "summary" : "Mac and iPad share workspace navigation, gestures and task controls. Local editing, Git, server deployment, approved transfers and managed worktrees are complete for the current development targets. Physical iPad checks remain separate in steps 39–45. Keep step 14 deferred pending a pass and separate decision.\n\nStep 25 verified recovery after lost acknowledgements, independent replay and retained results.\n\nStep 32 is in progress and uncommitted. Protocol 10 runs tasks on macOS and Linux hosts, reuses idle clean build worktrees and maps diagnostics to local files. Both apps can start remote builds. A review on 2026-12-22 found five issues to fix before completion, listed in the step 32 log. Direct Linux timings are in docs/remote-recovery-validation.md.",
-  "updatedAt" : "2026-12-23T01:09:02.370Z",
-  "updatedBy" : "human"
+  "summary" : "Mac and iPad share workspace navigation, gestures and task controls. Local editing, Git, server deployment, approved transfers, managed worktrees, host terminals and remote builds (step 32, protocol 10) are complete for the current development targets. Physical iPad checks remain separate in steps 39–45. Keep step 14 deferred pending a pass and separate decision.\n\nStep 25 verified recovery after lost acknowledgements, independent replay and retained results. Step 32 verified remote builds, disconnect/relaunch recovery, stale diagnostic warnings, Stop/Rerun and hostless offline editing on Mac and iPad simulator against Linux (`nuc`); live-worktree diagnostic warnings and iPad connection/Retry/missing-output banners still need a human UI check. Direct Linux timings and incremental cache reuse are in docs/remote-recovery-validation.md.",
+  "updatedAt" : "2026-12-23T03:43:38.366Z",
+  "updatedBy" : "agent:antigravity"
 }

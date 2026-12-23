@@ -807,7 +807,19 @@ extension WorkspaceWindowModel {
     /// Checks whether a local file has changed since `run.baselineSnapshot` (checking open unsaved
     /// buffers first, then disk) so diagnostics against changed revisions are flagged.
     func isFileStale(_ fileURL: URL, against snapshot: CommitID) async -> Bool {
-        guard let root = git?.root else { return false }
+        let root: URL
+        if let gitRoot = git?.root {
+            root = gitRoot
+        } else if let mainFolder {
+            var candidate = FileNode.canonical(mainFolder)
+            while candidate.path != "/", !FileManager.default.fileExists(atPath: candidate.path + "/.git") {
+                candidate.deleteLastPathComponent()
+            }
+            guard candidate.path != "/" else { return false }
+            root = candidate
+        } else {
+            return false
+        }
         let rootPath = FileNode.canonical(root).path + "/"
         let canonical = FileNode.canonical(fileURL)
         guard canonical.path.hasPrefix(rootPath) else { return false }

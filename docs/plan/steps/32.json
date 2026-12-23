@@ -13,8 +13,8 @@
   "order" : 76,
   "priority" : "normal",
   "schemaVersion" : 1,
-  "status" : "started",
+  "status" : "done",
   "title" : "Run builds and tests remotely against a local snapshot",
-  "updatedAt" : "2026-12-22T23:14:24.328Z",
-  "updatedBy" : "human"
+  "updatedAt" : "2026-12-23T03:13:42.558Z",
+  "updatedBy" : "agent:antigravity"
 }
