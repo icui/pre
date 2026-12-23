@@ -18,19 +18,27 @@ final class TitlebarMetrics: ObservableObject {
 
 struct TitlebarLeadingControls: View {
     @ObservedObject var model: WorkspaceWindowModel
-    /// In a very narrow main area only the host stays.
-    var showsOnlyHost = false
     @ObservedObject private var destinations = RunDestinations.shared
 
+    /// The widest set that fits. The host goes last, as it changes where commands run.
     var body: some View {
+        ViewThatFits(in: .horizontal) {
+            controls()
+            controls(pullRequest: false)
+            controls(branch: false, pullRequest: false)
+            controls(branch: false, pullRequest: false, hostName: false)
+        }
+    }
+
+    private func controls(branch: Bool = true, pullRequest: Bool = true, hostName: Bool = true) -> some View {
         HStack(spacing: 4) {
-            if !showsOnlyHost, model.showsTitlebarItem(.branch), let repo = model.git {
+            if branch, model.showsTitlebarItem(.branch), let repo = model.git {
                 TitlebarBranchControl(model: model, repo: repo)
             }
             if model.showsTitlebarItem(.host), let name = model.remoteHostName {
-                TitlebarHostControl(model: model, name: name)
+                TitlebarHostControl(model: model, name: name, showsName: hostName)
             }
-            if !showsOnlyHost, model.showsTitlebarItem(.pullRequest), model.git != nil,
+            if pullRequest, model.showsTitlebarItem(.pullRequest), model.git != nil,
                let pr = model.gitHub.pullRequest, pr.state == .open {
                 TitlebarPullRequestControl(model: model, pr: pr)
             }
@@ -119,6 +127,7 @@ private struct TitlebarBranchControl: View {
 private struct TitlebarHostControl: View {
     @ObservedObject var model: WorkspaceWindowModel
     let name: String
+    let showsName: Bool
     @ObservedObject private var hosts = ExecutionHostsModel.shared
 
     var body: some View {
@@ -155,11 +164,13 @@ private struct TitlebarHostControl: View {
             HStack(spacing: 4) {
                 Image(systemName: problem == nil ? "server.rack" : "exclamationmark.triangle")
                     .font(.system(size: 11, weight: .medium))
-                Text(name)
-                    .font(.system(size: 12, weight: .medium))
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .frame(maxWidth: 120, alignment: .leading)
+                if showsName {
+                    Text(name)
+                        .font(.system(size: 12, weight: .medium))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .frame(maxWidth: 120, alignment: .leading)
+                }
             }
             .foregroundStyle(problem == nil ? Color.accentColor : Color.orange)
         }

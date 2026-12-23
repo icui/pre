@@ -9,11 +9,12 @@ import SwiftUI
 /// but only 160 pt of it took clicks), so the box and controls are laid out here instead.
 struct TitlebarContent: View {
     static let fullScreenHeight: CGFloat = 40
+    /// Leading buttons drop out before the unified input box gets narrower than this.
+    private static let minimumInputWidth: CGFloat = 160
 
     @ObservedObject var model: WorkspaceWindowModel
     @ObservedObject var layoutState: SwipeController.LayoutState
     @StateObject private var metrics = TitlebarMetrics()
-    @ObservedObject private var destinations = RunDestinations.shared
 
     var body: some View {
         let makeMenu: () -> NSMenu? = { [weak model] in
@@ -42,14 +43,12 @@ struct TitlebarContent: View {
                     let gap: CGFloat = 10
                     let leadingStart = max(main.minX + edgeMargin, minLeadingX(edgeMargin: edgeMargin))
                     let leadingInset = leadingStart - main.minX
-                    let showsAllLeading = main.width - leadingInset >= 308
-                    // The host outlasts the branch: it changes where commands run.
-                    let showLeading = showsAllLeading || (main.width - leadingInset >= 220
-                        && model.remoteHostName != nil && model.showsTitlebarItem(.host))
-                    let leadingW = showLeading ? metrics.leadingWidth : 0
+                    let leadingW = metrics.leadingWidth
                     let trailingW = metrics.trailingWidth
                     let leadingReserve = leadingW > 0 ? leadingInset + leadingW + gap : leadingInset
                     let trailingReserve = trailingW > 0 ? edgeMargin + trailingW + gap : edgeMargin
+                    // The leading buttons get what's left after a usable input box.
+                    let leadingLimit = max(0, main.width - leadingInset - gap - trailingReserve - Self.minimumInputWidth)
                     let available = max(1, main.width - leadingReserve - trailingReserve)
                     let boxWidth = max(1, min(480, available))
                     let centeredLeft = main.minX + (main.width - boxWidth) / 2
@@ -57,16 +56,14 @@ struct TitlebarContent: View {
                     let maxLeft = max(minLeft, main.maxX - trailingReserve - boxWidth)
                     let boxLeft = max(minLeft, min(centeredLeft, maxLeft))
 
-                    if showLeading {
-                        TitlebarLeadingControls(model: model, showsOnlyHost: !showsAllLeading)
-                            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
-                                if abs(metrics.leadingWidth - width) > 0.5 {
-                                    metrics.leadingWidth = width
-                                }
+                    TitlebarLeadingControls(model: model)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
+                            if abs(metrics.leadingWidth - width) > 0.5 {
+                                metrics.leadingWidth = width
                             }
-                            .frame(height: 28, alignment: .leading)
-                            .offset(x: leadingStart, y: (height - 28) / 2)
-                    }
+                        }
+                        .frame(width: leadingLimit, height: 28, alignment: .leading)
+                        .offset(x: leadingStart, y: (height - 28) / 2)
 
                     UnifiedInputBox(model: model, text: $model.inputText, title: model.windowDisplayTitle,
                                     fieldWidth: boxWidth,
