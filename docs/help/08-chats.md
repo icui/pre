@@ -281,7 +281,7 @@ Profiles are stored only in your global settings, so a repository's `.pre/settin
 ]
 ```
 
-If you change a window's profile, an existing chat continues in a new session under the new profile, with its recent history, and any session grants or pending approvals from the previous profile are cleared.
+If you change a window's profile, an existing chat continues in a new session under the new profile, with its recent history, and any session grants or pending approvals from the previous profile are cleared. Renaming a profile, or switching to one that uses the same config folder for that agent, keeps the session.
 
 ### Remote host profiles
 

@@ -492,7 +492,10 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
             accountBinding = account
             return false
         }
-        guard previous != account else { return false }
+        guard !previous.isSameAccount(as: account) else {
+            accountBinding = account
+            return false
+        }
         agentSessionID = nil
         sessionGrants.removeAll()
         run.pendingApprovals.removeAll { !$0.isValid(for: account, sessionID: nil) }

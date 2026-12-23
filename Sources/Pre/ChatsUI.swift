@@ -634,11 +634,12 @@ extension WorkspaceWindowModel {
             // Held until another chat's writing run ends; this goes after the held message.
             chats.update(id) { $0.queue.append(draft) }
         } else if let running = chats.session(id), running.isRunning {
-            // A turn that takes messages mid-reply gets it now unless permissions or pinned skills
-            // changed or earlier follow-ups are already queued; otherwise it waits in the queue.
+            // A turn that takes messages mid-reply gets it now unless permissions, pinned skills
+            // or the account changed or earlier follow-ups are already queued; otherwise it waits in the queue.
             if running.queue.isEmpty,
                chatControls[id]?.permission == draft.permission,
                chatControls[id]?.skills == draft.skills,
+               chatControls[id]?.account.isSameAccount(as: activeAgentAccount(for: running.provider)) == true,
                chatControls[id]?.steer(draft) == true {
                 chats.update(id) { $0.steer(draft) }
             } else {
@@ -688,7 +689,7 @@ extension WorkspaceWindowModel {
             && session.provider.agentProvider?.supportsSteering == true
             && chatControls[session.id]?.permission == session.permission
             && chatControls[session.id]?.skills == sendableSkills(session)
-            && chatControls[session.id]?.account == activeAgentAccount(for: session.provider)
+            && chatControls[session.id]?.account.isSameAccount(as: activeAgentAccount(for: session.provider)) == true
     }
 
     /// Whether any chat in this workspace is currently running a turn that can edit files without asking.
@@ -766,7 +767,7 @@ extension WorkspaceWindowModel {
         }
         let help = helpSelector.passage(for: draft.text)
         let account = activeAgentAccount(for: session.provider)
-        if session.accountBinding != nil && session.accountBinding != account {
+        if let bound = session.accountBinding, !bound.isSameAccount(as: account) {
             closeAgentSession(for: session)
         }
         var profileChanged = false

@@ -245,8 +245,8 @@ struct AgentProfilesTests {
     }
 
     @Test func changingProfileStartsNewSessionWithRecentHistory() throws {
-        let localAcme = AgentAccountBinding.local(profile: "Acme")
-        let localPersonal = AgentAccountBinding.local(profile: "Personal")
+        let localAcme = AgentAccountBinding.local(profile: "Acme", configFolder: "/tmp/claude-acme")
+        let localPersonal = AgentAccountBinding.local(profile: "Personal", configFolder: "/tmp/claude-personal")
 
         var session = ChatSession(id: "chat:profile-switch", title: "Switch", provider: .claude)
         let firstChanged = session.prepareForTurn(under: localAcme)
@@ -266,6 +266,17 @@ struct AgentProfilesTests {
         let decoded = try #require(ChatArchive.decode(encoded))
         #expect(decoded.accountBinding == localAcme)
         #expect(decoded.agentSessionID == "acme-sess-1")
+
+        // Renaming the profile keeps the account, so the session and grants stay.
+        var renamed = decoded
+        renamed.sessionGrants.insert("command")
+        let acmeInc = AgentAccountBinding.local(profile: "Acme Inc", configFolder: "/tmp/claude-acme")
+        let renameChanged = renamed.prepareForTurn(under: acmeInc)
+        #expect(!renameChanged)
+        #expect(renamed.accountBinding == acmeInc)
+        #expect(renamed.agentSessionID == "acme-sess-1")
+        #expect(renamed.sessionGrants == ["command"])
+        #expect(renamed.messages == decoded.messages)
 
         // Switching profile clears session ID, session grants, and stale approvals, while keeping recent history.
         let changed = session.prepareForTurn(under: localPersonal)

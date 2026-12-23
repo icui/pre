@@ -35,6 +35,14 @@ public struct AgentAccountBinding: Codable, Hashable, Sendable {
         AgentAccountBinding(target: .host(hostID), profileName: profile, configFolder: configFolder)
     }
 
+    /// Whether both bindings use the same sign-in, so a chat can keep its session. A local profile's
+    /// name is only a label: renaming it, or matching one with no folder for this provider, changes
+    /// nothing. On a host the name selects the account.
+    public func isSameAccount(as other: AgentAccountBinding) -> Bool {
+        target == other.target && configFolder == other.configFolder
+            && (target == .local || profileName == other.profileName)
+    }
+
     public var displayName: String {
         profileName ?? "Default"
     }

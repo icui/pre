@@ -528,6 +528,7 @@ extension GitRepository {
             }
             try GitError.check(git_repository_state_cleanup(pointer))
         case "rebase":
+            try refuseAutostashedRebase()
             var options = git_rebase_options()
             try GitError.check(git_rebase_options_init(&options, UInt32(GIT_REBASE_OPTIONS_VERSION)))
             var rebase: OpaquePointer?
@@ -546,6 +547,7 @@ extension GitRepository {
     public func continueOperation(committer: GitSignature) throws {
         switch operation() {
         case "rebase":
+            try refuseAutostashedRebase()
             let index = try self.index()
             defer { git_index_free(index) }
             guard git_index_has_conflicts(index) == 0 else {
@@ -598,6 +600,15 @@ extension GitRepository {
             throw GitError(code: -1, message: "A merge concludes with Commit.")
         default:
             throw GitError(code: -1, message: "No rebase or cherry-pick is in progress.")
+        }
+    }
+
+    /// Host Git's `rebase.autoStash` keeps the set-aside edits only in the rebase folder, which
+    /// ending the rebase here would delete without restoring them.
+    private func refuseAutostashedRebase() throws {
+        for folder in ["rebase-merge", "rebase-apply"]
+        where FileManager.default.fileExists(atPath: gitDirectory.appending(path: folder + "/autostash").path) {
+            throw GitError(code: -1, message: "This rebase set aside uncommitted edits (autostash). Continue or abort it with Git on a computer, so they are restored.")
         }
     }
 
