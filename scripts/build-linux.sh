@@ -4,7 +4,19 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
-SWIFTLY="${SWIFTLY_HOME_DIR:-$HOME/.swiftly}/bin/swiftly"
+SWIFTLY_DEFAULT="${SWIFTLY_HOME_DIR:-$HOME/.swiftly}/bin/swiftly"
+SWIFTLY="$SWIFTLY_DEFAULT"
+if [ ! -x "$SWIFTLY" ]; then
+    SWIFTLY="$(command -v swiftly || true)"
+fi
+if [ -z "$SWIFTLY" ] || [ ! -x "$SWIFTLY" ]; then
+    for candidate in /opt/homebrew/bin/swiftly /usr/local/bin/swiftly; do
+        if [ -x "$candidate" ]; then
+            SWIFTLY="$candidate"
+            break
+        fi
+    done
+fi
 SWIFT_VERSION="${PRE_LINUX_SWIFT_VERSION:-6.4.4}"
 ARCH="${PRE_LINUX_ARCH:-x86_64}"
 CONFIGURATION="${PRE_LINUX_CONFIGURATION:-release}"
@@ -12,9 +24,9 @@ PRODUCT="${PRE_LINUX_PRODUCT:-pre-server}"
 SDK="${ARCH}-swift-linux-musl"
 SCRATCH_DIR="$ROOT_DIR/.build/linux-${ARCH}"
 
-if [ ! -x "$SWIFTLY" ]; then
-    echo "error: swiftly not found at $SWIFTLY" >&2
-    echo "Install swiftly and Swift $SWIFT_VERSION + Static Linux SDK (see .agents/skills/native-editor/references/toolchain-and-titlebar.md)." >&2
+if [ -z "$SWIFTLY" ] || [ ! -x "$SWIFTLY" ]; then
+    echo "error: swiftly not found (checked $SWIFTLY_DEFAULT, PATH, and Homebrew)" >&2
+    echo "Install swiftly (e.g. brew install swiftly) and Swift $SWIFT_VERSION + Static Linux SDK (see .agents/skills/native-editor/references/toolchain-and-titlebar.md)." >&2
     exit 1
 fi
 
