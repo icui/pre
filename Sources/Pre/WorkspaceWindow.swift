@@ -1160,6 +1160,7 @@ final class WorkspaceWindowModel: ObservableObject {
                !area.popups.contains(where: { $0.entry == destination.id }) {
                 area.replaceTopPopup(destination)
                 renamePopupEntry(current, destination)
+                removeEmptyMinimizedChats([current])
             } else {
                 presentPanePopup(destination, nil, unhide)
             }
@@ -1482,13 +1483,13 @@ final class WorkspaceWindowModel: ObservableObject {
             if area.popups.contains(where: { $0.entry == entry.id }) {
                 presentPopup(entry)
             } else {
-                area.closeAllPopups()
+                closeAllPopups()
                 presentCommandPopup(entry)
             }
             syncSelection()
             return
         }
-        if !area.popups.isEmpty, area.popup?.entry != entry.id { area.closeAllPopups() }
+        if !area.popups.isEmpty, area.popup?.entry != entry.id { closeAllPopups(keeping: entry.id) }
         let previousPane = area.layout.focusedPane
         let previousEntry = area.focusedEntry
         if let edge, let focused = area.layout.focusedPane {
@@ -1571,26 +1572,55 @@ final class WorkspaceWindowModel: ObservableObject {
         intelligence.scheduleSidebarExtrasIfNeeded(in: self)
     }
 
+    /// Removes any chat in `ids` that is no longer shown and is empty enough to close on minimize.
+    @discardableResult
+    private func removeEmptyMinimizedChats(_ ids: [SmartEntry.ID]) -> Bool {
+        let toRemove = ids.filter { !area.shownEntries.contains($0) && shouldCloseChatOnMinimize($0) }
+        guard !toRemove.isEmpty else { return false }
+        withAnimation(Motion.spring) {
+            for id in toRemove { removeChat(id) }
+        }
+        return true
+    }
+
+    /// `kept` is about to open elsewhere, so it stays even if it is an empty chat.
+    func closeAllPopups(keeping kept: SmartEntry.ID? = nil) {
+        let dismissedIDs = area.popups.map(\.entry).filter { $0 != kept }
+        area.closeAllPopups()
+        removeEmptyMinimizedChats(dismissedIDs)
+    }
+
     /// The top popup was dismissed: pop it, and sync selection to the next popup or focused pane.
     func popupDismissed() {
+        let dismissedID = area.popup?.entry
         area.closePopup()
+        if let dismissedID, removeEmptyMinimizedChats([dismissedID]) { return }
         syncSelection()
     }
 
     /// The user jumped back to an earlier popup in the stack.
     func popupPoppedTo(_ entryID: SmartEntry.ID) {
+        let poppedIDs: [SmartEntry.ID]
+        if let index = area.popups.lastIndex(where: { $0.entry == entryID }) {
+            poppedIDs = area.popups[(index + 1)...].map(\.entry)
+        } else {
+            poppedIDs = []
+        }
         area.popPopups(to: entryID)
+        if removeEmptyMinimizedChats(poppedIDs) { return }
         syncSelection()
     }
 
     func expandPopup(committingMode: FileViewMode? = nil) {
         let entryID = area.popup?.entry
+        let underlyingIDs = area.popups.dropLast().map(\.entry)
         guard area.expandPopup() != nil else { return }
         if let entryID {
             if let mode = committingMode {
                 fileModes[entryID] = mode == .file ? nil : mode
             }
         }
+        removeEmptyMinimizedChats(underlyingIDs)
         activatePaneFocus(resignResponder: true)
         syncSelection()
         intelligence.scheduleSidebarExtrasIfNeeded(in: self)
@@ -1639,6 +1669,10 @@ final class WorkspaceWindowModel: ObservableObject {
         closedPanes.removeSubrange(index...)
         fileModes[entry.id] = closed.fileMode
         open(entry)
+    }
+
+    func clearDismissedSlots(for entryID: SmartEntry.ID) {
+        dismissedSlots = dismissedSlots.filter { $0.value.entryID != entryID }
     }
 
     /// The exact previous entry that left `pane` (closed or minimized), when it can still be restored here.
@@ -3041,6 +3075,10 @@ struct WorkspaceWindow: View {
             model?.popupOpened(entry, keepsPane: keepsPane, unhide: unhide)
         }
         swipe.popupDismissed = { [weak model] in model?.popupDismissed() }
+        swipe.closesOnMinimize = { [weak model] id in model?.shouldCloseChatOnMinimize(id) ?? false }
+        swipe.paneClosedOnMinimize = { [weak model] id in
+            withAnimation(Motion.spring) { model?.removeChat(id) }
+        }
         swipe.popupPoppedTo = { [weak model] id in model?.popupPoppedTo(id) }
         swipe.popupExpanded = { [weak model] mode in model?.expandPopup(committingMode: mode) }
         model.openSidebarCommand = { [weak model, weak swipe] entry, edge in
@@ -3052,7 +3090,7 @@ struct WorkspaceWindow: View {
             }
             if edge == nil, model.opensAsPopup(entry) {
                 if !model.area.popups.contains(where: { $0.entry == entry.id }) {
-                    model.area.closeAllPopups()
+                    model.closeAllPopups()
                     swipe?.clearPopup()
                 }
                 swipe?.presentPopup(entry)

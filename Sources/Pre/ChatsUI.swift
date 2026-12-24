@@ -1351,6 +1351,19 @@ extension WorkspaceWindowModel {
         }
     }
 
+    /// Whether minimizing or dismissing `id` should remove the chat directly instead of leaving
+    /// an empty "New Chat" row in the sidebar.
+    func shouldCloseChatOnMinimize(_ id: SmartEntry.ID) -> Bool {
+        guard let session = chats.session(id),
+              session.isEmptyForMinimize,
+              !sidebarPins.pinned.contains(id),
+              backgroundTasks(session).isEmpty
+        else { return false }
+        return chatComposers[id].map {
+            $0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && $0.attachments.isEmpty
+        } ?? true
+    }
+
     /// Finish: an active chat becomes a past chat (stopping it first); its transcript stays.
     /// A chat with nothing in it (no messages, pinned context, draft or attachments) is removed
     /// instead, so it never shows up in history.
@@ -1407,6 +1420,7 @@ extension WorkspaceWindowModel {
         if let session = chats.session(id) { closeAgentSession(for: session) }
         chatComposers.removeValue(forKey: id)
         clearClosingRow(id)
+        clearDismissedSlots(for: id)
         var area = self.area
         area.remove(id)
         chats.remove(id)

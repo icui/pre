@@ -372,6 +372,8 @@ final class SwipeController: ObservableObject {
     /// the entry back. Expanding turns it into a pane.
     var popupOpened: (SmartEntry, _ keepsPane: Bool, _ unhide: Bool) -> Void = { _, _, _ in }
     var popupDismissed: () -> Void = {}
+    var closesOnMinimize: (SmartEntry.ID) -> Bool = { _ in false }
+    var paneClosedOnMinimize: (SmartEntry.ID) -> Void = { _ in }
     var popupPoppedTo: (SmartEntry.ID) -> Void = { _ in }
     var popupExpanded: (_ peekMode: FileViewMode?) -> Void = { _ in }
     /// What a committed left swipe reveals instead of closing immediately: inline Save and
@@ -738,8 +740,15 @@ final class SwipeController: ObservableObject {
     }
 
     /// Minimizes an open pane directly into its sidebar row without closing its buffer or prompting.
+    /// Untouched empty chats close directly instead of staying in the sidebar.
     func minimizePane(_ entry: SmartEntry) {
         cancelRevealedClose()
+        if closesOnMinimize(entry.id) {
+            if popup != nil { popupDismissed() }
+            popups.removeAll()
+            paneClosedOnMinimize(entry.id)
+            return
+        }
         let pane = paneFrames[entry.id]
         let row = rowFrames[entry.id]
         if popup != nil { popupDismissed() }
@@ -773,7 +782,8 @@ final class SwipeController: ObservableObject {
         var current = popups[topIndex]
         if SwipeDebug.enabled { SwipeDebug.log("dismiss") }
         let hasUnderlying = popups[..<topIndex].contains { !$0.isDismissing }
-        if !hasUnderlying, let frame = rowFrames[current.entry.id] {
+        let closes = closesOnMinimize(current.entry.id)
+        if !hasUnderlying, !closes, let frame = rowFrames[current.entry.id] {
             current.sourceFrame = frame
             current.hasRowSource = true
         } else {

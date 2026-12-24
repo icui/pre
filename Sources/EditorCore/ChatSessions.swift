@@ -550,6 +550,12 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
     /// The window also checks for unsent text and attachments in the composer.
     public var isEmptyForFinish: Bool { messages.isEmpty && pinnedContext.isEmpty && queue.isEmpty }
 
+    /// True when the active chat has no messages, pinned context/skills, queued turns, or linked
+    /// plan step. Callers also check unsent composer text/attachments and sidebar pin state.
+    public var isEmptyForMinimize: Bool {
+        !isFinished && isEmptyForFinish && pinnedSkills.isEmpty && stepID == nil && !isRunning
+    }
+
     public var isFinished: Bool { finished != nil }
     public var isRunning: Bool { run.isRunning }
 
