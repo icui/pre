@@ -130,7 +130,11 @@ struct IPadTerminalPane: View {
         if let terminal = model.hostTerminal(entryID) {
             VStack(spacing: 0) {
                 HostTerminalBar(terminal.remote)
-                Host(terminal: terminal, menuBuilder: { makeMenu(for: terminal) }).id(ObjectIdentifier(terminal))
+                Host(terminal: terminal) { [weak terminal, weak model, entryID] in
+                    guard let terminal, let model else { return nil }
+                    return Self.makeMenu(for: terminal, model: model, entryID: entryID)
+                }
+                    .id(ObjectIdentifier(terminal))
                     .padding(.leading, 8)
                     .background(Color(uiColor: .paneTerminalBackground))
             }
@@ -141,7 +145,7 @@ struct IPadTerminalPane: View {
         }
     }
 
-    private func makeMenu(for terminal: IPadTerminal) -> UIMenu {
+    private static func makeMenu(for terminal: IPadTerminal, model: IPadModel, entryID: SmartEntry.ID) -> UIMenu {
         let view = terminal.view
         let remote = terminal.remote
         let record = remote.record
@@ -187,7 +191,7 @@ struct IPadTerminalPane: View {
 
     private struct Host: UIViewRepresentable {
         let terminal: IPadTerminal
-        let menuBuilder: () -> UIMenu
+        let menuBuilder: () -> UIMenu?
 
         func makeUIView(context: Context) -> UIView {
             let container = UIView()

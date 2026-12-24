@@ -163,9 +163,8 @@ struct IPadTaskView: View {
                 isRunning: run.isRunning,
                 canRerun: !model.startingRemoteReruns.contains(run.id),
                 hasProblems: run.problemCount > 0,
-                onStopOrRerun: {
-                    if run.isRunning { model.stopTask(run.id) } else { model.rerunTask(run.id) }
-                },
+                onStop: { model.stopTask(run.id) },
+                onRerun: { model.rerunTask(run.id) },
                 onShowProblems: { model.showProblems() }
             )
         }
@@ -360,7 +359,8 @@ private struct TaskOutputText: UIViewRepresentable {
     let isRunning: Bool
     let canRerun: Bool
     let hasProblems: Bool
-    let onStopOrRerun: () -> Void
+    let onStop: () -> Void
+    let onRerun: () -> Void
     let onShowProblems: () -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -388,7 +388,8 @@ private struct TaskOutputText: UIViewRepresentable {
         context.coordinator.isRunning = isRunning
         context.coordinator.canRerun = canRerun
         context.coordinator.hasProblems = hasProblems
-        context.coordinator.onStopOrRerun = onStopOrRerun
+        context.coordinator.onStop = onStop
+        context.coordinator.onRerun = onRerun
         context.coordinator.onShowProblems = onShowProblems
         guard view.text != text else { return }
         let atEnd = view.contentOffset.y + view.bounds.height >= view.contentSize.height - 24
@@ -405,7 +406,8 @@ private struct TaskOutputText: UIViewRepresentable {
         var isRunning = false
         var canRerun = true
         var hasProblems = false
-        var onStopOrRerun: () -> Void = {}
+        var onStop: () -> Void = {}
+        var onRerun: () -> Void = {}
         var onShowProblems: () -> Void = {}
 
         @objc func tapped(_ gesture: UITapGestureRecognizer) {
@@ -441,12 +443,12 @@ private struct TaskOutputText: UIViewRepresentable {
             var taskActions: [UIMenuElement] = []
             if isRunning {
                 taskActions.append(UIAction(title: "Stop Task", image: UIImage(systemName: "stop.fill")) { [weak self] _ in
-                    self?.onStopOrRerun()
+                    self?.onStop()
                 })
             } else {
                 taskActions.append(UIAction(title: "Rerun Task", image: UIImage(systemName: "arrow.clockwise"),
                                             attributes: canRerun ? [] : .disabled) { [weak self] _ in
-                    self?.onStopOrRerun()
+                    self?.onRerun()
                 })
             }
             if hasProblems {
