@@ -314,22 +314,34 @@ struct EntryCardContent: View {
                         }
                     }
                     .fixedSize()
-                } else if let entry, entry.kind == .terminal, let session = window.terminals.session(entry.id),
-                          session.command != nil, window.showsPaneHeaderItem(.terminalRerun) {
-                    Button {
-                        window.rerunTerminal(entry.id)
-                    } label: {
-                        Image(systemName: "arrow.clockwise")
+                } else if let entry, entry.kind == .terminal, let session = window.terminals.session(entry.id) {
+                    HStack(spacing: 4) {
+                        if let controller = window.terminalControllers[entry.id],
+                           window.showsPaneHeaderItem(.changedFiles) {
+                            DirectReviewHeaderButton(model: controller.direct)
+                        }
+                        if session.command != nil, window.showsPaneHeaderItem(.terminalRerun) {
+                            Button {
+                                window.rerunTerminal(entry.id)
+                            } label: {
+                                Image(systemName: "arrow.clockwise")
+                            }
+                            .buttonStyle(FlatToolbarButtonStyle())
+                            .disabled(session.isRunning)
+                            .help("Rerun")
+                            .accessibilityLabel("Rerun")
+                        }
                     }
-                    .buttonStyle(FlatToolbarButtonStyle())
-                    .disabled(session.isRunning)
-                    .help("Rerun")
-                    .accessibilityLabel("Rerun")
+                    .fixedSize()
                 } else if let entry, entry.kind == .build,
                           (window.taskRuns.run(entry.id) != nil || window.configuredTask(for: entry.id) != nil) {
                     let run = window.taskRuns.run(entry.id)
                     let configuredTask = window.configuredTask(for: entry.id)
                     HStack(spacing: 4) {
+                        if let controller = window.taskControllers[entry.id],
+                           window.showsPaneHeaderItem(.changedFiles) {
+                            DirectReviewHeaderButton(model: controller.direct)
+                        }
                         if let run {
                             if !window.showsPaneHeaderItem(.taskRun) {
                                 EmptyView()

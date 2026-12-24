@@ -798,7 +798,6 @@ struct SearchableTerminalView: View {
                 EditorFindBar(buffer: controller, state: findState, title: title)
                 Divider()
             }
-            DirectReviewBar(model: controller.direct)
             TerminalHostView(controller: controller)
                 .id(ObjectIdentifier(controller))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)

@@ -144,6 +144,6 @@ When a host is chosen, tasks run in the project's [synced folder](10-execution-h
 
 ## Review changes on Mac
 
-In a local workspace terminal or task, choose **Check Changes** while it runs or open **Changed Files** after it finishes. These changes are already in your folder. Choose **Revert** for a file to review what would be restored and choose which overlapping edits to keep. The comparison includes other edits made in the folder during the same period.
+In a local workspace terminal or task, click the **Changed Files** button in the pane header to check for changes while it runs or view changed files after it finishes (right-click the pane header to show or hide it). These changes are already in your folder. Choose **Revert…** for a file to review what would be restored and choose which overlapping edits to keep. The comparison includes other edits made in the folder during the same period.
 
 For changes made on a host, use [Retrieve Changes](05-git.md#retrieve-changes).
