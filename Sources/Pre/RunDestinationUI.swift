@@ -36,13 +36,21 @@ extension WorkspaceWindowModel {
             }
             RunDestinations.shared.set(newValue, for: mainFolder)
             objectWillChange.send()
+            // Files saved while work ran elsewhere weren't sent. Shells still open there need them.
+            if previous.host != newValue.host, case .remote(let id, _) = newValue.host,
+               let host = ExecutionHostsModel.shared.list.hosts.first(where: { $0.id == id }) {
+                hostSync.noteSaved(in: mainFolder, root: git?.root ?? mainFolder, savedPaths: [], on: host)
+            }
         }
     }
 
-    /// The host this workspace's tasks and terminals run on, or nil for This Mac.
-    var remoteHostName: String? {
-        guard case .remote(_, let name) = runDestinationPreference.host else { return nil }
-        return name
+    /// The hosts the title bar shows: the one Run on names or, on This Mac, any whose synced
+    /// folder had changes of its own at the last sync, which a local run doesn't include.
+    var titlebarHosts: [TaskHost] {
+        let host = runDestinationPreference.host
+        guard host == .thisMac else { return [host] }
+        guard let root = git?.root ?? mainFolder else { return [] }
+        return hostSync.hostsWithChanges(root: root).map { .remote(id: $0.id, name: $0.name) }
     }
 
     /// The hosts a run can name: This Mac and Settings › Hosts.

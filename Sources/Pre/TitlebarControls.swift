@@ -20,6 +20,14 @@ final class TitlebarMetrics: ObservableObject {
 struct TitlebarLeadingControls: View {
     @ObservedObject var model: WorkspaceWindowModel
     @ObservedObject private var destinations = RunDestinations.shared
+    @ObservedObject private var sync: HostSync
+    /// `titlebarHosts` leaves out removed hosts and shows their current names.
+    @ObservedObject private var hosts = ExecutionHostsModel.shared
+
+    init(model: WorkspaceWindowModel) {
+        self.model = model
+        sync = model.hostSync
+    }
 
     /// The widest set that fits. The host goes last, as it changes where commands run.
     var body: some View {
@@ -36,8 +44,10 @@ struct TitlebarLeadingControls: View {
             if branch, model.showsTitlebarItem(.branch), let repo = model.git {
                 TitlebarBranchControl(model: model, repo: repo)
             }
-            if model.showsTitlebarItem(.host), let name = model.remoteHostName {
-                TitlebarHostControl(model: model, name: name, showsName: hostName, sync: model.hostSync)
+            if model.showsTitlebarItem(.host) {
+                ForEach(model.titlebarHosts, id: \.self) { host in
+                    TitlebarHostControl(model: model, host: host, showsName: hostName, sync: sync)
+                }
             }
             if pullRequest, model.showsTitlebarItem(.pullRequest), model.git != nil,
                let pr = model.gitHub.pullRequest, pr.state == .open {
@@ -122,29 +132,31 @@ private struct TitlebarBranchControl: View {
     }
 }
 
-/// The remote host this workspace's tasks and terminals run on, shown only while Run on names
-/// one. It says where work runs, not whether the host is reachable: no connection is held per
-/// workspace.
+/// The remote host this workspace's tasks and terminals run on or, dimmed while they run on This
+/// Mac, one whose synced folder has changes to retrieve. It doesn't say whether the host is
+/// reachable: no connection is held per workspace.
 private struct TitlebarHostControl: View {
     @ObservedObject var model: WorkspaceWindowModel
-    let name: String
+    let host: TaskHost
     let showsName: Bool
     @ObservedObject var sync: HostSync
     @ObservedObject private var hosts = ExecutionHostsModel.shared
 
     var body: some View {
-        let host = model.runDestinationPreference.host
+        let name = host.displayName
+        let runsHere = model.runDestinationPreference.host == host
         let problem = model.runHostProblem(host)
+        let summary = runsHere ? "Tasks and terminals run on \(name)" : "Files changed on \(name). Tasks and terminals run on This Mac"
         let hostID: UUID? = if case .remote(let id, _) = host { id } else { nil }
         Menu {
-            Text(problem ?? "Tasks and terminals run on \(name)")
+            Text(problem ?? summary)
             if problem == nil, let root = model.git?.root ?? model.mainFolder, let profile = hosts.list.hosts.first(where: { $0.id == hostID }) {
                 HostSyncMenu(sync: sync, root: root, host: profile, syncNow: { model.syncNow(on: profile) },
                              showChanges: { model.syncNow(on: profile, showingChanges: true) },
                              reviewFiles: { model.reviewFilesNotSent(to: profile) })
             }
             Divider()
-            Button("New Terminal on \(name)") { model.newTerminal() }
+            Button("New Terminal on \(name)") { if let hostID { model.newRemoteTerminal(on: hostID, hostName: name) } }
                 .disabled(problem != nil)
             Button("New Terminal with Options…") { model.showTerminalOptions() }
             Divider()
@@ -166,14 +178,14 @@ private struct TitlebarHostControl: View {
                         .frame(maxWidth: 120, alignment: .leading)
                 }
             }
-            .foregroundStyle(problem == nil ? Color.accentColor : Color.orange)
+            .foregroundStyle(problem != nil ? Color.orange : runsHere ? Color.accentColor : Color.secondary)
         }
         .menuStyle(.button)
         .menuIndicator(.hidden)
         .buttonStyle(FlatToolbarButtonStyle(flexibleWidth: true, elevatesWhenPressed: true))
         .fixedSize()
-        .help(problem ?? "Tasks and terminals run on \(name). Click for terminals, worktrees and other hosts.")
-        .accessibilityLabel("Execution host \(name)")
+        .help(problem ?? summary + (runsHere ? ". Click for terminals, sync and other hosts." : ". Click to review or retrieve them."))
+        .accessibilityLabel(runsHere ? "Execution host \(name)" : "Files changed on \(name)")
         .accessibilityIdentifier("PreTitlebarHostButton")
     }
 }

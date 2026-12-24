@@ -652,6 +652,27 @@ import Testing
         #expect(reopened.record(root: s.repo, host: s.host.id).uploadedDrafts == nil)
     }
 
+    @Test func anotherWindowSeesApprovalAndHostChanges() async throws {
+        let s = try await Setup(files: ["a.txt": "a0\n", "b.txt": "b0\n"], saveDebounce: .milliseconds(40))
+        defer { s.end() }
+        s.answer { _ in [] }
+        let folder = URL(fileURLWithPath: s.home + "/support")
+        let other = HostSync(hosts: s.hosts, git: .system, folder: folder, projects: folder.appending(path: "projects.json"),
+                             saveDebounce: .milliseconds(40))
+        let path = try await s.run().path
+        try await s.connectSession()
+
+        // Switching back to the host in the other window syncs, though this one approved it.
+        try s.write("a1\n", "a.txt")
+        other.noteSaved(in: s.repo, savedPaths: [], on: s.host)
+        try await s.waitUntil { read(path + "/a.txt") == "a1\n" }
+        #expect(read(path + "/a.txt") == "a1\n")
+
+        try s.write("host\n", "b.txt", at: path)
+        #expect(await s.sync.syncNow(s.repo, on: s.host) == nil)
+        #expect(other.hostsWithChanges(root: s.repo).map(\.id) == [s.host.id])
+    }
+
     @Test func syncOnSaveKeepsUploadedDraftUntilSavedOrExplicitSync() async throws {
         let s = try await Setup(files: ["a.txt": "saved A\n", "b.txt": "saved B\n"])
         defer { s.end() }

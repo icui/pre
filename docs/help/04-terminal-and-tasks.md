@@ -103,6 +103,10 @@ In a task popup, **Run** and **Rerun** show output in place. **Edit Task** and *
 
 While **Run on** is set to a host, the title bar shows a button with the host's name. It marks where work runs, not whether the host is reachable right now, and shows progress while files are sent. Click it to see when the synced folder was last updated, choose **Sync Now**, see or retrieve files changed on the host, allow files that weren't sent, open a terminal there, [remove the synced folder](10-execution-hosts.md#remove-the-synced-folder), switch **Run on**, or open **Settings → Hosts**.
 
+You can switch **Run on** back and forth. Running tasks and open terminals stay where they started, and the synced folder is kept. Files you save while on **This Mac** aren't sent. When you switch back to a host you already sync to, Pre updates its synced folder in the background, or once it reconnects.
+
+If files had changed on a host at the last sync, its button stays in the title bar, dimmed, while you're on **This Mac**. Click it to review or retrieve them; local tasks don't include them until you do. Pre doesn't check the host for newer changes until the next sync.
+
 The choice is remembered per workspace on this Mac only. When you copy a repository from a host with **Run tasks and terminals on this host** on, **Run on** starts on that host. Local Mac tasks and terminals continue to work offline.
 
 To change it for one run, choose **Run Task with Options…**. Pick the task and where it runs, check the destination shown, then click **Run**. Your workspace choice stays as it was.

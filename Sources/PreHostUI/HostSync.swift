@@ -170,6 +170,9 @@ public final class HostSync: ObservableObject {
     /// What's happening now, by host.
     @Published public private(set) var activity: [UUID: String] = [:]
     @Published private var store: HostSyncStore
+    /// Every window has its own `HostSync`, and two can show the same repository.
+    private static let saves = PassthroughSubject<(url: URL, store: HostSyncStore), Never>()
+    private var otherSaves: AnyCancellable?
     private let storeURL: URL
     private let projectsURL: URL
     private let hosts: HostsModel
@@ -205,6 +208,16 @@ public final class HostSync: ObservableObject {
         self.saveDebounce = saveDebounce
         storeURL = HostSyncStore.url(in: folder)
         store = HostSyncStore.load(from: storeURL)
+        otherSaves = Self.saves.sink { [weak self] saved in
+            guard let self, saved.url == storeURL, saved.store != store else { return }
+            store = saved.store
+        }
+    }
+
+    private func save(_ fresh: HostSyncStore) throws {
+        try fresh.save(to: storeURL)
+        store = fresh
+        Self.saves.send((storeURL, fresh))
     }
 
     /// How the repository at `root` stands with a host.
@@ -212,12 +225,17 @@ public final class HostSync: ObservableObject {
         HostProjectIDs.known(for: root, in: projectsURL).map { store[$0, host] } ?? HostSyncRecord()
     }
 
+    /// Hosts whose synced folder had changes of its own at the last sync.
+    public func hostsWithChanges(root: URL) -> [ExecutionHostProfile] {
+        guard !hosts.list.hosts.isEmpty, let project = HostProjectIDs.known(for: root, in: projectsURL) else { return [] }
+        return hosts.list.hosts.filter { store[project, $0.id].changes != nil }
+    }
+
     private func update(_ project: Identity<Workspace>, _ host: UUID, _ change: (inout HostSyncRecord) -> Void) throws {
         // Read again: another window keeps its own workspace's records in the same file.
         var fresh = HostSyncStore.load(from: storeURL)
         change(&fresh[project, host])
-        try fresh.save(to: storeURL)
-        store = fresh
+        try save(fresh)
     }
 
     private func ask(_ kind: HostSyncReview.Kind, host: String, task: String?, retrieve: (() -> Void)? = nil,
@@ -571,8 +589,7 @@ public final class HostSync: ObservableObject {
         clearPendingSave(for: key)
         var fresh = HostSyncStore.load(from: storeURL)
         fresh.forget(project, host.id)
-        try fresh.save(to: storeURL)
-        store = fresh
+        try save(fresh)
     }
 
     // MARK: Sync on save
@@ -590,7 +607,8 @@ public final class HostSync: ObservableObject {
 
     /// Files were saved in `workspace`. Syncs in the background while connected to `host`
     /// (combining rapid saves without blocking editing); while offline, waits and sends the
-    /// current state once on reconnect. On the Mac, connects a host that isn't yet. Never prompts or pops up errors.
+    /// current state once on reconnect. Pass no paths when the workspace switches back to `host`,
+    /// which may have missed saves. On the Mac, connects a host that isn't yet. Never prompts or pops up errors.
     public func noteSaved(in workspace: URL, root: URL? = nil, savedPaths: [String], on host: ExecutionHostProfile) {
         let repoRoot = root ?? workspace
         clearUploadedDrafts(in: repoRoot, savedPaths: savedPaths)
