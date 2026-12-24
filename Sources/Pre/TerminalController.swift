@@ -8,7 +8,7 @@ import SwiftUI
 /// One terminal's SwiftTerm view and PTY. The window model owns it for the session's lifetime,
 /// so the view (and its scrollback) survives moving between panes, popups and the sidebar.
 @MainActor
-final class TerminalController: NSObject, @preconcurrency LocalProcessTerminalViewDelegate, FindBarController {
+final class TerminalController: NSObject, ObservableObject, @preconcurrency LocalProcessTerminalViewDelegate, FindBarController {
     let id: SmartEntry.ID
     let view: PreTerminalView
     let findState = EditorFindState()
@@ -30,7 +30,7 @@ final class TerminalController: NSObject, @preconcurrency LocalProcessTerminalVi
     }
     private(set) var state: TerminalSession.State = .idle
     let started = Date()
-    private(set) var directory: URL?
+    @Published private(set) var directory: URL?
     private(set) var shell = ""
     /// Set for a shell on a host; there's no process here then.
     private(set) var remote: RemoteTerminal?
@@ -63,7 +63,10 @@ final class TerminalController: NSObject, @preconcurrency LocalProcessTerminalVi
         let path = withUnsafeBytes(of: &info.pvi_cdir.vip_path) {
             String(decoding: $0.prefix(while: { $0 != 0 }), as: UTF8.self)
         }
-        if !path.isEmpty { directory = URL(fileURLWithPath: path) }
+        if !path.isEmpty {
+            let next = URL(fileURLWithPath: path)
+            if directory?.path != next.path { directory = next }
+        }
     }
 
     private var poll: Timer?
@@ -108,6 +111,7 @@ final class TerminalController: NSObject, @preconcurrency LocalProcessTerminalVi
                           currentDirectory: launch.workingDirectory)
         shellPid = view.process.shellPid
         shell = launch.executable
+        directory = URL(fileURLWithPath: launch.workingDirectory)
         // A PTY has no event for "a job took the foreground"; Terminal polls the same way.
         poll = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {

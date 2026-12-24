@@ -255,7 +255,14 @@ struct EntryCardContent: View {
                     if let entry {
                         EntryDragPointer(entry: entry, beginDrag: beginDrag, endDrag: endDrag)
                         if let url = entry.url, entry.kind == .file || entry.kind.showsExplorer {
-                            PaneTitlePathPopup(entry: entry, url: url, window: window)
+                            PaneTitlePathPopup(entry: entry, url: { url }, window: window)
+                        } else if entry.kind == .terminal,
+                                  window.terminalDirectory(for: entry.id) != nil {
+                            PaneTitlePathPopup(
+                                entry: entry,
+                                url: { [weak window] in window?.terminalDirectory(for: entry.id, refresh: true) },
+                                window: window
+                            )
                         }
                     }
                 }
@@ -499,9 +506,52 @@ struct EntryCardContent: View {
                 provisional: isProvisionalPane,
                 iconColor: Color(nsColor: .paneSecondaryLabel)
             )
+        } else if let entry, entry.kind == .terminal,
+                  let controller = window.terminalControllers[entry.id],
+                  let fallback = window.terminals.session(entry.id)?.workingDirectory {
+            LocalTerminalPaneTitle(
+                entry: entry,
+                controller: controller,
+                fallbackDirectory: fallback,
+                workspaceRoot: window.mainFolder,
+                provisional: isProvisionalPane,
+                iconColor: Color(nsColor: .paneSecondaryLabel)
+            )
+        } else if let entry, entry.kind == .terminal,
+                  let directory = window.terminalDirectory(for: entry.id) {
+            let canonical = FileNode.canonical(directory)
+            PaneTitle(
+                entry: entry,
+                provisional: isProvisionalPane,
+                iconColor: Color(nsColor: .paneSecondaryLabel),
+                postfix: TerminalSession.headerPostfix(directory: canonical, relativeTo: window.mainFolder)
+            )
+            .help(canonical.path)
         } else {
             PaneTitle(entry: entry, provisional: isProvisionalPane, iconColor: Color(nsColor: .paneSecondaryLabel))
         }
+    }
+}
+
+/// Pane header title for a local terminal: observes the controller's live working directory,
+/// shows a muted path postfix once the shell leaves the workspace root, and shows the full path on hover.
+private struct LocalTerminalPaneTitle: View {
+    let entry: SmartEntry
+    @ObservedObject var controller: TerminalController
+    let fallbackDirectory: URL
+    let workspaceRoot: URL?
+    let provisional: Bool
+    let iconColor: Color
+
+    var body: some View {
+        let mapped = TerminalSession.mappedDirectory(controller.directory ?? fallbackDirectory, workspaceRoot: workspaceRoot)
+        PaneTitle(
+            entry: entry,
+            provisional: provisional,
+            iconColor: iconColor,
+            postfix: TerminalSession.headerPostfix(directory: mapped, relativeTo: workspaceRoot)
+        )
+        .help(mapped.path)
     }
 }
 

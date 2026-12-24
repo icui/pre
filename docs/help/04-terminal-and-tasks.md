@@ -14,6 +14,8 @@ Run interactive shells, define repeatable build or test tasks, and jump straight
 
 In a terminal popup, **New Terminal** opens the shell in the same popup. Any previous shell stays available in the sidebar.
 
+When a local shell moves out of the workspace folder, the pane header shows its current path after the title (relative inside the workspace, or `~`-abbreviated outside it). Hover over the title for the full path, ⌘-click the title for the folder hierarchy menu, or right-click the header for **Open Folder**, **Open Enclosing Folder**, **Enclosing Folders**, **Reveal in Finder**, and **Copy Path**.
+
 With the on-device model on, a finished command or a closed shell gets a short title from the commands it ran. The title replaces the terminal's name in the sidebar, Past Terminals and the chat Context picker once you move focus and the pointer out of the sidebar.
 
 ### Terminals on a host
@@ -27,7 +29,7 @@ Choose **Workspace → New Terminal with Options…** (on iPad, **Workspace (⋯
 
 The first time, Pre asks before sending anything to that host.
 
-The header of a host terminal notes the host's name after the title (and **Host folder** when the shell isn't in the synced folder). On the Mac, hover over the title for the shell's current folder and running command, or right-click inside the terminal for **Copy Remote Path**. If the connection drops, a bar above the terminal says why and offers **Retry**; it goes away once you're reconnected. Saved files sync to the synced folder automatically while the host is connected (on the Mac, saving connects to the workspace's **Run on** host if needed); choose **Sync Now** from the title bar's host menu (on iPad, **Workspace (⋯)**) to refresh on demand.
+The header of a host terminal notes the host's name after the title (along with **Host folder** when the shell isn't in the synced folder, and the current remote path once you `cd` out of its starting folder). On the Mac, hover over the title for the shell's current folder and running command, or right-click the header or inside the terminal for **Copy Remote Path**. If the connection drops, a bar above the terminal says why and offers **Retry**; it goes away once you're reconnected. Saved files sync to the synced folder automatically while the host is connected (on the Mac, saving connects to the workspace's **Run on** host if needed); choose **Sync Now** from the title bar's host menu (on iPad, **Workspace (⋯)**) to refresh on demand.
 
 - **The shell belongs to the host.** Closing the window, quitting Pre, sleep and a lost connection only detach. Pre reconnects and continues after the last output you saw. Nothing typed while disconnected is sent later. If the connection drops while you type, Pre says your last input may not have arrived and doesn't repeat it.
 - **Long output.** The host keeps the last 2 MB for reattaching. A bar above the terminal says so when earlier output is missing.

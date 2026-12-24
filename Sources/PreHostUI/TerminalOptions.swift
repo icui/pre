@@ -248,17 +248,38 @@ public struct TerminalOptionsDetails: View {
 }
 
 public extension RemoteTerminal {
-    /// Short host postfix for a terminal pane header, omitting the host name when the title
-    /// already starts with it, and noting unsynced host folders.
+    /// Short host and current-path postfix for a terminal pane header, omitting the host name
+    /// when the title already starts with it, noting unsynced host folders, and showing the
+    /// live remote directory once the shell leaves its starting folder.
     func headerPostfix(for title: String) -> String? {
         let host = record.hostName
         let titleNamesHost = title == host || title.hasPrefix("\(host) ")
-        switch (titleNamesHost, record.place) {
-        case (false, .syncedFolder): return host
-        case (false, .hostFolder): return "\(host) · Host folder"
-        case (true, .syncedFolder): return nil
-        case (true, .hostFolder): return "Host folder"
+        var parts: [String] = []
+        if !titleNamesHost { parts.append(host) }
+        if record.place == .hostFolder { parts.append("Host folder") }
+        if let path = headerPathPostfix { parts.append(path) }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    private var headerPathPostfix: String? {
+        guard let rawCurrent = terminal?.directory, !rawCurrent.isEmpty else { return nil }
+        let current = Self.normalizedRemotePath(rawCurrent)
+        let base = Self.normalizedRemotePath(record.path)
+        if !base.isEmpty {
+            if current == base { return nil }
+            let prefix = base == "/" ? "/" : base + "/"
+            if current.hasPrefix(prefix) {
+                return String(current.dropFirst(prefix.count))
+            }
         }
+        return current
+    }
+
+    private static func normalizedRemotePath(_ path: String) -> String {
+        guard path.count > 1 else { return path }
+        var result = path
+        while result.count > 1 && result.hasSuffix("/") { result.removeLast() }
+        return result
     }
 
     /// Hover tooltip describing the host, current remote folder, running command, and sync note.

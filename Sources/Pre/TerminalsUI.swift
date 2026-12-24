@@ -161,6 +161,22 @@ extension WorkspaceWindowModel {
         focusedTerminalID.flatMap { terminalControllers[$0] ?? taskControllers[$0] }
     }
 
+    /// The current local working directory for a live or archived local terminal (nil for host terminals),
+    /// remapped under `mainFolder` when the workspace path goes through a symlink.
+    func terminalDirectory(for id: SmartEntry.ID, refresh: Bool = false) -> URL? {
+        let raw: URL?
+        if let controller = terminalControllers[id] {
+            guard controller.remote == nil else { return nil }
+            if refresh { controller.refreshDirectory() }
+            raw = controller.directory ?? terminals.session(id)?.workingDirectory
+        } else if let session = terminals.session(id), session.host == nil {
+            raw = session.workingDirectory
+        } else {
+            raw = terminalHistory.first(where: { $0.id == id })?.directory
+        }
+        return raw.map { TerminalSession.mappedDirectory($0, workspaceRoot: mainFolder) }
+    }
+
     /// Gives the terminal keyboard focus once its view is in the window.
     func focusTerminal(_ id: SmartEntry.ID, attempt: Int = 0) {
         guard let view = terminalControllers[id]?.view else { return }

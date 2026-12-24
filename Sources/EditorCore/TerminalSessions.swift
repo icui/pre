@@ -146,6 +146,43 @@ public struct TerminalSession: Identifiable, Equatable, Sendable {
         if path.hasPrefix(home + "/") { return "~" + path.dropFirst(home.count) }
         return path
     }
+
+    /// Maps a kernel-resolved `directory` back under `workspaceRoot` when `workspaceRoot`
+    /// goes through a symlink (for example `~/code/app` -> `/Volumes/Work/code/app`).
+    public static func mappedDirectory(_ directory: URL, workspaceRoot: URL?) -> URL {
+        let canonicalDir = FileNode.canonical(directory)
+        guard let workspaceRoot else { return canonicalDir }
+        let canonicalRoot = FileNode.canonical(workspaceRoot)
+        if canonicalDir.path == canonicalRoot.path { return canonicalRoot }
+        let canonicalPrefix = canonicalRoot.path == "/" ? "/" : canonicalRoot.path + "/"
+        if canonicalDir.path.hasPrefix(canonicalPrefix) { return canonicalDir }
+
+        let resolvedDir = canonicalDir.resolvingSymlinksInPath().standardizedFileURL
+        let resolvedRoot = canonicalRoot.resolvingSymlinksInPath().standardizedFileURL
+        if resolvedDir.path == resolvedRoot.path { return canonicalRoot }
+        let resolvedPrefix = resolvedRoot.path == "/" ? "/" : resolvedRoot.path + "/"
+        if resolvedDir.path.hasPrefix(resolvedPrefix) {
+            let relative = String(resolvedDir.path.dropFirst(resolvedPrefix.count))
+            return FileNode.canonical(canonicalRoot.appendingPathComponent(relative))
+        }
+        return canonicalDir
+    }
+
+    /// Short path postfix for a local terminal's pane header: omitted at the workspace root,
+    /// relative inside the workspace, and `~`-abbreviated outside it.
+    public static func headerPostfix(directory: URL, relativeTo workspaceRoot: URL?,
+                                     home: String = NSHomeDirectory()) -> String? {
+        let dir = mappedDirectory(directory, workspaceRoot: workspaceRoot)
+        if let workspaceRoot {
+            let root = FileNode.canonical(workspaceRoot)
+            if dir.path == root.path { return nil }
+            let prefix = root.path == "/" ? "/" : root.path + "/"
+            if dir.path.hasPrefix(prefix) {
+                return String(dir.path.dropFirst(prefix.count))
+            }
+        }
+        return abbreviate(dir, home: home)
+    }
 }
 
 /// The window's terminals, in the order they were opened.

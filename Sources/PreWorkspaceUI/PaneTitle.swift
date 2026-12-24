@@ -33,8 +33,7 @@ public struct PaneTitle: View {
                     .font(.callout)
                     .foregroundStyle(iconColor)
                     .lineLimit(1)
-                    .truncationMode(.tail)
-                    .layoutPriority(1)
+                    .truncationMode(.middle)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
