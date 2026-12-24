@@ -85,9 +85,9 @@ private struct TitlebarBranchControl: View {
             Button("New Branch…") { model.newBranch() }
             Divider()
             Button("Open Changes") { model.open(repo.changes) }
-            if repo.userWorktrees.count > 1 {
+            if repo.worktrees.count > 1 {
                 Menu("Worktrees") {
-                    ForEach(repo.userWorktrees) { worktree in
+                    ForEach(repo.worktrees) { worktree in
                         let folder = URL(fileURLWithPath: worktree.path).lastPathComponent
                         let title = worktree.branch.map { "\($0) · \(folder)" } ?? folder
                         Toggle(title, isOn: Binding(
@@ -146,18 +146,7 @@ private struct TitlebarHostControl: View {
             Divider()
             Button("New Terminal on \(name)") { model.newTerminal() }
                 .disabled(problem != nil)
-            if model.git != nil {
-                Button("New Terminal in New Worktree") { model.newTerminalInNewWorktree() }
-                    .disabled(problem != nil)
-            }
             Button("New Terminal with Options…") { model.showTerminalOptions() }
-            if model.git != nil {
-                Button("Worktrees on \(name)") {
-                    model.executionWorktrees.isExpanded = true
-                    model.showWorktrees()
-                }
-                .disabled(problem != nil)
-            }
             Divider()
             RunOnMenu(window: model)
             Button("Host Settings…") { model.showHostSettings() }
@@ -769,9 +758,6 @@ private struct TitlebarRunTaskControl: View {
                         }
                     }
                     Divider()
-                    if model.git != nil {
-                        Button("Run \(task.label) in New Worktree") { model.runInNewWorktree(task) }
-                    }
                     Button("Configure Tasks…") { model.showTasksEditor() }
                 } label: {
                     Image(systemName: "chevron.down")

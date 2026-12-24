@@ -454,13 +454,10 @@ final class PreAppDelegate: NSObject, NSApplicationDelegate {
             }
 
             AppEnvironmentStore.shared.cancelPendingProbes()
-            guard RunWorktreeLeases.shared.hasPendingCaptures || DirectComparison.hasPins ||
-                    !WorkspaceRegistry.shared.allActiveRuns.isEmpty else { return .terminateNow }
+            guard DirectComparison.hasPins || !WorkspaceRegistry.shared.allActiveRuns.isEmpty else { return .terminateNow }
 
             isCancellingForQuit = true
             Task { @MainActor in
-                // Capture uses the shared Git runner too. Let it finish before cancelling probes.
-                await RunWorktreeLeases.shared.waitForCaptures()
                 let activeRuns = WorkspaceRegistry.shared.allActiveRuns
                 // Every run's grace period (at most 2 s) has passed by then, so each process group
                 // has already had SIGKILL; asking the person can't make anything stop sooner.

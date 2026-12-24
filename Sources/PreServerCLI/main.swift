@@ -9,7 +9,7 @@ import Foundation
 import PreCore
 import PreServer
 
-// pre-server serve | bridge | mcp | version, and the worktree commands (`WorktreeCommands`)
+// pre-server serve | bridge | mcp | version
 // The service entry points take no options: the runtime location comes from the account alone, so neither a repository,
 // the working directory nor $HOME can redirect the socket. All three entry points run from the
 // same installation (`Installation`), and bridge and mcp reach only an owner of that release.
@@ -19,18 +19,8 @@ func fail(_ message: String, code: Int32 = 1) -> Never {
     exit(code)
 }
 
-let usage = "usage: pre-server serve|bridge|mcp|version\n" + WorktreeCommands.usage
+let usage = "usage: pre-server serve|bridge|mcp|version"
 let arguments = Array(CommandLine.arguments.dropFirst())
-if let name = arguments.first, WorktreeCommands.names.contains(name) {
-    do {
-        let commands = WorktreeCommands(home: try RuntimeDirectory.accountHome()) { print($0) } error: {
-            FileHandle.standardError.write(Data(($0 + "\n").utf8))
-        }
-        // A task, not a top-level `await`, which would make every entry point run asynchronously.
-        Task { exit(await commands.run(arguments)) }
-        dispatchMain()
-    } catch { fail(String(describing: error)) }
-}
 guard arguments.count == 1 else { fail(usage, code: 64) }
 
 struct Context {
@@ -75,7 +65,6 @@ case "serve":
         } catch { fail(String(describing: error)) }
     }
     guard let owner = started else { fail("already running", code: 0) }
-    Installation.linkCurrent(home: context.home, executable: context.executable, release: context.release)
     Installation.pruneOtherReleases(home: context.home, keeping: context.release)
     withExtendedLifetime(owner) { dispatchMain() }
 case "bridge":

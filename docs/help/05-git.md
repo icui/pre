@@ -169,28 +169,12 @@ Local iPad projects clone, fetch, pull and push with embedded Git, without Pre S
 
 **Supported remotes**: `https://` URLs, with the server's certificate checked against the trusted certificates on the iPad. Pre won't connect to a server whose certificate isn't trusted, and sends nothing to it. SSH remotes (`git@host:…`, `ssh://`), `git://` and plain `http://` to another machine aren't supported; use the repository's `https://` URL instead.
 
-## Execution worktrees
+## Retrieve Changes
 
-Copies Pre makes to run things in are listed apart from your own worktrees. Open **Worktrees** and expand **Execution Worktrees**. **This Mac** lists local copies. Click **Show** beside a host to list the copies there, including this workspace's **Synced Folder**. You can retrieve its changes or remove it; the next task or terminal makes it again.
+Edits made in a host's [synced folder](10-execution-hosts.md#the-synced-folder) stay there until you bring them here. Choose **Retrieve Changes…** in the title bar's host menu (on iPad, **Workspace (⋯)**).
 
-Each row shows whether the copy is in use, how many files changed, and whether it's awaiting review or kept. Its **…** menu has:
+Choose a finished run for its saved result, or **Current files** to include later edits. Review the text diffs, select files and choose **Apply Selected**. Cancel leaves your files alone. A rename appears as a deletion and an addition. Select both to move the file. A script can show **Make executable** or **Remove execute permission** even if its text hasn’t changed.
 
-- **Open in New Window**, **Reveal in Finder** and **Open Terminal Here** (this Mac only). After Reveal in Finder, Pre holds the copy until you choose **Release**, because it can't tell when another app is done with it.
-- **Copy Path**, or **Copy Remote Path** for a host.
-- **Keep**: Pre doesn't clean it up. **Release** undoes it.
-- **Keep as Regular Worktree…**: enter a new branch name. Pre moves the copy to `<project>-worktrees/<branch>` and puts it on that branch, starting from the commit shown. Staged and unstaged changes stay as they are and nothing is pushed. From then on it's an ordinary worktree that Pre never cleans up.
-- **Remove…**: deletes the copy after you confirm.
-
-A copy in use can't be removed or turned into a regular worktree. Stop its tasks and close its terminals and window first. Pre only cleans up a copy with no changes, staged or not, that nobody uses, kept or needs to review. A copy where you saved a chat, tasks or settings stays too. If Pre can't confirm that it made a copy, for example because the project's Git data is missing, it leaves the copy alone.
-
-The folder button beside the heading chooses where new copies go. Pre makes its own `<project>-worktrees` folder inside the one you choose. Existing copies stay where they are. On a host, copies go beside the [synced folder](10-execution-hosts.md#on-the-host).
-
-### Retrieve Changes
-
-On Mac, open **Worktrees → Execution Worktrees**. On iPad, open **Workspace → Host Worktrees**. Choose **… → Retrieve Changes** beside a copy. For the synced folder, you can also choose **Retrieve Changes…** in the title bar's host menu (on iPad, **Workspace (⋯)**).
-
-Choose a finished run for its saved result, or **Current worktree** (**Current files** for a synced folder) to include later edits. Review the text diffs, select files and choose **Apply Selected**. Cancel leaves your files alone. A rename appears as a deletion and an addition. Select both to move the file. A script can show **Make executable** or **Remove execute permission** even if its text hasn’t changed.
-
-Pre merges independent edits and leaves conflicts and unsaved files alone. Save or resolve them locally and retrieve again. For a synced folder you can also select a conflicting file to take the host's version and discard yours. Files you retrieve from it count as synced. If the preview goes stale, reopen it. Pre remembers accepted versions on this device, so you can return for other files and newer edits. Staging, commits and pushes stay local.
+Pre merges independent edits and leaves conflicts and unsaved files alone. Save or resolve them locally and retrieve again. You can also select a conflicting file to take the host's version and discard yours. Files you retrieve count as synced. If the preview goes stale, reopen it. Pre remembers accepted versions on this device, so you can return for other files and newer edits. Staging, commits and pushes stay local.
 
 Private paths, links, Git LFS pointers, binary files and oversized changes are omitted. Check generated files before selecting them.

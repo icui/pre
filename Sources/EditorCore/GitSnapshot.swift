@@ -4,10 +4,8 @@ import Foundation
 /// The Mac's side of capturing a working version of a repository without touching the live
 /// index, HEAD, branches or the person's unsaved buffers. The capture, rebuild and verification
 /// themselves are `GitBaselines`, shared with Pre Server; this runs them with the Mac's Git.
-/// Used by local worktree runs (step 37) and host transfers (`GitTransfer`, step 31).
+/// Used by host transfers (`GitTransfer`, step 31).
 public enum GitSnapshot {
-    public typealias Inputs = SnapshotInputs
-
     public enum Failure: Error, LocalizedError, Equatable {
         case git(String)
         case refused(String)
@@ -46,18 +44,6 @@ public enum GitSnapshot {
     static func headOrEmptyTree(_ head: CommitID?, root: URL) async throws -> String {
         if let head { return head.value }
         return try await git(["hash-object", "-t", "tree", "--stdin"], in: root, stdin: Data()).trimmingCharacters(in: .newlines)
-    }
-
-    /// Staged, unstaged and untracked (not ignored) paths. `.pre/` is never part of a snapshot.
-    public static func inputs(root: URL, drafts: [String] = []) async throws -> Inputs {
-        let base = try await headOrEmptyTree(try await head(root), root: root)
-        func list(_ args: [String]) async throws -> [String] {
-            try await git(args, in: root).split(separator: "\0").map(String.init).filter { !isPrivate($0) }
-        }
-        return Inputs(staged: try await list(["diff", "--cached", "--name-only", "-z", "--no-renames", base]),
-                      unstaged: try await list(["diff", "--name-only", "-z", "--no-renames"]),
-                      untracked: try await list(["ls-files", "--others", "--exclude-standard", "-z"]),
-                      drafts: drafts.filter { !isPrivate($0) })
     }
 
     /// The drafts a snapshot can hold: unsaved edits to tracked files or to untracked files Git

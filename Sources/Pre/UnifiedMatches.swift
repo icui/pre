@@ -323,7 +323,7 @@ extension WorkspaceWindowModel {
                     if self.git?.branches.contains(branch) == true { self.deleteBranch(branch) }
                 })
             }
-            for worktree in repo.userWorktrees where !worktree.isBare && !worktree.isPrunable && !worktree.matches(folder: repo.root) {
+            for worktree in repo.worktrees where !worktree.isBare && !worktree.isPrunable && !worktree.matches(folder: repo.root) {
                 add(UnifiedMatch(id: CommandInvocation("git.openWorktree", ["path": worktree.path]),
                                  title: "Open Worktree " + worktree.name,
                                  category: "Worktrees · " + worktree.displayRef) { [weak self] in

@@ -1,0 +1,134 @@
+import EditorCore
+import PreCore
+import PreHostClient
+import SwiftUI
+
+/// One project's synced folder on a host. Each request opens its own connection and closes it.
+@MainActor
+public final class HostWorktreeSource {
+    private let host: ExecutionHostProfile
+    private let backend: any HostBackend
+    private let project: () throws -> Identity<Workspace>
+
+    public init(host: ExecutionHostProfile, backend: any HostBackend, project: @escaping () throws -> Identity<Workspace>) {
+        self.host = host
+        self.backend = backend
+        self.project = project
+    }
+
+    public var place: String { host.name }
+
+    private func connected<T>(_ body: (HostConnection) async throws -> T) async throws -> T {
+        let connection = try await backend.open(host, workspace: project()) { _ in }
+        defer { connection.close() }
+        return try await body(connection)
+    }
+
+    public func changes(_ id: String, run: ProcessRunID?) async throws -> WorktreeChanges {
+        try await connected { connection in
+            guard case .worktreeChanges(let result) = try await connection.call(.reviewWorktree(worktree: id, run: run)) else {
+                throw HostConnectionError.unexpected("reviewWorktree")
+            }
+            return result
+        }
+    }
+
+    public func list() async throws -> [ManagedWorktreeStatus] { try await connected { try await $0.worktrees() } }
+
+    public func remove(_ id: String, discardingChanges: Bool) async throws {
+        try await connected { _ = try await $0.call(.removeWorktree(worktree: id, discardingChanges: discardingChanges)) }
+    }
+}
+
+/// Choose text changes from the synced folder to write to the files here.
+struct RetrieveSheet: View {
+    let source: HostWorktreeSource
+    let worktree: ManagedWorktreeStatus
+    let root: URL
+    let drafts: () -> [String: Data]
+    let onApply: ([String: String]) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @StateObject private var state = Selection()
+    private final class Selection: ObservableObject {
+        @Published var run: ProcessRunID?
+        @Published var review: ChangeRetrieval?
+        @Published var selected = Set<String>()
+        @Published var problem: String?
+        @Published var applying = false
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Retrieve Changes").font(.title2.bold())
+            Text("Synced folder · \(source.place) → \(root.lastPathComponent)")
+            Picker("Result", selection: $state.run) {
+                Text("Current files").tag(ProcessRunID?.none)
+                ForEach(worktree.uses.filter { worktree.savedResults.contains($0.run) }.reversed(), id: \.run) { use in
+                    Text("\(use.label) · \(use.started.formatted())").tag(Optional(use.run))
+                }
+            }
+            if let problem = state.problem { Text(problem).foregroundStyle(.red) }
+            if let review = state.review {
+                if review.result.skipped > 0 {
+                    Text("\(review.result.skipped) private, unsupported or oversized changes omitted.").foregroundStyle(.secondary)
+                }
+                if review.items.isEmpty { Text("No new text changes.") }
+                List(review.items) { item in
+                    VStack(alignment: .leading) {
+                        Toggle("\(item.change.kind.code)   \(item.id)", isOn: Binding(
+                            get: { state.selected.contains(item.id) },
+                            set: { if $0 { state.selected.insert(item.id) } else { state.selected.remove(item.id) } }
+                        )).disabled(item.warning != nil)
+                        if let mode = item.modeChange { Text(mode).font(.caption) }
+                        if let warning = item.warning { Text(warning).foregroundStyle(.orange) }
+                        if let caution = item.caution { Text(caution + " Applying takes the host’s version and discards yours.").foregroundStyle(.orange) }
+                        Text(item.change.hunks.map(\.text).joined(separator: "\n"))
+                            .font(.system(.caption, design: .monospaced)).textSelection(.enabled)
+                    }
+                }
+            } else if state.problem == nil { ProgressView() }
+            Spacer()
+            HStack {
+                Button("Cancel") { dismiss() }
+                Spacer()
+                Button("Apply Selected (\(state.selected.count))") {
+                    guard let review = state.review else { return }
+                    state.applying = true
+                    Task {
+                        defer { state.applying = false }
+                        do {
+                            let latest = try await source.changes(worktree.id, run: state.run)
+                            // A failure partway can leave some files written.
+                            var applied: [String: String] = [:]
+                            defer { onApply(applied) }
+                            try review.apply(state.selected, latest: latest, drafts: drafts()) { applied[$0] = $1 }
+                            dismiss()
+                        } catch { state.problem = error.localizedDescription }
+                    }
+                }.disabled(state.selected.isEmpty || state.problem != nil)
+            }
+        }
+        .disabled(state.applying)
+        .interactiveDismissDisabled(state.applying)
+        .padding()
+        #if os(macOS)
+        .frame(minWidth: 580, minHeight: 480)
+        #endif
+        .task(id: state.run) {
+            state.review = nil
+            state.problem = nil
+            state.selected.removeAll()
+            do {
+                let project = try HostProjectIDs.identity(for: root)
+                let result = try await source.changes(worktree.id, run: state.run)
+                try Task.checkCancellation()
+                let position = worktree.uses.firstIndex { $0.run == state.run } ?? worktree.uses.count
+                state.review = try ChangeRetrieval(result: result, root: root, drafts: drafts(),
+                                             key: "\(project.value)/\(worktree.id)", position: position,
+                                             offersTheirs: true)
+            } catch {
+                if !Task.isCancelled { state.problem = error.localizedDescription }
+            }
+        }
+    }
+}

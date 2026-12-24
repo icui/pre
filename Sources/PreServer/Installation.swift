@@ -44,19 +44,6 @@ public enum Installation {
         return release
     }
 
-    /// A fixed path to the current release for people using the host's own shell
-    /// (`~/.pre/server/pre-server worktrees`). Replaces only a link, never a file.
-    public static func linkCurrent(home: String, executable: String, release: String) {
-        guard release != unpackaged else { return }
-        let link = resolved(home) + "/.pre/server/pre-server"
-        var info = stat()
-        if lstat(link, &info) == 0, info.st_mode & S_IFMT != S_IFLNK { return }
-        let temporary = link + ".tmp-\(getpid())"
-        unlink(temporary)
-        guard symlink("versions/\(release)/pre-server", temporary) == 0 else { return }
-        if rename(temporary, link) != 0 { unlink(temporary) }
-    }
-
     /// Remove other releases' folders no client has connected through for a week (each connect
     /// touches the folder). Called by a fresh owner, which holds the owner lock, so no other
     /// release is serving.

@@ -430,6 +430,36 @@ import Testing
         #expect(!FileManager.default.fileExists(atPath: path) && !s.record.approved)
     }
 
+    /// Remove Synced Folder… in the host menu.
+    @Test func removingOnRequestDeletesOnlyWhatWasDescribed() async throws {
+        let s = try await Setup(files: ["a.txt": "a\n"])
+        defer { s.end() }
+        s.answer { _ in [] }
+        let first = try await s.run()
+        // In use: only told why.
+        var lease: WorktreeLease? = try #require(WorktreeLease.take(on: s.projects[0] + "/worktrees/" + first.id.lowercased()))
+        await s.sync.askToRemove(s.repo, from: s.host)
+        withExtendedLifetime(lease) {}
+        lease = nil
+        #expect(s.sync.removal == nil && s.sync.removalProblem?.contains("in use") == true)
+
+        // Clean when asked, changed before the answer: kept.
+        s.sync.removalProblem = nil
+        await s.sync.askToRemove(s.repo, from: s.host)
+        let clean = try #require(s.sync.removal)
+        try s.write("host\n", "a.txt", at: first.path)
+        await s.sync.confirm(clean)
+        #expect(read(first.path + "/a.txt") == "host\n" && s.sync.removalProblem != nil && s.record.approved)
+
+        // Asked again with the change described.
+        await s.sync.askToRemove(s.repo, from: s.host)
+        let changed = try #require(s.sync.removal)
+        #expect(changed.message.contains("1 changed file"))
+        await s.sync.confirm(changed)
+        #expect(!FileManager.default.fileExists(atPath: first.path) && !s.record.approved)
+        #expect(read(s.repo.path + "/a.txt") == "a\n")
+    }
+
     @Test func hostCommitsAndBranchesPause() async throws {
         let s = try await Setup(files: ["a.txt": "a\n", ".gitignore": "*.log\n"])
         defer { s.end() }

@@ -194,13 +194,12 @@ final class HostTask {
     private var processSource: DispatchSourceProcess?
     #endif
 
-    init(spec: RemoteTaskSpec, worktreePath: String, worktreeID: String, home: String,
+    init(spec: RemoteTaskSpec, worktreePath: String, home: String,
          baseEnvironment: [String: String], lease: WorktreeLease) throws {
         let workingDirectory = try Self.resolveWorkingDirectory(spec.cwd, in: worktreePath)
         var environment = baseEnvironment
         environment.merge(spec.env) { $1 }
         environment["PWD"] = workingDirectory
-        environment["PRE_WORKTREE"] = worktreeID
 
         let executable: String
         let argv: [String]

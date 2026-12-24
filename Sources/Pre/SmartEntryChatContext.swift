@@ -294,7 +294,7 @@ extension WorkspaceWindowModel {
         guard let git else {
             return ChatAttachment(kind: .pane, title: "Worktrees", text: "No Git repository open.")
         }
-        let worktrees = git.userWorktrees
+        let worktrees = git.worktrees
         let title = "Worktrees (\(worktrees.count))"
         var lines: [String] = ["Repository root: \(git.root.path)", "Worktrees (\(worktrees.count)):"]
         for wt in worktrees {

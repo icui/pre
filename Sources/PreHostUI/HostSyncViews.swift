@@ -31,6 +31,20 @@ private struct HostSyncReviewPresenter: ViewModifier {
                         Button("OK") {}
                     } message: { Text(sync.retrievalProblem ?? "") }
             }
+            .background {
+                Color.clear
+                    .alert("Remove the Synced Folder on \(sync.removal?.host.name ?? "the Host")?",
+                           isPresented: Binding(get: { sync.removal != nil }, set: { if !$0 { sync.removal = nil } }), presenting: sync.removal) { removal in
+                        Button(removal.folder.isDisposable ? "Remove" : "Remove Anyway", role: .destructive) { Task { await sync.confirm(removal) } }
+                        Button("Cancel", role: .cancel) {}.keyboardShortcut(.defaultAction)
+                    } message: { removal in Text(removal.message) }
+            }
+            .background {
+                Color.clear
+                    .alert("Couldn’t Remove the Synced Folder", isPresented: Binding(get: { sync.removalProblem != nil }, set: { if !$0 { sync.removalProblem = nil } })) {
+                        Button("OK") {}
+                    } message: { Text(sync.removalProblem ?? "") }
+            }
     }
 }
 
@@ -350,6 +364,9 @@ public struct HostSyncMenu: View {
         }
         if !record.held.isEmpty {
             Button(record.held.count == 1 ? "1 File Not Sent…" : "\(record.held.count) Files Not Sent…", action: reviewFiles).disabled(busy != nil)
+        }
+        if record.synced != nil {
+            Button("Remove Synced Folder…", role: .destructive) { Task { await sync.askToRemove(root, from: host) } }.disabled(busy != nil)
         }
     }
 

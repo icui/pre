@@ -17,7 +17,7 @@ import PreExecution
 ///     ~/.pre/projects/<workspace>/project.json               `Metadata`
 ///     ~/.pre/projects/<workspace>/worktrees/<id>.json        each worktree's record (`ManagedWorktrees`)
 ///     <folder>/                                              the synced folder, detached and locked
-///     <folder>-worktrees/<short id>/                         one worktree, detached and locked
+///     <folder>-worktrees/<short id>/                         a separate copy, detached and locked (step 8)
 ///     ~/.pre/server/transfers/<workspace>/<transfer>.bundle  an upload in progress
 ///
 ///     refs/pre/snapshots/<commit>, refs/pre/results/<run>
@@ -256,12 +256,12 @@ final class ProjectStore {
 
     /// The managed worktrees of `workspace`: the shared manager over its records.
     func manager(_ workspace: Identity<Workspace>) throws -> ManagedWorktrees {
-        ManagedWorktrees(project: workspace.value, checkout: try requireCheckout(workspace), containers: [records(workspace)], git: git)
+        ManagedWorktrees(project: workspace.value, checkout: try requireCheckout(workspace), container: records(workspace), git: git)
     }
 
     /// Hold a worktree for something that runs in it.
     func lease(_ worktree: Worktree) -> WorktreeLease? {
-        (try? manager(worktree.workspace))?.record(Self.worktreeID(worktree)).flatMap { WorktreeLease.take(on: $0.stateBase) }
+        (try? manager(worktree.workspace))?.record(Self.worktreeID(worktree)).flatMap { WorktreeLease.take(on: $0.state) }
     }
 
     /// Projects clients sent here, with where each one's synced folder goes.
@@ -284,6 +284,7 @@ final class ProjectStore {
     }
 
     /// Rebuild an imported baseline in a new detached worktree and verify it.
+    // STEP 8 (remote chats): kept on purpose, no caller in the apps yet. Revisit when remote chats are built.
     func prepare(_ worktree: Worktree, snapshot: CommitID) async throws -> PreparedWorktree {
         try await mapped {
             PreparedWorktree(worktree: worktree, path: try await make(worktree, snapshot: snapshot, branch: nil, sync: nil).path)
@@ -304,6 +305,7 @@ final class ProjectStore {
             path = try await place(folder, for: workspace)
             await manager.forgetMissing(at: path)
         } else {
+            // STEP 8 (remote chats): a separate copy, beside the synced folder. See `prepare`.
             let short = folder + "-worktrees/" + id.prefix(8)
             path = HostPaths.exists(short) ? folder + "-worktrees/" + id : short
             guard !HostPaths.exists(path) else { throw ServerFailure.worktreeInUse }
@@ -347,7 +349,7 @@ final class ProjectStore {
                 return SyncedFolder(worktree: try worktree(made, host: host), path: made.path, baseline: snapshot)
             }
             // Held so nothing removes the folder meanwhile. Shells and tasks share it.
-            guard let lease = WorktreeLease.take(on: record.stateBase) else { throw ManagedWorktreeError.inUse(record.id) }
+            guard let lease = WorktreeLease.take(on: record.state) else { throw ManagedWorktreeError.inUse(record.id) }
             defer { withExtendedLifetime(lease) {} }
             try await manager.verify(record)
             let target = try await baseline(snapshot, branch: branch, in: checkout)
@@ -406,7 +408,7 @@ final class ProjectStore {
     }
 
     /// Capture a live worktree's current state as a private snapshot commit without touching its
-    /// HEAD, index, or working files (for explicit builds in an existing agent/terminal worktree).
+    /// HEAD, index, or working files.
     func captureStartingState(at path: String, in workspace: Identity<Workspace>) async throws -> CommitID {
         try await mapped {
             let checkout = try requireCheckout(workspace)
@@ -421,7 +423,7 @@ final class ProjectStore {
     }
 
     /// Lease the worktree for `run` and note the run in its record, before the run starts.
-    /// Refused once the worktree was removed or promoted, on this connection or from a shell.
+    /// Refused once the worktree was removed.
     func begin(_ run: ProcessRunID, label: String, in worktree: Worktree) throws -> WorktreeLease {
         do {
             return try manager(worktree.workspace).begin(run, label: label, in: Self.worktreeID(worktree))
@@ -438,8 +440,7 @@ final class ProjectStore {
         }
     }
 
-    /// The run is over: note it, and keep its worktree for review if anything changed there or
-    /// that can't be told.
+    /// The run is over: note it.
     func end(_ run: ProcessRunID, in worktree: Worktree) async {
         guard let manager = try? manager(worktree.workspace) else { return }
         let id = Self.worktreeID(worktree)
@@ -447,6 +448,8 @@ final class ProjectStore {
         guard let record = manager.record(id) else { return }
         // Changes in the synced folder show up at the next sync.
         guard record.sync == nil else { return await manager.trimRuns(in: id) }
+        // STEP 8 (remote chats): a separate copy waits for review if anything changed there or that
+        // can't be told. Revisit when remote chats are built.
         let changed = try? await manager.changedFiles(in: record)
         if changed?.isEmpty != true { _ = try? manager.update(id) { $0.awaitingReview = true } }
     }
@@ -456,23 +459,8 @@ final class ProjectStore {
         return try await manager(workspace).statuses()
     }
 
-    func keep(_ id: String, _ keep: Bool, in workspace: Identity<Workspace>) async throws {
-        try await mapped {
-            // It's never cleaned up by itself.
-            if try manager(workspace).record(id)?.sync != nil { return }
-            _ = try manager(workspace).update(id) { record in
-                record.kept = keep
-                if !keep { record.openedOutside = false }
-            }
-        }
-    }
-
     func remove(_ id: String, discardingChanges: Bool, in workspace: Identity<Workspace>) async throws {
         try await mapped { try await manager(workspace).remove(id, discardingChanges: discardingChanges) }
-    }
-
-    func promote(_ id: String, branch: String, base: CommitID?, in workspace: Identity<Workspace>) async throws -> String {
-        try await mapped { try await manager(workspace).promote(id, branch: branch, base: base) }
     }
 
     /// Record the worktree's files, including new and deleted ones but not ignored ones or
@@ -506,9 +494,10 @@ final class ProjectStore {
         // Without the project's own metadata nothing here can be told apart, so nothing goes.
         guard var metadata = metadata(workspace), metadata.workspace == workspace.value,
               let manager = try? manager(workspace) else { return }
+        // STEP 8 (remote chats): only separate copies can be here. Revisit when remote chats are built.
         for record in manager.records() where record.sync == nil && record.uses.isEmpty && !active.contains(where: { $0.uuidString.lowercased() == record.id })
             && record.created < now.addingTimeInterval(-Self.idleWorktreeLifetime) {
-            // Refuses anything leased, kept, open elsewhere, awaiting review or changed.
+            // Refuses anything leased, awaiting review or changed.
             try? await manager.remove(record.id, discardingChanges: false)
         }
         // A record that can't be read may need any baseline.

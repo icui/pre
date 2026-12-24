@@ -219,11 +219,10 @@ extension IPadModel {
 
     // MARK: Opening
 
-    func showTerminalOptions(hostID: UUID? = nil, joining: String? = nil) {
+    func showTerminalOptions() {
         guard let root = workspace?.root, let hosts else { return }
         terminalOptions = TerminalOptionsModel(
-            hosts: hosts, hostID: hostID ?? hosts.selected?.id, joining: joining,
-            hasGit: git != nil || hasGitDirectory,
+            hosts: hosts, hostID: hosts.selected?.id, runsLocally: false,
             shown: Set(terminals.sessions.compactMap { $0.host?.run.id }),
             project: {
                 #if canImport(PreGit)
@@ -237,7 +236,7 @@ extension IPadModel {
                 terminalOptions = nil
                 switch choice {
                 case .local: break
-                case .newOnHost(let host, let worktree): newHostTerminal(on: host, inNewWorktree: worktree)
+                case .newOnHost(let host): newHostTerminal(on: host)
                 case .attach(let record, let connection): openHostTerminal(record, over: connection)
                 }
             })
@@ -257,17 +256,17 @@ extension IPadModel {
         hostSync.noteSaved(in: root, root: root, savedPaths: [relative], on: host)
     }
 
-    /// A shell in the synced folder, brought up to date first, or in a new worktree of the saved files.
-    func newHostTerminal(on host: ExecutionHostProfile, inNewWorktree: Bool = false) {
+    /// A shell in the synced folder, brought up to date first.
+    func newHostTerminal(on host: ExecutionHostProfile) {
         guard let root = workspace?.root, let hostSync else { return }
         let project = selectedProject
         Task {
             do {
-                let ready = try await hostSync.ready(inNewWorktree ? .newWorktree : .syncedFolder, for: root, on: host, purpose: .terminal)
+                let ready = try await hostSync.ready(.syncedFolder, for: root, on: host, purpose: .terminal)
                 if git == nil { refreshGit() }
                 do {
                     guard selectedProject == project else { throw CancellationError() }
-                    let record = try await RemoteTerminal.start(in: ready.worktree, path: ready.path, place: inNewWorktree ? .worktree : .syncedFolder,
+                    let record = try await RemoteTerminal.start(in: ready.worktree, path: ready.path, place: .syncedFolder,
                                                                 host: host, over: ready.connection)
                     openHostTerminal(record, over: ready.connection, notice: ready.notice)
                 } catch {

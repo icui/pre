@@ -26,15 +26,6 @@ extension WorkspaceWindowModel {
         newLocalTerminal(in: directory, splitting: edge, asPopup: asPopup)
     }
 
-    /// A shell in a separate copy of the files, on the host this workspace runs on.
-    func newTerminalInNewWorktree() {
-        if case .remote(let hostID, let hostName) = runDestinationPreference.host {
-            newRemoteTerminal(on: hostID, hostName: hostName, inNewWorktree: true)
-        } else {
-            newWorktreeTerminal()
-        }
-    }
-
     func newLocalTerminal(in directory: URL? = nil, splitting edge: MainAreaLayout.Edge? = nil, asPopup: Bool? = nil) {
         guard let folder = directory ?? mainFolder else { NSSound.beep(); return }
         let launch = TerminalLaunch.shell(environment: AppEnvironmentStore.shared.effectiveEnvironment,
@@ -108,18 +99,7 @@ extension WorkspaceWindowModel {
         terminalControllers[id] = controller
         observeChatSelection(controller)
         controller.view.optionAsMetaKey = settings.bool(for: .terminalOptionAsMeta)
-        if let record = ManagedWorktrees.record(at: session.workingDirectory.path),
-           let manager = worktreeManager, record.project == manager.project {
-            let run = ProcessRunID()
-            do {
-                try RunWorktreeLeases.shared.acquire(record, manager: manager, runID: run, label: session.title)
-                controller.isolatedRun = run
-            } catch {
-                presentRunError(title: "Open Terminal", message: error.localizedDescription)
-                closeTerminal(id)
-                return
-            }
-        } else if let root = mainFolder, session.workingDirectory.path == root.path ||
+        if let root = mainFolder, session.workingDirectory.path == root.path ||
             session.workingDirectory.path.hasPrefix(root.path + "/") {
             controller.direct.window = self
         }

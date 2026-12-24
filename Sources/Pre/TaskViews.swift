@@ -77,12 +77,6 @@ struct ConfiguredTaskReadyView: View {
                     .keyboardShortcut(.return, modifiers: .command)
                     .accessibilityIdentifier("PreConfiguredTaskRunButton")
 
-                    if window.git != nil, !task.runsInNewWorktree {
-                        Button("Run in New Worktree") { window.runInNewWorktree(task) }
-                            .buttonStyle(.bordered)
-                            .accessibilityIdentifier("PreConfiguredTaskWorktreeButton")
-                    }
-
                     Button {
                         window.showTasksEditor(scope: task.source, selectingLabel: task.label)
                     } label: {
@@ -139,34 +133,6 @@ struct TaskRunView: View {
         window.problems.problems(for: run.id)
     }
 
-    private func worktreeHelp(_ worktree: RunWorktree, edits: [String]) -> String {
-        let head = worktree.baseline.head.map { "HEAD \($0.value.prefix(9))" } ?? "no commits yet"
-        var text = "\(TerminalSession.abbreviate(worktree.folder))\nBaseline: \(head) with \(worktree.inputs.summary.lowercased())"
-        if !edits.isEmpty { text += "\nEdited: " + edits.prefix(8).joined(separator: ", ") }
-        return text
-    }
-
-    /// Where an isolated run works and what it changed there, with ways to look at it.
-    @ViewBuilder private func worktreeControls(_ worktree: RunWorktree) -> some View {
-        let edits = window.taskWorktreeEdits[run.id]
-        let editText = edits.map { $0.isEmpty ? "no edits" : $0.count == 1 ? "1 edited file" : "\($0.count) edited files" }
-        Menu {
-            Button("Reveal in Finder") { window.revealRunWorktree(worktree) }
-            Button("Open in New Window") { window.openRunWorktree(worktree) }
-            Divider()
-            Button("Discard Worktree…") { window.discardRunWorktree(worktree) }
-                .disabled(run.isRunning)
-        } label: {
-            Label("Worktree \(worktree.id)" + (editText.map { " · \($0)" } ?? ""), systemImage: "arrow.triangle.branch")
-                .font(.caption)
-        }
-        .menuStyle(.button)
-        .buttonStyle(.borderless)
-        .fixedSize()
-        .help(worktreeHelp(worktree, edits: edits ?? []))
-        .accessibilityIdentifier("PreTaskRunWorktree")
-    }
-
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
@@ -178,22 +144,10 @@ struct TaskRunView: View {
                     .truncationMode(.middle)
                     .help("\(run.resolvedCommand)\n\(run.workingDirectory.path)")
                 Spacer(minLength: 8)
-                if let worktree = run.worktree {
-                    worktreeControls(worktree)
-                } else if run.host != .thisMac {
-                    HStack(spacing: 6) {
-                        Label(run.host.displayName, systemImage: "server.rack")
-                            .font(.caption)
-                            .foregroundStyle(.paneSecondary)
-                        if let place = run.placeLabel {
-                            Text(place)
-                                .font(.caption)
-                                .foregroundStyle(run.place?.isLive == true ? .orange : .paneTertiary)
-                                .help(run.place == .joinedWorktree
-                                      ? "Ran in this worktree as it was (starting revision \(run.startSnapshot?.value.prefix(9) ?? "captured"))"
-                                      : "A separate copy of the files as they were")
-                        }
-                    }
+                if run.host != .thisMac {
+                    Label(run.host.displayName, systemImage: "server.rack")
+                        .font(.caption)
+                        .foregroundStyle(.paneSecondary)
                 } else {
                     Text(TerminalSession.abbreviate(run.workingDirectory))
                         .font(.caption)

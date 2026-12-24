@@ -69,7 +69,7 @@ import Testing
         let (owner, line, tree, path) = try await setUp()
         defer { owner.shutdown() }
         let connection = try await line.open(workspace)
-        let record = try await RemoteTerminal.start(in: tree, path: path, place: .worktree, host: host, over: connection)
+        let record = try await RemoteTerminal.start(in: tree, path: path, place: .syncedFolder, host: host, over: connection)
         let (shell, screen) = terminal(record, line, initial: connection)
         shell.resize(columns: 100, rows: 31)
         shell.attach()
@@ -127,7 +127,7 @@ import Testing
         defer { after.close() }
         try await until("released") { !WorktreeLease.isHeld(on: home + "/.pre/projects/\(workspace.value.uuidString.lowercased())/worktrees/\(tree.id.value.uuidString.lowercased())") }
         let status = try #require(try await after.worktrees().first)
-        #expect(status.changedFiles == 1 && status.awaitingReview && status.kept && !status.inUse)
+        #expect(status.changedFiles == 1 && status.awaitingReview && !status.inUse)
         await #expect(throws: HostConnectionError.self) { try await after.call(.removeWorktree(worktree: status.id, discardingChanges: false)) }
     }
 
@@ -139,7 +139,7 @@ import Testing
         guard case .run(let task) = try await connection.call(.start(worktree: tree, task: RemoteTaskSpec(argv: ["/bin/sh", "-c", "echo made > built.txt; sleep 60"]))) else {
             Issue.record("task"); return
         }
-        let record = try await RemoteTerminal.start(in: tree, path: path, place: .worktree, host: host, over: connection)
+        let record = try await RemoteTerminal.start(in: tree, path: path, place: .syncedFolder, host: host, over: connection)
         let (shell, screen) = terminal(record, line, initial: connection)
         shell.attach()
         try await until("attached") { shell.state == .attached }
@@ -177,7 +177,7 @@ import Testing
         let (owner, line, tree, path) = try await setUp()
         defer { owner.shutdown() }
         let connection = try await line.open(workspace)
-        let record = try await RemoteTerminal.start(in: tree, path: path, place: .worktree, host: host, over: connection)
+        let record = try await RemoteTerminal.start(in: tree, path: path, place: .syncedFolder, host: host, over: connection)
         let (shell, screen) = terminal(record, line, initial: connection)
         shell.attach()
         try await until("attached") { shell.state == .attached }

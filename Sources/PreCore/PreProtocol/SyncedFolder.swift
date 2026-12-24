@@ -99,17 +99,10 @@ public struct HostReplacement: Codable, Equatable, Sendable {
     }
 }
 
-/// What kind of folder on a host a task or shell works in.
+/// What kind of folder on a host a shell works in.
 public enum HostPlace: String, Codable, Equatable, Hashable, Sendable {
     /// The workspace's synced folder, the default.
     case syncedFolder
-    /// A separate copy made from the files as they were.
-    case worktree
-    /// An existing copy, used as it was.
-    case joinedWorktree
     /// One of the host's own folders. Local files aren't sent to it.
     case hostFolder
-
-    /// Its files never came from this device's version, so reported lines may not match.
-    public var isLive: Bool { self == .joinedWorktree || self == .hostFolder }
 }

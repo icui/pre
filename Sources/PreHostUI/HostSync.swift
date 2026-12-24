@@ -87,6 +87,25 @@ public final class HostSyncRetrieval: Identifiable {
     }
 }
 
+/// A synced folder the person may remove from a host, as it was when they were asked.
+@MainActor
+public final class HostSyncRemoval {
+    let project: Identity<Workspace>
+    let folder: ManagedWorktreeStatus
+    let host: ExecutionHostProfile
+
+    init(project: Identity<Workspace>, folder: ManagedWorktreeStatus, host: ExecutionHostProfile) {
+        self.project = project
+        self.folder = folder
+        self.host = host
+    }
+
+    var message: String {
+        (folder.isDisposable ? "It has no changes of its own." : "\(folder.summary). Everything in it is deleted.")
+            + " Your files here stay as they are. The next task or terminal asks where to put it and makes it again, without build caches.\n\n\(folder.path)"
+    }
+}
+
 /// Keeps one workspace's synced folders in step with its files (Mac and iPad). A sync asks for
 /// what it needs the first time, then sends only what was agreed to. Files changed on the host stay
 /// as they are there unless the person retrieves them or replaces exactly what they were shown.
@@ -96,6 +115,7 @@ public final class HostSync: ObservableObject {
     public enum Target: Sendable {
         case syncedFolder
         /// A separate copy of the files as they are now.
+        // STEP 8 (remote chats): kept on purpose, no caller in the apps yet. Revisit when remote chats are built.
         case newWorktree
     }
 
@@ -144,6 +164,9 @@ public final class HostSync: ObservableObject {
     @Published public var retrieval: HostSyncRetrieval?
     /// Why Retrieve Changes couldn't open.
     @Published public var retrievalProblem: String?
+    @Published public var removal: HostSyncRemoval?
+    /// Why the synced folder couldn't be removed.
+    @Published public var removalProblem: String?
     /// What's happening now, by host.
     @Published public private(set) var activity: [UUID: String] = [:]
     @Published private var store: HostSyncStore
@@ -299,7 +322,7 @@ public final class HostSync: ObservableObject {
                 }
                 let ready: Ready
                 switch target {
-                case .newWorktree:
+                case .newWorktree: // STEP 8 (remote chats): see `Target.newWorktree`.
                     activity[host.id] = "Making a worktree…"
                     let made = try await connection.prepare(Worktree(workspace: project, host: Identity(host.id)), baseline: baseline)
                     ready = Ready(connection: connection, worktree: made.worktree, path: made.path, baseline: baseline, root: root, hostFiles: [], notice: nil)
@@ -501,6 +524,31 @@ public final class HostSync: ObservableObject {
 
     // MARK: Removing
 
+    /// Remove Synced Folder: look at it, then ask with what would be lost.
+    public func askToRemove(_ workspace: URL, from host: ExecutionHostProfile) async {
+        do {
+            let root = try await git.repositoryRoot(workspace)
+            guard let project = HostProjectIDs.known(for: root, in: projectsURL) else { return }
+            let list = try await HostWorktreeSource(host: host, backend: hosts.backend) { project }.list()
+            guard let folder = list.first(where: \.isSyncedFolder) else {
+                // Already gone there. Forget it here too.
+                return try await removeSyncedFolder(of: project, on: host)
+            }
+            if let problem = folder.problem { throw GitSnapshot.Failure.refused("\(problem) \(folder.path)") }
+            guard !folder.inUse else {
+                throw GitSnapshot.Failure.refused("It’s in use. Stop its tasks and close its terminals first. \(folder.path)")
+            }
+            removal = HostSyncRemoval(project: project, folder: folder, host: host)
+        } catch { removalProblem = error.localizedDescription }
+    }
+
+    /// Only what the question described may be deleted: a folder that was clean then and has
+    /// changes now is refused.
+    func confirm(_ removal: HostSyncRemoval) async {
+        do { try await removeSyncedFolder(of: removal.project, on: removal.host, discardingChanges: !removal.folder.isDisposable) }
+        catch { removalProblem = error.localizedDescription }
+    }
+
     /// This workspace's hosts with a synced folder. Ask before the workspace's folder is deleted.
     public func syncedHosts(root: URL) -> (project: Identity<Workspace>, hosts: [ExecutionHostProfile])? {
         guard let project = HostProjectIDs.known(for: root, in: projectsURL) else { return nil }
@@ -510,11 +558,11 @@ public final class HostSync: ObservableObject {
     }
 
     /// Remove a project's synced folder. The host keeps one that's in use or has changes of its own,
-    /// which is thrown as the reason.
-    public func removeSyncedFolder(of project: Identity<Workspace>, on host: ExecutionHostProfile) async throws {
+    /// which is thrown as the reason, unless `discardingChanges`.
+    public func removeSyncedFolder(of project: Identity<Workspace>, on host: ExecutionHostProfile, discardingChanges: Bool = false) async throws {
         let source = HostWorktreeSource(host: host, backend: hosts.backend) { project }
         if let folder = try await source.list().first(where: \.isSyncedFolder) {
-            do { try await source.remove(folder.id, discardingChanges: false) } catch HostConnectionError.failure(.worktreeHasWork) {
+            do { try await source.remove(folder.id, discardingChanges: discardingChanges) } catch HostConnectionError.failure(.worktreeHasWork) {
                 throw GitSnapshot.Failure.refused("Files were changed there. They’re in \(folder.path).")
             }
         }

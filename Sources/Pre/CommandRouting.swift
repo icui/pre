@@ -48,7 +48,6 @@ extension WorkspaceWindowModel {
         case .openFolder: return chooseMainFolder != nil
         case .addReference, .newTerminal, .newTerminalWithOptions, .showTerminal, .findInFiles, .showHistory, .editWorkspaceTasks, .createExampleTasks:
             return mainFolder != nil
-        case .newTerminalInNewWorktree: return mainFolder != nil && git != nil
         case .clearTerminal, .clearTerminalScrollback: return terminalFocused ?? (focusedTerminal != nil)
         case .compare: return comparisonEntry != nil
         case .restoreDefaultEntries: return canRestoreDefaultEntries
@@ -141,7 +140,6 @@ struct ContextCommands: Commands {
             RunOnMenu(window: window)
             Divider()
             windowCommandButton(.newTerminal, window)
-            windowCommandButton(.newTerminalInNewWorktree, window)
             windowCommandButton(.newTerminalWithOptions, window)
             windowCommandButton(.showTerminal, window)
             Divider()
@@ -163,12 +161,25 @@ struct ContextCommands: Commands {
     }
 }
 
-@MainActor
+@MainActor @ViewBuilder
 func contextButtons(_ commands: [EditorCommand], _ window: WorkspaceWindowModel?) -> some View {
-    ForEach(commands, id: \.self) { command in
-        Button(command.descriptor.title) { window?.runContextCommand(command, entry: window?.selectedEntry) }
-            .commandShortcut(command, window?.commands ?? CommandRegistry())
-            .disabled(window?.available(command, entry: window?.selectedEntry) != true)
+    if let window {
+        ForEach(commands, id: \.self) { ContextButton(command: $0, window: window) }
+    } else {
+        ForEach(commands, id: \.self) { Button($0.descriptor.title) {}.disabled(true) }
+    }
+}
+
+/// Observes the window itself: a menu doesn't update the rows of a `ForEach` whose list stays the
+/// same, so they would keep the state from before the repository loaded.
+private struct ContextButton: View {
+    let command: EditorCommand
+    @ObservedObject var window: WorkspaceWindowModel
+
+    var body: some View {
+        Button(command.descriptor.title) { window.runContextCommand(command, entry: window.selectedEntry) }
+            .commandShortcut(command, window.commands)
+            .disabled(!window.available(command, entry: window.selectedEntry))
     }
 }
 
@@ -197,7 +208,6 @@ extension WorkspaceWindowModel {
         case .settings: showSettings(asPopup: asPopup)
         case .addReference: WorkspaceRegistry.shared.chooseReferences(for: self)
         case .newTerminal: newTerminal(asPopup: asPopup)
-        case .newTerminalInNewWorktree: newTerminalInNewWorktree()
         case .newTerminalWithOptions: showTerminalOptions()
         case .newChat: newChat(asPopup: asPopup)
         case .toggleVoiceMode:

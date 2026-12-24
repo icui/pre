@@ -110,7 +110,6 @@ final class WorkspaceWindowModel: ObservableObject {
     @Published var showResolvedReviewComments = false
     /// Inline New Worktree form state for the Worktrees view (PLAN step 15).
     let worktreeCreationState = WorktreeCreationState()
-    let executionWorktrees = ExecutionWorktreesState()
     /// Opens a folder in its own window (or focuses its existing window), injected from SwiftUI environment.
     var chooseMainFolder: (() -> Void)?
     var expandPresentedPopup: (() -> Void)?
@@ -210,8 +209,6 @@ final class WorkspaceWindowModel: ObservableObject {
     /// Keeps this workspace's synced folders on hosts up to date.
     let hostSync = HostSync(hosts: ExecutionHostsModel.shared, git: .system, folder: AppSupport.folder())
     @Published var terminalOptions: TerminalOptionsModel?
-    /// Files each worktree build entry's last run changed relative to its baseline.
-    @Published var taskWorktreeEdits: [SmartEntry.ID: [String]] = [:]
     var directWorktrees: [URL: Worktree] = [:]
     var taskControllers: [SmartEntry.ID: TerminalController] = [:]
     var paneFindControllers: [PaneFindRegistrationKey: any FindBarController] = [:]
@@ -2737,7 +2734,7 @@ enum SidebarSource {
         if let fixture = SidebarFixture(rawValue: name) { return fixture.entries }
         let gitEntries: [SmartEntry] = git.map { repo in
             var result = [repo.changes]
-            if repo.userWorktrees.count > 1 || !repo.managedWorktreePaths.isEmpty || folders.isWorktreesShown {
+            if repo.worktrees.count > 1 || folders.isWorktreesShown {
                 result.append(repo.worktreesEntry)
             }
             if folders.isGitHubShown {

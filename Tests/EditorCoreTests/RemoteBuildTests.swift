@@ -62,7 +62,7 @@ struct RemoteBuildTests {
         return (output, outcome)
     }
 
-    // MARK: Explicit live worktree build preserves agent edits and captures starting revision
+    // MARK: Capturing a starting revision preserves edits made on the host
 
     @Test func explicitLiveWorktreeBuildPreservesEditsAndCapturesStartSnapshot() async throws {
         try FileManager.default.createDirectory(atPath: home, withIntermediateDirectories: true)
@@ -86,7 +86,6 @@ struct RemoteBuildTests {
         try Data("agent-edit\n".utf8).write(to: URL(fileURLWithPath: prepared.path + "/main.txt"))
         try Data("agent-new\n".utf8).write(to: URL(fileURLWithPath: prepared.path + "/agent.txt"))
 
-        // Start a build directly in the existing worktree via a fresh ServerOwner (simulating live join).
         let starting = try await store.captureStartingState(at: prepared.path, in: workspace)
         #expect(starting != baseline.snapshot)
         // Verify agent edits were never cleaned or reset.
@@ -151,7 +150,7 @@ struct RemoteBuildTests {
             command: "sleep 30 & echo $! > '\(pidFile)'; echo ready; wait",
             shell: true
         )
-        let task = try HostTask(spec: spec, worktreePath: dir.path, worktreeID: "wt1", home: home,
+        let task = try HostTask(spec: spec, worktreePath: dir.path, home: home,
                                 baseEnvironment: env, lease: lease)
         var stdout = ""
         var outcome: ProcessOutcome?
@@ -174,7 +173,7 @@ struct RemoteBuildTests {
         }
     }
 
-    // MARK: Review regression tests (shell args, separate worktrees, live startSnapshot, stubborn child escalation, HostTaskStore)
+    // MARK: Review regression tests (shell args, separate worktrees, startSnapshot, stubborn child escalation, HostTaskStore)
 
     @Test func reviewRegressionsShellArgsReservationLiveSnapshotAndEscalation() async throws {
         try FileManager.default.createDirectory(atPath: home, withIntermediateDirectories: true)
@@ -191,7 +190,7 @@ struct RemoteBuildTests {
         // 1. Remote shell: true task passes args through (matching local TaskResolver).
         do {
             let spec = RemoteTaskSpec(label: "echo-args", command: "printf '%s|%s'", args: ["one", "two three"], shell: true)
-            let task = try HostTask(spec: spec, worktreePath: dir.path, worktreeID: "wt1", home: home,
+            let task = try HostTask(spec: spec, worktreePath: dir.path, home: home,
                                     baseEnvironment: env, lease: lease)
             var out = ""
             var done: ProcessOutcome?
@@ -211,7 +210,7 @@ struct RemoteBuildTests {
                 command: "(trap '' TERM; sleep 30) >/dev/null 2>&1 & echo $! > '\(pidFile)'; echo ready; sleep 5",
                 shell: true
             )
-            var task: HostTask? = try HostTask(spec: spec, worktreePath: dir.path, worktreeID: "wt1", home: home,
+            var task: HostTask? = try HostTask(spec: spec, worktreePath: dir.path, home: home,
                                                baseEnvironment: env, lease: lease)
             var out = ""
             var done: ProcessOutcome?
@@ -232,7 +231,7 @@ struct RemoteBuildTests {
             #expect(kill(childPID, 0) != 0 && errno == ESRCH)
         }
 
-        // 3 & 4. Separate worktrees for two devices + live build startSnapshot via ServerOwner.
+        // 3 & 4. Separate worktrees for two devices + startSnapshot via ServerOwner.
         let workspace = Identity<Workspace>()
         let repo = try await makeRepo("rev-proj", files: ["file.txt": "v1\n"])
         let b1 = try await GitTransfer.capture(try await GitTransfer.preview(workspace: repo))
@@ -286,24 +285,22 @@ struct RemoteBuildTests {
         #expect(try String(contentsOfFile: prep1.path + "/file.txt", encoding: .utf8) == "v1\n")
         #expect(try String(contentsOfFile: prep2.path + "/file.txt", encoding: .utf8) == "v2\n")
 
-        // Edit prep1 in place (simulating a joined terminal/agent edit), then start with live: true.
-        // ServerOwner already cached prep1 in `checkouts`, but live: true must capture a fresh startSnapshot!
-        try Data("live-agent-edit\n".utf8).write(to: URL(fileURLWithPath: prep1.path + "/file.txt"))
-        guard case .run(let liveInfo) = try await rpc(c1, 5, .start(worktree: prep1.worktree, task: RemoteTaskSpec(label: "check", command: "cat", args: ["file.txt"]), live: true), instance: info1.instance) else {
-            Issue.record("live start failed"); return
+        // A freshly prepared copy starts from what was sent.
+        guard case .run(let startInfo) = try await rpc(c1, 5, .start(worktree: prep1.worktree, task: RemoteTaskSpec(label: "check", command: "cat", args: ["file.txt"])), instance: info1.instance) else {
+            Issue.record("start failed"); return
         }
-        #expect(liveInfo.startSnapshot != nil && liveInfo.startSnapshot != b1.snapshot)
-        #expect(try String(contentsOfFile: prep1.path + "/file.txt", encoding: .utf8) == "live-agent-edit\n")
+        #expect(startInfo.startSnapshot == b1.snapshot)
+        #expect(try String(contentsOfFile: prep1.path + "/file.txt", encoding: .utf8) == "v1\n")
 
         // 5. HostTaskStore round-trip persistence & rerun replacement cleanup.
         let storeURL = URL(fileURLWithPath: home + "/HostTasks.json")
         var taskStore = HostTaskStore()
-        let record1 = HostTaskRecord(hostID: UUID(), hostName: "nuc", instance: info1.instance, run: liveInfo.run,
-                                     worktreePath: prep1.path, label: "check", command: "cat file.txt", place: .worktree)
+        let record1 = HostTaskRecord(hostID: UUID(), hostName: "nuc", instance: info1.instance, run: startInfo.run,
+                                     worktreePath: prep1.path, label: "check", command: "cat file.txt")
         taskStore.add(record1, for: "/tmp/proj")
         let rerun = ExecutionRun(id: ProcessRunID(), worktree: prep1.worktree, kind: .task)
         let record2 = HostTaskRecord(hostID: record1.hostID, hostName: "nuc", instance: info1.instance, run: rerun,
-                                     worktreePath: prep1.path, label: "check", command: "cat file.txt", place: .worktree)
+                                     worktreePath: prep1.path, label: "check", command: "cat file.txt")
         taskStore.remove(record1.run.id, for: "/tmp/proj")
         taskStore.add(record2, for: "/tmp/proj")
         try taskStore.save(to: storeURL)
@@ -315,7 +312,7 @@ struct RemoteBuildTests {
             try await Task.sleep(for: .milliseconds(25))
         }
         #expect(owner.status(asking: nil).unfetchedResults == 1)
-        _ = try await rpc(c1, 6, .stop(run: liveInfo.run.id), instance: info1.instance)
+        _ = try await rpc(c1, 6, .stop(run: startInfo.run.id), instance: info1.instance)
         #expect(owner.status(asking: nil).unfetchedResults == 0)
 
         // 7. RemoteTask.stop() while offline returns an error instead of falsely succeeding.
@@ -327,7 +324,7 @@ struct RemoteBuildTests {
 
         // Closing an active build disconnects before the result arrives. No second acknowledgement is needed.
         let slow = RemoteTaskSpec(label: "slow", command: "sleep", args: ["30"])
-        guard case .run(let running) = try await rpc(c2, 5, .start(worktree: prep2.worktree, task: slow, live: false),
+        guard case .run(let running) = try await rpc(c2, 5, .start(worktree: prep2.worktree, task: slow),
                                                      instance: info2.instance) else {
             Issue.record("slow start failed"); return
         }
@@ -347,7 +344,7 @@ struct RemoteBuildTests {
     /// `PRE_LIVE_HOSTS=1 PRE_LIVE_ALIAS=localhost|nuc scripts/test.sh --filter liveRemoteBuildMatrix`
     /// Exercises real compiler incremental rebuilds (first, unchanged, 1-file), source commit
     /// inspection without GitHub, cancellation, command changes, concurrent builds, host edit
-    /// protection, explicit live worktree build, lost start reply reconciliation, and warm
+    /// protection, lost start reply reconciliation, and warm
     /// startup timing. Cleans up all remote state on exit.
     @Test(.enabled(if: ProcessInfo.processInfo.environment["PRE_LIVE_HOSTS"] == "1"), .timeLimit(.minutes(5)))
     func liveRemoteBuildMatrix() async throws {
@@ -463,14 +460,7 @@ struct RemoteBuildTests {
                 _ = try await connection.startTask(p3.worktree, task: RemoteTaskSpec(label: "bad", command: "definitely-not-a-real-binary-xyz"))
             }
 
-            // 8. Explicit live worktree build: agent edit in place survives and is built.
-            _ = try await remote("printf '#include \"helper.h\"\\nint helper_value(void) { return 99; }\\n' > '\(pConcurrent.path)/helper.c'")
-            let liveRun = try await connection.startTask(pConcurrent.worktree, task: RemoteTaskSpec(label: "live", command: "make && ./build/app", shell: true))
-            let (liveOut, liveRes) = try await waitForFinish(connection, run: liveRun.run.id)
-            #expect(liveRes == .exited(0) && liveOut.contains("val=99"))
-            #expect(try await remote("cat '\(pConcurrent.path)/helper.c'").contains("return 99"))
-
-            // 9. A host edit in the synced folder stays while other files go, until it's replaced.
+            // 8. A host edit in the synced folder stays while other files go, until it's replaced.
             _ = try await remote("echo '// host' >> '\(p1.path)/main.c'")
             try Data("#include \"helper.h\"\nint helper_value(void) { return 43; }\n".utf8).write(to: repo.appending(path: "helper.c"))
             let b3 = try await GitTransfer.capture(try await GitTransfer.preview(workspace: repo))
@@ -484,7 +474,7 @@ struct RemoteBuildTests {
             #expect(try await remote("ls '\(p1.path)/build'").contains("main.o"))
             let pClean = p1
 
-            // 10. Lost start reply reconciliation without duplicate build.
+            // 9. Lost start reply reconciliation without duplicate build.
             let opKey = UUID()
             let counterFile = pClean.path + "/.build/count"
             _ = try await remote("mkdir -p '\(pClean.path)/.build' && rm -f '\(counterFile)'")

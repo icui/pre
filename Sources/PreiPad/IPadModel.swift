@@ -107,7 +107,6 @@ final class IPadModel: ObservableObject {
     }
     /// Keeps projects' synced folders on hosts up to date.
     private(set) var hostSync: HostSync?
-    @Published var hostWorktrees: IPadHostWorktrees?
     /// Nil until remote builds: runs end with an explanation (`PendingHostRunner`).
     var taskRunner: IPadTaskRunner? = FixtureTaskRunner.requested()
 
@@ -137,11 +136,6 @@ final class IPadModel: ObservableObject {
                 if try await hostSync.reviewHeldFiles(root, on: host) { syncNow(on: host) }
             } catch { message = "Couldn’t read the files: \(error.localizedDescription)" }
         }
-    }
-
-    func showHostWorktrees() {
-        guard let root = workspace?.root, let hosts else { return }
-        hostWorktrees = IPadHostWorktrees(folder: root, hosts: hosts)
     }
 
     func unsavedDrafts(in root: URL) -> [String: Data] {
@@ -662,7 +656,7 @@ final class IPadModel: ObservableObject {
     /// Window commands the iPad offers, with the Mac's titles and shortcuts.
     static let menuCommands: [EditorCommand] = [
         .save, .togglePreview, .close, .closeSplit, .expandPopup, .splitRight, .splitLeft, .splitAbove, .splitBelow,
-        .resetSplitSizes, .newTerminalInNewWorktree, .newTerminalWithOptions, .findInFiles, .settings, .userGuide, .quickStart
+        .resetSplitSizes, .newTerminalWithOptions, .findInFiles, .settings, .userGuide, .quickStart
     ]
 
     func available(_ command: EditorCommand) -> Bool {
@@ -677,7 +671,6 @@ final class IPadModel: ObservableObject {
         case .expandPopup: return area.popup != nil
         case .splitRight, .splitLeft, .splitAbove, .splitBelow: return workspace != nil
         case .resetSplitSizes: return !layout.splitFractions.isEmpty
-        case .newTerminalInNewWorktree: return workspace != nil && git != nil && hosts?.selected != nil
         case .newTerminalWithOptions, .findInFiles, .settings, .unifiedInput, .userGuide, .quickStart: return workspace != nil
         default: return false
         }
@@ -702,7 +695,6 @@ final class IPadModel: ObservableObject {
         case .resetSplitSizes:
             withAnimation(reduceMotion ? nil : Motion.spring) { area.resetAllSplitFractions() }
         case .unifiedInput: setShowingCommands(true)
-        case .newTerminalInNewWorktree: if let host = hosts?.selected { newHostTerminal(on: host, inNewWorktree: true) }
         case .newTerminalWithOptions: showTerminalOptions()
         case .findInFiles: open(.find())
         case .settings: open(.settings())

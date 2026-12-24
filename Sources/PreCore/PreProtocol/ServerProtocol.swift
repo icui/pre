@@ -8,7 +8,7 @@ import Foundation
 /// every release must keep their wire shape unchanged, because a new bridge uses them to judge
 /// an owner from another release before anything else is negotiated.
 public enum ServerProtocol {
-    public static let version = 19
+    public static let version = 20
     public static let serverVersion = "0.5.0-dev"
     /// Largest `upload` chunk, so every line stays under the owner's 4 MB limit.
     public static let maxChunk = 1024 * 1024
@@ -80,6 +80,7 @@ public struct ServerRequest: Codable, Equatable, Sendable {
         case checkFolder(path: String)
         /// Rebuild an imported baseline's HEAD, staged state and working files in an isolated
         /// checkout for `worktree`, and verify them before replying `prepared`.
+        // STEP 8 (remote chats): kept on purpose, no caller in the apps yet. Revisit when remote chats are built.
         case prepare(worktree: Worktree, snapshot: CommitID)
         /// This workspace's synced folder as it is, or nil before its first sync.
         case syncedFolder(host: Identity<ExecutionHost>)
@@ -89,10 +90,9 @@ public struct ServerRequest: Codable, Equatable, Sendable {
         /// exactly those versions. Nothing is written after a commit or branch switch there, or
         /// when HEAD or `branch` (the client's) changed while a file differs on both sides.
         case syncFolder(host: Identity<ExecutionHost>, snapshot: CommitID, branch: String?, replacing: HostReplacement)
-        /// Start a noninteractive task in a verified managed worktree (either freshly prepared or
-        /// an existing live worktree). When `live` is true, the host always verifies the worktree
-        /// and captures its current starting revision without using any cached preparation snapshot.
-        case start(worktree: Worktree, task: RemoteTaskSpec, live: Bool = false)
+        /// Start a noninteractive task in a verified managed worktree. Unless it was just synced or
+        /// prepared, the host captures its current state as the starting revision.
+        case start(worktree: Worktree, task: RemoteTaskSpec)
         /// Open the account's login shell on a terminal in one of this workspace's managed
         /// worktrees, exactly as the worktree is. It runs until it exits or is stopped, whether or
         /// not anyone is attached.
@@ -126,16 +126,11 @@ public struct ServerRequest: Codable, Equatable, Sendable {
         case readClone
         /// This workspace's managed worktrees, with the runs that used each and what holds it.
         case worktrees
-        /// Keep a worktree until it's removed on purpose, or release it (Keep, and any hold from
-        /// opening it in another app on the host).
+        /// Its text changes since the last sync, or those a run left.
         case reviewWorktree(worktree: String, run: ProcessRunID?)
-        case keepWorktree(worktree: String, keep: Bool)
-        /// Delete a worktree and its files. Refused while it's in use or held and, unless
+        /// Delete a worktree and its files. Refused while it's in use and, unless
         /// `discardingChanges`, when it holds anything worth keeping (`worktreeHasWork`).
         case removeWorktree(worktree: String, discardingChanges: Bool)
-        /// Turn a worktree into an ordinary one on the host, on a new branch at `base`, which must
-        /// still be its HEAD.
-        case promoteWorktree(worktree: String, branch: String, base: CommitID?)
     }
 
     public init(id: Int, op: Operation, operationID: UUID = UUID(), instance: UUID? = nil) {
@@ -344,7 +339,7 @@ public enum ServerFailure: Error, Codable, Equatable, Sendable {
     /// The worktree already has a checkout or a run; a retried request never starts a second one.
     case worktreeInUse
     case git(message: String)
-    /// The worktree holds changes, a review or a Keep that only a confirmed removal may delete.
+    /// The worktree holds changes or a review that only a confirmed removal may delete.
     case worktreeHasWork(message: String)
     /// The synced folder can't be where it was meant to go. Nothing was made.
     case folderUnavailable(message: String)
@@ -374,12 +369,11 @@ public enum ServerMessage: Codable, Equatable, Sendable {
         case agentProfiles(list: [HostAgentProfile])
         case commits(list: [CommitID])
         case project(HostProject)
+        /// STEP 8 (remote chats): answers `prepare`.
         case prepared(PreparedWorktree)
         case syncedFolder(SyncedFolder?)
         case worktrees(list: [ManagedWorktreeStatus])
-        /// Where a promoted worktree went.
         case worktreeChanges(WorktreeChanges)
-        case promoted(path: String)
         case ok
         case failure(reason: ServerFailure)
     }

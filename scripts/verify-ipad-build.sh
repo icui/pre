@@ -3,7 +3,7 @@
 # (PRE_LIVE_ALIAS, default nuc): starts a build, disconnects (terminates app) while running, edits
 # locally while offline, relaunches and retrieves the same run, verifies stale diagnostic warning
 # (never silently jumps), verifies unchanged local Git HEAD, reruns in the same synced folder, checks
-# host edits, conflicts, retrieval, New Worktree, held files and automatic transfer of committed history (step 50), verifies Stop on a slow task, and verifies hostless local editing/Git.
+# host edits, conflicts, retrieval, held files and automatic transfer of committed history (step 50), verifies Stop on a slow task, and verifies hostless local editing/Git.
 set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 export DEVELOPER_DIR="${PRE_XCODE_DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
@@ -99,7 +99,7 @@ until_ "relaunch recovered same run and marked diagnostic stale" \
     "'task:Check' in r and r['task:Check']['runID'] == '$RUN1_ID' and r['task:Check']['state'] == 'exited(0)' and any(p['isStale'] and p['line'] == 2 for p in r['task:Check']['problems'])"
 tell "open_problem"
 until_ "opening stale diagnostic shows warning instead of jumping silently" \
-    "s.get('stalePrompt') == 'Sources/App.swift:2:live=false'"
+    "s.get('stalePrompt') == 'Sources/App.swift:2'"
 tell "confirm_stale"
 until_ "confirming stale prompt opens local file" \
     "s.get('stalePrompt') is None and (s.get('activeEntry') or '').endswith('Sources/App.swift')"
@@ -112,7 +112,7 @@ until_ "local Git HEAD unchanged and only App.swift modified" \
 tell "rerun Check"
 until_ "rerun built the local edit in the same folder" \
     "'task:Check' in r and r['task:Check']['runID'] != '$RUN1_ID' and r['task:Check']['state'] == 'exited(0)' and r['task:Check']['place'] == 'syncedFolder' and 'let edited = true' in r['task:Check']['output']"
-FOLDER="$(python3 -I -c 'import json,sys; print([x for x in json.load(open(sys.argv[1]))["runs"] if x["entry"]=="task:Check"][0]["worktreePath"])' "$PROBE/build.json")"
+FOLDER="$(python3 -I -c 'import json,sys; print([x for x in json.load(open(sys.argv[1]))["runs"] if x["entry"]=="task:Check"][0]["folder"])' "$PROBE/build.json")"
 check() { if on "$2"; then echo "PASS $1"; else echo "FAIL $1"; exit 1; fi; }
 SGIT() { git -C "$SAMPLE" -c user.name=Probe -c user.email=probe@pre.local "$@"; }
 
@@ -176,9 +176,6 @@ check "deleted file reached the host in history" "git -C '$FOLDER' cat-file -e $
 check "one synced folder on the host" "test '$FOLDER' = ~/pre-ipad-probe && ! test -e ~/pre-ipad-probe-worktrees"
 HEAD_BEFORE="$(SGIT rev-parse HEAD)"
 
-# 5d. New Worktree is a separate copy.
-tell "run_worktree Check"
-until_ "a run in a new worktree" "r['task:Check']['place'] == 'worktree' and r['task:Check']['worktreePath'] != '$FOLDER' and r['task:Check']['state'] == 'exited(0)'"
 # 6. Verify Stop cancels a running build on the host.
 tell "run Slow"
 until_ "Slow asks for approval" "s.get('prompt') == 'approve:Slow'"

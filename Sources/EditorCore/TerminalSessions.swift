@@ -113,7 +113,7 @@ public struct TerminalSession: Identifiable, Equatable, Sendable {
     public var title: String
     /// The folder the terminal started in, shown as the row's detail. For a host terminal, a path there.
     public let workingDirectory: URL
-    /// Set for a shell in an execution copy on a host. That host's Pre Server owns it.
+    /// Set for a shell on a host. That host's Pre Server owns it.
     public var host: HostTerminalRecord?
     public var state: State
     /// The command line of a command terminal (`$ swift build`); nil for an interactive shell.
@@ -125,8 +125,9 @@ public struct TerminalSession: Identifiable, Equatable, Sendable {
         case .busy: .running
         case .exited(let code): .exited(code: code)
         }
-        return SmartEntry(id: id, kind: .terminal, title: title,
-                          detail: host.map { String($0.worktreeID.prefix(8)) } ?? TerminalSession.abbreviate(workingDirectory),
+        // An untitled host terminal is already named after its host.
+        let place = host.map { title.hasPrefix($0.hostName) ? nil : $0.hostName } ?? TerminalSession.abbreviate(workingDirectory)
+        return SmartEntry(id: id, kind: .terminal, title: title, detail: place,
                           badge: badge, isPersistent: true)
     }
 

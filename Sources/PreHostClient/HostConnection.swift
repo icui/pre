@@ -395,6 +395,7 @@ public final class HostConnection {
     }
 
     /// Rebuild a sent baseline in an isolated worktree on the host, verified there.
+    // STEP 8 (remote chats): kept on purpose, no caller in the apps yet. Revisit when remote chats are built.
     public func prepare(_ worktree: Worktree, baseline: GitBaseline) async throws -> PreparedWorktree {
         guard case .prepared(let prepared) = try await performOnce(.prepare(worktree: worktree, snapshot: baseline.snapshot)) else {
             throw HostConnectionError.unexpected("prepare")
@@ -422,8 +423,8 @@ public final class HostConnection {
 
     /// Start a noninteractive task in a verified worktree on the host. A lost start reply is
     /// reconciled via `lookup` so a duplicate build is never started.
-    public func startTask(_ worktree: Worktree, task: RemoteTaskSpec, live: Bool = false) async throws -> RunInfo {
-        guard case .run(let info) = try await performOnce(.start(worktree: worktree, task: task, live: live)) else {
+    public func startTask(_ worktree: Worktree, task: RemoteTaskSpec) async throws -> RunInfo {
+        guard case .run(let info) = try await performOnce(.start(worktree: worktree, task: task)) else {
             throw HostConnectionError.unexpected("start")
         }
         return info
@@ -433,14 +434,6 @@ public final class HostConnection {
     public func worktrees() async throws -> [ManagedWorktreeStatus] {
         guard case .worktrees(let list) = try await call(.worktrees) else { throw HostConnectionError.unexpected("worktrees") }
         return list
-    }
-
-    /// Turn a managed worktree into an ordinary one on the host. Returns its new path there.
-    public func promote(_ worktree: String, branch: String, base: CommitID?) async throws -> String {
-        guard case .promoted(let path) = try await call(.promoteWorktree(worktree: worktree, branch: branch, base: base)) else {
-            throw HostConnectionError.unexpected("promoteWorktree")
-        }
-        return path
     }
 
     private var lastError: String {

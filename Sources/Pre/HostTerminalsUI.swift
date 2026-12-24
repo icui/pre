@@ -5,8 +5,7 @@ import PreHostUI
 import PreWorkspaceUI
 import SwiftUI
 
-/// Terminals in execution copies (step 4): the options sheet, shells on hosts that outlive this
-/// window, and shells in this Mac's worktrees.
+/// Terminals on hosts (step 4): the options sheet, and shells that outlive this window.
 extension WorkspaceWindowModel {
     private static let hostTerminalsURL = HostTerminalStore.url(in: AppSupport.folder())
 
@@ -22,18 +21,15 @@ extension WorkspaceWindowModel {
         }
     }
 
-    /// `hostID` and `joining` preselect a host and one of its worktrees.
-    func showTerminalOptions(hostID: UUID? = nil, joining: String? = nil) {
+    func showTerminalOptions() {
         guard let mainFolder else { NSSound.beep(); return }
         let preferred: UUID? = if case .remote(let id, _) = runDestinationPreference.host { id } else { nil }
         let hosts = ExecutionHostsModel.shared
         terminalOptions = TerminalOptionsModel(
             hosts: hosts,
-            hostID: hostID ?? preferred.flatMap { id in hosts.list.hosts.contains { $0.id == id } ? id : nil },
-            joining: joining,
-            hasGit: git != nil,
+            hostID: preferred.flatMap { id in hosts.list.hosts.contains { $0.id == id } ? id : nil },
+            runsLocally: true,
             shown: Set(terminals.sessions.compactMap { $0.host?.run.id }),
-            localWorktrees: { [weak self] in await self?.worktreeManager?.statuses() ?? [] },
             project: { [weak self] in try HostProjectIDs.identity(for: self?.git?.root ?? mainFolder) },
             choose: { [weak self] choice in self?.openTerminal(choice) })
     }
@@ -41,21 +37,14 @@ extension WorkspaceWindowModel {
     private func openTerminal(_ choice: TerminalOptionsModel.Choice) {
         terminalOptions = nil
         switch choice {
-        case .local(.newWorktree): newWorktreeTerminal()
-        case .local(.join(let id)):
-            guard let record = worktreeManager?.record(id), record.exists else {
-                return presentRunError(title: "Couldn’t Open a Terminal", message: "Worktree \(id) no longer exists.")
-            }
-            newTerminal(inWorktree: record)
         case .local: newLocalTerminal()
-        case .newOnHost(let host, let worktree): newRemoteTerminal(on: host.id, hostName: host.name, inNewWorktree: worktree)
+        case .newOnHost(let host): newRemoteTerminal(on: host.id, hostName: host.name)
         case .attach(let record, let connection): openHostTerminal(record, over: connection)
         }
     }
 
-    /// Opens a terminal on a host in this workspace's synced folder, brought up to date first, or
-    /// in a new worktree.
-    func newRemoteTerminal(on hostID: UUID, hostName: String, inNewWorktree: Bool = false, includeDrafts: Bool? = nil,
+    /// Opens a terminal on a host in this workspace's synced folder, brought up to date first.
+    func newRemoteTerminal(on hostID: UUID, hostName: String,
                            splitting edge: MainAreaLayout.Edge? = nil, asPopup: Bool? = nil) {
         guard let mainFolder else { NSSound.beep(); return }
         guard let host = ExecutionHostsModel.shared.list.hosts.first(where: { $0.id == hostID }) else {
@@ -67,22 +56,10 @@ extension WorkspaceWindowModel {
         Task { [weak self] in
             guard let self else { return }
             do {
-                var drafts: [String: Data] = [:]
-                if inNewWorktree, includeDrafts != false, let root = git?.root {
-                    drafts = await sendableDrafts(in: root)
-                    if includeDrafts == nil, !drafts.isEmpty {
-                        askToIncludeDrafts(drafts.count, for: "the new terminal") { [weak self] in
-                            self?.newRemoteTerminal(on: hostID, hostName: hostName, inNewWorktree: true, includeDrafts: $0,
-                                                    splitting: edge, asPopup: asPopup)
-                        }
-                        return
-                    }
-                }
-                let ready = try await hostSync.ready(inNewWorktree ? .newWorktree : .syncedFolder, for: mainFolder, on: host,
-                                                     purpose: .terminal, drafts: drafts)
+                let ready = try await hostSync.ready(.syncedFolder, for: mainFolder, on: host, purpose: .terminal)
                 if git == nil { refreshGit(immediate: true) }
                 do {
-                    let record = try await RemoteTerminal.start(in: ready.worktree, path: ready.path, place: inNewWorktree ? .worktree : .syncedFolder,
+                    let record = try await RemoteTerminal.start(in: ready.worktree, path: ready.path, place: .syncedFolder,
                                                                 host: host, over: ready.connection)
                     openHostTerminal(record, over: ready.connection, notice: ready.notice, splitting: edge, asPopup: asPopup)
                 } catch {
@@ -93,15 +70,14 @@ extension WorkspaceWindowModel {
                 guard !HostSync.isDeclined(error) else { return }
                 presentRemoteTerminalError(hostName: host.name, message: error.localizedDescription,
                                            retry: { [weak self] in
-                                               self?.newRemoteTerminal(on: hostID, hostName: hostName, inNewWorktree: inNewWorktree,
-                                                                       includeDrafts: includeDrafts, splitting: edge, asPopup: asPopup)
+                                               self?.newRemoteTerminal(on: hostID, hostName: hostName, splitting: edge, asPopup: asPopup)
                                            },
                                            splitting: edge, asPopup: asPopup)
             }
         }
     }
 
-    /// Opens a login shell directly in `directory` on `hostID` (no worktree, no snapshot).
+    /// Opens a login shell directly in `directory` on `hostID` (nothing is synced).
     func openHostDirectoryTerminal(hostID: UUID, directory: String,
                                    splitting edge: MainAreaLayout.Edge? = nil, asPopup: Bool? = nil) {
         guard let mainFolder else { NSSound.beep(); return }
@@ -162,35 +138,6 @@ extension WorkspaceWindowModel {
             }
         }
         if let window { alert.beginSheetModal(for: window, completionHandler: handle) } else { handle(alert.runModal()) }
-    }
-
-    /// A shell in a managed worktree here. The worktree stays until it's released or removed.
-    func newTerminal(inWorktree record: RunWorktree) {
-        _ = try? worktreeManager?.update(record.id) { $0.kept = true }
-        newTerminal(in: record.folder)
-    }
-
-    func newWorktreeTerminal() {
-        guard let root = git?.root, let manager = worktreeManager else { NSSound.beep(); return }
-        Task { [weak self] in
-            guard let self else { return }
-            let drafts = await sendableDrafts(in: root)
-            let make = { [weak self] (drafts: [String: Data]) in
-                Task { @MainActor in
-                    do {
-                        let record = try await RunWorktrees.prepare(IsolatedWorktreeRequest(manager: manager, source: root),
-                                                                    label: "Terminal", drafts: drafts)
-                        self?.refreshRelatedRepoWindows(mainWorktreePath: self?.git?.mainWorktree?.path)
-                        self?.newTerminal(inWorktree: record)
-                    } catch {
-                        self?.presentRunError(title: "Couldn’t Create a Worktree", message: error.localizedDescription)
-                    }
-                }
-            }
-            if drafts.isEmpty { _ = make([:]) } else {
-                askToIncludeDrafts(drafts.count, for: "the new terminal") { _ = make($0 ? drafts : [:]) }
-            }
-        }
     }
 
     // MARK: Shells on hosts

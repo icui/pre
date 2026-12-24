@@ -169,7 +169,7 @@ extension WorkspaceWindowModel {
             }
 
         case .worktrees:
-            let title = git.map { "Worktrees (\($0.userWorktrees.count))" } ?? "Worktrees"
+            let title = git.map { "Worktrees (\($0.worktrees.count))" } ?? "Worktrees"
             let label = ChatAttachment(kind: .pane, title: title, text: "")
             return ChatSuggestion(id: entry.id, label: label) {
                 self.worktreesChatContext()

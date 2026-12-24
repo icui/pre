@@ -10,18 +10,15 @@ public struct HostTaskRecord: Codable, Equatable, Sendable, Identifiable {
     /// The server process that owns this run.
     public let instance: UUID
     public let run: ExecutionRun
-    /// The worktree's path on the host, used to map compiler output paths back to the local workspace.
+    /// The synced folder's path on the host, used to map compiler output paths back to the local workspace.
     public let worktreePath: String
     /// The task label and command shown in the UI.
     public let label: String
     public let command: String
     /// Working directory relative to the workspace root (nil for workspace root).
     public let relativeCWD: String?
-    /// Local baseline snapshot sent to the host (nil where the host's files were used as they were).
+    /// Local baseline snapshot sent to the host.
     public let baselineSnapshot: CommitID?
-    /// Starting revision captured on the host when the run began.
-    public let startSnapshot: CommitID?
-    public let place: HostPlace
     /// Files the host had its own version of in the synced folder, so lines reported there may not
     /// match the ones here.
     public let hostFiles: [String]
@@ -29,8 +26,7 @@ public struct HostTaskRecord: Codable, Equatable, Sendable, Identifiable {
 
     public init(hostID: UUID, hostName: String, instance: UUID, run: ExecutionRun, worktreePath: String,
                 label: String, command: String, relativeCWD: String? = nil,
-                baselineSnapshot: CommitID? = nil, startSnapshot: CommitID? = nil,
-                place: HostPlace, hostFiles: [String] = [], startedAt: Date = Date()) {
+                baselineSnapshot: CommitID? = nil, hostFiles: [String] = [], startedAt: Date = Date()) {
         self.hostID = hostID
         self.hostName = hostName
         self.instance = instance
@@ -40,14 +36,11 @@ public struct HostTaskRecord: Codable, Equatable, Sendable, Identifiable {
         self.command = command
         self.relativeCWD = relativeCWD
         self.baselineSnapshot = baselineSnapshot
-        self.startSnapshot = startSnapshot
-        self.place = place
         self.hostFiles = hostFiles
         self.startedAt = startedAt
     }
 
     public var id: ProcessRunID { run.id }
-    public var worktreeID: String { run.worktree.id.value.uuidString.lowercased() }
 }
 
 /// Persists remote task records per project so either app can retrieve a run after disconnecting.
@@ -125,15 +118,15 @@ public final class RemoteTask: ObservableObject {
     /// Start a task on the host over `connection`. A lost reply is reconciled via `lookup`, never duplicated.
     public static func start(in worktree: Worktree, path: String, spec: RemoteTaskSpec, command: String,
                              host: ExecutionHostProfile, baselineSnapshot: CommitID? = nil,
-                             place: HostPlace, hostFiles: [String] = [],
+                             hostFiles: [String] = [],
                              over connection: HostConnection) async throws -> HostTaskRecord {
-        let info = try await connection.startTask(worktree, task: spec, live: place == .joinedWorktree)
+        let info = try await connection.startTask(worktree, task: spec)
         return try record(info, path: path, spec: spec, command: command, host: host, baselineSnapshot: baselineSnapshot,
-                          place: place, hostFiles: hostFiles, over: connection)
+                          hostFiles: hostFiles, over: connection)
     }
 
     private static func record(_ info: RunInfo, path: String, spec: RemoteTaskSpec, command: String, host: ExecutionHostProfile,
-                               baselineSnapshot: CommitID?, place: HostPlace, hostFiles: [String], over connection: HostConnection) throws -> HostTaskRecord {
+                               baselineSnapshot: CommitID?, hostFiles: [String], over connection: HostConnection) throws -> HostTaskRecord {
         guard let instance = connection.info?.instance else { throw HostConnectionError.unexpected("start") }
         return HostTaskRecord(
             hostID: host.id,
@@ -145,8 +138,6 @@ public final class RemoteTask: ObservableObject {
             command: command,
             relativeCWD: spec.cwd,
             baselineSnapshot: baselineSnapshot,
-            startSnapshot: info.startSnapshot ?? baselineSnapshot,
-            place: place,
             hostFiles: hostFiles
         )
     }

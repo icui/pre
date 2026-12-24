@@ -880,16 +880,12 @@ extension WorkspaceWindowModel {
             let operation = try? await service.operation()
             let worktrees = (try? await service.worktrees()) ?? []
             let removing = worktreeCreationState.removingPaths
-            // Anything Pre locked for a run belongs with managed copies, even if its record is lost.
-            let managed = Set(worktrees.filter {
-                !$0.isMain && (ManagedWorktrees.record(at: $0.path) != nil || $0.lockedReason?.hasPrefix("Pre run worktree ") == true)
-            }.map(\.path))
             var worktreeChangeCounts: [String: Int] = [:]
             var othersToCheck: [GitWorktree] = []
             for wt in worktrees where !wt.isBare && !wt.isPrunable && !removing.contains(wt.path) {
                 if wt.matches(folder: root) {
                     worktreeChangeCounts[wt.path] = status.changes.count
-                } else if !managed.contains(wt.path) {
+                } else {
                     othersToCheck.append(wt)
                 }
             }
@@ -941,7 +937,7 @@ extension WorkspaceWindowModel {
             git = GitWorkspace(root: root, status: status, canTrashUntracked: canTrashUntracked,
                                commits: commits, branches: branches,
                                remotes: remotes, operation: operation,
-                               worktrees: worktrees, managedWorktreePaths: managed,
+                               worktrees: worktrees,
                                worktreeChangeCounts: worktreeChangeCounts,
                                stagedLineStats: stagedLineStats,
                                unstagedLineStats: unstagedLineStats,

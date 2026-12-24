@@ -313,6 +313,8 @@ public final class ServerOwner {
                                                            in: workspace, keeping: Set(checkouts.keys.map(\.value))))
         case .checkFolder(let path):
             return .folderCheck(try await store.check(folder: path, for: workspace))
+        // STEP 8 (remote chats): kept on purpose, no caller in the apps yet. Revisit when remote chats are built.
+        // `startTask` starts from this checkout's snapshot, which is stale once a chat edits the copy: have it capture then.
         case .prepare(let worktree, let snapshot):
             guard worktree.workspace == workspace else { throw ServerFailure.wrongWorkspace }
             guard checkouts[worktree.id] == nil, !preparing.contains(worktree.id) else { throw ServerFailure.worktreeInUse }
@@ -337,39 +339,30 @@ public final class ServerOwner {
             checkouts[folder.worktree.id] = folder.changes == nil
                 ? Checkout(path: folder.path, snapshot: snapshot, tree: folder.worktree) : nil
             return .syncedFolder(folder)
-        case .start(let worktree, let task, let live):
+        case .start(let worktree, let task):
             guard worktree.workspace == workspace else { throw ServerFailure.wrongWorkspace }
-            return .run(info: try await startTask(worktree, task: task, live: live))
+            return .run(info: try await startTask(worktree, task: task))
         case .startTerminal(let worktree, let columns, let rows):
             guard worktree.workspace == workspace else { throw ServerFailure.wrongWorkspace }
             let path = try await store.verifiedPath(worktree)
             // A terminal can edit files in this worktree, so any cached preparation snapshot is stale.
             checkouts[worktree.id] = nil
             let info = try startTerminal(worktree, path: path, columns: columns, rows: rows)
-            // Someone worked here by hand: it stays until they release or remove it.
-            try? await store.keep(ProjectStore.worktreeID(worktree), true, in: workspace)
             return .run(info: info)
         case .reviewWorktree(let id, let run):
             return .worktreeChanges(try await store.changes(id, run: run, in: workspace))
         case .worktrees:
             return .worktrees(list: try await store.worktrees(workspace))
-        case .keepWorktree(let id, let keep):
-            try await store.keep(id, keep, in: workspace)
-            return .ok
         case .removeWorktree(let id, let discardingChanges):
             try await store.remove(id, discardingChanges: discardingChanges, in: workspace)
             forgetCheckout(id)
             return .ok
-        case .promoteWorktree(let id, let branch, let base):
-            let path = try await store.promote(id, branch: branch, base: base, in: workspace)
-            forgetCheckout(id)
-            return .promoted(path: path)
         default:
             throw ServerFailure.invalidRequest(message: "not a Git operation")
         }
     }
 
-    /// A worktree that was removed or promoted takes no new runs. One that already
+    /// A worktree that was removed takes no new runs. One that already
     /// ran keeps its entry.
     private func forgetCheckout(_ id: String) {
         for (key, checkout) in checkouts where key.value.uuidString.lowercased() == id {
@@ -418,7 +411,7 @@ public final class ServerOwner {
             let info = try startDirectoryTerminal(try hostFolder(directory), in: workspace, columns: columns, rows: rows)
             return .run(info: info)
         case .beginClone, .haves, .checkFolder, .importSnapshot, .prepare, .syncedFolder, .syncFolder, .start,
-             .startTerminal, .worktrees, .reviewWorktree, .keepWorktree, .removeWorktree, .promoteWorktree:
+             .startTerminal, .worktrees, .reviewWorktree, .removeWorktree:
             throw ServerFailure.invalidRequest(message: "not a synchronous operation")
         case .runs:
             return .runs(list: runs.values.filter { $0.worktree.workspace == workspace }
@@ -492,7 +485,7 @@ public final class ServerOwner {
         let terminal: HostTerminal
         do {
             guard let inherited = store.lease(worktree) else { throw ServerFailure.worktreeInUse }
-            terminal = try HostTerminal(directory: path, worktree: ProjectStore.worktreeID(worktree), home: store.home,
+            terminal = try HostTerminal(directory: path, home: store.home,
                                         columns: columns, rows: rows, lease: inherited)
         } catch {
             Task { await store.end(id, in: worktree) }
@@ -543,7 +536,7 @@ public final class ServerOwner {
         let id = ProcessRunID()
         let terminal: HostTerminal
         do {
-            terminal = try HostTerminal(directory: path, worktree: nil, home: store.home,
+            terminal = try HostTerminal(directory: path, home: store.home,
                                         columns: columns, rows: rows, lease: nil)
         } catch {
             if let failure = error as? HostTerminal.Failure { throw ServerFailure.invalidRequest(message: failure.message) }
@@ -638,17 +631,16 @@ public final class ServerOwner {
         }
     }
 
-    private func startTask(_ worktree: Worktree, task spec: RemoteTaskSpec, live: Bool = false) async throws -> RunInfo {
+    private func startTask(_ worktree: Worktree, task spec: RemoteTaskSpec) async throws -> RunInfo {
         try check(spec)
 
         let path: String
         let startSnapshot: CommitID
-        if !live, let checkout = checkouts[worktree.id], checkout.tree == worktree, WorktreeFiles.isDirectory(checkout.path) {
+        if let checkout = checkouts[worktree.id], checkout.tree == worktree, WorktreeFiles.isDirectory(checkout.path) {
             path = checkout.path
             startSnapshot = checkout.snapshot
         } else {
-            // Explicit build of an existing managed worktree (e.g. an agent or terminal worktree):
-            // verify ownership, capture its starting revision without cleaning or resetting it.
+            // A shell used it or the host has its own changes there: verify ownership, capture its starting revision without cleaning or resetting it.
             do {
                 path = try await store.verifiedPath(worktree)
             } catch {
@@ -664,7 +656,7 @@ public final class ServerOwner {
         let hostTask: HostTask
         do {
             guard let inherited = store.lease(worktree) else { throw ServerFailure.worktreeInUse }
-            hostTask = try HostTask(spec: spec, worktreePath: path, worktreeID: ProjectStore.worktreeID(worktree),
+            hostTask = try HostTask(spec: spec, worktreePath: path,
                                     home: store.home, baseEnvironment: baseEnv, lease: inherited)
         } catch {
             Task { await store.end(runID, in: worktree) }
@@ -805,7 +797,7 @@ public final class ServerOwner {
 extension ServerRequest.Operation {
     var recordsOutcome: Bool {
         switch self {
-        case .upload, .importSnapshot, .prepare, .syncFolder, .start, .startTerminal, .startDirectoryTerminal, .stop, .keepWorktree, .removeWorktree, .promoteWorktree: true
+        case .upload, .importSnapshot, .prepare, .syncFolder, .start, .startTerminal, .startDirectoryTerminal, .stop, .removeWorktree: true
         default: false
         }
     }
@@ -814,7 +806,7 @@ extension ServerRequest.Operation {
     var isGitOperation: Bool {
         switch self {
         case .beginClone, .haves, .checkFolder, .importSnapshot, .prepare, .syncedFolder, .syncFolder, .start, .startTerminal,
-             .worktrees, .reviewWorktree, .keepWorktree, .removeWorktree, .promoteWorktree: true
+             .worktrees, .reviewWorktree, .removeWorktree: true
         default: false
         }
     }

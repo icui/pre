@@ -2,7 +2,7 @@ import Combine
 import Foundation
 import PreCore
 
-/// A shell running in an execution copy on a host, as this device remembers it.
+/// A shell running on a host, as this device remembers it.
 public struct HostTerminalRecord: Codable, Equatable, Sendable, Identifiable {
     public static let idPrefix = "terminal:host:"
 
@@ -25,7 +25,6 @@ public struct HostTerminalRecord: Codable, Equatable, Sendable, Identifiable {
     }
 
     public var id: String { Self.idPrefix + run.id.rawValue.uuidString }
-    public var worktreeID: String { run.worktree.id.value.uuidString.lowercased() }
 }
 
 /// The host terminals this device has open, by project, so they're still listed after a relaunch.
@@ -188,7 +187,6 @@ public final class RemoteTerminal: ObservableObject {
         guard connection.info?.instance == record.instance else {
             connection.close()
             lostReason = "Pre Server restarted on \(record.hostName), which ended this shell."
-                + (record.place == .worktree ? " Its files are still in the worktree." : "")
             throw ServerConnectError.incompatible("restarted")
         }
         // Events can arrive before the attach reply says where the replay ends.

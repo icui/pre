@@ -1,13 +1,13 @@
 {
   "archived" : false,
-  "body" : "New Worktree is a one-run action or a per-task setting, not a workspace mode. The same rule applies locally and remotely: runs use the workspace's folder unless someone asks for a separate copy. In the UI, worktree always means a separate copy, and choices are named by the files they use. Show a location label only for exceptions.\n\nWhy: worktrees are valuable for parallel runs, fixed inputs, risky scripts and agent work awaiting review. As the default they cost a cold build and an extra retrieval step. Offering both as equal modes makes people choose on every run and makes it unclear which files are in use.\n\nA new worktree starts without in-project dependencies and compiled output, though per-user download caches still help. Do not copy caches at first, because build folders with absolute paths can break when moved. Agent chats keep separate worktrees by default because their edits need review.",
+  "body" : "Tasks and terminals run in the workspace's folder, or in its synced folder on a host. Pre makes no separate copies for them, locally or remotely. For isolation, people create an ordinary worktree and open it as its own workspace. Separate managed copies are only for agent chats on a host.\n\nWhy: the automatic copies for tasks and terminals (New Worktree, Join, Keep, Promote and the Execution Worktrees list) cost thousands of lines and a second set of concepts. They started without build caches, needed an extra retrieval step, and mostly repeated what an ordinary worktree already does.\n\nTradeoff: a fixed snapshot of uncommitted edits is no longer one click away. Tasks sharing a folder can affect each other, as in any local folder.\n\nThe part of the engine that remote chats are expected to need is kept, marked STEP 8 (remote chats) in the source and listed in docs/TEMPORARY.md. Use it in step 8 or remove it.",
   "id" : "dec-23",
   "schemaVersion" : 1,
   "status" : "decided",
   "stepIDs" : [
     "50"
   ],
-  "title" : "Use worktrees for isolation on request",
-  "updatedAt" : "2026-12-23T23:01:01.704Z",
+  "title" : "Never make worktrees automatically for tasks and terminals",
+  "updatedAt" : "2026-12-24T13:29:12.875Z",
   "updatedBy" : "agent:claude"
 }

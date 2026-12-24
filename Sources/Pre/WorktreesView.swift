@@ -213,17 +213,6 @@ extension WorkspaceWindowModel {
             pruneWorktrees()
             return
         }
-        // A copy Pre made but can't account for may belong to another copy of Pre.
-        if git.managedWorktreePaths.contains(worktree.path), let owner = ManagedWorktrees.record(at: worktree.path),
-           owner.project != worktreeManager?.project {
-            presentRunError(title: "Couldn’t Remove \(worktree.name)", message: "Another copy of Pre manages this worktree. Remove it there.")
-            return
-        }
-        // A run worktree goes with its baseline and record, and never while a run uses it.
-        if let record = worktreeManager?.records().first(where: { worktree.matches(folder: $0.folder) }) {
-            discardRunWorktree(record)
-            return
-        }
         let mainPath = git.mainWorktree?.path
         let cachedUncommitted = git.worktreeChangeCounts[worktree.path] ?? 0
         let openWin = WorkspaceRegistry.shared.window(for: worktree.url)
@@ -297,7 +286,6 @@ extension WorkspaceWindowModel {
                         remotes: current.remotes,
                         operation: current.operation,
                         worktrees: remaining,
-                        managedWorktreePaths: current.managedWorktreePaths,
                         worktreeChangeCounts: counts
                     )
                 }
@@ -351,12 +339,6 @@ extension WorkspaceWindowModel {
 
     func unlockWorktree(_ worktree: GitWorktree) {
         guard let git, worktree.isLocked else { return }
-        let users = RunWorktreeLeases.shared.users(of: worktree.url)
-        guard users.isEmpty else {
-            presentRunError(title: "Worktree Is in Use",
-                            message: "\(users.map { "“\($0.label)”" }.joined(separator: ", ")) is running in it. Stop it before unlocking.")
-            return
-        }
         let mainPath = git.mainWorktree?.path
         Task {
             if await runWorktreeWrite({ try await $0.unlockWorktree(path: worktree.path) }) != nil {
@@ -413,13 +395,13 @@ struct WorktreesView: View {
                                 openWindow: openWindow
                             )
                         }
-                        if repo.userWorktrees.isEmpty {
+                        if repo.worktrees.isEmpty {
                             Text("No worktrees reported by Git.")
                                 .foregroundStyle(.paneSecondary)
                                 .padding(.vertical, 12)
                         } else {
                             VStack(spacing: 4) {
-                                ForEach(repo.userWorktrees) { worktree in
+                                ForEach(repo.worktrees) { worktree in
                                     WorktreeRow(
                                         worktree: worktree,
                                         repo: repo,
@@ -433,7 +415,6 @@ struct WorktreesView: View {
                                 }
                             }
                         }
-                        ExecutionWorktreesSection(state: model.executionWorktrees, window: model, repo: repo, openWindow: openWindow)
                     }
                     .padding(12)
                 }
@@ -450,7 +431,7 @@ struct WorktreesView: View {
 
     private func header(repo: GitWorkspace) -> some View {
         HStack(spacing: 8) {
-            let count = repo.userWorktrees.count
+            let count = repo.worktrees.count
             Text(count == 1 ? "1 worktree" : "\(count) worktrees")
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.paneSecondary)

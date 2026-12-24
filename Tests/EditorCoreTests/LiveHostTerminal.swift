@@ -67,7 +67,7 @@ struct LiveHostTerminal {
                 task = info.run
             }
             let profile = ExecutionHostProfile(name: alias, address: .alias(alias))
-            let record = try await RemoteTerminal.start(in: tree, path: path, place: .worktree, host: profile, over: connection, columns: 100, rows: 31)
+            let record = try await RemoteTerminal.start(in: tree, path: path, place: .syncedFolder, host: profile, over: connection, columns: 100, rows: 31)
             let shell = RemoteTerminal(record, initial: connection, open: open)
             var text = ""
             shell.onOutput = { data, _ in text += String(decoding: data, as: UTF8.self) }
@@ -133,7 +133,7 @@ struct LiveHostTerminal {
             let kept = await remote("cat '\(path)/file.txt'")
             #expect(kept == "one\ntwo\n")
             let status = try #require(try await after.worktrees().first)
-            #expect(status.kept && (status.changedFiles ?? 0) >= 1)
+            #expect((status.changedFiles ?? 0) >= 1)
             if let task {
                 guard case .runs(let runs) = try await after.call(.runs) else { throw CancellationError() }
                 #expect(runs.contains { $0.run == task && $0.outcome == nil })

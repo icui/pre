@@ -36,7 +36,7 @@ final class HostTerminal {
     /// Start the account's login shell in `directory`. When `lease` is provided, it is a second
     /// hold on the worktree that the shell and everything started from it inherit, so the copy
     /// stays in use until the last of them exits, even if the owner dies.
-    init(directory: String, worktree: String?, home: String, columns: Int, rows: Int, lease: WorktreeLease?) throws {
+    init(directory: String, home: String, columns: Int, rows: Int, lease: WorktreeLease?) throws {
         let master = posix_openpt(O_RDWR | O_NOCTTY)
         guard master >= 0 else { throw Self.failure("Couldn’t open a terminal") }
         guard grantpt(master) == 0, unlockpt(master) == 0, let name = ptsname(master) else {
@@ -56,7 +56,7 @@ final class HostTerminal {
         defer { close(slave) }
         Self.setSize(slave, columns: columns, rows: rows)
         do {
-            pid = try Self.spawnShell(device: device, slave: slave, directory: directory, worktree: worktree, home: home, lease: lease)
+            pid = try Self.spawnShell(device: device, slave: slave, directory: directory, home: home, lease: lease)
         } catch {
             close(master)
             throw error
@@ -83,7 +83,7 @@ final class HostTerminal {
 
     // MARK: Launch
 
-    private static func spawnShell(device: String, slave: Int32, directory: String, worktree: String?, home: String, lease: WorktreeLease?) throws -> pid_t {
+    private static func spawnShell(device: String, slave: Int32, directory: String, home: String, lease: WorktreeLease?) throws -> pid_t {
         let account = getpwuid(getuid()).flatMap { $0.pointee.pw_shell }.map { String(cString: $0) } ?? ""
         let shell = account.isEmpty ? "/bin/sh" : account
         #if canImport(Darwin)
@@ -124,7 +124,6 @@ final class HostTerminal {
         for key in ["SSH_CLIENT", "SSH_CONNECTION", "SSH_TTY", "SSH_ORIGINAL_COMMAND", "SHLVL", "OLDPWD", "_"] { environment[key] = nil }
         environment.merge(["HOME": home, "SHELL": shell, "PWD": directory, "TERM": "xterm-256color", "COLORTERM": "truecolor",
                            "TERM_PROGRAM": "Pre"]) { $1 }
-        if let worktree { environment["PRE_WORKTREE"] = worktree }
         if environment["LANG"]?.isEmpty ?? true { environment["LANG"] = "en_US.UTF-8" }
         // The leader of a new session gets a controlling terminal, and with it job control and
         // Control-C, by opening one itself. On macOS a spawn file action's open doesn't count.

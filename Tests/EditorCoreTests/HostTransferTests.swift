@@ -224,12 +224,6 @@ struct HostTransferTests {
         let small = try await send(edited, root: repo, folder: "~/synced/client app", over: client)
         #expect(small.bytes > 0 && small.bytes < 2048 && small.bytes * 4 < first.bytes, "sent \(small.bytes) of \(first.bytes)")
         #expect(small.project == HostProject(path: checkout, folder: home + "/synced/client app", created: false))
-
-        // A local worktree run with an unsaved ignored file leaves it out and still verifies.
-        let record = try await RunWorktrees.prepare(IsolatedWorktreeRequest(manager: RunWorktrees.manager(project: UUID(), mainCheckout: URL(fileURLWithPath: repo))), label: "build",
-                                                    drafts: ["a.txt": Data("a-draft\n".utf8), "build/out.o": Data("unsaved\n".utf8)])
-        #expect(read("a.txt", in: record.path) == "a-draft\n" && !HostPaths.exists(record.path + "/build"))
-        #expect(record.inputs.drafts == ["a.txt"])
     }
 
     @Test func emptyHistoryNeedsNoVisibleCommit() async throws {
@@ -388,9 +382,8 @@ struct HostTransferTests {
         #expect(refs == used.snapshot.value + "\n")
     }
 
-    /// Step 34: the host's side of managed worktrees, through the owner, a restart and the
-    /// commands someone at the host's own shell uses.
-    @Test func hostWorktreesAreListedKeptPromotedAndRemoved() async throws {
+    /// Step 34: the host's side of managed worktrees, through the owner and a restart.
+    @Test func hostWorktreesAreListedReviewedAndRemoved() async throws {
         defer { try? FileManager.default.removeItem(atPath: home) }
         let repo = try await repository("app")
         try write("one\n", "file.txt", in: repo)
@@ -423,15 +416,13 @@ struct HostTransferTests {
         let idleTree = Identity<Worktree>()
         let idle = try await prepare(baseline, workspace: workspace, id: idleTree, over: client)
         let idleID = idleTree.value.uuidString.lowercased()
-        #expect(try await client.call(.keepWorktree(worktree: idleID, keep: true)) == .ok)
 
-        // After a restart everything is still there, and cleanup long after spares it.
+        // After a restart everything is still there.
         owner.shutdown()
         (owner, runtime) = try start()
         defer { owner.shutdown() }
         client = try await greet(runtime, workspace)
         let store = ProjectStore(home: home, uid: getuid())
-        await store.expire(checkout: checkout, workspace: workspace, keeping: [], now: Date().addingTimeInterval(30 * 24 * 3600))
         #expect(try await Set(list(client).map(\.path)) == [ran, idle])
 
         try write("later", "file.txt", in: ran)
@@ -442,44 +433,27 @@ struct HostTransferTests {
         #expect(finished.files["file.txt"]?.before == Data("one\n".utf8))
         #expect(finished.files["file.txt"]?.after == Data("two\n".utf8))
         #expect(latest.files["file.txt"]?.after == Data("later".utf8))
-        try write("two\n", "file.txt", in: ran)
         guard case .failure(.git(let gone))? = try await client.call(.reviewWorktree(worktree: "gone", run: nil)) else {
             Issue.record("reviewed a missing worktree"); return
         }
         #expect(gone == "Worktree gone no longer exists.")
 
-        // At the host's shell: list, find by run, edit in a shell that holds the copy, promote.
-        var printed: [String] = [], problems: [String] = []
-        let commands = WorktreeCommands(home: home) { printed.append($0) } error: { problems.append($0) }
-        #expect(await commands.run(["worktrees"]) == 0)
-        #expect(printed.contains { $0.contains(info.run.id.description) } && printed.contains("    " + ran))
-        printed = []
-        #expect(await commands.run(["path", info.run.id.description]) == 0 && printed == [ran])
-        #expect(await commands.run(["remove", id]) == 1 && HostPaths.exists(ran))
-        #expect(problems.last?.contains("--discard-changes") == true)
-        let thirdTree = Identity<Worktree>()
-        let third = try await prepare(baseline, workspace: workspace, id: thirdTree, over: client)
-        let thirdID = thirdTree.value.uuidString.lowercased(), project = (checkout as NSString).deletingLastPathComponent
-        #expect(third == home + "/synced/app-worktrees/" + thirdID.prefix(8))
-        #expect(try await list(client).count == 3)
-
-        let lease = try #require(WorktreeLease.take(on: project + "/worktrees/" + thirdID))
-        #expect(await commands.run(["promote", thirdID, "topic"]) == 1)
-        withExtendedLifetime(lease) {}
-        #expect(await commands.run(["promote", id, "topic"]) == 0)
-        let promoted = home + "/synced/app-worktrees/topic"
-        #expect(try await statusLines(promoted) == [" M file.txt"] && read("file.txt", in: promoted) == "two\n")
-        #expect(try await git("symbolic-ref", "--short", "HEAD", in: promoted) == "topic\n")
-
         // Without the project's own metadata nothing is cleaned up, whatever its age.
-        #expect(try await client.call(.keepWorktree(worktree: idleID, keep: false)) == .ok)
+        let project = (checkout as NSString).deletingLastPathComponent
         try FileManager.default.moveItem(atPath: project + "/project.json", toPath: project + "/aside")
         await store.expire(checkout: checkout, workspace: workspace, keeping: [], now: Date().addingTimeInterval(30 * 24 * 3600))
-        #expect(HostPaths.exists(idle) && HostPaths.exists(third) && HostPaths.exists(promoted))
+        #expect(HostPaths.exists(idle) && HostPaths.exists(ran))
         try FileManager.default.moveItem(atPath: project + "/aside", toPath: project + "/project.json")
+
+        // Work goes only when that was agreed to.
+        guard case .failure(.worktreeHasWork)? = try await client.call(.removeWorktree(worktree: id, discardingChanges: false)) else {
+            Issue.record("removed changes without asking"); return
+        }
         #expect(try await client.call(.removeWorktree(worktree: idleID, discardingChanges: false)) == .ok)
         status = try #require(try await list(client).first)
-        #expect(status.path == third && !HostPaths.exists(idle) && HostPaths.exists(promoted))
+        #expect(status.path == ran && !HostPaths.exists(idle))
+        #expect(try await client.call(.removeWorktree(worktree: id, discardingChanges: true)) == .ok)
+        #expect(try await list(client).isEmpty && !HostPaths.exists(home + "/synced/app-worktrees"))
     }
 
     /// The result is captured after the run ends; ask until it's there.
@@ -577,8 +551,8 @@ struct HostTransferTests {
     }
 
     /// Opt-in live check of step 34 (`PRE_LIVE_HOSTS=1`, `PRE_LIVE_ALIAS`: an SSH alias, or
-    /// `localhost` for this Mac): find, edit, hold, promote and remove disposable copies with the
-    /// host's own shell, across an owner restart. Removes everything it made.
+    /// `localhost` for this Mac): review and remove copies edited on the host, across an owner
+    /// restart. Removes everything it made.
     @Test(.enabled(if: ProcessInfo.processInfo.environment["PRE_LIVE_HOSTS"] == "1"), .timeLimit(.minutes(2)))
     func liveManagedWorktrees() async throws {
         defer { try? FileManager.default.removeItem(atPath: home) }
@@ -600,7 +574,6 @@ struct HostTransferTests {
             guard out.outcome.isSuccess else { throw GitSnapshot.Failure.git(out.stderrText + out.stdoutText) }
             return out.stdoutText
         }
-        let server = "~/.pre/server/pre-server"
         let name = "pre-live-worktrees-\(UUID().uuidString.prefix(8).lowercased())"
         let repo = try await repository(name)
         try write("one\n", "file.txt", in: repo)
@@ -616,13 +589,10 @@ struct HostTransferTests {
         let cleanup = sent.cleanup
         do {
             var paths: [String] = []
-            for _ in 0..<3 { paths.append(try await connection.prepare(Worktree(workspace: workspace, host: .init()), baseline: baseline).path) }
+            for _ in 0..<2 { paths.append(try await connection.prepare(Worktree(workspace: workspace, host: .init()), baseline: baseline).path) }
             let known = try await connection.worktrees()
             let ids = try paths.map { path in try #require(known.first { $0.path == path }).id }
-            // Ordinary host tools: find it, enter it with the account's own shell, edit it.
-            #expect(try await remote("\(server) path \(ids[0])") == paths[0] + "\n")
-            #expect(try await remote("echo 'echo host >> file.txt; pwd; echo $PRE_WORKTREE' | \(server) shell \(ids[0])").hasSuffix("\(paths[0])\n\(ids[0])\n"))
-            #expect(try await remote("cat '\(paths[0])/file.txt'") == "two\nhost\n")
+            _ = try await remote("echo host >> '\(paths[0])/file.txt'")
             _ = try await remote("chmod +x '\(paths[0])/file.txt'")
             let result = try await connection.call(.reviewWorktree(worktree: ids[0], run: nil))
             _ = try await remote("chmod -x '\(paths[0])/file.txt'")
@@ -635,33 +605,25 @@ struct HostTransferTests {
             _ = try await remote("cd '\(paths[0])' && printf 'two\\nhost\\n' > file.txt && git reset -q")
             guard case .worktreeChanges(let edited) = quick else { throw GitSnapshot.Failure.git("missing review") }
             #expect(edited.files["file.txt"]?.after == Data("TWO\nhost\n".utf8))
-            // The first process of the held shell exits; what it started keeps the lease.
-            _ = try await remote("\(server) shell \(ids[1]) sh -c 'nohup sleep 41 >/dev/null 2>&1 </dev/null & exit 0'")
-            #expect(try await connection.worktrees().first { $0.id == ids[1] }?.inUse == true)
-            await #expect(throws: HostConnectionError.self) { try await connection.call(.removeWorktree(worktree: ids[1], discardingChanges: true)) }
-
             // Only the owner this test started or connected to, by its release folder.
             let release = try #require(connection.artifact?.release)
             connection.close()
             _ = try? await remote("pkill -f '[v]ersions/\(release)/pre-server serve'; sleep 0.5; true")
             connection = try await HostConnection.open(destination, artifacts: artifacts, workspace: workspace)
             let after = try await connection.worktrees()
-            #expect(Set(after.map(\.id)) == Set(ids) && after.first { $0.id == ids[1] }?.inUse == true)
+            #expect(Set(after.map(\.id)) == Set(ids))
             #expect(after.first { $0.id == ids[0] }?.changedFiles == 1)
             await #expect(throws: HostConnectionError.self) { try await connection.call(.removeWorktree(worktree: ids[0], discardingChanges: false)) }
 
-            let promoted = try await connection.promote(ids[0], branch: "host/topic", base: baseline.head)
-            _ = try await remote("\(server) remove \(ids[2])")
-            _ = try await remote("pkill -f '^sleep 41$'; sleep 0.3; \(server) remove \(ids[1])")
+            _ = try await connection.call(.removeWorktree(worktree: ids[1], discardingChanges: false))
+            _ = try await connection.call(.removeWorktree(worktree: ids[0], discardingChanges: true))
             #expect(try await connection.worktrees().isEmpty)
-            #expect(try await remote("cat '\(promoted)/file.txt'; git -C '\(promoted)' status --porcelain --branch")
-                    == "two\nhost\n## host/topic\n M file.txt\n")
             let listed = try await remote("git -C '\(sent.path)' worktree list --porcelain")
-            #expect(listed.contains(promoted) && !paths.contains { listed.contains($0) })
-            print("[WORKTREES] \(alias): found, edited, held, restarted, promoted and removed")
+            #expect(!paths.contains { listed.contains($0) })
+            print("[WORKTREES] \(alias): edited, reviewed, restarted and removed")
             _ = try await remote(cleanup)
         } catch {
-            _ = try? await remote("pkill -f '^sleep 41$'; " + cleanup)
+            _ = try? await remote(cleanup)
             throw error
         }
     }

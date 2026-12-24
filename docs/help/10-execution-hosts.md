@@ -17,7 +17,7 @@ Pick a host under **Run on**. Pre connects (and reconnects when it next opens), 
 - **Host key**: the fingerprints Pre checks the host against.
 - **Pre Server**: its version, platform, release and what it can run.
 
-Choosing **This Mac** disconnects the previous host. Chats still run on this Mac for now. To work on a host yourself, open a [terminal there](04-terminal-and-tasks.md#terminals-in-a-worktree-or-on-a-host). Each workspace picks where its tasks and terminals run under **Workspace → Run on** (see [Where tasks and terminals run](04-terminal-and-tasks.md#where-tasks-and-terminals-run)).
+Choosing **This Mac** disconnects the previous host. Chats still run on this Mac for now. To work on a host yourself, open a [terminal there](04-terminal-and-tasks.md#terminals-on-a-host). Each workspace picks where its tasks and terminals run under **Workspace → Run on** (see [Where tasks and terminals run](04-terminal-and-tasks.md#where-tasks-and-terminals-run)).
 
 ## Host keys
 
@@ -70,7 +70,7 @@ For later projects the question shows the folder Pre will use. Edit it to put th
 
 **Use a folder that's only for syncing, not one that holds an existing workspace.** Pre keeps it matching your files. It refuses a folder that already has files in it, or one inside a Git repository, and suggests a free name such as `~/synced/app-2`.
 
-To move a project's synced folder, remove it under **Execution Worktrees** and sync again. Pre asks for the folder again.
+To move a project's synced folder, [remove it](#remove-the-synced-folder) and sync again. Pre asks for the folder again.
 
 ### Files changed on the host
 
@@ -90,7 +90,7 @@ A terminal still opens while sync is paused, in the folder as it is.
 
 ### What is sent
 
-Approving sync for a workspace and host covers the synced folder and new remote worktrees.
+Approving sync for a workspace and host covers its synced folder.
 
 - **Git history** includes all commits reachable from HEAD, including unpushed commits and files deleted later. The host receives any secrets in that history without a separate prompt.
 - **Tracked changes and staged files** sync automatically. Staging a skipped file such as `.env` includes it in the next transfer.
@@ -108,28 +108,12 @@ Pre refuses, with the reason, a repository it can't send faithfully: unresolved 
 ### On the host
 
 - `~/synced/app/` is the synced folder, in the place you chose. It stays until you remove it.
-- `~/synced/app-worktrees/<id>/` holds new worktrees, only when you ask for one. A worktree nothing has run in or changed is removed after a day.
-- `~/.pre/projects/` holds the Git data behind them. Leave it alone. A version no worktree or result uses is removed after a week.
+- `~/.pre/projects/` holds the Git data behind them. Leave it alone. A version nothing uses is removed after a week.
 
-The copies are detached and locked, so your branch names stay free. If you delete the synced folder, the next sync makes it again.
+The folder is a detached, locked checkout, so your branch names stay free. If you delete the synced folder, the next sync makes it again.
 
-### Work with the copies
+### Remove the synced folder
 
-On the Mac, open **Worktrees**, expand **Execution Worktrees** and click **Show** beside the host. On iPad, choose **Workspace (⋯) → Host Worktrees…**. The list includes the **Synced Folder**. You can open a terminal in a copy, copy its remote path, keep it, turn it into a regular worktree on the host, or remove it (see [Execution worktrees](05-git.md#execution-worktrees)).
+Choose **Remove Synced Folder…** in the title bar's host menu (on iPad, **Workspace (⋯)**). Pre deletes the folder on the host after you confirm, and warns you if files were changed there. Your files here don't change.
 
-At the host's own terminal, use `~/.pre/server/pre-server`:
-
-```
-~/.pre/server/pre-server worktrees              # every copy, its state and its runs
-~/.pre/server/pre-server path <id>              # its folder
-~/.pre/server/pre-server shell <id>             # a shell in it
-~/.pre/server/pre-server open <id> [app]        # open it in an app (Mac hosts)
-~/.pre/server/pre-server keep <id>
-~/.pre/server/pre-server release <id>
-~/.pre/server/pre-server promote <id> <branch>  # make it an ordinary worktree
-~/.pre/server/pre-server remove <id> [--discard-changes]
-```
-
-`<id>` is a worktree's ID, the start of one, or the ID of a run that worked in it. A copy is in use until its shell, and everything started from it, exits. `open` holds the copy until you `release` it.
-
-Edits you make there stay on the host. Pre never copies them into your files by itself. A copy that ran something, has changes, or is kept or in use is never cleaned up automatically.
+A folder in use can't be removed. Stop its tasks and close its terminals first. The next task or terminal asks where to put the folder and makes it again, without the build caches.

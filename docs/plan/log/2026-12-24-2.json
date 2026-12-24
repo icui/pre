@@ -1,0 +1,16 @@
+{
+  "archived" : false,
+  "body" : "Changed (uncommitted, protocol 20):\n- Removed New Worktree, Join, Keep, Release, Promote, the \"worktree\" task setting, the Execution Worktrees and Host Worktrees lists, iPad's Run with Options and the host's pre-server worktree commands. About 2,500 fewer lines.\n- Added Remove Synced Folder to the host menu.\n- Kept the code for separate copies on a host, marked STEP 8 (remote chats) and listed in docs/TEMPORARY.md.\n- Fixed the Git menu, whose items stayed disabled with a repository open. The bug was there before this change.\n\nVerified:\n- Mac app, server and iPad simulator app build. The affected test suites pass, apart from the intermittent failures below.\n- Pre Dev: menus, both options sheets and the Worktrees pane. With nuc: first sync, a terminal, removal refused while in use, then removed after a warning about a host edit.\n- Git menu: items enable with a repository open, Stage All Changes stages and the menu updates, and Worktrees opens.\n\nNot tested: opt-in live host tests, scripts/verify-ipad-build.sh, the iPad screens and syncing to a macOS host.\n\nNote: silentSessionsStopCountingAsBusy in PreServerTests fails now and then when run with other tests (5 of 18 repeat runs) and passes alone. It relies on a 300 ms window. One run right after a build reported 12 issues; its log was not kept and it did not happen again.",
+  "createdAt" : "2026-12-24T13:29:14.872Z",
+  "date" : "2026-12-24",
+  "id" : "2026-12-24-2",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+    "50",
+    "8",
+    "9"
+  ],
+  "title" : "Worktrees for tasks and terminals removed",
+  "updatedAt" : "2026-12-24T13:29:14.872Z",
+  "updatedBy" : "agent:claude"
+}

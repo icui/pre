@@ -147,7 +147,7 @@ public struct ProblemsSnapshot: Equatable, Codable, Sendable {
     }
 }
 
-/// Maps paths rooted in a remote execution copy back to the local source workspace.
+/// Maps paths rooted in a host's synced folder back to the local source workspace.
 public struct OutputPathMapping: Equatable, Hashable, Sendable {
     public let remoteRoot: String
     public let localRoot: URL
@@ -244,7 +244,7 @@ public enum OutputLinkDetector {
 
     /// Detects every `path:line` or `path:line:column` reference in `line` whose resolved path
     /// satisfies `fileExists`. Relative paths resolve against `workingDirectory`, and when
-    /// `pathMapping` is set, absolute paths inside the remote execution copy map back to the
+    /// `pathMapping` is set, absolute paths inside the host's synced folder map back to the
     /// local source workspace.
     public static func detect(
         in line: String,
@@ -740,32 +740,14 @@ public struct TaskRun: Identifiable, Equatable, Sendable {
     public var title: String
     public var resolvedCommand: String
     public var workingDirectory: URL
-    /// The isolated local worktree this run uses, or nil when it runs in the workspace folder or remotely.
-    public var worktree: RunWorktree?
-    /// For remote runs: the host worktree ID and path on the host.
-    public var remoteWorktreeID: String?
-    public var remoteWorktreePath: String?
     /// Local baseline snapshot sent for this run, used to flag stale diagnostics when files change locally.
     public var baselineSnapshot: CommitID?
-    /// Starting revision captured on the host when the run began (also set for live worktree builds).
-    public var startSnapshot: CommitID?
-    /// The kind of folder used on the host, or nil on this Mac.
-    public var place: HostPlace?
     /// Files the host had its own version of, so lines reported there may not match.
     public var hostFiles: Set<String>
     public var state: State
     public var problemCount: Int
 
     public var isRunning: Bool { state == .running }
-
-    /// Names the folder on the host when it isn't the synced one, the default.
-    public var placeLabel: String? {
-        switch place {
-        case nil, .syncedFolder: nil
-        case .worktree, .joinedWorktree: "Worktree \(remoteWorktreeID?.prefix(8) ?? "")"
-        case .hostFolder: "Host folder"
-        }
-    }
 
     public var entry: SmartEntry {
         let badge: SmartEntry.Badge = switch state {
@@ -781,11 +763,6 @@ public struct TaskRun: Identifiable, Equatable, Sendable {
         }
         var detail = statusText
         if host != .thisMac { detail += " · \(host.displayName)" }
-        if let worktree {
-            detail += " · Worktree \(worktree.id)"
-        } else if let placeLabel {
-            detail += " · \(placeLabel)"
-        }
         if problemCount > 0 {
             let noun = problemCount == 1 ? "problem" : "problems"
             detail += " · \(problemCount) \(noun)"
@@ -837,12 +814,7 @@ public struct TaskRuns: Equatable, Sendable {
         task: TaskDefinition,
         resolvedCommand: String,
         workingDirectory: URL,
-        worktree: RunWorktree? = nil,
-        remoteWorktreeID: String? = nil,
-        remoteWorktreePath: String? = nil,
         baselineSnapshot: CommitID? = nil,
-        startSnapshot: CommitID? = nil,
-        place: HostPlace? = nil,
         hostFiles: [String] = []
     ) -> TaskRun {
         let entryID: SmartEntry.ID
@@ -869,12 +841,7 @@ public struct TaskRuns: Equatable, Sendable {
             title: title,
             resolvedCommand: resolvedCommand,
             workingDirectory: FileNode.canonical(workingDirectory),
-            worktree: worktree,
-            remoteWorktreeID: remoteWorktreeID,
-            remoteWorktreePath: remoteWorktreePath,
             baselineSnapshot: baselineSnapshot,
-            startSnapshot: startSnapshot,
-            place: place,
             hostFiles: Set(hostFiles),
             state: .running,
             problemCount: 0
@@ -892,12 +859,7 @@ public struct TaskRuns: Equatable, Sendable {
         task: TaskDefinition? = nil,
         resolvedCommand: String,
         workingDirectory: URL,
-        worktree: RunWorktree? = nil,
-        remoteWorktreeID: String? = nil,
-        remoteWorktreePath: String? = nil,
         baselineSnapshot: CommitID? = nil,
-        startSnapshot: CommitID? = nil,
-        place: HostPlace? = nil,
         hostFiles: [String] = []
     ) -> TaskRun? {
         guard let index = runs.firstIndex(where: { $0.id == id }) else { return nil }
@@ -906,12 +868,7 @@ public struct TaskRuns: Equatable, Sendable {
         runs[index].host = host
         runs[index].resolvedCommand = resolvedCommand
         runs[index].workingDirectory = FileNode.canonical(workingDirectory)
-        runs[index].worktree = worktree
-        runs[index].remoteWorktreeID = remoteWorktreeID
-        runs[index].remoteWorktreePath = remoteWorktreePath
         runs[index].baselineSnapshot = baselineSnapshot
-        runs[index].startSnapshot = startSnapshot
-        runs[index].place = place
         runs[index].hostFiles = Set(hostFiles)
         runs[index].state = .running
         runs[index].problemCount = 0

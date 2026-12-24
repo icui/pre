@@ -33,8 +33,6 @@ public struct TaskDefinition: Equatable, Hashable, Sendable {
     /// False (default) executes `command` directly with `args`; true runs via `<shell> -c`
     /// with substituted variable values quoted.
     public let shell: Bool
-    /// Every run gets a separate copy of the files (`"worktree": true`).
-    public let runsInNewWorktree: Bool
     public let source: TaskSource
 
     public init(
@@ -44,7 +42,6 @@ public struct TaskDefinition: Equatable, Hashable, Sendable {
         cwd: String? = nil,
         env: [String: String] = [:],
         shell: Bool = false,
-        runsInNewWorktree: Bool = false,
         source: TaskSource = .workspace
     ) {
         self.label = label
@@ -53,7 +50,6 @@ public struct TaskDefinition: Equatable, Hashable, Sendable {
         self.cwd = cwd
         self.env = env
         self.shell = shell
-        self.runsInNewWorktree = runsInNewWorktree
         self.source = source
     }
 
@@ -315,18 +311,6 @@ public struct TasksLayer: Equatable, Sendable {
                 shell = b
             }
 
-            var runsInNewWorktree = false
-            if let worktreeVal = obj["worktree"], worktreeVal != .null {
-                guard case .bool(let b) = worktreeVal else {
-                    diagnostics.append(TaskDiagnostic(
-                        sourceURL: sourceURL, source: source, taskIndex: index, severity: .error,
-                        message: "\"worktree\" must be a boolean for task \"\(label)\""
-                    ))
-                    continue
-                }
-                runsInNewWorktree = b
-            }
-
             if !seenLabels.insert(label).inserted {
                 diagnostics.append(TaskDiagnostic(
                     sourceURL: sourceURL, source: source, taskIndex: index, severity: .warning,
@@ -342,7 +326,6 @@ public struct TasksLayer: Equatable, Sendable {
                 cwd: cwd,
                 env: env,
                 shell: shell,
-                runsInNewWorktree: runsInNewWorktree,
                 source: source
             ))
         }
@@ -451,7 +434,6 @@ public enum TasksFile {
       //
       // Set "shell": true only when you need shell syntax (pipes, redirects, globs);
       // substituted variable values are shell-quoted automatically.
-      // Set "worktree": true to run the task in a new copy of the files each time.
       "version": 1,
       "tasks": [
         {
@@ -533,7 +515,6 @@ public enum TasksFile {
                 cwd: (cwd?.isEmpty == false) ? cwd : nil,
                 env: cleanedEnv,
                 shell: task.shell,
-                runsInNewWorktree: task.runsInNewWorktree,
                 source: task.source
             ))
         }
@@ -547,7 +528,6 @@ public enum TasksFile {
         let cwd: String?
         let env: [String: String]?
         let shell: Bool?
-        let worktree: Bool?
     }
 
     private struct EncodableFile: Encodable {
@@ -567,8 +547,7 @@ public enum TasksFile {
                     args: task.args.isEmpty ? nil : task.args,
                     cwd: task.cwd,
                     env: task.env.isEmpty ? nil : task.env,
-                    shell: task.shell ? true : nil,
-                    worktree: task.runsInNewWorktree ? true : nil
+                    shell: task.shell ? true : nil
                 )
             }
         )

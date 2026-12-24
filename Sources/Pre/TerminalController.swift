@@ -13,15 +13,6 @@ final class TerminalController: NSObject, @preconcurrency LocalProcessTerminalVi
     let view: PreTerminalView
     let findState = EditorFindState()
     let direct = DirectRunReview()
-    var isolatedRun: ProcessRunID?
-    private(set) var shutdown: Task<Void, Never>?
-
-    private func finishIsolatedRun() {
-        if let isolatedRun {
-            RunWorktreeLeases.shared.release(isolatedRun, capture: true, after: shutdown)
-            self.isolatedRun = nil
-        }
-    }
     var supportsUseSelectionForFind: Bool { true }
     let findDisplayName: String?
     /// The foreground job started or ended.
@@ -97,15 +88,8 @@ final class TerminalController: NSObject, @preconcurrency LocalProcessTerminalVi
 
     /// `pollsForeground`: interactive shells report busy while a job holds the foreground;
     /// a command or task terminal is busy until it exits, so it skips the poll.
-    func start(_ launch: TerminalLaunch, pollsForeground: Bool = true, after captures: [Task<Void, Never>] = []) {
-        if !captures.isEmpty {
-            Task { [weak self] in
-                for capture in captures { await capture.value }
-                guard let self, !isClosing else { return }
-                guard !isStopping else { exited(130); return }
-                launchProcess(launch, pollsForeground: pollsForeground)
-            }
-        } else if let root = direct.window?.mainFolder {
+    func start(_ launch: TerminalLaunch, pollsForeground: Bool = true) {
+        if let root = direct.window?.mainFolder {
             Task { [weak self] in
                 let comparison = await DirectComparison.begin(root: root)
                 guard let self, !isClosing else { return }
@@ -199,7 +183,6 @@ final class TerminalController: NSObject, @preconcurrency LocalProcessTerminalVi
     func close() {
         guard !isClosing else { return }
         isClosing = true
-        defer { finishIsolatedRun() }
         poll?.invalidate()
         poll = nil
         deferredFindRefreshTask?.cancel()
@@ -219,7 +202,7 @@ final class TerminalController: NSObject, @preconcurrency LocalProcessTerminalVi
         let parentExists = kill(pid, 0) == 0 || errno != ESRCH
         let groupExists = kill(-pid, 0) == 0 || errno != ESRCH
         guard parentExists || groupExists else { return }
-        shutdown = Task.detached(priority: .utility) {
+        Task.detached(priority: .utility) {
             var status: Int32 = 0
             var reaped = !parentExists
             for _ in 0..<20 {
@@ -428,7 +411,6 @@ final class TerminalController: NSObject, @preconcurrency LocalProcessTerminalVi
         poll = nil
         guard !isClosing else { return }
         shellPid = 0
-        finishIsolatedRun()
         direct.finish()
         exited(TerminalExit.code(waitStatus: exitCode ?? 0))
     }
@@ -662,10 +644,6 @@ final class PreTerminalView: LocalProcessTerminalView {
                 case .syncedFolder:
                     menu.addItem(ActionMenuItem("New Terminal on \(record.hostName)") {
                         model.newRemoteTerminal(on: record.hostID, hostName: record.hostName)
-                    })
-                case .worktree, .joinedWorktree:
-                    menu.addItem(ActionMenuItem("New Terminal in This Worktree…") {
-                        model.showTerminalOptions(hostID: record.hostID, joining: record.worktreeID)
                     })
                 }
                 menu.addItem(ActionMenuItem("Copy Remote Path") {

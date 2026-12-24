@@ -2,26 +2,46 @@ import Foundation
 import Testing
 @testable import EditorCore
 
-/// Step 37: running in the current folder or an isolated worktree, offline with real Git.
+/// The managed worktrees a host keeps, reviewing what a run changed and retrieving files,
+/// offline with real Git.
 @MainActor
-@Suite("Run worktrees", .serialized)
-struct RunWorktreeTests {
+@Suite("Managed worktrees", .serialized)
+struct ManagedWorktreeTests {
     private let scratch: URL
     private let repo: URL
 
     init() throws {
         scratch = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
-            .appending(path: "pre run worktrees \(UUID().uuidString.prefix(8))", directoryHint: .isDirectory)
+            .appending(path: "pre managed worktrees \(UUID().uuidString.prefix(8))", directoryHint: .isDirectory)
         repo = scratch.appending(path: "my project", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: repo, withIntermediateDirectories: true)
     }
 
     private let project = UUID()
-    private var manager: ManagedWorktrees { RunWorktrees.manager(project: project, mainCheckout: repo) }
-    private var container: String { manager.containers[0] }
+    private var records: String { FileNode.canonical(scratch).path + "/records" }
+    private var manager: ManagedWorktrees { manager(of: project) }
 
+    private func manager(of project: UUID) -> ManagedWorktrees {
+        ManagedWorktrees(project: project, checkout: FileNode.canonical(repo).path, container: records, git: GitSnapshot.runner)
+    }
+
+    /// A copy of the repository as Pre Server makes one, with its record kept apart.
     private func prepare(_ label: String = "build") async throws -> RunWorktree {
-        try await RunWorktrees.prepare(IsolatedWorktreeRequest(manager: manager), label: label)
+        let id = UUID().uuidString.lowercased(), root = manager.checkout, git = GitSnapshot.runner
+        let path = FileNode.canonical(scratch).path + "/copies/" + id
+        for folder in [records, (path as NSString).deletingLastPathComponent] {
+            try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+        }
+        let head = try await GitSnapshot.head(repo)
+        let index = try await GitBaselines.indexTree(at: root, head: head, git: git)
+        let working = try await GitBaselines.workingTree(at: root, head: head, untracked: .all, git: git)
+        let baseline = try await GitBaselines.commit(index: index, working: working, head: head, branch: nil, in: root, git: git)
+        try await GitBaselines.checkOut(baseline.snapshot, from: root, at: path, unbornBranch: ManagedWorktrees.standInBranch(id),
+                                        lockReason: "test", git: git)
+        let record = RunWorktree(id: id, project: project, path: path, state: records + "/" + id, baseline: baseline,
+                                 created: ManagedWorktrees.now(), label: label)
+        try manager.add(record)
+        return record
     }
 
     /// Whether cleanup would delete it. Cleanup is the same call on anything.
@@ -63,38 +83,16 @@ struct RunWorktreeTests {
         try write("*\n", ".pre/.gitignore")
     }
 
-    @Test func destinationsNeverFallBack() throws {
-        let local = RunDestination(host: .thisMac, folder: .current)
-        #expect(local.check(workspaceName: "notes", isGitRepository: false, hostProblem: nil) == .ready("This Mac · notes"))
-        let worktree = RunDestination(host: .thisMac, folder: .newWorktree)
-        #expect(worktree.check(workspaceName: "notes", isGitRepository: false, hostProblem: nil).problem != nil)
+    @Test func runOnPreferenceIsKeptAndNewWorktreesStartWithIt() throws {
+        defer { try? FileManager.default.removeItem(at: scratch) }
         let host = TaskHost.remote(id: UUID(), name: "Builder")
-        #expect(RunDestination(host: host, folder: .current).check(workspaceName: "p", isGitRepository: true, hostProblem: nil)
-                == .ready("Builder · Synced folder"))
-        #expect(RunDestination(host: host, folder: .newWorktree).check(workspaceName: "p", isGitRepository: true, hostProblem: "Offline.")
-                == .unavailable("Offline."))
-
+        let folder = scratch.appending(path: "main"), other = scratch.appending(path: "side")
         var store = RunDestinationStore()
-        let folder = scratch.appending(path: "w")
         #expect(store.preference(for: folder) == RunDestinationPreference())
         store.set(RunDestinationPreference(host: host), for: folder)
         let file = scratch.appending(path: "RunDestinations.json")
         try store.save(to: file)
         #expect(RunDestinationStore.load(from: file).preference(for: folder).host == host)
-    }
-
-    @Test func newWorktreesStartOnTheMainCheckoutsHost() throws {
-        let id = UUID(), folder = scratch.appending(path: "main"), other = scratch.appending(path: "side")
-        let host = TaskHost.remote(id: id, name: "Builder")
-        var store = RunDestinationStore()
-        store.set(RunDestinationPreference(host: host), for: folder)
-        let preference = store.preference(for: folder)
-        #expect(preference.destination().folder == .current)
-        let isolated = try #require(TasksLayer.parse(
-            raw: JSONC.parseObject(from: Data(#"{"tasks": [{"label": "Test", "command": "make", "worktree": true}]}"#.utf8)),
-            source: .workspace, sourceURL: nil, fileExists: true).tasks.first)
-        #expect(preference.destination(for: isolated).folder == .newWorktree)
-        #expect(String(decoding: try TasksFile.encode([isolated]), as: UTF8.self).contains(#""worktree" : true"#))
 
         store.startWorktree(at: other, from: folder)
         #expect(store.preference(for: other).host == host)
@@ -102,147 +100,30 @@ struct RunWorktreeTests {
         #expect(store.preference(for: folder).host == host)
     }
 
-    @Test func worktreeHoldsApprovedInputsAndLeavesTheCheckoutAlone() async throws {
-        defer { try? FileManager.default.removeItem(at: scratch) }
-        try await makeRepository()
-        let before = try await RepositoryState(repo)
-        let liveStatus = try await git("status", "--porcelain=v1", "-uall")
-
-        let request = IsolatedWorktreeRequest(manager: manager)
-        #expect(request.destination.path.hasSuffix("/my project-worktrees/.pre/\(request.worktreeID)"))
-        #expect(!request.copiesDotPre)
-        let record = try await RunWorktrees.prepare(request, label: "build", drafts: ["draft.txt": Data("unsaved draft\n".utf8)])
-
-        // Staged, unstaged, untracked and the approved draft are all in the copy; `.pre/` isn't.
-        #expect(read("staged.txt", in: record.folder) == "staged\n")
-        #expect(read("unstaged.txt", in: record.folder) == "unstaged\n")
-        #expect(read("untracked.txt", in: record.folder) == "new\n")
-        #expect(read("draft.txt", in: record.folder) == "unsaved draft\n")
-        #expect(!FileManager.default.fileExists(atPath: record.folder.appending(path: ".pre").path))
-        #expect(record.inputs == GitSnapshot.Inputs(staged: ["staged.txt"], unstaged: ["unstaged.txt"],
-                                                     untracked: ["untracked.txt"], drafts: ["draft.txt"]))
-
-        // The live index, HEAD, branches and files are untouched, and the draft stays unsaved.
-        #expect(try await RepositoryState(repo) == before)
-        #expect(try await git("status", "--porcelain=v1", "-uall") == liveStatus)
-        #expect(read("draft.txt", in: repo) == "base\n")
-        // The copy has the workspace's HEAD (detached), staged state and working files.
-        #expect(try await git("rev-parse", "--abbrev-ref", "HEAD", in: record.folder) == "HEAD\n")
-        #expect(try await git("rev-parse", "HEAD", in: record.folder) == git("rev-parse", "HEAD"))
-        #expect(Set(try await git("status", "--porcelain=v1", "-uall", in: record.folder).split(separator: "\n"))
-                == ["M  staged.txt", " M unstaged.txt", " M draft.txt", "?? untracked.txt"])
-        #expect(try await git("worktree", "list", "--porcelain").contains("locked Pre run worktree \(record.id)"))
-        #expect(manager.records() == [record])
-
-        // Edits in the worktree are found for review; the checkout still sees none of them.
-        try write("built\n", "staged.txt", in: record.folder)
-        try write("out\n", "result.txt", in: record.folder)
-        #expect(try await manager.changedFiles(in: record) == ["result.txt", "staged.txt"])
-        #expect(read("staged.txt", in: repo) == "staged\n")
-
-        // Changed inputs since the baseline: a later workspace edit isn't in the worktree.
-        try write("later\n", "unstaged.txt")
-        #expect(try await RunWorktrees.changedInputs(since: record, mainCheckout: repo) == ["draft.txt", "unstaged.txt"])
-        #expect(read("unstaged.txt", in: record.folder) == "unstaged\n")
-    }
-
-    @Test func independentRunsGetSeparateFilesAndIndexes() async throws {
-        defer { try? FileManager.default.removeItem(at: scratch) }
-        try await makeRepository()
-        async let first = RunWorktrees.prepare(IsolatedWorktreeRequest(manager: manager), label: "build")
-        async let second = RunWorktrees.prepare(IsolatedWorktreeRequest(manager: manager), label: "test")
-        let (a, b) = try await (first, second)
-        #expect(a.folder != b.folder)
-        let indexA = try await git("rev-parse", "--path-format=absolute", "--git-path", "index", in: a.folder)
-        let indexB = try await git("rev-parse", "--path-format=absolute", "--git-path", "index", in: b.folder)
-        let live = try await git("rev-parse", "--path-format=absolute", "--git-path", "index")
-        #expect(Set([indexA, indexB, live]).count == 3)
-
-        // Each copy starts with the workspace's staged state; staging in one leaves the other's alone.
-        let stagedB = try await git("diff", "--cached", in: b.folder)
-        #expect(try await git("diff", "--cached", "--name-only", in: b.folder) == "staged.txt\n")
-        try write("only a\n", "staged.txt", in: a.folder)
-        try await git("add", "staged.txt", in: a.folder)
-        #expect(read("staged.txt", in: b.folder) == "staged\n")
-        #expect(try await git("diff", "--cached", in: b.folder) == stagedB)
-    }
-
-    @Test func joiningSharesWithoutRefreshAndInUseWorktreesStay() async throws {
-        defer { try? FileManager.default.removeItem(at: scratch) }
-        try await makeRepository()
-        let leases = RunWorktreeLeases()
-        let record = try await RunWorktrees.prepare(IsolatedWorktreeRequest(manager: manager), label: "agent")
-        let agent = ProcessRunID()
-        try leases.acquire(record, manager: manager, runID: agent, label: "agent")
-        try write("agent edit\n", "staged.txt", in: record.folder)
-
-        // A related run may join; the same task twice may not.
-        #expect(RunWorktrees.joinProblem(record, label: "build", leases: leases) == nil)
-        #expect(RunWorktrees.joinProblem(record, label: "agent", leases: leases) != nil)
-
-        // Joining after a workspace edit keeps the worktree as it is.
-        try write("workspace edit\n", "unstaged.txt")
-        #expect(read("staged.txt", in: record.folder) == "agent edit\n")
-        #expect(read("unstaged.txt", in: record.folder) == "unstaged\n")
-
-        // No removal while in use, and Git's own remove and prune refuse the locked worktree.
-        await #expect(throws: ManagedWorktreeError.inUse(record.id)) { try await manager.remove(record.id, discardingChanges: true) }
-        await #expect(throws: GitSnapshot.Failure.self) { try await git("worktree", "remove", "--force", record.path) }
-        try await git("worktree", "prune")
-        #expect(record.exists)
-
-        // Awaiting review: kept across relaunch (the record), removed only by an explicit discard.
-        leases.release(agent)
-        try manager.update(record.id) { $0.awaitingReview = true }
-        #expect(manager.record(run: agent)?.id == record.id)
-        #expect(manager.records().first?.awaitingReview == true)
-        #expect(await !cleanupRemoves(record))
-        try await manager.remove(record.id, discardingChanges: true)
-        #expect(!record.exists)
-        #expect(manager.records().isEmpty)
-        #expect(!FileManager.default.fileExists(atPath: container))
-        #expect(RunDestination(host: .thisMac, folder: .join(record))
-            .check(workspaceName: "p", isGitRepository: true, hostProblem: nil).problem != nil)
-    }
-
-    @Test func nonGitFolderHasNoWorktree() async throws {
-        defer { try? FileManager.default.removeItem(at: scratch) }
-        try write("plain\n", "notes.txt")
-        await #expect(throws: GitSnapshot.Failure.self) {
-            _ = try await RunWorktrees.prepare(IsolatedWorktreeRequest(manager: manager), label: "build")
-        }
-        #expect(!FileManager.default.fileExists(atPath: container))
-    }
-
     @Test func cleanupLeavesEverythingWorthKeeping() async throws {
         defer { try? FileManager.default.removeItem(at: scratch) }
         try await makeRepository()
-        let kept = try await prepare("kept"), opened = try await prepare("opened"), modified = try await prepare("modified")
+        let review = try await prepare("review"), modified = try await prepare("modified")
         let committed = try await prepare("committed"), leased = try await prepare("leased"), idle = try await prepare("idle")
-        try manager.update(kept.id) { $0.kept = true }
-        try manager.update(opened.id) { $0.openedOutside = true }
+        try manager.update(review.id) { $0.awaitingReview = true }
         try write("edit\n", "new file.txt", in: modified.folder)
         try await git("commit", "-q", "-am", "work", in: committed.folder)
         // A process outside the app holds this one, as a shell on a host does.
         let holder = Process()
         holder.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
-        holder.arguments = ["-c", "import fcntl,sys; f=open(sys.argv[1],'a'); fcntl.flock(f,fcntl.LOCK_SH); print('held',flush=True); sys.stdin.read()", leased.path + ".lock"]
+        holder.arguments = ["-c", "import fcntl,sys; f=open(sys.argv[1],'a'); fcntl.flock(f,fcntl.LOCK_SH); print('held',flush=True); sys.stdin.read()", leased.state + ".lock"]
         let input = Pipe(), output = Pipe()
         holder.standardInput = input
         holder.standardOutput = output
         try holder.run()
         _ = output.fileHandleForReading.availableData
 
-        for record in [kept, opened, modified, committed, leased] {
+        for record in [review, modified, committed, leased] {
             #expect(await !cleanupRemoves(record), "\(record.label) should survive cleanup")
             #expect(record.exists && manager.record(record.id) != nil)
         }
-        // Being in use or open elsewhere stops even a confirmed removal; so does promotion.
-        await #expect(throws: ManagedWorktreeError.held(opened.id)) { try await manager.remove(opened.id, discardingChanges: true) }
+        // Being in use stops even a confirmed removal.
         await #expect(throws: ManagedWorktreeError.inUse(leased.id)) { try await manager.remove(leased.id, discardingChanges: true) }
-        await #expect(throws: ManagedWorktreeError.inUse(leased.id)) {
-            _ = try await manager.promote(leased.id, branch: "leased", base: leased.baseline.head)
-        }
         #expect(await cleanupRemoves(idle))
         #expect(!idle.exists)
         // The lease goes with its holder, however it ends.
@@ -250,6 +131,8 @@ struct RunWorktreeTests {
         holder.waitUntilExit()
         #expect(await cleanupRemoves(leased))
         #expect(await manager.statuses().filter(\.isDisposable).isEmpty)
+        try await manager.remove(modified.id, discardingChanges: true)
+        #expect(!modified.exists)
     }
 
     @Test func cleanupLeavesStagedWorkAndSavedChats() async throws {
@@ -284,24 +167,12 @@ struct RunWorktreeTests {
         #expect(!chat.exists)
     }
 
-    @Test func promotionKeepsABranchThePersonMade() async throws {
-        defer { try? FileManager.default.removeItem(at: scratch) }
-        try await makeRepository()
-        let record = try await prepare()
-        try await git("switch", "-q", "-c", "pre/experiment", in: record.folder)
-        try await git("commit", "-q", "-am", "work", in: record.folder)
-        let base = await manager.status(of: record).head
-        _ = try await manager.promote(record.id, branch: "kept", base: base)
-        #expect(try await git("for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads") == "kept\nmain\npre/experiment\n")
-    }
-
     @Test func oneOfTwoAttachedRunsEndingLeavesTheOther() async throws {
         defer { try? FileManager.default.removeItem(at: scratch) }
         try await makeRepository()
-        let leases = RunWorktreeLeases(), record = try await prepare()
+        let record = try await prepare()
         let first = ProcessRunID(), second = ProcessRunID()
-        try leases.acquire(record, manager: manager, runID: first, label: "build")
-        try leases.acquire(record, manager: manager, runID: second, label: "test")
+        var leases = [first: try manager.begin(first, label: "build", in: record.id), second: try manager.begin(second, label: "test", in: record.id)]
         let running = Process()
         running.executableURL = URL(fileURLWithPath: "/bin/sh")
         running.arguments = ["-c", "read line; pwd -P > where.txt; cat staged.txt >> where.txt"]
@@ -310,7 +181,8 @@ struct RunWorktreeTests {
         running.standardInput = input
         try running.run()
 
-        leases.release(first)
+        manager.end(first, in: record.id)
+        leases[first] = nil
         #expect(await !cleanupRemoves(record))
         let status = try #require(await manager.statuses().first)
         #expect(status.inUse && status.uses.map(\.run) == [first, second])
@@ -318,7 +190,8 @@ struct RunWorktreeTests {
         input.fileHandleForWriting.write(Data("go\n".utf8))
         running.waitUntilExit()
         #expect(read("where.txt", in: record.folder) == "\(WorktreeFiles.canonical(record.path)!)\nstaged\n")
-        leases.release(second)
+        manager.end(second, in: record.id)
+        leases[second] = nil
         #expect(await manager.statuses().first?.inUse == false)
     }
 
@@ -351,11 +224,11 @@ struct RunWorktreeTests {
         try await makeRepository()
         let record = try await prepare()
         // Another project's manager over the same folders sees nothing of this one's.
-        let stranger = RunWorktrees.manager(project: UUID(), mainCheckout: repo)
+        let stranger = manager(of: UUID())
         #expect(stranger.records().isEmpty)
         await #expect(throws: ManagedWorktreeError.unknown(record.id)) { try await stranger.remove(record.id, discardingChanges: true) }
 
-        let file = URL(fileURLWithPath: record.path + ".json")
+        let file = URL(fileURLWithPath: record.state + ".json")
         let saved = try Data(contentsOf: file)
         try FileManager.default.removeItem(at: file)
         await #expect(throws: ManagedWorktreeError.unknown(record.id)) { try await manager.remove(record.id, discardingChanges: true) }
@@ -372,78 +245,9 @@ struct RunWorktreeTests {
         #expect(await cleanupRemoves(record))
     }
 
-    @Test func promotionKeepsEditsOnAnOrdinaryBranch() async throws {
-        defer { try? FileManager.default.removeItem(at: scratch) }
-        try await makeRepository()
-        try write("*.o\n", ".git/info/exclude")
-        let record = try await prepare(), other = try await prepare()
-        try write("edited\n", "unstaged.txt", in: record.folder)
-        try write("object\n", "out.o", in: record.folder)
-        let head = try await git("rev-parse", "HEAD")
-        let status = try await git("status", "--porcelain=v2", "-uall", in: record.folder)
-        let state = await manager.status(of: record)
-        #expect(state.head == record.baseline.head && state.headSubject == "initial")
-
-        for bad in ["main", "-x", "a..b", ""] {
-            await #expect(throws: ManagedWorktreeError.self) { _ = try await manager.promote(record.id, branch: bad, base: state.head) }
-        }
-        await #expect(throws: ManagedWorktreeError.self) { _ = try await manager.promote(record.id, branch: "feature/kept", base: record.baseline.index) }
-        #expect(record.exists && manager.record(record.id) != nil)
-        #expect(try await git("worktree", "list", "--porcelain").contains("locked Pre run worktree \(record.id)"))
-
-        let path = URL(fileURLWithPath: try await manager.promote(record.id, branch: "feature/kept", base: state.head))
-        #expect(path.path == scratch.path + "/my project-worktrees/feature-kept")
-        #expect(try await git("symbolic-ref", "HEAD", in: path) == "refs/heads/feature/kept\n")
-        #expect(try await git("rev-parse", "HEAD", in: path) == head)
-        #expect(try await git("status", "--porcelain=v2", "-uall", in: path) == status)
-        #expect(read("out.o", in: path) == "object\n")
-        // Nothing private is reachable from the branch, and Pre no longer manages the copy.
-        #expect(try await git("log", "--format=%s", "feature/kept") == "initial\n")
-        #expect(try await git("for-each-ref", "--format=%(refname)", "refs/pre") == "refs/pre/worktrees/\(other.id)\n")
-        #expect(manager.records() == [other] && !record.exists)
-        #expect(!(try await git("worktree", "list", "--porcelain")).contains("locked Pre run worktree \(record.id)"))
-        #expect(await cleanupRemoves(other))
-        #expect(read("unstaged.txt", in: path) == "edited\n" && read("unstaged.txt", in: repo) == "unstaged\n")
-
-        // A branch at Pre's own snapshot would publish it, so that's refused.
-        let private_ = try await prepare()
-        try await git("reset", "-q", "--soft", private_.baseline.snapshot.value, in: private_.folder)
-        await #expect(throws: ManagedWorktreeError.self) {
-            _ = try await manager.promote(private_.id, branch: "leak", base: private_.baseline.snapshot)
-        }
-        #expect(private_.exists)
-    }
-
-    @Test func promotingACopyWithoutCommitsAndInAChosenFolder() async throws {
-        defer { try? FileManager.default.removeItem(at: scratch) }
-        try await git("init", "-q", "-b", "main")
-        try write("x\n", "x.txt")
-        try await git("add", "x.txt")
-        let parent = scratch.appending(path: "elsewhere", directoryHint: .isDirectory)
-        try write("mine\n", "notes.txt", in: parent)
-        let beside = try await prepare()
-        var store = RunDestinationStore()
-        store.setWorktreeParent(parent, for: repo)
-        let chosen = RunWorktrees.manager(project: project, mainCheckout: repo, parents: store.worktreeParents(for: repo))
-        let record = try await RunWorktrees.prepare(IsolatedWorktreeRequest(manager: chosen), label: "build")
-        #expect(record.path == parent.path + "/my project-worktrees/.pre/\(record.id)")
-        #expect(Set(chosen.records().map(\.id)) == [record.id, beside.id])
-
-        // A commit made in it moves from the stand-in branch to the chosen one.
-        try await git("commit", "-q", "-m", "first", in: record.folder)
-        let base = await chosen.status(of: record).head
-        let path = try await chosen.promote(record.id, branch: "start", base: base)
-        #expect(path == parent.path + "/my project-worktrees/start")
-        #expect(try await git("for-each-ref", "--format=%(refname)", "refs/heads") == "refs/heads/start\n")
-        // Still unborn: only the branch it will be born on changes.
-        let unborn = try await chosen.promote(beside.id, branch: "later", base: nil)
-        #expect(try await git("symbolic-ref", "HEAD", in: URL(fileURLWithPath: unborn)) == "refs/heads/later\n")
-        #expect(try await git("status", "--porcelain", in: URL(fileURLWithPath: unborn)) == "A  x.txt\n")
-        #expect(read("notes.txt", in: parent) == "mine\n")
-    }
 }
 
-extension RunWorktreeTests {
+extension ManagedWorktreeTests {
     @Test func retrieveSubsetAndResume() async throws {
         defer { try? FileManager.default.removeItem(at: scratch) }
         try await makeRepository()
@@ -477,7 +281,7 @@ extension RunWorktreeTests {
     }
 }
 
-extension RunWorktreeTests {
+extension ManagedWorktreeTests {
     @Test func directAndIsolatedVersions() async throws {
         defer { try? FileManager.default.removeItem(at: scratch) }
         try await makeRepository()
@@ -501,7 +305,7 @@ extension RunWorktreeTests {
     }
 }
 
-extension RunWorktreeTests {
+extension ManagedWorktreeTests {
     @Test func retrievalRefusesOverlapsEscapesAndStaleFiles() async throws {
         defer { try? FileManager.default.removeItem(at: scratch) }
         try await makeRepository()
@@ -525,7 +329,7 @@ extension RunWorktreeTests {
     }
 }
 
-extension RunWorktreeTests {
+extension ManagedWorktreeTests {
     @Test func directReviewKeepsLocalPathsAndUnavailableVersions() async throws {
         defer { try? FileManager.default.removeItem(at: scratch) }
         for gitFolder in [false, true] {
@@ -550,28 +354,22 @@ extension RunWorktreeTests {
         }
     }
 
-    @Test func savedRunWaitsForShutdownAndKeepsExecutableChanges() async throws {
+    @Test func savedRunKeepsExecutableChanges() async throws {
         defer { try? FileManager.default.removeItem(at: scratch) }
         try await makeRepository()
         let record = try await prepare()
-        let leases = RunWorktreeLeases()
         let id = ProcessRunID()
-        try leases.acquire(record, manager: manager, runID: id, label: "task")
+        let lease = try manager.begin(id, label: "task", in: record.id)
+        defer { withExtendedLifetime(lease) {} }
         let path = "scripts/deploy.sh"
         let script = record.folder.appending(path: path)
         let changed = record.folder.appending(path: "draft.txt")
-        let shutdown = Task {
-            do {
-                try write("echo done\n", path, in: record.folder)
-                for file in [script, changed] {
-                    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: file.path)
-                }
-            } catch { Issue.record(error) }
+        try write("echo done\n", path, in: record.folder)
+        for file in [script, changed] {
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: file.path)
         }
-        leases.release(id, capture: true, after: shutdown)
-        #expect(leases.pendingCaptures(in: record.folder).count == 1)
-        await leases.waitForCaptures()
-        #expect(!leases.hasPendingCaptures)
+        try await manager.saveResult(id, in: record.id)
+        manager.end(id, in: record.id)
         #expect(try await manager.statuses().first?.savedResults == [id])
         try write("rerun", path, in: record.folder)
         let snapshot = try await manager.changes(record.id, run: id)
@@ -591,7 +389,7 @@ extension RunWorktreeTests {
     }
 }
 
-extension RunWorktreeTests {
+extension ManagedWorktreeTests {
     @Test func directNestedRepositoryReview() async throws {
         defer { try? FileManager.default.removeItem(at: scratch) }
         try await makeRepository()
@@ -668,4 +466,8 @@ extension RunWorktreeTests {
             return file?.before == .text("old \(i)\n") && file?.after == .text("new \(i)\n")
         })
     }
+}
+
+private extension RunWorktree {
+    var folder: URL { URL(fileURLWithPath: path, isDirectory: true) }
 }

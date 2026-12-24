@@ -137,8 +137,7 @@ enum RemoteBuildProbe {
             var host: String
             var state: String
             var remoteState: String?
-            var worktreePath: String?
-            var place: String?
+            var folder: String?
             var output: String
             var problems: [Problem]
         }
@@ -183,8 +182,7 @@ enum RemoteBuildProbe {
                         host: run.host.displayName,
                         state: "\(run.state)",
                         remoteState: model.remoteTaskStates[run.id].map { "\($0)" },
-                        worktreePath: run.remoteWorktreePath,
-                        place: run.place?.rawValue,
+                        folder: model.remoteTasks[run.id]?.record.worktreePath,
                         output: output,
                         problems: probs
                     )
@@ -196,7 +194,7 @@ enum RemoteBuildProbe {
                 case .unconfirmedStop(let r)?: "unconfirmedStop:\(r.label)"
                 case nil: nil
                 }
-                let stalePrompt = model.staleDiagnosticPrompt.map { "\($0.displayPath):\($0.line):live=\($0.livePlace != nil)" }
+                let stalePrompt = model.staleDiagnosticPrompt.map { "\($0.displayPath):\($0.line)" }
                 let gitHead = model.git?.status.oid.isEmpty == false ? model.git?.status.oid : nil
                 let gitModified = model.git?.status.changes.map(\.path).sorted() ?? []
                 let hostProjectID: String?
@@ -286,8 +284,6 @@ enum RemoteBuildProbe {
         case "run":
             let label = words.count > 1 ? words[1] : "Check"
             if let task = model.tasksCatalog.task(labeled: label) { model.runTask(task) }
-        case "run_worktree":
-            if let task = model.tasksCatalog.task(labeled: words[1]) { model.runTask(task, in: .newWorktree) }
         case "changes": if let host = hosts.selected { model.syncNow(on: host, showingChanges: true) }
         case "retrieve":
             // Applies one file as the sheet would.
