@@ -167,8 +167,7 @@ enum HostEnvironment {
     }
 }
 
-/// One noninteractive task running inside a verified managed worktree, or one of the host's own
-/// folders (no ID or lease), on macOS or Linux.
+/// One noninteractive task running inside a verified managed worktree on macOS or Linux.
 /// Runs in its own process group (`POSIX_SPAWN_SETPGROUP`) so cancellation terminates the entire
 /// process tree cleanly. All callbacks run on the main queue, like `ServerOwner`.
 @MainActor
@@ -195,8 +194,8 @@ final class HostTask {
     private var processSource: DispatchSourceProcess?
     #endif
 
-    init(spec: RemoteTaskSpec, worktreePath: String, worktreeID: String?, home: String,
-         baseEnvironment: [String: String], lease: WorktreeLease?) throws {
+    init(spec: RemoteTaskSpec, worktreePath: String, worktreeID: String, home: String,
+         baseEnvironment: [String: String], lease: WorktreeLease) throws {
         let workingDirectory = try Self.resolveWorkingDirectory(spec.cwd, in: worktreePath)
         var environment = baseEnvironment
         environment.merge(spec.env) { $1 }
@@ -290,7 +289,7 @@ final class HostTask {
 
     private static func spawn(executable: String, argv: [String], workingDirectory: String,
                               environment: [String: String], stdoutFD: Int32, stderrFD: Int32,
-                              lease: WorktreeLease?) throws -> pid_t {
+                              lease: WorktreeLease) throws -> pid_t {
         #if canImport(Darwin)
         var actions: posix_spawn_file_actions_t?
         var attributes: posix_spawnattr_t?
@@ -307,7 +306,7 @@ final class HostTask {
         posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0)
         posix_spawn_file_actions_adddup2(&actions, stdoutFD, 1)
         posix_spawn_file_actions_adddup2(&actions, stderrFD, 2)
-        if let lease { posix_spawn_file_actions_adddup2(&actions, lease.fileDescriptor, 3) }
+        posix_spawn_file_actions_adddup2(&actions, lease.fileDescriptor, 3)
         #if canImport(Darwin)
         posix_spawn_file_actions_addchdir(&actions, workingDirectory)
         #else

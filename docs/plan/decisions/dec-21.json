@@ -1,6 +1,6 @@
 {
   "archived" : false,
-  "body" : "Keep one persistent Pre-managed folder per workspace and host, shared by tasks and terminals. Its contents follow the client's files.\n\nWhy: local work runs in the folder being edited, so a new worktree per remote run feels different and loses caches, dependencies and continuity. Running in the ordinary host checkout would silently build code without local edits, or require overwriting that checkout. A synced folder avoids both. Tasks and terminals share it so a shell shows the files the task just built.\n\nHost Folder remains an explicit workspace choice for work that needs the host's own files, such as service scripts or host-only configuration. It is never synced.\n\nTradeoff: concurrent runs share files, and saving can change files during a build, as happens locally. New Worktree covers cases that need isolation.",
+  "body" : "Keep one persistent Pre-managed folder per workspace and host, shared by tasks and terminals. Its contents follow the client's files.\n\nWhy: local work runs in the folder being edited, so a new worktree per remote run feels different and loses caches, dependencies and continuity. Running in a checkout the host already has would silently build code without local edits, or require overwriting it. A synced folder avoids both. Tasks and terminals share it so a shell shows the files the task just built.\n\nThere is no Host Folder choice for a workspace. Run on always means the synced folder unless someone asks for a new worktree. For the host's own files, open a Host Home terminal and cd to them.\n\nTradeoff: concurrent runs share files, and saving can change files during a build, as happens locally. New Worktree covers cases that need isolation.",
   "id" : "dec-21",
   "schemaVersion" : 1,
   "status" : "decided",
@@ -8,6 +8,6 @@
     "50"
   ],
   "title" : "Run remote tasks and terminals in one synced folder by default",
-  "updatedAt" : "2026-12-23T23:01:01.464Z",
+  "updatedAt" : "2026-12-24T06:33:47.003Z",
   "updatedBy" : "agent:claude"
 }

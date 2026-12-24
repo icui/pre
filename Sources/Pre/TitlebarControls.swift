@@ -137,19 +137,8 @@ private struct TitlebarHostControl: View {
         let problem = model.runHostProblem(host)
         let hostID: UUID? = if case .remote(let id, _) = host { id } else { nil }
         Menu {
-            Section(problem ?? "Tasks and terminals run on \(name)") {
-                if let folder = model.linkedRemoteFolder, folder.hostID == hostID {
-                    if folder.isChosen {
-                        Text("Host folder" + (sync.branch(of: folder).map { ": on \($0)" } ?? ""))
-                    }
-                    Text(folder.path)
-                    Button("Copy Remote Folder Path") {
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(folder.path, forType: .string)
-                    }
-                }
-            }
-            if problem == nil, model.chosenHostFolder == nil, let root = model.git?.root ?? model.mainFolder, let profile = hosts.list.hosts.first(where: { $0.id == hostID }) {
+            Text(problem ?? "Tasks and terminals run on \(name)")
+            if problem == nil, let root = model.git?.root ?? model.mainFolder, let profile = hosts.list.hosts.first(where: { $0.id == hostID }) {
                 HostSyncMenu(sync: sync, root: root, host: profile, syncNow: { model.syncNow(on: profile) },
                              showChanges: { model.syncNow(on: profile, showingChanges: true) },
                              reviewFiles: { model.reviewFilesNotSent(to: profile) })
@@ -197,7 +186,6 @@ private struct TitlebarHostControl: View {
         .help(problem ?? "Tasks and terminals run on \(name). Click for terminals, worktrees and other hosts.")
         .accessibilityLabel("Execution host \(name)")
         .accessibilityIdentifier("PreTitlebarHostButton")
-        .task(id: model.chosenHostFolder) { model.refreshHostBranch() }
     }
 }
 

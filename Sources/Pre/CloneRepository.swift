@@ -32,7 +32,7 @@ struct CloneRepository: View {
             Form {
                 Picker("Source", selection: $fields.fromHost) {
                     Text("URL").tag(false)
-                    Text("Execution Host").tag(true)
+                    Text("Copy from Host").tag(true)
                 }.pickerStyle(.segmented)
                 LabeledContent("Save in") {
                     Text(fields.parent.path).lineLimit(1).truncationMode(.middle)
@@ -48,9 +48,6 @@ struct CloneRepository: View {
                         _ = try await git(["clone", "--branch", branch, "--", bundle.path, folder.path])
                         _ = try await git(["-C", folder.path, "remote", "remove", "origin"])
                     } opened: { cloned in
-                        RunDestinations.shared.setRemoteFolder(
-                            RemoteWorkspaceFolder(hostID: cloned.hostID, path: cloned.remotePath),
-                            for: cloned.localURL)
                         if cloned.useHost {
                             RunDestinations.shared.set(
                                 RunDestinationPreference(host: .remote(id: cloned.hostID, name: cloned.hostName)),
@@ -114,7 +111,6 @@ struct CloneRepository: View {
             defer { try? FileManager.default.removeItem(at: temp) }
             _ = try await git(["clone", "--branch", fields.branch, "--", fields.url, temp.path])
             try FileManager.default.moveItem(at: temp, to: destination)
-            RunDestinations.shared.setRemoteFolder(nil, for: destination)
             RunDestinations.shared.set(RunDestinationPreference(), for: destination)
             finish(destination)
         }

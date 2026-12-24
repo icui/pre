@@ -8,27 +8,14 @@ import Musl
 import Foundation
 import PreExecution
 
-/// SSH grants the account access. A registration is only a hint, pinned to the
-/// actual Git directory so replacing a checkout invalidates its registration.
+/// Copies one branch out of a checkout. SSH grants the account access.
 struct HostClone: Sendable {
-    let home: String
     private var refused: ServerFailure { HostPaths.refused }
 
-    func projects() throws -> [String] {
-        let registry = try HostRegistry.load(home: home)
-        return registry.projects.map(\.path).filter { (try? inspect($0, registry: registry)) != nil }.sorted()
-    }
-
     func preview(_ path: String) throws -> CloneSource {
-        try inspect(path, registry: HostRegistry.load(home: home))
-    }
-
-    private func inspect(_ path: String, registry: HostRegistry) throws -> CloneSource {
         try HostPaths.check(path)
         let git = path + "/.git"
         let identity = try HostPaths.check(git)
-        let registered = registry.projects.first { $0.path == path }
-        guard registered == nil || registered?.git == identity else { throw refused }
         try HostPaths.check(git + "/objects")
         try HostPaths.check(git + "/refs")
         try HostPaths.check(git + "/HEAD", directory: false)

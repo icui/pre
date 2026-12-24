@@ -1,0 +1,16 @@
+{
+  "archived" : false,
+  "body" : "Changed (uncommitted, protocol 19):\n- One Synced Folders location for all hosts, asked for on the first sync. The approval sheet shows each project's folder and says to use one only for syncing. The host refuses folders with files in them or inside a Git repository and suggests a free name.\n- Git data moved to ~/.pre/projects/<workspace>/. The ordinary host checkout, ~/Pre Workspaces, the project registry and the server's location command are gone.\n- Removed the workspace Host Folder choice and scripts/register-host-project.py. Host Home terminals reach the host's own files.\n- Clone from a host is now Copy from Host, a one-time copy of committed history, by typed path only.\n- Existing synced folders are not converted. Each workspace asks again.\n\nVerified:\n- HostTransferTests, HostSyncTests, HostTerminalTests, RemoteBuildTests, RunWorktreeTests and PreServerTests pass. One new HostSyncTests case first failed on a path comparison in the test and passed after the fix.\n- liveTransferToLinuxHost and liveManagedWorktrees pass on nuc.\n- Pre Dev with nuc: refused a folder that had files, suggested -2 and opened a terminal there.\n- iPad simulator with nuc: terminal, build and transfer checks pass. The transfer check ran without its localhost half, which an old server on this Mac blocked. That server has since been stopped.\n\nNot tested: syncing to a macOS host, an actual Copy from Host, and the updated LiveHostTerminal, LiveRecovery and LiveServerDeploy tests.\n\nCleanup: the new version is installed on this Mac. The old ~/Pre Workspaces folders are deleted on this Mac, nuc and mac. On mac, two idle terminals from the old version kept its server busy and blocked the new one. They could not be closed from the new Pre, so they were ended over SSH and the old server stopped.\n\nNote: end host terminals before installing a version with a new Pre Server release. The new Pre cannot reach an old server to close them.",
+  "createdAt" : "2026-12-24T06:33:47.725Z",
+  "date" : "2026-12-24",
+  "id" : "2026-12-24-1",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+    "50",
+    "35",
+    "31"
+  ],
+  "title" : "2026-12-24 Synced folders go where the person chooses; Host Folder removed",
+  "updatedAt" : "2026-12-24T06:43:44.155Z",
+  "updatedBy" : "agent:claude"
+}

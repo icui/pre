@@ -9,13 +9,15 @@ import Foundation
 import PreCore
 
 /// A managed worktree's record: who it belongs to, the approved baseline it was built from and
-/// why it's being kept. Stored as `<container>/<id>.json` beside the checkout `<container>/<id>/`,
-/// so it survives restarts and the loss of the main checkout's own metadata.
+/// why it's being kept. Stored as `<container>/<id>.json`, beside the checkout `<container>/<id>/`
+/// on a Mac and apart from it on a host, so it survives restarts.
 public struct RunWorktree: Codable, Equatable, Hashable, Sendable, Identifiable {
     public let id: String
     /// The registered project it was made for. A copy of another project is never touched.
     public let project: UUID
     public let path: String
+    /// Where the record and lock are, without their extensions, when not beside the checkout.
+    public let state: String?
     /// HEAD, the staged state and the working files (with the approved untracked and unsaved
     /// inputs) when the worktree was made or last refreshed.
     public var baseline: GitBaseline
@@ -34,11 +36,12 @@ public struct RunWorktree: Codable, Equatable, Hashable, Sendable, Identifiable 
     /// Runs that worked here, oldest first.
     public var uses: [WorktreeUse] = []
 
-    public init(id: String, project: UUID, path: String, baseline: GitBaseline, inputs: SnapshotInputs = .init(),
+    public init(id: String, project: UUID, path: String, state: String? = nil, baseline: GitBaseline, inputs: SnapshotInputs = .init(),
                 created: Date, label: String, sync: Sync? = nil) {
         self.id = id
         self.project = project
         self.path = path
+        self.state = state
         self.baseline = baseline
         self.inputs = inputs
         self.created = created
@@ -53,6 +56,8 @@ public struct RunWorktree: Codable, Equatable, Hashable, Sendable, Identifiable 
         public init(pending: GitBaseline? = nil) { self.pending = pending }
     }
 
+    /// `<this>.json` is the record and `<this>.lock` the lease.
+    public var stateBase: String { state ?? path }
     public var folder: URL { URL(fileURLWithPath: path, isDirectory: true) }
     public var exists: Bool { WorktreeFiles.isDirectory(path) }
 }
@@ -189,8 +194,8 @@ public struct ManagedWorktrees: Sendable {
         guard isID(id), WorktreeFiles.isRegular(file),
               let data = try? Data(contentsOf: URL(fileURLWithPath: file)),
               let record = try? decoder.decode(RunWorktree.self, from: data),
-              record.id == id, (record.path as NSString).lastPathComponent == id,
-              let recorded = WorktreeFiles.canonical((record.path as NSString).deletingLastPathComponent),
+              record.id == id, (record.stateBase as NSString).lastPathComponent == id,
+              let recorded = WorktreeFiles.canonical((record.stateBase as NSString).deletingLastPathComponent),
               recorded == WorktreeFiles.canonical(container) else { return nil }
         return record
     }
@@ -206,7 +211,7 @@ public struct ManagedWorktrees: Sendable {
     }
 
     private static func write(_ record: RunWorktree) throws {
-        let file = record.path + ".json"
+        let file = record.stateBase + ".json"
         try encoder.encode(record).write(to: URL(fileURLWithPath: file), options: .atomic)
         chmod(file, 0o600)
     }
@@ -215,7 +220,7 @@ public struct ManagedWorktrees: Sendable {
     @discardableResult
     public func update(_ id: String, _ change: (inout RunWorktree) -> Void) throws -> RunWorktree {
         guard let found = record(id) else { throw ManagedWorktreeError.unknown(id) }
-        let lock = open((found.path as NSString).deletingLastPathComponent + "/records.lock", O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0o600)
+        let lock = open((found.stateBase as NSString).deletingLastPathComponent + "/records.lock", O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0o600)
         guard lock >= 0 else { throw ManagedWorktreeError.refused("Couldn’t lock the record of worktree \(id).") }
         defer { close(lock) }
         while flock(lock, LOCK_EX) != 0 { guard errno == EINTR else { throw ManagedWorktreeError.refused("Couldn’t lock the record of worktree \(id).") } }
@@ -225,10 +230,22 @@ public struct ManagedWorktrees: Sendable {
         return record
     }
 
+    /// Forget a checkout at `path` that someone deleted, so another can go there.
+    public func forgetMissing(at path: String) async {
+        for container in containers {
+            for name in (try? FileManager.default.contentsOfDirectory(atPath: container)) ?? [] where name.hasSuffix(".json") {
+                guard let record = Self.read(String(name.dropLast(5)), in: container), record.project == project, record.path == path else { continue }
+                unlink(record.stateBase + ".json")
+                unlink(record.stateBase + ".lock")
+            }
+        }
+        _ = try? await git.data(["worktree", "remove", "--force", "--force", "--", path], in: checkout)
+    }
+
     /// Take a lease for a run and note the run in the record, before it starts.
     public func begin(_ run: ProcessRunID, label: String, in id: String) throws -> WorktreeLease {
         guard let record = record(id) else { throw ManagedWorktreeError.unknown(id) }
-        guard let lease = WorktreeLease.take(on: record.path) else { throw ManagedWorktreeError.inUse(id) }
+        guard let lease = WorktreeLease.take(on: record.stateBase) else { throw ManagedWorktreeError.inUse(id) }
         try update(id) { record in
             var use = WorktreeUse(run: run, label: label, started: Self.now())
             use.approvedBaseline = record.baseline.snapshot
@@ -291,7 +308,7 @@ public struct ManagedWorktrees: Sendable {
 
     public func status(of record: RunWorktree) async -> ManagedWorktreeStatus {
         var status = ManagedWorktreeStatus(id: record.id, path: record.path, label: record.label, created: record.created,
-                                           uses: record.uses, inUse: WorktreeLease.isHeld(on: record.path), kept: record.kept,
+                                           uses: record.uses, inUse: WorktreeLease.isHeld(on: record.stateBase), kept: record.kept,
                                            openedOutside: record.openedOutside, awaitingReview: record.awaitingReview)
         status.isSyncedFolder = record.sync != nil
         do {
@@ -396,7 +413,8 @@ public struct ManagedWorktrees: Sendable {
             throw ManagedWorktreeError.refused("A branch named “\(branch)” already exists.")
         }
 
-        let parent = ((record.path as NSString).deletingLastPathComponent as NSString).deletingLastPathComponent
+        let container = (record.path as NSString).deletingLastPathComponent
+        let parent = record.state != nil ? container : (container as NSString).deletingLastPathComponent
         let name = Self.folderName(branch)
         let destination = (1...).lazy.map { parent + "/" + ($0 == 1 ? name : "\(name)-\($0)") }.first { !WorktreeFiles.exists($0) }!
         let relock = ["worktree", "lock", "--reason", "Pre worktree \(id)", "--", record.path]
@@ -426,7 +444,7 @@ public struct ManagedWorktrees: Sendable {
     /// The record, read again once nothing else can use the worktree.
     private func takeAlone(_ id: String) throws -> (RunWorktree, WorktreeLease) {
         guard let found = record(id) else { throw ManagedWorktreeError.unknown(id) }
-        guard let lease = WorktreeLease.take(on: found.path, exclusive: true) else { throw ManagedWorktreeError.inUse(id) }
+        guard let lease = WorktreeLease.take(on: found.stateBase, exclusive: true) else { throw ManagedWorktreeError.inUse(id) }
         guard let record = record(id) else { throw ManagedWorktreeError.unknown(id) }
         guard !record.openedOutside else { throw ManagedWorktreeError.held(id) }
         return (record, lease)
@@ -440,8 +458,13 @@ public struct ManagedWorktrees: Sendable {
     private func forget(_ record: RunWorktree) async {
         await dropResults(of: record.uses.map(\.run))
         _ = try? await git.data(["update-ref", "-d", Self.baselineRef(record.id)], in: checkout)
-        unlink(record.path + ".json")
-        unlink(record.path + ".lock")
+        unlink(record.stateBase + ".json")
+        unlink(record.stateBase + ".lock")
+        if record.state != nil {
+            // Pre made `<synced folder>-worktrees`; `rmdir` refuses one that isn't empty.
+            if record.sync == nil { rmdir((record.path as NSString).deletingLastPathComponent) }
+            return
+        }
         let container = (record.path as NSString).deletingLastPathComponent
         let rest = (try? FileManager.default.contentsOfDirectory(atPath: container)) ?? []
         guard rest.allSatisfy({ $0 == "records.lock" || $0 == ".DS_Store" }) else { return }
@@ -504,7 +527,7 @@ extension ManagedWorktrees {
     }
 
     public func changes(_ id: String, run: ProcessRunID?) async throws -> WorktreeChanges {
-        guard let record = record(id), let lease = WorktreeLease.take(on: record.path) else {
+        guard let record = record(id), let lease = WorktreeLease.take(on: record.stateBase) else {
             throw ManagedWorktreeError.unknown(id)
         }
         defer { withExtendedLifetime(lease) {} }

@@ -9,7 +9,7 @@ import Foundation
 import PreExecution
 
 /// `pre-server worktrees`, `path`, `shell`… for someone at the host's own terminal. They work on
-/// the account's registered projects, with or without a running owner: file locks and one
+/// the account's projects, with or without a running owner: file locks and one
 /// writer per record keep them and the owner apart. Nothing here reaches a client's files.
 @MainActor
 public struct WorktreeCommands {
@@ -23,10 +23,9 @@ public struct WorktreeCommands {
                pre-server release <id>                   undo keep, open and reveal
                pre-server promote <id> <branch>          make it an ordinary worktree on a new branch
                pre-server remove <id> [--discard-changes]
-               pre-server location <checkout> <folder>   put a project's new worktrees in <folder> (or: default)
         <id> is a worktree ID, the start of one, or the ID of a run that worked in it.
         """
-    public static let names: Set<String> = ["worktrees", "path", "shell", "open", "reveal", "keep", "release", "promote", "remove", "location"]
+    public static let names: Set<String> = ["worktrees", "path", "shell", "open", "reveal", "keep", "release", "promote", "remove"]
 
     private struct Problem: Error { let message: String }
     private let store: ProjectStore
@@ -103,25 +102,16 @@ public struct WorktreeCommands {
             let (manager, record) = try find(rest[0])
             try await store.remove(record.id, discardingChanges: rest.count == 2, in: Identity(manager.project))
             output("Removed \(record.path)")
-        case "location":
-            try expect(2...2)
-            guard let project = try store.projects().first(where: { $0.path == WorktreeFiles.canonical(rest[0]) }) else {
-                throw Problem(message: "\(rest[0]) isn’t a checkout Pre made for a project here.")
-            }
-            let parent = rest[1] == "default" ? nil : WorktreeFiles.canonical(rest[1])
-            guard rest[1] == "default" || parent != nil else { throw Problem(message: "\(rest[1]) doesn’t exist.") }
-            try store.setWorktreeParent(parent, for: project.workspace)
-            output("New worktrees of \(project.path) go in \(parent ?? (project.path as NSString).deletingLastPathComponent)")
         default:
             throw Problem(message: Self.usage)
         }
     }
 
-    /// Every project's manager; one whose checkout is gone or replaced is reported and skipped.
-    private func managers(reporting: Bool = false) throws -> [ManagedWorktrees] {
-        try store.projects().compactMap { project in
-            do { return try store.manager(project.workspace) } catch {
-                if reporting { self.error("\(project.path): its checkout is missing or was replaced. Its worktrees are left as they are.") }
+    /// Every project's manager; one whose repository is gone is reported and skipped.
+    private func managers(reporting: Bool = false) -> [(folder: String, manager: ManagedWorktrees)] {
+        store.projects().compactMap { project in
+            do { return (project.folder, try store.manager(project.workspace)) } catch {
+                if reporting { self.error("\(project.folder): its repository in ~/.pre is missing. Its copies are left as they are.") }
                 return nil
             }
         }
@@ -129,11 +119,11 @@ public struct WorktreeCommands {
 
     private func list() async throws {
         var any = false
-        for manager in try managers(reporting: true) {
+        for (folder, manager) in managers(reporting: true) {
             let statuses = await manager.statuses()
             guard !statuses.isEmpty else { continue }
             any = true
-            output(manager.checkout)
+            output(folder)
             for status in statuses {
                 output("  \(status.id)  \(status.summary)")
                 output("    \(status.path)")
@@ -147,7 +137,7 @@ public struct WorktreeCommands {
     }
 
     private func find(_ token: String) throws -> (manager: ManagedWorktrees, record: RunWorktree) {
-        let managers = try managers()
+        let managers = managers().map(\.manager)
         if let run = UUID(uuidString: token).map({ ProcessRunID($0) }) {
             for manager in managers { if let record = manager.record(run: run) { return (manager, record) } }
         }
@@ -161,7 +151,7 @@ public struct WorktreeCommands {
     /// Become the account's shell (or `command`) in the worktree. The lease's open file goes with
     /// it, so the worktree stays in use until the shell and all it started have exited.
     private func shell(_ record: RunWorktree, command: [String]) throws {
-        guard let lease = WorktreeLease.take(on: record.path, inherited: true) else {
+        guard let lease = WorktreeLease.take(on: record.stateBase, inherited: true) else {
             throw Problem(message: "Worktree \(record.id) is being removed.")
         }
         guard chdir(record.path) == 0 else { throw Problem(message: "Couldn’t enter \(record.path).") }

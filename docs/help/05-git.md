@@ -4,11 +4,11 @@ Inspect diffs, stage individual hunks, commit changes, manage branches, and work
 
 ## Clone a repository
 
-On Mac choose **File › Clone Repository…** and choose a parent folder. On iPad choose **Projects › + › Clone Repository…**. Enter an HTTPS URL or choose **Execution Host**. Preview the branch, check the new folder name and destination, then choose **Clone**. Use a new name even if an existing folder is empty.
+On Mac choose **File › Clone Repository…** and choose a parent folder. On iPad choose **Projects › + › Clone Repository…**. Enter an HTTPS URL, or choose **Copy from Host** for a repository that’s only on an execution host. Preview the branch, check the new folder name and destination, then choose **Clone** (**Copy** for a host). Use a new name even if an existing folder is empty.
 
-For a host, first verify it in **Settings › Hosts**. Enter the full physical path to a checkout owned by your SSH account, or choose **Registered Projects › Load Projects** and reopen the menu to pick a suggestion. The checkout needs its own `.git` directory and a checked-out local branch with commits.
+For a host, first verify it in **Settings › Hosts**. Enter the full physical path to a checkout owned by your SSH account. The checkout needs its own `.git` directory and a checked-out local branch with commits.
 
-A host clone copies that branch’s committed history once. Local edits on the host, other branches, execution refs and Git sign-ins stay there. You can edit and inspect history offline. The clone has no upstream. Turn on **Use this execution host after cloning** to select it as this device’s execution target.
+This is a one-time copy of that branch’s committed history. Uncommitted changes, other branches, remotes and Git sign-ins stay on the host, and the copy doesn’t stay connected to the original. If the repository is also on a server such as GitHub, clone its URL instead so you can fetch and push. Turn on **Run tasks and terminals on this host** to run the copy’s work there, in its own [synced folder](10-execution-hosts.md#the-synced-folder).
 
 ## Stage and commit changes
 
@@ -183,7 +183,7 @@ Each row shows whether the copy is in use, how many files changed, and whether i
 
 A copy in use can't be removed or turned into a regular worktree. Stop its tasks and close its terminals and window first. Pre only cleans up a copy with no changes, staged or not, that nobody uses, kept or needs to review. A copy where you saved a chat, tasks or settings stays too. If Pre can't confirm that it made a copy, for example because the project's Git data is missing, it leaves the copy alone.
 
-The folder button beside the heading chooses where new copies go. Pre makes its own `<project>-worktrees` folder inside the one you choose. Existing copies stay where they are.
+The folder button beside the heading chooses where new copies go. Pre makes its own `<project>-worktrees` folder inside the one you choose. Existing copies stay where they are. On a host, copies go beside the [synced folder](10-execution-hosts.md#on-the-host).
 
 ### Retrieve Changes
 

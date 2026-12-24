@@ -189,8 +189,7 @@ struct TaskRunView: View {
                             Text(place)
                                 .font(.caption)
                                 .foregroundStyle(run.place?.isLive == true ? .orange : .paneTertiary)
-                                .help(run.place == .hostFolder ? (run.remoteWorktreePath ?? "The host’s own folder")
-                                      : run.place == .joinedWorktree
+                                .help(run.place == .joinedWorktree
                                       ? "Ran in this worktree as it was (starting revision \(run.startSnapshot?.value.prefix(9) ?? "captured"))"
                                       : "A separate copy of the files as they were")
                         }

@@ -170,10 +170,10 @@ extension ServerInstaller {
 }
 
 extension HostConnection {
-    /// Send the baseline's objects the host's checkout of this workspace doesn't have yet and
-    /// import them there, making the checkout (named after `project`) the first time.
-    public func send(_ baseline: GitBaseline, project: String, root: URL) async throws -> HostTransferReport {
-        try await send(baseline, project: project) { haves in
+    /// Send the baseline's objects the host's repository for this workspace doesn't have yet and
+    /// import them there. `folder` is where this workspace's synced folder goes.
+    public func send(_ baseline: GitBaseline, folder: String, root: URL) async throws -> HostTransferReport {
+        try await send(baseline, folder: folder) { haves in
             try await GitTransfer.bundle(baseline, excluding: haves, root: root)
         }
     }

@@ -4,7 +4,7 @@ import Foundation
 import PreCore
 import PreExecution
 import PreHostClient
-import PreHostUI
+@testable import PreHostUI
 @testable import PreServer
 import Testing
 
@@ -39,6 +39,9 @@ import Testing
         let host = ExecutionHostProfile(name: "Scratch", address: .manual(user: "u", host: "h", port: 22, identityFile: "/k"))
         /// What was asked, in order.
         var asked: [String] = []
+        /// What to type as the folder, one per `approve`, instead of what's offered. Problems shown.
+        var typed: [String] = []
+        var problems: [String] = []
         private var watching: Task<Void, Never>?
 
         init(files: [String: String], saveDebounce: Duration = .milliseconds(50)) async throws {
@@ -51,6 +54,7 @@ import Testing
             let folder = URL(fileURLWithPath: home + "/support")
             backend = Backend(line)
             hosts = HostsModel(listURL: folder.appending(path: "hosts.json"), backend: backend, localTarget: nil)
+            hosts.setSyncedFolders("~/synced")
             sync = HostSync(hosts: hosts, git: .system, folder: folder, projects: folder.appending(path: "projects.json"),
                             saveDebounce: saveDebounce)
             try await git("init", "--quiet", "--initial-branch=main")
@@ -101,6 +105,8 @@ import Testing
                 while !Task.isCancelled {
                     if let self, let review = sync.review {
                         asked.append(Self.name(review.kind))
+                        if let problem = review.folderProblem { problems.append(problem) }
+                        if case .approve = review.kind, !typed.isEmpty { review.folder = typed.removeFirst() }
                         let chosen = decide(review.kind)
                         review.selected = Set(chosen ?? [])
                         review.finish(chosen != nil)
@@ -137,12 +143,16 @@ import Testing
 
         var record: HostSyncRecord { sync.record(root: repo, host: host.id) }
 
+        /// The host's own data for each project.
+        var projects: [String] {
+            ((try? FileManager.default.contentsOfDirectory(atPath: home + "/.pre/projects")) ?? []).map { home + "/.pre/projects/" + $0 }
+        }
+
         /// Whether any repository on the host holds these bytes.
         func hostHas(_ text: String) async throws -> Bool {
             try write(text, "probe-blob", at: home)
             let id = try await git("hash-object", home + "/probe-blob")
-            let checkouts = try FileManager.default.contentsOfDirectory(atPath: home + "/Pre Workspaces").filter { !$0.hasSuffix("-worktrees") }
-            for checkout in checkouts where (try? await git("cat-file", "-e", id, at: home + "/Pre Workspaces/" + checkout)) != nil { return true }
+            for project in projects where (try? await git("cat-file", "-e", id, at: project + "/repository")) != nil { return true }
             return false
         }
     }
@@ -164,7 +174,7 @@ import Testing
         let before = date(first.path + "/b.txt")
 
         // While something runs there: only what differs changes, and nothing is asked again.
-        let lease = try #require(WorktreeLease.take(on: first.path))
+        let lease = try #require(WorktreeLease.take(on: s.projects[0] + "/worktrees/" + first.id.lowercased()))
         try s.write("a2\n", "a.txt")
         try FileManager.default.removeItem(at: s.repo.appending(path: "old"))
         try await s.git("commit", "--quiet", "-am", "second")
@@ -372,27 +382,37 @@ import Testing
         #expect(read(path + "/.env") == "K=1\n" && s.record.held == [".env"])
     }
 
-    @Test func aHostFolderIsUsedAsItIs() async throws {
+    /// The first sync asks where synced folders go; later projects only show the result. A folder
+    /// with files in it is never taken over.
+    @Test func asksWhereSyncedFoldersGoOnce() async throws {
         let s = try await Setup(files: ["a.txt": "a\n"])
         defer { s.end() }
-        let own = s.home + "/own"
-        try await s.git("clone", "--quiet", s.repo.path, own)
-        try await s.git("switch", "--quiet", "-c", "work", at: own)
-        try s.write("host\n", "a.txt", at: own)
-        try await s.git("add", "a.txt", at: own)
-        let before = try await s.git("status", "--porcelain=v2", "--branch", at: own)
-        let connection = try await s.sync.connect(s.repo, to: s.host)
-        defer { connection.close() }
-        #expect(try await connection.branch(of: own) == "work")
-        #expect(try await connection.branch(of: s.home) == nil)
-        let spec = RemoteTaskSpec(label: "Look", command: "cat a.txt; pwd > ran.log", shell: true)
-        let record = try await RemoteTask.start(inDirectory: own, spec: spec, command: "cat", host: s.host, over: connection)
-        #expect(record.place == .hostFolder && record.worktreePath.hasSuffix(own) && record.baselineSnapshot == nil)
-        for _ in 0..<200 where read(own + "/ran.log") == nil { try await Task.sleep(for: .milliseconds(20)) }
-        #expect(read(own + "/ran.log")?.hasSuffix("/own\n") == true)
-        try FileManager.default.removeItem(atPath: own + "/ran.log")
-        #expect(try await s.git("status", "--porcelain=v2", "--branch", at: own) == before && s.asked.isEmpty)
-        await #expect(throws: HostConnectionError.self) { _ = try await connection.startTask(inDirectory: s.home + "/none", task: spec) }
+        s.hosts.setSyncedFolders(nil)
+        try s.write("mine\n", "copies/app/notes.txt", at: s.home)
+        s.answer { _ in nil }
+        await #expect(throws: CancellationError.self) { _ = try await s.run() }
+        #expect(s.hosts.list.syncedFolders == nil && !s.record.approved && !FileManager.default.fileExists(atPath: s.home + "/synced"))
+
+        s.asked = []
+        s.typed = ["copies", "~/copies/"]
+        s.answer { _ in [] }
+        let path = try await s.run().path
+        #expect(path.hasSuffix(s.home + "/copies/app-2"), "\(path)")
+        #expect(s.asked == ["approve ", "approve ", "approve "] && s.problems.count == 2)
+        #expect(s.hosts.list.syncedFolders == "~/copies" && s.record.folder == "~/copies/app-2")
+        #expect(read(s.home + "/copies/app/notes.txt") == "mine\n")
+        _ = try await s.run()
+        #expect(s.asked.count == 3)
+    }
+
+    @Test func worktreeFoldersStartWithTheProjectName() async throws {
+        let s = try await Setup(files: ["a.txt": "a\n"])
+        defer { s.end() }
+        for (path, name) in [("app-worktrees/topic", "app-topic"), ("app-fix", "app-fix"), ("elsewhere/app", "app")] {
+            try await s.git("worktree", "add", "-q", "--detach", s.home + "/" + path)
+            #expect(HostSync.folderName(for: URL(fileURLWithPath: s.home + "/" + path)) == name)
+        }
+        #expect(HostSync.folderName(for: s.repo) == "app")
     }
 
     @Test func removingASyncedFolderKeepsHostEdits() async throws {

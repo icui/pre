@@ -14,7 +14,7 @@ import Testing
         return url.resolvingSymlinksInPath().path
     }
 
-    @Test func cloneRechecksRegisteredCheckout() throws {
+    @Test func cloneRechecksCheckout() throws {
         let fm = FileManager.default
         let scratchPath = try scratch()
         let canonical = try #require(realpath(scratchPath, nil))
@@ -27,21 +27,13 @@ import Testing
             try fm.createDirectory(atPath: path, withIntermediateDirectories: true)
         }
         try "ref: refs/heads/topic\n".write(toFile: git + "/HEAD", atomically: true, encoding: .utf8)
-        let store = HostClone(home: home)
+        let store = HostClone()
         let source = try store.preview(root)
-        #expect(try store.projects().isEmpty)
-        let registry = URL(fileURLWithPath: home + "/.pre/workspaces.json")
-        try JSONEncoder().encode(HostRegistry(projects: [.init(path: root, git: source.identity)])).write(to: registry)
-        #expect(try HostClone(home: home).projects() == [root])
         try fm.createSymbolicLink(atPath: home + "/alias", withDestinationPath: root)
         #expect(throws: ServerFailure.self) { try store.preview(home + "/alias") }
         chmod(git, 0)
-        #expect(try store.projects().isEmpty)
         #expect(throws: ServerFailure.self) { try store.export(source) }
         chmod(git, 0o700)
-        try JSONEncoder().encode(HostRegistry(projects: [.init(path: root, git: "stale")])).write(to: registry)
-        #expect(try store.projects().isEmpty)
-        #expect(throws: ServerFailure.self) { try store.preview(root) }
     }
 
     @Test func runtimeDirectoryChecks() throws {
@@ -259,7 +251,7 @@ extension PreServerTests {
         let bundle = try Data(contentsOf: URL(fileURLWithPath: repo + "/b.bundle"))
         let transfer = UUID()
         #expect(try await client.call(.upload(transfer: transfer, chunk: bundle)) == .ok)
-        let imported = try await client.call(.importSnapshot(transfer: transfer, baseline: baseline, size: bundle.count, project: name))
+        let imported = try await client.call(.importSnapshot(transfer: transfer, baseline: baseline, size: bundle.count, folder: "~/synced/" + name))
         guard case .project? = imported else { throw ServerFailure.git(message: "import failed: \(String(describing: imported))") }
         let tree = Worktree(workspace: workspace, host: .init())
         guard case .prepared(let prepared)? = try await client.call(.prepare(worktree: tree, snapshot: baseline.snapshot)) else {
@@ -284,15 +276,15 @@ extension PreServerTests {
                 == .failure(reason: .notPrepared))
         let fake = CommitID.zero("a")
         #expect(try await first.call(.importSnapshot(transfer: UUID(), baseline: GitBaseline(snapshot: fake, index: fake, head: nil, branch: nil),
-                                                     size: 0, project: "src"))
+                                                     size: 0, folder: "~/synced/src"))
                 == .failure(reason: .invalidRequest(message: "unknown transfer")))
-        #expect(!FileManager.default.fileExists(atPath: home + "/Pre Workspaces/src"))
+        #expect(!FileManager.default.fileExists(atPath: home + "/synced"))
         let (tree, checkout) = try await preparedAt(first, workspace: workspace, scratch: home)
         // The store resolves the home (/var → /private/var) before making the checkout.
         let resolved = try #require(realpath(home, nil))
         let canonicalHome = String(cString: resolved)
         free(resolved)
-        #expect(checkout == canonicalHome + "/Pre Workspaces/src-worktrees/.pre/\(tree.id.value.uuidString.lowercased())")
+        #expect(checkout == canonicalHome + "/synced/src-worktrees/\(tree.id.value.uuidString.lowercased().prefix(8))")
         guard case .run(let started)? = try await first.call(.start(worktree: tree, task: RemoteTaskSpec(argv: [
             "/bin/sh", "-c", "pwd; sleep 0.5; echo two >> file.txt; echo new > added.txt"]))) else {
             Issue.record("start failed"); return
@@ -326,10 +318,10 @@ extension PreServerTests {
         let replay = await again.readUntilFinished(started.run.id)
         // `pwd` may spell the folder /var/… rather than /private/var/….
         guard case .output(.stdout, let printed)? = replay.first else { Issue.record("no output"); return }
-        #expect(String(decoding: printed, as: UTF8.self).hasSuffix("/Pre Workspaces/src-worktrees/.pre/\(tree.id.value.uuidString.lowercased())\n"))
+        #expect(String(decoding: printed, as: UTF8.self).hasSuffix("/synced/src-worktrees/\(tree.id.value.uuidString.lowercased().prefix(8))\n"))
         guard case .ready(let result) = ended.capture, let snapshot = ended.startSnapshot else { Issue.record("no result"); return }
         #expect(try await again.call(.stop(run: started.run.id)) == .ok)
-        let repo = canonicalHome + "/Pre Workspaces/src"
+        let repo = canonicalHome + "/.pre/projects/\(workspace.value.uuidString.lowercased())/repository"
         #expect(try await git("rev-parse", result.value + "^", in: repo).hasPrefix(snapshot.value))
         #expect(try await git("diff", "--name-status", snapshot.value, result.value, in: repo)
                 == "A\tadded.txt\nM\tfile.txt\n")

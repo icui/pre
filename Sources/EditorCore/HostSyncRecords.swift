@@ -2,8 +2,9 @@ import Foundation
 
 /// What someone agreed to send from one workspace to one host, and how its synced folder stood.
 public struct HostSyncRecord: Codable, Equatable, Sendable {
-    /// Syncing was approved. Until then nothing is sent.
-    public var approved = false
+    /// Where the person agreed to keep the synced folder on the host, as typed. Until then nothing is sent.
+    public var folder: String?
+    public var approved: Bool { folder != nil }
     /// Files chosen while untracked, which may be sent as they change.
     public var allowed: Set<String> = []
     /// Untracked files someone chose not to send. They aren't asked about again.

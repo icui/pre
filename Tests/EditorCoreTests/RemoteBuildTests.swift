@@ -77,7 +77,7 @@ struct RemoteBuildTests {
         let bundle = try #require(try await GitTransfer.bundle(baseline, excluding: [], root: repo))
         let transfer = UUID()
         try store.append(bundle, to: transfer, in: workspace)
-        _ = try await store.importSnapshot(transfer, baseline: baseline, size: bundle.count, name: "agent-proj",
+        _ = try await store.importSnapshot(transfer, baseline: baseline, size: bundle.count, folder: "~/synced/agent-proj",
                                              in: workspace, keeping: [])
 
         // Prepare a worktree, then simulate an agent edit in place.
@@ -103,7 +103,7 @@ struct RemoteBuildTests {
         try Data("let x = 1\n".utf8).write(to: srcFile)
         defer { try? FileManager.default.removeItem(atPath: home) }
 
-        let remoteRoot = "/home/dev/Pre Workspaces/workspace-worktrees/.pre/abcd1234"
+        let remoteRoot = "/home/dev/synced/workspace"
         let mapping = OutputPathMapping(remoteRoot: remoteRoot, localRoot: localRoot)
         let runID = ProcessRunID()
         var output = TaskRunOutput(runID: runID, entryID: "build:1", taskLabel: "Build",
@@ -270,9 +270,9 @@ struct RemoteBuildTests {
         }
         let t1 = UUID(), t2 = UUID()
         _ = try await rpc(c1, 2, .upload(transfer: t1, chunk: bundle1), instance: info1.instance)
-        _ = try await rpc(c1, 3, .importSnapshot(transfer: t1, baseline: b1, size: bundle1.count, project: "rev-proj"), instance: info1.instance)
+        _ = try await rpc(c1, 3, .importSnapshot(transfer: t1, baseline: b1, size: bundle1.count, folder: "~/synced/rev-proj"), instance: info1.instance)
         _ = try await rpc(c2, 2, .upload(transfer: t2, chunk: bundle2), instance: info2.instance)
-        _ = try await rpc(c2, 3, .importSnapshot(transfer: t2, baseline: b2, size: bundle2.count, project: "rev-proj"), instance: info2.instance)
+        _ = try await rpc(c2, 3, .importSnapshot(transfer: t2, baseline: b2, size: bundle2.count, folder: "~/synced/rev-proj"), instance: info2.instance)
 
         // Device 1 prepares a worktree.
         guard case .prepared(let prep1) = try await rpc(c1, 4, .prepare(worktree: Worktree(workspace: workspace, host: .init()), snapshot: b1.snapshot), instance: info1.instance) else {
@@ -316,16 +316,6 @@ struct RemoteBuildTests {
         }
         #expect(owner.status(asking: nil).unfetchedResults == 1)
         _ = try await rpc(c1, 6, .stop(run: liveInfo.run.id), instance: info1.instance)
-        #expect(owner.status(asking: nil).unfetchedResults == 0)
-
-        // A task in a host folder captures no files, but its output holds the server until seen too.
-        guard case .run(let own) = try await rpc(c1, 7, .startDirectoryTask(directory: home, task: RemoteTaskSpec(argv: ["/bin/echo", "hi"])),
-                                                 instance: info1.instance) else {
-            Issue.record("directory start failed"); return
-        }
-        for _ in 0..<100 where owner.status(asking: nil).activeRuns > 0 { try await Task.sleep(for: .milliseconds(25)) }
-        #expect(owner.status(asking: nil).activeRuns == 0 && owner.status(asking: nil).unfetchedResults == 1)
-        _ = try await rpc(c1, 8, .stop(run: own.run.id), instance: info1.instance)
         #expect(owner.status(asking: nil).unfetchedResults == 0)
 
         // 7. RemoteTask.stop() while offline returns an error instead of falsely succeeding.
@@ -410,11 +400,8 @@ struct RemoteBuildTests {
         #expect(connection.info?.capabilities.contains(.task) == true)
 
         let b1 = try await GitTransfer.capture(try await GitTransfer.preview(workspace: repo))
-        let report = try await connection.send(b1, project: name, root: repo)
-        let checkout = report.project.path
-        let cleanup = """
-        rm -rf '\(checkout)' '\(checkout)-worktrees'; python3 -c "import json,os; p=os.path.expanduser('~/.pre/workspaces.json'); d=json.load(open(p)); d['projects']=[e for e in d.get('projects',[]) if e.get('path')!='\(checkout)']; json.dump(d,open(p,'w'),indent=2,sort_keys=True); os.chmod(p,0o600)"
-        """
+        let report = try await connection.send(b1, folder: "~/" + name, root: repo)
+        let cleanup = report.project.cleanup
 
         do {
             // 1. First build: compiles both main.c and helper.c.
@@ -442,7 +429,7 @@ struct RemoteBuildTests {
             // 4. One-file rebuild: edit helper.c -> compiles ONLY helper.c, NOT main.c!
             try Data("#include \"helper.h\"\nint helper_value(void) { return 42; }\n".utf8).write(to: repo.appending(path: "helper.c"))
             let b2 = try await GitTransfer.capture(try await GitTransfer.preview(workspace: repo))
-            _ = try await connection.send(b2, project: name, root: repo)
+            _ = try await connection.send(b2, folder: "~/" + name, root: repo)
             let p3 = try await connection.syncFolder(host: host, to: b2)
             #expect(p3.updated == 1 && p3.path == p1.path)
             let run3 = try await connection.startTask(p3.worktree, task: RemoteTaskSpec(label: "make", command: "make"))
@@ -487,7 +474,7 @@ struct RemoteBuildTests {
             _ = try await remote("echo '// host' >> '\(p1.path)/main.c'")
             try Data("#include \"helper.h\"\nint helper_value(void) { return 43; }\n".utf8).write(to: repo.appending(path: "helper.c"))
             let b3 = try await GitTransfer.capture(try await GitTransfer.preview(workspace: repo))
-            _ = try await connection.send(b3, project: name, root: repo)
+            _ = try await connection.send(b3, folder: "~/" + name, root: repo)
             let kept = try await connection.syncFolder(host: host, to: b3)
             #expect(kept.changes?.files.map(\.path) == ["main.c"] && kept.changes?.conflicts == 0 && !kept.isPaused && kept.updated == 1)
             #expect(try await remote("cat '\(p1.path)/main.c' '\(p1.path)/helper.c'").contains("// host"))

@@ -54,10 +54,8 @@ struct LiveHostTerminal {
         let connection = try await open()
         let platform = try #require(connection.artifact?.platform)
         let release = try #require(connection.artifact?.release)
-        let checkout = try await connection.send(baseline, project: repo.lastPathComponent, root: repo).project.path
-        let cleanup = """
-        pkill -f '[v]ersions/\(release)/pre-server serve'; sleep 0.5; rm -rf '\(checkout)' '\(checkout)-worktrees'; python3 -c "import json,os; p=os.path.expanduser('~/.pre/workspaces.json'); d=json.load(open(p)); d['projects']=[e for e in d.get('projects',[]) if e.get('path')!='\(checkout)']; json.dump(d,open(p,'w'),indent=2,sort_keys=True); os.chmod(p,0o600)"
-        """
+        let project = try await connection.send(baseline, folder: "~/" + repo.lastPathComponent, root: repo).project
+        let cleanup = "pkill -f '[v]ersions/\(release)/pre-server serve'; sleep 0.5; " + project.cleanup
         do {
             let tree = Worktree(workspace: workspace, host: .init())
             let path = try await connection.prepare(tree, baseline: baseline).path

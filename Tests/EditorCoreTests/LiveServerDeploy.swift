@@ -169,8 +169,8 @@ struct LiveServerDeploy {
         // Both hosts take transfers into their own checkouts; only macOS runs tasks so far.
         let repo = try await tinyRepository()
         let baseline = try await GitTransfer.capture(try await GitTransfer.preview(workspace: repo))
-        let sentOne = try await one.send(baseline, project: "deploy-one", root: repo)
-        let second = try await two.send(baseline, project: "deploy-two", root: repo)
+        let sentOne = try await one.send(baseline, folder: "~/pre-deploy-one", root: repo)
+        let second = try await two.send(baseline, folder: "~/pre-deploy-two", root: repo)
         let tree = Worktree(workspace: w2, host: .init())
         _ = try await two.prepare(tree, baseline: baseline)
         if two.info?.capabilities.contains(.task) == true {
@@ -180,7 +180,7 @@ struct LiveServerDeploy {
             running = started.run.id
         }
         one.close()
-        let removed = await shell(host, "test -d '\(sentOne.project.path)' && rm -rf '\(sentOne.project.path)' && echo removed")
+        let removed = await shell(host, "test -d '\(sentOne.project.path)' && \(sentOne.project.cleanup) && echo removed")
         #expect(removed.stdoutText == "removed\n")
         guard case .runs(let runs) = try await two.call(.runs) else { Issue.record("no runs"); return }
         #expect(runs.count == (running == nil ? 0 : 1) && runs.allSatisfy { $0.outcome == nil })
@@ -198,7 +198,7 @@ struct LiveServerDeploy {
 
         // Uncertain: a stopped owner is reported, never replaced.
         two.close()
-        await shell(host, "rm -rf '\(second.project.path)' '\(second.project.path)-worktrees'; true")
+        await shell(host, second.project.cleanup)
         if let running {
             // Finished with nobody attached: its unseen outcome still holds the owner.
             try await Task.sleep(for: .seconds(8))

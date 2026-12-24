@@ -142,28 +142,12 @@ struct LiveRecovery {
             connection.onRecovery = { recovery.append($0) }
             defer { connection.close() }
             let name = "pre-recovery-\(workspace.value.uuidString)"
-            let project = try await connection.send(baseline, project: name, root: repo).project
-            try #require(project.created && project.path.hasSuffix("/" + name))
+            let project = try await connection.send(baseline, folder: "~/" + name, root: repo).project
+            try #require(project.created && project.folder.hasSuffix("/" + name))
 
             func cleanup() async throws {
                 guard remote else { Self.forget(project); return }
-                // Only the UUID generated here is interpolated into the remote command.
-                _ = try await remoteCommand("""
-                python3 - <<'PYTHON'
-                import json, pathlib, shutil
-                home = pathlib.Path.home()
-                path = home / 'Pre Workspaces' / '\(name)'
-                registry = home / '.pre/workspaces.json'
-                data = json.loads(registry.read_text())
-                data['projects'] = [e for e in data['projects'] if e['path'] != str(path)]
-                shutil.rmtree(path)
-                trees = pathlib.Path(str(path) + '-worktrees')
-                if trees.exists(): shutil.rmtree(trees)
-                temp = registry.with_name('\(name).tmp')
-                temp.write_text(json.dumps(data, indent=2, sort_keys=True))
-                temp.replace(registry)
-                PYTHON
-                """)
+                _ = try await remoteCommand(project.cleanup)
             }
             do { try await verify() }
             catch { try await cleanup(); throw error }
@@ -214,17 +198,10 @@ struct LiveRecovery {
         }
     }
 
-    /// Remove a host checkout these checks made (it runs on this account) and its registration.
+    /// Remove what these checks made on this account.
     static func forget(_ project: HostProject) {
-        try? FileManager.default.removeItem(atPath: project.path)
-        try? FileManager.default.removeItem(atPath: project.path + "-worktrees")
-        let registry = URL(fileURLWithPath: NSHomeDirectory() + "/.pre/workspaces.json")
-        guard let data = try? Data(contentsOf: registry),
-              var object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let projects = object["projects"] as? [[String: Any]] else { return }
-        object["projects"] = projects.filter { $0["path"] as? String != project.path }
-        if let updated = try? JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys]) {
-            try? updated.write(to: registry, options: .atomic)
+        for path in [project.folder, project.folder + "-worktrees", (project.path as NSString).deletingLastPathComponent] {
+            try? FileManager.default.removeItem(atPath: path)
         }
     }
 

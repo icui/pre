@@ -110,7 +110,7 @@ for r in results:
     checks.append(("exclusions absent", absent == "", absent or "none"))
 
     heads = run_host(host, f"git -C '{checkout}' for-each-ref --format='%(refname)' refs/heads").strip().splitlines()
-    checks.append(("no private refs in refs/heads", heads == ["refs/heads/main"], str(heads)))
+    checks.append(("no branches in the private repository", heads == [], str(heads)))
 
     inc_b = run_host(host, f"cat '{inc_wt}/b.txt'")
     checks.append(("incremental worktree b.txt", inc_b == "b4\n", repr(inc_b)))
@@ -119,23 +119,10 @@ for r in results:
         ok &= passed
         print(("PASS " if passed else "FAIL ") + f"{host} · {name}: {detail}")
 
-    # Clean up the disposable test checkouts and registry entries on the host
-    cleanup_cmd = f"""
-python3 - <<'CLEAN'
-import json, os, shutil
-paths = [{checkout!r}, {empty_checkout!r}]
-for p in paths:
-    shutil.rmtree(p, ignore_errors=True)
-    shutil.rmtree(p + '-worktrees', ignore_errors=True)
-reg = os.path.expanduser('~/.pre/workspaces.json')
-if os.path.exists(reg):
-    data = json.load(open(reg))
-    data['projects'] = [e for e in data.get('projects', []) if e.get('path') not in paths]
-    with open(reg, 'w') as f:
-        json.dump(data, f, indent=2, sort_keys=True)
-CLEAN
-"""
-    run_host(host, cleanup_cmd)
+    # Clean up what this check made on the host
+    for repository, folder in ((checkout, r["folder"]), (empty_checkout, r["emptyFolder"])):
+        assert "/.pre/projects/" in repository and "/pre-ipad-probe-" in folder
+        run_host(host, f"rm -rf '{os.path.dirname(repository)}' '{folder}' '{folder}-worktrees'")
 
 sys.exit(0 if ok else 1)
 PY

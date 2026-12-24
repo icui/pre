@@ -82,6 +82,13 @@ public final class HostsModel: ObservableObject {
         if let host = list.selectedHost { session(host).connect() }
     }
 
+    /// Where new synced folders go on every host. Existing ones stay where they are.
+    public func setSyncedFolders(_ folder: String?) {
+        guard folder != list.syncedFolders else { return }
+        list.syncedFolders = folder
+        save()
+    }
+
     public func add(_ profile: ExecutionHostProfile) {
         list.hosts.append(profile)
         save()

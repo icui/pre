@@ -132,13 +132,6 @@ public final class RemoteTask: ObservableObject {
                           place: place, hostFiles: hostFiles, over: connection)
     }
 
-    /// Start a task in `directory`, one of the host's own folders, as it is.
-    public static func start(inDirectory directory: String, spec: RemoteTaskSpec, command: String, host: ExecutionHostProfile,
-                             over connection: HostConnection) async throws -> HostTaskRecord {
-        try await record(connection.startTask(inDirectory: directory, task: spec), path: directory, spec: spec, command: command,
-                         host: host, baselineSnapshot: nil, place: .hostFolder, hostFiles: [], over: connection)
-    }
-
     private static func record(_ info: RunInfo, path: String, spec: RemoteTaskSpec, command: String, host: ExecutionHostProfile,
                                baselineSnapshot: CommitID?, place: HostPlace, hostFiles: [String], over connection: HostConnection) throws -> HostTaskRecord {
         guard let instance = connection.info?.instance else { throw HostConnectionError.unexpected("start") }

@@ -62,6 +62,16 @@ Each workspace gets one folder per host that follows your files. Tasks and termi
 
 The first time, Pre shows what goes to that host and asks. After that it doesn't ask again for this workspace and host.
 
+### Choose where synced folders go
+
+The first time you sync anything, Pre asks where to keep synced folders, for example `~/synced`. `~` is your home folder on each host. The location applies to every host and each project gets its own folder inside: `~/synced/app`. A worktree's folder also starts with the project's name, such as `~/synced/app-topic`. You can change this project's **Folder name** in the same question. Change it in **Settings → Hosts → Synced Folders** (on iPad, in **Hosts**). Projects you already sync stay where they are.
+
+For later projects the question shows the folder Pre will use. Edit it to put that project somewhere else.
+
+**Use a folder that's only for syncing, not one that holds an existing workspace.** Pre keeps it matching your files. It refuses a folder that already has files in it, or one inside a Git repository, and suggests a free name such as `~/synced/app-2`.
+
+To move a project's synced folder, remove it under **Execution Worktrees** and sync again. Pre asks for the folder again.
+
 ### Files changed on the host
 
 Changes made on the host never come back by themselves, and Pre never writes over them without asking.
@@ -97,7 +107,11 @@ Pre refuses, with the reason, a repository it can't send faithfully: unresolved 
 
 ### On the host
 
-The first transfer makes an ordinary checkout of the project in `~/Pre Workspaces/<project>/` on your branch. Use it on the host as you like: later transfers never change its branch or files. Its `.pre/execution.json` holds host-only details and stays out of Git. The synced folder and each new worktree are separate from it, in `~/Pre Workspaces/<project>-worktrees/.pre/<id>/`, detached and locked. The synced folder stays until you remove it. A worktree nothing has run in or changed is removed after a day, and a version no worktree or result uses after a week. Pre finds the checkout again through `~/.pre/workspaces.json`, even after the host restarts. If you delete or move the checkout, the next transfer makes a new one (named `<project> 2` while the old `<project>-worktrees` folder is still there); a moved folder is left as it is. If you replace it with a different repository, Pre stops instead: put the original back, or remove its entry from `~/.pre/workspaces.json`.
+- `~/synced/app/` is the synced folder, in the place you chose. It stays until you remove it.
+- `~/synced/app-worktrees/<id>/` holds new worktrees, only when you ask for one. A worktree nothing has run in or changed is removed after a day.
+- `~/.pre/projects/` holds the Git data behind them. Leave it alone. A version no worktree or result uses is removed after a week.
+
+The copies are detached and locked, so your branch names stay free. If you delete the synced folder, the next sync makes it again.
 
 ### Work with the copies
 
@@ -114,15 +128,8 @@ At the host's own terminal, use `~/.pre/server/pre-server`:
 ~/.pre/server/pre-server release <id>
 ~/.pre/server/pre-server promote <id> <branch>  # make it an ordinary worktree
 ~/.pre/server/pre-server remove <id> [--discard-changes]
-~/.pre/server/pre-server location <checkout> <folder>
 ```
 
-`<id>` is a worktree's ID, the start of one, or the ID of a run that worked in it. A copy is in use until its shell, and everything started from it, exits. `open` holds the copy until you `release` it. `location` puts a project's new copies in another folder (`default` puts them back beside the checkout).
+`<id>` is a worktree's ID, the start of one, or the ID of a run that worked in it. A copy is in use until its shell, and everything started from it, exits. `open` holds the copy until you `release` it.
 
-Edits you make there stay on the host. Pre never copies them into your files by itself. A copy that ran something, has changes, or is kept or in use is never cleaned up automatically. Deleting the host checkout or its `.pre` folder doesn't delete any copies.
-
-## Suggest a checkout in Clone Repository
-
-Run `python3 /path/to/pre/scripts/register-host-project.py` on the host from the checkout root. You can copy the script there on its own. It records the absolute path and Git directory identity in `~/.pre/workspaces.json` for this account (checkouts Pre makes are listed there too). Custom locations work across restarts.
-
-Registration only supplies a suggestion. Pre checks ownership, access and identity again before cloning. If you replace a checkout, register the new one before using that path again.
+Edits you make there stay on the host. Pre never copies them into your files by itself. A copy that ran something, has changes, or is kept or in use is never cleaned up automatically.

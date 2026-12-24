@@ -288,13 +288,6 @@ enum RemoteBuildProbe {
             if let task = model.tasksCatalog.task(labeled: label) { model.runTask(task) }
         case "run_worktree":
             if let task = model.tasksCatalog.task(labeled: words[1]) { model.runTask(task, in: .newWorktree) }
-        case "host_folder":
-            // `host_folder <path>` links and chooses it; without a path, back to the synced folder.
-            guard let host = hosts.selected, let project = model.selectedProject else { return }
-            if words.count > 1 {
-                model.destinations.setRemoteFolder(RemoteWorkspaceFolder(hostID: host.id, path: words[1]), for: project.value.uuidString)
-            }
-            model.useHostFolder(words.count > 1, on: host.id)
         case "changes": if let host = hosts.selected { model.syncNow(on: host, showingChanges: true) }
         case "retrieve":
             // Applies one file as the sheet would.
@@ -336,6 +329,10 @@ enum RemoteBuildProbe {
         case "accept":
             // `accept` alone agrees, choosing no files; `accept <path>` also chooses that one.
             model.hostSync?.review?.selected = Set(words.dropFirst())
+            if let review = model.hostSync?.review, case .approve = review.kind {
+                review.folder = review.asksForLocation ? "~" : "~/pre-ipad-probe"
+                review.folderName = "pre-ipad-probe"
+            }
             model.hostSync?.review?.finish(true)
         case "decline": model.hostSync?.review?.finish(false)
         case "remove_hosts":

@@ -107,8 +107,6 @@ final class IPadModel: ObservableObject {
     }
     /// Keeps projects' synced folders on hosts up to date.
     private(set) var hostSync: HostSync?
-    /// The host folders projects were cloned from, and whether they're used.
-    @Published var destinations = RunDestinationStore.load()
     @Published var hostWorktrees: IPadHostWorktrees?
     /// Nil until remote builds: runs end with an explanation (`PendingHostRunner`).
     var taskRunner: IPadTaskRunner? = FixtureTaskRunner.requested()

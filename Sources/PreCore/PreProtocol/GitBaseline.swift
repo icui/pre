@@ -25,13 +25,29 @@ public struct GitBaseline: Codable, Equatable, Hashable, Sendable {
     public static func snapshotRef(_ snapshot: CommitID) -> String { "refs/pre/snapshots/\(snapshot)" }
 }
 
-/// The ordinary checkout that holds a project on a host, and whether this transfer created it.
+/// The private repository that holds a project on a host, where its synced folder goes, and
+/// whether this transfer made the repository.
 public struct HostProject: Codable, Equatable, Sendable {
     public let path: String
+    public let folder: String
     public let created: Bool
 
-    public init(path: String, created: Bool) {
+    public init(path: String, folder: String, created: Bool) {
         self.path = path
+        self.folder = folder
         self.created = created
+    }
+}
+
+/// Whether a synced folder can go somewhere on a host.
+public struct HostFolderCheck: Codable, Equatable, Sendable {
+    /// Why not, or nil when it can.
+    public let problem: String?
+    /// A place that would do, written like the one asked about.
+    public let suggestion: String?
+
+    public init(problem: String? = nil, suggestion: String? = nil) {
+        self.problem = problem
+        self.suggestion = suggestion
     }
 }

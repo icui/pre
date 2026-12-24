@@ -27,7 +27,6 @@ extension WorkspaceWindowModel {
         guard let mainFolder else { NSSound.beep(); return }
         let preferred: UUID? = if case .remote(let id, _) = runDestinationPreference.host { id } else { nil }
         let hosts = ExecutionHostsModel.shared
-        let linked = linkedRemoteFolder
         terminalOptions = TerminalOptionsModel(
             hosts: hosts,
             hostID: hostID ?? preferred.flatMap { id in hosts.list.hosts.contains { $0.id == id } ? id : nil },
@@ -35,11 +34,6 @@ extension WorkspaceWindowModel {
             hasGit: git != nil,
             shown: Set(terminals.sessions.compactMap { $0.host?.run.id }),
             localWorktrees: { [weak self] in await self?.worktreeManager?.statuses() ?? [] },
-            hostFolder: { id in linked?.hostID == id ? linked : nil },
-            hostBranch: { [weak self] folder in
-                await self?.hostSync.refreshBranch(of: folder, for: mainFolder)
-                return self?.hostSync.branch(of: folder)
-            },
             project: { [weak self] in try HostProjectIDs.identity(for: self?.git?.root ?? mainFolder) },
             choose: { [weak self] choice in self?.openTerminal(choice) })
     }
@@ -123,9 +117,6 @@ extension WorkspaceWindowModel {
                 let workspaceID = (try? HostProjectIDs.identity(for: self.git?.root ?? mainFolder)) ?? hosts.list.device
                 let connection = try await hosts.backend.open(host, workspace: workspaceID) { _ in }
                 do {
-                    if let folder = linkedRemoteFolder, folder.hostID == hostID, folder.path == directory {
-                        await hostSync.refreshBranch(of: folder, for: mainFolder, over: connection)
-                    }
                     let record = try await RemoteTerminal.start(inDirectory: directory, host: host, over: connection)
                     self.openHostTerminal(record, over: connection, splitting: edge, asPopup: asPopup)
                 } catch {

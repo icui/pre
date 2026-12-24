@@ -23,6 +23,21 @@ public final class HostSyncReview: ObservableObject, Identifiable {
     /// The task waiting for the answer, if one is.
     public let task: String?
     @Published public var selected: Set<String> = []
+    /// For `approve`: where synced folders go on every host while `asksForLocation`, else this
+    /// project's own folder.
+    @Published public var folder = ""
+    public internal(set) var asksForLocation = false
+    /// This project's folder inside the location, while `asksForLocation`.
+    @Published public var folderName = ""
+    /// This project's synced folder as chosen, when it's a usable path.
+    var chosenFolder: String? {
+        guard let folder = ExecutionHostList.folder(folder) else { return nil }
+        guard asksForLocation else { return folder }
+        let name = folderName.trimmingCharacters(in: .whitespacesAndNewlines)
+        return name.isEmpty || name == "." || name == ".." || name.contains("/") ? nil : folder + "/" + name
+    }
+    /// Why the folder given before can't be used.
+    public internal(set) var folderProblem: String?
     /// Leaves everything as it is and opens Retrieve Changes.
     let retrieve: (() -> Void)?
     private var answer: ((Bool) -> Void)?
@@ -119,6 +134,9 @@ public final class HostSync: ObservableObject {
         public var errorDescription: String? { reason }
     }
 
+    /// Shown wherever a synced folder's place is chosen.
+    public static let folderWarning = "Pre keeps this folder matching your files. Use a folder that’s only for syncing, not one that holds an existing workspace."
+
     /// The person said no, so there's nothing to report.
     public static func isDeclined(_ error: any Error) -> Bool { error is CancellationError || error is Paused }
 
@@ -126,8 +144,6 @@ public final class HostSync: ObservableObject {
     @Published public var retrieval: HostSyncRetrieval?
     /// Why Retrieve Changes couldn't open.
     @Published public var retrievalProblem: String?
-    /// What's checked out in the hosts' own folders, as last seen, by host and path.
-    @Published private var branches: [String: String] = [:]
     /// What's happening now, by host.
     @Published public private(set) var activity: [UUID: String] = [:]
     @Published private var store: HostSyncStore
@@ -181,13 +197,15 @@ public final class HostSync: ObservableObject {
         store = fresh
     }
 
-    private func ask(_ kind: HostSyncReview.Kind, host: String, task: String?, retrieve: (() -> Void)? = nil) async throws -> HostSyncReview {
+    private func ask(_ kind: HostSyncReview.Kind, host: String, task: String?, retrieve: (() -> Void)? = nil,
+                     prepare: (HostSyncReview) -> Void = { _ in }) async throws -> HostSyncReview {
         // A sheet shown while the one before is still closing would be dropped.
         let wait = .milliseconds(600) - (ContinuousClock.now - lastAnswer)
         if wait > .zero { try await Task.sleep(for: wait) }
         var review: HostSyncReview!
         let accepted = await withCheckedContinuation { continuation in
             review = HostSyncReview(kind, host: host, task: task, retrieve: retrieve) { continuation.resume(returning: $0) }
+            prepare(review)
             self.review = review
         }
         lastAnswer = .now
@@ -276,7 +294,7 @@ public final class HostSync: ObservableObject {
             }
             do {
                 activity[host.id] = "Sending changes…"
-                _ = try await connection.send(baseline, project: root.lastPathComponent) { [git] haves in
+                _ = try await connection.send(baseline, folder: store[project, host.id].folder ?? "") { [git] haves in
                     try await git.bundle(baseline, haves, root)
                 }
                 let ready: Ready
@@ -300,6 +318,8 @@ public final class HostSync: ObservableObject {
         } catch {
             // What's waiting stays visible in the host menu. A dropped connection is just retried.
             if let paused = error as? Paused { try? update(project, host.id) { $0.pending = paused.reason } }
+            // Something else took the place since. The next sync asks for another.
+            if case HostConnectionError.failure(.folderUnavailable) = error { try? update(project, host.id) { $0.folder = nil } }
             throw error
         }
     }
@@ -315,11 +335,7 @@ public final class HostSync: ObservableObject {
             let record = store[project, host.id]
             guard record.approved else {
                 guard purpose != .background else { throw CancellationError() }
-                let review = try await ask(.approve(preview, git.summary(preview)), host: host.name, task: task)
-                try update(project, host.id) {
-                    $0.approved = true
-                    $0.choose(review.selected, of: preview.untracked)
-                }
+                try await approve(preview, project, host, task: task)
                 continue
             }
             // A build shouldn't quietly miss a new source file. Otherwise the host menu shows it.
@@ -340,6 +356,62 @@ public final class HostSync: ObservableObject {
                 attempts += 1
                 guard attempts < 4 else { throw error }
             }
+        }
+    }
+
+    /// The default name for a repository's synced folder: its own, after its project's for a linked
+    /// worktree (`app-topic`) unless it already starts that way.
+    static func folderName(for root: URL) -> String {
+        let name = root.lastPathComponent
+        // A linked worktree's `.git` is a file naming its private folder, which names the shared one.
+        guard let link = try? String(contentsOf: root.appending(path: ".git"), encoding: .utf8), link.hasPrefix("gitdir: ") else { return name }
+        let own = URL(fileURLWithPath: link.dropFirst(8).trimmingCharacters(in: .whitespacesAndNewlines), relativeTo: URL(fileURLWithPath: root.path, isDirectory: true))
+        guard let common = try? String(contentsOf: own.appending(path: "commondir"), encoding: .utf8) else { return name }
+        let shared = URL(fileURLWithPath: common.trimmingCharacters(in: .whitespacesAndNewlines), relativeTo: URL(fileURLWithPath: own.path, isDirectory: true)).standardizedFileURL
+        let project = shared.deletingLastPathComponent().lastPathComponent
+        guard shared.lastPathComponent == ".git", name != project, !name.hasPrefix(project + "-") else { return name }
+        return project + "-" + name
+    }
+
+    /// Ask to sync this workspace to `host`, and where. The host checks the folder before anything is
+    /// agreed or sent; one it refuses is asked about again.
+    private func approve(_ preview: GitTransfer.Preview, _ project: Identity<Workspace>, _ host: ExecutionHostProfile, task: String?) async throws {
+        var name = Self.folderName(for: preview.root)
+        let summary = try await git.summary(preview)
+        var asksForLocation = hosts.list.syncedFolders == nil
+        var shown = hosts.list.syncedFolders.map { $0 + "/" + name } ?? ""
+        var problem: String?, selected: Set<String> = []
+        while true {
+            let review = try await ask(.approve(preview, summary), host: host.name, task: task, prepare: {
+                $0.folder = shown
+                $0.folderName = name
+                $0.asksForLocation = asksForLocation
+                $0.folderProblem = problem
+                $0.selected = selected
+            })
+            (shown, name, selected) = (review.folder, review.folderName, review.selected)
+            guard let folder = review.chosenFolder else {
+                problem = ExecutionHostList.folder(shown) == nil ? "Start with ~/ or /, such as ~/synced." : "Enter a folder name without a slash."
+                continue
+            }
+            activity[host.id] = "Checking the folder on \(host.name)…"
+            let connection = try await hosts.backend.open(host, workspace: project) { _ in }
+            defer { connection.close() }
+            let check = try await connection.checkFolder(folder)
+            if asksForLocation, check.problem == nil || check.suggestion != nil {
+                hosts.setSyncedFolders(ExecutionHostList.folder(shown))
+                asksForLocation = false
+            }
+            guard check.problem == nil else {
+                problem = check.problem
+                if let suggestion = check.suggestion { shown = suggestion }
+                continue
+            }
+            try update(project, host.id) {
+                $0.folder = folder
+                $0.choose(selected, of: preview.untracked)
+            }
+            return
         }
     }
 
@@ -427,29 +499,6 @@ public final class HostSync: ObservableObject {
         try? await ready(.syncedFolder, for: workspace, on: host, purpose: .background).connection.close()
     }
 
-    // MARK: Host folders
-
-    /// A connection for running in one of the host's own folders. Nothing is sent.
-    public func connect(_ workspace: URL, to host: ExecutionHostProfile) async throws -> HostConnection {
-        let root = (try? await git.repositoryRoot(workspace)) ?? workspace
-        return try await hosts.backend.open(host, workspace: HostProjectIDs.identity(for: root, in: projectsURL)) { _ in }
-    }
-
-    /// The branch last seen in a host's own folder.
-    public func branch(of folder: RemoteWorkspaceFolder) -> String? { branches[Self.key(folder)] }
-
-    private static func key(_ folder: RemoteWorkspaceFolder) -> String { "\(folder.hostID)/\(folder.path)" }
-
-    /// Look again, over `connection` or a new one.
-    public func refreshBranch(of folder: RemoteWorkspaceFolder, for workspace: URL, over connection: HostConnection? = nil) async {
-        guard let host = hosts.list.hosts.first(where: { $0.id == folder.hostID }) else { return }
-        var own: HostConnection?
-        if connection == nil { own = try? await connect(workspace, to: host) }
-        defer { own?.close() }
-        guard let open = connection ?? own, let branch = try? await open.branch(of: folder.path) else { return }
-        if branches[Self.key(folder)] != branch { branches[Self.key(folder)] = branch }
-    }
-
     // MARK: Removing
 
     /// This workspace's hosts with a synced folder. Ask before the workspace's folder is deleted.
@@ -517,7 +566,7 @@ public final class HostSync: ObservableObject {
     }
 
     /// Cancel any debounced or reconnect-deferred background sync for `root` on `hostID`
-    /// (for example when switching the workspace to Host Folder).
+    /// (for example when the workspace switches to another host).
     public func cancelPendingSave(for root: URL, on hostID: UUID) {
         guard let project = HostProjectIDs.known(for: root, in: projectsURL) else { return }
         clearPendingSave(for: TargetKey(project: project, host: hostID))

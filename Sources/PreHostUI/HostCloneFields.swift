@@ -6,14 +6,12 @@ public struct ClonedHostWorkspace: Sendable {
     public let localURL: URL
     public let hostID: UUID
     public let hostName: String
-    public let remotePath: String
     public let useHost: Bool
 
-    public init(localURL: URL, hostID: UUID, hostName: String, remotePath: String, useHost: Bool) {
+    public init(localURL: URL, hostID: UUID, hostName: String, useHost: Bool) {
         self.localURL = localURL
         self.hostID = hostID
         self.hostName = hostName
-        self.remotePath = remotePath
         self.useHost = useHost
     }
 }
@@ -26,7 +24,6 @@ public struct HostCloneFields: View {
     let opened: (ClonedHostWorkspace) -> Void
     private final class Fields: ObservableObject {
         @Published var hostID: UUID?
-        @Published var projects = [String]()
         @Published var path = ""
         @Published var name = ""
         @Published var preview: CloneSource?
@@ -53,6 +50,8 @@ public struct HostCloneFields: View {
 
     public var body: some View {
         Section {
+            Text("Makes a one-time copy of a repository’s current branch and its history. Uncommitted changes, other branches and remotes aren’t included, and the copy doesn’t stay connected to the original.")
+                .foregroundStyle(.secondary)
             if hosts.list.hosts.isEmpty {
                 Text("Add and verify a host in Settings › Hosts first.")
             } else {
@@ -60,22 +59,9 @@ public struct HostCloneFields: View {
                     ForEach(hosts.list.hosts) { Text($0.name).tag(Optional($0.id)) }
                 }
                 .onChange(of: fields.hostID) {
-                    fields.projects = []
                     fields.path = ""
                     fields.preview = nil
                     fields.error = nil
-                }
-                Menu("Registered Projects") {
-                    Button("Load Projects") { run { connection in
-                        guard case .cloneProjects(let paths) = try await connection.call(.cloneProjects) else {
-                            throw HostConnectionError.unexpected("project list")
-                        }
-                        fields.projects = paths
-                        if paths.isEmpty { fields.error = "No registered projects. Enter a full path." }
-                    } }
-                    ForEach(fields.projects, id: \.self) { project in
-                        Button(project) { fields.path = project }
-                    }
                 }
                 TextField("Absolute repository path", text: $fields.path)
                     .autocorrectionDisabled()
@@ -95,12 +81,10 @@ public struct HostCloneFields: View {
         if let preview = fields.preview {
             Section {
                 LabeledContent("Branch", value: preview.branch)
-                Text("Only this branch and its history will be copied. Uncommitted changes and remote settings stay on the host.")
-                    .foregroundStyle(.secondary)
                 TextField("Project name", text: $fields.name)
                 Text(parent.appendingPathComponent(fields.name).path).font(.caption)
-                Toggle("Use this execution host after cloning", isOn: $fields.remember).toggleStyle(.switch)
-                Button("Clone") { run { connection in try await clone(preview, over: connection) } }
+                Toggle("Run tasks and terminals on this host", isOn: $fields.remember).toggleStyle(.switch)
+                Button("Copy") { run { connection in try await clone(preview, over: connection) } }
                     .disabled(fields.name.isEmpty || fields.name.hasPrefix(".") || fields.name.contains("/") || fields.name.contains(":"))
             }
         }
@@ -148,8 +132,7 @@ public struct HostCloneFields: View {
         try fm.moveItem(at: staging, to: destination)
         if fields.remember { hosts.select(fields.hostID) }
         if let host {
-            opened(ClonedHostWorkspace(localURL: destination, hostID: host.id, hostName: host.name,
-                                       remotePath: source.path, useHost: fields.remember))
+            opened(ClonedHostWorkspace(localURL: destination, hostID: host.id, hostName: host.name, useHost: fields.remember))
         }
     }
 }

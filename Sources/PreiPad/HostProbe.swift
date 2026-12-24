@@ -108,9 +108,9 @@ enum HostProbe {
 
     struct TransferHostResult: Codable {
         var host: String
-        var emptyCheckout: String
+        var emptyCheckout: String, emptyFolder: String
         var emptyWorktree: String
-        var checkout: String
+        var checkout: String, folder: String
         var worktree: String
         var incrementalWorktree: String
         var snapshot: String
@@ -205,7 +205,7 @@ enum HostProbe {
             // Empty history repo
             let emptyWorkspace = Identity<Workspace>()
             let emptyConn = try await HostConnection.open(over: transport, artifacts: artifacts, workspace: emptyWorkspace)
-            let emptyReport = try await emptyConn.send(emptyBaseline, project: "ipad-empty") { haves in
+            let emptyReport = try await emptyConn.send(emptyBaseline, folder: "~/pre-ipad-probe-empty") { haves in
                 try EmbeddedGitTransfer.bundle(emptyBaseline, excluding: haves, root: emptyDir)
             }
             let emptyWT = try await emptyConn.prepare(Worktree(workspace: emptyWorkspace, host: .init()), baseline: emptyBaseline).path
@@ -214,12 +214,12 @@ enum HostProbe {
             // Full repo: cold, repeat (0 bytes), corrupt (refused), incremental
             let workspace = Identity<Workspace>()
             let conn = try await HostConnection.open(over: transport, artifacts: artifacts, workspace: workspace)
-            let cold = try await conn.send(baseline, project: "ipad-app") { haves in
+            let cold = try await conn.send(baseline, folder: "~/pre-ipad-probe-app") { haves in
                 try EmbeddedGitTransfer.bundle(baseline, excluding: haves, root: repoDir)
             }
             let wt = try await conn.prepare(Worktree(workspace: workspace, host: .init()), baseline: baseline).path
 
-            let repeated = try await conn.send(baseline, project: "ipad-app") { haves in
+            let repeated = try await conn.send(baseline, folder: "~/pre-ipad-probe-app") { haves in
                 try EmbeddedGitTransfer.bundle(baseline, excluding: haves, root: repoDir)
             }
 
@@ -229,7 +229,7 @@ enum HostProbe {
                 let badTransfer = UUID()
                 let fake = Data("# v2 git bundle\ncorrupt".utf8)
                 try await conn.call(.upload(transfer: badTransfer, chunk: fake))
-                _ = try await conn.call(.importSnapshot(transfer: badTransfer, baseline: baseline, size: fake.count, project: "ipad-app"))
+                _ = try await conn.call(.importSnapshot(transfer: badTransfer, baseline: baseline, size: fake.count, folder: "~/pre-ipad-probe-app"))
             } catch {
                 corruptRefused = true
             }
@@ -238,7 +238,7 @@ enum HostProbe {
             try writeFile("b4\n", "b.txt")
             let editedPreview = try EmbeddedGitTransfer.preview(workspace: repoDir)
             let editedBaseline = try EmbeddedGitTransfer.capture(editedPreview)
-            let inc = try await conn.send(editedBaseline, project: "ipad-app") { haves in
+            let inc = try await conn.send(editedBaseline, folder: "~/pre-ipad-probe-app") { haves in
                 try EmbeddedGitTransfer.bundle(editedBaseline, excluding: haves, root: repoDir)
             }
             let incWT = try await conn.prepare(Worktree(workspace: workspace, host: .init()), baseline: editedBaseline).path
@@ -249,9 +249,9 @@ enum HostProbe {
             let statusAfter = try repo.status()
             results.append(TransferHostResult(
                 host: host.name,
-                emptyCheckout: emptyReport.project.path,
+                emptyCheckout: emptyReport.project.path, emptyFolder: emptyReport.project.folder,
                 emptyWorktree: emptyWT,
-                checkout: cold.project.path,
+                checkout: cold.project.path, folder: cold.project.folder,
                 worktree: wt,
                 incrementalWorktree: incWT,
                 snapshot: baseline.snapshot.value,

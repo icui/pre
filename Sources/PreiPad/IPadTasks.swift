@@ -208,8 +208,8 @@ extension IPadModel {
 
     /// Where `task` goes on `host` unless a run says otherwise.
     private func defaultFolder(for task: TaskDefinition, on host: TaskHost) -> RunDestination.Folder {
-        guard case .remote(let id, _) = host else { return .current }
-        return RunDestinationPreference(host: host).destination(for: task, hostFolder: chosenHostFolder(on: id)).folder
+        guard case .remote = host else { return .current }
+        return RunDestinationPreference(host: host).destination(for: task).folder
     }
 
     /// The workspace root and the active file with its cursor line, column and selected text.
@@ -306,21 +306,6 @@ extension IPadModel {
             do {
                 let repoRoot = try? await Task.detached { try EmbeddedGitTransfer.repositoryRoot(workspaceRoot) }.value
                 guard !switchedAway() else { self.message = notStarted; return }
-                if case .hostFolder(let directory) = approval.folder {
-                    let open = try await hostSync.connect(workspaceRoot, to: profile)
-                    connection = open
-                    await hostSync.refreshBranch(of: RemoteWorkspaceFolder(hostID: hostID, path: directory), for: workspaceRoot, over: open)
-                    guard !switchedAway() else { open.close(); self.message = notStarted; return }
-                    let root = repoRoot ?? workspaceRoot
-                    let spec = try TaskResolver.remoteSpec(approval.task, variables: variables, repositoryRoot: root, remoteWorktreePath: directory)
-                    let record = try await RemoteTask.start(inDirectory: directory, spec: spec, command: approval.resolved.displayCommand,
-                                                            host: profile, over: open)
-                    self.saveRemoteTaskRecord(record, for: project)
-                    guard !switchedAway() else { open.close(); return }
-                    self.attachRemoteTask(record, task: approval.task, resolved: approval.resolved, repoRoot: root, workspaceRoot: workspaceRoot,
-                                          reusingEntryID: approval.entryID, initial: open)
-                    return
-                }
                 let root: URL, worktree: Worktree, path: String
                 var baseline: GitBaseline?
                 var hostFiles: [String] = []
@@ -549,7 +534,7 @@ extension IPadModel {
                 fileURL: problem.fileURL, displayPath: problem.displayPath,
                 line: problem.line, column: problem.column, taskLabel: problem.taskLabel,
                 inPopup: inPopup,
-                livePlace: (run.place == .hostFolder ? "the host folder" : "worktree \(run.remoteWorktreeID?.prefix(8) ?? "")") + " on \(run.host.displayName)"
+                livePlace: "worktree \(run.remoteWorktreeID?.prefix(8) ?? "") on \(run.host.displayName)"
             )
             return
         }
@@ -598,7 +583,6 @@ extension IPadModel {
         case (.joinedWorktree, let path?): .joinRemote(id: run.remoteWorktreeID ?? "", path: path, label: run.title)
         case (.worktree, _): .newWorktree
         case _ where task.runsInNewWorktree: .newWorktree
-        case (.hostFolder, let path?): .hostFolder(path: path)
         default: .current
         }
         runTask(task, on: run.host, reusing: id, in: folder)

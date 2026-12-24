@@ -41,7 +41,7 @@ import Testing
         let baseline = try await GitTransfer.capture(preview, untracked: preview.untracked)
         let connection = try await line.open(workspace)
         defer { connection.close() }
-        _ = try await connection.send(baseline, project: "src", root: repo)
+        _ = try await connection.send(baseline, folder: "~/synced/src", root: repo)
         let tree = Worktree(workspace: workspace, host: Identity(host.id))
         return (owner, line, tree, try await connection.prepare(tree, baseline: baseline).path)
     }
@@ -125,7 +125,7 @@ import Testing
         #expect(try String(contentsOfFile: path + "/file.txt", encoding: .utf8) == "one\ntwo\n")
         let after = try await line.open(workspace)
         defer { after.close() }
-        try await until("released") { !WorktreeLease.isHeld(on: path) }
+        try await until("released") { !WorktreeLease.isHeld(on: home + "/.pre/projects/\(workspace.value.uuidString.lowercased())/worktrees/\(tree.id.value.uuidString.lowercased())") }
         let status = try #require(try await after.worktrees().first)
         #expect(status.changedFiles == 1 && status.awaitingReview && status.kept && !status.inUse)
         await #expect(throws: HostConnectionError.self) { try await after.call(.removeWorktree(worktree: status.id, discardingChanges: false)) }

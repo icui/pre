@@ -106,6 +106,7 @@ struct HostSyncReviewSheet: View {
 
     private var canContinue: Bool {
         if case .files = review.kind, review.task == nil { return !review.selected.isEmpty }
+        if case .approve = review.kind { return review.chosenFolder != nil }
         return true
     }
 
@@ -137,6 +138,7 @@ struct HostSyncReviewSheet: View {
     @ViewBuilder private func approval(_ preview: GitTransfer.Preview, _ summary: GitTransfer.Summary) -> some View {
         text("Tasks and terminals on \(review.host) use a folder there that follows your saved files. Pre updates it as you save while connected, before each task and when you open a terminal, without asking again. "
              + "Changes made on the host never come back by themselves.")
+        folderChoice
         text(history(preview, summary) + " Tracked changes, staged files and future commits sync automatically, even if they contain secrets. Ignored untracked files and .pre stay private. Your branches, index and remotes stay as they are.")
         ForEach(summary.warnings(for: preview), id: \.self) { warning in
             Label(warning, systemImage: "exclamationmark.triangle").foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
@@ -145,6 +147,40 @@ struct HostSyncReviewSheet: View {
             text("Choose untracked files to sync now and as they change.")
             FilePicks(review: review, files: preview.untracked)
         }
+    }
+
+    #if os(iOS)
+    private static let settingsPlace = "Hosts"
+    #else
+    private static let settingsPlace = "Settings › Hosts"
+    #endif
+
+    private var folderChoice: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(review.asksForLocation ? "Keep synced folders in" : "Folder on \(review.host)").fontWeight(.medium)
+            folderField("Folder", $review.folder, prompt: "~/synced", id: "PreSyncedFolderField")
+            if review.asksForLocation {
+                text("Pre uses this location on every host. You can change it in \(Self.settingsPlace).")
+                Text("Folder name").fontWeight(.medium).padding(.top, 6)
+                folderField("Folder name", $review.folderName, prompt: "", id: "PreSyncedFolderNameField")
+                if let folder = review.chosenFolder { text("Syncs to \(folder) on \(review.host).") }
+            }
+            if let problem = review.folderProblem {
+                Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
+            }
+            Label(HostSync.folderWarning, systemImage: "exclamationmark.triangle").foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func folderField(_ title: String, _ value: Binding<String>, prompt: String, id: String) -> some View {
+        TextField(title, text: value, prompt: Text(prompt))
+            .textFieldStyle(.roundedBorder)
+            .labelsHidden()
+            .autocorrectionDisabled()
+            #if os(iOS)
+            .textInputAutocapitalization(.never)
+            #endif
+            .accessibilityIdentifier(id)
     }
 
     private func history(_ preview: GitTransfer.Preview, _ summary: GitTransfer.Summary) -> String {

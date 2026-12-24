@@ -29,7 +29,7 @@ struct CloneRepositoryView: View {
             Form {
                 Picker("Source", selection: $fromHost) {
                     Text("URL").tag(false)
-                    Text("Execution Host").tag(true)
+                    Text("Copy from Host").tag(true)
                 }.pickerStyle(.segmented)
                 if fromHost {
                     #if canImport(PreGit)
@@ -38,9 +38,6 @@ struct CloneRepositoryView: View {
                     } opened: { cloned in
                         model.refreshProjects()
                         if let project = model.library.projects.first(where: { $0.location == .appManaged(name: cloned.localURL.lastPathComponent) }) {
-                            model.destinations.setRemoteFolder(RemoteWorkspaceFolder(hostID: cloned.hostID, path: cloned.remotePath),
-                                                               for: project.id.value.uuidString)
-                            try? model.destinations.save()
                             model.select(project.id)
                             opened(project.id)
                         }
@@ -118,9 +115,6 @@ struct CloneRepositoryView: View {
             case .preview(let value): branch = value
             case .cloned:
                 if let id = model.selectedProject {
-                    var store = RunDestinationStore.load()
-                    store.setRemoteFolder(nil, for: id.value.uuidString)
-                    try? store.save()
                     opened(id)
                 }
                 dismiss()

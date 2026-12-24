@@ -304,14 +304,15 @@ public final class ServerOwner {
     private func handleGit(_ op: ServerRequest.Operation, in workspace: Identity<Workspace>, on connection: Connection) async throws -> ServerMessage.Reply {
         switch op {
         case .beginClone(let source):
-            let home = store.home
-            connection.clone = try await Task.detached { try HostClone(home: home).export(source) }.value
+            connection.clone = try await Task.detached { try HostClone().export(source) }.value
             return .ok
         case .haves:
             return .commits(list: try await store.haves(workspace))
-        case .importSnapshot(let transfer, let baseline, let size, let project):
-            return .project(try await store.importSnapshot(transfer, baseline: baseline, size: size, name: project,
+        case .importSnapshot(let transfer, let baseline, let size, let folder):
+            return .project(try await store.importSnapshot(transfer, baseline: baseline, size: size, folder: folder,
                                                            in: workspace, keeping: Set(checkouts.keys.map(\.value))))
+        case .checkFolder(let path):
+            return .folderCheck(try await store.check(folder: path, for: workspace))
         case .prepare(let worktree, let snapshot):
             guard worktree.workspace == workspace else { throw ServerFailure.wrongWorkspace }
             guard checkouts[worktree.id] == nil, !preparing.contains(worktree.id) else { throw ServerFailure.worktreeInUse }
@@ -339,10 +340,6 @@ public final class ServerOwner {
         case .start(let worktree, let task, let live):
             guard worktree.workspace == workspace else { throw ServerFailure.wrongWorkspace }
             return .run(info: try await startTask(worktree, task: task, live: live))
-        case .startDirectoryTask(let directory, let task):
-            return .run(info: try await startDirectoryTask(directory, in: workspace, task: task))
-        case .folderBranch(let directory):
-            return .branch(name: await store.branch(of: try hostFolder(directory)))
         case .startTerminal(let worktree, let columns, let rows):
             guard worktree.workspace == workspace else { throw ServerFailure.wrongWorkspace }
             let path = try await store.verifiedPath(worktree)
@@ -407,10 +404,8 @@ public final class ServerOwner {
             return .ok
         case .ping:
             return .ok
-        case .cloneProjects:
-            return .cloneProjects(paths: try HostClone(home: store.home).projects())
         case .previewClone(let path):
-            return .cloneSource(source: try HostClone(home: store.home).preview(path))
+            return .cloneSource(source: try HostClone().preview(path))
         case .readClone:
             guard let file = connection.clone else { throw ServerFailure.invalidRequest(message: "No clone in progress") }
             let data = try file.read(upToCount: ServerProtocol.maxChunk) ?? Data()
@@ -422,7 +417,7 @@ public final class ServerOwner {
         case .startDirectoryTerminal(let directory, let columns, let rows):
             let info = try startDirectoryTerminal(try hostFolder(directory), in: workspace, columns: columns, rows: rows)
             return .run(info: info)
-        case .beginClone, .haves, .importSnapshot, .prepare, .syncedFolder, .syncFolder, .start, .startDirectoryTask, .folderBranch,
+        case .beginClone, .haves, .checkFolder, .importSnapshot, .prepare, .syncedFolder, .syncFolder, .start,
              .startTerminal, .worktrees, .reviewWorktree, .keepWorktree, .removeWorktree, .promoteWorktree:
             throw ServerFailure.invalidRequest(message: "not a synchronous operation")
         case .runs:
@@ -496,7 +491,7 @@ public final class ServerOwner {
         let lease = try store.begin(id, label: "Terminal", in: worktree)
         let terminal: HostTerminal
         do {
-            guard let inherited = WorktreeLease.take(on: path) else { throw ServerFailure.worktreeInUse }
+            guard let inherited = store.lease(worktree) else { throw ServerFailure.worktreeInUse }
             terminal = try HostTerminal(directory: path, worktree: ProjectStore.worktreeID(worktree), home: store.home,
                                         columns: columns, rows: rows, lease: inherited)
         } catch {
@@ -643,35 +638,6 @@ public final class ServerOwner {
         }
     }
 
-    /// Run a task in one of the host's own folders. Pre doesn't manage it, so there's no lease, and
-    /// no result is captured.
-    private func startDirectoryTask(_ directory: String, in workspace: Identity<Workspace>, task spec: RemoteTaskSpec) async throws -> RunInfo {
-        try check(spec)
-        let path = try hostFolder(directory)
-        let environment = await resolvedHostEnvironment()
-        let hostTask: HostTask
-        do {
-            hostTask = try HostTask(spec: spec, worktreePath: path, worktreeID: nil, home: store.home, baseEnvironment: environment, lease: nil)
-        } catch let failure as HostTask.Failure {
-            throw ServerFailure.invalidRequest(message: failure.message)
-        }
-        let handle = Worktree(id: Identity(), workspace: workspace, host: Identity())
-        let run = try service.start(id: ProcessRunID(), in: handle, kind: .task) { id, emit in
-            hostTask.onOutput = { stream, bytes in emit(.output(stream, bytes)) }
-            hostTask.onExit = { [weak self] outcome in
-                guard let self else { return }
-                self.tasks[id] = nil
-                if !self.acknowledged.contains(id) { self.unseen.insert(id) }
-                emit(.finished(outcome))
-            }
-            return { hostTask.cancel() }
-        }
-        tasks[run.id] = hostTask
-        runWorktreePaths[run.id] = path
-        runs[run.id] = run
-        return snapshot(run)
-    }
-
     private func startTask(_ worktree: Worktree, task spec: RemoteTaskSpec, live: Bool = false) async throws -> RunInfo {
         try check(spec)
 
@@ -697,7 +663,7 @@ public final class ServerOwner {
         let lease = try store.begin(runID, label: label, in: worktree)
         let hostTask: HostTask
         do {
-            guard let inherited = WorktreeLease.take(on: path) else { throw ServerFailure.worktreeInUse }
+            guard let inherited = store.lease(worktree) else { throw ServerFailure.worktreeInUse }
             hostTask = try HostTask(spec: spec, worktreePath: path, worktreeID: ProjectStore.worktreeID(worktree),
                                     home: store.home, baseEnvironment: baseEnv, lease: inherited)
         } catch {
@@ -839,7 +805,7 @@ public final class ServerOwner {
 extension ServerRequest.Operation {
     var recordsOutcome: Bool {
         switch self {
-        case .upload, .importSnapshot, .prepare, .syncFolder, .start, .startDirectoryTask, .startTerminal, .startDirectoryTerminal, .stop, .keepWorktree, .removeWorktree, .promoteWorktree: true
+        case .upload, .importSnapshot, .prepare, .syncFolder, .start, .startTerminal, .startDirectoryTerminal, .stop, .keepWorktree, .removeWorktree, .promoteWorktree: true
         default: false
         }
     }
@@ -847,7 +813,7 @@ extension ServerRequest.Operation {
     /// Operations that run Git and reply asynchronously.
     var isGitOperation: Bool {
         switch self {
-        case .beginClone, .haves, .importSnapshot, .prepare, .syncedFolder, .syncFolder, .start, .startDirectoryTask, .folderBranch, .startTerminal,
+        case .beginClone, .haves, .checkFolder, .importSnapshot, .prepare, .syncedFolder, .syncFolder, .start, .startTerminal,
              .worktrees, .reviewWorktree, .keepWorktree, .removeWorktree, .promoteWorktree: true
         default: false
         }

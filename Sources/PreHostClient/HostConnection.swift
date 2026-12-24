@@ -25,7 +25,7 @@ public enum HostConnectionError: Error, Equatable, LocalizedError {
         case .uncertain(let id):
             "Outcome unknown for operation \(id). Pre hasn’t repeated it. Check the host before deciding whether to try again."
         case .closed(let detail): "The connection to Pre Server closed. \(detail)"
-        case .failure(.git(let message)), .failure(.worktreeHasWork(let message)): message
+        case .failure(.git(let message)), .failure(.worktreeHasWork(let message)), .failure(.folderUnavailable(let message)): message
         case .failure(let failure): "Pre Server refused: \(failure)"
         case .unexpected(let detail): "Unexpected reply from Pre Server: \(detail)"
         }
@@ -368,9 +368,9 @@ public final class HostConnection {
         }
     }
 
-    /// Send the baseline's objects the host's checkout of this workspace doesn't have yet and
-    /// import them there, making the checkout (named after `project`) the first time.
-    public func send(_ baseline: GitBaseline, project: String,
+    /// Send the baseline's objects the host's repository for this workspace doesn't have yet and
+    /// import them there. `folder` is where this workspace's synced folder goes.
+    public func send(_ baseline: GitBaseline, folder: String,
                      makeBundle: ([CommitID]) async throws -> Data?) async throws -> HostTransferReport {
         guard case .commits(let haves) = try await call(.haves) else { throw HostConnectionError.unexpected("haves") }
         let bundle = try await makeBundle(haves) ?? Data()
@@ -382,10 +382,16 @@ public final class HostConnection {
             offset = end
         }
         guard case .project(let host) = try await performOnce(.importSnapshot(transfer: transfer, baseline: baseline, size: bundle.count,
-                                                                       project: project)) else {
+                                                                       folder: folder)) else {
             throw HostConnectionError.unexpected("importSnapshot")
         }
         return HostTransferReport(bytes: bundle.count, project: host)
+    }
+
+    /// Whether this workspace's synced folder can be `path`.
+    public func checkFolder(_ path: String) async throws -> HostFolderCheck {
+        guard case .folderCheck(let check) = try await call(.checkFolder(path: path)) else { throw HostConnectionError.unexpected("checkFolder") }
+        return check
     }
 
     /// Rebuild a sent baseline in an isolated worktree on the host, verified there.
@@ -421,20 +427,6 @@ public final class HostConnection {
             throw HostConnectionError.unexpected("start")
         }
         return info
-    }
-
-    /// Start a noninteractive task in one of the host's own folders.
-    public func startTask(inDirectory directory: String, task: RemoteTaskSpec) async throws -> RunInfo {
-        guard case .run(let info) = try await performOnce(.startDirectoryTask(directory: directory, task: task)) else {
-            throw HostConnectionError.unexpected("startDirectoryTask")
-        }
-        return info
-    }
-
-    /// The branch, or short commit, checked out in a folder on the host. Nil outside a repository.
-    public func branch(of directory: String) async throws -> String? {
-        guard case .branch(let name) = try await call(.folderBranch(directory: directory)) else { throw HostConnectionError.unexpected("folderBranch") }
-        return name
     }
 
     /// This project's managed worktrees on the host.

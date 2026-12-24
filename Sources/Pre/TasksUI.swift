@@ -188,8 +188,6 @@ extension WorkspaceWindowModel {
             }
         case .joinRemote:
             fail("Remote worktrees require a remote host.")
-        case .hostFolder:
-            fail("A host folder requires a remote host.")
         case .newWorktree:
             guard let root = git?.root, let manager = worktreeManager else { fail("This folder isn’t a Git repository."); return }
             Task { [weak self] in
@@ -405,7 +403,6 @@ extension WorkspaceWindowModel {
             case (.joinedWorktree, let path?): .joinRemote(id: run.remoteWorktreeID ?? "", path: path, label: run.title)
             case (.worktree, _): .newWorktree
             case _ where taskToRun.runsInNewWorktree: .newWorktree
-            case (.hostFolder, let path?): .hostFolder(path: path)
             default: .current
             }
             let proceed = { [weak self] in
@@ -580,18 +577,6 @@ extension WorkspaceWindowModel {
             defer { if let reusingEntryID { self.startingRemoteReruns.remove(reusingEntryID) } }
             var connection: HostConnection?
             do {
-                if case .hostFolder(let directory) = folder {
-                    let open = try await self.hostSync.connect(mainFolder, to: host)
-                    connection = open
-                    await self.hostSync.refreshBranch(of: RemoteWorkspaceFolder(hostID: host.id, path: directory), for: mainFolder, over: open)
-                    let root = self.git?.root ?? mainFolder
-                    let spec = try TaskResolver.remoteSpec(task, variables: variables, repositoryRoot: root, remoteWorktreePath: directory)
-                    let record = try await RemoteTask.start(inDirectory: directory, spec: spec, command: resolved.displayCommand, host: host, over: open)
-                    self.saveRemoteTaskRecord(record)
-                    self.attachRemoteTask(record, task: task, resolved: resolved, repoRoot: root, initial: open,
-                                          reusingEntryID: reusingEntryID, preserveHidden: preserveHidden)
-                    return
-                }
                 let root: URL, worktree: Worktree, path: String
                 var baseline: GitBaseline?
                 var hostFiles: [String] = []
@@ -818,7 +803,7 @@ extension WorkspaceWindowModel {
         let files = Set(problems.problems(for: entryID).map(\.fileURL))
         guard !files.isEmpty else { return }
         if run.place?.isLive == true {
-            // Live host folders can differ from the local workspace at any line.
+            // A worktree used as it was can differ from the local workspace at any line.
             problems.updateStaleFiles(files, for: entryID)
             return
         }
@@ -904,7 +889,7 @@ extension WorkspaceWindowModel {
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = "Diagnostic From the Host’s Files"
-        let wt = run.place == .hostFolder ? "the host folder" : "worktree \(run.remoteWorktreeID?.prefix(8) ?? "")"
+        let wt = "worktree \(run.remoteWorktreeID?.prefix(8) ?? "")"
         alert.informativeText = "\(displayPath) was built in \(wt) on \(run.host.displayName). Your local copy may differ and line \(line) may not match."
         alert.addButton(withTitle: "Open Local Copy at Line \(line)")
         alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"

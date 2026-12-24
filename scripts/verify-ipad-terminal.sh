@@ -17,15 +17,8 @@ SENT=""
 cleanup() {
     xcrun simctl terminate booted "$ID" >/dev/null 2>&1 || true
     on "sed -i.pre-bak '/ $MARK\$/d' ~/.ssh/authorized_keys && rm -f ~/.ssh/authorized_keys.pre-bak" || true
-    [ -n "$SENT" ] && on "python3 - '$SENT'" <<'PY' || true
-import json, os, shutil, sys
-path = sys.argv[1]
-assert '/Pre Workspaces/' in path
-shutil.rmtree(path, ignore_errors=True); shutil.rmtree(path + '-worktrees', ignore_errors=True)
-reg = os.path.expanduser('~/.pre/workspaces.json')
-data = json.load(open(reg)); data['projects'] = [e for e in data.get('projects', []) if e.get('path') != path]
-json.dump(data, open(reg, 'w'), indent=2, sort_keys=True)
-PY
+    # ~/pre-ipad-probe is this check's own folder, named by the probe's `send`.
+    [ -n "$SENT" ] && on "p=\$(sed -n 's/^gitdir: //p' '$SENT/.git'); case \"\$p\" in */.pre/projects/*/repository/.git/worktrees/*) rm -rf \"\${p%/repository/.git/worktrees/*}\";; esac; rm -rf ~/pre-ipad-probe ~/pre-ipad-probe-worktrees" || true
 }
 trap cleanup EXIT
 
@@ -59,7 +52,7 @@ rm -rf "$PROBE/../../../Documents/Sample"
 launch; sleep 2
 tell "send $H $U $P"
 until_ "attached to a shell in the synced folder" "t.get('state') == 'attached'"
-SENT="$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["terminals"][0]["directory"].split("-worktrees/")[0])' "$PROBE/terminal.json")"
+SENT="$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["terminals"][0]["directory"])' "$PROBE/terminal.json")"
 tell 'type echo on=$(hostname) at=$PWD; stty size; ls'
 until_ "hostname and files" "'on=$NAME at=' in t['text'] and 'README.md' in t['text']"
 tell 'type for i in $(seq 40); do echo "c$i."; sleep 0.5; done'
@@ -80,5 +73,5 @@ xcrun simctl io booted screenshot "$SHOTS/ipad-terminal-close.png" >/dev/null 2>
 tell 'interrupt'; until_ "interrupt again" "t.get('foreground') is None"
 tell 'type echo edit >> README.md; exit'
 until_ "exit removed it" "s['listed'] == 0"
-on "tail -1 '$SENT'-worktrees/.pre/*/README.md" | grep -qx edit && echo "PASS edit kept on $NAME"
+on "tail -1 '$SENT/README.md'" | grep -qx edit && echo "PASS edit kept on $NAME"
 tell 'options'; sleep 4; xcrun simctl io booted screenshot "$SHOTS/ipad-terminal-options.png" >/dev/null 2>&1

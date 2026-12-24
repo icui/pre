@@ -8,7 +8,7 @@ import Foundation
 /// every release must keep their wire shape unchanged, because a new bridge uses them to judge
 /// an owner from another release before anything else is negotiated.
 public enum ServerProtocol {
-    public static let version = 18
+    public static let version = 19
     public static let serverVersion = "0.5.0-dev"
     /// Largest `upload` chunk, so every line stays under the owner's 4 MB limit.
     public static let maxChunk = 1024 * 1024
@@ -71,10 +71,13 @@ public struct ServerRequest: Codable, Equatable, Sendable {
         /// Append up to `ServerProtocol.maxChunk` bytes of a Git bundle to a pending transfer.
         case upload(transfer: UUID, chunk: Data)
         /// Check a finished transfer's `size`, import its objects into this workspace's host
-        /// checkout (made under `~/Pre Workspaces/<project>` the first time) and keep the baseline
+        /// repository (made in `~/.pre/projects` the first time) and keep the baseline
         /// under a private ref. The bundle must name `refs/pre/snapshots/<snapshot>`. With no
-        /// upload, the checkout must already hold the baseline's commits.
-        case importSnapshot(transfer: UUID, baseline: GitBaseline, size: Int, project: String)
+        /// upload, the repository must already hold the baseline's commits. `folder` is where the person
+        /// put the synced folder (`folderUnavailable` when it can't go there); worktrees go beside it.
+        case importSnapshot(transfer: UUID, baseline: GitBaseline, size: Int, folder: String)
+        /// Whether this workspace's synced folder can be `path` (`/…` or `~/…`). Makes nothing.
+        case checkFolder(path: String)
         /// Rebuild an imported baseline's HEAD, staged state and working files in an isolated
         /// checkout for `worktree`, and verify them before replying `prepared`.
         case prepare(worktree: Worktree, snapshot: CommitID)
@@ -97,11 +100,6 @@ public struct ServerRequest: Codable, Equatable, Sendable {
         /// Open the account's login shell on a terminal in an existing directory on the host
         /// (not a managed worktree; no snapshot or result capture). Empty string uses `$HOME`.
         case startDirectoryTerminal(directory: String, columns: Int, rows: Int)
-        /// Start a noninteractive task in one of the host's own folders, as it is. No snapshot is
-        /// sent and no result captured.
-        case startDirectoryTask(directory: String, task: RemoteTaskSpec)
-        /// The branch checked out in a folder on the host (reply `branch`).
-        case folderBranch(directory: String)
         /// Type into a terminal. `ok` means the host took the bytes. Never sent twice: when the
         /// reply is lost, nobody knows whether they arrived.
         case input(run: ProcessRunID, data: Data)
@@ -123,7 +121,6 @@ public struct ServerRequest: Codable, Equatable, Sendable {
         /// Stopping a finished task tells the owner its outcome was seen, so it no longer holds back
         /// an upgrade. `discardResult` says so ahead of time for a task still running.
         case stop(run: ProcessRunID, discardResult: Bool = false)
-        case cloneProjects
         case previewClone(path: String)
         case beginClone(source: CloneSource)
         case readClone
@@ -349,6 +346,8 @@ public enum ServerFailure: Error, Codable, Equatable, Sendable {
     case git(message: String)
     /// The worktree holds changes, a review or a Keep that only a confirmed removal may delete.
     case worktreeHasWork(message: String)
+    /// The synced folder can't be where it was meant to go. Nothing was made.
+    case folderUnavailable(message: String)
     /// Another device saved agent profiles since this client last read them. Nothing was written.
     case agentProfilesChanged
 }
@@ -364,7 +363,7 @@ public enum ServerMessage: Codable, Equatable, Sendable {
         case planResult(data: Data?)
         case pending
         case unknown
-        case cloneProjects(paths: [String])
+        case folderCheck(HostFolderCheck)
         case cloneSource(source: CloneSource)
         case cloneChunk(data: Data)
         case status(owner: OwnerStatus)
@@ -377,8 +376,6 @@ public enum ServerMessage: Codable, Equatable, Sendable {
         case project(HostProject)
         case prepared(PreparedWorktree)
         case syncedFolder(SyncedFolder?)
-        /// Nil when the folder isn't a repository. A detached HEAD gives its short commit.
-        case branch(name: String?)
         case worktrees(list: [ManagedWorktreeStatus])
         /// Where a promoted worktree went.
         case worktreeChanges(WorktreeChanges)

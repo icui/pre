@@ -48,19 +48,9 @@ struct MainAreaView: View {
                         }
                         Button("Host Worktrees…", systemImage: "square.stack.3d.up") { model.showHostWorktrees() }
                         if let root = model.workspace?.root, let sync = model.hostSync, let host = model.hosts?.selected {
-                            if let folder = model.linkedHostFolder(on: host.id) {
-                                Picker("Folder on \(host.name)", selection: Binding(get: { folder.isChosen }, set: { model.useHostFolder($0, on: host.id) })) {
-                                    Text("Synced Folder").tag(false)
-                                    Text("Host Folder").tag(true)
-                                }
-                                .pickerStyle(.menu)
-                                if folder.isChosen { Text(folder.path + (sync.branch(of: folder).map { " · on \($0)" } ?? "")) }
-                            }
-                            if model.chosenHostFolder(on: host.id) == nil {
-                                HostSyncMenu(sync: sync, title: host.name, root: root, host: host, syncNow: { model.syncNow(on: host) },
-                                             showChanges: { model.syncNow(on: host, showingChanges: true) },
-                                             reviewFiles: { model.reviewFilesNotSent(to: host) })
-                            }
+                            HostSyncMenu(sync: sync, title: host.name, root: root, host: host, syncNow: { model.syncNow(on: host) },
+                                         showChanges: { model.syncNow(on: host, showingChanges: true) },
+                                         reviewFiles: { model.reviewFilesNotSent(to: host) })
                         }
                         Divider()
                         Button("Find in Files…", systemImage: "magnifyingglass") { model.perform(.findInFiles) }

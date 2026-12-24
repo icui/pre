@@ -54,6 +54,9 @@ public struct ExecutionHostProfile: Codable, Equatable, Identifiable, Sendable {
 public struct ExecutionHostList: Codable, Equatable, Sendable {
     public var hosts: [ExecutionHostProfile] = []
     public var selected: UUID?
+    /// Where new synced folders go on every host (`~/…` or `/…`), one per project. Nil until the
+    /// person names it: Pre never picks a place itself.
+    public var syncedFolders: String?
     /// Identifies this device to Pre Server when no workspace is involved (connection checks).
     public var device = Identity<Workspace>()
 
@@ -80,6 +83,13 @@ public struct ExecutionHostList: Codable, Equatable, Sendable {
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try encoder.encode(self).write(to: url, options: .atomic)
+    }
+
+    /// A folder on a host, as typed, when it names one.
+    public static func folder(_ typed: String) -> String? {
+        var text = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        while text.count > 1, text.hasSuffix("/") { text.removeLast() }
+        return text == "~" || text.hasPrefix("~/") || (text.hasPrefix("/") && text != "/") ? text : nil
     }
 
     public var selectedHost: ExecutionHostProfile? {
