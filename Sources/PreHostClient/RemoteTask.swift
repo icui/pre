@@ -17,20 +17,20 @@ public struct HostTaskRecord: Codable, Equatable, Sendable, Identifiable {
     public let command: String
     /// Working directory relative to the workspace root (nil for workspace root).
     public let relativeCWD: String?
-    /// Local baseline snapshot sent to the host (nil for an explicit build of a live host worktree).
+    /// Local baseline snapshot sent to the host (nil where the host's files were used as they were).
     public let baselineSnapshot: CommitID?
     /// Starting revision captured on the host when the run began.
     public let startSnapshot: CommitID?
-    /// True when explicitly running in an existing live host worktree (never cleaned or reset).
-    public let isLiveWorktree: Bool
-    /// True in the workspace's synced folder, false in a separate worktree.
-    public let usesSyncedFolder: Bool
+    public let place: HostPlace
+    /// Files the host had its own version of in the synced folder, so lines reported there may not
+    /// match the ones here.
+    public let hostFiles: [String]
     public let startedAt: Date
 
     public init(hostID: UUID, hostName: String, instance: UUID, run: ExecutionRun, worktreePath: String,
                 label: String, command: String, relativeCWD: String? = nil,
                 baselineSnapshot: CommitID? = nil, startSnapshot: CommitID? = nil,
-                isLiveWorktree: Bool = false, usesSyncedFolder: Bool = false, startedAt: Date = Date()) {
+                place: HostPlace, hostFiles: [String] = [], startedAt: Date = Date()) {
         self.hostID = hostID
         self.hostName = hostName
         self.instance = instance
@@ -41,8 +41,8 @@ public struct HostTaskRecord: Codable, Equatable, Sendable, Identifiable {
         self.relativeCWD = relativeCWD
         self.baselineSnapshot = baselineSnapshot
         self.startSnapshot = startSnapshot
-        self.isLiveWorktree = isLiveWorktree
-        self.usesSyncedFolder = usesSyncedFolder
+        self.place = place
+        self.hostFiles = hostFiles
         self.startedAt = startedAt
     }
 
@@ -125,9 +125,22 @@ public final class RemoteTask: ObservableObject {
     /// Start a task on the host over `connection`. A lost reply is reconciled via `lookup`, never duplicated.
     public static func start(in worktree: Worktree, path: String, spec: RemoteTaskSpec, command: String,
                              host: ExecutionHostProfile, baselineSnapshot: CommitID? = nil,
-                             isLiveWorktree: Bool = false, usesSyncedFolder: Bool = false,
+                             place: HostPlace, hostFiles: [String] = [],
                              over connection: HostConnection) async throws -> HostTaskRecord {
-        let info = try await connection.startTask(worktree, task: spec, live: isLiveWorktree)
+        let info = try await connection.startTask(worktree, task: spec, live: place == .joinedWorktree)
+        return try record(info, path: path, spec: spec, command: command, host: host, baselineSnapshot: baselineSnapshot,
+                          place: place, hostFiles: hostFiles, over: connection)
+    }
+
+    /// Start a task in `directory`, one of the host's own folders, as it is.
+    public static func start(inDirectory directory: String, spec: RemoteTaskSpec, command: String, host: ExecutionHostProfile,
+                             over connection: HostConnection) async throws -> HostTaskRecord {
+        try await record(connection.startTask(inDirectory: directory, task: spec), path: directory, spec: spec, command: command,
+                         host: host, baselineSnapshot: nil, place: .hostFolder, hostFiles: [], over: connection)
+    }
+
+    private static func record(_ info: RunInfo, path: String, spec: RemoteTaskSpec, command: String, host: ExecutionHostProfile,
+                               baselineSnapshot: CommitID?, place: HostPlace, hostFiles: [String], over connection: HostConnection) throws -> HostTaskRecord {
         guard let instance = connection.info?.instance else { throw HostConnectionError.unexpected("start") }
         return HostTaskRecord(
             hostID: host.id,
@@ -140,8 +153,8 @@ public final class RemoteTask: ObservableObject {
             relativeCWD: spec.cwd,
             baselineSnapshot: baselineSnapshot,
             startSnapshot: info.startSnapshot ?? baselineSnapshot,
-            isLiveWorktree: isLiveWorktree,
-            usesSyncedFolder: usesSyncedFolder
+            place: place,
+            hostFiles: hostFiles
         )
     }
 

@@ -307,17 +307,7 @@ struct TasksMenu: View {
 
     var body: some View {
         Menu("Tasks") {
-            let tasks = window?.tasksCatalog.tasks ?? []
-            if tasks.isEmpty {
-                Text("No Tasks Defined")
-            } else {
-                ForEach(tasks, id: \.label) { task in
-                    Button(task.label) {
-                        window?.runTask(task)
-                    }
-                    .disabled(window?.mainFolder == nil)
-                }
-            }
+            if let window { TaskItems(window: window) } else { Text("No Tasks Defined") }
             Divider()
             RunDestinationMenus(window: window)
             Divider()
@@ -325,6 +315,22 @@ struct TasksMenu: View {
             windowCommandButton(.editWorkspaceTasks, window)
             windowCommandButton(.editGlobalTasks, window)
             windowCommandButton(.createExampleTasks, window)
+        }
+    }
+}
+
+/// Observes the window, so tasks added while it is open are listed.
+private struct TaskItems: View {
+    @ObservedObject var window: WorkspaceWindowModel
+
+    var body: some View {
+        if window.tasksCatalog.tasks.isEmpty {
+            Text("No Tasks Defined")
+        } else {
+            ForEach(window.tasksCatalog.tasks, id: \.label) { task in
+                Button(task.label) { window.runTask(task) }
+                    .disabled(window.mainFolder == nil)
+            }
         }
     }
 }

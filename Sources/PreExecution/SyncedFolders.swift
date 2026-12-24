@@ -9,8 +9,8 @@ import Foundation
 import PreCore
 
 /// Keeping a managed copy in step with a client's files while shells and tasks use it: first find
-/// what the host changed, then write only the files that differ. The last synced baseline's trees
-/// hold the per-file hashes, and its HEAD and branch are the ones Pre left.
+/// what the host changed, then write only the other files that differ. The record's baseline is what
+/// both sides last agreed on: its trees hold the per-file hashes, and its HEAD is the one Pre left.
 extension GitBaselines {
     /// A copy as it is on disk now.
     public struct FolderState: Sendable {
@@ -28,32 +28,82 @@ extension GitBaselines {
         return FolderState(head: head, ref: ref, index: trees.index, working: trees.working)
     }
 
-    /// What was done in the folder that neither Pre wrote (`written`: the last synced baseline and
-    /// one whose writing was cut short) nor the client's `target` already has. Nil when nothing was.
-    public static func hostChanges(at path: String, state: FolderState, written: [GitBaseline], target: GitBaseline,
-                                   unbornBranch: String, git: GitRunner) async throws -> HostChanges? {
-        let known = written + [target]
-        var files = Set(try await changedPaths(from: target.snapshot.value, to: state.working, in: path, git: git))
-        for baseline in written where !files.isEmpty {
-            files.formIntersection(try await changedPaths(from: baseline.snapshot.value, to: state.working, in: path, git: git))
+    /// Names a folder's exact state.
+    public static func revision(_ state: FolderState) -> String {
+        [state.head?.value ?? "", state.ref ?? "", state.index, state.working].joined(separator: " ")
+    }
+
+    /// The host's own changes: what's reported, which lists only so many files, and every path.
+    public struct HostEdits: Sendable {
+        public let changes: HostChanges
+        public let paths: Set<String>
+        public let conflicts: Set<String>
+
+        public init(changes: HostChanges, paths: Set<String> = [], conflicts: Set<String> = []) {
+            self.changes = changes
+            self.paths = paths
+            self.conflicts = conflicts
         }
+    }
+
+    /// What the host's copy has that the client's `target` doesn't, one entry per file, leaving out
+    /// what Pre wrote itself: the last agreed version (`agreed`) and one whose writing was cut
+    /// short (`pending`). `accepted` versions may be written over, so they don't count. Nil when
+    /// there's nothing to keep.
+    public static func hostChanges(at path: String, state: FolderState, agreed: GitBaseline, pending: GitBaseline?, target: GitBaseline,
+                                   accepted: [String: String], unbornBranch: String, git: GitRunner) async throws -> HostEdits? {
+        let written = [agreed] + [pending].compactMap { $0 }
+        var paths = Set(try await changedPaths(from: target.snapshot.value, to: state.working, in: path, git: git))
+        for baseline in written where !paths.isEmpty {
+            paths.formIntersection(try await changedPaths(from: baseline.snapshot.value, to: state.working, in: path, git: git))
+        }
+        let changedHere = Set(try await changedPaths(from: agreed.snapshot.value, to: target.snapshot.value, in: path, git: git))
+        let pairs = try await filePairs(from: state.working, to: target.snapshot.value, in: path, git: git)
+        var versions = Dictionary(uniqueKeysWithValues: pairs.map { ($0.path, $0.modes[0] + " " + $0.hashes[0]) })
+        var problems: [String] = []
 
         // Ignored files never show up above, so look before the client's version lands on one.
-        var ignored: [String] = []
-        for pair in try await filePairs(from: state.working, to: target.snapshot.value, in: path, git: git) where pair.modes[0] == "000000" {
+        for pair in pairs where pair.modes[0] == "000000" {
             guard let found = try await contents(of: path + "/" + pair.path, relative: pair.path, in: path, git: git),
                   found != pair.hashes[1] else { continue }
-            files.insert(pair.path)
-            ignored.append(pair.path + "=" + found)
+            paths.insert(pair.path)
+            versions[pair.path] = "ignored " + found
+            if found == "folder" { problems.append("\(pair.path) is a folder on the host and a file here.") }
+        }
+        paths = paths.filter { accepted[$0] == nil || accepted[$0] != versions[$0] }
+
+        // A path can't be a file on one side and a folder on the other.
+        for file in pairs.map(\.path) where !paths.contains(file) {
+            var folder = (file as NSString).deletingLastPathComponent
+            while !folder.isEmpty {
+                if paths.contains(folder) { problems.append("\(folder) is a file on the host and a folder here.") }
+                folder = (folder as NSString).deletingLastPathComponent
+            }
+        }
+        let sent = Set(pairs.filter { $0.modes[1] != "000000" }.map(\.path)).subtracting(paths)
+        for file in paths {
+            var folder = (file as NSString).deletingLastPathComponent
+            while !folder.isEmpty {
+                if sent.contains(folder) { problems.append("\(folder) is a folder on the host and a file here.") }
+                folder = (folder as NSString).deletingLastPathComponent
+            }
         }
 
-        // Staged content that's in no file and in nothing Pre or the client has would be lost.
+        // Staged content that's in no file and in nothing Pre or the client has would be lost,
+        // except in files left alone, which stay staged as they are.
         var staged = Set(try await filePairs(from: target.index.value, to: state.index, in: path, git: git)
-            .filter { $0.modes[1] != "000000" }.map(\.path))
-        for tree in [state.working] + known.flatMap({ [$0.index.value, $0.snapshot.value] }) where !staged.isEmpty {
+            .filter { $0.modes[1] != "000000" }.map(\.path)).subtracting(paths)
+        for tree in [state.working] + (written + [target]).flatMap({ [$0.index.value, $0.snapshot.value] }) where !staged.isEmpty {
             staged.formIntersection(try await changedPaths(from: tree, to: state.index, in: path, git: git))
         }
-        files.formUnion(staged)
+        if !staged.isEmpty {
+            problems.append("\(staged.sorted().prefix(3).joined(separator: ", ")) \(staged.count == 1 ? "has" : "have") staged changes that aren’t in the files.")
+        }
+        for (marker, name) in [("MERGE_HEAD", "merge"), ("CHERRY_PICK_HEAD", "cherry-pick"), ("REVERT_HEAD", "revert"),
+                               ("rebase-merge", "rebase"), ("rebase-apply", "rebase")] {
+            let file = try await git.text(["rev-parse", "--path-format=absolute", "--git-path", marker], in: path)
+            if WorktreeFiles.exists(file) { problems.append("A \(name) is in progress on the host."); break }
+        }
 
         var moved: String?
         let attached = state.ref != nil && state.ref != "refs/heads/" + unbornBranch
@@ -61,13 +111,41 @@ extension GitBaselines {
             let place = attached ? "Now on branch \(state.ref!.replacingOccurrences(of: "refs/heads/", with: ""))" : "HEAD moved"
             moved = place + (state.head.map { " at \($0.value.prefix(9))" } ?? "")
         }
-        guard !files.isEmpty || moved != nil else { return nil }
-        return HostChanges(files: Array(files), head: moved, revision: revision(state, ignored: ignored))
+        guard !paths.isEmpty || moved != nil || !problems.isEmpty else { return nil }
+
+        let files = paths.map { HostFile(path: $0, version: versions[$0] ?? "unknown", isConflict: changedHere.contains($0) || versions[$0]?.hasPrefix("ignored") == true) }
+        // Only what the person is shown: Pre's own writes elsewhere don't make it out of date.
+        var described = files.map { $0.version + " " + $0.path }.sorted()
+        if moved != nil { described.append("HEAD \(state.head?.value ?? "") \(state.ref ?? "")") }
+        if !problems.isEmpty { described += ["index " + state.index] + problems }
+        let revision = try await git.text(["hash-object", "--stdin"], in: path, stdin: Data(described.joined(separator: "\0").utf8))
+        return HostEdits(changes: HostChanges(files: files, head: moved, problem: problems.isEmpty ? nil : problems.prefix(3).joined(separator: " "),
+                                              revision: revision),
+                         paths: paths, conflicts: Set(files.filter(\.isConflict).map(\.path)))
     }
 
-    /// Names one exact state of the folder, including `ignored` files a sync would write over.
-    public static func revision(_ state: FolderState, ignored: [String] = []) -> String {
-        ([state.head?.value ?? "", state.ref ?? "", state.index, state.working] + ignored).joined(separator: " ")
+    /// `target`, except that `conflicts` keep the version both sides last had in common. The next
+    /// sync still sees both changes, and Retrieve Changes merges from there.
+    public static func agreed(_ target: GitBaseline, keeping conflicts: Set<String>, from last: GitBaseline,
+                              in path: String, git: GitRunner) async throws -> GitBaseline {
+        guard !conflicts.isEmpty else { return target }
+        let entries = try await filePairs(from: target.snapshot.value, to: last.snapshot.value, in: path, git: git)
+            .filter { conflicts.contains($0.path) }.map { "\($0.modes[1]) \($0.hashes[1])\t\($0.path)" }
+        guard !entries.isEmpty else { return target }
+        let tree = try await overlay(entries, on: target.snapshot, in: path, git: git)
+        return try await commit(index: git.text(["rev-parse", target.index.value + "^{tree}"], in: path), working: tree,
+                                head: target.head, branch: target.branch, in: path, git: git)
+    }
+
+    /// The commit's tree with `entries` ("mode hash\tpath", mode 0 to leave a path out) in place of its own.
+    private static func overlay(_ entries: [String], on commit: CommitID, in path: String, git: GitRunner) async throws -> String {
+        try await withScratch { scratch in
+            let env = ["GIT_INDEX_FILE": scratch + "/files"]
+            _ = try await git.data(["read-tree", commit.value + "^{tree}"], in: path, environment: env)
+            _ = try await git.data(["update-index", "-z", "--replace", "--index-info"], in: path, environment: env,
+                                   stdin: Data((entries.joined(separator: "\0") + "\0").utf8))
+            return try await git.text(["write-tree"], in: path, environment: env)
+        }
     }
 
     /// The hash of what's at a path no tree lists, or nil when nothing worth keeping is there.
@@ -80,12 +158,21 @@ extension GitBaselines {
     }
 
     /// Bring the folder from `state` to `target`: HEAD, the staged state and only the files that
-    /// differ, so unchanged sources keep their dates and ignored build caches stay. Returns how
-    /// many files were written or deleted.
-    public static func update(_ path: String, from state: FolderState, to target: GitBaseline,
-                              unbornBranch: String, git: GitRunner) async throws -> Int {
+    /// differ, so unchanged sources keep their dates and ignored build caches stay. The host's
+    /// versions of `kept` aren't touched, and what was staged there since Pre last `wrote` stays
+    /// staged. Returns how many files were written or deleted.
+    public static func update(_ path: String, from state: FolderState, to target: GitBaseline, keeping kept: Set<String>,
+                              wrote: [GitBaseline], unbornBranch: String, git: GitRunner) async throws -> Int {
+        var index = target.index.value + "^{tree}"
+        if !kept.isEmpty {
+            var staged = kept
+            for baseline in wrote { staged.formIntersection(try await changedPaths(from: baseline.index.value, to: state.index, in: path, git: git)) }
+            let entries = try await filePairs(from: target.index.value, to: state.index, in: path, git: git)
+                .filter { staged.contains($0.path) }.map { "\($0.modes[1]) \($0.hashes[1])\t\($0.path)" }
+            if !entries.isEmpty { index = try await overlay(entries, on: target.index, in: path, git: git) }
+        }
         // First, as it's what a Git command running in the folder refuses. Keeps known file dates.
-        try await retryingLock { _ = try await git.data(["read-tree", "--reset", target.index.value + "^{tree}"], in: path) }
+        try await retryingLock { _ = try await git.data(["read-tree", "--reset", index], in: path) }
         if let head = target.head {
             try await retryingLock { _ = try await git.data(["update-ref", "--no-deref", "HEAD", head.value], in: path) }
         } else {
@@ -98,6 +185,7 @@ extension GitBaselines {
             .split(separator: 0).map { String(decoding: $0, as: UTF8.self) }
         var written: [String] = [], deleted: [String] = []
         for index in stride(from: 0, to: pairs.count - 1, by: 2) {
+            if kept.contains(pairs[index + 1]) { continue }
             let file = try RelativePath(pairs[index + 1]).value
             if pairs[index] != "A", pairs[index] != "M" { deleted.append(file) }
             if pairs[index] != "D" { written.append(file) }

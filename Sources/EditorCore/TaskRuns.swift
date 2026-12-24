@@ -749,14 +749,23 @@ public struct TaskRun: Identifiable, Equatable, Sendable {
     public var baselineSnapshot: CommitID?
     /// Starting revision captured on the host when the run began (also set for live worktree builds).
     public var startSnapshot: CommitID?
-    /// True when explicitly running in an existing live host worktree (never cleaned or reset).
-    public var isLiveWorktree: Bool
-    /// True in the workspace's synced folder on the host, the default there.
-    public var usesSyncedFolder: Bool
+    /// The kind of folder used on the host, or nil on this Mac.
+    public var place: HostPlace?
+    /// Files the host had its own version of, so lines reported there may not match.
+    public var hostFiles: Set<String>
     public var state: State
     public var problemCount: Int
 
     public var isRunning: Bool { state == .running }
+
+    /// Names the folder on the host when it isn't the synced one, the default.
+    public var placeLabel: String? {
+        switch place {
+        case nil, .syncedFolder: nil
+        case .worktree, .joinedWorktree: "Worktree \(remoteWorktreeID?.prefix(8) ?? "")"
+        case .hostFolder: "Host folder"
+        }
+    }
 
     public var entry: SmartEntry {
         let badge: SmartEntry.Badge = switch state {
@@ -774,8 +783,8 @@ public struct TaskRun: Identifiable, Equatable, Sendable {
         if host != .thisMac { detail += " · \(host.displayName)" }
         if let worktree {
             detail += " · Worktree \(worktree.id)"
-        } else if let remoteWorktreeID, !usesSyncedFolder {
-            detail += " · Worktree \(remoteWorktreeID.prefix(8))"
+        } else if let placeLabel {
+            detail += " · \(placeLabel)"
         }
         if problemCount > 0 {
             let noun = problemCount == 1 ? "problem" : "problems"
@@ -833,8 +842,8 @@ public struct TaskRuns: Equatable, Sendable {
         remoteWorktreePath: String? = nil,
         baselineSnapshot: CommitID? = nil,
         startSnapshot: CommitID? = nil,
-        isLiveWorktree: Bool = false,
-        usesSyncedFolder: Bool = false
+        place: HostPlace? = nil,
+        hostFiles: [String] = []
     ) -> TaskRun {
         let entryID: SmartEntry.ID
         let title: String
@@ -865,8 +874,8 @@ public struct TaskRuns: Equatable, Sendable {
             remoteWorktreePath: remoteWorktreePath,
             baselineSnapshot: baselineSnapshot,
             startSnapshot: startSnapshot,
-            isLiveWorktree: isLiveWorktree,
-            usesSyncedFolder: usesSyncedFolder,
+            place: place,
+            hostFiles: Set(hostFiles),
             state: .running,
             problemCount: 0
         )
@@ -888,8 +897,8 @@ public struct TaskRuns: Equatable, Sendable {
         remoteWorktreePath: String? = nil,
         baselineSnapshot: CommitID? = nil,
         startSnapshot: CommitID? = nil,
-        isLiveWorktree: Bool = false,
-        usesSyncedFolder: Bool = false
+        place: HostPlace? = nil,
+        hostFiles: [String] = []
     ) -> TaskRun? {
         guard let index = runs.firstIndex(where: { $0.id == id }) else { return nil }
         if let task { runs[index].task = task }
@@ -902,8 +911,8 @@ public struct TaskRuns: Equatable, Sendable {
         runs[index].remoteWorktreePath = remoteWorktreePath
         runs[index].baselineSnapshot = baselineSnapshot
         runs[index].startSnapshot = startSnapshot
-        runs[index].isLiveWorktree = isLiveWorktree
-        runs[index].usesSyncedFolder = usesSyncedFolder
+        runs[index].place = place
+        runs[index].hostFiles = Set(hostFiles)
         runs[index].state = .running
         runs[index].problemCount = 0
         return runs[index]

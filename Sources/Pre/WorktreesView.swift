@@ -181,6 +181,7 @@ extension WorkspaceWindowModel {
                 state.validationError = gitActionError
                 return
             }
+            RunDestinations.shared.startWorktree(at: destinationURL, from: mainBase)
             do {
                 _ = try GitWorktreeDotPreCopy.copyPersonalFiles(
                     from: mainFolder,
@@ -268,6 +269,8 @@ extension WorkspaceWindowModel {
                 openWin.findViewState.cancelSearch()
                 openWin.window?.close()
             }
+            // Its identity on hosts goes with the folder.
+            let synced = hostSync.syncedHosts(root: worktree.url)
             var dirty = false
             let removed: Void? = await runWorktreeWrite(refreshStatus: false, handle: { error in
                 if case .dirty = error { dirty = true }
@@ -299,6 +302,7 @@ extension WorkspaceWindowModel {
                     )
                 }
                 refreshRelatedRepoWindows(mainWorktreePath: mainPath, immediate: true)
+                if let synced { offerToRemoveSyncedFolders(of: worktree, project: synced.project, on: synced.hosts) }
                 return
             }
             if dirty {
@@ -309,6 +313,28 @@ extension WorkspaceWindowModel {
                 ) { [weak self] in
                     self?.performWorktreeRemoval(worktree, force: true, mainPath: mainPath)
                 }
+            }
+        }
+    }
+
+    /// The worktree is gone here. Its synced folders stay unless the person agrees, and also when
+    /// they're in use or have changes nobody retrieved.
+    private func offerToRemoveSyncedFolders(of worktree: GitWorktree, project: Identity<Workspace>, on hosts: [ExecutionHostProfile]) {
+        let names = hosts.map(\.name).joined(separator: ", ")
+        confirmDestructive(
+            message: "Also remove the synced folder of “\(worktree.name)” on \(names)?",
+            information: "It was kept in step with the worktree you removed. It’s kept if something is running in it or files were changed there.",
+            confirmTitle: "Remove"
+        ) { [weak self] in
+            Task {
+                guard let self else { return }
+                var kept: [String] = []
+                for host in hosts {
+                    do { try await self.hostSync.removeSyncedFolder(of: project, on: host) } catch {
+                        kept.append("\(host.name): \(error.localizedDescription)")
+                    }
+                }
+                if !kept.isEmpty { self.presentRunError(title: "The Synced Folder Was Kept", message: kept.joined(separator: "\n")) }
             }
         }
     }

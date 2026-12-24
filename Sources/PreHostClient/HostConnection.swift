@@ -404,11 +404,11 @@ public final class HostConnection {
         return folder
     }
 
-    /// Bring the synced folder to a sent baseline. `replacing` is the host state the person agreed
-    /// to discard. Check `blocked`: when set, nothing was written.
-    public func syncFolder(host: UUID, to baseline: GitBaseline, replacing: String? = nil) async throws -> SyncedFolder {
+    /// Bring the synced folder to a sent baseline. `replacing` is what the person agreed to lose
+    /// there. The reply's `changes` were kept, and nothing at all was written when `isPaused`.
+    public func syncFolder(host: UUID, to baseline: GitBaseline, replacing: HostReplacement = .init()) async throws -> SyncedFolder {
         guard case .syncedFolder(let folder?) = try await performOnce(.syncFolder(host: Identity(host), snapshot: baseline.snapshot,
-                                                                                 replacing: replacing)) else {
+                                                                                 branch: baseline.branch, replacing: replacing)) else {
             throw HostConnectionError.unexpected("syncFolder")
         }
         return folder
@@ -421,6 +421,20 @@ public final class HostConnection {
             throw HostConnectionError.unexpected("start")
         }
         return info
+    }
+
+    /// Start a noninteractive task in one of the host's own folders.
+    public func startTask(inDirectory directory: String, task: RemoteTaskSpec) async throws -> RunInfo {
+        guard case .run(let info) = try await performOnce(.startDirectoryTask(directory: directory, task: task)) else {
+            throw HostConnectionError.unexpected("startDirectoryTask")
+        }
+        return info
+    }
+
+    /// The branch, or short commit, checked out in a folder on the host. Nil outside a repository.
+    public func branch(of directory: String) async throws -> String? {
+        guard case .branch(let name) = try await call(.folderBranch(directory: directory)) else { throw HostConnectionError.unexpected("folderBranch") }
+        return name
     }
 
     /// This project's managed worktrees on the host.

@@ -139,6 +139,9 @@ private struct TitlebarHostControl: View {
         Menu {
             Section(problem ?? "Tasks and terminals run on \(name)") {
                 if let folder = model.linkedRemoteFolder, folder.hostID == hostID {
+                    if folder.isChosen {
+                        Text("Host folder" + (sync.branch(of: folder).map { ": on \($0)" } ?? ""))
+                    }
                     Text(folder.path)
                     Button("Copy Remote Folder Path") {
                         NSPasteboard.general.clearContents()
@@ -146,13 +149,18 @@ private struct TitlebarHostControl: View {
                     }
                 }
             }
-            if problem == nil, let root = model.git?.root ?? model.mainFolder, let profile = hosts.list.hosts.first(where: { $0.id == hostID }) {
+            if problem == nil, model.chosenHostFolder == nil, let root = model.git?.root ?? model.mainFolder, let profile = hosts.list.hosts.first(where: { $0.id == hostID }) {
                 HostSyncMenu(sync: sync, root: root, host: profile, syncNow: { model.syncNow(on: profile) },
+                             showChanges: { model.syncNow(on: profile, showingChanges: true) },
                              reviewFiles: { model.reviewFilesNotSent(to: profile) })
             }
             Divider()
             Button("New Terminal on \(name)") { model.newTerminal() }
                 .disabled(problem != nil)
+            if model.git != nil {
+                Button("New Terminal in New Worktree") { model.newTerminalInNewWorktree() }
+                    .disabled(problem != nil)
+            }
             Button("New Terminal with Options…") { model.showTerminalOptions() }
             if model.git != nil {
                 Button("Worktrees on \(name)") {
@@ -189,6 +197,7 @@ private struct TitlebarHostControl: View {
         .help(problem ?? "Tasks and terminals run on \(name). Click for terminals, worktrees and other hosts.")
         .accessibilityLabel("Execution host \(name)")
         .accessibilityIdentifier("PreTitlebarHostButton")
+        .task(id: model.chosenHostFolder) { model.refreshHostBranch() }
     }
 }
 
@@ -772,6 +781,9 @@ private struct TitlebarRunTaskControl: View {
                         }
                     }
                     Divider()
+                    if model.git != nil {
+                        Button("Run \(task.label) in New Worktree") { model.runInNewWorktree(task) }
+                    }
                     Button("Configure Tasks…") { model.showTasksEditor() }
                 } label: {
                     Image(systemName: "chevron.down")

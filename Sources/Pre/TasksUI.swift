@@ -115,10 +115,11 @@ extension WorkspaceWindowModel {
     /// Runs a user-defined task. Workspace tasks reuse their persistent `task:<label>` entry in
     /// place (unless already running, in which case an extra concurrent `build:N` run is added).
     /// Global tasks run in ad-hoc `build:N` entries.
-    /// `destination` overrides the workspace's Run on and Isolation choice for this run only;
-    /// `includeDrafts` answers in advance whether a new worktree gets unsaved edits.
+    /// `destination` overrides the workspace's choice and the task's own setting for this run only;
+    /// `includeDrafts` answers in advance whether a new worktree gets unsaved edits;
+    /// `reusingEntryID` is the finished entry a rerun replaces.
     func runTask(_ task: TaskDefinition, preserveHidden: Bool = false, destination: RunDestination? = nil,
-                 includeDrafts: Bool? = nil) {
+                 includeDrafts: Bool? = nil, reusingEntryID: SmartEntry.ID? = nil) {
         if tasksCatalog.workspaceAndDetected.contains(where: { $0.label == task.label }) {
             selectedTitlebarTaskLabel = task.label
         }
@@ -126,7 +127,7 @@ extension WorkspaceWindowModel {
             NSSound.beep()
             return
         }
-        let destination = destination ?? runDestinationPreference.destination
+        let destination = destination ?? runDestination(for: task)
         if let problem = checkRunDestination(destination).problem {
             presentTaskError(title: "Couldn’t Run “\(task.label)”", message: problem + " Nothing was started.")
             return
@@ -147,7 +148,7 @@ extension WorkspaceWindowModel {
 
         let start = { [weak self] in
             self?.startRun(task, variables: variables, resolved: resolved, destination: destination,
-                           includeDrafts: includeDrafts, preserveHidden: preserveHidden)
+                           includeDrafts: includeDrafts, reusingEntryID: reusingEntryID, preserveHidden: preserveHidden)
         }
         if task.source.requiresTrust, !TasksManager.shared.isTrusted(task, resolved: resolved, host: destination.host, workspaceRoot: mainFolder) {
             confirmWorkspaceTask(task, resolved: resolved, host: destination.host, workspaceRoot: mainFolder) {
@@ -162,7 +163,7 @@ extension WorkspaceWindowModel {
     /// Starts an approved task at its destination. An unavailable destination stops here with
     /// an error: the run never moves somewhere else.
     private func startRun(_ task: TaskDefinition, variables: TaskVariables, resolved: ResolvedTaskLaunch,
-                          destination: RunDestination, includeDrafts: Bool?, preserveHidden: Bool) {
+                          destination: RunDestination, includeDrafts: Bool?, reusingEntryID: SmartEntry.ID?, preserveHidden: Bool) {
         let fail = { [weak self] (message: String) in
             self?.presentTaskError(title: "Couldn’t Run “\(task.label)”", message: message + " Nothing was started.")
         }
@@ -170,7 +171,7 @@ extension WorkspaceWindowModel {
         if case .remote(let hostID, _) = destination.host {
             startRemoteRun(task, variables: variables, resolved: resolved, hostID: hostID,
                            folder: destination.folder, includeDrafts: includeDrafts,
-                           reusingEntryID: nil, preserveHidden: preserveHidden)
+                           reusingEntryID: reusingEntryID, preserveHidden: preserveHidden)
             return
         }
         switch destination.folder {
@@ -187,6 +188,8 @@ extension WorkspaceWindowModel {
             }
         case .joinRemote:
             fail("Remote worktrees require a remote host.")
+        case .hostFolder:
+            fail("A host folder requires a remote host.")
         case .newWorktree:
             guard let root = git?.root, let manager = worktreeManager else { fail("This folder isn’t a Git repository."); return }
             Task { [weak self] in
@@ -196,7 +199,7 @@ extension WorkspaceWindowModel {
                 guard let include = includeDrafts ?? (drafts.isEmpty ? false : nil) else {
                     self.askToIncludeDrafts(drafts.count, for: "“\(task.label)”") { [weak self] include in
                         self?.startRun(task, variables: variables, resolved: resolved, destination: destination,
-                                       includeDrafts: include, preserveHidden: preserveHidden)
+                                       includeDrafts: include, reusingEntryID: reusingEntryID, preserveHidden: preserveHidden)
                     }
                     return
                 }
@@ -212,7 +215,7 @@ extension WorkspaceWindowModel {
                         throw error
                     }
                     self.refreshRelatedRepoWindows(mainWorktreePath: self.git?.mainWorktree?.path)
-                    self.launchTask(task, resolved: launch, worktree: record, preserveHidden: preserveHidden)
+                    self.launchTask(task, resolved: launch, worktree: record, reusingEntryID: reusingEntryID, preserveHidden: preserveHidden)
                 } catch {
                     fail(error.localizedDescription)
                 }
@@ -277,20 +280,21 @@ extension WorkspaceWindowModel {
     }
 
     private func launchTask(_ task: TaskDefinition, resolved: ResolvedTaskLaunch, worktree: RunWorktree? = nil,
-                            preserveHidden: Bool = false) {
+                            reusingEntryID: SmartEntry.ID? = nil, preserveHidden: Bool = false) {
         let runID = ProcessRunID()
-        if task.source == .workspace,
-           tasksCatalog.workspace.tasks.contains(where: { $0.label == task.label }) {
-            let configuredID = SmartEntry.configuredTaskID(label: task.label)
-            if !preserveHidden { sidebarClose.unhide(configuredID) }
-            if let existing = taskRuns.run(configuredID) {
+        let isConfigured = task.source == .workspace && tasksCatalog.workspace.tasks.contains { $0.label == task.label }
+        // A rerun stays in its own entry, unless that was closed meanwhile.
+        if let entryID = reusingEntryID.flatMap({ taskRuns.run($0)?.id })
+            ?? (isConfigured ? SmartEntry.configuredTaskID(label: task.label) : nil) {
+            if !preserveHidden { sidebarClose.unhide(entryID) }
+            if let existing = taskRuns.run(entryID) {
                 if !existing.isRunning {
                     let replaced = existing.worktree.flatMap { $0.id == worktree?.id ? nil : $0 }
-                    closeTaskController(configuredID)
-                    taskWorktreeEdits[configuredID] = nil
-                    problems.resetRun(configuredID)
+                    closeTaskController(entryID)
+                    taskWorktreeEdits[entryID] = nil
+                    problems.resetRun(entryID)
                     if let updated = taskRuns.prepareRerun(
-                        configuredID,
+                        entryID,
                         runID: runID,
                         host: .thisMac,
                         task: task,
@@ -298,17 +302,17 @@ extension WorkspaceWindowModel {
                         workingDirectory: resolved.workingDirectory,
                         worktree: worktree
                     ) {
-                        taskLaunches[configuredID] = resolved
+                        taskLaunches[entryID] = resolved
                         startTaskController(for: updated, resolved: resolved)
                         if let replaced { removeUnchangedWorktree(replaced) }
-                        showTaskRun(configuredID, unhide: !preserveHidden)
+                        showTaskRun(entryID, unhide: !preserveHidden)
                         return
                     }
                 }
                 // Already running: spawn an additional concurrent `build:N` run.
             } else {
                 let run = taskRuns.add(
-                    id: configuredID,
+                    id: entryID,
                     runID: runID,
                     host: .thisMac,
                     task: task,
@@ -396,11 +400,13 @@ extension WorkspaceWindowModel {
                 presentTaskError(title: "Couldn’t Rerun “\(taskToRun.label)”", message: error.localizedDescription)
                 return
             }
-            let folder: RunDestination.Folder
-            if run.isLiveWorktree, let wtID = run.remoteWorktreeID, let wtPath = run.remoteWorktreePath {
-                folder = .joinRemote(id: wtID, path: wtPath, label: run.title)
-            } else {
-                folder = run.usesSyncedFolder ? .current : .newWorktree
+            // The same kind of place again, or a copy when the task now asks for one.
+            let folder: RunDestination.Folder = switch (run.place, run.remoteWorktreePath) {
+            case (.joinedWorktree, let path?): .joinRemote(id: run.remoteWorktreeID ?? "", path: path, label: run.title)
+            case (.worktree, _): .newWorktree
+            case _ where taskToRun.runsInNewWorktree: .newWorktree
+            case (.hostFolder, let path?): .hostFolder(path: path)
+            default: .current
             }
             let proceed = { [weak self] in
                 self?.startRemoteRun(taskToRun, variables: variables, resolved: resolved, hostID: hostID,
@@ -416,6 +422,11 @@ extension WorkspaceWindowModel {
                 return
             }
             proceed()
+            return
+        }
+
+        if taskToRun.runsInNewWorktree {
+            runTask(taskToRun, destination: RunDestination(host: .thisMac, folder: .newWorktree), reusingEntryID: id)
             return
         }
 
@@ -569,9 +580,22 @@ extension WorkspaceWindowModel {
             defer { if let reusingEntryID { self.startingRemoteReruns.remove(reusingEntryID) } }
             var connection: HostConnection?
             do {
+                if case .hostFolder(let directory) = folder {
+                    let open = try await self.hostSync.connect(mainFolder, to: host)
+                    connection = open
+                    await self.hostSync.refreshBranch(of: RemoteWorkspaceFolder(hostID: host.id, path: directory), for: mainFolder, over: open)
+                    let root = self.git?.root ?? mainFolder
+                    let spec = try TaskResolver.remoteSpec(task, variables: variables, repositoryRoot: root, remoteWorktreePath: directory)
+                    let record = try await RemoteTask.start(inDirectory: directory, spec: spec, command: resolved.displayCommand, host: host, over: open)
+                    self.saveRemoteTaskRecord(record)
+                    self.attachRemoteTask(record, task: task, resolved: resolved, repoRoot: root, initial: open,
+                                          reusingEntryID: reusingEntryID, preserveHidden: preserveHidden)
+                    return
+                }
                 let root: URL, worktree: Worktree, path: String
                 var baseline: GitBaseline?
-                var isLive = false
+                var hostFiles: [String] = []
+                let place: HostPlace
                 if case .joinRemote(let id, let remotePath, _) = folder {
                     guard let uuid = UUID(uuidString: id) else { throw GitSnapshot.Failure.refused("Invalid remote worktree ID: \(id)") }
                     guard let gitRoot = self.git?.root else { throw GitSnapshot.Failure.refused("Remote worktrees require a Git repository.") }
@@ -579,7 +603,7 @@ extension WorkspaceWindowModel {
                     let project = try HostProjectIDs.identity(for: root)
                     worktree = Worktree(id: Identity(uuid), workspace: project, host: Identity(host.id))
                     path = remotePath
-                    isLive = true
+                    place = .joinedWorktree
                     connection = try await ExecutionHostsModel.shared.backend.open(host, workspace: project) { _ in }
                 } else {
                     var drafts: [String: Data] = [:]
@@ -597,14 +621,15 @@ extension WorkspaceWindowModel {
                     let ready = try await self.hostSync.ready(folder == .newWorktree ? .newWorktree : .syncedFolder, for: mainFolder,
                                                               on: host, purpose: .task(task.label), drafts: drafts)
                     (connection, root, worktree, path, baseline) = (ready.connection, ready.root, ready.worktree, ready.path, ready.baseline)
+                    hostFiles = ready.hostFiles
+                    place = folder == .newWorktree ? .worktree : .syncedFolder
                     if self.git == nil { self.refreshGit(immediate: true) }
                 }
                 guard let open = connection else { return }
                 let spec = try TaskResolver.remoteSpec(task, variables: variables, repositoryRoot: root, remoteWorktreePath: path)
                 let record = try await RemoteTask.start(
                     in: worktree, path: path, spec: spec, command: resolved.displayCommand,
-                    host: host, baselineSnapshot: baseline?.snapshot, isLiveWorktree: isLive,
-                    usesSyncedFolder: folder == .current, over: open
+                    host: host, baselineSnapshot: baseline?.snapshot, place: place, hostFiles: hostFiles, over: open
                 )
                 self.saveRemoteTaskRecord(record)
                 self.attachRemoteTask(record, task: task, resolved: resolved, repoRoot: root, initial: open,
@@ -690,7 +715,7 @@ extension WorkspaceWindowModel {
                 resolvedCommand: record.command, workingDirectory: resolved.workingDirectory,
                 remoteWorktreeID: record.worktreeID, remoteWorktreePath: record.worktreePath,
                 baselineSnapshot: record.baselineSnapshot, startSnapshot: record.startSnapshot,
-                isLiveWorktree: record.isLiveWorktree, usesSyncedFolder: record.usesSyncedFolder
+                place: record.place, hostFiles: record.hostFiles
             ) {
                 run = updated
             } else {
@@ -699,7 +724,7 @@ extension WorkspaceWindowModel {
                     resolvedCommand: record.command, workingDirectory: resolved.workingDirectory,
                     remoteWorktreeID: record.worktreeID, remoteWorktreePath: record.worktreePath,
                     baselineSnapshot: record.baselineSnapshot, startSnapshot: record.startSnapshot,
-                    isLiveWorktree: record.isLiveWorktree, usesSyncedFolder: record.usesSyncedFolder
+                    place: record.place, hostFiles: record.hostFiles
                 )
             }
         } else {
@@ -708,7 +733,7 @@ extension WorkspaceWindowModel {
                 resolvedCommand: record.command, workingDirectory: resolved.workingDirectory,
                 remoteWorktreeID: record.worktreeID, remoteWorktreePath: record.worktreePath,
                 baselineSnapshot: record.baselineSnapshot, startSnapshot: record.startSnapshot,
-                isLiveWorktree: record.isLiveWorktree, usesSyncedFolder: record.usesSyncedFolder
+                place: record.place, hostFiles: record.hostFiles
             )
             problems.resetRun(run.id)
         }
@@ -755,7 +780,8 @@ extension WorkspaceWindowModel {
 
     /// Checks whether a local file has changed since `run.baselineSnapshot` (checking open unsaved
     /// buffers first, then disk) so diagnostics against changed revisions are flagged.
-    func isFileStale(_ fileURL: URL, against snapshot: CommitID) async -> Bool {
+    /// Files the host had its own version of count too.
+    func isFileStale(_ fileURL: URL, against snapshot: CommitID, hostFiles: Set<String>) async -> Bool {
         let root: URL
         if let gitRoot = git?.root {
             root = gitRoot
@@ -773,6 +799,7 @@ extension WorkspaceWindowModel {
         let canonical = FileNode.canonical(fileURL)
         guard canonical.path.hasPrefix(rootPath) else { return false }
         let relative = String(canonical.path.dropFirst(rootPath.count))
+        if hostFiles.contains(relative) { return true }
         let currentData: Data?
         if let buffer = unsavedBuffers.first(where: { FileNode.canonical($0.url) == canonical }),
            let encoded = try? TextFile.encode(buffer.storage.string, format: buffer.format) {
@@ -790,8 +817,8 @@ extension WorkspaceWindowModel {
         guard let run = taskRuns.run(entryID) else { return }
         let files = Set(problems.problems(for: entryID).map(\.fileURL))
         guard !files.isEmpty else { return }
-        if run.isLiveWorktree {
-            // Live host worktrees can differ from the local workspace at any line.
+        if run.place?.isLive == true {
+            // Live host folders can differ from the local workspace at any line.
             problems.updateStaleFiles(files, for: entryID)
             return
         }
@@ -800,7 +827,7 @@ extension WorkspaceWindowModel {
             guard let self else { return }
             var stale: Set<URL> = []
             for file in files {
-                if await self.isFileStale(file, against: snapshot) { stale.insert(file) }
+                if await self.isFileStale(file, against: snapshot, hostFiles: run.hostFiles) { stale.insert(file) }
             }
             self.problems.updateStaleFiles(stale, for: entryID)
         }
@@ -815,7 +842,7 @@ extension WorkspaceWindowModel {
                                 showsProblems: showsProblems, placement: placement)
             return
         }
-        if run.isLiveWorktree {
+        if run.place?.isLive == true {
             confirmOpenLiveWorktreeDiagnostic(fileURL: problem.fileURL, displayPath: problem.displayPath,
                                               line: problem.line, column: problem.column, run: run,
                                               showsProblems: showsProblems, placement: placement)
@@ -828,7 +855,7 @@ extension WorkspaceWindowModel {
         }
         Task { [weak self] in
             guard let self else { return }
-            let stale = await self.isFileStale(problem.fileURL, against: snapshot)
+            let stale = await self.isFileStale(problem.fileURL, against: snapshot, hostFiles: run.hostFiles)
             self.problems.setStale(stale, forFile: problem.fileURL, in: problem.taskRunID)
             if stale {
                 self.confirmOpenStaleDiagnostic(fileURL: problem.fileURL, displayPath: problem.displayPath,
@@ -846,7 +873,7 @@ extension WorkspaceWindowModel {
             openProblemLocation(link.fileURL, line: link.line, column: link.column, showsProblems: true)
             return
         }
-        if run.isLiveWorktree {
+        if run.place?.isLive == true {
             let display = WindowProblems.displayPath(for: link.fileURL, workspaceRoot: mainFolder)
             confirmOpenLiveWorktreeDiagnostic(fileURL: link.fileURL, displayPath: display,
                                               line: link.line, column: link.column, run: run,
@@ -859,7 +886,7 @@ extension WorkspaceWindowModel {
         }
         Task { [weak self] in
             guard let self else { return }
-            let stale = await self.isFileStale(link.fileURL, against: snapshot)
+            let stale = await self.isFileStale(link.fileURL, against: snapshot, hostFiles: run.hostFiles)
             self.problems.setStale(stale, forFile: link.fileURL, in: entryID)
             if stale {
                 let display = WindowProblems.displayPath(for: link.fileURL, workspaceRoot: self.mainFolder)
@@ -876,8 +903,8 @@ extension WorkspaceWindowModel {
                                                    run: TaskRun, showsProblems: Bool, placement: LinkPlacement) {
         let alert = NSAlert()
         alert.alertStyle = .warning
-        alert.messageText = "Diagnostic From Live Host Worktree"
-        let wt = run.remoteWorktreeID.map { "worktree \($0.prefix(8))" } ?? "a live worktree"
+        alert.messageText = "Diagnostic From the Host’s Files"
+        let wt = run.place == .hostFolder ? "the host folder" : "worktree \(run.remoteWorktreeID?.prefix(8) ?? "")"
         alert.informativeText = "\(displayPath) was built in \(wt) on \(run.host.displayName). Your local copy may differ and line \(line) may not match."
         alert.addButton(withTitle: "Open Local Copy at Line \(line)")
         alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
@@ -896,7 +923,7 @@ extension WorkspaceWindowModel {
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = "File Changed Since Build Ran"
-        alert.informativeText = "\(displayPath) changed locally since “\(taskLabel)” started. Line \(line) may have shifted."
+        alert.informativeText = "\(displayPath) has changed since “\(taskLabel)” started, or was different on the host. Line \(line) may have shifted."
         alert.addButton(withTitle: "Open at Line \(line)")
         alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
         let openIt = { [weak self] in

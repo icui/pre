@@ -35,6 +35,7 @@ struct EditableTaskDraft: Identifiable, Equatable {
     var cwd: String
     var env: [EditableTaskEnvRow]
     var shell: Bool
+    var runsInNewWorktree: Bool
 
     init(
         id: UUID = UUID(),
@@ -43,7 +44,8 @@ struct EditableTaskDraft: Identifiable, Equatable {
         args: [EditableTaskArg] = [],
         cwd: String = ".",
         env: [EditableTaskEnvRow] = [],
-        shell: Bool = false
+        shell: Bool = false,
+        runsInNewWorktree: Bool = false
     ) {
         self.id = id
         self.label = label
@@ -52,6 +54,7 @@ struct EditableTaskDraft: Identifiable, Equatable {
         self.cwd = cwd
         self.env = env
         self.shell = shell
+        self.runsInNewWorktree = runsInNewWorktree
     }
 
     init(from task: TaskDefinition) {
@@ -62,6 +65,7 @@ struct EditableTaskDraft: Identifiable, Equatable {
         self.cwd = task.cwd ?? "."
         self.env = task.env.keys.sorted().map { EditableTaskEnvRow(key: $0, value: task.env[$0] ?? "") }
         self.shell = task.shell
+        self.runsInNewWorktree = task.runsInNewWorktree
     }
 
     func toDefinition(source: TaskSource) -> TaskDefinition {
@@ -79,6 +83,7 @@ struct EditableTaskDraft: Identifiable, Equatable {
             cwd: normalizedCwd,
             env: envDict,
             shell: shell,
+            runsInNewWorktree: runsInNewWorktree,
             source: source
         )
     }
@@ -703,6 +708,14 @@ struct TasksEditorView: View {
                             Toggle("Run through shell (shell: true)", isOn: binding(for: draft.id, \.shell, default: false))
                                 .toggleStyle(.checkbox)
                             Text("Off by default: runs the executable directly with its arguments. Enable only when you need shell pipes, redirects, or globs.")
+                                .font(.caption)
+                                .foregroundStyle(.paneSecondary)
+                        }
+
+                        VStack(alignment: .leading, spacing: 4) {
+                            Toggle("Always run in a new worktree (worktree: true)", isOn: binding(for: draft.id, \.runsInNewWorktree, default: false))
+                                .toggleStyle(.checkbox)
+                            Text("Each run gets a separate copy of the files as they are then, without build caches.")
                                 .font(.caption)
                                 .foregroundStyle(.paneSecondary)
                         }

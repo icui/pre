@@ -323,22 +323,27 @@ public final class ServerOwner {
             return .prepared(prepared)
         case .syncedFolder(let host):
             return .syncedFolder(try await store.syncedFolder(host: host, in: workspace))
-        case .syncFolder(let host, let snapshot, let replacing):
+        case .syncFolder(let host, let snapshot, let branch, let replacing):
             // One at a time: each compares the folder with what the one before wrote.
             let previous = syncing[workspace]
             let work = Task {
                 _ = await previous?.result
-                return try await self.store.sync(snapshot, host: host, replacing: replacing, in: workspace)
+                return try await self.store.sync(snapshot, branch: branch, host: host, replacing: replacing, in: workspace)
             }
             syncing[workspace] = work
             defer { if syncing[workspace] == work { syncing[workspace] = nil } }
             let folder = try await work.value
-            checkouts[folder.worktree.id] = folder.blocked == nil
+            // A task in a folder with host changes starts from those too, so it's captured then.
+            checkouts[folder.worktree.id] = folder.changes == nil
                 ? Checkout(path: folder.path, snapshot: snapshot, tree: folder.worktree) : nil
             return .syncedFolder(folder)
         case .start(let worktree, let task, let live):
             guard worktree.workspace == workspace else { throw ServerFailure.wrongWorkspace }
             return .run(info: try await startTask(worktree, task: task, live: live))
+        case .startDirectoryTask(let directory, let task):
+            return .run(info: try await startDirectoryTask(directory, in: workspace, task: task))
+        case .folderBranch(let directory):
+            return .branch(name: await store.branch(of: try hostFolder(directory)))
         case .retrieve(let id):
             _ = try authorized(id, in: workspace)
             guard let capture = captures[id], let startSnapshot = runStartSnapshots[id] else {
@@ -430,14 +435,10 @@ public final class ServerOwner {
             try store.append(chunk, to: transfer, in: workspace)
             return .ok
         case .startDirectoryTerminal(let directory, let columns, let rows):
-            let resolved = directory.isEmpty ? store.home : directory
-            var isDir: ObjCBool = false
-            guard FileManager.default.fileExists(atPath: resolved, isDirectory: &isDir), isDir.boolValue else {
-                throw ServerFailure.invalidRequest(message: "Folder not found on host: \(resolved)")
-            }
-            let info = try startDirectoryTerminal(resolved, in: workspace, columns: columns, rows: rows)
+            let info = try startDirectoryTerminal(try hostFolder(directory), in: workspace, columns: columns, rows: rows)
             return .run(info: info)
-        case .beginClone, .haves, .importSnapshot, .prepare, .syncedFolder, .syncFolder, .start, .retrieve, .startTerminal, .worktrees, .reviewWorktree, .keepWorktree, .removeWorktree, .promoteWorktree:
+        case .beginClone, .haves, .importSnapshot, .prepare, .syncedFolder, .syncFolder, .start, .startDirectoryTask, .folderBranch,
+             .retrieve, .startTerminal, .worktrees, .reviewWorktree, .keepWorktree, .removeWorktree, .promoteWorktree:
             throw ServerFailure.invalidRequest(message: "not a synchronous operation")
         case .runs:
             return .runs(list: runs.values.filter { $0.worktree.workspace == workspace }
@@ -548,6 +549,15 @@ public final class ServerOwner {
         return snapshot(run)
     }
 
+    /// One of the host's own folders, the home folder when `directory` is empty.
+    private func hostFolder(_ directory: String) throws -> String {
+        let resolved = directory.isEmpty ? store.home : directory
+        guard resolved.hasPrefix("/"), let path = WorktreeFiles.canonical(resolved), WorktreeFiles.isDirectory(path) else {
+            throw ServerFailure.invalidRequest(message: "Folder not found on host: \(resolved)")
+        }
+        return path
+    }
+
     private func startDirectoryTerminal(_ path: String, in workspace: Identity<Workspace>, columns: Int, rows: Int) throws -> RunInfo {
         try Self.checkSize(columns, rows)
         let id = ProcessRunID()
@@ -641,11 +651,42 @@ public final class ServerOwner {
         return captured
     }
 
-    private func startTask(_ worktree: Worktree, task spec: RemoteTaskSpec, live: Bool = false) async throws -> RunInfo {
+    private func check(_ spec: RemoteTaskSpec) throws {
         guard service.capabilities.contains(.task) else { throw ServerFailure.unsupported(kind: .task) }
         guard !spec.command.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw ServerFailure.invalidRequest(message: "task command must not be empty")
         }
+    }
+
+    /// Run a task in one of the host's own folders. Pre doesn't manage it, so there's no lease, and
+    /// no result is captured.
+    private func startDirectoryTask(_ directory: String, in workspace: Identity<Workspace>, task spec: RemoteTaskSpec) async throws -> RunInfo {
+        try check(spec)
+        let path = try hostFolder(directory)
+        let environment = await resolvedHostEnvironment()
+        let hostTask: HostTask
+        do {
+            hostTask = try HostTask(spec: spec, worktreePath: path, worktreeID: nil, home: store.home, baseEnvironment: environment, lease: nil)
+        } catch let failure as HostTask.Failure {
+            throw ServerFailure.invalidRequest(message: failure.message)
+        }
+        let handle = Worktree(id: Identity(), workspace: workspace, host: Identity())
+        let run = try service.start(id: ProcessRunID(), in: handle, kind: .task) { id, emit in
+            hostTask.onOutput = { stream, bytes in emit(.output(stream, bytes)) }
+            hostTask.onExit = { [weak self] outcome in
+                self?.tasks[id] = nil
+                emit(.finished(outcome))
+            }
+            return { hostTask.cancel() }
+        }
+        tasks[run.id] = hostTask
+        runWorktreePaths[run.id] = path
+        runs[run.id] = run
+        return snapshot(run)
+    }
+
+    private func startTask(_ worktree: Worktree, task spec: RemoteTaskSpec, live: Bool = false) async throws -> RunInfo {
+        try check(spec)
 
         let path: String
         let startSnapshot: CommitID
@@ -813,7 +854,7 @@ public final class ServerOwner {
 extension ServerRequest.Operation {
     var recordsOutcome: Bool {
         switch self {
-        case .upload, .importSnapshot, .prepare, .syncFolder, .start, .startTerminal, .startDirectoryTerminal, .stop, .keepWorktree, .removeWorktree, .promoteWorktree: true
+        case .upload, .importSnapshot, .prepare, .syncFolder, .start, .startDirectoryTask, .startTerminal, .startDirectoryTerminal, .stop, .keepWorktree, .removeWorktree, .promoteWorktree: true
         default: false
         }
     }
@@ -821,7 +862,7 @@ extension ServerRequest.Operation {
     /// Operations that run Git and reply asynchronously.
     var isGitOperation: Bool {
         switch self {
-        case .beginClone, .haves, .importSnapshot, .prepare, .syncedFolder, .syncFolder, .start, .retrieve, .startTerminal,
+        case .beginClone, .haves, .importSnapshot, .prepare, .syncedFolder, .syncFolder, .start, .startDirectoryTask, .folderBranch, .retrieve, .startTerminal,
              .worktrees, .reviewWorktree, .keepWorktree, .removeWorktree, .promoteWorktree: true
         default: false
         }

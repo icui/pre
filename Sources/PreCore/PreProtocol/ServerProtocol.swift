@@ -8,7 +8,7 @@ import Foundation
 /// every release must keep their wire shape unchanged, because a new bridge uses them to judge
 /// an owner from another release before anything else is negotiated.
 public enum ServerProtocol {
-    public static let version = 16
+    public static let version = 17
     public static let serverVersion = "0.5.0-dev"
     /// Largest `upload` chunk and `retrieve` bundle, so every line stays under the owner's 4 MB limit.
     public static let maxChunk = 1024 * 1024
@@ -82,9 +82,10 @@ public struct ServerRequest: Codable, Equatable, Sendable {
         case syncedFolder(host: Identity<ExecutionHost>)
         /// Bring the workspace's synced folder to an imported baseline, making it the first time and
         /// afterwards writing only files that differ, also while shells and tasks use it. Ignored
-        /// files stay. If the host's copy has changes of its own nothing is written and the reply
-        /// says what changed, unless `replacing` names exactly that state (`HostChanges.revision`).
-        case syncFolder(host: Identity<ExecutionHost>, snapshot: CommitID, replacing: String?)
+        /// files stay. Files changed on the host are kept and reported, unless `replacing` names
+        /// exactly those versions. Nothing is written after a commit or branch switch there, or
+        /// when HEAD or `branch` (the client's) changed while a file differs on both sides.
+        case syncFolder(host: Identity<ExecutionHost>, snapshot: CommitID, branch: String?, replacing: HostReplacement)
         /// Start a noninteractive task in a verified managed worktree (either freshly prepared or
         /// an existing live worktree). When `live` is true, the host always verifies the worktree
         /// and captures its current starting revision without using any cached preparation snapshot.
@@ -96,6 +97,11 @@ public struct ServerRequest: Codable, Equatable, Sendable {
         /// Open the account's login shell on a terminal in an existing directory on the host
         /// (not a managed worktree; no snapshot or result capture). Empty string uses `$HOME`.
         case startDirectoryTerminal(directory: String, columns: Int, rows: Int)
+        /// Start a noninteractive task in one of the host's own folders, as it is. No snapshot is
+        /// sent and no result captured.
+        case startDirectoryTask(directory: String, task: RemoteTaskSpec)
+        /// The branch checked out in a folder on the host (reply `branch`).
+        case folderBranch(directory: String)
         /// Type into a terminal. `ok` means the host took the bytes. Never sent twice: when the
         /// reply is lost, nobody knows whether they arrived.
         case input(run: ProcessRunID, data: Data)
@@ -388,6 +394,8 @@ public enum ServerMessage: Codable, Equatable, Sendable {
         case project(HostProject)
         case prepared(PreparedWorktree)
         case syncedFolder(SyncedFolder?)
+        /// Nil when the folder isn't a repository. A detached HEAD gives its short commit.
+        case branch(name: String?)
         case result(RunResult)
         case worktrees(list: [ManagedWorktreeStatus])
         /// Where a promoted worktree went.

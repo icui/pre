@@ -172,7 +172,11 @@ public struct RunDestinationPreference: Codable, Equatable, Sendable {
 
     public init(host: TaskHost = .thisMac) { self.host = host }
 
-    public var destination: RunDestination { RunDestination(host: host, folder: .current) }
+    /// Where `task` (or a terminal, without one) goes. `hostFolder` is the host's own folder, when chosen.
+    public func destination(for task: TaskDefinition? = nil, hostFolder: RemoteWorkspaceFolder?) -> RunDestination {
+        if task?.runsInNewWorktree == true { return RunDestination(host: host, folder: .newWorktree) }
+        return RunDestination(host: host, folder: hostFolder.map { .hostFolder(path: $0.path) } ?? .current)
+    }
 }
 
 /// Where one run goes.
@@ -185,6 +189,8 @@ public struct RunDestination: Equatable, Sendable {
         case join(RunWorktree)
         /// Explicitly build inside an existing remote worktree on the host, as it is (never cleaned or reset).
         case joinRemote(id: String, path: String, label: String)
+        /// The host's own folder this workspace was cloned from, as it is. Nothing is synced to it.
+        case hostFolder(path: String)
     }
 
     public var host: TaskHost
@@ -223,19 +229,24 @@ public struct RunDestination: Equatable, Sendable {
         case .joinRemote(let id, _, _):
             guard case .remote = host else { return .unavailable("Remote worktree \(id.prefix(8)) requires a remote host.") }
             return .ready("\(host.displayName) · Worktree \(id.prefix(8))")
+        case .hostFolder(let path):
+            guard case .remote = host else { return .unavailable("A host folder requires a remote host.") }
+            return .ready("\(host.displayName) · Host folder \(path)")
         }
     }
 }
 
-/// The host folder a local workspace was cloned from, stored per device so remote terminals
-/// can open directly there without creating a worktree.
-public struct RemoteWorkspaceFolder: Codable, Equatable, Sendable {
+/// The host folder a local workspace was cloned from, stored per device.
+public struct RemoteWorkspaceFolder: Codable, Hashable, Sendable {
     public let hostID: UUID
     public let path: String
+    /// Tasks and terminals on that host use this folder instead of the synced one.
+    public var isChosen: Bool
 
-    public init(hostID: UUID, path: String) {
+    public init(hostID: UUID, path: String, isChosen: Bool = false) {
         self.hostID = hostID
         self.path = path
+        self.isChosen = isChosen
     }
 }
 
@@ -290,6 +301,18 @@ public struct RunDestinationStore: Codable, Equatable, Sendable {
 
     public func remoteFolder(for project: String) -> RemoteWorkspaceFolder? {
         remoteFolders[project]
+    }
+
+    /// The host's own folder `project` works in while it runs on `host`, or nil for the synced folder.
+    public func chosenHostFolder(for project: String, on host: UUID) -> RemoteWorkspaceFolder? {
+        remoteFolders[project].flatMap { $0.isChosen && $0.hostID == host ? $0 : nil }
+    }
+
+    /// A new worktree at `folder` starts on its main checkout's host, in a synced folder of its own.
+    /// The host's own folder belongs to the main checkout only.
+    public mutating func startWorktree(at folder: URL, from mainCheckout: URL) {
+        set(preference(for: mainCheckout), for: folder)
+        remoteFolders[FileNode.canonical(folder).path] = nil
     }
 
     public mutating func setRemoteFolder(_ folder: RemoteWorkspaceFolder?, for project: String) {

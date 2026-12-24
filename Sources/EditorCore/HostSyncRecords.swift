@@ -60,6 +60,11 @@ public struct HostSyncRecord: Codable, Equatable, Sendable {
     public var synced: Date?
     /// Why the folder isn't up to date, after a sync that stopped.
     public var pending: String?
+    /// What the host had of its own at the last sync.
+    public var changes: HostChanges?
+    /// Host versions already brought back here, by path (`HostFile.version`). The next sync may
+    /// write over exactly those.
+    public var settled: [String: String] = [:]
 
     public init() {}
 
@@ -81,6 +86,18 @@ public struct HostSyncRecord: Codable, Equatable, Sendable {
     public func unapproved(_ findings: [SecretFinding]) -> [SecretFinding] {
         findings.filter { !versions.contains($0.version) && !($0.commits.isEmpty && allowed.contains($0.version.path)) }
     }
+
+    /// `files` were retrieved from the synced folder, so they're this workspace's now and go back
+    /// with the next sync. A likely secret still needs its own approval.
+    public mutating func noteRetrieved(_ files: [String: String]) {
+        settled.merge(files) { $1 }
+        let ordinary = files.keys.filter { !GitTransfer.looksSecret($0) }
+        allowed.formUnion(ordinary)
+        skipped.subtract(ordinary)
+    }
+
+    /// Host versions the next sync may write over. A file not sent from here would be deleted there.
+    public var replaceable: [String: String] { settled.filter { !held.contains($0.key) } }
 
     /// Agree to send exactly these versions. A file that changes afterwards is asked about again.
     public mutating func approve(_ findings: [SecretFinding]) {
@@ -108,6 +125,16 @@ public struct HostSyncStore: Codable, Equatable, Sendable {
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         try encoder.encode(self).write(to: url, options: .atomic)
     }
+
+    /// Hosts that have a synced folder for this project.
+    public func syncedHosts(of project: Identity<Workspace>) -> [UUID] {
+        records.compactMap { key, record in
+            guard record.synced != nil, key.hasPrefix("\(project.value)/") else { return nil }
+            return UUID(uuidString: String(key.dropFirst("\(project.value)/".count)))
+        }
+    }
+
+    public mutating func forget(_ project: Identity<Workspace>, _ host: UUID) { records["\(project.value)/\(host)"] = nil }
 
     public subscript(project: Identity<Workspace>, host: UUID) -> HostSyncRecord {
         get { records["\(project.value)/\(host)"] ?? HostSyncRecord() }

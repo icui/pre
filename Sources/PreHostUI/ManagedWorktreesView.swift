@@ -170,10 +170,12 @@ public struct ManagedWorktreesList<Extra: View>: View {
 
     let root: URL
     let drafts: () -> [String: Data]
-    let onApply: () -> Void
+    let onApply: (ManagedWorktreeStatus, [String: String]) -> Void
 
-    /// `onApply` runs after Retrieve Changes writes to `root`, even if it stopped partway.
-    public init(model: ManagedWorktreesModel, root: URL, drafts: @escaping () -> [String: Data], onApply: @escaping () -> Void = {}, @ViewBuilder extra: @escaping (ManagedWorktreeStatus) -> Extra) {
+    /// `onApply` runs after Retrieve Changes writes to `root`, even if it stopped partway, with the
+    /// files' host versions.
+    public init(model: ManagedWorktreesModel, root: URL, drafts: @escaping () -> [String: Data],
+                onApply: @escaping (ManagedWorktreeStatus, [String: String]) -> Void = { _, _ in }, @ViewBuilder extra: @escaping (ManagedWorktreeStatus) -> Extra) {
         self.model = model
         self.root = root
         self.drafts = drafts
@@ -207,7 +209,7 @@ public struct ManagedWorktreesList<Extra: View>: View {
             }
         }
         .sheet(item: $model.reviewing) { worktree in
-            RetrieveSheet(source: model.source, worktree: worktree, root: root, drafts: drafts, onApply: onApply)
+            RetrieveSheet(source: model.source, worktree: worktree, root: root, drafts: drafts) { onApply(worktree, $0) }
         }
         .alert("Remove \(Self.name(model.removing))?", isPresented: isSet(\.removing), presenting: model.removing) { worktree in
             Button(worktree.isDisposable ? "Remove" : "Remove Anyway", role: .destructive) { model.confirmRemoval(worktree) }
@@ -304,13 +306,12 @@ public struct ManagedWorktreesList<Extra: View>: View {
     }
 }
 
-
-private struct RetrieveSheet: View {
+struct RetrieveSheet: View {
     let source: any ManagedWorktreeSource
     let worktree: ManagedWorktreeStatus
     let root: URL
     let drafts: () -> [String: Data]
-    let onApply: () -> Void
+    let onApply: ([String: String]) -> Void
     @Environment(\.dismiss) private var dismiss
     @StateObject private var state = Selection()
     private final class Selection: ObservableObject {
@@ -345,6 +346,7 @@ private struct RetrieveSheet: View {
                         )).disabled(item.warning != nil)
                         if let mode = item.modeChange { Text(mode).font(.caption) }
                         if let warning = item.warning { Text(warning).foregroundStyle(.orange) }
+                        if let caution = item.caution { Text(caution + " Applying takes the host’s version and discards yours.").foregroundStyle(.orange) }
                         Text(item.change.hunks.map(\.text).joined(separator: "\n"))
                             .font(.system(.caption, design: .monospaced)).textSelection(.enabled)
                     }
@@ -362,8 +364,9 @@ private struct RetrieveSheet: View {
                         do {
                             let latest = try await source.changes(worktree.id, run: state.run)
                             // A failure partway can leave some files written.
-                            defer { onApply() }
-                            try review.apply(state.selected, latest: latest, drafts: drafts())
+                            var applied: [String: String] = [:]
+                            defer { onApply(applied) }
+                            try review.apply(state.selected, latest: latest, drafts: drafts()) { applied[$0] = $1 }
                             dismiss()
                         } catch { state.problem = error.localizedDescription }
                     }
@@ -386,7 +389,8 @@ private struct RetrieveSheet: View {
                 try Task.checkCancellation()
                 let position = worktree.uses.firstIndex { $0.run == state.run } ?? worktree.uses.count
                 state.review = try ChangeRetrieval(result: result, root: root, drafts: drafts(),
-                                             key: "\(project.value)/\(worktree.id)", position: position)
+                                             key: "\(project.value)/\(worktree.id)", position: position,
+                                             offersTheirs: worktree.isSyncedFolder)
             } catch {
                 if !Task.isCancelled { state.problem = error.localizedDescription }
             }

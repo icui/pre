@@ -14,7 +14,8 @@ public final class HostSyncReview: ObservableObject, Identifiable {
         /// Untracked files nobody decided about, or (from the host menu) all that aren't sent.
         case files([String])
         case secrets([SecretFinding])
-        case hostChanges(HostChanges, path: String)
+        /// `isPaused`: nothing is synced until these are replaced.
+        case hostChanges(HostChanges, path: String, isPaused: Bool)
     }
 
     public let kind: Kind
@@ -22,13 +23,30 @@ public final class HostSyncReview: ObservableObject, Identifiable {
     /// The task waiting for the answer, if one is.
     public let task: String?
     @Published public var selected: Set<String> = []
+    /// Leaves everything as it is and opens Retrieve Changes.
+    let retrieve: (() -> Void)?
     private var answer: ((Bool) -> Void)?
 
-    init(_ kind: Kind, host: String, task: String?, answer: @escaping (Bool) -> Void) {
+    init(_ kind: Kind, host: String, task: String?, retrieve: (() -> Void)?, answer: @escaping (Bool) -> Void) {
         self.kind = kind
         self.host = host
         self.task = task
+        self.retrieve = retrieve
         self.answer = answer
+    }
+
+    /// The host versions chosen to be replaced, or nil when all of them stay.
+    var replacement: HostReplacement? {
+        guard case .hostChanges(let changes, _, _) = kind else { return nil }
+        if replacesEverything { return HostReplacement(revision: changes.revision) }
+        let files = changes.files.filter { selected.contains($0.path) }
+        return files.isEmpty ? nil : HostReplacement(files: Dictionary(uniqueKeysWithValues: files.map { ($0.path, $0.version) }))
+    }
+
+    /// Everything listed is chosen, or the changes only go together.
+    var replacesEverything: Bool {
+        guard case .hostChanges(let changes, _, _) = kind else { return false }
+        return changes.needsWholeReplacement || (!changes.files.isEmpty && selected.isSuperset(of: changes.files.map(\.path)))
     }
 
     /// Once: leaving the sheet any other way declines.
@@ -38,9 +56,25 @@ public final class HostSyncReview: ObservableObject, Identifiable {
     }
 }
 
+/// Retrieve Changes for a workspace's synced folder, over the window that has it open.
+@MainActor
+public final class HostSyncRetrieval: Identifiable {
+    public let source: HostWorktreeSource
+    public let folder: ManagedWorktreeStatus
+    let root: URL
+    let host: ExecutionHostProfile
+
+    init(source: HostWorktreeSource, folder: ManagedWorktreeStatus, root: URL, host: ExecutionHostProfile) {
+        self.source = source
+        self.folder = folder
+        self.root = root
+        self.host = host
+    }
+}
+
 /// Keeps one workspace's synced folders in step with its files (Mac and iPad). A sync asks for
-/// what it needs the first time, then sends only what was agreed to. It never writes over changes
-/// made on the host unless the person replaces exactly the changes they were shown.
+/// what it needs the first time, then sends only what was agreed to. Files changed on the host stay
+/// as they are there unless the person retrieves them or replaces exactly what they were shown.
 @MainActor
 public final class HostSync: ObservableObject {
     /// Where a run or shell goes.
@@ -55,6 +89,13 @@ public final class HostSync: ObservableObject {
         case terminal
         /// Sync Now.
         case manual
+        /// Show what changed on the host, also when nothing needs an answer.
+        case changes
+        /// Never asks.
+        case background
+
+        var task: String? { if case .task(let label) = self { label } else { nil } }
+        var mayAsk: Bool { self != .terminal && self != .background }
     }
 
     /// A folder on the host ready to use, over a connection the caller now owns.
@@ -65,6 +106,8 @@ public final class HostSync: ObservableObject {
         /// What it holds, or nil when it was left as it was.
         public let baseline: GitBaseline?
         public let root: URL
+        /// Files the host has its own version of.
+        public let hostFiles: [String]
         /// Why a terminal's folder isn't up to date.
         public let notice: String?
     }
@@ -80,6 +123,11 @@ public final class HostSync: ObservableObject {
     public static func isDeclined(_ error: any Error) -> Bool { error is CancellationError || error is Paused }
 
     @Published public var review: HostSyncReview?
+    @Published public var retrieval: HostSyncRetrieval?
+    /// Why Retrieve Changes couldn't open.
+    @Published public var retrievalProblem: String?
+    /// What's checked out in the hosts' own folders, as last seen, by host and path.
+    @Published private var branches: [String: String] = [:]
     /// What's happening now, by host.
     @Published public private(set) var activity: [UUID: String] = [:]
     @Published private var store: HostSyncStore
@@ -113,13 +161,13 @@ public final class HostSync: ObservableObject {
         store = fresh
     }
 
-    private func ask(_ kind: HostSyncReview.Kind, host: String, task: String?) async throws -> HostSyncReview {
+    private func ask(_ kind: HostSyncReview.Kind, host: String, task: String?, retrieve: (() -> Void)? = nil) async throws -> HostSyncReview {
         // A sheet shown while the one before is still closing would be dropped.
         let wait = .milliseconds(600) - (ContinuousClock.now - lastAnswer)
         if wait > .zero { try await Task.sleep(for: wait) }
         var review: HostSyncReview!
         let accepted = await withCheckedContinuation { continuation in
-            review = HostSyncReview(kind, host: host, task: task) { continuation.resume(returning: $0) }
+            review = HostSyncReview(kind, host: host, task: task, retrieve: retrieve) { continuation.resume(returning: $0) }
             self.review = review
         }
         lastAnswer = .now
@@ -168,16 +216,17 @@ public final class HostSync: ObservableObject {
             connection.close()
             return nil
         }
-        return Ready(connection: connection, worktree: folder.worktree, path: folder.path, baseline: nil, root: root,
+        return Ready(connection: connection, worktree: folder.worktree, path: folder.path, baseline: nil, root: root, hostFiles: [],
                      notice: "This folder isn’t up to date. " + notice)
     }
 
     private func sync(_ target: Target, _ workspace: URL, _ host: ExecutionHostProfile, _ purpose: Purpose,
                       _ drafts: [String: Data]) async throws -> Ready {
-        let task: String? = if case .task(let label) = purpose { label } else { nil }
+        let task = purpose.task
         activity[host.id] = "Reading files…"
         let root: URL
         do { root = try await git.repositoryRoot(workspace) } catch {
+            guard purpose != .background else { throw error }
             _ = try await ask(.initialize(workspace), host: host.name, task: task)
             try await git.initialize(workspace)
             root = try await git.repositoryRoot(workspace)
@@ -185,7 +234,7 @@ public final class HostSync: ObservableObject {
         let project = try HostProjectIDs.identity(for: root, in: projectsURL)
 
         do {
-            let baseline = try await capture(workspace, project, host, task, drafts)
+            let baseline = try await capture(workspace, project, host, purpose, drafts)
             activity[host.id] = "Connecting to \(host.name)…"
             let connection = try await hosts.backend.open(host, workspace: project) { [weak self] stage in
                 switch stage {
@@ -201,10 +250,13 @@ public final class HostSync: ObservableObject {
                 case .newWorktree:
                     activity[host.id] = "Making a worktree…"
                     let made = try await connection.prepare(Worktree(workspace: project, host: Identity(host.id)), baseline: baseline)
-                    ready = Ready(connection: connection, worktree: made.worktree, path: made.path, baseline: baseline, root: root, notice: nil)
+                    ready = Ready(connection: connection, worktree: made.worktree, path: made.path, baseline: baseline, root: root, hostFiles: [], notice: nil)
                 case .syncedFolder:
-                    let folder = try await update(baseline, root, project, host, purpose, over: connection)
-                    ready = Ready(connection: connection, worktree: folder.worktree, path: folder.path, baseline: baseline, root: root, notice: nil)
+                    let folder = try await update(baseline, workspace, root, project, host, purpose, over: connection)
+                    let conflicts = folder.changes?.conflicts ?? 0
+                    ready = Ready(connection: connection, worktree: folder.worktree, path: folder.path, baseline: baseline, root: root,
+                                  hostFiles: folder.hostPaths,
+                                  notice: conflicts == 0 ? nil : "\(conflicts == 1 ? "1 file" : "\(conflicts) files") changed both here and on the host. This folder has the host’s version. Review it from the host menu.")
                 }
                 return ready
             } catch {
@@ -219,14 +271,16 @@ public final class HostSync: ObservableObject {
     }
 
     /// Record the files as they may be sent, asking about whatever isn't settled yet.
-    private func capture(_ workspace: URL, _ project: Identity<Workspace>, _ host: ExecutionHostProfile, _ task: String?,
+    private func capture(_ workspace: URL, _ project: Identity<Workspace>, _ host: ExecutionHostProfile, _ purpose: Purpose,
                          _ drafts: [String: Data]) async throws -> GitBaseline {
+        let task = purpose.task
         var attempts = 0
         while true {
             let preview = try await git.preview(workspace, drafts.keys.sorted())
             if let problem = preview.problems.first { throw GitSnapshot.Failure.refused(problem) }
             let record = store[project, host.id]
             guard record.approved else {
+                guard purpose != .background else { throw CancellationError() }
                 let review = try await ask(.approve(preview), host: host.name, task: task)
                 try update(project, host.id) {
                     $0.approved = true
@@ -260,7 +314,6 @@ public final class HostSync: ObservableObject {
     /// Send the baseline once every likely secret in it was agreed to.
     private func send(_ baseline: GitBaseline, _ root: URL, _ project: Identity<Workspace>, _ host: ExecutionHostProfile,
                       _ target: Target, _ purpose: Purpose, over connection: HostConnection) async throws {
-        let task: String? = if case .task(let label) = purpose { label } else { nil }
         while true {
             activity[host.id] = "Sending changes…"
             var sent: [SecretFinding] = []
@@ -279,10 +332,11 @@ public final class HostSync: ObservableObject {
             } catch let error as Unapproved {
                 let count = Set(error.findings.map(\.version.path)).count
                 let reason = "\(count == 1 ? "A file that may hold a secret needs" : "\(count) files that may hold secrets need") your approval before anything is sent."
+                if purpose == .background { throw Paused(reason: reason) }
                 // A terminal opens in the synced folder as it is, once there is one.
                 if purpose == .terminal, target == .syncedFolder, store[project, host.id].synced != nil { throw Paused(reason: reason) }
                 try update(project, host.id) { $0.pending = reason }
-                do { _ = try await ask(.secrets(error.findings), host: host.name, task: task) } catch { throw Paused(reason: reason) }
+                do { _ = try await ask(.secrets(error.findings), host: host.name, task: purpose.task) } catch { throw Paused(reason: reason) }
                 try update(project, host.id) {
                     $0.approve(error.findings)
                     $0.pending = nil
@@ -291,38 +345,139 @@ public final class HostSync: ObservableObject {
         }
     }
 
-    /// Bring the synced folder to a sent baseline, asking before any host change is discarded.
-    private func update(_ baseline: GitBaseline, _ root: URL, _ project: Identity<Workspace>, _ host: ExecutionHostProfile, _ purpose: Purpose,
-                        over connection: HostConnection) async throws -> SyncedFolder {
+    /// Bring the synced folder to a sent baseline. Files changed on the host stay as they are there
+    /// unless the person agrees to replace them.
+    private func update(_ baseline: GitBaseline, _ workspace: URL, _ root: URL, _ project: Identity<Workspace>, _ host: ExecutionHostProfile,
+                        _ purpose: Purpose, over connection: HostConnection) async throws -> SyncedFolder {
+        func sync(_ replacing: HostReplacement) async throws -> SyncedFolder {
+            let folder = try await connection.syncFolder(host: host.id, to: baseline, replacing: replacing)
+            let previous = store[project, host.id].baseline
+            try update(project, host.id) {
+                $0.changes = folder.changes
+                $0.pending = folder.isPaused ? Self.pausedReason(folder) : nil
+                guard !folder.isPaused else { return }
+                $0.baseline = baseline
+                $0.synced = Date()
+                $0.settled = [:]
+            }
+            if !folder.isPaused, let previous, previous.snapshot != baseline.snapshot { await git.release(previous, root) }
+            return folder
+        }
+
         activity[host.id] = "Updating the synced folder…"
-        var folder = try await connection.syncFolder(host: host.id, to: baseline)
-        while let changes = folder.blocked {
-            let reason = "Sync is paused. \(changes.summary)"
-            // A shell there may be how they mean to look at those changes.
-            if purpose == .terminal { throw Paused(reason: reason) }
-            try update(project, host.id) { $0.pending = reason }
-            let task: String? = if case .task(let label) = purpose { label } else { nil }
-            do { _ = try await ask(.hostChanges(changes, path: folder.path), host: host.name, task: task) } catch { throw Paused(reason: reason) }
-            activity[host.id] = "Replacing the host’s copy…"
-            folder = try await connection.syncFolder(host: host.id, to: baseline, replacing: changes.revision)
+        let settled = store[project, host.id].replaceable
+        var folder = try await sync(HostReplacement(files: settled))
+        var shown: String?
+        while purpose.mayAsk, let changes = folder.changes, changes.revision != shown || folder.isPaused,
+              folder.isPaused || changes.conflicts > 0 || (purpose == .changes && shown == nil) {
+            let review: HostSyncReview
+            do {
+                review = try await ask(.hostChanges(changes, path: folder.path, isPaused: folder.isPaused), host: host.name, task: purpose.task) { [weak self] in
+                    Task { await self?.retrieve(workspace, from: host) }
+                }
+            } catch {
+                if folder.isPaused { throw Paused(reason: Self.pausedReason(folder)) }
+                // Everything else was synced. Only a task can't go on without an answer.
+                if purpose.task != nil { throw error }
+                break
+            }
+            shown = changes.revision
+            guard var replacing = review.replacement else { break }
+            activity[host.id] = "Replacing files on the host…"
+            replacing.files.merge(settled) { chosen, _ in chosen }
+            folder = try await sync(replacing)
         }
-        let previous = store[project, host.id].baseline
-        try update(project, host.id) {
-            $0.baseline = baseline
-            $0.synced = Date()
-            $0.pending = nil
-        }
-        if let previous, previous.snapshot != baseline.snapshot { await git.release(previous, root) }
+        // A shell there may be how they mean to look at those changes.
+        if folder.isPaused { throw Paused(reason: Self.pausedReason(folder)) }
         return folder
+    }
+
+    private static func pausedReason(_ folder: SyncedFolder) -> String {
+        "Sync is paused. \(folder.changes?.summary ?? "")"
+    }
+
+    // MARK: Retrieving
+
+    /// Open Retrieve Changes for the workspace's synced folder.
+    public func retrieve(_ workspace: URL, from host: ExecutionHostProfile) async {
+        do {
+            let root = try await git.repositoryRoot(workspace)
+            let project = try HostProjectIDs.identity(for: root, in: projectsURL)
+            let source = HostWorktreeSource(host: host, backend: hosts.backend) { project }
+            guard let folder = try await source.list().first(where: \.isSyncedFolder) else {
+                throw GitSnapshot.Failure.refused("There’s no synced folder on \(host.name).")
+            }
+            // The sheet this came from may still be closing.
+            let wait = .milliseconds(600) - (ContinuousClock.now - lastAnswer)
+            if wait > .zero { try await Task.sleep(for: wait) }
+            retrieval = HostSyncRetrieval(source: source, folder: folder, root: root, host: host)
+        } catch { retrievalProblem = error.localizedDescription }
+    }
+
+    /// Files were retrieved from the synced folder on `host`. They count as synced from here on, so
+    /// send them back as they are now. If that can't happen yet, the next sync does it.
+    public func noteRetrieved(_ files: [String: String], for workspace: URL, from host: ExecutionHostProfile) async {
+        guard !files.isEmpty, let root = try? await git.repositoryRoot(workspace),
+              let project = HostProjectIDs.known(for: root, in: projectsURL) else { return }
+        try? update(project, host.id) { $0.noteRetrieved(files) }
+        try? await ready(.syncedFolder, for: workspace, on: host, purpose: .background).connection.close()
+    }
+
+    // MARK: Host folders
+
+    /// A connection for running in one of the host's own folders. Nothing is sent.
+    public func connect(_ workspace: URL, to host: ExecutionHostProfile) async throws -> HostConnection {
+        let root = (try? await git.repositoryRoot(workspace)) ?? workspace
+        return try await hosts.backend.open(host, workspace: HostProjectIDs.identity(for: root, in: projectsURL)) { _ in }
+    }
+
+    /// The branch last seen in a host's own folder.
+    public func branch(of folder: RemoteWorkspaceFolder) -> String? { branches[Self.key(folder)] }
+
+    private static func key(_ folder: RemoteWorkspaceFolder) -> String { "\(folder.hostID)/\(folder.path)" }
+
+    /// Look again, over `connection` or a new one.
+    public func refreshBranch(of folder: RemoteWorkspaceFolder, for workspace: URL, over connection: HostConnection? = nil) async {
+        guard let host = hosts.list.hosts.first(where: { $0.id == folder.hostID }) else { return }
+        var own: HostConnection?
+        if connection == nil { own = try? await connect(workspace, to: host) }
+        defer { own?.close() }
+        guard let open = connection ?? own, let branch = try? await open.branch(of: folder.path) else { return }
+        if branches[Self.key(folder)] != branch { branches[Self.key(folder)] = branch }
+    }
+
+    // MARK: Removing
+
+    /// This workspace's hosts with a synced folder. Ask before the workspace's folder is deleted.
+    public func syncedHosts(root: URL) -> (project: Identity<Workspace>, hosts: [ExecutionHostProfile])? {
+        guard let project = HostProjectIDs.known(for: root, in: projectsURL) else { return nil }
+        let ids = HostSyncStore.load(from: storeURL).syncedHosts(of: project)
+        let found = hosts.list.hosts.filter { ids.contains($0.id) }
+        return found.isEmpty ? nil : (project, found)
+    }
+
+    /// Remove a project's synced folder. The host keeps one that's in use or has changes of its own,
+    /// which is thrown as the reason.
+    public func removeSyncedFolder(of project: Identity<Workspace>, on host: ExecutionHostProfile) async throws {
+        let source = HostWorktreeSource(host: host, backend: hosts.backend) { project }
+        if let folder = try await source.list().first(where: \.isSyncedFolder) {
+            do { try await source.remove(folder.id, discardingChanges: false) } catch HostConnectionError.failure(.worktreeHasWork) {
+                throw GitSnapshot.Failure.refused("Files were changed there. They’re in \(folder.path).")
+            }
+        }
+        var fresh = HostSyncStore.load(from: storeURL)
+        fresh.forget(project, host.id)
+        try fresh.save(to: storeURL)
+        store = fresh
     }
 
     // MARK: Host menu
 
     /// Sync Now: bring the synced folder up to date for shells already open in it. Returns what
-    /// went wrong, if anything did.
-    public func syncNow(_ workspace: URL, on host: ExecutionHostProfile) async -> String? {
+    /// went wrong, if anything did. `showingChanges` also lists what changed only on the host.
+    public func syncNow(_ workspace: URL, on host: ExecutionHostProfile, showingChanges: Bool = false) async -> String? {
         do {
-            try await ready(.syncedFolder, for: workspace, on: host, purpose: .manual).connection.close()
+            try await ready(.syncedFolder, for: workspace, on: host, purpose: showingChanges ? .changes : .manual).connection.close()
             return nil
         } catch { return Self.isDeclined(error) ? nil : error.localizedDescription }
     }

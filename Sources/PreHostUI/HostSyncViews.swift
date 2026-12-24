@@ -4,17 +4,33 @@ import PreHostClient
 import SwiftUI
 
 extension View {
-    /// Shows what `sync` needs answered before it can go on.
-    @ViewBuilder public func hostSyncReview(_ sync: HostSync?) -> some View {
-        if let sync { modifier(HostSyncReviewPresenter(sync: sync)) } else { self }
+    /// Shows what `sync` needs answered before it can go on, and Retrieve Changes for its synced
+    /// folder. `onApply` runs after that wrote files.
+    @ViewBuilder public func hostSyncReview(_ sync: HostSync?, drafts: @escaping (URL) -> [String: Data], onApply: @escaping () -> Void) -> some View {
+        if let sync { modifier(HostSyncReviewPresenter(sync: sync, drafts: drafts, onApply: onApply)) } else { self }
     }
 }
 
 private struct HostSyncReviewPresenter: ViewModifier {
     @ObservedObject var sync: HostSync
+    let drafts: (URL) -> [String: Data]
+    let onApply: () -> Void
 
     func body(content: Content) -> some View {
-        content.sheet(item: $sync.review) { HostSyncReviewSheet(review: $0) }
+        content
+            .sheet(item: $sync.review) { HostSyncReviewSheet(review: $0) }
+            .background {
+                Color.clear
+                    .sheet(item: $sync.retrieval) { retrieval in
+                        RetrieveSheet(source: retrieval.source, worktree: retrieval.folder, root: retrieval.root, drafts: { drafts(retrieval.root) }) { files in
+                            onApply()
+                            Task { await sync.noteRetrieved(files, for: retrieval.root, from: retrieval.host) }
+                        }
+                    }
+                    .alert("Couldn’t Retrieve Changes", isPresented: Binding(get: { sync.retrievalProblem != nil }, set: { if !$0 { sync.retrievalProblem = nil } })) {
+                        Button("OK") {}
+                    } message: { Text(sync.retrievalProblem ?? "") }
+            }
     }
 }
 
@@ -26,12 +42,22 @@ struct HostSyncReviewSheet: View {
             Text(title).font(.headline)
             content
             HStack {
+                if case .hostChanges = review.kind, let retrieve = review.retrieve {
+                    Button("Retrieve Changes…") {
+                        review.finish(false)
+                        retrieve()
+                    }
+                }
                 Spacer()
                 Button(cancelTitle, role: .cancel) { review.finish(false) }.keyboardShortcut(.cancelAction)
-                if case .hostChanges = review.kind {
-                    // Never the default: Return shouldn't discard work.
-                    Button("Replace Host Copy with Local", role: .destructive) { review.finish(true) }
-                        .buttonStyle(.borderedProminent).tint(.red)
+                if case .hostChanges(let changes, _, let isPaused) = review.kind {
+                    if review.task != nil, !isPaused, review.replacement == nil {
+                        Button("Run with Host Versions") { review.finish(true) }.keyboardShortcut(.defaultAction)
+                    } else {
+                        // Never the default: Return shouldn't discard work.
+                        Button(replaceTitle(changes), role: .destructive) { review.finish(true) }
+                            .buttonStyle(.borderedProminent).tint(.red).disabled(review.replacement == nil)
+                    }
                 } else {
                     Button(actionTitle) { review.finish(true) }.keyboardShortcut(.defaultAction).disabled(!canContinue)
                 }
@@ -60,7 +86,7 @@ struct HostSyncReviewSheet: View {
     }
 
     private var cancelTitle: String {
-        if case .hostChanges = review.kind { return "Keep Host Changes" }
+        if case .hostChanges = review.kind { return review.task == nil ? "Keep Host Changes" : "Cancel" }
         if case .secrets = review.kind { return "Don’t Send" }
         return "Cancel"
     }
@@ -74,6 +100,11 @@ struct HostSyncReviewSheet: View {
         case .secrets: "Send These Versions"
         case .hostChanges: ""
         }
+    }
+
+    private func replaceTitle(_ changes: HostChanges) -> String {
+        if review.replacesEverything { return "Replace Host Copy with Local" }
+        return review.selected.count > 1 ? "Replace \(review.selected.count) Files with Local" : "Replace with Local"
     }
 
     private var canContinue: Bool {
@@ -100,14 +131,18 @@ struct HostSyncReviewSheet: View {
                                                + (commits.count > 4 ? " and \(commits.count - 4) more" : "")])
                 return (finding.version.path, places.joined(separator: " · "))
             })
-        case .hostChanges(let changes, let path):
-            text(changes.summary + " Sync is paused, and nothing was changed there."
-                 + (review.task.map { " “\($0)” didn’t start." } ?? ""))
-            if !changes.files.isEmpty {
-                PathList(rows: changes.files.map { ($0, "") })
-                if changes.count > changes.files.count { text("And \(changes.count - changes.files.count) more.") }
+        case .hostChanges(let changes, let path, let isPaused):
+            text(changes.summary + (isPaused ? " Sync is paused, and nothing was changed there." : " Everything else is synced.")
+                 + (review.task.map { isPaused ? " “\($0)” didn’t start." : " “\($0)” would run with the host’s versions of these files." } ?? ""))
+            if changes.needsWholeReplacement {
+                if !changes.files.isEmpty { PathList(rows: changes.files.map { ($0.path, $0.isConflict ? "changed on both sides" : "") }) }
+            } else {
+                HostFilePicks(review: review, files: changes.files)
             }
-            text("Replacing makes the host’s copy match this device. The host’s edits, new files and any unbranched commits are lost. Ignored files stay, except where this device sends a file with the same path.")
+            if changes.count > changes.files.count { text("And \(changes.count - changes.files.count) more. Selecting every file listed includes them.") }
+            text(changes.needsWholeReplacement
+                 ? "Replacing makes the host’s copy match this device. The host’s edits, new files and any unbranched commits are lost. Ignored files stay, except where this device sends a file with the same path."
+                 : "Retrieve Changes brings the host’s versions here. Replacing the selected files discards the host’s versions; files that aren’t on this device are deleted there.")
             Text(path).font(.caption.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
         }
     }
@@ -178,6 +213,44 @@ private struct FilePicks: View {
     }
 }
 
+/// Files changed on the host, to replace or not. None is chosen at first.
+private struct HostFilePicks: View {
+    @ObservedObject var review: HostSyncReview
+    let files: [HostFile]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if files.count > 1 {
+                Button(review.replacesEverything ? "Select None" : "Select All") {
+                    review.selected = review.replacesEverything ? [] : Set(files.map(\.path))
+                }
+                .buttonStyle(.borderless)
+            }
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 6) {
+                    ForEach(files) { file in
+                        Toggle(isOn: Binding(get: { review.selected.contains(file.path) },
+                                             set: { if $0 { review.selected.insert(file.path) } else { review.selected.remove(file.path) } })) {
+                            HStack(spacing: 8) {
+                                Text(file.path).lineLimit(1).truncationMode(.middle)
+                                Spacer(minLength: 0)
+                                if file.isConflict { Text("changed on both sides").font(.caption).foregroundStyle(.orange).fixedSize() }
+                            }
+                        }
+                        #if os(macOS)
+                        .toggleStyle(.checkbox)
+                        #endif
+                    }
+                }
+                .padding(.horizontal, 20)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .frame(height: listHeight(files.count))
+            .padding(.horizontal, -20)
+        }
+    }
+}
+
 private struct PathList: View {
     let rows: [(path: String, detail: String)]
 
@@ -216,14 +289,17 @@ public struct HostSyncMenu: View {
     let root: URL
     let host: ExecutionHostProfile
     let syncNow: () -> Void
+    let showChanges: () -> Void
     let reviewFiles: () -> Void
 
-    public init(sync: HostSync, title: String = "", root: URL, host: ExecutionHostProfile, syncNow: @escaping () -> Void, reviewFiles: @escaping () -> Void) {
+    public init(sync: HostSync, title: String = "", root: URL, host: ExecutionHostProfile, syncNow: @escaping () -> Void,
+                showChanges: @escaping () -> Void, reviewFiles: @escaping () -> Void) {
         self.sync = sync
         self.title = title
         self.root = root
         self.host = host
         self.syncNow = syncNow
+        self.showChanges = showChanges
         self.reviewFiles = reviewFiles
     }
 
@@ -241,6 +317,14 @@ public struct HostSyncMenu: View {
     @ViewBuilder private func items(_ record: HostSyncRecord, busy: String?) -> some View {
         Text(busy ?? Self.state(record))
         Button(record.pending == nil ? "Sync Now" : "Review and Sync…", action: syncNow).disabled(busy != nil)
+        if let changes = record.changes {
+            if changes.count > 0 {
+                Button("\(changes.count == 1 ? "1 File" : "\(changes.count) Files") Changed on \(host.name)…", action: showChanges).disabled(busy != nil)
+            }
+        }
+        if record.synced != nil {
+            Button("Retrieve Changes…") { Task { await sync.retrieve(root, from: host) } }.disabled(busy != nil)
+        }
         if !record.held.isEmpty {
             Button(record.held.count == 1 ? "1 File Not Sent…" : "\(record.held.count) Files Not Sent…", action: reviewFiles).disabled(busy != nil)
         }

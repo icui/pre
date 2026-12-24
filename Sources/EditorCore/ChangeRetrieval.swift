@@ -14,13 +14,23 @@ public struct ChangeRetrieval {
     public struct Item: Identifiable {
         public var id: String { change.path }
         public let change: RunFileChange
+        /// Why it can't be applied.
         public let warning: String?
+        /// Applying it discards local edits.
+        public let caution: String?
         public let modeChange: String?
         let permissions: Int?
         let executable: Bool
         let current: Data?
         let output: Data?
         let version: WorktreeChanges.File
+
+        /// The retrieved version as `HostFile.version` names it.
+        var hostVersion: String {
+            guard let after = version.after else { return "000000 " + String(repeating: "0", count: 40) }
+            let blob = Insecure.SHA1.hash(data: Data("blob \(after.count)\0".utf8) + after).map { String(format: "%02x", $0) }.joined()
+            return (version.afterExecutable ? "100755 " : "100644 ") + blob
+        }
     }
 
     public let result: WorktreeChanges
@@ -64,7 +74,8 @@ public struct ChangeRetrieval {
         return nil
     }
 
-    public init(result: WorktreeChanges, root: URL, drafts: [String: Data], key: String, position: Int,
+    /// With `offersTheirs`, a file that can't be merged may be applied as it is there, with a caution.
+    public init(result: WorktreeChanges, root: URL, drafts: [String: Data], key: String, position: Int, offersTheirs: Bool = false,
                 storage: URL = HostProjectIDs.defaultURL().deletingLastPathComponent().appendingPathComponent("Retrieval")) throws {
         self.result = result
         self.root = root
@@ -87,28 +98,34 @@ public struct ChangeRetrieval {
             let base = prior == nil ? file.before : prior?.version.after
             let baseExecutable = prior?.version.afterExecutable ?? file.beforeExecutable
             guard base != file.after || baseExecutable != file.afterExecutable else { continue }
-            var warning: String?
+            var blocked: String?, conflict: String?
             var local: LocalFile?
             do { local = try Self.read(path, root: root) }
-            catch { warning = error.localizedDescription }
+            catch { blocked = error.localizedDescription }
             var current = local?.data
             let localExecutable = local?.executable ?? false
-            let executable = baseExecutable == file.afterExecutable && base != nil ? localExecutable : file.afterExecutable
+            var executable = baseExecutable == file.afterExecutable && base != nil ? localExecutable : file.afterExecutable
             if local != nil && base == nil && localExecutable != file.afterExecutable ||
                 local != nil && file.after == nil && localExecutable != baseExecutable ||
                 local == nil && base != nil && file.after != nil {
-                warning = "Conflicting creation or deletion."
+                conflict = "Conflicting creation or deletion."
             }
-            if let draft = drafts[path] { current = draft; warning = "Save unsaved edits first." }
+            if let draft = drafts[path] { current = draft; blocked = "Save unsaved edits first." }
             var output = file.after
             if current != base && current != file.after {
                 if let base, let current, let after = file.after {
                     let merge = ThreeWayMerge(base: String(decoding: base, as: UTF8.self),
                                               mine: String(decoding: current, as: UTF8.self),
                                               theirs: String(decoding: after, as: UTF8.self))
-                    if merge.hasConflicts { warning = "Conflict with local edits." }
+                    if merge.hasConflicts { conflict = "Conflict with local edits." }
                     else { output = Data(merge.text().utf8) }
-                } else { warning = "Conflicting creation or deletion." }
+                } else { conflict = "Conflicting creation or deletion." }
+            }
+            let caution = blocked == nil && offersTheirs ? conflict : nil
+            let warning = blocked ?? (caution == nil ? conflict : nil)
+            if caution != nil {
+                output = file.after
+                executable = file.after != nil && file.afterExecutable
             }
             if warning == nil && current == output && localExecutable == executable { continue }
             let modeChange = output != nil && executable != localExecutable
@@ -117,12 +134,14 @@ public struct ChangeRetrieval {
             let change = RunFileChange(path: path, kind: old == nil ? .created : output == nil ? .deleted : .modified,
                                        before: old.map { .text(String(decoding: $0, as: UTF8.self)) },
                                        after: output.map { .text(String(decoding: $0, as: UTF8.self)) }, isReported: false)
-            items.append(Item(change: change, warning: warning, modeChange: modeChange, permissions: local?.permissions,
+            items.append(Item(change: change, warning: warning, caution: caution, modeChange: modeChange, permissions: local?.permissions,
                               executable: executable, current: current, output: output, version: file))
         }
     }
 
-    @MainActor public func apply(_ selected: Set<String>, latest: WorktreeChanges, drafts: [String: Data]) throws {
+    /// `onApplied` gets each file's path and host version once it's written, also when a later one fails.
+    @MainActor public func apply(_ selected: Set<String>, latest: WorktreeChanges, drafts: [String: Data],
+                                 onApplied: (String, String) -> Void = { _, _ in }) throws {
         let choices = items.filter { selected.contains($0.id) }
         let stale = GitSnapshot.Failure.refused("Files changed. Retrieve again before applying.")
         guard latest == result, try Self.load(ledger) == receipts,
@@ -153,6 +172,7 @@ public struct ChangeRetrieval {
             } else {
                 try FileManager.default.removeItem(at: url)
             }
+            onApplied(item.id, item.hostVersion)
             updated[item.id] = Receipt(version: item.version, revision: result.revision, position: position)
             try JSONEncoder().encode(updated).write(to: ledger, options: .atomic)
         }

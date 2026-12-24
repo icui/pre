@@ -62,10 +62,19 @@ Each workspace gets one folder per host that follows your files. Tasks and termi
 
 The first time, Pre shows what goes to that host and asks. After that it doesn't ask again for this workspace and host.
 
-Changes made on the host never come back by themselves. If you edited a file there, committed or switched branches, the next sync stops before it changes anything and lists what it found. A task waiting for it doesn't start. You can:
+### Files changed on the host
 
-- Choose **Keep Host Changes**, then bring them back with [Retrieve Changes](05-git.md#retrieve-changes) or make the same edit locally. Once both sides match, syncing continues.
-- Choose **Replace Host Copy with Local** to discard the host's edits, new files and unbranched commits. Ignored files stay, except where this device sends a file with the same path.
+Changes made on the host never come back by themselves, and Pre never writes over them without asking.
+
+- **Changed only on the host**: the file stays as it is there, staged or not, while your other files sync. The host menu shows how many there are. Click it to list them.
+- **Changed here and on the host**: neither version is replaced. A terminal says so when it opens. A task asks first: run with the host's versions, or select files to replace. If you commit or switch branches here before you settle it, the whole folder waits.
+- **A commit, branch switch or unfinished merge on the host**: nothing syncs until you replace the host's copy.
+
+To settle them:
+
+- **Retrieve Changes…** brings the host's versions here (see [Retrieve Changes](05-git.md#retrieve-changes)). Those files then count as synced.
+- **Replace with Local** discards the host's version of the selected files. A file that isn't on this device is deleted there.
+- **Replace Host Copy with Local** discards all the host's edits, new files and unbranched commits. Ignored files stay, except where this device sends a file with the same path.
 
 A terminal still opens while sync is paused, in the folder as it is.
 

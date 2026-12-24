@@ -83,6 +83,30 @@ struct RunWorktreeTests {
         #expect(RunDestinationStore.load(from: file).preference(for: folder).host == host)
     }
 
+    @Test func theHostFolderBelongsToItsHostAndMainCheckout() throws {
+        let id = UUID(), folder = scratch.appending(path: "main"), other = scratch.appending(path: "side")
+        let host = TaskHost.remote(id: id, name: "Builder"), key = FileNode.canonical(folder).path
+        var store = RunDestinationStore()
+        store.set(RunDestinationPreference(host: host), for: folder)
+        store.setRemoteFolder(RemoteWorkspaceFolder(hostID: id, path: "/srv/app"), for: key)
+        #expect(store.chosenHostFolder(for: key, on: id) == nil)
+        store.setRemoteFolder(RemoteWorkspaceFolder(hostID: id, path: "/srv/app", isChosen: true), for: key)
+        let chosen = try #require(store.chosenHostFolder(for: key, on: id))
+        #expect(store.chosenHostFolder(for: key, on: UUID()) == nil)
+        let preference = store.preference(for: folder)
+        #expect(preference.destination(hostFolder: chosen).folder == .hostFolder(path: "/srv/app"))
+        let isolated = try #require(TasksLayer.parse(
+            raw: JSONC.parseObject(from: Data(#"{"tasks": [{"label": "Test", "command": "make", "worktree": true}]}"#.utf8)),
+            source: .workspace, sourceURL: nil, fileExists: true).tasks.first)
+        #expect(preference.destination(for: isolated, hostFolder: chosen).folder == .newWorktree)
+        #expect(String(decoding: try TasksFile.encode([isolated]), as: UTF8.self).contains(#""worktree" : true"#))
+
+        store.startWorktree(at: other, from: folder)
+        #expect(store.preference(for: other).host == host && store.remoteFolder(for: FileNode.canonical(other).path) == nil)
+        store.set(RunDestinationPreference(), for: other)
+        #expect(store.preference(for: folder).host == host)
+    }
+
     @Test func worktreeHoldsApprovedInputsAndLeavesTheCheckoutAlone() async throws {
         defer { try? FileManager.default.removeItem(at: scratch) }
         try await makeRepository()

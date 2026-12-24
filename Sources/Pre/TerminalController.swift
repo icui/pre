@@ -663,7 +663,7 @@ final class PreTerminalView: LocalProcessTerminalView {
                     menu.addItem(ActionMenuItem("New Terminal on \(record.hostName)") {
                         model.newRemoteTerminal(on: record.hostID, hostName: record.hostName)
                     })
-                case .worktree:
+                case .worktree, .joinedWorktree:
                     menu.addItem(ActionMenuItem("New Terminal in This Worktree…") {
                         model.showTerminalOptions(hostID: record.hostID, joining: record.worktreeID)
                     })

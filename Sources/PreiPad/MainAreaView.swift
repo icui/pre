@@ -43,10 +43,24 @@ struct MainAreaView: View {
                         }
                         Button("Project Plan", systemImage: "list.bullet.clipboard") { showingPlan = true }
                         Button("New Terminal…", systemImage: "terminal") { model.perform(.newTerminalWithOptions) }
+                        if model.available(.newTerminalInNewWorktree) {
+                            Button("New Terminal in New Worktree", systemImage: "terminal") { model.perform(.newTerminalInNewWorktree) }
+                        }
                         Button("Host Worktrees…", systemImage: "square.stack.3d.up") { model.showHostWorktrees() }
                         if let root = model.workspace?.root, let sync = model.hostSync, let host = model.hosts?.selected {
-                            HostSyncMenu(sync: sync, title: host.name, root: root, host: host, syncNow: { model.syncNow(on: host) },
-                                         reviewFiles: { model.reviewFilesNotSent(to: host) })
+                            if let folder = model.linkedHostFolder(on: host.id) {
+                                Picker("Folder on \(host.name)", selection: Binding(get: { folder.isChosen }, set: { model.useHostFolder($0, on: host.id) })) {
+                                    Text("Synced Folder").tag(false)
+                                    Text("Host Folder").tag(true)
+                                }
+                                .pickerStyle(.menu)
+                                if folder.isChosen { Text(folder.path + (sync.branch(of: folder).map { " · on \($0)" } ?? "")) }
+                            }
+                            if model.chosenHostFolder(on: host.id) == nil {
+                                HostSyncMenu(sync: sync, title: host.name, root: root, host: host, syncNow: { model.syncNow(on: host) },
+                                             showChanges: { model.syncNow(on: host, showingChanges: true) },
+                                             reviewFiles: { model.reviewFilesNotSent(to: host) })
+                            }
                         }
                         Divider()
                         Button("Find in Files…", systemImage: "magnifyingglass") { model.perform(.findInFiles) }
@@ -61,7 +75,7 @@ struct MainAreaView: View {
             .sheet(isPresented: $showingPlan) {
                 if let root = model.workspace?.root { IPadPlan(root: root).id(root) }
             }
-            .hostSyncReview(model.hostSync)
+            .hostSyncReview(model.hostSync, drafts: { model.unsavedDrafts(in: $0) }, onApply: { model.refreshContents() })
             .sheet(item: $model.hostWorktrees) { IPadHostWorktreesSheet(worktrees: $0) }
             .sheet(item: $model.terminalOptions) { IPadTerminalOptionsSheet(options: $0) }
             .alert(model.terminalAlert?.title ?? "",

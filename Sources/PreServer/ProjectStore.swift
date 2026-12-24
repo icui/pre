@@ -276,24 +276,24 @@ final class ProjectStore {
     static func worktreeID(_ worktree: Worktree) -> String { worktree.id.value.uuidString.lowercased() }
 
     /// The imported baseline a client names, or a request to send it again.
-    private func baseline(_ snapshot: CommitID, in checkout: String) async throws -> GitBaseline {
+    private func baseline(_ snapshot: CommitID, branch: String?, in checkout: String) async throws -> GitBaseline {
         guard await git.succeeds(["rev-parse", "--verify", "--quiet", GitBaseline.snapshotRef(snapshot) + "^{commit}"], in: checkout) else {
             throw ServerFailure.git(message: "The host doesn’t have baseline \(snapshot.value.prefix(9)). Send it again.")
         }
         let (index, head) = try await GitBaselines.read(snapshot, in: checkout, git: git)
-        return GitBaseline(snapshot: snapshot, index: index, head: head, branch: nil)
+        return GitBaseline(snapshot: snapshot, index: index, head: head, branch: branch)
     }
 
     /// Rebuild an imported baseline in a new detached worktree and verify it.
     func prepare(_ worktree: Worktree, snapshot: CommitID) async throws -> PreparedWorktree {
         try await mapped {
-            PreparedWorktree(worktree: worktree, path: try await make(worktree, snapshot: snapshot, sync: nil).path)
+            PreparedWorktree(worktree: worktree, path: try await make(worktree, snapshot: snapshot, branch: nil, sync: nil).path)
         }
     }
 
-    private func make(_ worktree: Worktree, snapshot: CommitID, sync: RunWorktree.Sync?) async throws -> RunWorktree {
+    private func make(_ worktree: Worktree, snapshot: CommitID, branch: String?, sync: RunWorktree.Sync?) async throws -> RunWorktree {
         let checkout = try requireCheckout(worktree.workspace)
-        let baseline = try await baseline(snapshot, in: checkout)
+        let baseline = try await baseline(snapshot, branch: branch, in: checkout)
         let id = Self.worktreeID(worktree)
         let path = try container(worktree.workspace) + "/" + id
         guard !HostPaths.exists(path), !HostPaths.exists(path + ".json") else { throw ServerFailure.worktreeInUse }
@@ -323,64 +323,80 @@ final class ProjectStore {
         }
     }
 
-    /// Bring the synced folder to `snapshot`, or say what the host changed and write nothing. The
-    /// caller runs one at a time per workspace.
-    func sync(_ snapshot: CommitID, host: Identity<ExecutionHost>, replacing: String?, in workspace: Identity<Workspace>) async throws -> SyncedFolder {
+    /// Bring the synced folder to `snapshot`, leaving files the host changed as they are. The caller
+    /// runs one at a time per workspace.
+    func sync(_ snapshot: CommitID, branch: String?, host: Identity<ExecutionHost>, replacing: HostReplacement,
+              in workspace: Identity<Workspace>) async throws -> SyncedFolder {
         try await mapped {
             let checkout = try requireCheckout(workspace)
             let manager = try manager(workspace)
             guard let record = manager.syncedFolder else {
-                let made = try await make(Worktree(workspace: workspace, host: host), snapshot: snapshot, sync: .init())
+                let made = try await make(Worktree(workspace: workspace, host: host), snapshot: snapshot, branch: branch, sync: .init())
                 return SyncedFolder(worktree: try worktree(made, host: host), path: made.path, baseline: snapshot)
             }
             // Held so nothing removes the folder meanwhile. Shells and tasks share it.
             guard let lease = WorktreeLease.take(on: record.path) else { throw ManagedWorktreeError.inUse(record.id) }
             defer { withExtendedLifetime(lease) {} }
             try await manager.verify(record)
-            let target = try await baseline(snapshot, in: checkout)
-            let branch = ManagedWorktrees.standInBranch(record.id)
-            var folder = SyncedFolder(worktree: try worktree(record, host: host), path: record.path, baseline: record.baseline.snapshot)
+            let target = try await baseline(snapshot, branch: branch, in: checkout)
+            let standIn = ManagedWorktrees.standInBranch(record.id)
+            let place = try worktree(record, host: host)
+            func paused(_ changes: HostChanges) -> SyncedFolder {
+                SyncedFolder(worktree: place, path: record.path, baseline: record.baseline.snapshot, changes: changes, isPaused: true)
+            }
 
+            // Unresolved conflicts, most likely. There's no state to name beyond that.
+            let unreadable = "unreadable"
             var state: GitBaselines.FolderState
+            var kept: GitBaselines.HostEdits?
             do {
                 state = try await GitBaselines.folderState(at: record.path, git: git)
+                do {
+                    kept = try await GitBaselines.hostChanges(at: record.path, state: state, agreed: record.baseline, pending: record.sync?.pending,
+                                                              target: target, accepted: replacing.files, unbornBranch: standIn, git: git)
+                } catch {
+                    let changes = HostChanges(files: [], problem: "What changed since the last sync can’t be checked: \(error.localizedDescription)",
+                                              revision: GitBaselines.revision(state))
+                    kept = GitBaselines.HostEdits(changes: changes)
+                }
+                if let changes = kept?.changes, replacing.revision == changes.revision {
+                    try await GitBaselines.abandonOperation(at: record.path, git: git)
+                    kept = nil
+                }
             } catch {
-                // Unresolved conflicts, most likely. There's no state to name beyond that.
-                let unreadable = "unreadable"
-                guard replacing == unreadable else {
-                    folder.blocked = HostChanges(files: [], problem: "Its files can’t be compared: \(error.localizedDescription)", revision: unreadable)
-                    return folder
+                guard replacing.revision == unreadable else {
+                    return paused(HostChanges(files: [], problem: "Its files can’t be compared: \(error.localizedDescription)", revision: unreadable))
                 }
                 try await GitBaselines.abandonOperation(at: record.path, git: git)
                 state = try await GitBaselines.folderState(at: record.path, git: git)
             }
-            if replacing != "unreadable" {
-                let changes: HostChanges?
-                do {
-                    changes = try await GitBaselines.hostChanges(at: record.path, state: state,
-                                                                 written: [record.baseline] + [record.sync?.pending].compactMap { $0 },
-                                                                 target: target, unbornBranch: branch, git: git)
-                } catch {
-                    changes = HostChanges(files: [], problem: "What changed since the last sync can’t be checked: \(error.localizedDescription)",
-                                          revision: GitBaselines.revision(state))
-                }
-                if let changes {
-                    guard replacing == changes.revision else {
-                        folder.blocked = changes
-                        return folder
-                    }
-                    try await GitBaselines.abandonOperation(at: record.path, git: git)
-                }
+            if let kept {
+                let moved = target.head != record.baseline.head || target.branch != record.baseline.branch
+                if kept.changes.needsWholeReplacement || (!kept.conflicts.isEmpty && moved) { return paused(kept.changes) }
+            }
+
+            let agreed = try await GitBaselines.agreed(target, keeping: kept?.conflicts ?? [], from: record.baseline, in: record.path, git: git)
+            if agreed != target {
+                _ = try await git.data(["update-ref", GitBaseline.snapshotRef(agreed.snapshot), agreed.snapshot.value], in: checkout)
+                try noteUse(of: agreed.snapshot, checkout: checkout)
             }
             try manager.update(record.id) { $0.sync?.pending = target }
-            let updated = try await GitBaselines.update(record.path, from: state, to: target, unbornBranch: branch, git: git)
+            let updated = try await GitBaselines.update(record.path, from: state, to: target, keeping: kept?.paths ?? [],
+                                                          wrote: [record.baseline] + [record.sync?.pending].compactMap { $0 }, unbornBranch: standIn, git: git)
             try manager.update(record.id) {
-                $0.baseline = target
+                $0.baseline = agreed
                 $0.sync = .init()
             }
             try noteUse(of: snapshot, checkout: checkout)
-            return SyncedFolder(worktree: folder.worktree, path: record.path, baseline: snapshot, updated: updated)
+            return SyncedFolder(worktree: place, path: record.path, baseline: snapshot, updated: updated, changes: kept?.changes,
+                                hostPaths: kept?.paths.sorted() ?? [])
         }
+    }
+
+    /// What's checked out in a folder on this host, or nil when it isn't a repository.
+    func branch(of directory: String) async -> String? {
+        if let name = try? await git.text(["symbolic-ref", "--quiet", "--short", "HEAD"], in: directory) { return name }
+        return try? await git.text(["rev-parse", "--short", "HEAD"], in: directory)
     }
 
     /// Capture a live worktree's current state as a private snapshot commit without touching its

@@ -20,10 +20,23 @@ extension WorkspaceWindowModel {
 
     func newTerminal(in directory: URL? = nil, splitting edge: MainAreaLayout.Edge? = nil, asPopup: Bool? = nil) {
         if directory == nil, case .remote(let hostID, let hostName) = runDestinationPreference.host {
+            if let folder = chosenHostFolder {
+                openHostDirectoryTerminal(hostID: hostID, directory: folder.path, splitting: edge, asPopup: asPopup)
+                return
+            }
             newRemoteTerminal(on: hostID, hostName: hostName, splitting: edge, asPopup: asPopup)
             return
         }
         newLocalTerminal(in: directory, splitting: edge, asPopup: asPopup)
+    }
+
+    /// A shell in a separate copy of the files, on the host this workspace runs on.
+    func newTerminalInNewWorktree() {
+        if case .remote(let hostID, let hostName) = runDestinationPreference.host {
+            newRemoteTerminal(on: hostID, hostName: hostName, inNewWorktree: true)
+        } else {
+            newWorktreeTerminal()
+        }
     }
 
     func newLocalTerminal(in directory: URL? = nil, splitting edge: MainAreaLayout.Edge? = nil, asPopup: Bool? = nil) {

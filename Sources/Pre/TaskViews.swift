@@ -77,6 +77,12 @@ struct ConfiguredTaskReadyView: View {
                     .keyboardShortcut(.return, modifiers: .command)
                     .accessibilityIdentifier("PreConfiguredTaskRunButton")
 
+                    if window.git != nil, !task.runsInNewWorktree {
+                        Button("Run in New Worktree") { window.runInNewWorktree(task) }
+                            .buttonStyle(.bordered)
+                            .accessibilityIdentifier("PreConfiguredTaskWorktreeButton")
+                    }
+
                     Button {
                         window.showTasksEditor(scope: task.source, selectingLabel: task.label)
                     } label: {
@@ -179,11 +185,12 @@ struct TaskRunView: View {
                         Label(run.host.displayName, systemImage: "server.rack")
                             .font(.caption)
                             .foregroundStyle(.paneSecondary)
-                        if let remoteID = run.remoteWorktreeID, !run.usesSyncedFolder {
-                            Text("Worktree \(remoteID.prefix(8))")
+                        if let place = run.placeLabel {
+                            Text(place)
                                 .font(.caption)
-                                .foregroundStyle(run.isLiveWorktree ? .orange : .paneTertiary)
-                                .help(run.isLiveWorktree
+                                .foregroundStyle(run.place?.isLive == true ? .orange : .paneTertiary)
+                                .help(run.place == .hostFolder ? (run.remoteWorktreePath ?? "The host’s own folder")
+                                      : run.place == .joinedWorktree
                                       ? "Ran in this worktree as it was (starting revision \(run.startSnapshot?.value.prefix(9) ?? "captured"))"
                                       : "A separate copy of the files as they were")
                         }

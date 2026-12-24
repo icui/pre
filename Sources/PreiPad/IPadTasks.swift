@@ -49,9 +49,8 @@ struct IPadStaleDiagnosticPrompt: Identifiable {
     let column: Int?
     let taskLabel: String
     let inPopup: Bool
-    let isLiveWorktree: Bool
-    let hostName: String?
-    let worktreeID: String?
+    /// "worktree 1a2b3c4d on nuc", when it was built from the host's own files.
+    let livePlace: String?
 }
 
 struct IPadTaskApproval {
@@ -61,10 +60,7 @@ struct IPadTaskApproval {
     let workspaceRoot: URL
     /// The entry a Rerun reuses.
     let entryID: SmartEntry.ID?
-    /// A worktree on the host to run in as it is.
-    let liveWorktree: (id: String, path: String)?
-    /// In a separate copy instead of the synced folder.
-    let inNewWorktree: Bool
+    let folder: RunDestination.Folder
     /// Whether unsaved edits are sent (nil = ask if there are any).
     var includeDrafts: Bool?
 }
@@ -185,7 +181,7 @@ extension IPadModel {
     /// Resolves the task here (the host finds the program), then asks for approval when this
     /// project, host and task haven't been approved yet. Runs on the selected host unless `host` is given.
     func runTask(_ task: TaskDefinition, on host: TaskHost? = nil, reusing entryID: SmartEntry.ID? = nil,
-                 liveWorktree: (id: String, path: String)? = nil, inNewWorktree: Bool = false,
+                 in folder: RunDestination.Folder? = nil,
                  includeDrafts: Bool? = nil) {
         guard let root = workspace?.root else { return }
         guard let host = host ?? taskHost else {
@@ -201,13 +197,19 @@ extension IPadModel {
             return
         }
         let approval = IPadTaskApproval(task: task, host: host, resolved: resolved, workspaceRoot: root,
-                                        entryID: entryID, liveWorktree: liveWorktree,
-                                        inNewWorktree: inNewWorktree, includeDrafts: includeDrafts)
+                                        entryID: entryID, folder: folder ?? defaultFolder(for: task, on: host),
+                                        includeDrafts: includeDrafts)
         if taskTrust.isTrusted(task, executable: nil, host: host, workspaceRoot: root) {
             launch(approval)
         } else {
             taskPrompt = .approve(approval)
         }
+    }
+
+    /// Where `task` goes on `host` unless a run says otherwise.
+    private func defaultFolder(for task: TaskDefinition, on host: TaskHost) -> RunDestination.Folder {
+        guard case .remote(let id, _) = host else { return .current }
+        return RunDestinationPreference(host: host).destination(for: task, hostFolder: chosenHostFolder(on: id)).folder
     }
 
     /// The workspace root and the active file with its cursor line, column and selected text.
@@ -304,17 +306,35 @@ extension IPadModel {
             do {
                 let repoRoot = try? await Task.detached { try EmbeddedGitTransfer.repositoryRoot(workspaceRoot) }.value
                 guard !switchedAway() else { self.message = notStarted; return }
+                if case .hostFolder(let directory) = approval.folder {
+                    let open = try await hostSync.connect(workspaceRoot, to: profile)
+                    connection = open
+                    await hostSync.refreshBranch(of: RemoteWorkspaceFolder(hostID: hostID, path: directory), for: workspaceRoot, over: open)
+                    guard !switchedAway() else { open.close(); self.message = notStarted; return }
+                    let root = repoRoot ?? workspaceRoot
+                    let spec = try TaskResolver.remoteSpec(approval.task, variables: variables, repositoryRoot: root, remoteWorktreePath: directory)
+                    let record = try await RemoteTask.start(inDirectory: directory, spec: spec, command: approval.resolved.displayCommand,
+                                                            host: profile, over: open)
+                    self.saveRemoteTaskRecord(record, for: project)
+                    guard !switchedAway() else { open.close(); return }
+                    self.attachRemoteTask(record, task: approval.task, resolved: approval.resolved, repoRoot: root, workspaceRoot: workspaceRoot,
+                                          reusingEntryID: approval.entryID, initial: open)
+                    return
+                }
                 let root: URL, worktree: Worktree, path: String
                 var baseline: GitBaseline?
-                if let live = approval.liveWorktree {
-                    guard let uuid = UUID(uuidString: live.id) else {
-                        throw GitSnapshot.Failure.refused("Invalid remote worktree ID: \(live.id)")
+                var hostFiles: [String] = []
+                let place: HostPlace
+                if case .joinRemote(let id, let remotePath, _) = approval.folder {
+                    guard let uuid = UUID(uuidString: id) else {
+                        throw GitSnapshot.Failure.refused("Invalid remote worktree ID: \(id)")
                     }
                     guard let repoRoot else { throw GitSnapshot.Failure.refused("This project isn’t a Git repository.") }
                     root = repoRoot
                     let hostProject = try HostProjectIDs.identity(for: root)
                     worktree = Worktree(id: Identity(uuid), workspace: hostProject, host: Identity(profile.id))
-                    path = live.path
+                    path = remotePath
+                    place = .joinedWorktree
                     connection = try await hostsModel.backend.open(profile, workspace: hostProject) { _ in }
                 } else {
                     let unsaved = approval.includeDrafts == false ? [:] : self.unsavedDrafts(in: repoRoot ?? workspaceRoot)
@@ -322,9 +342,11 @@ extension IPadModel {
                         self.taskPrompt = .includeDrafts(approval, count: unsaved.count)
                         return
                     }
-                    let ready = try await hostSync.ready(approval.inNewWorktree ? .newWorktree : .syncedFolder, for: workspaceRoot,
+                    let ready = try await hostSync.ready(approval.folder == .newWorktree ? .newWorktree : .syncedFolder, for: workspaceRoot,
                                                          on: profile, purpose: .task(approval.task.label), drafts: unsaved)
                     (connection, root, worktree, path, baseline) = (ready.connection, ready.root, ready.worktree, ready.path, ready.baseline)
+                    hostFiles = ready.hostFiles
+                    place = approval.folder == .newWorktree ? .worktree : .syncedFolder
                     if self.git == nil { self.refreshGit() }
                 }
                 guard let open = connection else { return }
@@ -334,8 +356,7 @@ extension IPadModel {
                                                        repositoryRoot: root, remoteWorktreePath: path)
                 let record = try await RemoteTask.start(
                     in: worktree, path: path, spec: spec, command: approval.resolved.displayCommand,
-                    host: profile, baselineSnapshot: baseline?.snapshot, isLiveWorktree: approval.liveWorktree != nil,
-                    usesSyncedFolder: approval.liveWorktree == nil && !approval.inNewWorktree, over: open
+                    host: profile, baselineSnapshot: baseline?.snapshot, place: place, hostFiles: hostFiles, over: open
                 )
                 self.saveRemoteTaskRecord(record, for: project)
                 // It keeps running on the host and reattaches when its project opens again.
@@ -408,7 +429,7 @@ extension IPadModel {
                 resolvedCommand: record.command, workingDirectory: resolved.workingDirectory,
                 remoteWorktreeID: record.worktreeID, remoteWorktreePath: record.worktreePath,
                 baselineSnapshot: record.baselineSnapshot, startSnapshot: record.startSnapshot,
-                isLiveWorktree: record.isLiveWorktree, usesSyncedFolder: record.usesSyncedFolder
+                place: record.place, hostFiles: record.hostFiles
             )
         } else if let reuse, taskRuns.run(reuse) == nil, SmartEntry.isConfiguredTaskID(reuse) {
             run = taskRuns.add(
@@ -416,7 +437,7 @@ extension IPadModel {
                 resolvedCommand: record.command, workingDirectory: resolved.workingDirectory,
                 remoteWorktreeID: record.worktreeID, remoteWorktreePath: record.worktreePath,
                 baselineSnapshot: record.baselineSnapshot, startSnapshot: record.startSnapshot,
-                isLiveWorktree: record.isLiveWorktree, usesSyncedFolder: record.usesSyncedFolder
+                place: record.place, hostFiles: record.hostFiles
             )
         }
         let started = run ?? taskRuns.add(
@@ -424,7 +445,7 @@ extension IPadModel {
             resolvedCommand: record.command, workingDirectory: resolved.workingDirectory,
             remoteWorktreeID: record.worktreeID, remoteWorktreePath: record.worktreePath,
             baselineSnapshot: record.baselineSnapshot, startSnapshot: record.startSnapshot,
-            isLiveWorktree: record.isLiveWorktree, usesSyncedFolder: record.usesSyncedFolder
+            place: record.place, hostFiles: record.hostFiles
         )
         problems.resetRun(started.id)
         let mapping = OutputPathMapping(remoteRoot: record.worktreePath, localRoot: repoRoot)
@@ -473,7 +494,7 @@ extension IPadModel {
         noteTaskOutput()
     }
 
-    func isFileStale(_ fileURL: URL, against snapshot: CommitID) async -> Bool {
+    func isFileStale(_ fileURL: URL, against snapshot: CommitID, hostFiles: Set<String>) async -> Bool {
         #if canImport(PreGit)
         guard let root = workspace?.root,
               let repoRoot = try? await Task.detached(operation: { try EmbeddedGitTransfer.repositoryRoot(root) }).value else {
@@ -483,6 +504,7 @@ extension IPadModel {
         let canonical = FileNode.canonical(fileURL)
         guard canonical.path.hasPrefix(prefix) else { return false }
         let relative = String(canonical.path.dropFirst(prefix.count))
+        if hostFiles.contains(relative) { return true }
         let currentData: Data?
         if let buffer = buffers[canonical] {
             currentData = Data(buffer.text.utf8)
@@ -502,7 +524,7 @@ extension IPadModel {
         guard let run = taskRuns.run(entryID) else { return }
         let files = Set(problems.problems(for: entryID).map(\.fileURL))
         guard !files.isEmpty else { return }
-        if run.isLiveWorktree {
+        if run.place?.isLive == true {
             problems.updateStaleFiles(files, for: entryID)
             return
         }
@@ -511,7 +533,7 @@ extension IPadModel {
             guard let self else { return }
             var stale: Set<URL> = []
             for file in files {
-                if await self.isFileStale(file, against: snapshot) { stale.insert(file) }
+                if await self.isFileStale(file, against: snapshot, hostFiles: run.hostFiles) { stale.insert(file) }
             }
             self.problems.updateStaleFiles(stale, for: entryID)
         }
@@ -522,12 +544,12 @@ extension IPadModel {
             openProblem(problem.fileURL, line: problem.line, column: problem.column, inPopup: inPopup)
             return
         }
-        if run.isLiveWorktree {
+        if run.place?.isLive == true {
             staleDiagnosticPrompt = IPadStaleDiagnosticPrompt(
                 fileURL: problem.fileURL, displayPath: problem.displayPath,
                 line: problem.line, column: problem.column, taskLabel: problem.taskLabel,
-                inPopup: inPopup, isLiveWorktree: true,
-                hostName: run.host.displayName, worktreeID: run.remoteWorktreeID
+                inPopup: inPopup,
+                livePlace: (run.place == .hostFolder ? "the host folder" : "worktree \(run.remoteWorktreeID?.prefix(8) ?? "")") + " on \(run.host.displayName)"
             )
             return
         }
@@ -537,13 +559,13 @@ extension IPadModel {
         }
         Task { [weak self] in
             guard let self else { return }
-            let stale = await self.isFileStale(problem.fileURL, against: snapshot)
+            let stale = await self.isFileStale(problem.fileURL, against: snapshot, hostFiles: run.hostFiles)
             self.problems.setStale(stale, forFile: problem.fileURL, in: problem.taskRunID)
             if stale {
                 self.staleDiagnosticPrompt = IPadStaleDiagnosticPrompt(
                     fileURL: problem.fileURL, displayPath: problem.displayPath,
                     line: problem.line, column: problem.column, taskLabel: problem.taskLabel,
-                    inPopup: inPopup, isLiveWorktree: false, hostName: nil, worktreeID: nil
+                    inPopup: inPopup, livePlace: nil
                 )
             } else {
                 self.openProblem(problem.fileURL, line: problem.line, column: problem.column, inPopup: inPopup)
@@ -570,11 +592,16 @@ extension IPadModel {
     func rerunTask(_ id: SmartEntry.ID) {
         guard let run = taskRuns.run(id), !run.isRunning, !startingRemoteReruns.contains(id) else { return }
         let latest = tasksCatalog.task(labeled: run.task.label).flatMap { $0.source == run.task.source ? $0 : nil }
-        let live: (id: String, path: String)? = run.isLiveWorktree
-            ? run.remoteWorktreeID.flatMap { wtID in run.remoteWorktreePath.map { (wtID, $0) } }
-            : nil
-        runTask(latest ?? run.task, on: run.host, reusing: id, liveWorktree: live,
-                inNewWorktree: run.remoteWorktreeID != nil && live == nil && !run.usesSyncedFolder)
+        let task = latest ?? run.task
+        // The same kind of place again, or a copy when the task now asks for one.
+        let folder: RunDestination.Folder = switch (run.place, run.remoteWorktreePath) {
+        case (.joinedWorktree, let path?): .joinRemote(id: run.remoteWorktreeID ?? "", path: path, label: run.title)
+        case (.worktree, _): .newWorktree
+        case _ where task.runsInNewWorktree: .newWorktree
+        case (.hostFolder, let path?): .hostFolder(path: path)
+        default: .current
+        }
+        runTask(task, on: run.host, reusing: id, in: folder)
     }
 
     /// A task entry leaving the sidebar: stops its run and drops its output and Problems.

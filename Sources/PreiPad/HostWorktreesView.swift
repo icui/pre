@@ -49,7 +49,11 @@ struct IPadHostWorktreesSheet: View {
                 ForEach(worktrees.models, id: \.id) { entry in
                     Section {
                         ManagedWorktreesList(model: entry.model, root: worktrees.root, drafts: { model.unsavedDrafts(in: worktrees.root) },
-                                             onApply: { model.refreshContents() }) { worktree in
+                                             onApply: { worktree, files in
+                                                 model.refreshContents()
+                                                 guard worktree.isSyncedFolder, let host = model.hosts?.list.hosts.first(where: { $0.id == entry.id }) else { return }
+                                                 Task { await model.hostSync?.noteRetrieved(files, for: worktrees.root, from: host) }
+                                             }) { worktree in
                             if worktree.problem == nil {
                                 Button("Open Terminal Here…") {
                                     dismiss()

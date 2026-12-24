@@ -154,7 +154,11 @@ struct ExecutionWorktreesSection: View {
                 }
                 ForEach(hosts.list.hosts) { host in
                     Divider()
-                    ManagedWorktreesList(model: state.hostModel(host, for: window), root: repo.root, drafts: drafts) { worktree in
+                    ManagedWorktreesList(model: state.hostModel(host, for: window), root: repo.root, drafts: drafts,
+                                         onApply: { worktree, files in
+                                             guard worktree.isSyncedFolder else { return }
+                                             Task { await window.hostSync.noteRetrieved(files, for: repo.root, from: host) }
+                                         }) { worktree in
                         if worktree.problem == nil {
                             Button("Open Terminal Here…") { window.showTerminalOptions(hostID: host.id, joining: worktree.id) }
                         }

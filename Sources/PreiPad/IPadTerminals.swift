@@ -221,12 +221,15 @@ extension IPadModel {
 
     func showTerminalOptions(hostID: UUID? = nil, joining: String? = nil) {
         guard let root = workspace?.root, let hosts else { return }
-        let linked = selectedProject.flatMap { RunDestinationStore.load().remoteFolder(for: $0.value.uuidString) }
         terminalOptions = TerminalOptionsModel(
             hosts: hosts, hostID: hostID ?? hosts.selected?.id, joining: joining,
             hasGit: git != nil || hasGitDirectory,
             shown: Set(terminals.sessions.compactMap { $0.host?.run.id }),
-            remoteFolder: { id in linked?.hostID == id ? linked?.path : nil },
+            hostFolder: { [weak self] in self?.linkedHostFolder(on: $0) },
+            hostBranch: { [weak self] folder in
+                await self?.hostSync?.refreshBranch(of: folder, for: root)
+                return self?.hostSync?.branch(of: folder)
+            },
             project: {
                 #if canImport(PreGit)
                 return try HostProjectIDs.identity(for: EmbeddedGitTransfer.repositoryRoot(root))
@@ -243,6 +246,25 @@ extension IPadModel {
                 case .attach(let record, let connection): openHostTerminal(record, over: connection)
                 }
             })
+    }
+
+    /// The host folder this project was cloned from, when that's on `host`.
+    func linkedHostFolder(on host: UUID) -> RemoteWorkspaceFolder? {
+        guard let project = selectedProject, let folder = destinations.remoteFolder(for: project.value.uuidString), folder.hostID == host else { return nil }
+        return folder
+    }
+
+    func chosenHostFolder(on host: UUID) -> RemoteWorkspaceFolder? {
+        selectedProject.flatMap { destinations.chosenHostFolder(for: $0.value.uuidString, on: host) }
+    }
+
+    /// Switch this project's tasks and terminals between the synced folder and the host's own.
+    func useHostFolder(_ use: Bool, on host: UUID) {
+        guard let project = selectedProject, let root = workspace?.root, var folder = linkedHostFolder(on: host) else { return }
+        folder.isChosen = use
+        destinations.setRemoteFolder(folder, for: project.value.uuidString)
+        do { try destinations.save() } catch { message = "Couldn’t save the folder choice: \(error.localizedDescription)" }
+        if use { Task { await hostSync?.refreshBranch(of: folder, for: root) } }
     }
 
     /// A shell in the synced folder, brought up to date first, or in a new worktree of the saved files.

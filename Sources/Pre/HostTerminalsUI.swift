@@ -35,7 +35,11 @@ extension WorkspaceWindowModel {
             hasGit: git != nil,
             shown: Set(terminals.sessions.compactMap { $0.host?.run.id }),
             localWorktrees: { [weak self] in await self?.worktreeManager?.statuses() ?? [] },
-            remoteFolder: { id in linked?.hostID == id ? linked?.path : nil },
+            hostFolder: { id in linked?.hostID == id ? linked : nil },
+            hostBranch: { [weak self] folder in
+                await self?.hostSync.refreshBranch(of: folder, for: mainFolder)
+                return self?.hostSync.branch(of: folder)
+            },
             project: { [weak self] in try HostProjectIDs.identity(for: self?.git?.root ?? mainFolder) },
             choose: { [weak self] choice in self?.openTerminal(choice) })
     }
@@ -119,6 +123,9 @@ extension WorkspaceWindowModel {
                 let workspaceID = (try? HostProjectIDs.identity(for: self.git?.root ?? mainFolder)) ?? hosts.list.device
                 let connection = try await hosts.backend.open(host, workspace: workspaceID) { _ in }
                 do {
+                    if let folder = linkedRemoteFolder, folder.hostID == hostID, folder.path == directory {
+                        await hostSync.refreshBranch(of: folder, for: mainFolder, over: connection)
+                    }
                     let record = try await RemoteTerminal.start(inDirectory: directory, host: host, over: connection)
                     self.openHostTerminal(record, over: connection, splitting: edge, asPopup: asPopup)
                 } catch {
@@ -172,7 +179,7 @@ extension WorkspaceWindowModel {
         newTerminal(in: record.folder)
     }
 
-    private func newWorktreeTerminal() {
+    func newWorktreeTerminal() {
         guard let root = git?.root, let manager = worktreeManager else { NSSound.beep(); return }
         Task { [weak self] in
             guard let self else { return }

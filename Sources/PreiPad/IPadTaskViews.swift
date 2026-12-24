@@ -96,9 +96,9 @@ struct IPadTaskView: View {
                     .textSelection(.enabled)
                 HStack(spacing: 6) {
                     Text("\(run.host.displayName) · \(WindowProblems.displayPath(for: run.workingDirectory, workspaceRoot: model.workspace?.root))")
-                    if let remoteID = run.remoteWorktreeID, !run.usesSyncedFolder {
-                        Text("· Worktree \(remoteID.prefix(8))")
-                            .foregroundStyle(run.isLiveWorktree ? .orange : .secondary)
+                    if let place = run.placeLabel {
+                        Text("· \(place)")
+                            .foregroundStyle(run.place?.isLive == true ? .orange : .secondary)
                     }
                 }
                 .font(.caption)
@@ -224,6 +224,9 @@ struct IPadTaskView: View {
                 .accessibilityIdentifier("PreTaskRun")
 
                 if host != nil {
+                    if !task.runsInNewWorktree {
+                        Button("Run in New Worktree") { model.runTask(task, in: .newWorktree) }.buttonStyle(.bordered)
+                    }
                     Button {
                         optionsTarget = OptionsTarget(task: task)
                     } label: {
@@ -420,20 +423,18 @@ struct IPadTaskPromptModifier: ViewModifier {
                 Text("“\(label)” runs on an execution host. Add or choose one in Hosts, then run it again.")
             }
         }
-        .alert(model.staleDiagnosticPrompt?.isLiveWorktree == true ? "Diagnostic From Live Host Worktree" : "File Changed Since Build Ran",
+        .alert(model.staleDiagnosticPrompt?.livePlace != nil ? "Diagnostic From the Host’s Files" : "File Changed Since Build Ran",
                isPresented: Binding(get: { model.staleDiagnosticPrompt != nil }, set: { if !$0 { model.staleDiagnosticPrompt = nil } }),
                presenting: model.staleDiagnosticPrompt) { prompt in
-            Button(prompt.isLiveWorktree ? "Open Local Copy at Line \(prompt.line)" : "Open at Line \(prompt.line)") {
+            Button(prompt.livePlace != nil ? "Open Local Copy at Line \(prompt.line)" : "Open at Line \(prompt.line)") {
                 model.openProblem(prompt.fileURL, line: prompt.line, column: prompt.column, inPopup: prompt.inPopup)
             }
             Button("Cancel", role: .cancel) {}
         } message: { prompt in
-            if prompt.isLiveWorktree {
-                let wt = prompt.worktreeID.map { "worktree \($0.prefix(8))" } ?? "a live worktree"
-                let host = prompt.hostName ?? "the host"
-                Text("\(prompt.displayPath) was built in \(wt) on \(host). Your local copy may differ and line \(prompt.line) may not match.")
+            if let place = prompt.livePlace {
+                Text("\(prompt.displayPath) was built in \(place). Your local copy may differ and line \(prompt.line) may not match.")
             } else {
-                Text("\(prompt.displayPath) changed locally since “\(prompt.taskLabel)” started. Line \(prompt.line) may have shifted.")
+                Text("\(prompt.displayPath) has changed since “\(prompt.taskLabel)” started, or was different on the host. Line \(prompt.line) may have shifted.")
             }
         }
     }
@@ -451,11 +452,11 @@ struct IPadTaskPromptModifier: ViewModifier {
     }
 }
 
-/// Where one run goes on the selected host: the synced folder, a new worktree, or an existing one
-/// as it is.
+/// Where one run goes on the selected host: the synced folder, the host's own, a new worktree, or
+/// an existing one as it is.
 private struct IPadRunOptionsSheet: View {
     enum Target: Hashable {
-        case syncedFolder, newWorktree
+        case syncedFolder, hostFolder, newWorktree
         case live(id: String, path: String, label: String)
     }
 
@@ -469,6 +470,7 @@ private struct IPadRunOptionsSheet: View {
     @State private var loadingWorktrees = false
     @State private var includeDrafts = true
     @State private var draftCount = 0
+    @State private var branchLooks = 0
 
     var body: some View {
         NavigationStack {
@@ -476,6 +478,7 @@ private struct IPadRunOptionsSheet: View {
                 Section("Destination") {
                     Picker("Folder", selection: $target) {
                         Text("Synced Folder").tag(Target.syncedFolder)
+                        if hostFolder != nil { Text("Host Folder").tag(Target.hostFolder) }
                         Text("New Worktree").tag(Target.newWorktree)
                         ForEach(remoteWorktrees) { status in
                             Text("Join \(status.id.prefix(8)) · \(status.label) (\(status.summary))")
@@ -511,26 +514,39 @@ private struct IPadRunOptionsSheet: View {
                         // Defer one tick so any trust/drafts alert presents after the sheet dismisses.
                         DispatchQueue.main.async {
                             switch chosenTarget {
-                            case .syncedFolder, .newWorktree:
-                                model.runTask(task, inNewWorktree: chosenTarget == .newWorktree, includeDrafts: chosenDrafts)
-                            case .live(let id, let path, _):
-                                model.runTask(task, liveWorktree: (id, path))
+                            case .syncedFolder: model.runTask(task, in: .current, includeDrafts: chosenDrafts)
+                            case .newWorktree: model.runTask(task, in: .newWorktree, includeDrafts: chosenDrafts)
+                            case .hostFolder:
+                                if let path = hostFolder?.path { model.runTask(task, in: .hostFolder(path: path)) }
+                            case .live(let id, let path, let label):
+                                model.runTask(task, in: .joinRemote(id: id, path: path, label: label))
                             }
                         }
                     }
                 }
             }
-            .task { await loadOptions() }
+            .task {
+                target = task.runsInNewWorktree ? .newWorktree : hostFolder?.isChosen == true ? .hostFolder : .syncedFolder
+                await loadOptions()
+            }
         }
     }
 
-    private var isLive: Bool { if case .live = target { true } else { false } }
+    private var isLive: Bool {
+        switch target {
+        case .live, .hostFolder: true
+        default: false
+        }
+    }
+
+    private var hostFolder: RemoteWorkspaceFolder? { hosts.selected.flatMap { model.linkedHostFolder(on: $0.id) } }
 
     private var explanation: String {
         let host = hosts.selected?.name ?? "the host"
         return switch target {
         case .syncedFolder: "Your files on \(host), updated before the task starts. Terminals there share it, and build caches stay."
         case .newWorktree: "A separate copy on \(host) of the files as they are now. It starts without build caches."
+        case .hostFolder: "Runs in the host’s own files at \(hostFolder?.path ?? "")\(hostFolder.flatMap { model.hostSync?.branch(of: $0) }.map { ", now on \($0)" } ?? ""). Local edits aren’t sent to it."
         case .live(let id, _, _): "Runs in worktree \(id.prefix(8)) on \(host) as it is, without your latest edits."
         }
     }
@@ -538,6 +554,11 @@ private struct IPadRunOptionsSheet: View {
     private func loadOptions() async {
         #if canImport(PreGit)
         guard let root = model.workspace?.root else { return }
+        if let hostFolder {
+            await model.hostSync?.refreshBranch(of: hostFolder, for: root)
+            // `hostSync` isn't observed here.
+            branchLooks += 1
+        }
         if let repoRoot = try? await Task.detached(operation: { try EmbeddedGitTransfer.repositoryRoot(root) }).value {
             draftCount = model.unsavedDrafts(in: repoRoot).count
             if let profile = hosts.selected, let project = try? HostProjectIDs.identity(for: repoRoot) {

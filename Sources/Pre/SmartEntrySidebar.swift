@@ -630,6 +630,9 @@ struct SidebarEntryRow: View {
                         } else if let task = configuredTask {
                             Button("Run") { window.runTask(task) }
                         }
+                        if run?.isRunning != true, window.git != nil, let task = configuredTask {
+                            Button("Run in New Worktree") { window.runInNewWorktree(task) }
+                        }
                         if let task = configuredTask {
                             Button("Edit Task…") {
                                 window.showTasksEditor(scope: task.source, selectingLabel: task.label)
@@ -668,6 +671,7 @@ struct SidebarEntryRow: View {
                             }
                         }
                     }
+                    if window.git != nil { Button("New Terminal in New Worktree") { window.newTerminalInNewWorktree() } }
                     Button("New Terminal with Options…") { window.showTerminalOptions() }
                 }
                 if entry.id != SmartEntry.chatLauncherID, entry.id != SmartEntry.terminalLauncherID {

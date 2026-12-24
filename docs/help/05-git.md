@@ -129,6 +129,8 @@ Use Git worktrees to work on a second branch without stashing or disturbing your
 3. Open the linked worktree in its own Pre window to edit, chat, and run tasks independently.
 4. Choose **Open Main Checkout** (from **Workspace** or **⌘L**) whenever you want to return.
 
+A new worktree starts with the main checkout's **Run on** host, then keeps its own choice. On a host it gets its own [synced folder](10-execution-hosts.md#the-synced-folder). When you remove a worktree, Pre offers to remove that folder too. Pre keeps it if something is running in it or files were changed there.
+
 ## Resolve a conflict
 
 Open a file under **Changes → Conflicts**, or choose the **Conflicts** view in a conflicted file's header. Each region shows Ours and Theirs, plus Base when Git includes it. Take either side or take both in order, or edit the result below. During a rebase, Ours is the rebased history and Theirs is the commit being replayed.
@@ -185,10 +187,10 @@ The folder button beside the heading chooses where new copies go. Pre makes its 
 
 ### Retrieve Changes
 
-On Mac, open **Worktrees → Execution Worktrees**. On iPad, open **Workspace → Host Worktrees**. Choose **… → Retrieve Changes** beside a copy.
+On Mac, open **Worktrees → Execution Worktrees**. On iPad, open **Workspace → Host Worktrees**. Choose **… → Retrieve Changes** beside a copy. For the synced folder, you can also choose **Retrieve Changes…** in the title bar's host menu (on iPad, **Workspace (⋯)**).
 
 Choose a finished run for its saved result, or **Current worktree** (**Current files** for a synced folder) to include later edits. Review the text diffs, select files and choose **Apply Selected**. Cancel leaves your files alone. A rename appears as a deletion and an addition. Select both to move the file. A script can show **Make executable** or **Remove execute permission** even if its text hasn’t changed.
 
-Pre merges independent edits and leaves conflicts and unsaved files alone. Save or resolve them locally and retrieve again. If the preview goes stale, reopen it. Pre remembers accepted versions on this device, so you can return for other files and newer edits. Staging, commits and pushes stay local.
+Pre merges independent edits and leaves conflicts and unsaved files alone. Save or resolve them locally and retrieve again. For a synced folder you can also select a conflicting file to take the host's version and discard yours. Files you retrieve from it count as synced. If the preview goes stale, reopen it. Pre remembers accepted versions on this device, so you can return for other files and newer edits. Staging, commits and pushes stay local.
 
 Private paths, links, Git LFS pointers, binary files and oversized changes are omitted. Check generated files before selecting them.

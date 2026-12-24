@@ -38,10 +38,9 @@ struct CloneRepositoryView: View {
                     } opened: { cloned in
                         model.refreshProjects()
                         if let project = model.library.projects.first(where: { $0.location == .appManaged(name: cloned.localURL.lastPathComponent) }) {
-                            var store = RunDestinationStore.load()
-                            store.setRemoteFolder(RemoteWorkspaceFolder(hostID: cloned.hostID, path: cloned.remotePath),
-                                                  for: project.id.value.uuidString)
-                            try? store.save()
+                            model.destinations.setRemoteFolder(RemoteWorkspaceFolder(hostID: cloned.hostID, path: cloned.remotePath),
+                                                               for: project.id.value.uuidString)
+                            try? model.destinations.save()
                             model.select(project.id)
                             opened(project.id)
                         }

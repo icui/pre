@@ -91,7 +91,8 @@ import Testing
             case .approve(let preview): "approve " + preview.untracked.joined(separator: " ")
             case .files(let files): "files " + files.joined(separator: " ")
             case .secrets(let findings): "secrets " + findings.map(\.version.path).joined(separator: " ")
-            case .hostChanges(let changes, _): "host " + changes.files.joined(separator: " ")
+            case .hostChanges(let changes, _, let isPaused):
+                "host " + changes.files.map { $0.path + ($0.isConflict ? "!" : "") }.joined(separator: " ") + (isPaused ? " paused" : "")
             }
         }
 
@@ -159,40 +160,230 @@ import Testing
         #expect(other.path != first.path && read(other.path + "/a.txt") == "a2\n")
     }
 
-    @Test func hostEditsPauseEverythingUntilReplaced() async throws {
+    private func keepingHostChanges(_ s: Setup) { s.answer { if case .hostChanges = $0 { nil } else { [] } } }
+
+    @Test func filesChangedOnlyOnTheHostStay() async throws {
+        let s = try await Setup(files: ["a.txt": "a\n", "b.txt": "b\n", "gone.txt": "g\n"])
+        defer { s.end() }
+        s.answer { _ in [] }
+        let path = try await s.run().path
+        try s.write("host\n", "a.txt", at: path)
+        try s.write("made there\n", "new.txt", at: path)
+        try FileManager.default.removeItem(atPath: path + "/gone.txt")
+        for text in ["local 1\n", "local 2\n"] {
+            try s.write(text, "b.txt")
+            // Commits here don't matter to files only the host changed.
+            try await s.git("commit", "--quiet", "-am", "more")
+            _ = try await s.run()
+            #expect(read(path + "/a.txt") == "host\n" && read(path + "/new.txt") == "made there\n" && read(path + "/gone.txt") == nil)
+            #expect(read(path + "/b.txt") == text)
+            #expect(s.record.changes?.files.map(\.path) == ["a.txt", "gone.txt", "new.txt"] && s.record.changes?.conflicts == 0)
+        }
+        #expect(s.asked == ["approve "] && s.record.pending == nil)
+        #expect(try await s.run(.terminal).notice == nil)
+
+        // The host menu lists them, and one can be replaced.
+        s.answer { if case .hostChanges = $0 { ["new.txt"] } else { nil } }
+        #expect(await s.sync.syncNow(s.repo, on: s.host, showingChanges: true) == nil)
+        #expect(s.asked.last == "host a.txt gone.txt new.txt" && s.asked.count == 2)
+        #expect(read(path + "/new.txt") == nil && read(path + "/a.txt") == "host\n")
+
+        // The same edit made here leaves nothing to keep.
+        try s.write("host\n", "a.txt")
+        try FileManager.default.removeItem(at: s.repo.appending(path: "gone.txt"))
+        _ = try await s.run()
+        #expect(s.record.changes == nil && s.asked.count == 2)
+    }
+
+    @Test func whatIsStagedOnTheHostStaysStaged() async throws {
+        let s = try await Setup(files: ["a.txt": "a\n", "b.txt": "b\n", "c.txt": "c\n", "gone.txt": "g\n"])
+        defer { s.end() }
+        s.answer { _ in [] }
+        let path = try await s.run().path
+        try s.write("host\n", "a.txt", at: path)
+        try s.write("made there\n", "new.txt", at: path)
+        try s.write("not staged\n", "c.txt", at: path)
+        try await s.git("add", "a.txt", "new.txt", at: path)
+        try await s.git("rm", "--quiet", "gone.txt", at: path)
+        let staged = "M  a.txt\n M c.txt\nD  gone.txt\nA  new.txt"
+        for text in ["local 1\n", "local 2\n"] {
+            try s.write(text, "b.txt")
+            try await s.git("commit", "--quiet", "-am", "more")
+            _ = try await s.run()
+            #expect(try await s.git("status", "--porcelain", at: path) == staged && read(path + "/b.txt") == text)
+        }
+
+        // Edited again after staging: both versions stay.
+        try s.write("host again\n", "a.txt", at: path)
+        _ = try await s.run()
+        #expect(try await s.git("show", ":a.txt", at: path) == "host" && read(path + "/a.txt") == "host again\n")
+        #expect(s.asked == ["approve "] && s.record.pending == nil)
+
+        // The whole replacement still clears it.
+        s.answer { if case .hostChanges(let changes, _, _) = $0 { changes.files.map(\.path) } else { nil } }
+        #expect(await s.sync.syncNow(s.repo, on: s.host, showingChanges: true) == nil)
+        #expect(try await s.git("status", "--porcelain", at: path).isEmpty && read(path + "/a.txt") == "a\n")
+    }
+
+    @Test func aTaskKnowsEveryFileTheHostChanged() async throws {
+        let count = HostChanges.listed + 5
+        let s = try await Setup(files: Dictionary(uniqueKeysWithValues: (0..<count).map { ("f\($0).txt", "a\n") }))
+        defer { s.end() }
+        s.answer { _ in [] }
+        let path = try await s.run().path
+        for index in 0..<count { try s.write("host\n", "f\(index).txt", at: path) }
+        let ready = try await s.sync.ready(.syncedFolder, for: s.repo, on: s.host, purpose: .task("Build"))
+        ready.connection.close()
+        #expect(ready.hostFiles.count == count && s.record.changes?.files.count == HostChanges.listed)
+    }
+
+    @Test func filesChangedOnBothSidesWaitForAChoice() async throws {
         let s = try await Setup(files: ["a.txt": "a\n", "b.txt": "b\n"])
         defer { s.end() }
         s.answer { _ in [] }
         let path = try await s.run().path
         try s.write("host\n", "a.txt", at: path)
-        try s.write("local\n", "b.txt")
-        s.answer { if case .hostChanges = $0 { nil } else { [] } }
+        try s.write("mine\n", "a.txt")
+        try s.write("b2\n", "b.txt")
+        keepingHostChanges(s)
+        // The task doesn't run, neither side is lost and the other file goes.
         #expect(try await s.isPaused())
-        #expect(s.asked.last == "host a.txt" && s.record.pending?.contains("1 file changed on the host") == true)
-        #expect(read(path + "/a.txt") == "host\n" && read(path + "/b.txt") == "b\n")
+        #expect(s.asked.last == "host a.txt!" && s.record.pending == nil)
+        #expect(read(path + "/a.txt") == "host\n" && read(path + "/b.txt") == "b2\n")
+        #expect(try String(contentsOf: s.repo.appending(path: "a.txt"), encoding: .utf8) == "mine\n")
 
-        // A terminal still opens there, saying why it's behind.
-        let shell = try await s.run(.terminal)
-        #expect(shell.path == path && shell.notice?.contains("1 file changed on the host") == true)
-
-        // The same edit made here isn't a conflict.
-        try s.write("host\n", "a.txt")
+        // It's still a conflict after another sync, and a terminal says so without asking.
+        try s.write("b3\n", "b.txt")
         let asked = s.asked.count
+        let shell = try await s.run(.terminal)
+        #expect(shell.notice?.contains("1 file changed both here and on the host") == true && s.asked.count == asked)
+        #expect(read(path + "/b.txt") == "b3\n" && s.record.changes?.conflicts == 1)
+        // Run with the host's version.
+        s.answer { _ in [] }
         _ = try await s.run()
-        #expect(s.asked.count == asked && read(path + "/b.txt") == "local\n" && s.record.pending == nil)
+        #expect(read(path + "/a.txt") == "host\n")
 
-        // Replacing what was shown is refused once more changed: it asks again with the new state.
-        try s.write("host again\n", "a.txt", at: path)
+        // A local commit meanwhile pauses the whole folder until it's settled.
+        try s.write("b4\n", "b.txt")
+        try await s.git("commit", "--quiet", "-am", "both")
+        keepingHostChanges(s)
+        #expect(try await s.isPaused())
+        #expect(s.asked.last == "host a.txt! paused" && s.record.pending != nil && read(path + "/b.txt") == "b3\n")
+
+        // Replacing is refused for a version nobody saw.
         var shown = 0
         s.answer { kind in
             guard case .hostChanges = kind else { return [] }
             shown += 1
-            if shown == 1 { try? s.write("and more\n", "new.txt", at: path) }
-            return []
+            if shown == 1 { try? s.write("host again\n", "a.txt", at: path) }
+            return ["a.txt"]
         }
         _ = try await s.run()
-        #expect(shown == 2 && s.asked.last == "host a.txt new.txt")
-        #expect(read(path + "/a.txt") == "host\n" && read(path + "/new.txt") == nil)
+        #expect(shown == 2 && s.record.changes == nil && s.record.pending == nil)
+        #expect(read(path + "/a.txt") == "mine\n" && read(path + "/b.txt") == "b4\n")
+        #expect(try await s.git("rev-parse", "HEAD", at: path) == s.git("rev-parse", "HEAD"))
+    }
+
+    @Test func filesAndFoldersInEachOthersWayPause() async throws {
+        let s = try await Setup(files: ["a.txt": "a\n", ".gitignore": "out\n"])
+        defer { s.end() }
+        s.answer { _ in [] }
+        let path = try await s.run().path
+        try s.write("host\n", "thing/inside.txt", at: path)
+        try s.write("local\n", "thing")
+        try await s.git("add", "thing")
+        keepingHostChanges(s)
+        #expect(try await s.isPaused())
+        #expect(s.asked.last?.hasSuffix("paused") == true && read(path + "/thing/inside.txt") == "host\n")
+        s.answer { _ in [] }
+        _ = try await s.run()
+        #expect(read(path + "/thing") == "local\n")
+    }
+
+    @Test func retrievedChangesCountAsSynced() async throws {
+        let s = try await Setup(files: ["a.txt": "1\n2\n3\n", "b.txt": "b\n", "gone.txt": "g\n"])
+        defer { s.end() }
+        s.answer { _ in [] }
+        let path = try await s.run().path
+        try s.write("host\n2\n3\n", "a.txt", at: path)
+        try s.write("host\n", "b.txt", at: path)
+        try s.write("made there\n", "new.txt", at: path)
+        try FileManager.default.removeItem(atPath: path + "/gone.txt")
+        try s.write("1\n2\nmine\n", "a.txt")
+        try s.write("mine\n", "b.txt")
+        let background = try await s.sync.ready(.syncedFolder, for: s.repo, on: s.host, purpose: .background)
+        background.connection.close()
+        #expect(Set(background.hostFiles) == ["a.txt", "b.txt", "gone.txt", "new.txt"] && s.asked.count == 1)
+
+        await s.sync.retrieve(s.repo, from: s.host)
+        let retrieval = try #require(s.sync.retrieval)
+        let latest = try await retrieval.source.changes(retrieval.folder.id, run: nil)
+        let review = try ChangeRetrieval(result: latest, root: s.repo, drafts: [:], key: "k", position: 0, offersTheirs: true,
+                                         storage: URL(fileURLWithPath: s.home + "/ledger"))
+        #expect(review.items.filter { $0.caution != nil }.map(\.id) == ["b.txt"] && review.items.allSatisfy { $0.warning == nil })
+        var applied: [String: String] = [:]
+        try review.apply(Set(review.items.map(\.id)), latest: latest, drafts: [:]) { applied[$0] = $1 }
+        await s.sync.noteRetrieved(applied, for: s.repo, from: s.host)
+
+        for folder in [path, s.repo.path] {
+            #expect(read(folder + "/a.txt") == "host\n2\nmine\n" && read(folder + "/b.txt") == "host\n")
+            #expect(read(folder + "/new.txt") == "made there\n" && read(folder + "/gone.txt") == nil)
+        }
+        #expect(s.record.changes == nil && s.record.settled.isEmpty && s.asked.count == 1)
+        try s.write("edited here\n", "new.txt")
+        _ = try await s.run()
+        #expect(read(path + "/new.txt") == "edited here\n" && s.asked.count == 1)
+    }
+
+    @Test func aRetrievedSecretIsNotDeletedOnTheHost() async throws {
+        let s = try await Setup(files: ["a.txt": "a\n"])
+        defer { s.end() }
+        s.answer { _ in [] }
+        let path = try await s.run().path
+        try s.write("K=1\n", ".env", at: path)
+        _ = try await s.run()
+        let version = try #require(s.record.changes?.files.first?.version)
+        try s.write("K=1\n", ".env")
+        await s.sync.noteRetrieved([".env": version], for: s.repo, from: s.host)
+        #expect(read(path + "/.env") == "K=1\n" && s.record.held == [".env"])
+    }
+
+    @Test func aHostFolderIsUsedAsItIs() async throws {
+        let s = try await Setup(files: ["a.txt": "a\n"])
+        defer { s.end() }
+        let own = s.home + "/own"
+        try await s.git("clone", "--quiet", s.repo.path, own)
+        try await s.git("switch", "--quiet", "-c", "work", at: own)
+        try s.write("host\n", "a.txt", at: own)
+        try await s.git("add", "a.txt", at: own)
+        let before = try await s.git("status", "--porcelain=v2", "--branch", at: own)
+        let connection = try await s.sync.connect(s.repo, to: s.host)
+        defer { connection.close() }
+        #expect(try await connection.branch(of: own) == "work")
+        #expect(try await connection.branch(of: s.home) == nil)
+        let spec = RemoteTaskSpec(label: "Look", command: "cat a.txt; pwd > ran.log", shell: true)
+        let record = try await RemoteTask.start(inDirectory: own, spec: spec, command: "cat", host: s.host, over: connection)
+        #expect(record.place == .hostFolder && record.worktreePath.hasSuffix(own) && record.baselineSnapshot == nil)
+        for _ in 0..<200 where read(own + "/ran.log") == nil { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(read(own + "/ran.log")?.hasSuffix("/own\n") == true)
+        try FileManager.default.removeItem(atPath: own + "/ran.log")
+        #expect(try await s.git("status", "--porcelain=v2", "--branch", at: own) == before && s.asked.isEmpty)
+        await #expect(throws: HostConnectionError.self) { _ = try await connection.startTask(inDirectory: s.home + "/none", task: spec) }
+    }
+
+    @Test func removingASyncedFolderKeepsHostEdits() async throws {
+        let s = try await Setup(files: ["a.txt": "a\n"])
+        defer { s.end() }
+        s.answer { _ in [] }
+        let path = try await s.run().path
+        // `s.host` isn't in the scratch host list, so ask by project.
+        let project = try HostProjectIDs.identity(for: s.repo, in: URL(fileURLWithPath: s.home + "/support/projects.json"))
+        try s.write("host\n", "a.txt", at: path)
+        await #expect(throws: (any Error).self) { try await s.sync.removeSyncedFolder(of: project, on: s.host) }
+        #expect(read(path + "/a.txt") == "host\n" && s.record.approved)
+        try s.write("a\n", "a.txt", at: path)
+        try await s.sync.removeSyncedFolder(of: project, on: s.host)
+        #expect(!FileManager.default.fileExists(atPath: path) && !s.record.approved)
     }
 
     @Test func hostCommitsAndBranchesPause() async throws {
@@ -200,7 +391,7 @@ import Testing
         defer { s.end() }
         s.answer { _ in [] }
         let path = try await s.run().path
-        s.answer { if case .hostChanges = $0 { nil } else { [] } }
+        keepingHostChanges(s)
 
         try await s.git("switch", "--quiet", "-c", "fix", at: path)
         #expect(try await s.isPaused())
@@ -213,19 +404,28 @@ import Testing
         #expect(read(path + "/a.txt") == "a\n" && s.record.pending == nil)
         #expect(try await s.git("show", "fix:a.txt", at: path) == "committed")
 
+        // An unfinished merge pauses too, and replacing ends it.
+        keepingHostChanges(s)
+        try await s.git("merge", "--quiet", "--no-commit", "--no-ff", "fix", at: path)
+        #expect(try await s.isPaused())
+        s.answer { _ in [] }
+        _ = try await s.run()
+        #expect(read(path + "/a.txt") == "a\n")
+        #expect(try await s.git("status", "--porcelain", at: path).isEmpty)
+
         // A file ignored there, which Git would never list, isn't written over either.
         try s.write("host log\n", "run.log", at: path)
         try s.write("local log\n", "run.log")
         try await s.git("add", "-f", "run.log")
-        s.answer { if case .hostChanges = $0 { nil } else { [] } }
+        keepingHostChanges(s)
         #expect(try await s.isPaused())
-        #expect(s.asked.last == "host run.log" && read(path + "/run.log") == "host log\n")
+        #expect(s.asked.last == "host run.log!" && read(path + "/run.log") == "host log\n")
     }
 
     @Test func unsavedTextIsReplacedByTheSavedVersion() async throws {
         let s = try await Setup(files: ["a.txt": "saved\n"])
         defer { s.end() }
-        s.answer { if case .hostChanges = $0 { nil } else { [] } }
+        keepingHostChanges(s)
         let path = try await s.run(drafts: ["a.txt": Data("draft\n".utf8)]).path
         #expect(read(path + "/a.txt") == "draft\n")
         _ = try await s.run()

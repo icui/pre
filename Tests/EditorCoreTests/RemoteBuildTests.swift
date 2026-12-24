@@ -299,11 +299,11 @@ struct RemoteBuildTests {
         let storeURL = URL(fileURLWithPath: home + "/HostTasks.json")
         var taskStore = HostTaskStore()
         let record1 = HostTaskRecord(hostID: UUID(), hostName: "nuc", instance: info1.instance, run: liveInfo.run,
-                                     worktreePath: prep1.path, label: "check", command: "cat file.txt")
+                                     worktreePath: prep1.path, label: "check", command: "cat file.txt", place: .worktree)
         taskStore.add(record1, for: "/tmp/proj")
         let rerun = ExecutionRun(id: ProcessRunID(), worktree: prep1.worktree, kind: .task)
         let record2 = HostTaskRecord(hostID: record1.hostID, hostName: "nuc", instance: info1.instance, run: rerun,
-                                     worktreePath: prep1.path, label: "check", command: "cat file.txt")
+                                     worktreePath: prep1.path, label: "check", command: "cat file.txt", place: .worktree)
         taskStore.remove(record1.run.id, for: "/tmp/proj")
         taskStore.add(record2, for: "/tmp/proj")
         try taskStore.save(to: storeURL)
@@ -410,7 +410,7 @@ struct RemoteBuildTests {
             // 1. First build: compiles both main.c and helper.c.
             let host = UUID()
             let p1 = try await connection.syncFolder(host: host, to: b1)
-            #expect(p1.blocked == nil)
+            #expect(p1.changes == nil)
             let run1 = try await connection.startTask(p1.worktree, task: RemoteTaskSpec(label: "make", command: "make"))
             let (out1, res1) = try await waitForFinish(connection, run: run1.run.id)
             #expect(res1 == .exited(0))
@@ -473,16 +473,16 @@ struct RemoteBuildTests {
             #expect(liveRes == .exited(0) && liveOut.contains("val=99"))
             #expect(try await remote("cat '\(pConcurrent.path)/helper.c'").contains("return 99"))
 
-            // 9. A host edit in the synced folder pauses the whole refresh before anything is written.
+            // 9. A host edit in the synced folder stays while other files go, until it's replaced.
             _ = try await remote("echo '// host' >> '\(p1.path)/main.c'")
             try Data("#include \"helper.h\"\nint helper_value(void) { return 43; }\n".utf8).write(to: repo.appending(path: "helper.c"))
             let b3 = try await GitTransfer.capture(try await GitTransfer.preview(workspace: repo))
             _ = try await connection.send(b3, project: name, root: repo)
-            let paused = try await connection.syncFolder(host: host, to: b3)
-            #expect(paused.blocked?.files == ["main.c"])
-            #expect(try await remote("cat '\(p1.path)/helper.c'").contains("return 42"))
-            let replaced = try await connection.syncFolder(host: host, to: b3, replacing: try #require(paused.blocked).revision)
-            #expect(replaced.blocked == nil && replaced.updated == 2)
+            let kept = try await connection.syncFolder(host: host, to: b3)
+            #expect(kept.changes?.files.map(\.path) == ["main.c"] && kept.changes?.conflicts == 0 && !kept.isPaused && kept.updated == 1)
+            #expect(try await remote("cat '\(p1.path)/main.c' '\(p1.path)/helper.c'").contains("// host"))
+            let replaced = try await connection.syncFolder(host: host, to: b3, replacing: .init(revision: try #require(kept.changes).revision))
+            #expect(replaced.changes == nil && replaced.updated == 1)
             #expect(try await remote("cat '\(p1.path)/main.c' '\(p1.path)/helper.c'").contains("return 43"))
             #expect(try await remote("ls '\(p1.path)/build'").contains("main.o"))
             let pClean = p1

@@ -138,7 +138,7 @@ enum RemoteBuildProbe {
             var state: String
             var remoteState: String?
             var worktreePath: String?
-            var usesSyncedFolder: Bool
+            var place: String?
             var output: String
             var problems: [Problem]
         }
@@ -184,7 +184,7 @@ enum RemoteBuildProbe {
                         state: "\(run.state)",
                         remoteState: model.remoteTaskStates[run.id].map { "\($0)" },
                         worktreePath: run.remoteWorktreePath,
-                        usesSyncedFolder: run.usesSyncedFolder,
+                        place: run.place?.rawValue,
                         output: output,
                         problems: probs
                     )
@@ -196,7 +196,7 @@ enum RemoteBuildProbe {
                 case .unconfirmedStop(let r)?: "unconfirmedStop:\(r.label)"
                 case nil: nil
                 }
-                let stalePrompt = model.staleDiagnosticPrompt.map { "\($0.displayPath):\($0.line):live=\($0.isLiveWorktree)" }
+                let stalePrompt = model.staleDiagnosticPrompt.map { "\($0.displayPath):\($0.line):live=\($0.livePlace != nil)" }
                 let gitHead = model.git?.status.oid.isEmpty == false ? model.git?.status.oid : nil
                 let gitModified = model.git?.status.changes.map(\.path).sorted() ?? []
                 let hostProjectID: String?
@@ -213,7 +213,7 @@ enum RemoteBuildProbe {
                     syncState: model.hostSync.flatMap { sync in
                         guard let root = model.workspace?.root, let host = hosts.selected else { return nil }
                         let record = sync.record(root: root, host: host.id)
-                        return (sync.activity[host.id] ?? HostSyncMenu.state(record)) + " held=" + record.held.joined(separator: ",")
+                        return (sync.activity[host.id] ?? HostSyncMenu.state(record)) + " changed=\(record.changes?.count ?? 0) held=" + record.held.joined(separator: ",")
                     },
                     activeEntry: model.area.activeEntry,
                     gitHead: gitHead,
@@ -235,7 +235,8 @@ enum RemoteBuildProbe {
         case .approve(let preview): "approve:" + preview.untracked.joined(separator: ",")
         case .files(let files): "files:" + files.joined(separator: ",")
         case .secrets(let findings): "secrets:" + findings.map(\.version.path).joined(separator: ",")
-        case .hostChanges(let changes, _): "hostChanges:" + changes.files.joined(separator: ",")
+        case .hostChanges(let changes, _, let isPaused):
+            "hostChanges:" + changes.files.map { $0.path + ($0.isConflict ? "!" : "") }.joined(separator: ",") + (isPaused ? " paused" : "")
         }
     }
 
@@ -286,6 +287,30 @@ enum RemoteBuildProbe {
         case "run":
             let label = words.count > 1 ? words[1] : "Check"
             if let task = model.tasksCatalog.task(labeled: label) { model.runTask(task) }
+        case "run_worktree":
+            if let task = model.tasksCatalog.task(labeled: words[1]) { model.runTask(task, in: .newWorktree) }
+        case "host_folder":
+            // `host_folder <path>` links and chooses it; without a path, back to the synced folder.
+            guard let host = hosts.selected, let project = model.selectedProject else { return }
+            if words.count > 1 {
+                model.destinations.setRemoteFolder(RemoteWorkspaceFolder(hostID: host.id, path: words[1]), for: project.value.uuidString)
+            }
+            model.useHostFolder(words.count > 1, on: host.id)
+        case "changes": if let host = hosts.selected { model.syncNow(on: host, showingChanges: true) }
+        case "retrieve":
+            // Applies one file as the sheet would.
+            #if canImport(PreGit)
+            guard let host = hosts.selected, let root = model.workspace?.root, let sync = model.hostSync else { return }
+            await sync.retrieve(root, from: host)
+            guard let retrieval = sync.retrieval else { return }
+            sync.retrieval = nil
+            let latest = try await retrieval.source.changes(retrieval.folder.id, run: nil)
+            let review = try ChangeRetrieval(result: latest, root: root, drafts: [:], key: "probe", position: 0, offersTheirs: true)
+            var applied: [String: String] = [:]
+            try review.apply([words[1]], latest: latest, drafts: [:]) { applied[$0] = $1 }
+            model.refreshContents()
+            await sync.noteRetrieved(applied, for: root, from: host)
+            #endif
         case "approve":
             if case .approve(let approval)? = model.taskPrompt {
                 model.taskPrompt = nil

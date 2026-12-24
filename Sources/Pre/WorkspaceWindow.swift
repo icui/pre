@@ -2887,7 +2887,7 @@ struct WorkspaceWindow: View {
         .focusedSceneObject(swipe.commandState)
         .sheet(item: $model.runProof) { RunProofSheet(proof: $0) }
         .sheet(item: $model.runOptions) { RunOptionsSheet(options: $0) }
-        .hostSyncReview(model.hostSync)
+        .hostSyncReview(model.hostSync, drafts: { model.unsavedDrafts(in: $0) }, onApply: { model.refreshGit(immediate: true) })
         .sheet(item: $model.terminalOptions) { TerminalOptionsSheet(options: $0) }
         // Selecting an entry opens it at its kind's default location.
         .onChange(of: model.selection) {

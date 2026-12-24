@@ -13,19 +13,9 @@ public struct HostTerminalRecord: Codable, Equatable, Sendable, Identifiable {
     public let run: ExecutionRun
     /// The folder it was opened in.
     public let path: String
-    public let place: Place
+    public let place: HostPlace
 
-    /// What kind of folder that is.
-    public enum Place: String, Codable, Sendable {
-        /// The workspace's synced folder, the default.
-        case syncedFolder
-        /// A separate copy.
-        case worktree
-        /// One of the host's own folders.
-        case hostFolder
-    }
-
-    public init(hostID: UUID, hostName: String, instance: UUID, run: ExecutionRun, path: String, place: Place) {
+    public init(hostID: UUID, hostName: String, instance: UUID, run: ExecutionRun, path: String, place: HostPlace) {
         self.hostID = hostID
         self.hostName = hostName
         self.instance = instance
@@ -122,7 +112,7 @@ public final class RemoteTerminal: ObservableObject {
     }
 
     /// Open a shell in `worktree` (the synced folder is one to the host) over `connection`. A lost reply is looked up, never repeated.
-    public static func start(in worktree: Worktree, path: String, place: HostTerminalRecord.Place, host: ExecutionHostProfile, over connection: HostConnection,
+    public static func start(in worktree: Worktree, path: String, place: HostPlace, host: ExecutionHostProfile, over connection: HostConnection,
                              columns: Int = 80, rows: Int = 24) async throws -> HostTerminalRecord {
         guard case .run(let info) = try await connection.performOnce(.startTerminal(worktree: worktree, columns: columns, rows: rows)),
               let instance = connection.info?.instance else { throw HostConnectionError.unexpected("startTerminal") }

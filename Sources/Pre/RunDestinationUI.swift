@@ -28,6 +28,16 @@ final class RunDestinations: ObservableObject {
         store.remoteFolder(for: FileNode.canonical(workspace).path)
     }
 
+    func chosenHostFolder(for workspace: URL) -> RemoteWorkspaceFolder? {
+        guard case .remote(let id, _) = preference(for: workspace).host else { return nil }
+        return store.chosenHostFolder(for: FileNode.canonical(workspace).path, on: id)
+    }
+
+    func startWorktree(at folder: URL, from mainCheckout: URL) {
+        store.startWorktree(at: folder, from: mainCheckout)
+        try? store.save()
+    }
+
     func setRemoteFolder(_ folder: RemoteWorkspaceFolder?, for workspace: URL) {
         store.setRemoteFolder(folder, for: FileNode.canonical(workspace).path)
         try? store.save()
@@ -46,6 +56,34 @@ extension WorkspaceWindowModel {
 
     var linkedRemoteFolder: RemoteWorkspaceFolder? {
         mainFolder.flatMap { RunDestinations.shared.remoteFolder(for: $0) }
+    }
+
+    /// The host's own folder this workspace works in, when that's chosen over the synced folder.
+    var chosenHostFolder: RemoteWorkspaceFolder? {
+        mainFolder.flatMap { RunDestinations.shared.chosenHostFolder(for: $0) }
+    }
+
+    /// Switch between the synced folder and the host's own.
+    func useHostFolder(_ use: Bool) {
+        guard let mainFolder, var folder = linkedRemoteFolder else { return }
+        folder.isChosen = use
+        RunDestinations.shared.setRemoteFolder(folder, for: mainFolder)
+        objectWillChange.send()
+        if use { refreshHostBranch() }
+    }
+
+    func refreshHostBranch() {
+        guard let mainFolder, let folder = chosenHostFolder else { return }
+        Task { await hostSync.refreshBranch(of: folder, for: mainFolder) }
+    }
+
+    /// Where `task`, or a terminal, goes unless a run says otherwise.
+    func runDestination(for task: TaskDefinition? = nil) -> RunDestination {
+        runDestinationPreference.destination(for: task, hostFolder: chosenHostFolder)
+    }
+
+    func runInNewWorktree(_ task: TaskDefinition) {
+        runTask(task, destination: RunDestination(host: runDestinationPreference.host, folder: .newWorktree))
     }
 
     /// The host this workspace's tasks and terminals run on, or nil for This Mac.
@@ -127,11 +165,11 @@ extension WorkspaceWindowModel {
     }
 
     /// Bring the synced folder on `host` up to date, for shells already open in it.
-    func syncNow(on host: ExecutionHostProfile) {
+    func syncNow(on host: ExecutionHostProfile, showingChanges: Bool = false) {
         guard let mainFolder else { return }
         Task { [weak self] in
             guard let self else { return }
-            let problem = await hostSync.syncNow(mainFolder, on: host)
+            let problem = await hostSync.syncNow(mainFolder, on: host, showingChanges: showingChanges)
             if git == nil { refreshGit(immediate: true) }
             if let problem { presentRunError(title: "Couldn’t Sync to \(host.name)", message: problem) }
         }
@@ -213,7 +251,7 @@ extension WorkspaceWindowModel {
 final class RunOptionsController: ObservableObject, Identifiable {
     enum Folder: Hashable {
         /// The workspace's folder, or its synced folder on a host.
-        case current, newWorktree, join(RunWorktree), joinRemote(id: String, path: String, label: String)
+        case current, newWorktree, join(RunWorktree), joinRemote(id: String, path: String, label: String), hostFolder(path: String)
     }
 
     weak var window: WorkspaceWindowModel?
@@ -221,7 +259,7 @@ final class RunOptionsController: ObservableObject, Identifiable {
     @Published var host: TaskHost {
         didSet {
             // A worktree to join is on the host chosen before.
-            if folder != .newWorktree { folder = .current }
+            if folder != .newWorktree { folder = defaultFolder }
             refreshRemoteWorktrees()
             refreshDetails()
         }
@@ -242,9 +280,23 @@ final class RunOptionsController: ObservableObject, Identifiable {
         taskLabel = task.label
         host = window.runDestinationPreference.host
         worktrees = window.runWorktrees
+        folder = task.runsInNewWorktree ? .newWorktree : defaultFolder
         refreshRemoteWorktrees()
         refreshDetails()
     }
+
+    /// The host's own folder, where one is linked on the chosen host.
+    var hostFolder: RemoteWorkspaceFolder? {
+        guard case .remote(let id, _) = host, let linked = window?.linkedRemoteFolder, linked.hostID == id else { return nil }
+        return linked
+    }
+
+    private var defaultFolder: Folder {
+        hostFolder.flatMap { $0.isChosen ? .hostFolder(path: $0.path) : nil } ?? .current
+    }
+
+    /// The host folder's branch, once known.
+    var hostBranch: String? { hostFolder.flatMap { window?.hostSync.branch(of: $0) } }
 
     var tasks: [TaskDefinition] { window?.tasksCatalog.tasks ?? [] }
 
@@ -254,6 +306,7 @@ final class RunOptionsController: ObservableObject, Identifiable {
         case .newWorktree: RunDestination(host: host, folder: .newWorktree)
         case .join(let record): RunDestination(host: host, folder: .join(record))
         case .joinRemote(let id, let path, let label): RunDestination(host: host, folder: .joinRemote(id: id, path: path, label: label))
+        case .hostFolder(let path): RunDestination(host: host, folder: .hostFolder(path: path))
         }
     }
 
@@ -306,6 +359,10 @@ final class RunOptionsController: ObservableObject, Identifiable {
                 if !Task.isCancelled { changedInputs = changed }
             case .joinRemote:
                 return
+            case .hostFolder:
+                guard let window, let mainFolder = window.mainFolder, let linked = hostFolder else { return }
+                await window.hostSync.refreshBranch(of: linked, for: mainFolder)
+                objectWillChange.send()
             }
         }
     }
@@ -381,6 +438,7 @@ struct RunOptionsSheet: View {
             }]
         } else {
             fresh.append(.init("Synced Folder", .current))
+            if let folder = options.hostFolder { fresh.append(.init("Host Folder", .hostFolder(path: folder.path))) }
             if options.window?.git != nil { fresh.append(.init("New Worktree", .newWorktree)) }
             return [fresh, options.remoteWorktrees.map { status in
                 .init("Join \(status.id.prefix(8)) · \(status.label) (\(status.summary))",
@@ -418,6 +476,9 @@ struct RunOptionsSheet: View {
                     joinDetails
                 case .joinRemote(let id, _, _):
                     Text("Runs in worktree \(id.prefix(8)) on \(options.host.displayName) as it is, without your latest edits.")
+                        .foregroundStyle(.secondary)
+                case .hostFolder:
+                    Text("Runs in the host’s own files\(options.hostBranch.map { ", now on \($0)" } ?? ""). Local edits aren’t sent to it.")
                         .foregroundStyle(.secondary)
                 }
             }
@@ -476,6 +537,13 @@ private struct RunOnMenuItems: View {
             Picker("Run on", selection: Binding(get: { preference.host }, set: { window.runDestinationPreference.host = $0 })) {
                 ForEach(window.runHosts, id: \.self) { Text($0.displayName).tag($0) }
             }
+            // Only for a workspace cloned from this host.
+            if case .remote(let id, _) = preference.host, let folder = window.linkedRemoteFolder, folder.hostID == id {
+                Picker("Folder", selection: Binding(get: { folder.isChosen }, set: { window.useHostFolder($0) })) {
+                    Text("Synced Folder").tag(false)
+                    Text("Host Folder").tag(true)
+                }
+            }
         }
     }
 }
@@ -497,10 +565,16 @@ private struct RunDestinationMenusItems: View {
 
     var body: some View {
         if window.mainFolder != nil {
-            let preference = window.runDestinationPreference
-            switch window.checkRunDestination(preference.destination) {
+            switch window.checkRunDestination(window.runDestination()) {
             case .ready(let text): Text("Runs on \(text)")
             case .unavailable(let reason): Text(reason)
+            }
+            if window.git != nil, !window.tasksCatalog.tasks.isEmpty {
+                Menu("Run in New Worktree") {
+                    ForEach(window.tasksCatalog.tasks, id: \.label) { task in
+                        Button(task.label) { window.runInNewWorktree(task) }
+                    }
+                }
             }
             Button("Run Task with Options…") { window.showRunOptions() }
                 .disabled(window.tasksCatalog.tasks.isEmpty)
