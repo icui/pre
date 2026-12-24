@@ -205,8 +205,6 @@ final class WorkspaceWindowModel: ObservableObject {
     static let localHost = Identity<ExecutionHost>()
     /// The main folder as a local workspace: browsing and its identity never go through `execution`.
     private(set) var localWorkspace: LocalWorkspace?
-    /// Temporary step 38 proof sheet (Prototype › Localhost Run Proof).
-    @Published var runProof: RunProofController?
     /// Run with Options (step 37).
     @Published var runOptions: RunOptionsController?
     /// Keeps this workspace's synced folders on hosts up to date.
@@ -2885,7 +2883,6 @@ struct WorkspaceWindow: View {
         .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         .focusedSceneObject(model)
         .focusedSceneObject(swipe.commandState)
-        .sheet(item: $model.runProof) { RunProofSheet(proof: $0) }
         .sheet(item: $model.runOptions) { RunOptionsSheet(options: $0) }
         .hostSyncReview(model.hostSync, drafts: { model.unsavedDrafts(in: $0) }, onApply: { model.refreshGit(immediate: true) })
         .sheet(item: $model.terminalOptions) { TerminalOptionsSheet(options: $0) }

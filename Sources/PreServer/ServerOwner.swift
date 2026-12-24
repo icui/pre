@@ -20,9 +20,10 @@ public final class ServerOwner {
     public var onRetire: (() -> Void)?
     /// Git operations and result captures in flight; they count as work, so `retire` refuses.
     private var pendingWork = 0
-    /// Runs whose result was captured and not yet fetched; they keep the owner from retiring.
-    private var unfetched: Set<ProcessRunID> = []
-    /// Finished runs whose client already received completion and won't call `retrieve`.
+    /// Finished runs whose outcome no client has seen. Output and exit status live only in this
+    /// process, so these keep it from retiring.
+    private var unseen: Set<ProcessRunID> = []
+    /// Runs whose client saw them finish, or closed them before they did.
     private var acknowledged: Set<ProcessRunID> = []
     private let expectedUID: uid_t
     private let sessionTimeout: Duration
@@ -73,8 +74,6 @@ public final class ServerOwner {
     private var preparing: Set<Identity<Worktree>> = []
     /// The latest sync of each workspace's synced folder, while it runs.
     private var syncing: [Identity<Workspace>: Task<SyncedFolder, Error>] = [:]
-    /// Result capture, started on the host when a run ends whether or not anyone is attached.
-    private var captures: [ProcessRunID: Task<CommitID, Error>] = [:]
     private let log: (String) -> Void
 
     private struct Checkout {
@@ -166,7 +165,7 @@ public final class ServerOwner {
         }.count
         return OwnerStatus(release: release, version: ServerProtocol.serverVersion, protocolVersion: ServerProtocol.version,
                            pid: getpid(), activeRuns: active, sessions: sessions,
-                           pendingWork: pendingWork, unfetchedResults: unfetched.count)
+                           pendingWork: pendingWork, unfetchedResults: unseen.count)
     }
 
     private func listen() {
@@ -344,20 +343,6 @@ public final class ServerOwner {
             return .run(info: try await startDirectoryTask(directory, in: workspace, task: task))
         case .folderBranch(let directory):
             return .branch(name: await store.branch(of: try hostFolder(directory)))
-        case .retrieve(let id):
-            _ = try authorized(id, in: workspace)
-            guard let capture = captures[id], let startSnapshot = runStartSnapshots[id] else {
-                throw ServerFailure.noResult(message: "the run has not finished")
-            }
-            let result: CommitID
-            do { result = try await capture.value } catch { throw ServerFailure.noResult(message: String(describing: error)) }
-            let bundle = try await store.bundle(result: result, run: id, snapshot: startSnapshot, in: workspace)
-            // Fetched, or too large for this path to ever deliver: either way it no longer holds the owner.
-            unfetched.remove(id)
-            guard bundle.count <= 2 * ServerProtocol.maxChunk else {
-                throw ServerFailure.noResult(message: "the result is larger than this early transfer path allows")
-            }
-            return .result(RunResult(snapshot: startSnapshot, result: result, bundle: bundle))
         case .startTerminal(let worktree, let columns, let rows):
             guard worktree.workspace == workspace else { throw ServerFailure.wrongWorkspace }
             let path = try await store.verifiedPath(worktree)
@@ -387,8 +372,8 @@ public final class ServerOwner {
         }
     }
 
-    /// A worktree that was removed or promoted takes no new runs. One whose run ended keeps its
-    /// snapshot here, so that run's captured result can still be fetched.
+    /// A worktree that was removed or promoted takes no new runs. One that already
+    /// ran keeps its entry.
     private func forgetCheckout(_ id: String) {
         for (key, checkout) in checkouts where key.value.uuidString.lowercased() == id {
             if !runs.values.contains(where: { $0.worktree == checkout.tree }) { checkouts[key] = nil }
@@ -438,7 +423,7 @@ public final class ServerOwner {
             let info = try startDirectoryTerminal(try hostFolder(directory), in: workspace, columns: columns, rows: rows)
             return .run(info: info)
         case .beginClone, .haves, .importSnapshot, .prepare, .syncedFolder, .syncFolder, .start, .startDirectoryTask, .folderBranch,
-             .retrieve, .startTerminal, .worktrees, .reviewWorktree, .keepWorktree, .removeWorktree, .promoteWorktree:
+             .startTerminal, .worktrees, .reviewWorktree, .keepWorktree, .removeWorktree, .promoteWorktree:
             throw ServerFailure.invalidRequest(message: "not a synchronous operation")
         case .runs:
             return .runs(list: runs.values.filter { $0.worktree.workspace == workspace }
@@ -474,7 +459,7 @@ public final class ServerOwner {
             let run = try authorized(id, in: workspace)
             if try service.result(id) != nil {
                 acknowledged.insert(id)
-                unfetched.remove(id)
+                unseen.remove(id)
                 if run.kind == .terminal {
                     service.close(id)
                     runs[id] = nil
@@ -674,7 +659,9 @@ public final class ServerOwner {
         let run = try service.start(id: ProcessRunID(), in: handle, kind: .task) { id, emit in
             hostTask.onOutput = { stream, bytes in emit(.output(stream, bytes)) }
             hostTask.onExit = { [weak self] outcome in
-                self?.tasks[id] = nil
+                guard let self else { return }
+                self.tasks[id] = nil
+                if !self.acknowledged.contains(id) { self.unseen.insert(id) }
                 emit(.finished(outcome))
             }
             return { hostTask.cancel() }
@@ -726,12 +713,12 @@ public final class ServerOwner {
             hostTask.onExit = { [weak self] outcome in
                 guard let self else { return }
                 self.tasks[id] = nil
-                // Capture starts before anyone hears the run finished, so `retrieve` always finds it.
+                // Capture starts whether or not anyone is attached, before anyone hears the run finished.
                 // It counts as work until done, so an upgrade can't cut it short.
                 self.pendingWork += 1
                 self.captureState[id] = .capturing
-                self.captures[id] = Task { [weak self] in
-                    guard let self else { throw CancellationError() }
+                Task { [weak self] in
+                    guard let self else { return }
                     defer { self.pendingWork -= 1 }
                     let result = await Result { try await self.store.capture(checkout: path, snapshot: startSnapshot, run: id,
                                                                             in: worktree.workspace) }
@@ -741,9 +728,7 @@ public final class ServerOwner {
                     case .success(let commit): self.captureState[id] = .ready(commit)
                     case .failure(let error): self.captureState[id] = .failed(String(describing: error))
                     }
-                    let commit = try result.get()
-                    if !self.acknowledged.contains(id) { self.unfetched.insert(id) }
-                    return commit
+                    if !self.acknowledged.contains(id) { self.unseen.insert(id) }
                 }
                 emit(.finished(outcome))
             }
@@ -862,7 +847,7 @@ extension ServerRequest.Operation {
     /// Operations that run Git and reply asynchronously.
     var isGitOperation: Bool {
         switch self {
-        case .beginClone, .haves, .importSnapshot, .prepare, .syncedFolder, .syncFolder, .start, .startDirectoryTask, .folderBranch, .retrieve, .startTerminal,
+        case .beginClone, .haves, .importSnapshot, .prepare, .syncedFolder, .syncFolder, .start, .startDirectoryTask, .folderBranch, .startTerminal,
              .worktrees, .reviewWorktree, .keepWorktree, .removeWorktree, .promoteWorktree: true
         default: false
         }

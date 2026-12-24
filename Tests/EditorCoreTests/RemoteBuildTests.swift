@@ -318,6 +318,16 @@ struct RemoteBuildTests {
         _ = try await rpc(c1, 6, .stop(run: liveInfo.run.id), instance: info1.instance)
         #expect(owner.status(asking: nil).unfetchedResults == 0)
 
+        // A task in a host folder captures no files, but its output holds the server until seen too.
+        guard case .run(let own) = try await rpc(c1, 7, .startDirectoryTask(directory: home, task: RemoteTaskSpec(argv: ["/bin/echo", "hi"])),
+                                                 instance: info1.instance) else {
+            Issue.record("directory start failed"); return
+        }
+        for _ in 0..<100 where owner.status(asking: nil).activeRuns > 0 { try await Task.sleep(for: .milliseconds(25)) }
+        #expect(owner.status(asking: nil).activeRuns == 0 && owner.status(asking: nil).unfetchedResults == 1)
+        _ = try await rpc(c1, 8, .stop(run: own.run.id), instance: info1.instance)
+        #expect(owner.status(asking: nil).unfetchedResults == 0)
+
         // 7. RemoteTask.stop() while offline returns an error instead of falsely succeeding.
         let offlineTask = RemoteTask(record2, initial: nil) {
             throw ServerConnectError.network("offline")

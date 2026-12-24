@@ -6,80 +6,69 @@ import Foundation
 /// branches, the live index and remotes are never changed; the baseline lives only under
 /// `refs/pre/snapshots/<commit>`.
 public enum GitTransfer {
-    /// One changed path, as `git diff --name-status` reports it (`R` with the old path).
-    public struct Change: Equatable, Hashable, Sendable {
-        public let status: String
-        public let path: String
-        public let from: String?
-
-        public init(status: String, path: String, from: String? = nil) {
-            self.status = status
-            self.path = path
-            self.from = from
-        }
-
-        public var description: String { from.map { "\($0) → \(path)" } ?? path }
-    }
-
-    /// Everything the person sees and approves before a transfer.
+    /// What a transfer would send, read again before every sync. `Summary` adds what only the
+    /// approval shows.
     public struct Preview: Equatable, Sendable {
         /// The repository root, which is what's sent even when the workspace is a folder inside it.
         public let root: URL
         public let workspace: URL
         public let head: CommitID?
         public let branch: String?
-        /// Commits reachable from HEAD: the history that's sent.
-        public let commits: Int
-        /// Of those, commits on no remote-tracking branch (never pushed, or no remote at all).
-        public let unpushed: Int
-        public let remotes: [String]
-        public let staged: [Change]
-        public let unstaged: [Change]
         /// Untracked, not ignored files the person may include.
         public let untracked: [String]
         /// Files with unsaved edits the person may include.
         public let drafts: [String]
-        /// Links in the working files whose targets are outside the repository.
-        public let externalLinks: [String]
         /// Why the repository can't be sent as it is. Nothing is sent while any remain.
         public let problems: [String]
+        /// The staged and working trees (tracked files only). Empty while there are conflicts.
         public let index: String
         public let tracked: String
-        public let state: SnapshotTransfer.RepositoryState?
 
-        public init(root: URL, workspace: URL, head: CommitID?, branch: String?, commits: Int, unpushed: Int,
-                    remotes: [String], staged: [Change], unstaged: [Change], untracked: [String],
-                    drafts: [String], externalLinks: [String], problems: [String],
-                    index: String, tracked: String, state: SnapshotTransfer.RepositoryState? = nil) {
+        public init(root: URL, workspace: URL, head: CommitID?, branch: String?, untracked: [String],
+                    drafts: [String], problems: [String], index: String, tracked: String) {
             self.root = root
             self.workspace = workspace
             self.head = head
             self.branch = branch
-            self.commits = commits
-            self.unpushed = unpushed
-            self.remotes = remotes
-            self.staged = staged
-            self.unstaged = unstaged
             self.untracked = untracked
             self.drafts = drafts
-            self.externalLinks = externalLinks
             self.problems = problems
             self.index = index
             self.tracked = tracked
-            self.state = state
         }
 
-        public var hasChanges: Bool { !staged.isEmpty || !unstaged.isEmpty }
         public var isOnlyPartOfRepository: Bool { FileNode.canonical(workspace).path != FileNode.canonical(root).path }
+    }
 
-        /// Cautions shown above the approval.
-        public var warnings: [String] {
+    /// What the first approval says about a preview. Reading it walks the history and every
+    /// tracked file, so later syncs skip it.
+    public struct Summary: Equatable, Sendable {
+        /// Commits reachable from HEAD: the history that's sent.
+        public let commits: Int
+        /// Of those, commits on no remote-tracking branch (never pushed, or no remote at all).
+        public let unpushed: Int
+        public let hasRemotes: Bool
+        /// Tracked files with staged or unstaged changes. A rename counts once.
+        public let changedFiles: Int
+        /// Links in the working files whose targets are outside the repository.
+        public let externalLinks: [String]
+
+        public init(commits: Int, unpushed: Int, hasRemotes: Bool, changedFiles: Int, externalLinks: [String]) {
+            self.commits = commits
+            self.unpushed = unpushed
+            self.hasRemotes = hasRemotes
+            self.changedFiles = changedFiles
+            self.externalLinks = externalLinks
+        }
+
+        /// Cautions shown above the approval of `preview`.
+        public func warnings(for preview: Preview) -> [String] {
             var warnings: [String] = []
             if commits > 0 {
                 warnings.append("The whole history reachable from HEAD is sent. Old commits can hold files that were deleted later, such as passwords or keys.")
             }
-            if isOnlyPartOfRepository {
-                warnings.append("This workspace is part of a larger repository. Files outside \(workspace.lastPathComponent) are sent too.")
+            if preview.isOnlyPartOfRepository {
+                warnings.append("This workspace is part of a larger repository. Files outside \(preview.workspace.lastPathComponent) are sent too.")
             }
             if !externalLinks.isEmpty {
                 let names = externalLinks.prefix(3).joined(separator: ", ") + (externalLinks.count > 3 ? "…" : "")
@@ -135,7 +124,6 @@ public enum GitTransfer {
     public static func preview(workspace: URL, drafts: [String] = []) async throws -> Preview {
         let root = try await repositoryRoot(workspace)
         let head = try await GitSnapshot.head(root)
-        let base = try await GitSnapshot.headOrEmptyTree(head, root: root)
         let r = root.path
         let git = GitSnapshot.runner
 
@@ -170,25 +158,28 @@ public enum GitTransfer {
         }
 
         var index = "", tracked = ""
-        var staged: [Change] = [], unstaged: [Change] = []
         if unmerged.isEmpty {
             let trees = try await GitBaselines.trees(at: r, head: head, untracked: .none, git: git)
             index = trees.index
             tracked = trees.working
-            staged = try await changes(from: base, to: index, root: root)
-            unstaged = try await changes(from: index, to: tracked, root: root)
         }
-        let commits = head == nil ? 0 : Int(try await git.text(["rev-list", "--count", "HEAD"], in: r)) ?? 0
-        let unpushed = head == nil ? 0 : Int(try await git.text(["rev-list", "--count", "HEAD", "--not", "--remotes"], in: r)) ?? 0
-        let remotes = try await git.text(["remote"], in: r).split(separator: "\n").map(String.init)
         let untracked = try await git.text(["ls-files", "--others", "--exclude-standard", "-z"], in: r)
             .split(separator: "\0").map(String.init).filter { !GitSnapshot.isPrivate($0) }
-        let links = tracked.isEmpty ? [] : try await externalLinks(tree: tracked, root: root)
         return Preview(root: root, workspace: workspace, head: head, branch: await GitSnapshot.branch(root),
-                       commits: commits, unpushed: unpushed, remotes: remotes, staged: staged, unstaged: unstaged,
                        untracked: untracked, drafts: await GitSnapshot.sendableDrafts(drafts, root: root).sorted(),
-                       externalLinks: links, problems: problems, index: index, tracked: tracked,
-                       state: try await SnapshotTransfer.state(root))
+                       problems: problems, index: index, tracked: tracked)
+    }
+
+    /// What the first approval shows about `preview`, which has no problems.
+    public static func summary(of preview: Preview) async throws -> Summary {
+        let root = preview.root, r = root.path, git = GitSnapshot.runner
+        let base = try await GitSnapshot.headOrEmptyTree(preview.head, root: root)
+        let changed = try await changedPaths(from: base, to: preview.index, root: root)
+            .union(changedPaths(from: preview.index, to: preview.tracked, root: root))
+        let commits = preview.head == nil ? 0 : Int(try await git.text(["rev-list", "--count", "HEAD"], in: r)) ?? 0
+        let unpushed = preview.head == nil ? 0 : Int(try await git.text(["rev-list", "--count", "HEAD", "--not", "--remotes"], in: r)) ?? 0
+        return Summary(commits: commits, unpushed: unpushed, hasRemotes: try await !git.text(["remote"], in: r).isEmpty,
+                       changedFiles: changed.count, externalLinks: try await externalLinks(tree: preview.tracked, root: root))
     }
 
     /// The top folder of the repository holding `folder`.
@@ -256,23 +247,10 @@ public enum GitTransfer {
 
     // MARK: Helpers
 
-    private static func changes(from: String, to: String, root: URL) async throws -> [Change] {
-        let fields = try await GitSnapshot.git(["diff-tree", "-r", "-z", "-M", "--name-status", from, to], in: root)
-            .split(separator: "\0", omittingEmptySubsequences: false).map(String.init)
-        var changes: [Change] = []
-        var index = 0
-        while index + 1 < fields.count, !fields[index].isEmpty {
-            let status = String(fields[index].prefix(1))
-            if status == "R" || status == "C", index + 2 < fields.count {
-                changes.append(Change(status: status, path: fields[index + 2], from: fields[index + 1]))
-                index += 3
-            } else {
-                changes.append(Change(status: status, path: fields[index + 1]))
-                index += 2
-            }
-        }
-        // Tracked changes are shown as they'll be sent; the repository's `.pre/` is already reset.
-        return changes
+    /// Changed paths, with a rename under its new name only.
+    private static func changedPaths(from: String, to: String, root: URL) async throws -> Set<String> {
+        Set(try await GitSnapshot.git(["diff-tree", "-r", "-z", "-M", "--name-only", from, to], in: root)
+            .split(separator: "\0").map(String.init))
     }
 
     /// Links in `tree` whose target, read from disk, resolves outside the repository.

@@ -67,7 +67,7 @@ enum TerminalProbe {
             hosts.select(host.id)
             model.newHostTerminal(on: host)
             for _ in 0..<200 where model.hostSync?.review == nil { try await Task.sleep(for: .milliseconds(100)) }
-            guard let review = model.hostSync?.review, case .approve(let preview) = review.kind else { return }
+            guard let review = model.hostSync?.review, case .approve(let preview, _) = review.kind else { return }
             review.selected = Set(preview.untracked)
             review.finish(true)
             #endif

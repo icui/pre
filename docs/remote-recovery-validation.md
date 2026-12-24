@@ -27,7 +27,7 @@ The same Mac and workload used the trusted `nuc` SSH alias to reach an x86_64 Li
 
 Linux accepts transfers but advertises no task execution. For run timing, each direction of a fresh SSH connection to the Mac traveled out and back through `cat` over a warm SSH connection to Linux. The extra channel setup and network round trips increased reconnect time from about 105 ms on loopback. All samples were below two seconds. These measurements exclude outage detection and do not establish direct Linux run latency.
 
-After packaging, run `PRE_LIVE_HOSTS=1 timeout 180 scripts/test.sh --filter lanPreparationReply` for Linux transfers and `python3 scripts/verify-recovery-relay.py` for the relay. Both accept `PRE_LIVE_ALIAS` for a trusted test host. The transfer check needs Python 3 on that host. Both passed the fourth repeated-disconnect trial. No disposable projects remained.
+After packaging, run `PRE_LIVE_HOSTS=1 timeout 180 scripts/test.sh --filter lanPreparationReply` for Linux transfers. It accepts `PRE_LIVE_ALIAS` for a trusted test host. The relay script was removed once direct Linux runs could be measured (below). The transfer check needs Python 3 on that host. Both passed the fourth repeated-disconnect trial. No disposable projects remained.
 
 `timeout 180 scripts/test.sh --filter 'PreServerTests|ExecutionServiceTests'` passed 12 tests covering independent cursors and results in one worktree, expired output with retained results, rejected foreign identities, duplicate operation IDs and owner restart. Repeat direct run timings with the terminal, task and fixture agent integrations in their steps and real workloads in step 32.
 

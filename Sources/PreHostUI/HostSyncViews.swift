@@ -78,7 +78,7 @@ struct HostSyncReviewSheet: View {
     private var title: String {
         switch review.kind {
         case .initialize(let folder): "\(folder.lastPathComponent) Isn’t a Git Repository"
-        case .approve(let preview): "Keep \(preview.root.lastPathComponent) Synced to \(review.host)?"
+        case .approve(let preview, _): "Keep \(preview.root.lastPathComponent) Synced to \(review.host)?"
         case .files: "New Files Not Sent to \(review.host)"
         case .hostChanges: "Files Changed on \(review.host)"
         }
@@ -113,7 +113,7 @@ struct HostSyncReviewSheet: View {
         switch review.kind {
         case .initialize:
             text("Hosts get Git copies of a project, never folders. Initialize Git here to continue. Nothing is committed.")
-        case .approve(let preview): approval(preview)
+        case .approve(let preview, let summary): approval(preview, summary)
         case .files(let files):
             text(review.task.map { "“\($0)” won’t see these files unless you allow them. Selected files keep syncing as they change. You can allow skipped files later from the host menu." }
                  ?? "Allowed files are sent from now on, as they change.")
@@ -134,11 +134,11 @@ struct HostSyncReviewSheet: View {
         }
     }
 
-    @ViewBuilder private func approval(_ preview: GitTransfer.Preview) -> some View {
+    @ViewBuilder private func approval(_ preview: GitTransfer.Preview, _ summary: GitTransfer.Summary) -> some View {
         text("Tasks and terminals on \(review.host) use a folder there that follows your saved files. Pre updates it as you save while connected, before each task and when you open a terminal, without asking again. "
              + "Changes made on the host never come back by themselves.")
-        text(history(preview) + " Tracked changes, staged files and future commits sync automatically, even if they contain secrets. Ignored untracked files and .pre stay private. Your branches, index and remotes stay as they are.")
-        ForEach(preview.warnings, id: \.self) { warning in
+        text(history(preview, summary) + " Tracked changes, staged files and future commits sync automatically, even if they contain secrets. Ignored untracked files and .pre stay private. Your branches, index and remotes stay as they are.")
+        ForEach(summary.warnings(for: preview), id: \.self) { warning in
             Label(warning, systemImage: "exclamationmark.triangle").foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
         }
         if !preview.untracked.isEmpty {
@@ -147,10 +147,10 @@ struct HostSyncReviewSheet: View {
         }
     }
 
-    private func history(_ preview: GitTransfer.Preview) -> String {
-        let changed = Set((preview.staged + preview.unstaged).map(\.path)).count
-        let commits = preview.commits == 0 ? "no commits yet"
-            : (preview.commits == 1 ? "1 commit" : "\(preview.commits) commits") + (preview.unpushed > 0 && !preview.remotes.isEmpty ? ", \(preview.unpushed) not pushed" : "")
+    private func history(_ preview: GitTransfer.Preview, _ summary: GitTransfer.Summary) -> String {
+        let changed = summary.changedFiles
+        let commits = summary.commits == 0 ? "no commits yet"
+            : (summary.commits == 1 ? "1 commit" : "\(summary.commits) commits") + (summary.unpushed > 0 && summary.hasRemotes ? ", \(summary.unpushed) not pushed" : "")
         return "Sends \(preview.branch ?? "a detached HEAD") (\(commits)) with \(changed == 0 ? "no uncommitted changes" : changed == 1 ? "1 changed file" : "\(changed) changed files")."
     }
 

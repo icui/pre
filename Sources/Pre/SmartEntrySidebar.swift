@@ -17,12 +17,9 @@ struct SmartEntrySidebar: View {
     @Binding var selection: SmartEntry.ID?
     let swipe: SwipeController
     @EnvironmentObject private var window: WorkspaceWindowModel
-    @AppStorage(SidebarSeparator.defaultsKey) private var separatorName = SidebarSeparator.gapLine.rawValue
     /// Not observed here: the line's position changes every frame while scrolling, and only
     /// the line overlay should redraw then, not the list.
     @StateObject private var lineGeometry = SeparatorLineGeometry()
-
-    private var separator: SidebarSeparator { SidebarSeparator(rawValue: separatorName) ?? .gapLine }
 
     private func persistentRow(_ entry: SmartEntry, selectedID: SmartEntry.ID?) -> SidebarEntryRow {
         SidebarEntryRow(entry: entry, isSelected: selectedID == entry.id,
@@ -38,52 +35,36 @@ struct SmartEntrySidebar: View {
         let firstRecentID = list.recent.first?.id
         let _ = lineGeometry.line.syncEdges(upperID: lastPersistentID, lowerID: firstRecentID)
         List(selection: $selection) {
-            switch separator {
-            case .gap, .gapLine:
-                // Two sections: the system's section spacing separates them. Rows keep one
-                // height; `.gapLine` draws its line in the gap from an overlay, since the list
-                // clips anything drawn inside its rows.
-                if !visiblePersistent.isEmpty {
-                    Section {
-                        ForEach(visiblePersistent) { entry in
-                            let isEdge = entry.id == lastPersistentID
-                            persistentRow(entry, selectedID: selectedID)
-                                .onGeometryChange(for: CGFloat?.self) {
-                                    isEdge ? $0.frame(in: .global).maxY : nil
-                                } action: { y in
-                                    if let y { lineGeometry.line.reportUpper(y, for: entry.id) }
-                                }
-                                .onDisappear { lineGeometry.line.clearUpper(for: entry.id) }
-                        }
+            // Two sections: the system's section spacing separates them. Rows keep one
+            // height; the line in the gap comes from an overlay, since the list clips
+            // anything drawn inside its rows.
+            if !visiblePersistent.isEmpty {
+                Section {
+                    ForEach(visiblePersistent) { entry in
+                        let isEdge = entry.id == lastPersistentID
+                        persistentRow(entry, selectedID: selectedID)
+                            .onGeometryChange(for: CGFloat?.self) {
+                                isEdge ? $0.frame(in: .global).maxY : nil
+                            } action: { y in
+                                if let y { lineGeometry.line.reportUpper(y, for: entry.id) }
+                            }
+                            .onDisappear { lineGeometry.line.clearUpper(for: entry.id) }
                     }
                 }
-                if !list.recent.isEmpty {
-                    Section {
-                        ForEach(list.recent) { entry in
-                            let isEdge = entry.id == firstRecentID
-                            SidebarEntryRow(entry: entry, isSelected: selectedID == entry.id,
-                                            swipe: swipe, rowSwipe: swipe.rowState(for: entry.id))
-                                .onGeometryChange(for: CGFloat?.self) {
-                                    isEdge ? $0.frame(in: .global).minY : nil
-                                } action: { y in
-                                    if let y { lineGeometry.line.reportLower(y, for: entry.id) }
-                                }
-                                .onDisappear { lineGeometry.line.clearLower(for: entry.id) }
-                        }
+            }
+            if !list.recent.isEmpty {
+                Section {
+                    ForEach(list.recent) { entry in
+                        let isEdge = entry.id == firstRecentID
+                        SidebarEntryRow(entry: entry, isSelected: selectedID == entry.id,
+                                        swipe: swipe, rowSwipe: swipe.rowState(for: entry.id))
+                            .onGeometryChange(for: CGFloat?.self) {
+                                isEdge ? $0.frame(in: .global).minY : nil
+                            } action: { y in
+                                if let y { lineGeometry.line.reportLower(y, for: entry.id) }
+                            }
+                            .onDisappear { lineGeometry.line.clearLower(for: entry.id) }
                     }
-                }
-            case .line:
-                // The native row separator: no extra space, so every row keeps one height.
-                ForEach(visiblePersistent) { entry in
-                    let isLast = entry.id == lastPersistentID && !list.recent.isEmpty
-                    persistentRow(entry, selectedID: selectedID)
-                        .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
-                        .listRowSeparator(isLast ? .visible : .hidden, edges: .bottom)
-                }
-                ForEach(list.recent) { entry in
-                    SidebarEntryRow(entry: entry, isSelected: selectedID == entry.id,
-                                    swipe: swipe, rowSwipe: swipe.rowState(for: entry.id))
-                        .listRowSeparator(.hidden)
                 }
             }
         }
@@ -123,7 +104,7 @@ struct SmartEntrySidebar: View {
                     }
                     window.reorderPersistent(draggedID, before: beforeID, in: allPersistentIDs)
                 }
-                if separator == .gapLine, !visiblePersistent.isEmpty, !list.recent.isEmpty {
+                if !visiblePersistent.isEmpty, !list.recent.isEmpty {
                     SeparatorLineOverlay(line: lineGeometry.line)
                 }
             }
@@ -1470,18 +1451,6 @@ private struct InteractiveGitBadge: View {
         if interaction.isHovered { return .primary.opacity(0.08) }
         return .clear
     }
-}
-
-/// How persistent entries are set apart from the non-persistent ones below them.
-enum SidebarSeparator: String, CaseIterable {
-    /// The section gap alone.
-    case gap
-    /// The native row separator, with no extra space.
-    case line
-    /// A line drawn in the middle of the section gap, so it has room while every row keeps
-    /// the same height.
-    case gapLine
-    static let defaultsKey = "PreSidebarSeparator"
 }
 
 /// Where the separator line goes, in global coordinates, from the rows on either side.

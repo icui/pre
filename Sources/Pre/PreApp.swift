@@ -51,7 +51,6 @@ struct PreApp: App {
 /// the default, shows the window's real entries.
 struct PrototypeCommands: Commands {
     @AppStorage(SidebarSource.defaultsKey) private var fixture = SidebarSource.workspace
-    @AppStorage(SidebarSeparator.defaultsKey) private var separator = SidebarSeparator.gapLine.rawValue
 
     var body: some Commands {
         CommandMenu("Prototype") {
@@ -62,20 +61,6 @@ struct PrototypeCommands: Commands {
                 Text("Minimal").tag(SidebarFixture.minimal.rawValue)
             }
             .pickerStyle(.inline)
-            Divider()
-            Picker("Group Separator", selection: $separator) {
-                Text("Gap").tag(SidebarSeparator.gap.rawValue)
-                Text("Line").tag(SidebarSeparator.line.rawValue)
-                Text("Gap with Line").tag(SidebarSeparator.gapLine.rawValue)
-            }
-            .pickerStyle(.inline)
-            Divider()
-            // Step 38: snapshot, disconnect and reviewed apply over localhost SSH.
-            Button("Localhost Run Proof…") {
-                guard let window = WorkspaceRegistry.shared.activeWindow, let root = window.git?.root,
-                      let workspace = window.localWorkspace?.id else { return }
-                window.runProof = RunProofController(root: root, workspace: workspace)
-            }
         }
     }
 }

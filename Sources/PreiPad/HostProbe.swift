@@ -186,9 +186,10 @@ enum HostProbe {
 
         let statusBefore = try repo.status()
         let preview = try EmbeddedGitTransfer.preview(workspace: repoDir, drafts: ["a.txt", "build/out.o"])
-        guard preview.problems.isEmpty, preview.commits == 3, preview.unpushed == 3,
-              preview.drafts == ["a.txt"], preview.externalLinks == ["link-out"] else {
-            throw GitSnapshot.Failure.refused("unexpected iPad preview: problems=\(preview.problems) commits=\(preview.commits) drafts=\(preview.drafts) links=\(preview.externalLinks)")
+        let summary = try EmbeddedGitTransfer.summary(of: preview)
+        guard preview.problems.isEmpty, summary.commits == 3, summary.unpushed == 3,
+              preview.drafts == ["a.txt"], summary.externalLinks == ["link-out"] else {
+            throw GitSnapshot.Failure.refused("unexpected iPad preview: problems=\(preview.problems) commits=\(summary.commits) drafts=\(preview.drafts) links=\(summary.externalLinks)")
         }
         let baseline = try EmbeddedGitTransfer.capture(preview, untracked: ["keep.txt"], drafts: ["a.txt": Data("a-draft\n".utf8)])
 

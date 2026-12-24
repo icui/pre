@@ -148,19 +148,16 @@ struct HostTransferTests {
         let preview = try await GitTransfer.preview(workspace: URL(fileURLWithPath: repo), drafts: ["a.txt", "build/out.o"])
         #expect(preview.drafts == ["a.txt"])
         #expect(preview.problems.isEmpty)
-        #expect(preview.commits == 4 && preview.unpushed == 1 && preview.remotes == ["origin"])
-        #expect(preview.staged == [GitTransfer.Change(status: "M", path: "b.txt"),
-                                   GitTransfer.Change(status: "R", path: "new.txt", from: "old.txt")])
-        #expect(Set(preview.unstaged) == [GitTransfer.Change(status: "M", path: "b.txt"), GitTransfer.Change(status: "D", path: "gone.txt"),
-                                          GitTransfer.Change(status: "M", path: "tool.sh")])
+        // b.txt is changed in both, and the rename counts once: b.txt, new.txt, gone.txt, tool.sh.
+        let summary = try await GitTransfer.summary(of: preview)
+        #expect(summary == GitTransfer.Summary(commits: 4, unpushed: 1, hasRemotes: true, changedFiles: 4, externalLinks: ["link-out"]))
         #expect(preview.untracked.contains("keep.txt") && preview.untracked.contains("skip.txt"))
         #expect(!preview.untracked.contains { $0.hasPrefix("build/") || $0.hasPrefix(".pre") || $0.hasPrefix("docs/.pre") })
         await #expect(throws: GitSnapshot.Failure.self) {
             _ = try await GitTransfer.capture(preview, untracked: ["docs/.pre/settings.json"])
         }
-        #expect(preview.externalLinks == ["link-out"])
-        #expect(preview.warnings.count == 2)
-        let before = try await SnapshotTransfer.state(URL(fileURLWithPath: repo))
+        #expect(summary.warnings(for: preview).count == 2)
+        let before = try await RepositoryState(URL(fileURLWithPath: repo))
         let baseline = try await GitTransfer.capture(preview, untracked: ["keep.txt"], drafts: ["a.txt": Data("a-draft\n".utf8)])
         #expect(baseline.head?.value == preview.head?.value && baseline.branch == "main")
 
@@ -205,7 +202,7 @@ struct HostTransferTests {
 
         // The client: HEAD, branches, index, remotes and upstream unchanged, draft unsaved, and
         // nothing private reached the remote.
-        #expect(try await SnapshotTransfer.state(URL(fileURLWithPath: repo)) == before)
+        #expect(try await RepositoryState(URL(fileURLWithPath: repo)) == before)
         #expect(try await git("status", "--porcelain=v2", "-z", "--branch", in: repo) == clientStatus)
         #expect(read("a.txt", in: repo) == "a2\n")
         #expect(try await git("for-each-ref", "--format=%(refname)", in: bare) == "refs/heads/main\n")
@@ -234,13 +231,14 @@ struct HostTransferTests {
         try write("x\n", "x.txt", in: repo)
         // Just initialized: nothing staged yet, only untracked files.
         let untouched = try await GitTransfer.preview(workspace: URL(fileURLWithPath: repo))
-        #expect(untouched.staged.isEmpty && untouched.unstaged.isEmpty && untouched.untracked == ["x.txt"])
+        #expect(untouched.index == untouched.tracked && untouched.untracked == ["x.txt"])
         try await git("add", "x.txt", in: repo)
         try write("y\n", "y.txt", in: repo)
         let preview = try await GitTransfer.preview(workspace: URL(fileURLWithPath: repo))
-        #expect(preview.head == nil && preview.commits == 0 && preview.branch == "trunk")
-        #expect(preview.staged == [GitTransfer.Change(status: "A", path: "x.txt")] && preview.untracked == ["y.txt"])
-        #expect(preview.warnings.isEmpty && preview.problems.isEmpty)
+        #expect(preview.head == nil && preview.branch == "trunk")
+        let summary = try await GitTransfer.summary(of: preview)
+        #expect(summary == GitTransfer.Summary(commits: 0, unpushed: 0, hasRemotes: false, changedFiles: 1, externalLinks: []))
+        #expect(summary.warnings(for: preview).isEmpty && preview.untracked == ["y.txt"] && preview.problems.isEmpty)
         let baseline = try await GitTransfer.capture(preview, untracked: ["y.txt"])
         #expect(baseline.head == nil)
         #expect(await fails("rev-parse", "--verify", "-q", "HEAD", in: repo))
@@ -405,7 +403,7 @@ struct HostTransferTests {
         let id = (ran as NSString).lastPathComponent
         #expect(try await list(client).first?.inUse == true)
         guard case .failure? = try await client.call(.removeWorktree(worktree: id, discardingChanges: true)) else { Issue.record("removed while in use"); return }
-        guard case .result? = try await retried({ try await client.call(.retrieve(run: info.run.id)) }) else { Issue.record("retrieve"); return }
+        guard try await captured(info.run.id, client) else { Issue.record("no result"); return }
         var status = try #require(try await list(client).first)
         #expect(!status.inUse && status.awaitingReview && status.changedFiles == 1 && status.uses.map(\.run) == [info.run.id])
         #expect(status.uses[0].ended != nil)
@@ -474,13 +472,13 @@ struct HostTransferTests {
     }
 
     /// The result is captured after the run ends; ask until it's there.
-    private func retried(_ ask: () async throws -> ServerMessage.Reply?) async throws -> ServerMessage.Reply? {
+    private func captured(_ run: ProcessRunID, _ client: Client) async throws -> Bool {
         for _ in 0..<50 {
-            let reply = try await ask()
-            guard case .failure(.noResult)? = reply else { return reply }
+            if case .runs(let list)? = try await client.call(.runs),
+               case .ready? = list.first(where: { $0.run.id == run })?.capture { return true }
             try await Task.sleep(for: .milliseconds(100))
         }
-        return nil
+        return false
     }
 
     /// Opt-in live check (`PRE_LIVE_HOSTS=1`) from Mac to an SSH alias (`PRE_LIVE_ALIAS`, default `nuc`,

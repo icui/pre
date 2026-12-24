@@ -482,16 +482,6 @@ final class ProjectStore {
         }
     }
 
-    func bundle(result: CommitID, run: ProcessRunID, snapshot: CommitID, in workspace: Identity<Workspace>) async throws -> Data {
-        try await mapped {
-            let checkout = try requireCheckout(workspace)
-            let path = try incoming(workspace, UUID())
-            defer { unlink(path) }
-            _ = try await git.data(["bundle", "create", "--quiet", path, "refs/pre/results/\(run)", "^" + snapshot.value], in: checkout)
-            return try Data(contentsOf: URL(fileURLWithPath: path))
-        }
-    }
-
     // MARK: Expiry
 
     /// Drop stalled uploads, worktrees prepared but never used (unless this owner still holds

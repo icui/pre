@@ -8,6 +8,7 @@ extension HostGit {
         repositoryRoot: { folder in try await work { try EmbeddedGitTransfer.repositoryRoot(folder) } },
         initialize: { folder in try await work { try EmbeddedGitTransfer.initialize(folder) } },
         preview: { workspace, drafts in try await work { try EmbeddedGitTransfer.preview(workspace: workspace, drafts: drafts) } },
+        summary: { preview in try await work { try EmbeddedGitTransfer.summary(of: preview) } },
         capture: { preview, untracked, drafts in
             try await work { try EmbeddedGitTransfer.capture(preview, untracked: untracked, drafts: drafts) }
         },

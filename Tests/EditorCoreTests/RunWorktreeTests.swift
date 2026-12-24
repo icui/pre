@@ -110,7 +110,7 @@ struct RunWorktreeTests {
     @Test func worktreeHoldsApprovedInputsAndLeavesTheCheckoutAlone() async throws {
         defer { try? FileManager.default.removeItem(at: scratch) }
         try await makeRepository()
-        let before = try await SnapshotTransfer.state(repo)
+        let before = try await RepositoryState(repo)
         let liveStatus = try await git("status", "--porcelain=v1", "-uall")
 
         let request = IsolatedWorktreeRequest(manager: manager)
@@ -128,7 +128,7 @@ struct RunWorktreeTests {
                                                      untracked: ["untracked.txt"], drafts: ["draft.txt"]))
 
         // The live index, HEAD, branches and files are untouched, and the draft stays unsaved.
-        #expect(try await SnapshotTransfer.state(repo) == before)
+        #expect(try await RepositoryState(repo) == before)
         #expect(try await git("status", "--porcelain=v1", "-uall") == liveStatus)
         #expect(read("draft.txt", in: repo) == "base\n")
         // The copy has the workspace's HEAD (detached), staged state and working files.

@@ -94,6 +94,7 @@ public struct HostGit: Sendable {
     public let repositoryRoot: @Sendable (_ folder: URL) async throws -> URL
     public let initialize: @Sendable (_ folder: URL) async throws -> Void
     public let preview: @Sendable (_ workspace: URL, _ drafts: [String]) async throws -> GitTransfer.Preview
+    public let summary: @Sendable (_ preview: GitTransfer.Preview) async throws -> GitTransfer.Summary
     public let capture: @Sendable (_ preview: GitTransfer.Preview, _ untracked: [String], _ drafts: [String: Data]) async throws -> GitBaseline
     public let blob: @Sendable (String, CommitID, URL) async throws -> Data
     public let bundle: @Sendable (_ baseline: GitBaseline, _ haves: [CommitID], _ root: URL) async throws -> Data?
@@ -102,6 +103,7 @@ public struct HostGit: Sendable {
     public init(repositoryRoot: @escaping @Sendable (URL) async throws -> URL,
                 initialize: @escaping @Sendable (URL) async throws -> Void,
                 preview: @escaping @Sendable (URL, [String]) async throws -> GitTransfer.Preview,
+                summary: @escaping @Sendable (GitTransfer.Preview) async throws -> GitTransfer.Summary,
                 capture: @escaping @Sendable (GitTransfer.Preview, [String], [String: Data]) async throws -> GitBaseline,
                 blob: @escaping @Sendable (String, CommitID, URL) async throws -> Data,
                 bundle: @escaping @Sendable (GitBaseline, [CommitID], URL) async throws -> Data?,
@@ -109,6 +111,7 @@ public struct HostGit: Sendable {
         self.repositoryRoot = repositoryRoot
         self.initialize = initialize
         self.preview = preview
+        self.summary = summary
         self.capture = capture
         self.blob = blob
         self.bundle = bundle
@@ -120,6 +123,7 @@ public struct HostGit: Sendable {
         repositoryRoot: { try await GitTransfer.repositoryRoot($0) },
         initialize: { try await GitTransfer.initialize($0) },
         preview: { try await GitTransfer.preview(workspace: $0, drafts: $1) },
+        summary: { try await GitTransfer.summary(of: $0) },
         capture: { try await GitTransfer.capture($0, untracked: $1, drafts: $2) },
         blob: { path, snapshot, root in
             try await GitSnapshot.runner.data(["cat-file", "blob", "\(snapshot.value):\(path)"], in: root.path)

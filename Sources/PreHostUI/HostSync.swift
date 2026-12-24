@@ -11,7 +11,7 @@ public final class HostSyncReview: ObservableObject, Identifiable {
         /// The workspace isn't a Git repository yet.
         case initialize(URL)
         /// First sync of this workspace to this host.
-        case approve(GitTransfer.Preview)
+        case approve(GitTransfer.Preview, GitTransfer.Summary)
         /// Untracked files nobody decided about, or (from the host menu) all that aren't sent.
         case files([String])
         /// `isPaused`: nothing is synced until these are replaced.
@@ -315,7 +315,7 @@ public final class HostSync: ObservableObject {
             let record = store[project, host.id]
             guard record.approved else {
                 guard purpose != .background else { throw CancellationError() }
-                let review = try await ask(.approve(preview), host: host.name, task: task)
+                let review = try await ask(.approve(preview, git.summary(preview)), host: host.name, task: task)
                 try update(project, host.id) {
                     $0.approved = true
                     $0.choose(review.selected, of: preview.untracked)

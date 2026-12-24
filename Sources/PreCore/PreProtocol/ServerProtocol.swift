@@ -8,9 +8,9 @@ import Foundation
 /// every release must keep their wire shape unchanged, because a new bridge uses them to judge
 /// an owner from another release before anything else is negotiated.
 public enum ServerProtocol {
-    public static let version = 17
+    public static let version = 18
     public static let serverVersion = "0.5.0-dev"
-    /// Largest `upload` chunk and `retrieve` bundle, so every line stays under the owner's 4 MB limit.
+    /// Largest `upload` chunk, so every line stays under the owner's 4 MB limit.
     public static let maxChunk = 1024 * 1024
     /// Largest `input` a client sends in one request.
     public static let maxInput = 64 * 1024
@@ -120,14 +120,13 @@ public struct ServerRequest: Codable, Equatable, Sendable {
         case detach(run: ProcessRunID)
         /// End a run. A terminal hangs up, as when its window closes; one that already ended is
         /// forgotten with its output.
-        /// Closing a task also acknowledges its eventual result, even before cancellation completes.
+        /// Stopping a finished task tells the owner its outcome was seen, so it no longer holds back
+        /// an upgrade. `discardResult` says so ahead of time for a task still running.
         case stop(run: ProcessRunID, discardResult: Bool = false)
         case cloneProjects
         case previewClone(path: String)
         case beginClone(source: CloneSource)
         case readClone
-        /// The result the host captured when the run ended, as a bundle relative to its snapshot.
-        case retrieve(run: ProcessRunID)
         /// This workspace's managed worktrees, with the runs that used each and what holds it.
         case worktrees
         /// Keep a worktree until it's removed on purpose, or release it (Keep, and any hold from
@@ -182,8 +181,8 @@ public struct OwnerStatus: Codable, Equatable, Sendable {
     public let sessions: Int
     /// Git operations in flight (snapshot import, checkout, result capture).
     public let pendingWork: Int
-    /// Finished runs whose captured result no client has fetched yet. The owner keeps run records
-    /// only in memory, so retiring would make them unreachable.
+    /// Finished runs whose outcome no client has seen yet. The owner keeps output and exit status
+    /// only in memory, so retiring would lose them.
     public let unfetchedResults: Int
 
     public init(release: String, version: String, protocolVersion: Int, pid: Int32,
@@ -332,20 +331,6 @@ public struct PreparedWorktree: Codable, Equatable, Sendable {
     }
 }
 
-/// A run's captured result: a commit whose parent is the snapshot it started from.
-public struct RunResult: Codable, Equatable, Sendable {
-    public let snapshot: CommitID
-    public let result: CommitID
-    /// `git bundle` holding `result` and everything missing relative to `snapshot`.
-    public let bundle: Data
-
-    public init(snapshot: CommitID, result: CommitID, bundle: Data) {
-        self.snapshot = snapshot
-        self.result = result
-        self.bundle = bundle
-    }
-}
-
 public enum ServerFailure: Error, Codable, Equatable, Sendable {
     case helloRequired
     case alreadyGreeted
@@ -361,8 +346,6 @@ public enum ServerFailure: Error, Codable, Equatable, Sendable {
     case notPrepared
     /// The worktree already has a checkout or a run; a retried request never starts a second one.
     case worktreeInUse
-    /// The run has not finished, or its result could not be captured.
-    case noResult(message: String)
     case git(message: String)
     /// The worktree holds changes, a review or a Keep that only a confirmed removal may delete.
     case worktreeHasWork(message: String)
@@ -396,7 +379,6 @@ public enum ServerMessage: Codable, Equatable, Sendable {
         case syncedFolder(SyncedFolder?)
         /// Nil when the folder isn't a repository. A detached HEAD gives its short commit.
         case branch(name: String?)
-        case result(RunResult)
         case worktrees(list: [ManagedWorktreeStatus])
         /// Where a promoted worktree went.
         case worktreeChanges(WorktreeChanges)

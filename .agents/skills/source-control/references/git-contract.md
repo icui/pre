@@ -76,7 +76,7 @@ Git 2.54.0 (Apple Git-157), libgit2 1.9.8 macOS slice, 107 cases, run through th
 | Host | 104 | 1 | 2 | 0 | 0 |
 | Embedded | 99 | 0 | 8 | 0 | 0 |
 
-- **Host, missing required:** `unborn.snapshot`. `SnapshotTransfer.preview` needs a commit, and step 31 must add empty history.
+- **Host, missing required:** `unborn.snapshot`. The snapshot preview needed a commit, and step 31 must add empty history.
 - **Host, unsupported optional:** `lfs.status` and `lfs.stage-commit`, because git-lfs isn't installed here.
 - **Embedded, missing required:** none (step 12 completed `merge-conflict.abort`, `rebase-conflict.continue`, `rebase-conflict.abort`, and `merge-conflict.take-sides`, including host Git's `rebase-merge` state with `interactive` marker).
 - **Embedded, unsupported optional:** hooks commit, LFS commit (configured and clone-style), submodule commit, and reftable and SHA-256 status and commit, all reported before writing.

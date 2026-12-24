@@ -295,7 +295,7 @@ public final class RemoteTask: ObservableObject {
             state = .ended(outcome)
             // Acknowledge completion on the active connection (even if `.finished` arrived during
             // `connect()` replay before `controller?.connection` is assigned) so the host clears
-            // this run from `unfetchedResults` and doesn't block future Pre Server upgrades.
+            // this run from its unseen ones and doesn't block future Pre Server upgrades.
             let target = connection ?? controller?.connection
             let runID = record.run.id
             Task {

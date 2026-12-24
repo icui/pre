@@ -41,6 +41,11 @@ public enum EmbeddedGitTransfer {
         return try repo.transferPreview(workspace: workspace, root: root, drafts: drafts)
     }
 
+    /// What the first approval shows about `preview`, which has no problems.
+    public static func summary(of preview: GitTransfer.Preview) throws -> GitTransfer.Summary {
+        try GitRepository.open(at: preview.root).transferSummary(preview)
+    }
+
     /// Record the approved preview as a baseline, adding the `untracked` files and `drafts`
     /// (repository-relative path to unsaved bytes) the person chose. Refuses, recording nothing,
     /// if HEAD, the staged state or any tracked file changed since the preview.
@@ -158,37 +163,17 @@ extension GitRepository {
 
         var indexOIDString = ""
         var trackedOIDString = ""
-        var staged: [GitTransfer.Change] = []
-        var unstaged: [GitTransfer.Change] = []
-        var externalLinks: [String] = []
 
         if conflicted.isEmpty {
             do {
-                var trees = try inMemoryTrees()
+                let trees = try inMemoryTrees()
                 indexOIDString = Self.hex(trees.index)
                 trackedOIDString = Self.hex(trees.tracked)
-
-                var indexTree: OpaquePointer?
-                try GitError.check(git_tree_lookup(&indexTree, pointer, &trees.index))
-                defer { git_tree_free(indexTree) }
-
-                var trackedTree: OpaquePointer?
-                try GitError.check(git_tree_lookup(&trackedTree, pointer, &trees.tracked))
-                defer { git_tree_free(trackedTree) }
-
-                let headTreeObj = try headTree()
-                defer { if headTreeObj != nil { git_tree_free(headTreeObj) } }
-
-                staged = try treeChanges(from: headTreeObj, to: indexTree)
-                unstaged = try treeChanges(from: indexTree, to: trackedTree)
-                externalLinks = Self.externalLinks(in: trackedTree, root: root)
             } catch let error as GitError {
                 problems.append(error.message)
             }
         }
 
-        let (commits, unpushed) = try commitCounts(head: head)
-        let remotes = try remoteNames()
         let untracked = status.entries
             .filter { $0.worktree == "?" && !Self.isPrivate($0.path) }
             .map(\.path)
@@ -200,18 +185,32 @@ extension GitRepository {
             workspace: workspace,
             head: head,
             branch: status.branch,
-            commits: commits,
-            unpushed: unpushed,
-            remotes: remotes,
-            staged: staged,
-            unstaged: unstaged,
             untracked: untracked,
             drafts: sendableDrafts,
-            externalLinks: externalLinks,
             problems: problems,
             index: indexOIDString,
             tracked: trackedOIDString
         )
+    }
+
+    func transferSummary(_ preview: GitTransfer.Preview) throws -> GitTransfer.Summary {
+        func tree(_ hex: String) throws -> OpaquePointer? {
+            var oid = git_oid(), tree: OpaquePointer?
+            try GitError.check(git_oid_fromstr(&oid, hex))
+            try GitError.check(git_tree_lookup(&tree, pointer, &oid))
+            return tree
+        }
+        let index = try tree(preview.index)
+        defer { git_tree_free(index) }
+        let tracked = try tree(preview.tracked)
+        defer { git_tree_free(tracked) }
+        let head = try headTree()
+        defer { if head != nil { git_tree_free(head) } }
+
+        let changed = try changedPaths(from: head, to: index).union(changedPaths(from: index, to: tracked))
+        let (commits, unpushed) = try commitCounts(head: preview.head)
+        return GitTransfer.Summary(commits: commits, unpushed: unpushed, hasRemotes: try hasRemotes(),
+                                   changedFiles: changed.count, externalLinks: Self.externalLinks(in: tracked, root: preview.root))
     }
 
     func captureBaseline(_ preview: GitTransfer.Preview, untracked: [String], drafts: [String: Data]) throws -> GitBaseline {
@@ -319,7 +318,8 @@ extension GitRepository {
         return (staged, tracked)
     }
 
-    private func treeChanges(from oldTree: OpaquePointer?, to newTree: OpaquePointer?) throws -> [GitTransfer.Change] {
+    /// Changed paths, with a rename under its new name only.
+    private func changedPaths(from oldTree: OpaquePointer?, to newTree: OpaquePointer?) throws -> Set<String> {
         var options = git_diff_options()
         try GitError.check(git_diff_options_init(&options, UInt32(GIT_DIFF_OPTIONS_VERSION)))
         var diff: OpaquePointer?
@@ -331,29 +331,10 @@ extension GitRepository {
         find.flags = GIT_DIFF_FIND_RENAMES.rawValue
         try GitError.check(git_diff_find_similar(diff, &find))
 
-        var changes: [GitTransfer.Change] = []
-        for i in 0..<git_diff_num_deltas(diff) {
-            guard let delta = git_diff_get_delta(diff, i)?.pointee else { continue }
-            let oldPath = delta.old_file.path.map { String(cString: $0) } ?? ""
-            let newPath = delta.new_file.path.map { String(cString: $0) } ?? oldPath
-            switch delta.status {
-            case GIT_DELTA_ADDED:
-                changes.append(GitTransfer.Change(status: "A", path: newPath))
-            case GIT_DELTA_DELETED:
-                changes.append(GitTransfer.Change(status: "D", path: oldPath))
-            case GIT_DELTA_MODIFIED:
-                changes.append(GitTransfer.Change(status: "M", path: newPath))
-            case GIT_DELTA_RENAMED:
-                changes.append(GitTransfer.Change(status: "R", path: newPath, from: oldPath))
-            case GIT_DELTA_COPIED:
-                changes.append(GitTransfer.Change(status: "C", path: newPath, from: oldPath))
-            case GIT_DELTA_TYPECHANGE:
-                changes.append(GitTransfer.Change(status: "T", path: newPath))
-            default:
-                break
-            }
-        }
-        return changes
+        return Set((0..<git_diff_num_deltas(diff)).compactMap { index in
+            guard let delta = git_diff_get_delta(diff, index)?.pointee else { return nil }
+            return (delta.new_file.path ?? delta.old_file.path).map { String(cString: $0) }
+        })
     }
 
     private func commitCounts(head: CommitID?) throws -> (commits: Int, unpushed: Int) {
@@ -391,11 +372,11 @@ extension GitRepository {
         return (try count(hidingRemotes: false), try count(hidingRemotes: true))
     }
 
-    private func remoteNames() throws -> [String] {
+    private func hasRemotes() throws -> Bool {
         var list = git_strarray()
         try GitError.check(git_remote_list(&list, pointer))
         defer { git_strarray_dispose(&list) }
-        return (0..<list.count).compactMap { list.strings[$0].map { String(cString: $0) } }.sorted()
+        return list.count > 0
     }
 
     private func sendableDraftPaths(_ paths: [String]) throws -> [String] {

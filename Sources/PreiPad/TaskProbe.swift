@@ -232,7 +232,7 @@ enum RemoteBuildProbe {
     private static func describe(_ review: HostSyncReview) -> String {
         switch review.kind {
         case .initialize: "initialize"
-        case .approve(let preview): "approve:" + preview.untracked.joined(separator: ",")
+        case .approve(let preview, _): "approve:" + preview.untracked.joined(separator: ",")
         case .files(let files): "files:" + files.joined(separator: ",")
         case .hostChanges(let changes, _, let isPaused):
             "hostChanges:" + changes.files.map { $0.path + ($0.isConflict ? "!" : "") }.joined(separator: ",") + (isPaused ? " paused" : "")

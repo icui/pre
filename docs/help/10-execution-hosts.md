@@ -91,8 +91,6 @@ If an outgoing commit contains a `.pre` file, Pre blocks the transfer and shows 
 
 Pre excludes ignored untracked files, the `.pre` folder, local Git configuration and saved Git credentials. A link is sent as a link. Your branches, index, remotes and files don't change; sent versions are kept under private `refs/pre/snapshots/` refs that branch lists and pushes ignore.
 
-In **Prototype → Localhost Run Proof**, choose **Disconnect** to leave the fixture running. **Reattach** picks up after the last output you saw and checks the run’s status. The log warns you if older output expired. When the run finishes, choose **Retrieve Result** to review it.
-
 If the folder isn't a Git repository yet, Pre offers **Initialize Git**. That only runs `git init`: nothing is committed, and a repository with no commits can be sent as it is.
 
 Pre refuses, with the reason, a repository it can't send faithfully: unresolved conflicts, a merge or rebase in progress, submodules, a shallow or partial clone, or SHA-256 object names.

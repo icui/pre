@@ -217,9 +217,7 @@ extension PreServerTests {
             Issue.record("missing snapshot"); return
         }
         #expect(state.gap && state.outcome == .exited(0))
-        guard case .result? = try await recovered.call(.retrieve(run: loud.run.id)) else {
-            Issue.record("result lost with output"); return
-        }
+        guard case .ready = state.capture else { Issue.record("result lost with output"); return }
     }
 }
 
@@ -307,13 +305,12 @@ extension PreServerTests {
         #expect(try await first.call(command, operationID: key) == .unknown)
         #expect(try await first.call(.lookup(operation: key), owner: UUID()) == .unknown)
         #expect(try await first.call(.prepare(worktree: tree, snapshot: fake)) == .failure(reason: .worktreeInUse))
-        #expect(try await first.call(.retrieve(run: started.run.id)) == .failure(reason: .noResult(message: "the run has not finished")))
         first.close()
         try await Task.sleep(for: .seconds(1.5))
 
-        // A finished result nobody fetched keeps the owner from retiring.
+        // A finished run nobody has seen keeps the owner from retiring.
         let probe = try Client(runtime)
-        guard case .status(let held)? = try await probe.call(.retire) else { Issue.record("retired with an unfetched result"); return }
+        guard case .status(let held)? = try await probe.call(.retire) else { Issue.record("retired with an unseen outcome"); return }
         #expect(held.unfetchedResults == 2 && held.activeRuns == 0 && held.sessions == 0)
 
         let again = try Client(runtime)
@@ -324,24 +321,22 @@ extension PreServerTests {
         }
         #expect(state.cursor == 2 && !state.gap)
         #expect(await again.readUntilFinished(second.run.id) == [.finished(.exited(0))])
-        _ = try await again.call(.retrieve(run: second.run.id))
-        _ = try await again.call(.attach(run: started.run.id))
+        _ = try await again.call(.stop(run: second.run.id))
+        guard case .run(let ended)? = try await again.call(.attach(run: started.run.id)) else { Issue.record("first run missing"); return }
         let replay = await again.readUntilFinished(started.run.id)
         // `pwd` may spell the folder /var/… rather than /private/var/….
         guard case .output(.stdout, let printed)? = replay.first else { Issue.record("no output"); return }
         #expect(String(decoding: printed, as: UTF8.self).hasSuffix("/Pre Workspaces/src-worktrees/.pre/\(tree.id.value.uuidString.lowercased())\n"))
-        guard case .result(let result)? = try await again.call(.retrieve(run: started.run.id)) else {
-            Issue.record("retrieve failed"); return
-        }
+        guard case .ready(let result) = ended.capture, let snapshot = ended.startSnapshot else { Issue.record("no result"); return }
+        #expect(try await again.call(.stop(run: started.run.id)) == .ok)
         let repo = canonicalHome + "/Pre Workspaces/src"
-        #expect(try await git("rev-parse", result.result.value + "^", in: repo).hasPrefix(result.snapshot.value))
-        #expect(try await git("diff", "--name-status", result.snapshot.value, result.result.value, in: repo)
+        #expect(try await git("rev-parse", result.value + "^", in: repo).hasPrefix(snapshot.value))
+        #expect(try await git("diff", "--name-status", snapshot.value, result.value, in: repo)
                 == "A\tadded.txt\nM\tfile.txt\n")
         // Capturing the result left the worktree's own index alone.
         #expect(try await git("status", "--porcelain", in: checkout) == " M file.txt\n?? added.txt\n")
-        #expect(!result.bundle.isEmpty)
-        guard case .status(let fetched)? = try await probe.call(.status) else { Issue.record("no status"); return }
-        #expect(fetched.unfetchedResults == 0)
+        guard case .status(let seen)? = try await probe.call(.status) else { Issue.record("no status"); return }
+        #expect(seen.unfetchedResults == 0)
     }
 }
 

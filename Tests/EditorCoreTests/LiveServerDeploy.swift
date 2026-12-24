@@ -4,7 +4,7 @@ import Foundation
 import Testing
 
 /// Opt-in deployment proof over real SSH (`PRE_LIVE_DEPLOY=1`, step 21) against this Mac
-/// (localhost, as in `LiveLocalhostRunProof`) and a Linux host given by `PRE_LIVE_LINUX`
+/// (localhost, as in `LiveRecovery`) and a Linux host given by `PRE_LIVE_LINUX`
 /// (`user@host`), `PRE_LIVE_LINUX_KEY` and `PRE_LIVE_LINUX_KNOWN_HOSTS`. Needs
 /// `scripts/package-server.sh` to have filled `build/server`. It stops every `pre-server` of the
 /// account on each host and replaces `~/.pre/server/versions` there. Prints `[DEPLOY]` lines.
@@ -200,16 +200,16 @@ struct LiveServerDeploy {
         two.close()
         await shell(host, "rm -rf '\(second.project.path)' '\(second.project.path)-worktrees'; true")
         if let running {
-            // Finished with nobody attached: its unfetched result still holds the owner.
+            // Finished with nobody attached: its unseen outcome still holds the owner.
             try await Task.sleep(for: .seconds(8))
             let held = await expectError { _ = try await open(host, other, stages: &stages) }
             guard case .busy(let owner, _)? = held, owner.unfetchedResults == 1, owner.activeRuns == 0, owner.sessions == 0 else {
-                Issue.record("expected an unfetched result to hold the owner, got \(String(describing: held))"); return
+                Issue.record("expected an unseen outcome to hold the owner, got \(String(describing: held))"); return
             }
             let back = try await open(host, packaged, w2, stages: &stages)
-            guard case .result = try await back.call(.retrieve(run: running)) else { Issue.record("no result"); return }
+            guard case .ok = try await back.call(.stop(run: running)) else { Issue.record("not acknowledged"); return }
             back.close()
-            log(host, "finished, unfetched result held the upgrade until fetched")
+            log(host, "finished, unseen outcome held the upgrade until acknowledged")
         }
         await shell(host, "kill -STOP \(info.pid)")
         // Cancel while the bridge waits on it: the attempt ends and its ssh goes at once.
