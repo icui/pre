@@ -54,7 +54,8 @@ import Testing
             let folder = URL(fileURLWithPath: home + "/support")
             backend = Backend(line)
             hosts = HostsModel(listURL: folder.appending(path: "hosts.json"), backend: backend, localTarget: nil)
-            hosts.setSyncedFolders("~/synced")
+            hosts.add(host)
+            hosts.setSyncedFolders("~/synced", on: host.id)
             sync = HostSync(hosts: hosts, git: .system, folder: folder, projects: folder.appending(path: "projects.json"),
                             saveDebounce: saveDebounce)
             try await git("init", "--quiet", "--initial-branch=main")
@@ -382,16 +383,17 @@ import Testing
         #expect(read(path + "/.env") == "K=1\n" && s.record.held == [".env"])
     }
 
-    /// The first sync asks where synced folders go; later projects only show the result. A folder
+    /// The first sync to a host asks where its synced folders go, offering another host's location;
+    /// later projects only show the result. A folder
     /// with files in it is never taken over.
     @Test func asksWhereSyncedFoldersGoOnce() async throws {
         let s = try await Setup(files: ["a.txt": "a\n"])
         defer { s.end() }
-        s.hosts.setSyncedFolders(nil)
+        s.hosts.setSyncedFolders(nil, on: s.host.id)
         try s.write("mine\n", "copies/app/notes.txt", at: s.home)
         s.answer { _ in nil }
         await #expect(throws: CancellationError.self) { _ = try await s.run() }
-        #expect(s.hosts.list.syncedFolders == nil && !s.record.approved && !FileManager.default.fileExists(atPath: s.home + "/synced"))
+        #expect(s.hosts.syncedFolders(on: s.host.id) == nil && !s.record.approved && !FileManager.default.fileExists(atPath: s.home + "/synced"))
 
         s.asked = []
         s.typed = ["copies", "~/copies/"]
@@ -399,10 +401,17 @@ import Testing
         let path = try await s.run().path
         #expect(path.hasSuffix(s.home + "/copies/app-2"), "\(path)")
         #expect(s.asked == ["approve ", "approve ", "approve "] && s.problems.count == 2)
-        #expect(s.hosts.list.syncedFolders == "~/copies" && s.record.folder == "~/copies/app-2")
+        #expect(s.hosts.syncedFolders(on: s.host.id) == "~/copies" && s.record.folder == "~/copies/app-2")
         #expect(read(s.home + "/copies/app/notes.txt") == "mine\n")
         _ = try await s.run()
         #expect(s.asked.count == 3)
+
+        let other = ExecutionHostProfile(name: "Other", address: s.host.address)
+        s.hosts.add(other)
+        #expect(s.hosts.syncedFolders(on: other.id) == nil && s.hosts.suggestedSyncedFolders == "~/copies")
+        s.hosts.setSyncedFolders("/data", on: other.id)
+        #expect(s.hosts.syncedFolders(on: s.host.id) == "~/copies")
+        #expect(ExecutionHostList.load(from: URL(fileURLWithPath: s.home + "/support/hosts.json")) == s.hosts.list)
     }
 
     @Test func worktreeFoldersStartWithTheProjectName() async throws {
@@ -420,7 +429,6 @@ import Testing
         defer { s.end() }
         s.answer { _ in [] }
         let path = try await s.run().path
-        // `s.host` isn't in the scratch host list, so ask by project.
         let project = try HostProjectIDs.identity(for: s.repo, in: URL(fileURLWithPath: s.home + "/support/projects.json"))
         try s.write("host\n", "a.txt", at: path)
         await #expect(throws: (any Error).self) { try await s.sync.removeSyncedFolder(of: project, on: s.host) }

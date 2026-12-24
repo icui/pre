@@ -33,17 +33,16 @@ public struct HostsSections: View {
             Text("Execution Host")
         }
 
-        SyncedFoldersSection(model: model)
-
         ForEach(model.list.hosts) { host in
             HostSection(model: model, session: model.session(host), isSelected: model.list.selected == host.id)
         }
     }
 }
 
-/// The one place for synced folders on every host. Applied when editing ends.
-private struct SyncedFoldersSection: View {
+/// Where one host's new synced folders go. Applied when editing ends.
+private struct SyncedFoldersField: View {
     @ObservedObject var model: HostsModel
+    let host: ExecutionHostProfile
     private final class Draft: ObservableObject { @Published var text = "" }
     @StateObject private var draft = Draft()
     @FocusState private var isEditing: Bool
@@ -51,30 +50,26 @@ private struct SyncedFoldersSection: View {
     private var isInvalid: Bool { !draft.text.trimmingCharacters(in: .whitespaces).isEmpty && ExecutionHostList.folder(draft.text) == nil }
 
     var body: some View {
-        Section {
-            TextField("Location on every host", text: $draft.text, prompt: Text("Asked the first time you sync"))
-                .autocorrectionDisabled()
-                #if os(iOS)
-                .textInputAutocapitalization(.never)
-                #endif
-                .focused($isEditing)
-                .onSubmit(apply)
-                .onChange(of: isEditing) { if !isEditing { apply() } }
-                .onChange(of: model.list.syncedFolders, initial: true) { draft.text = model.list.syncedFolders ?? "" }
-                .onDisappear(perform: apply)
-                .accessibilityIdentifier("PreSyncedFoldersField")
-            if isInvalid { Text("Start with ~/ or /, such as ~/synced.").font(.caption).foregroundStyle(.red) }
-            Text(HostSync.folderWarning + " Each project gets its own folder inside, such as \(ExecutionHostList.folder(draft.text) ?? "~/synced")/app. Changes apply to projects you haven’t synced yet.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        } header: {
-            Text("Synced Folders")
-        }
+        TextField("Synced folders", text: $draft.text, prompt: Text("Asked the first time you sync"))
+            .autocorrectionDisabled()
+            #if os(iOS)
+            .textInputAutocapitalization(.never)
+            #endif
+            .focused($isEditing)
+            .onSubmit(apply)
+            .onChange(of: isEditing) { if !isEditing { apply() } }
+            .onChange(of: model.syncedFolders(on: host.id), initial: true) { draft.text = model.syncedFolders(on: host.id) ?? "" }
+            .onDisappear(perform: apply)
+            .accessibilityIdentifier("PreSyncedFoldersField_\(host.name)")
+        if isInvalid { Text("Start with ~/ or /, such as ~/synced.").font(.caption).foregroundStyle(.red) }
+        Text("New projects each get a folder here, such as \(ExecutionHostList.folder(draft.text) ?? "~/synced")/app. Projects you already sync stay where they are.")
+            .font(.caption)
+            .foregroundStyle(.secondary)
     }
 
     private func apply() {
         guard !isInvalid else { return }
-        model.setSyncedFolders(ExecutionHostList.folder(draft.text))
+        model.setSyncedFolders(ExecutionHostList.folder(draft.text), on: host.id)
     }
 }
 
@@ -116,6 +111,7 @@ struct HostSection: View {
                 LabeledContent("Release", value: info.release)
                 LabeledContent("Can run", value: info.capabilities.isEmpty ? "Nothing yet" : info.capabilities.map(\.label).joined(separator: ", "))
             }
+            SyncedFoldersField(model: model, host: session.profile)
             if session.changedKeyTrustedInPre {
                 HStack {
                     Text("The old key was trusted in Pre. Forget it only if you know the host was reinstalled.")

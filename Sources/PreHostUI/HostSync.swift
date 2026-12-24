@@ -23,7 +23,7 @@ public final class HostSyncReview: ObservableObject, Identifiable {
     /// The task waiting for the answer, if one is.
     public let task: String?
     @Published public var selected: Set<String> = []
-    /// For `approve`: where synced folders go on every host while `asksForLocation`, else this
+    /// For `approve`: where synced folders go on this host while `asksForLocation`, else this
     /// project's own folder.
     @Published public var folder = ""
     public internal(set) var asksForLocation = false
@@ -401,8 +401,9 @@ public final class HostSync: ObservableObject {
     private func approve(_ preview: GitTransfer.Preview, _ project: Identity<Workspace>, _ host: ExecutionHostProfile, task: String?) async throws {
         var name = Self.folderName(for: preview.root)
         let summary = try await git.summary(preview)
-        var asksForLocation = hosts.list.syncedFolders == nil
-        var shown = hosts.list.syncedFolders.map { $0 + "/" + name } ?? ""
+        let location = hosts.syncedFolders(on: host.id)
+        var asksForLocation = location == nil
+        var shown = location.map { $0 + "/" + name } ?? hosts.suggestedSyncedFolders ?? ""
         var problem: String?, selected: Set<String> = []
         while true {
             let review = try await ask(.approve(preview, summary), host: host.name, task: task, prepare: {
@@ -422,7 +423,7 @@ public final class HostSync: ObservableObject {
             defer { connection.close() }
             let check = try await connection.checkFolder(folder)
             if asksForLocation, check.problem == nil || check.suggestion != nil {
-                hosts.setSyncedFolders(ExecutionHostList.folder(shown))
+                hosts.setSyncedFolders(ExecutionHostList.folder(shown), on: host.id)
                 asksForLocation = false
             }
             guard check.problem == nil else {

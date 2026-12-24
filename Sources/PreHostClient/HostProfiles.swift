@@ -41,6 +41,9 @@ public struct ExecutionHostProfile: Codable, Equatable, Identifiable, Sendable {
     public var id: UUID
     public var name: String
     public var address: HostAddress
+    /// Where new synced folders go on this host (`~/…` or `/…`), one per project. Nil until the
+    /// person names it: Pre never picks a place itself.
+    public var syncedFolders: String?
 
     public init(id: UUID = UUID(), name: String, address: HostAddress) {
         self.id = id
@@ -54,9 +57,6 @@ public struct ExecutionHostProfile: Codable, Equatable, Identifiable, Sendable {
 public struct ExecutionHostList: Codable, Equatable, Sendable {
     public var hosts: [ExecutionHostProfile] = []
     public var selected: UUID?
-    /// Where new synced folders go on every host (`~/…` or `/…`), one per project. Nil until the
-    /// person names it: Pre never picks a place itself.
-    public var syncedFolders: String?
     /// Identifies this device to Pre Server when no workspace is involved (connection checks).
     public var device = Identity<Workspace>()
 

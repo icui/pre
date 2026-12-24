@@ -64,9 +64,11 @@ The first time, Pre shows what goes to that host and asks. After that it doesn't
 
 ### Choose where synced folders go
 
-The first time you sync anything, Pre asks where to keep synced folders, for example `~/synced`. `~` is your home folder on each host. The location applies to every host and each project gets its own folder inside: `~/synced/app`. A worktree's folder also starts with the project's name, such as `~/synced/app-topic`. You can change this project's **Folder name** in the same question. Change it in **Settings → Hosts → Synced Folders** (on iPad, in **Hosts**). Projects you already sync stay where they are.
+The first time you sync to a host, Pre asks where to keep synced folders there, for example `~/synced`, where `~` is your home folder on that host. If another host already has a location, Pre fills it in as a suggestion. Each project gets its own folder inside: `~/synced/app`. A worktree's folder also starts with the project's name, such as `~/synced/app-topic`. You can change this project's **Folder name** in the same question.
 
-For later projects the question shows the folder Pre will use. Edit it to put that project somewhere else.
+To change a host's location, edit **Synced folders** under that host in **Settings → Hosts** (on iPad, in **Hosts**). Projects you already sync stay where they are.
+
+For later projects on that host the question shows the folder Pre will use. Edit it to put that project somewhere else.
 
 **Use a folder that's only for syncing, not one that holds an existing workspace.** Pre keeps it matching your files. It refuses a folder that already has files in it, or one inside a Git repository, and suggests a free name such as `~/synced/app-2`.
 

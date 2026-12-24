@@ -82,10 +82,16 @@ public final class HostsModel: ObservableObject {
         if let host = list.selectedHost { session(host).connect() }
     }
 
-    /// Where new synced folders go on every host. Existing ones stay where they are.
-    public func setSyncedFolders(_ folder: String?) {
-        guard folder != list.syncedFolders else { return }
-        list.syncedFolders = folder
+    /// Where new synced folders go on this host. Existing ones stay where they are.
+    public func syncedFolders(on id: UUID) -> String? { list.hosts.first { $0.id == id }?.syncedFolders }
+
+    /// What to offer on a host that has no location yet: the one last set up on another host.
+    var suggestedSyncedFolders: String? { list.hosts.compactMap(\.syncedFolders).last }
+
+    public func setSyncedFolders(_ folder: String?, on id: UUID) {
+        guard let index = list.hosts.firstIndex(where: { $0.id == id }), list.hosts[index].syncedFolders != folder else { return }
+        list.hosts[index].syncedFolders = folder
+        sessions[id]?.profile = list.hosts[index]
         save()
     }
 

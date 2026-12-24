@@ -171,10 +171,10 @@ struct HostSyncReviewSheet: View {
 
     private var folderChoice: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(review.asksForLocation ? "Keep synced folders in" : "Folder on \(review.host)").fontWeight(.medium)
+            Text(review.asksForLocation ? "Keep synced folders on \(review.host) in" : "Folder on \(review.host)").fontWeight(.medium)
             folderField("Folder", $review.folder, prompt: "~/synced", id: "PreSyncedFolderField")
             if review.asksForLocation {
-                text("Pre uses this location on every host. You can change it in \(Self.settingsPlace).")
+                text("Every project you sync to \(review.host) gets a folder here. You can change it in \(Self.settingsPlace).")
                 Text("Folder name").fontWeight(.medium).padding(.top, 6)
                 folderField("Folder name", $review.folderName, prompt: "", id: "PreSyncedFolderNameField")
                 if let folder = review.chosenFolder { text("Syncs to \(folder) on \(review.host).") }
