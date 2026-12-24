@@ -66,6 +66,8 @@ AFM3 is used only for the intent preview, Ask about Pre, Find in Files search pl
 
 Never put earlier commit subjects in the `generateCommitMessage` prompt, even labelled "for style reference". AFM3 copies them verbatim over an unrelated diff, and each copied commit then reinforces the next (replayed on 7 commits of this repo, 2026-12-22: 6/7 repeated an old subject with them, 0/7 without).
 
+The instruction to cover the overall change across all files keeps subjects from describing one minor file, but AFM3 echoes it as "across multiple files". Keep the instruction: `CommitMessageValidator` drops that generic ending. Prompts that ask for the main behavior change removed the echo but picked a single file or an unrelated detail on large commits (replayed on 12 commits, 2026-12-24).
+
 ## Chat titles
 
 `generateChatTitle` runs once per chat, after `finishRun` for its first turn (ended, failed or stopped), from `ChatSession.titleRequest`: the first message, the start of the reply, and the edited files. It is skipped for plan-step chats, and the result is dropped unless the title is still the first-line title (`hasFirstLineTitle`). It is applied after the sidebar hold ends. It is uncached because each chat asks once.

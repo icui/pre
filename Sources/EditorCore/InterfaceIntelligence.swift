@@ -1412,6 +1412,7 @@ public enum CommitMessageValidator {
         if subject.hasSuffix("."), !subject.hasSuffix("...") {
             subject = String(subject.dropLast()).trimmingCharacters(in: .whitespacesAndNewlines)
         }
+        subject = droppingGenericScope(subject)
         guard !subject.isEmpty else { return nil }
 
         let cleanedBody = rawBody
@@ -1421,6 +1422,17 @@ public enum CommitMessageValidator {
             return "\(subject)\n\n\(cleanedBody)"
         }
         return subject
+    }
+
+    /// Drops a generic ending such as "across multiple files", which AFM3 often adds. Endings that
+    /// name something ("across hosts") stay, and so does one that follows only a verb.
+    private static func droppingGenericScope(_ subject: String) -> String {
+        let pattern = #"\s+(across|throughout)\s+((the|all|multiple|several|various|many|different)\s+)*(files|modules|components|documents|codebase)$"#
+        guard let range = subject.range(of: pattern, options: [.regularExpression, .caseInsensitive]) else {
+            return subject
+        }
+        let kept = subject[..<range.lowerBound]
+        return kept.contains(" ") ? String(kept) : subject
     }
 }
 
