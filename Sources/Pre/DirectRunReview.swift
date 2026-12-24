@@ -120,6 +120,8 @@ private struct DirectReviewPopover: View {
                 Spacer()
                 if model.isChecking {
                     ProgressView().controlSize(.small)
+                        // The refresh button's size, so the popover doesn't jump when a check ends.
+                        .frame(width: 32, height: 28)
                 } else if model.comparison != nil {
                     Button {
                         model.check()
@@ -131,11 +133,13 @@ private struct DirectReviewPopover: View {
                     .accessibilityLabel("Check Changes")
                 }
             }
+            .padding(.horizontal, 14)
             if let review = model.review {
                 if review.changes.isEmpty {
                     Text("No changed files.")
                         .font(.callout)
                         .foregroundStyle(.secondary)
+                        .padding(.horizontal, 14)
                 } else {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 6) {
@@ -161,26 +165,31 @@ private struct DirectReviewPopover: View {
                                 }
                             }
                         }
+                        .padding(.horizontal, 14)
                     }
                     .frame(maxHeight: 240)
+                    .fixedSize(horizontal: false, vertical: true)
                 }
                 if review.changesUnavailable || review.isTruncated {
                     Text("Some changes unavailable.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                        .padding(.horizontal, 14)
                 }
             } else if model.isChecking {
                 Text("Checking for changes…")
                     .font(.callout)
                     .foregroundStyle(.secondary)
+                    .padding(.horizontal, 14)
             }
             if let issue = model.issue {
                 Text(issue)
                     .font(.caption)
                     .foregroundStyle(.red)
+                    .padding(.horizontal, 14)
             }
         }
-        .padding(14)
+        .padding(.vertical, 14)
         .frame(width: 320, alignment: .leading)
     }
 }
