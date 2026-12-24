@@ -247,78 +247,77 @@ public struct TerminalOptionsDetails: View {
     }
 }
 
-/// In a host terminal's pane header: which machine it's on, with the folder and running command
-/// in its menu and tooltip. Always shown, so it's clear where typing goes.
-public struct HostTerminalLabel: View {
+public extension RemoteTerminal {
+    /// Short host postfix for a terminal pane header, omitting the host name when the title
+    /// already starts with it, and noting unsynced host folders.
+    func headerPostfix(for title: String) -> String? {
+        let host = record.hostName
+        let titleNamesHost = title == host || title.hasPrefix("\(host) ")
+        switch (titleNamesHost, record.place) {
+        case (false, .syncedFolder): return host
+        case (false, .hostFolder): return "\(host) · Host folder"
+        case (true, .syncedFolder): return nil
+        case (true, .hostFolder): return "Host folder"
+        }
+    }
+
+    /// Hover tooltip describing the host, current remote folder, running command, and sync note.
+    var headerSummary: String {
+        let path = terminal?.directory ?? record.path
+        var lines = ["\(record.hostName): \(path)"]
+        if let command = terminal?.foreground { lines.append("Running \(command)") }
+        if record.place == .hostFolder { lines.append("Host folder: local edits aren’t synced here") }
+        return lines.joined(separator: "\n")
+    }
+}
+
+/// Pane header title for a host terminal: shows the entry title with a muted host postfix
+/// and a tooltip with the host, remote folder, and running command.
+public struct HostTerminalPaneTitle: View {
+    let entry: SmartEntry
+    @ObservedObject var remote: RemoteTerminal
+    let provisional: Bool
+    let iconColor: Color
+
+    public init(entry: SmartEntry, remote: RemoteTerminal, provisional: Bool,
+                iconColor: Color = PaneColors.secondary) {
+        self.entry = entry
+        self.remote = remote
+        self.provisional = provisional
+        self.iconColor = iconColor
+    }
+
+    public var body: some View {
+        PaneTitle(
+            entry: entry,
+            provisional: provisional,
+            iconColor: iconColor,
+            postfix: remote.headerPostfix(for: entry.title)
+        )
+        .help(remote.headerSummary)
+        .accessibilityValue(remote.headerSummary)
+        .accessibilityIdentifier("PreHostTerminalTitle")
+    }
+}
+
+/// Transient connection state in a host terminal's pane header: connecting spinner, Attach
+/// button when detached, or Ended. Empty during normal attached use.
+public struct HostTerminalStatus: View {
     @ObservedObject var remote: RemoteTerminal
 
     public init(_ remote: RemoteTerminal) { self.remote = remote }
 
     public var body: some View {
-        HStack(spacing: 6) {
-            status
-            // Only the exception is named: the synced folder is the default.
-            if remote.record.place == .hostFolder {
-                ViewThatFits(in: .horizontal) {
-                    Text("Host folder")
-                        .font(.caption)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 1)
-                        .background(.quaternary, in: Capsule())
-                        .fixedSize()
-                    Color.clear.frame(width: 0, height: 0)
-                }
+        Group {
+            switch remote.state {
+            case .connecting: ProgressView().controlSize(.small).accessibilityLabel("Connecting")
+            case .detached: Button("Attach") { remote.attach() }.controlSize(.small).fixedSize()
+            case .ended, .lost: Text("Ended").fixedSize()
+            case .attached, .waiting, .stopped: EmptyView()
             }
-            Menu {
-                Section(path) {
-                    if let command = remote.terminal?.foreground { Text("Running \(command)") }
-                    if remote.record.place == .hostFolder { Text("Host folder: local edits aren’t synced here") }
-                    Button("Copy Path", systemImage: "doc.on.doc", action: copyPath)
-                }
-            } label: {
-                HStack(spacing: 4) {
-                    Image(systemName: "server.rack")
-                    Text(remote.record.hostName)
-                }
-            }
-            .menuStyle(.button)
-            .buttonStyle(.borderless)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .help(summary)
-            .accessibilityLabel("Host \(remote.record.hostName)")
-            .accessibilityValue(path)
-            .accessibilityIdentifier("PreHostTerminalLabel")
         }
         .font(.callout)
         .foregroundStyle(.paneSecondary)
-    }
-
-    private var path: String { remote.terminal?.directory ?? remote.record.path }
-
-    private var summary: String {
-        var lines = ["\(remote.record.hostName): \(path)"]
-        if let command = remote.terminal?.foreground { lines.append("Running \(command)") }
-        if remote.record.place == .hostFolder { lines.append("Host folder: local edits aren’t synced here") }
-        return lines.joined(separator: "\n")
-    }
-
-    private func copyPath() {
-        #if os(macOS)
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(path, forType: .string)
-        #else
-        UIPasteboard.general.string = path
-        #endif
-    }
-
-    @ViewBuilder private var status: some View {
-        switch remote.state {
-        case .connecting: ProgressView().controlSize(.small).accessibilityLabel("Connecting")
-        case .detached: Button("Attach") { remote.attach() }.controlSize(.small).fixedSize()
-        case .ended, .lost: Text("Ended").fixedSize()
-        case .attached, .waiting, .stopped: EmptyView()
-        }
     }
 }
 

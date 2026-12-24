@@ -317,7 +317,7 @@ struct EntryCardContent: View {
                     .fixedSize()
                 } else if let entry, entry.kind == .terminal, let session = window.terminals.session(entry.id) {
                     if let remote = window.terminalControllers[entry.id]?.remote {
-                        HostTerminalLabel(remote)
+                        HostTerminalStatus(remote)
                     }
                     HStack(spacing: 4) {
                         if let controller = window.terminalControllers[entry.id],
@@ -491,8 +491,17 @@ struct EntryCardContent: View {
         return window.layout.isProvisional(pane)
     }
 
-    private var title: some View {
-        PaneTitle(entry: entry, provisional: isProvisionalPane, iconColor: Color(nsColor: .paneSecondaryLabel))
+    @ViewBuilder private var title: some View {
+        if let entry, entry.kind == .terminal, let remote = window.terminalControllers[entry.id]?.remote {
+            HostTerminalPaneTitle(
+                entry: entry,
+                remote: remote,
+                provisional: isProvisionalPane,
+                iconColor: Color(nsColor: .paneSecondaryLabel)
+            )
+        } else {
+            PaneTitle(entry: entry, provisional: isProvisionalPane, iconColor: Color(nsColor: .paneSecondaryLabel))
+        }
     }
 }
 

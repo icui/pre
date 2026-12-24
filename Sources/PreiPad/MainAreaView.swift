@@ -987,25 +987,32 @@ private struct PaneHeader<Actions: View>: View {
     }
 
     private var draggableTitle: some View {
-        PaneTitle(entry: entry, provisional: pane.map { model.area.layout.isProvisional($0) } ?? false)
-            .foregroundStyle(.primary)
-            .labelStyle(.titleAndIcon)
-            .frame(maxWidth: .infinity, minHeight: PopupMetrics.headerHeight, alignment: .leading)
-            .contentShape(Rectangle())
-            .background {
-                if let entry {
-                    IPadEntryDragSource(
-                        entryID: entry.id,
-                        onBeginDrag: { model.beginDrag(entry.id, isPopup: isPopup) },
-                        onEndDrag: { model.endDrag() }
-                    )
-                }
+        let isProvisional = pane.map { model.area.layout.isProvisional($0) } ?? false
+        return Group {
+            if let entry, let terminal = model.hostTerminal(entry.id) {
+                HostTerminalPaneTitle(entry: entry, remote: terminal.remote, provisional: isProvisional)
+            } else {
+                PaneTitle(entry: entry, provisional: isProvisional)
             }
-            .onTapGesture(count: 2) { if let pane { model.commitProvisional(pane) } }
+        }
+        .foregroundStyle(.primary)
+        .labelStyle(.titleAndIcon)
+        .frame(maxWidth: .infinity, minHeight: PopupMetrics.headerHeight, alignment: .leading)
+        .contentShape(Rectangle())
+        .background {
+            if let entry {
+                IPadEntryDragSource(
+                    entryID: entry.id,
+                    onBeginDrag: { model.beginDrag(entry.id, isPopup: isPopup) },
+                    onEndDrag: { model.endDrag() }
+                )
+            }
+        }
+        .onTapGesture(count: 2) { if let pane { model.commitProvisional(pane) } }
     }
 
     @ViewBuilder private var hostLabel: some View {
-        if let entry, let terminal = model.hostTerminal(entry.id) { HostTerminalLabel(terminal.remote) }
+        if let entry, let terminal = model.hostTerminal(entry.id) { HostTerminalStatus(terminal.remote) }
     }
 
     @ViewBuilder private var history: some View {
