@@ -110,7 +110,6 @@ struct IPadTerminalPane: View {
         if let terminal = model.hostTerminal(entryID) {
             VStack(spacing: 0) {
                 HostTerminalBar(terminal.remote)
-                Divider()
                 Host(terminal: terminal).id(ObjectIdentifier(terminal))
                     .padding(.leading, 8)
                     .background(Color(uiColor: .paneTerminalBackground))

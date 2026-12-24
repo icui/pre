@@ -27,10 +27,10 @@ Choose **Workspace → New Terminal with Options…** (on iPad, **Workspace (⋯
 
 The first time, Pre asks before sending anything to that host.
 
-A strip above a host terminal shows the host, the shell's current folder, and the running command or the connection's state. A **Host folder** label appears when the shell isn't in the synced folder. Saved files sync to the synced folder automatically while the host is connected (on the Mac, saving connects to the workspace's **Run on** host if needed); choose **Sync Now** from the title bar's host menu (on iPad, **Workspace (⋯)**) to refresh on demand.
+The header of a host terminal shows the host's name. Click it for the shell's current folder, the running command and **Copy Path**. A **Host folder** label appears when the shell isn't in the synced folder and there's room for it. If the connection drops, a bar above the terminal says why and offers **Retry**; it goes away once you're reconnected. Saved files sync to the synced folder automatically while the host is connected (on the Mac, saving connects to the workspace's **Run on** host if needed); choose **Sync Now** from the title bar's host menu (on iPad, **Workspace (⋯)**) to refresh on demand.
 
 - **The shell belongs to the host.** Closing the window, quitting Pre, sleep and a lost connection only detach. Pre reconnects and continues after the last output you saw. Nothing typed while disconnected is sent later. If the connection drops while you type, Pre says your last input may not have arrived and doesn't repeat it.
-- **Long output.** The host keeps the last 2 MB for reattaching. The strip says so when earlier output is missing.
+- **Long output.** The host keeps the last 2 MB for reattaching. A bar above the terminal says so when earlier output is missing.
 - **Ending it.** Type `exit`, or close the terminal on the Mac (on iPad, choose **Close** on its sidebar row; closing its pane only hides it). Pre asks first if a command is still running, also for a terminal you haven’t opened since launch. If the host can't be reached, you can keep the terminal listed or remove it from Pre.
 - **Its files stay.** Edits made on a host are never copied into your workspace by themselves; use [Retrieve Changes](05-git.md#retrieve-changes).
 

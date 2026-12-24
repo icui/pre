@@ -243,81 +243,141 @@ public struct TerminalOptionsDetails: View {
     }
 }
 
-/// Above a host terminal: which machine and folder it's in, and anything wrong with the connection.
-public struct HostTerminalBar: View {
+/// In a host terminal's pane header: which machine it's on, with the folder and running command
+/// in its menu and tooltip. Always shown, so it's clear where typing goes.
+public struct HostTerminalLabel: View {
     @ObservedObject var remote: RemoteTerminal
 
     public init(_ remote: RemoteTerminal) { self.remote = remote }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 8) {
-                Label(remote.record.hostName, systemImage: "server.rack").fontWeight(.medium).fixedSize()
-                if let place {
-                    Text(place)
+        HStack(spacing: 6) {
+            status
+            // Only the exception is named: the synced folder is the default.
+            if remote.record.place == .hostFolder {
+                ViewThatFits(in: .horizontal) {
+                    Text("Host folder")
                         .font(.caption)
-                        .foregroundStyle(.paneSecondary)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 1)
                         .background(.quaternary, in: Capsule())
                         .fixedSize()
-                }
-                Text(remote.terminal?.directory ?? remote.record.path)
-                    .foregroundStyle(.paneSecondary).lineLimit(1).truncationMode(.head)
-                    .textSelection(.enabled)
-                    .help(remote.record.path)
-                Spacer(minLength: 0)
-                status
-            }
-            if let detail { message(detail) }
-            if let notice = remote.notice {
-                HStack(alignment: .firstTextBaseline) {
-                    message(notice)
-                    Spacer(minLength: 0)
-                    Button { remote.notice = nil } label: { Image(systemName: "xmark") }
-                        .buttonStyle(.borderless)
-                        .accessibilityLabel("Dismiss")
+                    Color.clear.frame(width: 0, height: 0)
                 }
             }
+            Menu {
+                Section(path) {
+                    if let command = remote.terminal?.foreground { Text("Running \(command)") }
+                    if remote.record.place == .hostFolder { Text("Host folder: local edits aren’t synced here") }
+                    Button("Copy Path", systemImage: "doc.on.doc", action: copyPath)
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "server.rack")
+                    Text(remote.record.hostName)
+                }
+            }
+            .menuStyle(.button)
+            .buttonStyle(.borderless)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help(summary)
+            .accessibilityLabel("Host \(remote.record.hostName)")
+            .accessibilityValue(path)
+            .accessibilityIdentifier("PreHostTerminalLabel")
         }
         .font(.callout)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 6)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("PreHostTerminalBar")
+        .foregroundStyle(.paneSecondary)
     }
 
-    /// Only exceptions are named: the synced folder is the default.
-    private var place: String? {
-        switch remote.record.place {
-        case .syncedFolder: nil
-        case .hostFolder: "Host folder"
+    private var path: String { remote.terminal?.directory ?? remote.record.path }
+
+    private var summary: String {
+        var lines = ["\(remote.record.hostName): \(path)"]
+        if let command = remote.terminal?.foreground { lines.append("Running \(command)") }
+        if remote.record.place == .hostFolder { lines.append("Host folder: local edits aren’t synced here") }
+        return lines.joined(separator: "\n")
+    }
+
+    private func copyPath() {
+        #if os(macOS)
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(path, forType: .string)
+        #else
+        UIPasteboard.general.string = path
+        #endif
+    }
+
+    @ViewBuilder private var status: some View {
+        switch remote.state {
+        case .connecting: ProgressView().controlSize(.small).accessibilityLabel("Connecting")
+        case .detached: Button("Attach") { remote.attach() }.controlSize(.small).fixedSize()
+        case .ended, .lost: Text("Ended").fixedSize()
+        case .attached, .waiting, .stopped: EmptyView()
+        }
+    }
+}
+
+/// Above a host terminal, only while something is wrong: a lost connection, or output or input
+/// that went missing.
+public struct HostTerminalBar: View {
+    @ObservedObject var remote: RemoteTerminal
+    /// Kept while a retry is connecting, so the terminal doesn't resize with every attempt.
+    @State private var retryReason: String?
+
+    public init(_ remote: RemoteTerminal) { self.remote = remote }
+
+    public var body: some View {
+        VStack(spacing: 0) {
+            if problem != nil || remote.notice != nil {
+                VStack(alignment: .leading, spacing: 6) {
+                    if let problem {
+                        HStack(alignment: .firstTextBaseline) {
+                            message(problem)
+                            Spacer(minLength: 0)
+                            if !remote.isOver {
+                                Button("Retry") { remote.attach() }
+                                    .controlSize(.small)
+                                    .disabled(remote.state == .connecting)
+                            }
+                        }
+                    }
+                    if let notice = remote.notice {
+                        HStack(alignment: .firstTextBaseline) {
+                            message(notice)
+                            Spacer(minLength: 0)
+                            Button { remote.notice = nil } label: { Image(systemName: "xmark") }
+                                .buttonStyle(.borderless)
+                                .accessibilityLabel("Dismiss")
+                        }
+                    }
+                }
+                .font(.callout)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("PreHostTerminalBar")
+                Divider()
+            }
+        }
+        .onChange(of: remote.state, initial: true) { _, state in
+            switch state {
+            case .waiting(let reason), .stopped(let reason): retryReason = reason
+            case .connecting: break
+            case .attached, .detached, .ended, .lost: retryReason = nil
+            }
+        }
+    }
+
+    private var problem: String? {
+        switch remote.state {
+        case .waiting(let reason), .stopped(let reason), .lost(let reason): reason
+        case .connecting: retryReason
+        case .attached, .detached, .ended: nil
         }
     }
 
     private func message(_ text: String) -> some View {
         Label(text, systemImage: "exclamationmark.triangle").foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
-    }
-
-    private var detail: String? {
-        switch remote.state {
-        case .waiting(let reason), .stopped(let reason), .lost(let reason): reason
-        default: nil
-        }
-    }
-
-    @ViewBuilder private var status: some View {
-        switch remote.state {
-        case .attached: Text(remote.terminal?.foreground ?? "Connected").foregroundStyle(.paneSecondary).fixedSize()
-        case .connecting:
-            HStack(spacing: 6) {
-                ProgressView().controlSize(.small)
-                Text("Connecting…").foregroundStyle(.paneSecondary)
-            }
-            .fixedSize()
-        case .waiting, .stopped: Button("Retry") { remote.attach() }.controlSize(.small)
-        case .detached: Button("Attach") { remote.attach() }.controlSize(.small)
-        case .ended, .lost: Text("Ended").foregroundStyle(.paneSecondary).fixedSize()
-        }
     }
 }

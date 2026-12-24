@@ -1,5 +1,6 @@
 import AppKit
 import EditorCore
+import PreHostUI
 import PreWorkspaceUI
 import QuartzCore
 import SwiftUI
@@ -315,6 +316,9 @@ struct EntryCardContent: View {
                     }
                     .fixedSize()
                 } else if let entry, entry.kind == .terminal, let session = window.terminals.session(entry.id) {
+                    if let remote = window.terminalControllers[entry.id]?.remote {
+                        HostTerminalLabel(remote)
+                    }
                     HStack(spacing: 4) {
                         if let controller = window.terminalControllers[entry.id],
                            window.showsPaneHeaderItem(.changedFiles) {

@@ -950,11 +950,13 @@ private struct PaneHeader<Actions: View>: View {
             HStack(spacing: 8) {
                 history
                 draggableTitle.frame(minWidth: 94, idealWidth: 94)
+                hostLabel
                 fileActions
                 actions()
             }
             HStack(spacing: 6) {
                 draggableTitle
+                hostLabel
                 Menu {
                     history
                     fileActionsMenu
@@ -1000,6 +1002,10 @@ private struct PaneHeader<Actions: View>: View {
                 }
             }
             .onTapGesture(count: 2) { if let pane { model.commitProvisional(pane) } }
+    }
+
+    @ViewBuilder private var hostLabel: some View {
+        if let entry, let terminal = model.hostTerminal(entry.id) { HostTerminalLabel(terminal.remote) }
     }
 
     @ViewBuilder private var history: some View {

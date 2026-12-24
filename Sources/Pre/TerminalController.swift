@@ -792,7 +792,6 @@ struct SearchableTerminalView: View {
         VStack(spacing: 0) {
             if let remote = controller.remote {
                 HostTerminalBar(remote)
-                Divider()
             }
             if findState.isPresented {
                 EditorFindBar(buffer: controller, state: findState, title: title)
