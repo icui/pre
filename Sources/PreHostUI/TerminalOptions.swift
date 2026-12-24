@@ -36,6 +36,7 @@ public final class TerminalOptionsModel: ObservableObject, Identifiable {
     private let fallbackWorkspace: Identity<Workspace>
     private let project: () throws -> Identity<Workspace>
     private let shown: Set<ProcessRunID>
+    private let initialSize: (columns: Int, rows: Int)
     private let choose: (Choice) -> Void
     private var connection: HostConnection?
     private var work: Task<Void, Never>?
@@ -44,11 +45,13 @@ public final class TerminalOptionsModel: ObservableObject, Identifiable {
     /// `runsLocally` is false where shells run only on hosts (iPad). `shown` are the host
     /// terminals already open here.
     public init(hosts: HostsModel, hostID: UUID?, runsLocally: Bool, shown: Set<ProcessRunID>,
+                initialSize: (columns: Int, rows: Int) = (80, 24),
                 project: @escaping () throws -> Identity<Workspace>, choose: @escaping (Choice) -> Void) {
         self.hosts = hosts.list.hosts
         backend = hosts.backend
         fallbackWorkspace = hosts.list.device
         self.shown = shown
+        self.initialSize = initialSize
         self.runsLocally = runsLocally
         self.project = project
         self.choose = choose
@@ -119,7 +122,8 @@ public final class TerminalOptionsModel: ObservableObject, Identifiable {
                         openConnection = try await backend.open(host, workspace: workspaceID) { _ in }
                         connection = openConnection
                     }
-                    hand(over: try await RemoteTerminal.start(inDirectory: "", host: host, over: openConnection), openConnection)
+                    hand(over: try await RemoteTerminal.start(inDirectory: "", host: host, over: openConnection,
+                                                              columns: initialSize.columns, rows: initialSize.rows), openConnection)
                 } catch {
                     problem = error.localizedDescription
                 }

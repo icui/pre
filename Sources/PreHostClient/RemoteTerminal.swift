@@ -88,6 +88,9 @@ public final class RemoteTerminal: ObservableObject {
     /// Output for the emulator. For replayed output, `isReplay` is true, and the emulator's
     /// automatic answers to queries in it must be dropped: the program asked long ago.
     public var onOutput: ((Data, _ isReplay: Bool) -> Void)?
+    /// Wraps replayed output with the remote terminal's dimensions so the emulator processes it
+    /// at the width it was produced for before reflowing to the view's current size.
+    public var onReplay: ((_ columns: Int, _ rows: Int, _ body: () -> Void) -> Void)?
     /// Earlier output is gone: clear the emulator before the output that follows.
     public var onReset: (() -> Void)?
     public var onStateChange: (() -> Void)?
@@ -216,7 +219,14 @@ public final class RemoteTerminal: ObservableObject {
         }
         let replay = early ?? []
         early = nil
-        for item in replay { receive(item.event, item.sequence, isReplay: item.sequence <= info.cursor) }
+        let feedReplay = {
+            for item in replay { self.receive(item.event, item.sequence, isReplay: item.sequence <= info.cursor) }
+        }
+        if !replay.isEmpty, let remoteSize = info.terminal, remoteSize.columns > 0, remoteSize.rows > 0, let onReplay {
+            onReplay(remoteSize.columns, remoteSize.rows, feedReplay)
+        } else {
+            feedReplay()
+        }
         if let size, info.outcome == nil {
             // A full-screen program repaints on a size change, which also mends a cut-off replay.
             if info.gap, size.rows > 1 { connection.post(.resize(run: record.run.id, columns: size.columns, rows: size.rows - 1)) { _ in } }

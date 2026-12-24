@@ -30,6 +30,7 @@ extension WorkspaceWindowModel {
             hostID: preferred.flatMap { id in hosts.list.hosts.contains { $0.id == id } ? id : nil },
             runsLocally: true,
             shown: Set(terminals.sessions.compactMap { $0.host?.run.id }),
+            initialSize: estimatedTerminalSize(),
             project: { [weak self] in try HostProjectIDs.identity(for: self?.git?.root ?? mainFolder) },
             choose: { [weak self] choice in self?.openTerminal(choice) })
     }
@@ -58,9 +59,11 @@ extension WorkspaceWindowModel {
             do {
                 let ready = try await hostSync.ready(.syncedFolder, for: mainFolder, on: host, purpose: .terminal)
                 if git == nil { refreshGit(immediate: true) }
+                let size = estimatedTerminalSize(splitting: edge, asPopup: asPopup)
                 do {
                     let record = try await RemoteTerminal.start(in: ready.worktree, path: ready.path, place: .syncedFolder,
-                                                                host: host, over: ready.connection)
+                                                                host: host, over: ready.connection,
+                                                                columns: size.columns, rows: size.rows)
                     openHostTerminal(record, over: ready.connection, notice: ready.notice, splitting: edge, asPopup: asPopup)
                 } catch {
                     ready.connection.close()
@@ -92,8 +95,10 @@ extension WorkspaceWindowModel {
             do {
                 let workspaceID = (try? HostProjectIDs.identity(for: self.git?.root ?? mainFolder)) ?? hosts.list.device
                 let connection = try await hosts.backend.open(host, workspace: workspaceID) { _ in }
+                let size = estimatedTerminalSize(splitting: edge, asPopup: asPopup)
                 do {
-                    let record = try await RemoteTerminal.start(inDirectory: directory, host: host, over: connection)
+                    let record = try await RemoteTerminal.start(inDirectory: directory, host: host, over: connection,
+                                                                columns: size.columns, rows: size.rows)
                     self.openHostTerminal(record, over: connection, splitting: edge, asPopup: asPopup)
                 } catch {
                     connection.close()
@@ -108,6 +113,40 @@ extension WorkspaceWindowModel {
                                                 splitting: edge, asPopup: asPopup)
             }
         }
+    }
+
+    /// Approximate character dimensions for the pane or popup a new host terminal will open in,
+    /// so the remote shell starts near the real width instead of 80 columns.
+    private func estimatedTerminalSize(splitting edge: MainAreaLayout.Edge? = nil, asPopup: Bool? = nil) -> (columns: Int, rows: Int) {
+        let main = mainAreaFrame
+        guard main.width > 40, main.height > 40 else { return (80, 24) }
+        let side: CGFloat = 10, top = MainAreaTree.topInset, bottom: CGFloat = 10
+        let areaSize = CGSize(width: max(0, main.width - side * 2), height: max(0, main.height - top - bottom))
+        let targetSize: CGSize
+        if asPopup == true, edge == nil {
+            let bounds = PopupPlacement.bounds(forMainArea: main, sidebarIconTrailingEdge: 16 + PopupMetrics.sidebarIconWidth)
+            targetSize = PopupMetrics.popupFrame(in: bounds).size
+        } else {
+            let geometry = SplitGeometry(root: layout.root, size: areaSize, fractions: layout.splitFractionsCGFloat)
+            var base = geometry.panes.first(where: { $0.id == layout.focusedPane })?.frame.size
+                ?? geometry.panes.first?.frame.size
+                ?? areaSize
+            if let edge {
+                let gap: CGFloat = 10
+                switch edge.axis {
+                case .horizontal: base.width = max(0, (base.width - gap) / 2)
+                case .vertical: base.height = max(0, (base.height - gap) / 2)
+                }
+            }
+            targetSize = base
+        }
+        // Pane header (~38 pt), FillView insets (left 12, top 8, bottom 8), SlimTerminalScroller (14 pt).
+        let width = max(0, targetSize.width - 12 - 14)
+        let height = max(0, targetSize.height - 38 - 16)
+        let font = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
+        let cellWidth = max(1, ("W" as NSString).size(withAttributes: [.font: font]).width)
+        let cellHeight = max(1, ceil(font.ascender - font.descender + font.leading))
+        return (max(20, Int(width / cellWidth)), max(5, Int(height / cellHeight)))
     }
 
     private func presentRemoteTerminalError(hostName: String, message: String, retry: (() -> Void)? = nil,

@@ -560,6 +560,8 @@ final class WorkspaceWindowModel: ObservableObject {
     var isNavigatingHistory = false
     /// File entries with unsaved edits: their sidebar rows show the unsaved badge.
     @Published private(set) var unsavedEntries: Set<SmartEntry.ID> = []
+    /// The main area's frame in window coordinates, updated by `WorkspaceWindowView`.
+    var mainAreaFrame: CGRect = .zero
     /// The window, for sheets, first-responder lookup and the close button's edited dot.
     weak var window: NSWindow? {
         didSet {
@@ -2884,6 +2886,7 @@ struct WorkspaceWindow: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
                     swipe.mainAreaFrame = frame
+                    model.mainAreaFrame = frame
                 }
                 .padding(.top, fullScreenHeaderInset)
                 .background(Color(nsColor: .underPageBackgroundColor).ignoresSafeArea(edges: .top))

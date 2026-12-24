@@ -123,6 +123,9 @@ final class TerminalController: NSObject, @preconcurrency LocalProcessTerminalVi
         view.remote = remote
         view.onFirstShown = { [weak remote] in if remote?.state == .detached { remote?.attach() } }
         remote.onOutput = { [weak self] in self?.view.receive($0, isReplay: $1) }
+        remote.onReplay = { [weak self] columns, rows, body in
+            self?.view.replay(columns: columns, rows: rows, body)
+        }
         remote.onReset = { [weak self] in
             self?.view.getTerminal().resetToInitialState()
             self?.clearScrollback()
@@ -450,6 +453,21 @@ final class PreTerminalView: LocalProcessTerminalView {
         dataReceived(slice: ArraySlice(data))
         isFeeding = false
         isReplaying = false
+    }
+
+    /// Feeds replayed output at the dimensions the remote PTY had when it was produced, then
+    /// restores the view's current dimensions so line-width-sensitive sequences (such as zsh's
+    /// PROMPT_SP partial-line marker) don't wrap onto a stray line in a narrower pane.
+    func replay(columns: Int, rows: Int, _ body: () -> Void) {
+        let terminal = getTerminal()
+        let saved = (terminal.cols, terminal.rows)
+        let resized = columns > 0 && rows > 0 && (columns != saved.0 || rows != saved.1)
+        if resized { terminal.resize(cols: columns, rows: rows) }
+        body()
+        if resized {
+            terminal.resize(cols: saved.0, rows: saved.1)
+            needsDisplay = true
+        }
     }
 
     override func send(source: TerminalView, data: ArraySlice<UInt8>) {

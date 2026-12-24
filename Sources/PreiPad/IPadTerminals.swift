@@ -38,6 +38,18 @@ final class IPadTerminal: NSObject, @preconcurrency TerminalViewDelegate {
             isFeeding = false
             isReplaying = false
         }
+        remote.onReplay = { [weak self] columns, rows, body in
+            guard let self else { return body() }
+            let terminal = view.getTerminal()
+            let saved = (terminal.cols, terminal.rows)
+            let resized = columns > 0 && rows > 0 && (columns != saved.0 || rows != saved.1)
+            if resized { terminal.resize(cols: columns, rows: rows) }
+            body()
+            if resized {
+                terminal.resize(cols: saved.0, rows: saved.1)
+                view.setNeedsDisplay()
+            }
+        }
         remote.onReset = { [weak self] in
             self?.view.getTerminal().resetToInitialState()
             self?.view.getTerminal().clearScrollback()
