@@ -75,7 +75,7 @@ import Testing
         #expect(launch.environment.contains("SHELL=/bin/zsh"))
     }
 
-    @Test func sessionsAreNumberedPersistentEntriesWithTheFolderAsDetail() {
+    @Test func sessionsAreNumberedPersistentEntries() {
         var sessions = TerminalSessions()
         let first = sessions.add(shell: "/bin/zsh", workingDirectory: URL(filePath: NSHomeDirectory() + "/pre"))
         let second = sessions.add(shell: "/bin/zsh", workingDirectory: folder)
@@ -84,7 +84,7 @@ import Testing
         #expect(!TerminalSessions.isTerminalID("file:/x"))
         let entry = sessions.entries[0]
         #expect(entry.kind == .terminal && entry.isPersistent && entry.badge == nil)
-        #expect(entry.detail == "~/pre")
+        #expect(entry.detail == nil)
         // A closed title is reused; IDs never are.
         sessions.remove(first.id)
         let third = sessions.add(shell: "zsh", workingDirectory: folder)

@@ -37,7 +37,7 @@ public enum SidebarFixture: String, CaseIterable, Sendable {
         .referenceFolder(URL(fileURLWithPath: "/Users/me/swift-syntax")),
         .changes(count: 3),
         SmartEntry(id: "chat.fix-parser", kind: .chat, title: "Fix parser", badge: .needsYou, isPersistent: true, chatProvider: .claude),
-        SmartEntry(id: "terminal.zsh", kind: .terminal, title: "zsh", detail: "~/pre", isPersistent: true),
+        SmartEntry(id: "terminal.zsh", kind: .terminal, title: "zsh", isPersistent: true),
         SmartEntry(id: "build.swift-build", kind: .build, title: "swift build", badge: .exited(code: 1), isPersistent: true),
         SmartEntry(id: "file.Lexer.swift", kind: .file, title: "Lexer.swift", detail: "Sources/Parser"),
         SmartEntry(id: "file.Tokens.swift", kind: .file, title: "Tokens.swift", detail: "Sources/Parser", badge: .modified),

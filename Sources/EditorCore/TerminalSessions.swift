@@ -111,7 +111,7 @@ public struct TerminalSession: Identifiable, Equatable, Sendable {
     public let historyID = TerminalHistory.idPrefix + UUID().uuidString
     public fileprivate(set) var requestedTitle = false
     public var title: String
-    /// The folder the terminal started in, shown as the row's detail. For a host terminal, a path there.
+    /// The folder the terminal started in. For a host terminal, a path there.
     public let workingDirectory: URL
     /// Set for a shell on a host. That host's Pre Server owns it.
     public var host: HostTerminalRecord?
@@ -125,8 +125,8 @@ public struct TerminalSession: Identifiable, Equatable, Sendable {
         case .busy: .running
         case .exited(let code): .exited(code: code)
         }
-        // An untitled host terminal is already named after its host.
-        let place = host.map { title.hasPrefix($0.hostName) ? nil : $0.hostName } ?? TerminalSession.abbreviate(workingDirectory)
+        // Only renamed host terminals need a detail (their host name); local paths stay in the pane header.
+        let place = host.flatMap { title.hasPrefix($0.hostName) ? nil : $0.hostName }
         return SmartEntry(id: id, kind: .terminal, title: title, detail: place,
                           badge: badge, isPersistent: true)
     }
