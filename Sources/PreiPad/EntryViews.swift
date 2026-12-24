@@ -24,6 +24,7 @@ struct ExplorerView: View {
                     }
                 }
             }
+            .listRowBackground(Color.clear)
             FolderChildren(url: root, inPopup: inPopup)
         }
         .listStyle(.plain)
@@ -41,15 +42,18 @@ private struct FolderChildren: View {
     var body: some View {
         switch model.listings[url] {
         case .failed(let error)?:
-            Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
+            Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.paneSecondary)
+                .listRowBackground(Color.clear)
         case .loaded(let items)? where items.isEmpty:
-            Text("Empty Folder").foregroundStyle(.secondary)
+            Text("Empty Folder").foregroundStyle(.paneSecondary)
+                .listRowBackground(Color.clear)
         case .loaded(let items)?:
             ForEach(items, id: \.node.url) { item in
                 ExplorerRow(node: item.node, availability: item.availability, inPopup: inPopup)
             }
         case .loading?, nil:
             ProgressView().frame(maxWidth: .infinity)
+                .listRowBackground(Color.clear)
         }
     }
 }
@@ -72,6 +76,7 @@ private struct ExplorerRow: View {
             .onChange(of: isExpanded) { _, expanded in
                 if expanded { model.loadFolder(node.url) }
             }
+            .listRowBackground(Color.clear)
         } else {
             Button {
                 model.openFromView(model.entry(for: node.url, isDirectory: false), inPopup: inPopup)
@@ -86,13 +91,14 @@ private struct ExplorerRow: View {
                         GitStatusLabel(code: code, compact: false)
                     }
                     if availability == .notDownloaded {
-                        Image(systemName: "icloud.and.arrow.down").foregroundStyle(.secondary)
+                        Image(systemName: "icloud.and.arrow.down").foregroundStyle(.paneSecondary)
                             .accessibilityLabel("Not downloaded")
                     }
                 }
             }
             .foregroundStyle(.primary)
             .contextMenu { menu }
+            .listRowBackground(Color.clear)
         }
     }
 
@@ -137,7 +143,7 @@ private struct FileTypeIconLabel: View {
             Text(node.name).lineLimit(1).truncationMode(.middle)
         } icon: {
             FileTypeIconView(fileName: node.name, isDirectory: node.isDirectory, size: 15)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.paneSecondary)
         }
     }
 }
@@ -209,9 +215,10 @@ struct FileContent: View {
                 } else {
                     VStack(spacing: 0) {
                         Label("Read Only", systemImage: "lock")
-                            .font(.callout).foregroundStyle(.secondary)
+                            .font(.callout).foregroundStyle(.paneSecondary)
                             .frame(maxWidth: .infinity).padding(.vertical, 6)
-                            .background(.bar)
+                            .background(PaneColors.inputBackground)
+                        Divider()
                         ReadOnlyText(text: buffer.text, range: readOnlyRange)
                     }
                 }
@@ -231,6 +238,7 @@ private struct ReadOnlyText: UIViewRepresentable {
         let view = UITextView()
         view.isEditable = false
         view.backgroundColor = .clear
+        view.textColor = .paneLabel
         view.font = .monospacedSystemFont(ofSize: UIFont.preferredFont(forTextStyle: .body).pointSize, weight: .regular)
         view.adjustsFontForContentSizeCategory = true
         return view
@@ -305,10 +313,12 @@ struct GuideView: View {
     }
 
     private var search: some View {
-        TextField("Filter help…", text: $library.filter)
-            .textFieldStyle(.roundedBorder)
+        PaneSearchField(placeholder: "Filter help…", text: $library.filter)
             .autocorrectionDisabled()
             .textInputAutocapitalization(.never)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 5)
+            .paneInputSurface()
             .padding(8)
     }
 
@@ -327,7 +337,7 @@ struct GuideView: View {
             }
             .id(topic.id)
         } else {
-            Text(library.error ?? "No matching topics").foregroundStyle(.secondary)
+            Text(library.error ?? "No matching topics").foregroundStyle(.paneSecondary)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }

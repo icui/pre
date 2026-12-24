@@ -1,6 +1,7 @@
 import EditorCore
 import PreCore
 import PreHostClient
+import PreWorkspaceUI
 import SwiftUI
 
 /// New Terminal with Options: which machine and folder a shell opens in, or
@@ -255,14 +256,14 @@ public struct HostTerminalBar: View {
                 if let place {
                     Text(place)
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.paneSecondary)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 1)
                         .background(.quaternary, in: Capsule())
                         .fixedSize()
                 }
                 Text(remote.terminal?.directory ?? remote.record.path)
-                    .foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
+                    .foregroundStyle(.paneSecondary).lineLimit(1).truncationMode(.head)
                     .textSelection(.enabled)
                     .help(remote.record.path)
                 Spacer(minLength: 0)
@@ -307,16 +308,16 @@ public struct HostTerminalBar: View {
 
     @ViewBuilder private var status: some View {
         switch remote.state {
-        case .attached: Text(remote.terminal?.foreground ?? "Connected").foregroundStyle(.secondary).fixedSize()
+        case .attached: Text(remote.terminal?.foreground ?? "Connected").foregroundStyle(.paneSecondary).fixedSize()
         case .connecting:
             HStack(spacing: 6) {
                 ProgressView().controlSize(.small)
-                Text("Connecting…").foregroundStyle(.secondary)
+                Text("Connecting…").foregroundStyle(.paneSecondary)
             }
             .fixedSize()
         case .waiting, .stopped: Button("Retry") { remote.attach() }.controlSize(.small)
         case .detached: Button("Attach") { remote.attach() }.controlSize(.small)
-        case .ended, .lost: Text("Ended").foregroundStyle(.secondary).fixedSize()
+        case .ended, .lost: Text("Ended").foregroundStyle(.paneSecondary).fixedSize()
         }
     }
 }

@@ -1,6 +1,7 @@
 #if os(iOS)
 import EditorCore
 import PreHostUI
+import PreWorkspaceUI
 import SwiftUI
 #if canImport(PreGit)
 import PreGit
@@ -30,7 +31,9 @@ struct CloneRepositoryView: View {
                 Picker("Source", selection: $fromHost) {
                     Text("URL").tag(false)
                     Text("Copy from Host").tag(true)
-                }.pickerStyle(.segmented)
+                }
+                .pickerStyle(.segmented)
+                .listRowBackground(Color.clear)
                 if fromHost {
                     #if canImport(PreGit)
                     HostCloneFields(hosts: hosts, busy: $isCloning, parent: model.library.documents) { bundle, folder, branch in
@@ -43,6 +46,7 @@ struct CloneRepositoryView: View {
                         }
                         dismiss()
                     }
+                    .listRowBackground(PaneColors.cardBackground)
                     #endif
                 } else {
                     Section {
@@ -61,6 +65,7 @@ struct CloneRepositoryView: View {
                     } footer: {
                         Text("HTTPS repositories. The project appears in On My iPad › Pre.")
                     }
+                    .listRowBackground(PaneColors.cardBackground)
                     Section {
                         TextField("User name", text: $user)
                             .textContentType(.username)
@@ -72,17 +77,22 @@ struct CloneRepositoryView: View {
                     } footer: {
                         Text(signInNote ?? "Only for private repositories. Leave empty to use credentials saved for this server. Pre saves new ones in this iPad’s Keychain once the clone works.")
                     }
+                    .listRowBackground(PaneColors.cardBackground)
                     if let branch {
                         Section {
                             LabeledContent("Branch", value: branch)
                             Text("On My iPad › Pre › \(name)")
                         }
+                        .listRowBackground(PaneColors.cardBackground)
                     }
                     if let error {
                         Section { Text(error).foregroundStyle(.red) }
+                            .listRowBackground(PaneColors.cardBackground)
                     }
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(PaneColors.canvasBackground)
             .disabled(isCloning)
             .navigationTitle("Clone Repository")
             .navigationBarTitleDisplayMode(.inline)
@@ -145,7 +155,7 @@ struct GitCredentialsSection: View {
         #if canImport(PreGit)
         Section {
             if entries.isEmpty {
-                Text("None saved").foregroundStyle(.secondary)
+                Text("None saved").foregroundStyle(.paneSecondary)
             }
             ForEach(entries, id: \.key) { entry in
                 LabeledContent(entry.key, value: entry.user)

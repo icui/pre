@@ -30,7 +30,7 @@ struct IPadTaskView: View {
                                 .font(.caption)
                             Text(banner.text)
                                 .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.paneSecondary)
                                 .lineLimit(2)
                             Spacer(minLength: 8)
                             if banner.canRetry {
@@ -90,7 +90,7 @@ struct IPadTaskView: View {
                     Text("\(run.host.displayName) · \(WindowProblems.displayPath(for: run.workingDirectory, workspaceRoot: model.workspace?.root))")
                 }
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.paneSecondary)
                 .lineLimit(1)
             }
             Spacer(minLength: 8)
@@ -112,13 +112,13 @@ struct IPadTaskView: View {
     private func status(_ state: TaskRun.State) -> some View {
         switch state {
         case .running:
-            Label("Running", systemImage: "circle.dotted").foregroundStyle(.secondary)
+            Label("Running", systemImage: "circle.dotted").foregroundStyle(.paneSecondary)
         case .exited(0):
             Label("Succeeded", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
         case .exited(let code):
             Label("Exited (\(code))", systemImage: "xmark.circle.fill").foregroundStyle(.red)
         case .stopped:
-            Label("Stopped", systemImage: "stop.circle").foregroundStyle(.secondary)
+            Label("Stopped", systemImage: "stop.circle").foregroundStyle(.paneSecondary)
         }
     }
 
@@ -130,11 +130,11 @@ struct IPadTaskView: View {
             if let output, output.droppedBytes > 0 || output.droppedProblems > 0 {
                 Text(limitNote(output))
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.paneSecondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 6)
-                    .background(.quaternary.opacity(0.5))
+                    .background(PaneColors.inputBackground)
             }
             TaskOutputText(text: OutputLinkDetector.stripANSI(output?.text ?? "")) { line in
                 let mapping = output?.pathMapping
@@ -192,11 +192,11 @@ struct IPadTaskView: View {
         return VStack(spacing: 14) {
             Image(systemName: "hammer")
                 .font(.system(size: 34))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.paneSecondary)
             Text(task.label).font(.title2.weight(.semibold))
             Text(task.commandPreview)
                 .font(.system(.callout, design: .monospaced))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.paneSecondary)
                 .multilineTextAlignment(.center)
                 .textSelection(.enabled)
             Button {
@@ -209,7 +209,7 @@ struct IPadTaskView: View {
             if host == nil {
                 Text("Choose an execution host in Hosts to run tasks from this iPad.")
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.paneSecondary)
             }
         }
         .padding(24)
@@ -251,9 +251,10 @@ struct IPadProblemsView: View {
                                     Spacer(minLength: 8)
                                     Text(problem.locationLabel)
                                         .font(.system(.caption, design: .monospaced))
-                                        .foregroundStyle(.secondary)
+                                        .foregroundStyle(.paneSecondary)
                                 }
                             }
+                            .listRowBackground(PaneColors.inputBackground)
                         }
                     } header: {
                         Text(group.displayPath)
@@ -261,6 +262,7 @@ struct IPadProblemsView: View {
                 }
             }
             .listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden)
         }
     }
 }
@@ -309,6 +311,7 @@ private struct TaskOutputText: UIViewRepresentable {
         view.font = .monospacedSystemFont(ofSize: 13, weight: .regular)
         view.textContainerInset = UIEdgeInsets(top: 10, left: 10, bottom: 10, right: 10)
         view.backgroundColor = .clear
+        view.textColor = .paneLabel
         view.alwaysBounceVertical = true
         view.accessibilityIdentifier = "PreTaskOutput"
         let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.tapped(_:)))

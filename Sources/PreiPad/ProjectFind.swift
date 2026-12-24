@@ -1,5 +1,6 @@
 #if os(iOS)
 import EditorCore
+import PreWorkspaceUI
 import SwiftUI
 
 struct ProjectFind: View {
@@ -49,7 +50,10 @@ struct ProjectFind: View {
         VStack {
             HStack {
                 TextField("Find in Files", text: $model.query.pattern)
-                    .textFieldStyle(.roundedBorder)
+                    .textFieldStyle(.plain)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 6)
+                    .paneInputSurface()
                 Menu("Options", systemImage: "slider.horizontal.3") {
                     Toggle("Match Case", isOn: $model.query.isCaseSensitive)
                     Toggle("Whole Words", isOn: $model.query.isWholeWord)
@@ -63,12 +67,20 @@ struct ProjectFind: View {
             }
             DisclosureGroup("File Filters") {
                 TextField("Include, e.g. *.swift", text: $include)
+                    .textFieldStyle(.plain)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 5)
+                    .paneInputSurface()
                     .onChange(of: include) { model.query.includeGlobs = SearchQuery.parseGlobs(include) }
                 TextField("Exclude, e.g. Tests/**", text: $exclude)
+                    .textFieldStyle(.plain)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 5)
+                    .paneInputSurface()
                     .onChange(of: exclude) { model.query.excludeGlobs = SearchQuery.parseGlobs(exclude) }
             }
             HStack {
-                Text(status).font(.caption).foregroundStyle(.secondary)
+                Text(status).font(.caption).foregroundStyle(.paneSecondary)
                 Spacer()
                 Button("Previous Match", systemImage: "chevron.up") { navigate(backwards: true) }
                 Button("Next Match", systemImage: "chevron.down") { navigate(backwards: false) }
@@ -82,14 +94,18 @@ struct ProjectFind: View {
                             reveal(SearchTarget(file: file, match: match))
                         } label: {
                             HStack {
-                                Text(String(match.line)).foregroundStyle(.secondary)
+                                Text(String(match.line)).foregroundStyle(.paneSecondary)
                                 preview(match).lineLimit(2)
                             }.font(.system(.callout, design: .monospaced))
                         }
+                        .foregroundStyle(.primary)
+                        .listRowBackground(Color.clear)
                     }
                 }
+                .listRowBackground(Color.clear)
             }
             .listStyle(.plain)
+            .scrollContentBackground(.hidden)
         }
         .padding()
         .autocorrectionDisabled()

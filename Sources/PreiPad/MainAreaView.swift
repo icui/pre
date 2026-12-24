@@ -919,7 +919,7 @@ private struct IPadFileModePicker: View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: 13, weight: .regular))
-                .foregroundStyle(selected ? .primary : .secondary)
+                .foregroundStyle(selected ? Color.primary : PaneColors.secondary)
                 .frame(width: 34, height: 24)
                 .background {
                     if selected {
@@ -966,7 +966,7 @@ private struct PaneHeader<Actions: View>: View {
         }
         .labelStyle(.iconOnly)
         .buttonStyle(.borderless)
-        .foregroundStyle(.secondary)
+        .foregroundStyle(.paneSecondary)
         .padding(.horizontal, PopupMetrics.titleInset)
         .frame(height: PopupMetrics.headerHeight)
         .contentShape(Rectangle())
@@ -1168,7 +1168,7 @@ private struct BlankPane: View {
                                                 .font(.system(size: 13, weight: .medium))
                                         }
                                     }
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(.paneSecondary)
                                     .padding(.horizontal, 8)
                                     .frame(height: 28)
                                     .background(Color.secondary.opacity(0.10), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
@@ -1180,14 +1180,14 @@ private struct BlankPane: View {
                             LayoutMenu(pane: pane)
                                 .labelStyle(.iconOnly)
                                 .buttonStyle(.borderless)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.paneSecondary)
                             if canRemove {
                                 Button("Close Split", systemImage: "xmark") {
                                     model.close(pane, collapseSlot: true)
                                 }
                                 .labelStyle(.iconOnly)
                                 .buttonStyle(.borderless)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.paneSecondary)
                             }
                         }
                         .padding(.horizontal, PopupMetrics.titleInset)
@@ -1208,7 +1208,7 @@ private struct BlankPane: View {
                                         VStack(spacing: 5) {
                                             Image(systemName: item.symbol)
                                                 .font(.system(size: compactTiles ? 16 : 18))
-                                                .foregroundStyle(.secondary)
+                                                .foregroundStyle(.paneSecondary)
                                             if !compactTiles {
                                                 Text(item.title)
                                                     .font(.system(size: 12, weight: .medium))
@@ -1241,7 +1241,7 @@ private struct BlankPane: View {
                             VStack(alignment: .leading, spacing: 6) {
                                 Text("Recent")
                                     .font(.caption.weight(.medium))
-                                    .foregroundStyle(.tertiary)
+                                    .foregroundStyle(.paneTertiary)
                                     .padding(.horizontal, 6)
                                 VStack(alignment: .leading, spacing: 2) {
                                     ForEach(visibleRecent) { entry in
@@ -1251,7 +1251,7 @@ private struct BlankPane: View {
                                             HStack(spacing: 8) {
                                                 Image(systemName: entry.kind.symbolName)
                                                     .font(.system(size: 13))
-                                                    .foregroundStyle(.secondary)
+                                                    .foregroundStyle(.paneSecondary)
                                                     .frame(width: 18, alignment: .center)
                                                 Text(entry.title)
                                                     .font(.system(size: 13))

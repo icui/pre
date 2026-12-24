@@ -1,6 +1,7 @@
 import EditorCore
 import PreCore
 import PreHostClient
+import PreWorkspaceUI
 import SwiftUI
 
 /// One project's synced folder on a host. Each request opens its own connection and closes it.
@@ -85,7 +86,13 @@ struct RetrieveSheet: View {
                         Text(item.change.hunks.map(\.text).joined(separator: "\n"))
                             .font(.system(.caption, design: .monospaced)).textSelection(.enabled)
                     }
+                    #if os(iOS)
+                    .listRowBackground(PaneColors.cardBackground)
+                    #endif
                 }
+                #if os(iOS)
+                .scrollContentBackground(.hidden)
+                #endif
             } else if state.problem == nil { ProgressView() }
             Spacer()
             HStack {
@@ -113,6 +120,9 @@ struct RetrieveSheet: View {
         .padding()
         #if os(macOS)
         .frame(minWidth: 580, minHeight: 480)
+        #else
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .background(PaneColors.canvasBackground)
         #endif
         .task(id: state.run) {
             state.review = nil

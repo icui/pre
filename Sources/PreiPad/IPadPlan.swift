@@ -13,9 +13,13 @@ struct IPadPlan: View {
     var body: some View {
         NavigationStack {
             List {
-                if let failure { Text(failure).foregroundStyle(.red) }
+                if let failure {
+                    Text(failure).foregroundStyle(.red)
+                        .listRowBackground(PaneColors.cardBackground)
+                }
                 if let plan {
                     Text(plan.overview.goal).font(.headline)
+                        .listRowBackground(PaneColors.cardBackground)
                     ForEach(proposals) { proposal in
                         PlanReviewCard(proposal: proposal, plan: plan,
                                        title: "\(proposal.actor.displayName) proposed plan changes") { item, accept in
@@ -29,6 +33,7 @@ struct IPadPlan: View {
                             }
                         }
                         .buttonStyle(.borderless)
+                        .listRowBackground(PaneColors.cardBackground)
                     }
                     Section("Steps") {
                         ForEach(plan.activeSteps) { step in
@@ -40,10 +45,15 @@ struct IPadPlan: View {
                             }
                         }
                     }
+                    .listRowBackground(PaneColors.cardBackground)
                 } else if failure == nil {
                     Text("This project has no plan yet.")
+                        .foregroundStyle(.paneSecondary)
+                        .listRowBackground(PaneColors.cardBackground)
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(PaneColors.canvasBackground)
             .navigationTitle("Project Plan")
             .toolbar { Button("Done") { dismiss() } }
             .onAppear { load() }

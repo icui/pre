@@ -103,6 +103,7 @@ final class DiffTableView: UITableView, UITableViewDataSource, UITableViewDelega
 
     init() {
         super.init(frame: .zero, style: .plain)
+        backgroundColor = .clear
         dataSource = self
         delegate = self
         separatorStyle = .none
@@ -223,7 +224,7 @@ final class DiffTableView: UITableView, UITableViewDataSource, UITableViewDelega
                 .font: codeFont, .foregroundColor: UIColor(GitToneColors.fragment)
             ])
             text.append(NSAttributedString(string: String(section.header.dropFirst(section.fragmentLength)), attributes: [
-                .font: codeFont, .foregroundColor: UIColor.secondaryLabel
+                .font: codeFont, .foregroundColor: UIColor.paneSecondaryLabel
             ]))
             let omitted = document.files[file].omittedLines(before: hunk).map { "\($0) \($0 == 1 ? "line" : "lines") omitted" }
             cell.configure(header: text, omitted: omitted, hunkIndex: hunk, actions: actions)
@@ -233,7 +234,7 @@ final class DiffTableView: UITableView, UITableViewDataSource, UITableViewDelega
         var content = UIListContentConfiguration.cell()
         content.textProperties.numberOfLines = 1
         content.textProperties.lineBreakMode = .byTruncatingMiddle
-        content.secondaryTextProperties.color = .secondaryLabel
+        content.secondaryTextProperties.color = .paneSecondaryLabel
         content.secondaryTextProperties.font = .preferredFont(forTextStyle: .caption1)
         content.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 5, leading: 10, bottom: 5, trailing: 10)
         var background = UIBackgroundConfiguration.clear()
@@ -244,17 +245,18 @@ final class DiffTableView: UITableView, UITableViewDataSource, UITableViewDelega
             content.textProperties.lineBreakMode = .byCharWrapping
             content.attributedText = NSAttributedString(string: line.text.isEmpty ? " " : line.text, attributes: [
                 .font: codeFont,
-                .foregroundColor: GitToneColors.color(line.tone).map(UIColor.init) ?? .label
+                .foregroundColor: GitToneColors.color(line.tone).map(UIColor.init) ?? .paneLabel
             ])
         case .file(let file):
             let section = document.files[file]
             let text = NSMutableAttributedString(string: section.displayPath ?? "File \(file + 1)", attributes: [
-                .font: UIFont.monospacedSystemFont(ofSize: UIFont.preferredFont(forTextStyle: .callout).pointSize, weight: .semibold)
+                .font: UIFont.monospacedSystemFont(ofSize: UIFont.preferredFont(forTextStyle: .callout).pointSize, weight: .semibold),
+                .foregroundColor: UIColor.paneLabel
             ])
             let badges = [section.statusLabel, section.isBinary ? "Binary" : nil, section.modeChange].compactMap { $0 }
             if !badges.isEmpty {
                 text.append(NSAttributedString(string: "  " + badges.joined(separator: " · "), attributes: [
-                    .font: UIFont.preferredFont(forTextStyle: .caption1), .foregroundColor: UIColor.secondaryLabel
+                    .font: UIFont.preferredFont(forTextStyle: .caption1), .foregroundColor: UIColor.paneSecondaryLabel
                 ]))
             }
             content.attributedText = text
@@ -267,7 +269,7 @@ final class DiffTableView: UITableView, UITableViewDataSource, UITableViewDelega
                 .font: codeFont, .foregroundColor: UIColor(GitToneColors.fragment)
             ])
             text.append(NSAttributedString(string: String(section.header.dropFirst(section.fragmentLength)), attributes: [
-                .font: codeFont, .foregroundColor: UIColor.secondaryLabel
+                .font: codeFont, .foregroundColor: UIColor.paneSecondaryLabel
             ]))
             content.attributedText = text
             content.textProperties.lineBreakMode = .byTruncatingTail
@@ -620,7 +622,7 @@ final class DiffColumnView: UIView {
         container.lineFragmentPadding = 0
         manager.textContainer = container
         storage.attributedString = NSAttributedString(string: text as String, attributes: [
-            .font: font, .foregroundColor: UIColor.label, .paragraphStyle: paragraphStyle()
+            .font: font, .foregroundColor: UIColor.paneLabel, .paragraphStyle: paragraphStyle()
         ])
         var natural: [Int: CGFloat] = [:]
         manager.enumerateTextLayoutFragments(from: manager.documentRange.location, options: [.ensuresLayout]) { fragment in
@@ -638,7 +640,7 @@ final class DiffColumnView: UIView {
     func align(_ heights: [CGFloat]) {
         let spacing = bands.align(heights)
         let text = NSMutableAttributedString(string: self.text as String, attributes: [
-            .font: font, .foregroundColor: UIColor.label, .paragraphStyle: paragraphStyle()
+            .font: font, .foregroundColor: UIColor.paneLabel, .paragraphStyle: paragraphStyle()
         ])
         for (range, value) in spacing {
             text.addAttribute(.paragraphStyle, value: paragraphStyle(spacing: value), range: range)
@@ -712,7 +714,7 @@ final class DiffColumnView: UIView {
 
     override func draw(_ rect: CGRect) {
         guard let context = UIGraphicsGetCurrentContext() else { return }
-        let number: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: UIColor.secondaryLabel]
+        let number: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: UIColor.paneSecondaryLabel]
         for band in bands.bands where band.y + band.height > rect.minY {
             if band.y > rect.maxY { break }
             let area = CGRect(x: 0, y: band.y, width: bounds.width, height: band.height)
@@ -786,7 +788,7 @@ private final class DiffHunkHeaderCell: UITableViewCell {
         headerLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
         omittedLabel.font = .preferredFont(forTextStyle: .caption1)
-        omittedLabel.textColor = .secondaryLabel
+        omittedLabel.textColor = .paneSecondaryLabel
         omittedLabel.numberOfLines = 1
 
         var primaryConfig = UIButton.Configuration.plain()

@@ -153,7 +153,7 @@ private struct ProjectList: View {
                     .listRowBackground(PaneColors.cardBackground)
                 }
                 if local.isEmpty {
-                    Text("Use + to create a project.").foregroundStyle(.secondary)
+                    Text("Use + to create a project.").foregroundStyle(.paneSecondary)
                         .listRowBackground(PaneColors.cardBackground)
                 }
             }
@@ -201,6 +201,8 @@ private struct EntrySidebar: View {
                     }
                     Button("Try Again") { model.select(id) }
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(PaneColors.canvasBackground)
             } else {
                 let list = model.sidebar
                 List {
@@ -211,6 +213,7 @@ private struct EntrySidebar: View {
                             .frame(height: 1)
                             .listRowInsets(EdgeInsets(top: 0, leading: 12, bottom: 0, trailing: 12))
                             .listRowSeparator(.hidden)
+                            .listRowBackground(Color.clear)
                             .accessibilityHidden(true)
                         ForEach(list.recent) { row($0) }
                     }

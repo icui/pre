@@ -150,7 +150,7 @@ struct IPadGitDiffView: View {
                     }
                     .padding(.horizontal, 12)
                     .padding(.vertical, 6)
-                    .background(.bar)
+                    .background(PaneColors.inputBackground)
                     Divider()
                 }
                 if let document {
@@ -219,7 +219,7 @@ struct IPadConflictView: View {
                 if !regions.isEmpty {
                     Text("\(regions.count) \(regions.count == 1 ? "conflict" : "conflicts") remaining")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.paneSecondary)
                 }
                 Spacer()
                 Button("Mark Resolved") {
@@ -240,20 +240,22 @@ struct IPadConflictView: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 8) {
                         ForEach(Array(regions.enumerated()), id: \.offset) { index, region in
-                            GroupBox("Conflict \(index + 1)") {
-                                VStack(alignment: .leading, spacing: 6) {
-                                    side("Ours", region.oursLabel, region.ours)
-                                    if let base = region.base { side("Base", region.baseLabel, base) }
-                                    side("Theirs", region.theirsLabel, region.theirs)
-                                    HStack(spacing: 8) {
-                                        takeButton("Take Ours", value: region.ours, region: region)
-                                        takeButton("Take Theirs", value: region.theirs, region: region)
-                                        takeButton("Take Both", value: region.ours + region.theirs, region: region)
-                                    }
-                                    .buttonStyle(.bordered)
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text("Conflict \(index + 1)")
+                                    .font(.headline)
+                                side("Ours", region.oursLabel, region.ours)
+                                if let base = region.base { side("Base", region.baseLabel, base) }
+                                side("Theirs", region.theirsLabel, region.theirs)
+                                HStack(spacing: 8) {
+                                    takeButton("Take Ours", value: region.ours, region: region)
+                                    takeButton("Take Theirs", value: region.theirs, region: region)
+                                    takeButton("Take Both", value: region.ours + region.theirs, region: region)
                                 }
-                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .buttonStyle(.bordered)
                             }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(12)
+                            .background(PaneColors.inputBackground, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                         }
                     }
                     .padding(.horizontal, 12)
@@ -265,6 +267,7 @@ struct IPadConflictView: View {
 
             if model.buffers[fileURL] != nil {
                 TextEditor(text: model.binding(for: fileURL))
+                    .scrollContentBackground(.hidden)
                     .font(.system(.body, design: .monospaced))
                     .autocorrectionDisabled()
                     .textInputAutocapitalization(.never)
@@ -281,12 +284,12 @@ struct IPadConflictView: View {
         VStack(alignment: .leading, spacing: 2) {
             Text(markerLabel.isEmpty ? label : "\(label) (\(markerLabel))")
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.paneSecondary)
             Text(verbatim: value)
                 .font(.system(.callout, design: .monospaced))
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(6)
-                .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
+                .background(PaneColors.cardBackground, in: RoundedRectangle(cornerRadius: 6))
         }
     }
 

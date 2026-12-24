@@ -1,6 +1,7 @@
 import EditorCore
 import PreCore
 import PreHostClient
+import PreWorkspaceUI
 import SwiftUI
 
 extension View {
@@ -89,6 +90,7 @@ struct HostSyncReviewSheet: View {
         .frame(width: 560)
         #else
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .background(PaneColors.canvasBackground)
         #endif
         .onDisappear { review.finish(false) }
         .accessibilityElement(children: .contain)
@@ -212,12 +214,17 @@ struct HostSyncReviewSheet: View {
 
     private func folderField(_ title: String, _ value: Binding<String>, prompt: String, id: String) -> some View {
         TextField(title, text: value, prompt: Text(prompt))
+            #if os(iOS)
+            .textFieldStyle(.plain)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+            .paneInputSurface()
+            .textInputAutocapitalization(.never)
+            #else
             .textFieldStyle(.roundedBorder)
+            #endif
             .labelsHidden()
             .autocorrectionDisabled()
-            #if os(iOS)
-            .textInputAutocapitalization(.never)
-            #endif
             .accessibilityIdentifier(id)
     }
 

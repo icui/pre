@@ -111,7 +111,9 @@ struct IPadTerminalPane: View {
             VStack(spacing: 0) {
                 HostTerminalBar(terminal.remote)
                 Divider()
-                Host(terminal: terminal).id(ObjectIdentifier(terminal)).padding(.leading, 8)
+                Host(terminal: terminal).id(ObjectIdentifier(terminal))
+                    .padding(.leading, 8)
+                    .background(Color(uiColor: .paneTerminalBackground))
             }
         }
     }
@@ -329,7 +331,10 @@ struct IPadTerminalOptionsSheet: View {
                 } footer: {
                     TerminalOptionsDetails(options)
                 }
+                .listRowBackground(PaneColors.cardBackground)
             }
+            .scrollContentBackground(.hidden)
+            .background(PaneColors.canvasBackground)
             .navigationTitle("New Terminal")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

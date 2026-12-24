@@ -38,7 +38,7 @@ let package = Package(
         // The Pre Server client both apps share: bootstrap, sessions and host profiles over any SSH transport.
         .target(name: "PreHostClient", dependencies: ["PreCore"]),
         // Shared Settings › Hosts model and views (Mac and iPad).
-        .target(name: "PreHostUI", dependencies: ["PreHostClient", "EditorCore"]),
+        .target(name: "PreHostUI", dependencies: ["PreHostClient", "EditorCore", "PreWorkspaceUI"]),
         // Embedded SSH transport and the device's own key (iPad; also built on Mac for live checks).
         .target(name: "PreSSH", dependencies: [
             "PreHostClient",

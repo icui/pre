@@ -3,6 +3,7 @@ import PreCore
 import PreHostClient
 import PreHostUI
 import PreSSH
+import PreWorkspaceUI
 import SwiftUI
 import UIKit
 
@@ -70,14 +71,19 @@ struct HostsView: View {
         NavigationStack {
             Form {
                 HostsSections(model: model, explanation: "Choosing a host connects to it over SSH with this iPad's key and installs Pre Server there if needed. Terminals open on it with New Terminal in the Workspace menu.")
+                    .listRowBackground(PaneColors.cardBackground)
                 Section {
                     Button("Add Host…", systemImage: "plus") { isAdding = true }
                         .accessibilityIdentifier("PreAddHostButton")
                 } footer: {
                     Text("Enter the host's address, user and port. The iPad reads no SSH configuration, so SSH aliases and jump hosts from a Mac don't apply; it signs in with this iPad's key only.")
                 }
+                .listRowBackground(PaneColors.cardBackground)
                 keySection
+                    .listRowBackground(PaneColors.cardBackground)
             }
+            .scrollContentBackground(.hidden)
+            .background(PaneColors.canvasBackground)
             .navigationTitle("Hosts")
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
@@ -140,18 +146,21 @@ private struct AddHostSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                TextField("Name", text: $name, prompt: Text(host.isEmpty ? "Build server" : host))
-                TextField("Host", text: $host, prompt: Text("server.example.com"))
-                    .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
-                TextField("User", text: $user)
-                    .textInputAutocapitalization(.never).autocorrectionDisabled()
-                TextField("Port", text: $port)
-                    .keyboardType(.numberPad)
                 Section {
+                    TextField("Name", text: $name, prompt: Text(host.isEmpty ? "Build server" : host))
+                    TextField("Host", text: $host, prompt: Text("server.example.com"))
+                        .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
+                    TextField("User", text: $user)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    TextField("Port", text: $port)
+                        .keyboardType(.numberPad)
                 } footer: {
                     Text("Pre checks the host's key before connecting. The first time, it shows the key for you to trust.")
                 }
+                .listRowBackground(PaneColors.cardBackground)
             }
+            .scrollContentBackground(.hidden)
+            .background(PaneColors.canvasBackground)
             .navigationTitle("Add Host")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }

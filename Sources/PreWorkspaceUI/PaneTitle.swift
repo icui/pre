@@ -7,7 +7,7 @@ public struct PaneTitle: View {
     let provisional: Bool
     let iconColor: Color
 
-    public init(entry: SmartEntry?, provisional: Bool, iconColor: Color = .secondary) {
+    public init(entry: SmartEntry?, provisional: Bool, iconColor: Color = PaneColors.secondary) {
         self.entry = entry
         self.provisional = provisional
         self.iconColor = iconColor

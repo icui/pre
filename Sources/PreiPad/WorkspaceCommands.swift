@@ -105,7 +105,7 @@ struct CommandPaletteOverlay: View {
                 HStack(spacing: 10) {
                     Image(systemName: "magnifyingglass")
                         .font(.body.weight(.medium))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.paneSecondary)
                     TextField("Search files and commands", text: $query)
                         .focused($focused)
                         .autocorrectionDisabled()
@@ -132,7 +132,7 @@ struct CommandPaletteOverlay: View {
                             query = ""
                         } label: {
                             Image(systemName: "xmark.circle.fill")
-                                .foregroundStyle(.tertiary)
+                                .foregroundStyle(.paneTertiary)
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("Clear search")
@@ -142,7 +142,7 @@ struct CommandPaletteOverlay: View {
                     } label: {
                         Image(systemName: "xmark")
                             .font(.caption.weight(.semibold))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.paneSecondary)
                             .frame(width: 24, height: 24)
                             .background(Color.secondary.opacity(0.12), in: Circle())
                     }
@@ -222,27 +222,27 @@ struct CommandPaletteOverlay: View {
             HStack(spacing: 8) {
                 Image(systemName: "play")
                     .font(.system(size: 13))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.paneSecondary)
                     .frame(width: 20, alignment: .center)
                 Text(task.label)
                     .lineLimit(1)
                 Spacer(minLength: 8)
                 Text("Run Task · \(task.source.displayName)")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.paneSecondary)
             }
         case .command(let command):
             HStack(spacing: 8) {
                 Image(systemName: "command")
                     .font(.system(size: 13))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.paneSecondary)
                     .frame(width: 20, alignment: .center)
                 Text(command.descriptor.title)
                     .lineLimit(1)
                 Spacer(minLength: 8)
                 Text(command.descriptor.category)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.paneSecondary)
             }
         }
     }
@@ -270,6 +270,7 @@ struct WorkspaceSettings: View {
                 preference(.utilitiesOpenAsPopups)
                 preference(.commandBarOpensPopups)
             }
+            .listRowBackground(PaneColors.inputBackground)
             Section("Git") {
                 TextField("Author Name", text: Binding(
                     get: { model.gitAuthorName },
@@ -285,8 +286,11 @@ struct WorkspaceSettings: View {
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
             }
+            .listRowBackground(PaneColors.inputBackground)
             GitCredentialsSection()
+                .listRowBackground(PaneColors.inputBackground)
         }
+        .scrollContentBackground(.hidden)
     }
 
     @ViewBuilder

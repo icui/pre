@@ -76,11 +76,11 @@ public struct GuideTopicList: View {
                     HStack(spacing: 8) {
                         Image(systemName: topic.symbolName)
                             .font(.system(size: 13))
-                            .foregroundStyle(isSelected ? Color.accentColor : .secondary)
+                            .foregroundStyle(isSelected ? Color.accentColor : PaneColors.secondary)
                             .frame(width: 18)
                         Text(topic.title)
                             .font(.callout)
-                            .foregroundStyle(isSelected ? .primary : .secondary)
+                            .foregroundStyle(isSelected ? Color.primary : PaneColors.secondary)
                             .multilineTextAlignment(.leading)
                         Spacer(minLength: 0)
                     }
@@ -178,16 +178,16 @@ public struct MarkdownBlockView: View {
                     if let checked {
                         if let marker, marker != "•" {
                             Text(marker)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.paneSecondary)
                                 .frame(minWidth: 18, alignment: .trailing)
                         }
                         Image(systemName: checked ? "checkmark.square.fill" : "square")
-                            .foregroundStyle(checked ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.secondary))
+                            .foregroundStyle(checked ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.paneSecondary))
                             .frame(minWidth: 14, alignment: .center)
                             .accessibilityLabel(checked ? "Checked" : "Unchecked")
                     } else {
                         Text(marker ?? "")
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.paneSecondary)
                             .frame(minWidth: marker == "•" ? 10 : 18, alignment: .trailing)
                     }
                     Text(highlight(text, blockTarget, nil))
@@ -250,7 +250,7 @@ public struct MarkdownBlockView: View {
                     .fill(.separator)
                     .frame(width: 3)
                 content()
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.paneSecondary)
             }
             .padding(.leading, CGFloat(max(depth - 1, 0)) * 12)
         } else {

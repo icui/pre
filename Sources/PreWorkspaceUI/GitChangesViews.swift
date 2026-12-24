@@ -84,9 +84,12 @@ public struct GitWorkingChangesList<Model: GitChangesModel, BranchAccessory: Vie
                 }
                 branchAccessory
             }
+            .listRowBackground(Color.clear)
             banner
+                .listRowBackground(Color.clear)
             if let operation = repo.operation {
                 operationRow(operation)
+                    .listRowBackground(Color.clear)
             }
             if let error = model.gitActionError {
                 HStack(alignment: .firstTextBaseline) {
@@ -97,10 +100,16 @@ public struct GitWorkingChangesList<Model: GitChangesModel, BranchAccessory: Vie
                     Button("Dismiss") { model.gitActionError = nil }
                         .buttonStyle(.borderless)
                 }
+                .listRowBackground(Color.clear)
             }
             GitCommitBox(model: model, repo: repo)
                 .listRowSeparator(.hidden, edges: .top)
-            if repo.status.changes.isEmpty { Text("Working tree clean") }
+                .listRowBackground(Color.clear)
+            if repo.status.changes.isEmpty {
+                Text("Working tree clean")
+                    .foregroundStyle(.paneSecondary)
+                    .listRowBackground(Color.clear)
+            }
             ForEach(GitWorkspace.groups, id: \.self) { group in
                 let entries = repo.diffs(group)
                 if !entries.isEmpty {
@@ -108,6 +117,9 @@ public struct GitWorkingChangesList<Model: GitChangesModel, BranchAccessory: Vie
                 }
             }
         }
+        #if os(iOS)
+        .listStyle(.plain)
+        #endif
         .scrollContentBackground(.hidden)
     }
 
@@ -218,6 +230,7 @@ public struct GitWorkingChangesList<Model: GitChangesModel, BranchAccessory: Vie
                     }
                 }
                 .contextMenu { rowMenu(diff, change, group) }
+                .listRowBackground(Color.clear)
             }
         } header: {
             HStack(spacing: 6) {
