@@ -74,6 +74,15 @@ struct RetrieveSheet: View {
                     Text("\(review.result.skipped) private, unsupported or oversized changes omitted.").foregroundStyle(.secondary)
                 }
                 if review.items.isEmpty { Text("No new text changes.") }
+                // Files whose local edits would be discarded are chosen one by one.
+                let clean = Set(review.items.filter { $0.warning == nil && $0.caution == nil }.map(\.id))
+                if clean.count > 1 {
+                    let all = clean.isSubset(of: state.selected)
+                    Button(all ? "Select None" : "Select All") {
+                        if all { state.selected = [] } else { state.selected.formUnion(clean) }
+                    }
+                    .buttonStyle(.borderless)
+                }
                 List(review.items) { item in
                     VStack(alignment: .leading) {
                         Toggle("\(item.change.kind.code)   \(item.id)", isOn: Binding(

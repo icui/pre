@@ -173,7 +173,7 @@ Local iPad projects clone, fetch, pull and push with embedded Git, without Pre S
 
 Edits made in a host's [synced folder](10-execution-hosts.md#the-synced-folder) stay there until you bring them here. Choose **Retrieve Changes…** in the title bar's host menu (on iPad, **Workspace (⋯)**).
 
-Choose a finished run for its saved result, or **Current files** to include later edits. Review the text diffs, select files and choose **Apply Selected**. Cancel leaves your files alone. A rename appears as a deletion and an addition. Select both to move the file. A script can show **Make executable** or **Remove execute permission** even if its text hasn’t changed.
+Choose a finished run for its saved result, or **Current files** to include later edits. Review the text diffs, select files and choose **Apply Selected**. **Select All** leaves files that would discard your local edits for you to select individually. Cancel leaves your files alone. A rename appears as a deletion and an addition. Select both to move the file. A script can show **Make executable** or **Remove execute permission** even if its text hasn’t changed.
 
 Pre merges independent edits and leaves conflicts and unsaved files alone. Save or resolve them locally and retrieve again. You can also select a conflicting file to take the host's version and discard yours. Files you retrieve count as synced. If the preview goes stale, reopen it. Pre remembers accepted versions on this device, so you can return for other files and newer edits. Staging, commits and pushes stay local.
 
