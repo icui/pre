@@ -1,5 +1,6 @@
 import AppKit
 import EditorCore
+import PreHostUI
 import SwiftUI
 
 /// View-local popover state for title bar controls (SwiftUI `@State` is unavailable with CLT).
@@ -36,7 +37,7 @@ struct TitlebarLeadingControls: View {
                 TitlebarBranchControl(model: model, repo: repo)
             }
             if model.showsTitlebarItem(.host), let name = model.remoteHostName {
-                TitlebarHostControl(model: model, name: name, showsName: hostName)
+                TitlebarHostControl(model: model, name: name, showsName: hostName, sync: model.hostSync)
             }
             if pullRequest, model.showsTitlebarItem(.pullRequest), model.git != nil,
                let pr = model.gitHub.pullRequest, pr.state == .open {
@@ -128,6 +129,7 @@ private struct TitlebarHostControl: View {
     @ObservedObject var model: WorkspaceWindowModel
     let name: String
     let showsName: Bool
+    @ObservedObject var sync: HostSync
     @ObservedObject private var hosts = ExecutionHostsModel.shared
 
     var body: some View {
@@ -144,6 +146,10 @@ private struct TitlebarHostControl: View {
                     }
                 }
             }
+            if problem == nil, let root = model.git?.root ?? model.mainFolder, let profile = hosts.list.hosts.first(where: { $0.id == hostID }) {
+                HostSyncMenu(sync: sync, root: root, host: profile, syncNow: { model.syncNow(on: profile) },
+                             reviewFiles: { model.reviewFilesNotSent(to: profile) })
+            }
             Divider()
             Button("New Terminal on \(name)") { model.newTerminal() }
                 .disabled(problem != nil)
@@ -155,15 +161,17 @@ private struct TitlebarHostControl: View {
                 }
                 .disabled(problem != nil)
             }
-            Button("Send to \(name)…") { model.showHostTransfer(to: hostID) }
-                .disabled(problem != nil)
             Divider()
             RunOnMenu(window: model)
             Button("Host Settings…") { model.showHostSettings() }
         } label: {
             HStack(spacing: 4) {
-                Image(systemName: problem == nil ? "server.rack" : "exclamationmark.triangle")
-                    .font(.system(size: 11, weight: .medium))
+                if let hostID, sync.activity[hostID] != nil {
+                    ProgressView().controlSize(.mini)
+                } else {
+                    Image(systemName: problem == nil ? "server.rack" : "exclamationmark.triangle")
+                        .font(.system(size: 11, weight: .medium))
+                }
                 if showsName {
                     Text(name)
                         .font(.system(size: 12, weight: .medium))

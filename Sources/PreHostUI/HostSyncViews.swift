@@ -1,0 +1,256 @@
+import EditorCore
+import PreCore
+import PreHostClient
+import SwiftUI
+
+extension View {
+    /// Shows what `sync` needs answered before it can go on.
+    @ViewBuilder public func hostSyncReview(_ sync: HostSync?) -> some View {
+        if let sync { modifier(HostSyncReviewPresenter(sync: sync)) } else { self }
+    }
+}
+
+private struct HostSyncReviewPresenter: ViewModifier {
+    @ObservedObject var sync: HostSync
+
+    func body(content: Content) -> some View {
+        content.sheet(item: $sync.review) { HostSyncReviewSheet(review: $0) }
+    }
+}
+
+struct HostSyncReviewSheet: View {
+    @ObservedObject var review: HostSyncReview
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(title).font(.headline)
+            content
+            HStack {
+                Spacer()
+                Button(cancelTitle, role: .cancel) { review.finish(false) }.keyboardShortcut(.cancelAction)
+                if case .hostChanges = review.kind {
+                    // Never the default: Return shouldn't discard work.
+                    Button("Replace Host Copy with Local", role: .destructive) { review.finish(true) }
+                        .buttonStyle(.borderedProminent).tint(.red)
+                } else {
+                    Button(actionTitle) { review.finish(true) }.keyboardShortcut(.defaultAction).disabled(!canContinue)
+                }
+            }
+        }
+        .font(.callout)
+        .padding(20)
+        #if os(macOS)
+        .frame(width: 560)
+        #else
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        #endif
+        .onDisappear { review.finish(false) }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("PreHostSyncReviewSheet")
+    }
+
+    private var title: String {
+        switch review.kind {
+        case .initialize(let folder): "\(folder.lastPathComponent) Isn’t a Git Repository"
+        case .approve(let preview): "Keep \(preview.root.lastPathComponent) Synced to \(review.host)?"
+        case .files: "New Files Not Sent to \(review.host)"
+        case .secrets: "Possible Secrets"
+        case .hostChanges: "Files Changed on \(review.host)"
+        }
+    }
+
+    private var cancelTitle: String {
+        if case .hostChanges = review.kind { return "Keep Host Changes" }
+        if case .secrets = review.kind { return "Don’t Send" }
+        return "Cancel"
+    }
+
+    private var actionTitle: String {
+        switch review.kind {
+        case .initialize: "Initialize Git"
+        case .approve: "Sync"
+        case .files where review.task != nil: review.selected.isEmpty ? "Skip and Run" : "Send Selected and Run"
+        case .files: "Allow Selected"
+        case .secrets: "Send These Versions"
+        case .hostChanges: ""
+        }
+    }
+
+    private var canContinue: Bool {
+        if case .files = review.kind, review.task == nil { return !review.selected.isEmpty }
+        return true
+    }
+
+    @ViewBuilder private var content: some View {
+        switch review.kind {
+        case .initialize:
+            text("Hosts get Git copies of a project, never folders. Initialize Git here to continue. Nothing is committed.")
+        case .approve(let preview): approval(preview)
+        case .files(let files):
+            text(review.task.map { "“\($0)” won’t see these files unless you allow them. Files you skip aren’t asked about again. You can allow them later from the host menu." }
+                 ?? "Allowed files are sent from now on, as they change.")
+            FilePicks(review: review, files: files)
+        case .secrets(let findings):
+            text("These versions would go to \(review.host) with your files or their history, even if a later commit removed them. If a file changes, Pre asks again. "
+                 + (review.task.map { "“\($0)” doesn’t start and nothing" } ?? "Nothing") + " is sent unless you agree.")
+            PathList(rows: findings.map { finding in
+                let commits = finding.commits.map { String($0.prefix(9)) }
+                let places = (finding.isCurrent ? ["Current files"] : [])
+                    + (commits.isEmpty ? [] : [(commits.count == 1 ? "Commit " : "Commits ") + commits.prefix(4).joined(separator: ", ")
+                                               + (commits.count > 4 ? " and \(commits.count - 4) more" : "")])
+                return (finding.version.path, places.joined(separator: " · "))
+            })
+        case .hostChanges(let changes, let path):
+            text(changes.summary + " Sync is paused, and nothing was changed there."
+                 + (review.task.map { " “\($0)” didn’t start." } ?? ""))
+            if !changes.files.isEmpty {
+                PathList(rows: changes.files.map { ($0, "") })
+                if changes.count > changes.files.count { text("And \(changes.count - changes.files.count) more.") }
+            }
+            text("Replacing makes the host’s copy match this device. The host’s edits, new files and any unbranched commits are lost. Ignored files stay, except where this device sends a file with the same path.")
+            Text(path).font(.caption.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
+        }
+    }
+
+    @ViewBuilder private func approval(_ preview: GitTransfer.Preview) -> some View {
+        text("Tasks and terminals on \(review.host) use a folder there that follows your saved files. Pre updates it before each task and when you open a terminal, without asking again. "
+             + "Changes made on the host never come back by themselves.")
+        text(history(preview) + " Ignored files and .pre are never sent. Your branches, index and remotes stay as they are.")
+        ForEach(preview.warnings, id: \.self) { warning in
+            Label(warning, systemImage: "exclamationmark.triangle").foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+        }
+        if !preview.untracked.isEmpty {
+            text("Choose which files Git doesn’t track yet to send:")
+            FilePicks(review: review, files: preview.untracked)
+        }
+    }
+
+    private func history(_ preview: GitTransfer.Preview) -> String {
+        let changed = Set((preview.staged + preview.unstaged).map(\.path)).count
+        let commits = preview.commits == 0 ? "no commits yet"
+            : (preview.commits == 1 ? "1 commit" : "\(preview.commits) commits") + (preview.unpushed > 0 && !preview.remotes.isEmpty ? ", \(preview.unpushed) not pushed" : "")
+        return "Sends \(preview.branch ?? "a detached HEAD") (\(commits)) with \(changed == 0 ? "no uncommitted changes" : changed == 1 ? "1 changed file" : "\(changed) changed files")."
+    }
+
+    private func text(_ string: String) -> some View {
+        Text(string).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// Untracked files to send or not, none chosen at first.
+private struct FilePicks: View {
+    @ObservedObject var review: HostSyncReview
+    let files: [String]
+
+    /// What Select All picks: secrets are chosen one by one.
+    private var ordinary: [String] { files.filter { !GitTransfer.looksSecret($0) } }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if ordinary.count > 1 {
+                let all = review.selected.isSuperset(of: ordinary)
+                Button(all ? "Select None" : "Select All") { if all { review.selected = [] } else { review.selected.formUnion(ordinary) } }
+                    .buttonStyle(.borderless)
+            }
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 6) {
+                    ForEach(files, id: \.self) { path in
+                        Toggle(isOn: Binding(get: { review.selected.contains(path) },
+                                             set: { if $0 { review.selected.insert(path) } else { review.selected.remove(path) } })) {
+                            HStack(spacing: 6) {
+                                Text(path).lineLimit(1).truncationMode(.middle)
+                                if GitTransfer.looksSecret(path) {
+                                    Label("may hold a secret", systemImage: "key").font(.caption).foregroundStyle(.orange).fixedSize()
+                                }
+                            }
+                        }
+                        #if os(macOS)
+                        .toggleStyle(.checkbox)
+                        #endif
+                    }
+                }
+                .padding(.horizontal, 20)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .frame(height: listHeight(files.count))
+            .padding(.horizontal, -20)
+        }
+    }
+}
+
+private struct PathList: View {
+    let rows: [(path: String, detail: String)]
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 6) {
+                ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                    HStack(spacing: 8) {
+                        Text(row.path).lineLimit(1).truncationMode(.middle)
+                        Spacer(minLength: 0)
+                        Text(row.detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                }
+            }
+            .padding(.horizontal, 20)
+            .textSelection(.enabled)
+        }
+        .frame(height: listHeight(rows.count))
+        .padding(.horizontal, -20)
+    }
+}
+
+/// Tall enough for a few files without leaving a gap below them.
+private func listHeight(_ count: Int) -> CGFloat {
+    #if os(macOS)
+    min(CGFloat(count) * 22, 220)
+    #else
+    min(CGFloat(count) * 40, 320)
+    #endif
+}
+
+/// The host menu's sync items: how the synced folder stands, Sync Now and files held back.
+public struct HostSyncMenu: View {
+    @ObservedObject var sync: HostSync
+    let title: String
+    let root: URL
+    let host: ExecutionHostProfile
+    let syncNow: () -> Void
+    let reviewFiles: () -> Void
+
+    public init(sync: HostSync, title: String = "", root: URL, host: ExecutionHostProfile, syncNow: @escaping () -> Void, reviewFiles: @escaping () -> Void) {
+        self.sync = sync
+        self.title = title
+        self.root = root
+        self.host = host
+        self.syncNow = syncNow
+        self.reviewFiles = reviewFiles
+    }
+
+    public var body: some View {
+        let record = sync.record(root: root, host: host.id)
+        let busy = sync.activity[host.id]
+        // An empty title would still take a blank row in the menu.
+        if title.isEmpty {
+            Section { items(record, busy: busy) }
+        } else {
+            Section(title) { items(record, busy: busy) }
+        }
+    }
+
+    @ViewBuilder private func items(_ record: HostSyncRecord, busy: String?) -> some View {
+        Text(busy ?? Self.state(record))
+        Button(record.pending == nil ? "Sync Now" : "Review and Sync…", action: syncNow).disabled(busy != nil)
+        if !record.held.isEmpty {
+            Button(record.held.count == 1 ? "1 File Not Sent…" : "\(record.held.count) Files Not Sent…", action: reviewFiles).disabled(busy != nil)
+        }
+    }
+
+    public static func state(_ record: HostSyncRecord) -> String {
+        if let pending = record.pending { return pending }
+        guard let synced = record.synced else { return "Synced folder: not synced yet" }
+        let time = Calendar.current.isDateInToday(synced) ? synced.formatted(date: .omitted, time: .shortened)
+            : synced.formatted(date: .abbreviated, time: .shortened)
+        return "Synced folder: updated \(time)"
+    }
+}

@@ -69,7 +69,7 @@ struct LiveHostTerminal {
                 task = info.run
             }
             let profile = ExecutionHostProfile(name: alias, address: .alias(alias))
-            let record = try await RemoteTerminal.start(in: tree, path: path, host: profile, over: connection, columns: 100, rows: 31)
+            let record = try await RemoteTerminal.start(in: tree, path: path, place: .worktree, host: profile, over: connection, columns: 100, rows: 31)
             let shell = RemoteTerminal(record, initial: connection, open: open)
             var text = ""
             shell.onOutput = { data, _ in text += String(decoding: data, as: UTF8.self) }

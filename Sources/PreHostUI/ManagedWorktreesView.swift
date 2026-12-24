@@ -209,7 +209,7 @@ public struct ManagedWorktreesList<Extra: View>: View {
         .sheet(item: $model.reviewing) { worktree in
             RetrieveSheet(source: model.source, worktree: worktree, root: root, drafts: drafts, onApply: onApply)
         }
-        .alert("Remove worktree \(model.removing?.id ?? "")?", isPresented: isSet(\.removing), presenting: model.removing) { worktree in
+        .alert("Remove \(Self.name(model.removing))?", isPresented: isSet(\.removing), presenting: model.removing) { worktree in
             Button(worktree.isDisposable ? "Remove" : "Remove Anyway", role: .destructive) { model.confirmRemoval(worktree) }
             Button("Cancel", role: .cancel) {}.keyboardShortcut(.defaultAction)
         } message: { worktree in
@@ -232,8 +232,10 @@ public struct ManagedWorktreesList<Extra: View>: View {
         HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
-                    Text(worktree.label).font(.callout.weight(.medium)).lineLimit(1)
-                    Text(worktree.id.prefix(8)).font(.caption.monospaced()).foregroundStyle(.secondary)
+                    Text(worktree.isSyncedFolder ? "Synced Folder" : worktree.label).font(.callout.weight(.medium)).lineLimit(1)
+                    if !worktree.isSyncedFolder {
+                        Text(worktree.id.prefix(8)).font(.caption.monospaced()).foregroundStyle(.secondary)
+                    }
                 }
                 Text(worktree.summary).font(.caption)
                     .foregroundStyle(worktree.problem == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(.orange))
@@ -245,7 +247,7 @@ public struct ManagedWorktreesList<Extra: View>: View {
                 .menuIndicator(.hidden)
                 .fixedSize()
                 .disabled(model.isWorking)
-                .accessibilityLabel("Actions for worktree \(worktree.id)")
+                .accessibilityLabel("Actions for \(Self.name(worktree))")
         }
         .padding(.vertical, 4)
         .contentShape(Rectangle())
@@ -260,12 +262,18 @@ public struct ManagedWorktreesList<Extra: View>: View {
         Button(model.source.isRemote ? "Copy Remote Path" : "Copy Path") { ManagedWorktreesModel.copy(worktree.path) }
         if worktree.problem == nil {
             Divider()
-            if !worktree.kept { Button("Keep") { model.setKept(worktree, true) } }
-            if worktree.kept || worktree.openedOutside { Button("Release") { model.setKept(worktree, false) } }
-            Button("Keep as Regular Worktree…") { model.beginPromotion(worktree) }.disabled(worktree.inUse)
-            Divider()
+            if !worktree.isSyncedFolder {
+                if !worktree.kept { Button("Keep") { model.setKept(worktree, true) } }
+                if worktree.kept || worktree.openedOutside { Button("Release") { model.setKept(worktree, false) } }
+                Button("Keep as Regular Worktree…") { model.beginPromotion(worktree) }.disabled(worktree.inUse)
+                Divider()
+            }
             Button("Remove…", role: .destructive) { model.removing = worktree }.disabled(worktree.inUse)
         }
+    }
+
+    private static func name(_ worktree: ManagedWorktreeStatus?) -> String {
+        worktree?.isSyncedFolder == true ? "the synced folder" : "worktree \(worktree?.id ?? "")"
     }
 
     private func isSet(_ key: ReferenceWritableKeyPath<ManagedWorktreesModel, ManagedWorktreeStatus?>) -> Binding<Bool> {
@@ -281,6 +289,7 @@ public struct ManagedWorktreesList<Extra: View>: View {
     private func removalMessage(_ worktree: ManagedWorktreeStatus) -> String {
         var text = worktree.isDisposable ? "It has no changes." : "\(worktree.summary). Everything in it is deleted."
         if worktree.openedOutside { text += " It was opened in another app; close it there first." }
+        if worktree.isSyncedFolder { text += " The next task or terminal makes it again, without build caches." }
         return text + " \(worktree.path)"
     }
 
@@ -315,9 +324,9 @@ private struct RetrieveSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Retrieve Changes").font(.title2.bold())
-            Text("\(worktree.label) · \(source.place) → \(root.lastPathComponent)")
+            Text("\(worktree.isSyncedFolder ? "Synced folder" : worktree.label) · \(source.place) → \(root.lastPathComponent)")
             Picker("Result", selection: $state.run) {
-                Text("Current worktree").tag(ProcessRunID?.none)
+                Text(worktree.isSyncedFolder ? "Current files" : "Current worktree").tag(ProcessRunID?.none)
                 ForEach(worktree.uses.filter { worktree.savedResults.contains($0.run) }.reversed(), id: \.run) { use in
                     Text("\(use.label) · \(use.started.formatted())").tag(Optional(use.run))
                 }

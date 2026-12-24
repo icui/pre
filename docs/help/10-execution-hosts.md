@@ -56,17 +56,28 @@ Tap **Hosts** (the server icon above the project list). Execution hosts on iPad 
 - **Run on** starts at **None**: the iPad has no local execution. Tasks run on the host you choose here (see [Tasks on iPad](04-terminal-and-tasks.md#tasks-on-ipad)).
 - Connections retry when Pre comes back to the foreground. Terminals detach while Pre is in the background and reattach when you return.
 
-## Send a workspace to a host
+## The synced folder
 
-Hosts work on Git copies of your workspace; Pre never copies folders or edits files on the host directly. Choose **Workspace → Tasks → Send to Host…** on Mac (or **Workspace (⋯) → Send to Host…** on iPad), pick the host, and check what will be sent:
+Each workspace gets one folder per host that follows your files. Tasks and terminals there share it. Pre brings it up to date before each task, when you open a terminal, and when you choose **Sync Now** in the title bar's host menu (on iPad, **Workspace (⋯)**). It updates files under shells that are already open, writes only what differs and leaves ignored files such as build caches alone.
 
-- **History**: every commit reachable from HEAD, including commits you haven't pushed. Pre warns that old commits can still hold files deleted later, such as keys, and when the workspace is only part of a larger repository.
-- **Staged** and **Unstaged** changes, including renames and deletions, exactly as they are now.
-- **Untracked** files and **unsaved edits**: nothing is included until you check it. Names that often hold secrets (such as `.env` or `*.pem`) are marked.
+The first time, Pre shows what goes to that host and asks. After that it doesn't ask again for this workspace and host.
 
-Ignored files, the `.pre` folder, Git settings, remotes and credentials are never sent. A link is sent as a link; a target outside the repository stays on this Mac. Click **Send**. Pre sends only the Git objects the host doesn't have yet, then the host rebuilds the same HEAD, staged changes and files in a separate worktree and checks them before reporting **Ready**. Your branches, index, remotes and files don't change; the approved version is kept under a private `refs/pre/snapshots/` ref that branch lists and pushes ignore.
+Changes made on the host never come back by themselves. If you edited a file there, committed or switched branches, the next sync stops before it changes anything and lists what it found. A task waiting for it doesn't start. You can:
 
-If SSH disconnects while sending or preparing the copy, Pre reconnects and keeps checking while the request is pending. Choose **Stop Waiting** to close the sheet. The host may still finish. If you stop waiting or see **Outcome unknown**, check the host’s worktrees before choosing **Send** again to avoid creating another copy.
+- Choose **Keep Host Changes**, then bring them back with [Retrieve Changes](05-git.md#retrieve-changes) or make the same edit locally. Once both sides match, syncing continues.
+- Choose **Replace Host Copy with Local** to discard the host's edits, new files and unbranched commits. Ignored files stay, except where this device sends a file with the same path.
+
+A terminal still opens while sync is paused, in the folder as it is.
+
+### What is sent
+
+- **Commits**: everything reachable from HEAD, including commits you haven't pushed.
+- **Changes**: staged and unstaged changes, exactly as they are now.
+- **Unsaved edits**: only when you choose them for a run. The next sync uses the saved version again.
+- **New files**: held until you allow them. A task asks before it starts. Otherwise **Files Not Sent…** in the host menu lists them, including the ones you skipped. Staging a file also allows it.
+- **Possible secrets**: names such as `.env` or `*.pem` are marked, and always need your approval, even when staged or committed. Pre also checks every commit it is about to send, so a `.env` that a later commit deleted is found too. Nothing is sent until you choose **Send These Versions**. If such a file changes later, Pre asks again.
+
+Ignored files, the `.pre` folder, Git settings, remotes and credentials are never sent. A link is sent as a link. Your branches, index, remotes and files don't change; sent versions are kept under private `refs/pre/snapshots/` refs that branch lists and pushes ignore.
 
 In **Prototype → Localhost Run Proof**, choose **Disconnect** to leave the fixture running. **Reattach** picks up after the last output you saw and checks the run’s status. The log warns you if older output expired. When the run finishes, choose **Retrieve Result** to review it.
 
@@ -76,11 +87,11 @@ Pre refuses, with the reason, a repository it can't send faithfully: unresolved 
 
 ### On the host
 
-The first transfer makes an ordinary checkout of the project in `~/Pre Workspaces/<project>/` on your branch. Use it on the host as you like: later transfers never change its branch or files. Its `.pre/execution.json` holds host-only details and stays out of Git. Each transfer gets its own worktree in `~/Pre Workspaces/<project>-worktrees/.pre/<id>/`, detached and locked. A worktree nothing has run in or changed is removed after a day, and a version no worktree or result uses after a week. Pre finds the checkout again through `~/.pre/workspaces.json`, even after the host restarts. If you delete or move the checkout, the next transfer makes a new one (named `<project> 2` while the old `<project>-worktrees` folder is still there); a moved folder is left as it is. If you replace it with a different repository, Pre stops instead: put the original back, or remove its entry from `~/.pre/workspaces.json`.
+The first transfer makes an ordinary checkout of the project in `~/Pre Workspaces/<project>/` on your branch. Use it on the host as you like: later transfers never change its branch or files. Its `.pre/execution.json` holds host-only details and stays out of Git. The synced folder and each new worktree are separate from it, in `~/Pre Workspaces/<project>-worktrees/.pre/<id>/`, detached and locked. The synced folder stays until you remove it. A worktree nothing has run in or changed is removed after a day, and a version no worktree or result uses after a week. Pre finds the checkout again through `~/.pre/workspaces.json`, even after the host restarts. If you delete or move the checkout, the next transfer makes a new one (named `<project> 2` while the old `<project>-worktrees` folder is still there); a moved folder is left as it is. If you replace it with a different repository, Pre stops instead: put the original back, or remove its entry from `~/.pre/workspaces.json`.
 
 ### Work with the copies
 
-On the Mac, open **Worktrees**, expand **Execution Worktrees** and click **Show** beside the host. On iPad, choose **Workspace (⋯) → Host Worktrees…**. You can open a terminal in a copy, copy its remote path, keep it, turn it into a regular worktree on the host, or remove it (see [Execution worktrees](05-git.md#execution-worktrees)).
+On the Mac, open **Worktrees**, expand **Execution Worktrees** and click **Show** beside the host. On iPad, choose **Workspace (⋯) → Host Worktrees…**. The list includes the **Synced Folder**. You can open a terminal in a copy, copy its remote path, keep it, turn it into a regular worktree on the host, or remove it (see [Execution worktrees](05-git.md#execution-worktrees)).
 
 At the host's own terminal, use `~/.pre/server/pre-server`:
 
@@ -102,6 +113,6 @@ Edits you make there stay on the host. Pre never copies them into your files by 
 
 ## Suggest a checkout in Clone Repository
 
-Run `python3 /path/to/pre/scripts/register-host-project.py` on the host from the checkout root. You can copy the script there on its own. It records the absolute path and Git directory identity in `~/.pre/workspaces.json` for this account (checkouts made by **Send to Host…** are listed there too). Custom locations work across restarts.
+Run `python3 /path/to/pre/scripts/register-host-project.py` on the host from the checkout root. You can copy the script there on its own. It records the absolute path and Git directory identity in `~/.pre/workspaces.json` for this account (checkouts Pre makes are listed there too). Custom locations work across restarts.
 
 Registration only supplies a suggestion. Pre checks ownership, access and identity again before cloning. If you replace a checkout, register the new one before using that path again.

@@ -169,7 +169,7 @@ Local iPad projects clone, fetch, pull and push with embedded Git, without Pre S
 
 ## Execution worktrees
 
-Copies Pre makes to run things in are listed apart from your own worktrees. Open **Worktrees** and expand **Execution Worktrees**. **This Mac** lists local copies. Click **Show** beside a host to list the copies you sent there.
+Copies Pre makes to run things in are listed apart from your own worktrees. Open **Worktrees** and expand **Execution Worktrees**. **This Mac** lists local copies. Click **Show** beside a host to list the copies there, including this workspace's **Synced Folder**. You can retrieve its changes or remove it; the next task or terminal makes it again.
 
 Each row shows whether the copy is in use, how many files changed, and whether it's awaiting review or kept. Its **…** menu has:
 
@@ -187,7 +187,7 @@ The folder button beside the heading chooses where new copies go. Pre makes its 
 
 On Mac, open **Worktrees → Execution Worktrees**. On iPad, open **Workspace → Host Worktrees**. Choose **… → Retrieve Changes** beside a copy.
 
-Choose a finished run for its saved result, or **Current worktree** to include later edits. Review the text diffs, select files and choose **Apply Selected**. Cancel leaves your files alone. A rename appears as a deletion and an addition. Select both to move the file. A script can show **Make executable** or **Remove execute permission** even if its text hasn’t changed.
+Choose a finished run for its saved result, or **Current worktree** (**Current files** for a synced folder) to include later edits. Review the text diffs, select files and choose **Apply Selected**. Cancel leaves your files alone. A rename appears as a deletion and an addition. Select both to move the file. A script can show **Make executable** or **Remove execute permission** even if its text hasn’t changed.
 
 Pre merges independent edits and leaves conflicts and unsaved files alone. Save or resolve them locally and retrieve again. If the preview goes stale, reopen it. Pre remembers accepted versions on this device, so you can return for other files and newer edits. Staging, commits and pushes stay local.
 

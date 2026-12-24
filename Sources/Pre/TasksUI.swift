@@ -1,5 +1,6 @@
 import AppKit
 import EditorCore
+import PreHostUI
 import PreWorkspaceUI
 import SwiftUI
 
@@ -117,7 +118,7 @@ extension WorkspaceWindowModel {
     /// `destination` overrides the workspace's Run on and Isolation choice for this run only;
     /// `includeDrafts` answers in advance whether a new worktree gets unsaved edits.
     func runTask(_ task: TaskDefinition, preserveHidden: Bool = false, destination: RunDestination? = nil,
-                 includeDrafts: Bool? = nil, includeUntracked: [String]? = nil) {
+                 includeDrafts: Bool? = nil) {
         if tasksCatalog.workspaceAndDetected.contains(where: { $0.label == task.label }) {
             selectedTitlebarTaskLabel = task.label
         }
@@ -146,7 +147,7 @@ extension WorkspaceWindowModel {
 
         let start = { [weak self] in
             self?.startRun(task, variables: variables, resolved: resolved, destination: destination,
-                           includeDrafts: includeDrafts, includeUntracked: includeUntracked, preserveHidden: preserveHidden)
+                           includeDrafts: includeDrafts, preserveHidden: preserveHidden)
         }
         if task.source.requiresTrust, !TasksManager.shared.isTrusted(task, resolved: resolved, host: destination.host, workspaceRoot: mainFolder) {
             confirmWorkspaceTask(task, resolved: resolved, host: destination.host, workspaceRoot: mainFolder) {
@@ -161,7 +162,7 @@ extension WorkspaceWindowModel {
     /// Starts an approved task at its destination. An unavailable destination stops here with
     /// an error: the run never moves somewhere else.
     private func startRun(_ task: TaskDefinition, variables: TaskVariables, resolved: ResolvedTaskLaunch,
-                          destination: RunDestination, includeDrafts: Bool?, includeUntracked: [String]? = nil, preserveHidden: Bool) {
+                          destination: RunDestination, includeDrafts: Bool?, preserveHidden: Bool) {
         let fail = { [weak self] (message: String) in
             self?.presentTaskError(title: "Couldn’t Run “\(task.label)”", message: message + " Nothing was started.")
         }
@@ -169,7 +170,7 @@ extension WorkspaceWindowModel {
         if case .remote(let hostID, _) = destination.host {
             startRemoteRun(task, variables: variables, resolved: resolved, hostID: hostID,
                            folder: destination.folder, includeDrafts: includeDrafts,
-                           includeUntracked: includeUntracked, reusingEntryID: nil, preserveHidden: preserveHidden)
+                           reusingEntryID: nil, preserveHidden: preserveHidden)
             return
         }
         switch destination.folder {
@@ -232,16 +233,16 @@ extension WorkspaceWindowModel {
         let directory = FileNode.canonical(resolved.workingDirectory).path
         guard directory == inside || directory.hasPrefix(inside + "/") else {
             throw GitSnapshot.Failure.refused("“\(task.label)” runs in \(TerminalSession.abbreviate(resolved.workingDirectory)), "
-                + "outside the worktree, so it can’t run isolated. Run it in Current Workspace, or set its folder relative to the workspace.")
+                + "outside the worktree, so it can’t run isolated. Run it in the workspace folder, or set its folder relative to the workspace.")
         }
         return resolved
     }
 
     func askToIncludeDrafts(_ count: Int, for user: String, answer: @escaping (Bool) -> Void) {
         let alert = NSAlert()
-        alert.messageText = "Include unsaved changes in the worktree for \(user)?"
+        alert.messageText = "Include unsaved changes for \(user)?"
         alert.informativeText = (count == 1 ? "1 open file has" : "\(count) open files have")
-            + " unsaved changes. The worktree can start from them or from the saved files. Your editors stay unsaved either way."
+            + " unsaved changes. It can use them or the saved files. Your editors stay unsaved either way."
         alert.addButton(withTitle: "Include Unsaved Changes")
         alert.addButton(withTitle: "Use Saved Files")
         alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
@@ -374,7 +375,7 @@ extension WorkspaceWindowModel {
             selectedTitlebarTaskLabel = taskToRun.label
         }
 
-        // Remote rerun: fresh snapshot for snapshot builds, or in-place for explicit live worktree builds.
+        // Remote rerun: the synced folder brought up to date, a joined worktree as it is, or a new worktree.
         if case .remote(let hostID, _) = run.host {
             guard let variables = currentTaskVariables() else { NSSound.beep(); return }
             let resolved: ResolvedTaskLaunch
@@ -399,11 +400,11 @@ extension WorkspaceWindowModel {
             if run.isLiveWorktree, let wtID = run.remoteWorktreeID, let wtPath = run.remoteWorktreePath {
                 folder = .joinRemote(id: wtID, path: wtPath, label: run.title)
             } else {
-                folder = .newWorktree
+                folder = run.usesSyncedFolder ? .current : .newWorktree
             }
             let proceed = { [weak self] in
                 self?.startRemoteRun(taskToRun, variables: variables, resolved: resolved, hostID: hostID,
-                                     folder: folder, includeDrafts: nil, includeUntracked: nil,
+                                     folder: folder, includeDrafts: nil,
                                      reusingEntryID: id, preserveHidden: false)
             }
             if taskToRun.source.requiresTrust,
@@ -549,11 +550,11 @@ extension WorkspaceWindowModel {
         }
     }
 
-    /// Starts a remote build on `hostID`, either against a verified clean snapshot (reusing an idle
-    /// clean build worktree when safe) or explicitly in an existing live host worktree.
+    /// Starts a remote build on `hostID`: in the synced folder once it's up to date, in a new
+    /// worktree, or in an existing one as it is.
     private func startRemoteRun(_ task: TaskDefinition, variables: TaskVariables, resolved: ResolvedTaskLaunch,
                                 hostID: UUID, folder: RunDestination.Folder, includeDrafts: Bool?,
-                                includeUntracked: [String]? = nil, reusingEntryID: SmartEntry.ID?, preserveHidden: Bool) {
+                                reusingEntryID: SmartEntry.ID?, preserveHidden: Bool) {
         let fail = { [weak self] (message: String) in
             self?.presentTaskError(title: "Couldn’t Run “\(task.label)”", message: message + " Nothing was started.")
         }
@@ -562,110 +563,56 @@ extension WorkspaceWindowModel {
             fail("The chosen host is no longer in Settings › Hosts.")
             return
         }
-        guard let root = git?.root, let mainCheckout = mainCheckoutFolder else {
-            fail("Remote tasks require a Git repository.")
-            return
-        }
-        let project: Identity<Workspace>
-        do { project = try HostProjectIDs.identity(for: mainCheckout) } catch { fail(error.localizedDescription); return }
-
         if let reusingEntryID { startingRemoteReruns.insert(reusingEntryID) }
         Task { [weak self] in
             guard let self else { return }
             defer { if let reusingEntryID { self.startingRemoteReruns.remove(reusingEntryID) } }
-            let isLive: Bool
-            var draftsToSend: [String: Data] = [:]
-            var previewForSnapshot: GitTransfer.Preview?
-            var chosenUntracked: [String] = []
-            if case .newWorktree = folder {
-                isLive = false
-                let drafts = await self.sendableDrafts(in: root)
-                guard let include = includeDrafts ?? (drafts.isEmpty ? false : nil) else {
-                    self.askToIncludeDrafts(drafts.count, for: "“\(task.label)” on \(host.name)") { [weak self] include in
-                        self?.startRemoteRun(task, variables: variables, resolved: resolved, hostID: hostID,
-                                             folder: folder, includeDrafts: include, includeUntracked: includeUntracked,
-                                             reusingEntryID: reusingEntryID, preserveHidden: preserveHidden)
-                    }
-                    return
-                }
-                if include { draftsToSend = drafts }
-                do {
-                    let preview = try await GitTransfer.preview(workspace: mainFolder, drafts: draftsToSend.keys.sorted())
-                    if let firstProblem = preview.problems.first { throw GitSnapshot.Failure.refused(firstProblem) }
-                    if let explicit = includeUntracked {
-                        chosenUntracked = preview.untracked.filter(Set(explicit).contains)
-                    } else if !preview.untracked.isEmpty {
-                        self.askToIncludeUntracked(preview.untracked, for: "“\(task.label)” on \(host.name)") { [weak self] selected in
-                            self?.startRemoteRun(task, variables: variables, resolved: resolved, hostID: hostID,
-                                                 folder: folder, includeDrafts: include, includeUntracked: selected,
-                                                 reusingEntryID: reusingEntryID, preserveHidden: preserveHidden)
-                        }
-                        return
-                    }
-                    // Keep only drafts allowed by the preview, and never send drafts of unchosen untracked files.
-                    let allowedDrafts = Set(preview.drafts)
-                    let unchosenUntracked = Set(preview.untracked).subtracting(chosenUntracked)
-                    draftsToSend = draftsToSend.filter { allowedDrafts.contains($0.key) && !unchosenUntracked.contains($0.key) }
-                    previewForSnapshot = preview
-                } catch {
-                    fail(error.localizedDescription)
-                    return
-                }
-            } else {
-                isLive = true
-            }
-
             var connection: HostConnection?
             do {
-                let session = ExecutionHostsModel.shared.session(host)
-                let open = try await session.backend.open(host, workspace: project) { _ in }
-                connection = open
-
-                let targetWorktree: Worktree
-                let remotePath: String
-                let baselineSnapshot: CommitID?
-                let reusedWorktree: Bool
-
-                switch folder {
-                case .newWorktree:
-                    guard let preview = previewForSnapshot else {
-                        throw GitSnapshot.Failure.refused("Snapshot preview unavailable.")
+                let root: URL, worktree: Worktree, path: String
+                var baseline: GitBaseline?
+                var isLive = false
+                if case .joinRemote(let id, let remotePath, _) = folder {
+                    guard let uuid = UUID(uuidString: id) else { throw GitSnapshot.Failure.refused("Invalid remote worktree ID: \(id)") }
+                    guard let gitRoot = self.git?.root else { throw GitSnapshot.Failure.refused("Remote worktrees require a Git repository.") }
+                    root = gitRoot
+                    let project = try HostProjectIDs.identity(for: root)
+                    worktree = Worktree(id: Identity(uuid), workspace: project, host: Identity(host.id))
+                    path = remotePath
+                    isLive = true
+                    connection = try await ExecutionHostsModel.shared.backend.open(host, workspace: project) { _ in }
+                } else {
+                    var drafts: [String: Data] = [:]
+                    if includeDrafts != false, let gitRoot = self.git?.root {
+                        drafts = await self.sendableDrafts(in: gitRoot)
+                        if includeDrafts == nil, !drafts.isEmpty {
+                            self.askToIncludeDrafts(drafts.count, for: "“\(task.label)” on \(host.name)") { [weak self] include in
+                                self?.startRemoteRun(task, variables: variables, resolved: resolved, hostID: hostID,
+                                                     folder: folder, includeDrafts: include,
+                                                     reusingEntryID: reusingEntryID, preserveHidden: preserveHidden)
+                            }
+                            return
+                        }
                     }
-                    // Verified clean snapshot: tracked + staged + unstaged + approved untracked & drafts
-                    // (ignored files and `.pre/` excluded by GitTransfer).
-                    let baseline = try await GitTransfer.capture(preview, untracked: chosenUntracked, drafts: draftsToSend)
-                    _ = try await open.send(baseline, project: preview.root.lastPathComponent, root: preview.root)
-                    let requested = Worktree(workspace: project, host: Identity(host.id))
-                    let prepared = try await open.prepare(requested, baseline: baseline, reusable: true)
-                    targetWorktree = prepared.worktree
-                    remotePath = prepared.path
-                    baselineSnapshot = baseline.snapshot
-                    reusedWorktree = prepared.reused
-                case .joinRemote(let wtID, let wtPath, _):
-                    guard let uuid = UUID(uuidString: wtID) else {
-                        throw GitSnapshot.Failure.refused("Invalid remote worktree ID: \(wtID)")
-                    }
-                    targetWorktree = Worktree(id: Identity(uuid), workspace: project, host: Identity(host.id))
-                    remotePath = wtPath
-                    baselineSnapshot = nil
-                    reusedWorktree = false
-                default:
-                    throw GitSnapshot.Failure.refused("Unsupported remote destination.")
+                    let ready = try await self.hostSync.ready(folder == .newWorktree ? .newWorktree : .syncedFolder, for: mainFolder,
+                                                              on: host, purpose: .task(task.label), drafts: drafts)
+                    (connection, root, worktree, path, baseline) = (ready.connection, ready.root, ready.worktree, ready.path, ready.baseline)
+                    if self.git == nil { self.refreshGit(immediate: true) }
                 }
-
-                let spec = try TaskResolver.remoteSpec(task, variables: variables,
-                                                       repositoryRoot: root, remoteWorktreePath: remotePath)
+                guard let open = connection else { return }
+                let spec = try TaskResolver.remoteSpec(task, variables: variables, repositoryRoot: root, remoteWorktreePath: path)
                 let record = try await RemoteTask.start(
-                    in: targetWorktree, path: remotePath, spec: spec, command: resolved.displayCommand,
-                    host: host, baselineSnapshot: baselineSnapshot, isLiveWorktree: isLive,
-                    reusedWorktree: reusedWorktree, over: open
+                    in: worktree, path: path, spec: spec, command: resolved.displayCommand,
+                    host: host, baselineSnapshot: baseline?.snapshot, isLiveWorktree: isLive,
+                    usesSyncedFolder: folder == .current, over: open
                 )
                 self.saveRemoteTaskRecord(record)
                 self.attachRemoteTask(record, task: task, resolved: resolved, repoRoot: root, initial: open,
                                       reusingEntryID: reusingEntryID, preserveHidden: preserveHidden)
             } catch {
                 connection?.close()
-                fail(error.localizedDescription)
+                // Declined or paused: they were just told what's in the way.
+                if !HostSync.isDeclined(error) { fail(error.localizedDescription) }
             }
         }
     }
@@ -743,7 +690,7 @@ extension WorkspaceWindowModel {
                 resolvedCommand: record.command, workingDirectory: resolved.workingDirectory,
                 remoteWorktreeID: record.worktreeID, remoteWorktreePath: record.worktreePath,
                 baselineSnapshot: record.baselineSnapshot, startSnapshot: record.startSnapshot,
-                isLiveWorktree: record.isLiveWorktree, reusedWorktree: record.reusedWorktree
+                isLiveWorktree: record.isLiveWorktree, usesSyncedFolder: record.usesSyncedFolder
             ) {
                 run = updated
             } else {
@@ -752,7 +699,7 @@ extension WorkspaceWindowModel {
                     resolvedCommand: record.command, workingDirectory: resolved.workingDirectory,
                     remoteWorktreeID: record.worktreeID, remoteWorktreePath: record.worktreePath,
                     baselineSnapshot: record.baselineSnapshot, startSnapshot: record.startSnapshot,
-                    isLiveWorktree: record.isLiveWorktree, reusedWorktree: record.reusedWorktree
+                    isLiveWorktree: record.isLiveWorktree, usesSyncedFolder: record.usesSyncedFolder
                 )
             }
         } else {
@@ -761,7 +708,7 @@ extension WorkspaceWindowModel {
                 resolvedCommand: record.command, workingDirectory: resolved.workingDirectory,
                 remoteWorktreeID: record.worktreeID, remoteWorktreePath: record.worktreePath,
                 baselineSnapshot: record.baselineSnapshot, startSnapshot: record.startSnapshot,
-                isLiveWorktree: record.isLiveWorktree, reusedWorktree: record.reusedWorktree
+                isLiveWorktree: record.isLiveWorktree, usesSyncedFolder: record.usesSyncedFolder
             )
             problems.resetRun(run.id)
         }
@@ -837,33 +784,6 @@ extension WorkspaceWindowModel {
         let baselineData = try? await GitSnapshot.runner.data(["cat-file", "blob", "\(snapshot.value):\(relative)"], in: root.path)
         guard let baselineData else { return true }
         return currentData != baselineData
-    }
-
-    private func askToIncludeUntracked(_ files: [String], for user: String, answer: @escaping ([String]) -> Void) {
-        let alert = NSAlert()
-        alert.messageText = "Include untracked files in the snapshot for \(user)?"
-        let listed = files.prefix(8).map { path in
-            GitTransfer.looksSecret(path) ? "• \(path) (may hold a secret)" : "• \(path)"
-        }.joined(separator: "\n")
-        let more = files.count > 8 ? "\n…and \(files.count - 8) more" : ""
-        let secretNote = files.contains(where: GitTransfer.looksSecret)
-            ? "\n\nSome files look like secrets. Use Run Task with Options… to pick individual files."
-            : ""
-        alert.informativeText = """
-        \(files.count == 1 ? "1 file isn’t" : "\(files.count) files aren’t") tracked by Git yet:
-        \(listed)\(more)\(secretNote)
-        """
-        alert.addButton(withTitle: "Tracked Files Only")
-        alert.addButton(withTitle: "Include Untracked Files")
-        alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
-        let handle = { (response: NSApplication.ModalResponse) in
-            switch response {
-            case .alertFirstButtonReturn: answer([])
-            case .alertSecondButtonReturn: answer(files)
-            default: break
-            }
-        }
-        if let window { alert.beginSheetModal(for: window, completionHandler: handle) } else { handle(alert.runModal()) }
     }
 
     func refreshStaleProblems(for entryID: SmartEntry.ID) {

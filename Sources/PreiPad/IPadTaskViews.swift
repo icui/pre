@@ -96,8 +96,8 @@ struct IPadTaskView: View {
                     .textSelection(.enabled)
                 HStack(spacing: 6) {
                     Text("\(run.host.displayName) · \(WindowProblems.displayPath(for: run.workingDirectory, workspaceRoot: model.workspace?.root))")
-                    if let remoteID = run.remoteWorktreeID {
-                        Text(run.isLiveWorktree ? "· Live \(remoteID.prefix(8))" : (run.reusedWorktree ? "· Cached \(remoteID.prefix(8))" : "· Snapshot \(remoteID.prefix(8))"))
+                    if let remoteID = run.remoteWorktreeID, !run.usesSyncedFolder {
+                        Text("· Worktree \(remoteID.prefix(8))")
                             .foregroundStyle(run.isLiveWorktree ? .orange : .secondary)
                     }
                 }
@@ -386,10 +386,6 @@ struct IPadTaskPromptModifier: ViewModifier {
                 Button("Include Unsaved Changes") { model.confirmDrafts(approval, include: true) }
                 Button("Use Saved Files") { model.confirmDrafts(approval, include: false) }
                 Button("Cancel", role: .cancel) {}
-            case .includeUntracked(let approval, let files):
-                Button("Tracked Files Only") { model.confirmUntracked(approval, files: []) }
-                Button("Include Untracked Files") { model.confirmUntracked(approval, files: files) }
-                Button("Cancel", role: .cancel) {}
             case .needsHost:
                 Button("OK", role: .cancel) {}
             case .unconfirmedStop(let record):
@@ -417,13 +413,7 @@ struct IPadTaskPromptModifier: ViewModifier {
                 """)
             case .includeDrafts(_, let count):
                 Text((count == 1 ? "1 open file has" : "\(count) open files have")
-                     + " unsaved changes. The snapshot can start from them or from the saved files. Your editors stay unsaved either way.")
-            case .includeUntracked(_, let files):
-                let listed = files.prefix(6).map { path in
-                    GitTransfer.looksSecret(path) ? "• \(path) (may hold a secret)" : "• \(path)"
-                }.joined(separator: "\n")
-                let more = files.count > 6 ? "\n…and \(files.count - 6) more" : ""
-                Text("\(files.count == 1 ? "1 file isn’t" : "\(files.count) files aren’t") tracked by Git yet:\n\(listed)\(more)")
+                     + " unsaved changes. It can use them or the saved files. Your editors stay unsaved either way.")
             case .unconfirmedStop(let record):
                 Text("The build may still be running on \(record.hostName). Keep it to try again later, or remove it from this iPad and lose the ability to reconnect.")
             case .needsHost(let label):
@@ -454,8 +444,6 @@ struct IPadTaskPromptModifier: ViewModifier {
             approval.task.source == .detected ? "Run detected task “\(approval.task.label)”?" : "Run workspace task “\(approval.task.label)”?"
         case .includeDrafts(let approval, _)?:
             "Include unsaved changes for “\(approval.task.label)”?"
-        case .includeUntracked(let approval, _)?:
-            "Include untracked files for “\(approval.task.label)”?"
         case .needsHost?: "Choose an Execution Host"
         case .unconfirmedStop(let record)?: "Couldn’t confirm that “\(record.label)” stopped."
         case nil: ""
@@ -463,11 +451,11 @@ struct IPadTaskPromptModifier: ViewModifier {
     }
 }
 
-/// Execution picker for iPad tasks: Clean Snapshot (with opt-in untracked files) or an explicit
-/// live worktree on the selected host (never cleaned or reset).
+/// Where one run goes on the selected host: the synced folder, a new worktree, or an existing one
+/// as it is.
 private struct IPadRunOptionsSheet: View {
     enum Target: Hashable {
-        case cleanSnapshot
+        case syncedFolder, newWorktree
         case live(id: String, path: String, label: String)
     }
 
@@ -476,11 +464,9 @@ private struct IPadRunOptionsSheet: View {
     @ObservedObject var hosts: HostsModel
     @Environment(\.dismiss) private var dismiss
 
-    @State private var target: Target = .cleanSnapshot
+    @State private var target: Target = .syncedFolder
     @State private var remoteWorktrees: [ManagedWorktreeStatus] = []
     @State private var loadingWorktrees = false
-    @State private var untrackedPaths: [String] = []
-    @State private var selectedUntracked: Set<String> = []
     @State private var includeDrafts = true
     @State private var draftCount = 0
 
@@ -488,10 +474,11 @@ private struct IPadRunOptionsSheet: View {
         NavigationStack {
             Form {
                 Section("Destination") {
-                    Picker("Isolation", selection: $target) {
-                        Text("Clean Snapshot (reuses idle build cache)").tag(Target.cleanSnapshot)
+                    Picker("Folder", selection: $target) {
+                        Text("Synced Folder").tag(Target.syncedFolder)
+                        Text("New Worktree").tag(Target.newWorktree)
                         ForEach(remoteWorktrees) { status in
-                            Text("Build in \(status.id.prefix(8)) · \(status.label) (\(status.summary))")
+                            Text("Join \(status.id.prefix(8)) · \(status.label) (\(status.summary))")
                                 .tag(Target.live(id: status.id, path: status.path, label: status.label))
                         }
                     }
@@ -501,45 +488,12 @@ private struct IPadRunOptionsSheet: View {
                             Text("Loading host worktrees…").foregroundStyle(.secondary)
                         }
                     }
-                    if case .live(let id, _, _) = target {
-                        Text("Inputs are live in worktree \(id.prefix(8)). Pre captures its starting revision and never cleans or resets its files.")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                    } else {
-                        Text("Sends a verified clean snapshot to \(hosts.selected?.name ?? "the host"). Reuses an idle clean build worktree and its caches when safe.")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                    }
+                    Text(explanation).font(.footnote).foregroundStyle(.secondary)
                 }
 
-                if case .cleanSnapshot = target {
-                    if draftCount > 0 {
-                        Section("Unsaved Changes") {
-                            Toggle("Include unsaved changes in \(draftCount == 1 ? "1 file" : "\(draftCount) files")",
-                                   isOn: $includeDrafts)
-                        }
-                    }
-                    if !untrackedPaths.isEmpty {
-                        Section("Untracked Files (opt-in)") {
-                            ForEach(untrackedPaths, id: \.self) { path in
-                                Toggle(isOn: Binding(
-                                    get: { selectedUntracked.contains(path) },
-                                    set: { on in
-                                        if on { selectedUntracked.insert(path) }
-                                        else { selectedUntracked.remove(path) }
-                                    }
-                                )) {
-                                    HStack {
-                                        Text(path)
-                                        if GitTransfer.looksSecret(path) {
-                                            Label("may hold a secret", systemImage: "key")
-                                                .font(.caption)
-                                                .foregroundStyle(.orange)
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                if draftCount > 0, !isLive {
+                    Section("Unsaved Changes") {
+                        Toggle("Include unsaved changes in \(draftCount == 1 ? "1 file" : "\(draftCount) files")", isOn: $includeDrafts)
                     }
                 }
             }
@@ -552,15 +506,13 @@ private struct IPadRunOptionsSheet: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Run") {
                         let chosenTarget = target
-                        let chosenDrafts = includeDrafts
-                        let chosenUntracked = untrackedPaths.filter(selectedUntracked.contains)
+                        let chosenDrafts = draftCount > 0 ? includeDrafts : nil
                         dismiss()
                         // Defer one tick so any trust/drafts alert presents after the sheet dismisses.
                         DispatchQueue.main.async {
                             switch chosenTarget {
-                            case .cleanSnapshot:
-                                model.runTask(task, liveWorktree: nil, includeDrafts: chosenDrafts,
-                                              includeUntracked: chosenUntracked)
+                            case .syncedFolder, .newWorktree:
+                                model.runTask(task, inNewWorktree: chosenTarget == .newWorktree, includeDrafts: chosenDrafts)
                             case .live(let id, let path, _):
                                 model.runTask(task, liveWorktree: (id, path))
                             }
@@ -572,24 +524,29 @@ private struct IPadRunOptionsSheet: View {
         }
     }
 
+    private var isLive: Bool { if case .live = target { true } else { false } }
+
+    private var explanation: String {
+        let host = hosts.selected?.name ?? "the host"
+        return switch target {
+        case .syncedFolder: "Your files on \(host), updated before the task starts. Terminals there share it, and build caches stay."
+        case .newWorktree: "A separate copy on \(host) of the files as they are now. It starts without build caches."
+        case .live(let id, _, _): "Runs in worktree \(id.prefix(8)) on \(host) as it is, without your latest edits."
+        }
+    }
+
     private func loadOptions() async {
         #if canImport(PreGit)
         guard let root = model.workspace?.root else { return }
         if let repoRoot = try? await Task.detached(operation: { try EmbeddedGitTransfer.repositoryRoot(root) }).value {
-            let drafts = model.unsavedDrafts(in: repoRoot)
-            draftCount = drafts.count
-            if let preview = try? await Task.detached(operation: {
-                try EmbeddedGitTransfer.preview(workspace: root, drafts: drafts.keys.sorted())
-            }).value {
-                untrackedPaths = preview.untracked
-            }
+            draftCount = model.unsavedDrafts(in: repoRoot).count
             if let profile = hosts.selected, let project = try? HostProjectIDs.identity(for: repoRoot) {
                 loadingWorktrees = true
                 defer { loadingWorktrees = false }
                 if let connection = try? await hosts.backend.open(profile, workspace: project, progress: { _ in }) {
                     defer { connection.close() }
                     if let list = try? await connection.worktrees() {
-                        remoteWorktrees = list.filter { $0.problem == nil }
+                        remoteWorktrees = list.filter { $0.problem == nil && !$0.isSyncedFolder }
                     }
                 }
             }

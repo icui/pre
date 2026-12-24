@@ -45,7 +45,7 @@ enum TerminalProbe {
                                         .trimmingCharacters(in: .whitespacesAndNewlines))
                 }
                 let status = Status(terminals: terminals, listed: model.terminals.sessions.count, shown: model.area.activeEntry,
-                                    problem: problem ?? model.hostTransfer?.problem, alert: model.terminalAlert?.title)
+                                    problem: problem ?? model.message, alert: model.terminalAlert?.title)
                 try? JSONEncoder().encode(status).write(to: HostProbe.folder.appending(path: "terminal.json"), options: .atomic)
                 try? await Task.sleep(for: .milliseconds(500))
             }
@@ -64,11 +64,12 @@ enum TerminalProbe {
             try hosts.backend.trust(await hosts.backend.fetchHostKey(host))
             guard let root = model.workspace?.root else { return }
             if !model.hasGitDirectory { try EmbeddedGitTransfer.initialize(root) }
-            model.showHostTransfer(to: host.id, opensTerminal: true)
-            guard let transfer = model.hostTransfer else { return }
-            for _ in 0..<100 where transfer.stage == .loading { try await Task.sleep(for: .milliseconds(100)) }
-            transfer.untracked = Set(transfer.preview?.untracked ?? [])
-            transfer.send()
+            hosts.select(host.id)
+            model.newHostTerminal(on: host)
+            for _ in 0..<200 where model.hostSync?.review == nil { try await Task.sleep(for: .milliseconds(100)) }
+            guard let review = model.hostSync?.review, case .approve(let preview) = review.kind else { return }
+            review.selected = Set(preview.untracked)
+            review.finish(true)
             #endif
         case "type":
             model.hostTerminals.values.first?.remote.send(Data((words[1] + "\n").utf8))

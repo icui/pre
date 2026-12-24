@@ -71,10 +71,8 @@ public final class ServerOwner {
     private var checkouts: [Identity<Worktree>: Checkout] = [:]
     /// Worktrees being built, so a retried `prepare` can't build the same one twice.
     private var preparing: Set<Identity<Worktree>> = []
-    /// Prepared worktrees reserved for a connection until its `start` takes the run lease (or the
-    /// connection closes), so a concurrent `prepare(reusable: true)` from another client cannot
-    /// refresh the worktree underneath a pending start.
-    private var reservedWorktrees: [Identity<Worktree>: Int] = [:]
+    /// The latest sync of each workspace's synced folder, while it runs.
+    private var syncing: [Identity<Workspace>: Task<SyncedFolder, Error>] = [:]
     /// Result capture, started on the host when a run ends whether or not anyone is attached.
     private var captures: [ProcessRunID: Task<CommitID, Error>] = [:]
     private let log: (String) -> Void
@@ -315,27 +313,29 @@ public final class ServerOwner {
         case .importSnapshot(let transfer, let baseline, let size, let project):
             return .project(try await store.importSnapshot(transfer, baseline: baseline, size: size, name: project,
                                                            in: workspace, keeping: Set(checkouts.keys.map(\.value))))
-        case .prepare(let worktree, let snapshot, let reusable):
+        case .prepare(let worktree, let snapshot):
             guard worktree.workspace == workspace else { throw ServerFailure.wrongWorkspace }
-            if !reusable {
-                guard checkouts[worktree.id] == nil, !preparing.contains(worktree.id) else { throw ServerFailure.worktreeInUse }
-            } else {
-                guard !preparing.contains(worktree.id) else { throw ServerFailure.worktreeInUse }
-                // Let any just-finished run's result capture finish and release its worktree lease
-                // before checking whether a reusable build worktree is idle and clean.
-                for (runID, task) in captures where runs[runID]?.worktree.workspace == workspace {
-                    _ = try? await task.value
-                }
-            }
+            guard checkouts[worktree.id] == nil, !preparing.contains(worktree.id) else { throw ServerFailure.worktreeInUse }
             preparing.insert(worktree.id)
             defer { preparing.remove(worktree.id) }
-            let excluded = Set(reservedWorktrees.keys.map { $0.value.uuidString.lowercased() })
-            let prepared = try await store.prepare(worktree, snapshot: snapshot, reusable: reusable, excluding: excluded)
-            checkouts[prepared.worktree.id] = Checkout(path: prepared.path, snapshot: snapshot, tree: prepared.worktree)
-            if connection.open {
-                reservedWorktrees[prepared.worktree.id] = connection.id
-            }
+            let prepared = try await store.prepare(worktree, snapshot: snapshot)
+            checkouts[worktree.id] = Checkout(path: prepared.path, snapshot: snapshot, tree: worktree)
             return .prepared(prepared)
+        case .syncedFolder(let host):
+            return .syncedFolder(try await store.syncedFolder(host: host, in: workspace))
+        case .syncFolder(let host, let snapshot, let replacing):
+            // One at a time: each compares the folder with what the one before wrote.
+            let previous = syncing[workspace]
+            let work = Task {
+                _ = await previous?.result
+                return try await self.store.sync(snapshot, host: host, replacing: replacing, in: workspace)
+            }
+            syncing[workspace] = work
+            defer { if syncing[workspace] == work { syncing[workspace] = nil } }
+            let folder = try await work.value
+            checkouts[folder.worktree.id] = folder.blocked == nil
+                ? Checkout(path: folder.path, snapshot: snapshot, tree: folder.worktree) : nil
+            return .syncedFolder(folder)
         case .start(let worktree, let task, let live):
             guard worktree.workspace == workspace else { throw ServerFailure.wrongWorkspace }
             return .run(info: try await startTask(worktree, task: task, live: live))
@@ -358,7 +358,6 @@ public final class ServerOwner {
             let path = try await store.verifiedPath(worktree)
             // A terminal can edit files in this worktree, so any cached preparation snapshot is stale.
             checkouts[worktree.id] = nil
-            reservedWorktrees[worktree.id] = nil
             let info = try startTerminal(worktree, path: path, columns: columns, rows: rows)
             // Someone worked here by hand: it stays until they release or remove it.
             try? await store.keep(ProjectStore.worktreeID(worktree), true, in: workspace)
@@ -438,7 +437,7 @@ public final class ServerOwner {
             }
             let info = try startDirectoryTerminal(resolved, in: workspace, columns: columns, rows: rows)
             return .run(info: info)
-        case .beginClone, .haves, .importSnapshot, .prepare, .start, .retrieve, .startTerminal, .worktrees, .reviewWorktree, .keepWorktree, .removeWorktree, .promoteWorktree:
+        case .beginClone, .haves, .importSnapshot, .prepare, .syncedFolder, .syncFolder, .start, .retrieve, .startTerminal, .worktrees, .reviewWorktree, .keepWorktree, .removeWorktree, .promoteWorktree:
             throw ServerFailure.invalidRequest(message: "not a synchronous operation")
         case .runs:
             return .runs(list: runs.values.filter { $0.worktree.workspace == workspace }
@@ -668,8 +667,6 @@ public final class ServerOwner {
         let runID = ProcessRunID()
         let label = spec.label.isEmpty ? (spec.command as NSString).lastPathComponent : spec.label
         let lease = try store.begin(runID, label: label, in: worktree)
-        // Run lease is now held on disk; release any pre-start prepare reservation.
-        reservedWorktrees[worktree.id] = nil
         let hostTask: HostTask
         do {
             guard let inherited = WorktreeLease.take(on: path) else { throw ServerFailure.worktreeInUse }
@@ -770,9 +767,6 @@ public final class ServerOwner {
         for (token, id) in planClients where id == connection.id { revokePlan(token) }
         for (ticket, call) in planCalls where call.helper == connection.id { planCalls[ticket] = nil }
         for (run, ids) in watchers where ids.contains(connection.id) { unwatch(run, by: connection.id) }
-        for (treeID, ownerConn) in reservedWorktrees where ownerConn == connection.id {
-            reservedWorktrees[treeID] = nil
-        }
         connections[connection.id] = nil
         resumeCaughtUp()
         connection.channel.close(flags: discardingOutput ? .stop : [])
@@ -819,7 +813,7 @@ public final class ServerOwner {
 extension ServerRequest.Operation {
     var recordsOutcome: Bool {
         switch self {
-        case .upload, .importSnapshot, .prepare, .start, .startTerminal, .startDirectoryTerminal, .stop, .keepWorktree, .removeWorktree, .promoteWorktree: true
+        case .upload, .importSnapshot, .prepare, .syncFolder, .start, .startTerminal, .startDirectoryTerminal, .stop, .keepWorktree, .removeWorktree, .promoteWorktree: true
         default: false
         }
     }
@@ -827,7 +821,7 @@ extension ServerRequest.Operation {
     /// Operations that run Git and reply asynchronously.
     var isGitOperation: Bool {
         switch self {
-        case .beginClone, .haves, .importSnapshot, .prepare, .start, .retrieve, .startTerminal,
+        case .beginClone, .haves, .importSnapshot, .prepare, .syncedFolder, .syncFolder, .start, .retrieve, .startTerminal,
              .worktrees, .reviewWorktree, .keepWorktree, .removeWorktree, .promoteWorktree: true
         default: false
         }

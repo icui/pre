@@ -76,7 +76,7 @@ final class ExecutionWorktreesState: ObservableObject {
         return model
     }
 
-    /// Sent copies belong to the repository folder they were sent from, as in Send to Host.
+    /// Sent copies belong to the repository folder they were sent from.
     func hostModel(_ host: ExecutionHostProfile, for window: WorkspaceWindowModel) -> ManagedWorktreesModel {
         if let known = hosts[host.id], known.profile == host { return known.model }
         let source = HostWorktreeSource(host: host, backend: ExecutionHostsModel.shared.backend) { [weak window] in

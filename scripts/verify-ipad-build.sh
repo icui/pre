@@ -2,8 +2,8 @@
 # Step 32 end-to-end iPad simulator remote build check (-PreiPadBuildProbe) on an SSH alias
 # (PRE_LIVE_ALIAS, default nuc): starts a build, disconnects (terminates app) while running, edits
 # locally while offline, relaunches and retrieves the same run, verifies stale diagnostic warning
-# (never silently jumps), verifies unchanged local Git HEAD, reruns with a fresh snapshot containing
-# the local edit, verifies Stop on a slow task, and verifies hostless local editing/Git.
+# (never silently jumps), verifies unchanged local Git HEAD, reruns in the same synced folder, checks
+# host edits, held files and secrets in history (step 50), verifies Stop on a slow task, and verifies hostless local editing/Git.
 set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 export DEVELOPER_DIR="${PRE_XCODE_DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
@@ -16,7 +16,7 @@ SENT=""
 PROJECT_ID=""
 APPSUP=""
 BACKUP_DIR=""
-STATE_FILES=(execution-hosts.json known_hosts trusted-tasks.json HostTasks.json HostProjects.json)
+STATE_FILES=(execution-hosts.json known_hosts trusted-tasks.json HostTasks.json HostProjects.json HostSync.json)
 
 cleanup() {
     xcrun simctl terminate booted "$ID" >/dev/null 2>&1 || true
@@ -108,6 +108,8 @@ PROJECT_ID="$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))
 tell "run Check"
 until_ "first run asks for trust approval" "s.get('prompt') == 'approve:Check'"
 tell "approve"
+until_ "first sync to the host asks" "(s.get('review') or '').startswith('approve:')"
+tell "accept"
 until_ "Check build started on host" "'task:Check' in r and 'BUILD_START' in r['task:Check']['output']"
 RUN1_ID="$(python3 -I -c 'import json,sys; print([x for x in json.load(open(sys.argv[1]))["runs"] if x["entry"]=="task:Check"][0]["runID"])' "$PROBE/build.json")"
 SENT="$(python3 -I -c 'import json,sys; print([x for x in json.load(open(sys.argv[1]))["runs"] if x["entry"]=="task:Check"][0]["worktreePath"].split("-worktrees/")[0])' "$PROBE/build.json")"
@@ -132,10 +134,50 @@ until_ "confirming stale prompt opens local file" \
 until_ "local Git HEAD unchanged and only App.swift modified" \
     "s.get('gitHead') == '$HEAD_BEFORE' and s.get('gitModified') == ['Sources/App.swift']"
 
-# 5. Rerun with a fresh snapshot -> new run sees our local edit (`let edited = true`).
+# 5. Rerun -> the same synced folder, brought up to date with our local edit.
 tell "rerun Check"
-until_ "rerun started with fresh snapshot containing local edit" \
-    "'task:Check' in r and r['task:Check']['runID'] != '$RUN1_ID' and r['task:Check']['state'] == 'exited(0)' and 'let edited = true' in r['task:Check']['output']"
+until_ "rerun built the local edit in the same folder" \
+    "'task:Check' in r and r['task:Check']['runID'] != '$RUN1_ID' and r['task:Check']['state'] == 'exited(0)' and r['task:Check']['usesSyncedFolder'] and 'let edited = true' in r['task:Check']['output']"
+FOLDER="$(python3 -I -c 'import json,sys; print([x for x in json.load(open(sys.argv[1]))["runs"] if x["entry"]=="task:Check"][0]["worktreePath"])' "$PROBE/build.json")"
+check() { if on "$2"; then echo "PASS $1"; else echo "FAIL $1"; exit 1; fi; }
+SGIT() { git -C "$SAMPLE" -c user.name=Probe -c user.email=probe@pre.local "$@"; }
+
+# 5a. An edit on the host pauses the refresh before anything is written.
+on "echo host-edit >> '$FOLDER/README.md'"
+echo '// second edit' >> "$SAMPLE/Sources/App.swift"
+tell "sync"
+until_ "a host edit pauses sync" "s.get('review') == 'hostChanges:README.md'"
+tell "decline"
+until_ "pause shows in the menu" "s.get('review') is None and 'Sync is paused' in s.get('syncState')"
+check "nothing was written while paused" "grep -q host-edit '$FOLDER/README.md' && ! grep -q 'second edit' '$FOLDER/Sources/App.swift'"
+tell "sync"
+until_ "sync asks again" "s.get('review') == 'hostChanges:README.md'"
+tell "accept"
+until_ "replaced" "s.get('review') is None and 'updated' in s.get('syncState')"
+check "the host copy matches again" "! grep -q host-edit '$FOLDER/README.md' && grep -q 'second edit' '$FOLDER/Sources/App.swift'"
+
+# 5b. New files wait for a choice before a task runs. Skipped ones aren't asked about again.
+echo 'let new = 1' > "$SAMPLE/New.swift"; echo KEY=1 > "$SAMPLE/.env"
+tell "rerun Check"
+until_ "a task asks about new files" "s.get('review') == 'files:.env,New.swift'"
+tell "accept New.swift"
+until_ "skipped file stays listed" "s.get('review') is None and s.get('syncState').endswith('held=.env') and r['task:Check']['state'] == 'exited(0)'"
+check "only the allowed file arrived" "test -f '$FOLDER/New.swift' && ! test -e '$FOLDER/.env'"
+
+# 5c. A secret that only history holds is found before anything is uploaded.
+BLOB="$(SGIT hash-object .env)"
+SGIT add -f .env New.swift; SGIT commit -qm oops; SGIT rm -q .env; SGIT commit -qm removed
+tell "sync"
+until_ "a deleted secret in history stops the transfer" "s.get('review') == 'secrets:.env'"
+tell "decline"
+until_ "declined" "s.get('review') is None and 'approval' in s.get('syncState')"
+check "the secret never reached the host" "! git -C '$SENT' cat-file -e $BLOB 2>/dev/null"
+tell "sync"
+until_ "sync asks again about the secret" "s.get('review') == 'secrets:.env'"
+tell "accept"
+until_ "approved history was sent" "s.get('review') is None and 'updated' in s.get('syncState')"
+check "one synced folder on the host" "test \$(ls -d '$SENT'-worktrees/.pre/*/ | wc -l) -eq 1"
+HEAD_BEFORE="$(SGIT rev-parse HEAD)"
 
 # 6. Verify Stop cancels a running build on the host.
 tell "run Slow"

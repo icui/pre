@@ -40,6 +40,8 @@ public struct ManagedWorktreeStatus: Codable, Equatable, Sendable, Identifiable 
     public var hasSavedState = false
     /// Commits were made in it, or its HEAD moved.
     public var headMoved: Bool
+    /// The workspace's synced folder rather than a separate copy.
+    public var isSyncedFolder = false
     /// Why Pre can't vouch that it owns this copy. It is then never changed or removed.
     public var problem: String?
 

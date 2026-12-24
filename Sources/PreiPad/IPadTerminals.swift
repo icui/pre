@@ -150,7 +150,7 @@ enum IPadTerminalAlert: Identifiable {
 
     var message: String {
         switch self {
-        case .busy: "Closing this terminal ends the running command. Its files stay in the worktree."
+        case .busy: "Closing this terminal ends the running command. Its files stay on the host."
         case .unreachable:
             "It may still be running there. If you remove it, New Terminal with Options can still find it once the host is back."
         }
@@ -229,7 +229,6 @@ extension IPadModel {
             remoteFolder: { id in linked?.hostID == id ? linked?.path : nil },
             project: {
                 #if canImport(PreGit)
-                // The identity Send to Host used for this repository.
                 return try HostProjectIDs.identity(for: EmbeddedGitTransfer.repositoryRoot(root))
                 #else
                 throw GitSnapshot.Failure.refused("Embedded Git isn’t available in this build.")
@@ -240,22 +239,40 @@ extension IPadModel {
                 terminalOptions = nil
                 switch choice {
                 case .local: break
-                case .newOnHost(let id):
-                    // One sheet closes before the next opens.
-                    Task { @MainActor in
-                        try? await Task.sleep(for: .milliseconds(500))
-                        self.showHostTransfer(to: id, opensTerminal: true)
-                    }
+                case .newOnHost(let host, let worktree): newHostTerminal(on: host, inNewWorktree: worktree)
                 case .attach(let record, let connection): openHostTerminal(record, over: connection)
                 }
             })
     }
 
-    func openHostTerminal(_ record: HostTerminalRecord, over connection: HostConnection) {
+    /// A shell in the synced folder, brought up to date first, or in a new worktree of the saved files.
+    func newHostTerminal(on host: ExecutionHostProfile, inNewWorktree: Bool = false) {
+        guard let root = workspace?.root, let hostSync else { return }
+        let project = selectedProject
+        Task {
+            do {
+                let ready = try await hostSync.ready(inNewWorktree ? .newWorktree : .syncedFolder, for: root, on: host, purpose: .terminal)
+                if git == nil { refreshGit() }
+                do {
+                    guard selectedProject == project else { throw CancellationError() }
+                    let record = try await RemoteTerminal.start(in: ready.worktree, path: ready.path, place: inNewWorktree ? .worktree : .syncedFolder,
+                                                                host: host, over: ready.connection)
+                    openHostTerminal(record, over: ready.connection, notice: ready.notice)
+                } catch {
+                    ready.connection.close()
+                    throw error
+                }
+            } catch {
+                if !HostSync.isDeclined(error) { message = "Couldn’t open a terminal on \(host.name): \(error.localizedDescription)" }
+            }
+        }
+    }
+
+    func openHostTerminal(_ record: HostTerminalRecord, over connection: HostConnection, notice: String? = nil) {
         guard let hosts else { return connection.close() }
         updateHostTerminals { $0.add(record, for: $1) }
         let session = terminals.add(host: record)
-        connect(session, to: hosts.terminal(record, initial: connection))
+        connect(session, to: hosts.terminal(record, initial: connection)).remote.notice = notice
         open(session.entry)
     }
 
@@ -319,7 +336,6 @@ struct IPadTerminalOptionsSheet: View {
 
     private var title: String {
         switch options.folder {
-        case .newWorktree: "Continue"
         case .reattach: "Reattach"
         default: "Open"
         }

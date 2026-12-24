@@ -7,13 +7,13 @@ import SwiftUI
 @MainActor
 public final class TerminalOptionsModel: ObservableObject, Identifiable {
     public enum Folder: Hashable, Sendable {
-        case current, hostFolder, newWorktree, join(String), reattach(ProcessRunID)
+        case current, syncedFolder, hostFolder, newWorktree, join(String), reattach(ProcessRunID)
     }
 
     public enum Choice {
         case local(Folder)
-        /// The project is sent first, with its own approval.
-        case newOnHost(UUID)
+        /// In the synced folder or a new worktree, once the files are there.
+        case newOnHost(ExecutionHostProfile, inNewWorktree: Bool)
         /// Running, over a connection it can keep using.
         case attach(HostTerminalRecord, HostConnection)
     }
@@ -61,11 +61,7 @@ public final class TerminalOptionsModel: ObservableObject, Identifiable {
         let place = hostID ?? (localWorktrees == nil ? hosts.list.hosts.first?.id : nil)
         preferredHost = place
         self.hostID = place
-        if let place {
-            folder = remoteFolder(place) != nil ? .hostFolder : .newWorktree
-        } else {
-            folder = .current
-        }
+        folder = place == nil ? .current : .syncedFolder
         load()
     }
 
@@ -77,6 +73,7 @@ public final class TerminalOptionsModel: ObservableObject, Identifiable {
         switch folder {
         case .current: return hostID == nil && localWorktrees != nil
         // Not while loading: a worktree to join may still be selected, and opening reuses this connection.
+        case .syncedFolder: return hostID != nil
         case .hostFolder: return hostID != nil && !isLoading
         case .newWorktree: return hasGit || hostID != nil
         case .join, .reattach: return !isLoading
@@ -90,11 +87,7 @@ public final class TerminalOptionsModel: ObservableObject, Identifiable {
         problem = nil
         worktrees = []
         running = []
-        if let hostID {
-            folder = remoteFolder(hostID) != nil ? .hostFolder : .newWorktree
-        } else {
-            folder = localWorktrees != nil ? .current : .newWorktree
-        }
+        folder = hostID != nil ? .syncedFolder : localWorktrees != nil ? .current : .newWorktree
         guard hostID != nil || hasGit else { isLoading = false; return }
         guard hostID == nil || host != nil else { isLoading = false; return }
         isLoading = true
@@ -118,8 +111,8 @@ public final class TerminalOptionsModel: ObservableObject, Identifiable {
                     worktrees = list.filter { $0.problem == nil }
                 }
                 if let preferred, hostID == preferredHost {
-                    if worktrees.contains(where: { $0.id == preferred }) {
-                        folder = .join(preferred)
+                    if let status = worktrees.first(where: { $0.id == preferred }) {
+                        folder = status.isSyncedFolder ? .syncedFolder : .join(preferred)
                     } else {
                         problem = "Worktree \(preferred.prefix(8)) is no longer available."
                     }
@@ -159,14 +152,15 @@ public final class TerminalOptionsModel: ObservableObject, Identifiable {
                 isOpening = false
                 if isClosed { close() }
             }
-        case .newWorktree:
+        case .syncedFolder, .newWorktree:
             close()
-            choose(.newOnHost(host.id))
+            choose(.newOnHost(host, inNewWorktree: folder == .newWorktree))
         case .reattach(let id):
             guard let info = running.first(where: { $0.run.id == id }), let connection, let instance = connection.info?.instance else { return load() }
-            let worktreePath = path(of: info)
+            let tree = worktree(of: info)
             hand(over: HostTerminalRecord(hostID: host.id, hostName: host.name, instance: instance, run: info.run,
-                                          path: worktreePath ?? info.terminal?.directory ?? "", isHostFolder: worktreePath == nil), connection)
+                                          path: tree?.path ?? info.terminal?.directory ?? "",
+                                          place: tree.map { $0.isSyncedFolder ? .syncedFolder : .worktree } ?? .hostFolder), connection)
         case .join(let id):
             guard let status = worktrees.first(where: { $0.id == id }), let value = UUID(uuidString: id), let connection else { return load() }
             isOpening = true
@@ -174,7 +168,7 @@ public final class TerminalOptionsModel: ObservableObject, Identifiable {
                 guard let self else { return }
                 do {
                     let tree = Worktree(id: Identity(value), workspace: try project(), host: Identity(host.id))
-                    hand(over: try await RemoteTerminal.start(in: tree, path: status.path, host: host, over: connection), connection)
+                    hand(over: try await RemoteTerminal.start(in: tree, path: status.path, place: .worktree, host: host, over: connection), connection)
                 } catch {
                     problem = error.localizedDescription
                 }
@@ -197,8 +191,8 @@ public final class TerminalOptionsModel: ObservableObject, Identifiable {
         connection = nil
     }
 
-    func path(of info: RunInfo) -> String? {
-        worktrees.first { $0.id == info.run.worktree.id.value.uuidString.lowercased() }?.path
+    func worktree(of info: RunInfo) -> ManagedWorktreeStatus? {
+        worktrees.first { $0.id == info.run.worktree.id.value.uuidString.lowercased() }
     }
 }
 
@@ -224,18 +218,18 @@ public struct TerminalOptionsFields: View {
         var fresh: [Picks.Choice<TerminalOptionsModel.Folder>] = []
         if options.hostID == nil, options.localWorktrees != nil { fresh.append(.init("Current Workspace", .current)) }
         if options.hostID != nil {
+            fresh.append(.init("Synced Folder", .syncedFolder))
             fresh.append(.init(options.linkedRemotePath != nil ? "Host Folder" : "Host Home", .hostFolder))
         }
         if options.hasGit || options.hostID != nil { fresh.append(.init("New Worktree", .newWorktree)) }
         return [fresh,
                 options.running.map { info in
-                    let whereText = options.path(of: info) != nil
-                        ? String(info.run.worktree.id.value.uuidString.lowercased().prefix(8))
-                        : (info.terminal?.directory ?? "host folder")
+                    let whereText = options.worktree(of: info).map { $0.isSyncedFolder ? "synced folder" : String($0.id.prefix(8)) }
+                        ?? info.terminal?.directory ?? "host folder"
                     return .init("Reattach to \(info.terminal?.foreground ?? "shell") in \(whereText)",
                                  .reattach(info.run.id))
                 },
-                options.worktrees.map { .init("Join \($0.id.prefix(8)) · \($0.label)", .join($0.id)) }]
+                options.worktrees.filter { !$0.isSyncedFolder }.map { .init("Join \($0.id.prefix(8)) · \($0.label)", .join($0.id)) }]
     }
 }
 
@@ -281,7 +275,7 @@ public struct TerminalOptionsDetails: View {
         case .hostFolder: options.linkedRemotePath ?? "~"
         case .join(let id): options.worktrees.first { $0.id == id }?.path
         case .reattach(let id):
-            options.running.first { $0.run.id == id }.flatMap { $0.terminal?.directory ?? options.path(of: $0) }
+            options.running.first { $0.run.id == id }.flatMap { $0.terminal?.directory ?? options.worktree(of: $0)?.path }
         default: nil
         }
     }
@@ -289,13 +283,14 @@ public struct TerminalOptionsDetails: View {
     private var explanation: String {
         switch options.folder {
         case .current: return "Opens in the workspace folder and can change its files."
+        case .syncedFolder: return "Your files on \(options.host?.name ?? "the host"), updated before the shell opens. Tasks there use the same folder."
         case .hostFolder:
             if options.linkedRemotePath != nil {
                 return "Opens in the host’s live folder. Local edits here aren’t synced to it."
             }
             return "Opens a login shell in your home folder on \(options.host?.name ?? "the host"). Local edits here aren’t synced to it."
         case .newWorktree:
-            return options.host.map { "Sends a copy of this project to \($0.name) after you approve what goes, then opens a shell in it." }
+            return options.host.map { "A separate copy on \($0.name) of the files as they are now. It starts without build caches." }
                 ?? "Copies HEAD and your changes into a separate worktree and opens a shell in it. Your files stay as they are."
         case .join(let id):
             let status = options.worktrees.first { $0.id == id }
@@ -315,8 +310,8 @@ public struct HostTerminalBar: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
                 Label(remote.record.hostName, systemImage: "server.rack").fontWeight(.medium).fixedSize()
-                if remote.record.isHostFolder {
-                    Text("Host folder")
+                if let place {
+                    Text(place)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, 6)
@@ -347,6 +342,15 @@ public struct HostTerminalBar: View {
         .padding(.vertical, 6)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("PreHostTerminalBar")
+    }
+
+    /// Only exceptions are named: the synced folder is the default.
+    private var place: String? {
+        switch remote.record.place {
+        case .syncedFolder: nil
+        case .worktree: "Worktree \(remote.record.worktreeID.prefix(8))"
+        case .hostFolder: "Host folder"
+        }
     }
 
     private func message(_ text: String) -> some View {

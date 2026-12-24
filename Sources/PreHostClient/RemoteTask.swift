@@ -23,14 +23,14 @@ public struct HostTaskRecord: Codable, Equatable, Sendable, Identifiable {
     public let startSnapshot: CommitID?
     /// True when explicitly running in an existing live host worktree (never cleaned or reset).
     public let isLiveWorktree: Bool
-    /// True when an idle, clean build worktree was incrementally refreshed.
-    public let reusedWorktree: Bool
+    /// True in the workspace's synced folder, false in a separate worktree.
+    public let usesSyncedFolder: Bool
     public let startedAt: Date
 
     public init(hostID: UUID, hostName: String, instance: UUID, run: ExecutionRun, worktreePath: String,
                 label: String, command: String, relativeCWD: String? = nil,
                 baselineSnapshot: CommitID? = nil, startSnapshot: CommitID? = nil,
-                isLiveWorktree: Bool = false, reusedWorktree: Bool = false, startedAt: Date = Date()) {
+                isLiveWorktree: Bool = false, usesSyncedFolder: Bool = false, startedAt: Date = Date()) {
         self.hostID = hostID
         self.hostName = hostName
         self.instance = instance
@@ -42,7 +42,7 @@ public struct HostTaskRecord: Codable, Equatable, Sendable, Identifiable {
         self.baselineSnapshot = baselineSnapshot
         self.startSnapshot = startSnapshot
         self.isLiveWorktree = isLiveWorktree
-        self.reusedWorktree = reusedWorktree
+        self.usesSyncedFolder = usesSyncedFolder
         self.startedAt = startedAt
     }
 
@@ -125,7 +125,7 @@ public final class RemoteTask: ObservableObject {
     /// Start a task on the host over `connection`. A lost reply is reconciled via `lookup`, never duplicated.
     public static func start(in worktree: Worktree, path: String, spec: RemoteTaskSpec, command: String,
                              host: ExecutionHostProfile, baselineSnapshot: CommitID? = nil,
-                             isLiveWorktree: Bool = false, reusedWorktree: Bool = false,
+                             isLiveWorktree: Bool = false, usesSyncedFolder: Bool = false,
                              over connection: HostConnection) async throws -> HostTaskRecord {
         let info = try await connection.startTask(worktree, task: spec, live: isLiveWorktree)
         guard let instance = connection.info?.instance else { throw HostConnectionError.unexpected("start") }
@@ -141,7 +141,7 @@ public final class RemoteTask: ObservableObject {
             baselineSnapshot: baselineSnapshot,
             startSnapshot: info.startSnapshot ?? baselineSnapshot,
             isLiveWorktree: isLiveWorktree,
-            reusedWorktree: reusedWorktree
+            usesSyncedFolder: usesSyncedFolder
         )
     }
 

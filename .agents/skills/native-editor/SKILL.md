@@ -58,3 +58,5 @@ Add new findings to the matching reference file, not to this one.
 ## Text field paste
 
 SwiftUI `TextField` (including `axis: .vertical`) edits through its own private `_SystemTextFieldFieldEditor`, not the window's field editor, so `windowWillReturnFieldEditor` and an `NSTextView` subclass can't extend its Paste (tried and removed for chat image paste). Intercept ⌘V in `KeybindingDispatch`'s local key monitor instead (images, and formatted text as Markdown through `insertText` on the focused field editor); the Edit › Paste menu item stays text-only.
+
+Menu bar items that depend on the window's state (an open folder, its host) must sit in a view with `@ObservedObject var window`. A `let window: WorkspaceWindowModel?` view keeps the same reference when a folder opens, so SwiftUI skips it and the items stay missing (Run on and Run Task with Options…, 2026-12-23). Wrap it: an outer view unwraps the optional and an inner one observes it. In checks, `scripts/pointer.swift` measures from the front window, which is the sheet itself while one is open.

@@ -3,7 +3,7 @@ import EditorCore
 import PreHostUI
 import SwiftUI
 
-/// This Mac's Run on and Isolation choice for each workspace (step 37). App-wide so every
+/// This Mac's Run on choice for each workspace (step 37). App-wide so every
 /// window of a workspace and the Tasks menu agree.
 @MainActor
 final class RunDestinations: ObservableObject {
@@ -39,10 +39,7 @@ extension WorkspaceWindowModel {
         get { mainFolder.map { RunDestinations.shared.preference(for: $0) } ?? RunDestinationPreference() }
         set {
             guard let mainFolder else { return }
-            var preference = newValue
-            // Remote runs always use a worktree.
-            if preference.host != .thisMac { preference.isolation = .worktree }
-            RunDestinations.shared.set(preference, for: mainFolder)
+            RunDestinations.shared.set(newValue, for: mainFolder)
             objectWillChange.send()
         }
     }
@@ -129,12 +126,28 @@ extension WorkspaceWindowModel {
         runOptions = RunOptionsController(window: self, task: first)
     }
 
-    /// Preview and send this workspace's repository to a host (step 31).
-    func showHostTransfer(to hostID: UUID? = nil, opensTerminal: Bool = false,
-                          splitting edge: MainAreaLayout.Edge? = nil, asPopup: Bool? = nil) {
-        guard let mainFolder else { NSSound.beep(); return }
-        hostTransfer = HostTransferController(window: self, folder: mainFolder, hostID: hostID,
-                                              opensTerminal: opensTerminal, splitting: edge, asPopup: asPopup)
+    /// Bring the synced folder on `host` up to date, for shells already open in it.
+    func syncNow(on host: ExecutionHostProfile) {
+        guard let mainFolder else { return }
+        Task { [weak self] in
+            guard let self else { return }
+            let problem = await hostSync.syncNow(mainFolder, on: host)
+            if git == nil { refreshGit(immediate: true) }
+            if let problem { presentRunError(title: "Couldn’t Sync to \(host.name)", message: problem) }
+        }
+    }
+
+    /// Choose which held files go to `host`, then send them.
+    func reviewFilesNotSent(to host: ExecutionHostProfile) {
+        guard let mainFolder else { return }
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                if try await hostSync.reviewHeldFiles(mainFolder, on: host) { syncNow(on: host) }
+            } catch {
+                presentRunError(title: "Couldn’t Read the Files", message: error.localizedDescription)
+            }
+        }
     }
 
     /// Shows the worktree in Finder. Other apps can change it from there and never say when they're
@@ -195,10 +208,11 @@ extension WorkspaceWindowModel {
     }
 }
 
-/// Run with Options: one run's task, host and isolation, without changing the workspace's choice.
+/// Run with Options: one run's task, host and folder, without changing the workspace's choice.
 @MainActor
 final class RunOptionsController: ObservableObject, Identifiable {
-    enum Isolation: Hashable {
+    enum Folder: Hashable {
+        /// The workspace's folder, or its synced folder on a host.
         case current, newWorktree, join(RunWorktree), joinRemote(id: String, path: String, label: String)
     }
 
@@ -206,35 +220,27 @@ final class RunOptionsController: ObservableObject, Identifiable {
     @Published var taskLabel: String
     @Published var host: TaskHost {
         didSet {
-            if host != .thisMac {
-                if case .current = isolation { isolation = .newWorktree }
-                if case .join = isolation { isolation = .newWorktree }
-            } else {
-                if case .joinRemote = isolation { isolation = .newWorktree }
-            }
+            // A worktree to join is on the host chosen before.
+            if folder != .newWorktree { folder = .current }
             refreshRemoteWorktrees()
             refreshDetails()
         }
     }
-    @Published var isolation: Isolation { didSet { refreshDetails() } }
+    @Published var folder: Folder = .current { didSet { refreshDetails() } }
     @Published var includeDrafts = true { didSet { refreshDetails() } }
-    @Published var selectedUntracked: Set<String> = [] { didSet { refreshDetails() } }
     @Published private(set) var worktrees: [RunWorktree]
     @Published private(set) var remoteWorktrees: [ManagedWorktreeStatus] = []
     @Published private(set) var loadingRemoteWorktrees = false
     @Published private(set) var inputs: String?
     @Published private(set) var changedInputs: [String]?
     @Published private(set) var draftPaths: [String] = []
-    @Published private(set) var untrackedPaths: [String] = []
     private var details: Task<Void, Never>?
     private var remoteFetch: Task<Void, Never>?
 
     init(window: WorkspaceWindowModel, task: TaskDefinition) {
         self.window = window
         taskLabel = task.label
-        let preference = window.runDestinationPreference
-        host = preference.host
-        isolation = preference.isolation == .worktree ? .newWorktree : .current
+        host = window.runDestinationPreference.host
         worktrees = window.runWorktrees
         refreshRemoteWorktrees()
         refreshDetails()
@@ -243,7 +249,7 @@ final class RunOptionsController: ObservableObject, Identifiable {
     var tasks: [TaskDefinition] { window?.tasksCatalog.tasks ?? [] }
 
     var destination: RunDestination {
-        switch isolation {
+        switch folder {
         case .current: RunDestination(host: host, folder: .current)
         case .newWorktree: RunDestination(host: host, folder: .newWorktree)
         case .join(let record): RunDestination(host: host, folder: .join(record))
@@ -267,8 +273,7 @@ final class RunOptionsController: ObservableObject, Identifiable {
     func run() {
         guard let window, let task = tasks.first(where: { $0.label == taskLabel }) else { return }
         window.runOptions = nil
-        let untracked: [String]? = host == .thisMac ? nil : untrackedPaths.filter(selectedUntracked.contains)
-        window.runTask(task, destination: destination, includeDrafts: includeDrafts, includeUntracked: untracked)
+        window.runTask(task, destination: destination, includeDrafts: draftPaths.isEmpty ? nil : includeDrafts)
     }
 
     /// Inputs for a new worktree, or what changed in the workspace since a joined one's baseline.
@@ -280,7 +285,6 @@ final class RunOptionsController: ObservableObject, Identifiable {
         let include = includeDrafts
         let folder = destination.folder
         let isRemote = host != .thisMac
-        let chosenUntracked = selectedUntracked
         details = Task { [weak self] in
             // Ignored files' unsaved edits are never copied, so they aren't offered or counted.
             let sendable = await self?.window?.sendableDrafts(in: root) ?? [:]
@@ -291,19 +295,9 @@ final class RunOptionsController: ObservableObject, Identifiable {
             case .current:
                 return
             case .newWorktree:
+                if isRemote { return }
                 if let snap = try? await GitSnapshot.inputs(root: root, drafts: drafts.keys.sorted()), !Task.isCancelled {
-                    untrackedPaths = snap.untracked
-                    let pruned = selectedUntracked.intersection(snap.untracked)
-                    if pruned != selectedUntracked { selectedUntracked = pruned }
-                    if isRemote {
-                        // Remote snapshots only send untracked files explicitly opted in.
-                        let included = SnapshotInputs(staged: snap.staged, unstaged: snap.unstaged,
-                                                      untracked: snap.untracked.filter(chosenUntracked.contains),
-                                                      drafts: snap.drafts)
-                        inputs = included.summary
-                    } else {
-                        inputs = snap.summary
-                    }
+                    inputs = snap.summary
                 } else if !Task.isCancelled {
                     inputs = "Couldn’t read the repository."
                 }
@@ -324,8 +318,8 @@ final class RunOptionsController: ObservableObject, Identifiable {
         loadingRemoteWorktrees = false
         guard case .remote(let hostID, _) = host,
               let profile = ExecutionHostsModel.shared.list.hosts.first(where: { $0.id == hostID }),
-              let main = window?.mainCheckoutFolder,
-              let project = try? HostProjectIDs.identity(for: main) else { return }
+              let root = window?.git?.root,
+              let project = try? HostProjectIDs.identity(for: root) else { return }
         loadingRemoteWorktrees = true
         remoteFetch = Task { [weak self] in
             defer { self?.loadingRemoteWorktrees = false }
@@ -333,7 +327,7 @@ final class RunOptionsController: ObservableObject, Identifiable {
             guard let connection = try? await session.backend.open(profile, workspace: project, progress: { _ in }) else { return }
             defer { connection.close() }
             if let list = try? await connection.worktrees(), !Task.isCancelled {
-                self?.remoteWorktrees = list.filter { $0.problem == nil }
+                self?.remoteWorktrees = list.filter { $0.problem == nil && !$0.isSyncedFolder }
             }
         }
     }
@@ -356,12 +350,12 @@ struct RunOptionsSheet: View {
                     ForEach(options.tasks, id: \.label) { Text($0.label).tag($0.label) }
                 }
                 Picks("Run on", places: (options.window?.runHosts ?? [.thisMac]).map { .init($0.displayName, $0) }, place: $options.host,
-                      "Isolation", folders: folders, folder: $options.isolation)
+                      "Folder", folders: folders, folder: $options.folder)
             }
             .formStyle(.columns)
             details
             HStack {
-                Text("This run only. Workspace › Tasks › Run on and Isolation set the default.")
+                Text("This run only. Workspace › Run on sets the default host.")
                     .font(.caption).foregroundStyle(.secondary)
                 Spacer()
                 Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
@@ -375,10 +369,10 @@ struct RunOptionsSheet: View {
         .accessibilityIdentifier("PreRunOptionsSheet")
     }
 
-    private typealias Picks = DestinationPicker<TaskHost, RunOptionsController.Isolation>
+    private typealias Picks = DestinationPicker<TaskHost, RunOptionsController.Folder>
 
-    private var folders: [[Picks.Choice<RunOptionsController.Isolation>]] {
-        var fresh: [Picks.Choice<RunOptionsController.Isolation>] = []
+    private var folders: [[Picks.Choice<RunOptionsController.Folder>]] {
+        var fresh: [Picks.Choice<RunOptionsController.Folder>] = []
         if options.host == .thisMac {
             fresh.append(.init("Current Workspace", .current))
             if options.window?.git != nil { fresh.append(.init("New Worktree", .newWorktree)) }
@@ -386,9 +380,10 @@ struct RunOptionsSheet: View {
                 .init("Join \(record.id) · \(record.label)\(record.awaitingReview ? " · awaiting review" : "")", .join(record))
             }]
         } else {
-            if options.window?.git != nil { fresh.append(.init("Clean Snapshot", .newWorktree)) }
+            fresh.append(.init("Synced Folder", .current))
+            if options.window?.git != nil { fresh.append(.init("New Worktree", .newWorktree)) }
             return [fresh, options.remoteWorktrees.map { status in
-                .init("Build in \(status.id.prefix(8)) · \(status.label) (\(status.summary))",
+                .init("Join \(status.id.prefix(8)) · \(status.label) (\(status.summary))",
                       .joinRemote(id: status.id, path: status.path, label: status.label))
             }]
         }
@@ -403,68 +398,42 @@ struct RunOptionsSheet: View {
                     .accessibilityIdentifier("PreRunDestination")
             }
             if options.check.problem == nil {
-                switch options.isolation {
+                switch options.folder {
                 case .current:
-                    Text("Runs directly in the workspace folder and can change its files.")
+                    Text(options.host == .thisMac ? "Runs directly in the workspace folder and can change its files."
+                         : "Your files on \(options.host.displayName), updated before the task starts. Terminals there share it, and build caches stay.")
                         .foregroundStyle(.secondary)
+                    if options.host != .thisMac { draftsSwitch }
                 case .newWorktree:
                     if options.host == .thisMac {
                         Text("Copies HEAD with \(options.inputs ?? "…") into a separate detached checkout. "
                              + "Your index, branches and files stay as they are.")
                             .foregroundStyle(.secondary)
                     } else {
-                        Text("Sends a verified clean snapshot (HEAD with \(options.inputs ?? "…")) to \(options.host.displayName). "
-                             + "Reuses an idle clean build worktree and its caches when safe; generated files stay remote.")
+                        Text("A separate copy on \(options.host.displayName) of the files as they are now. It starts without build caches.")
                             .foregroundStyle(.secondary)
                     }
-                    if !options.draftPaths.isEmpty {
-                        Toggle("Include unsaved changes in \(options.draftPaths.count == 1 ? "1 file" : "\(options.draftPaths.count) files")",
-                               isOn: $options.includeDrafts)
-                            .toggleStyle(.switch)
-                            .controlSize(.small)
-                            .help(options.draftPaths.joined(separator: "\n"))
-                    }
-                    if options.host != .thisMac, !options.untrackedPaths.isEmpty {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("Untracked files (not sent unless checked):")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                            ScrollView {
-                                VStack(alignment: .leading, spacing: 3) {
-                                    ForEach(options.untrackedPaths, id: \.self) { path in
-                                        HStack(spacing: 6) {
-                                            Toggle(path, isOn: Binding(
-                                                get: { options.selectedUntracked.contains(path) },
-                                                set: { on in
-                                                    if on { options.selectedUntracked.insert(path) }
-                                                    else { options.selectedUntracked.remove(path) }
-                                                }
-                                            ))
-                                            .controlSize(.small)
-                                            if GitTransfer.looksSecret(path) {
-                                                Label("may hold a secret", systemImage: "key")
-                                                    .font(.caption2)
-                                                    .foregroundStyle(.orange)
-                                            }
-                                        }
-                                    }
-                                }
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                            }
-                            .frame(maxHeight: 96)
-                        }
-                    }
+                    draftsSwitch
                 case .join:
                     joinDetails
                 case .joinRemote(let id, _, _):
-                    Text("Inputs are live in worktree \(id.prefix(8)) on \(options.host.displayName). "
-                         + "Pre captures its starting revision and never cleans or resets its files.")
+                    Text("Runs in worktree \(id.prefix(8)) on \(options.host.displayName) as it is, without your latest edits.")
                         .foregroundStyle(.secondary)
                 }
             }
         }
         .font(.callout)
         .fixedSize(horizontal: false, vertical: true)
+    }
+
+    @ViewBuilder private var draftsSwitch: some View {
+        if !options.draftPaths.isEmpty {
+            Toggle("Include unsaved changes in \(options.draftPaths.count == 1 ? "1 file" : "\(options.draftPaths.count) files")",
+                   isOn: $options.includeDrafts)
+                .toggleStyle(.switch)
+                .controlSize(.small)
+                .help(options.draftPaths.joined(separator: "\n"))
+        }
     }
 
     @ViewBuilder private var joinDetails: some View {
@@ -488,11 +457,21 @@ struct RunOptionsSheet: View {
 /// Workspace › Run on: chooses where this workspace's tasks and terminals run on this Mac.
 struct RunOnMenu: View {
     let window: WorkspaceWindowModel?
+
+    // The items observe the window: in the menu bar, the same window reference before and after
+    // a folder opens would otherwise leave them out.
+    var body: some View {
+        if let window { RunOnMenuItems(window: window) }
+    }
+}
+
+private struct RunOnMenuItems: View {
+    @ObservedObject var window: WorkspaceWindowModel
     @ObservedObject private var destinations = RunDestinations.shared
     @ObservedObject private var hosts = ExecutionHostsModel.shared
 
     var body: some View {
-        if let window, window.mainFolder != nil {
+        if window.mainFolder != nil {
             let preference = window.runDestinationPreference
             Picker("Run on", selection: Binding(get: { preference.host }, set: { window.runDestinationPreference.host = $0 })) {
                 ForEach(window.runHosts, id: \.self) { Text($0.displayName).tag($0) }
@@ -501,30 +480,30 @@ struct RunOnMenu: View {
     }
 }
 
-/// The Tasks menu's Isolation and run options for the workspace on this Mac.
+/// The Tasks menu's run options for the workspace on this Mac.
 struct RunDestinationMenus: View {
     let window: WorkspaceWindowModel?
+
+    // The items observe the window: in the menu bar, the same window reference before and after
+    // a folder opens would otherwise leave them out.
+    var body: some View {
+        if let window { RunDestinationMenusItems(window: window) }
+    }
+}
+
+private struct RunDestinationMenusItems: View {
+    @ObservedObject var window: WorkspaceWindowModel
     @ObservedObject private var destinations = RunDestinations.shared
 
     var body: some View {
-        if let window, window.mainFolder != nil {
+        if window.mainFolder != nil {
             let preference = window.runDestinationPreference
-            Picker("Isolation", selection: Binding(get: { preference.isolation }, set: { window.runDestinationPreference.isolation = $0 })) {
-                // Only choices that can run: remote runs need a worktree, worktrees need Git.
-                if preference.host == .thisMac {
-                    Text(RunIsolation.currentWorkspace.title).tag(RunIsolation.currentWorkspace)
-                }
-                if window.git != nil || preference.isolation == .worktree {
-                    Text(RunIsolation.worktree.title).tag(RunIsolation.worktree)
-                }
-            }
             switch window.checkRunDestination(preference.destination) {
             case .ready(let text): Text("Runs on \(text)")
             case .unavailable(let reason): Text(reason)
             }
             Button("Run Task with Options…") { window.showRunOptions() }
                 .disabled(window.tasksCatalog.tasks.isEmpty)
-            Button("Send to Host…") { window.showHostTransfer() }
         }
     }
 }

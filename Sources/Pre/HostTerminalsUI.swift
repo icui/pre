@@ -50,27 +50,56 @@ extension WorkspaceWindowModel {
             }
             newTerminal(inWorktree: record)
         case .local: newLocalTerminal()
-        case .newOnHost(let id):
-            // One sheet closes before the next opens.
-            DispatchQueue.main.async { [weak self] in self?.showHostTransfer(to: id, opensTerminal: true) }
+        case .newOnHost(let host, let worktree): newRemoteTerminal(on: host.id, hostName: host.name, inNewWorktree: worktree)
         case .attach(let record, let connection): openHostTerminal(record, over: connection)
         }
     }
 
-    /// Opens a terminal on the workspace's chosen remote host: directly in the linked host folder
-    /// when this workspace was cloned from that host, otherwise via Send to Host in a worktree.
-    func newRemoteTerminal(on hostID: UUID, hostName: String,
+    /// Opens a terminal on a host in this workspace's synced folder, brought up to date first, or
+    /// in a new worktree.
+    func newRemoteTerminal(on hostID: UUID, hostName: String, inNewWorktree: Bool = false, includeDrafts: Bool? = nil,
                            splitting edge: MainAreaLayout.Edge? = nil, asPopup: Bool? = nil) {
-        guard ExecutionHostsModel.shared.list.hosts.contains(where: { $0.id == hostID }) else {
+        guard let mainFolder else { NSSound.beep(); return }
+        guard let host = ExecutionHostsModel.shared.list.hosts.first(where: { $0.id == hostID }) else {
             presentRemoteTerminalError(hostName: hostName,
                                        message: "\(hostName) is no longer in Settings › Hosts.",
                                        splitting: edge, asPopup: asPopup)
             return
         }
-        if let linked = linkedRemoteFolder, linked.hostID == hostID {
-            openHostDirectoryTerminal(hostID: hostID, directory: linked.path, splitting: edge, asPopup: asPopup)
-        } else {
-            showHostTransfer(to: hostID, opensTerminal: true, splitting: edge, asPopup: asPopup)
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                var drafts: [String: Data] = [:]
+                if inNewWorktree, includeDrafts != false, let root = git?.root {
+                    drafts = await sendableDrafts(in: root)
+                    if includeDrafts == nil, !drafts.isEmpty {
+                        askToIncludeDrafts(drafts.count, for: "the new terminal") { [weak self] in
+                            self?.newRemoteTerminal(on: hostID, hostName: hostName, inNewWorktree: true, includeDrafts: $0,
+                                                    splitting: edge, asPopup: asPopup)
+                        }
+                        return
+                    }
+                }
+                let ready = try await hostSync.ready(inNewWorktree ? .newWorktree : .syncedFolder, for: mainFolder, on: host,
+                                                     purpose: .terminal, drafts: drafts)
+                if git == nil { refreshGit(immediate: true) }
+                do {
+                    let record = try await RemoteTerminal.start(in: ready.worktree, path: ready.path, place: inNewWorktree ? .worktree : .syncedFolder,
+                                                                host: host, over: ready.connection)
+                    openHostTerminal(record, over: ready.connection, notice: ready.notice, splitting: edge, asPopup: asPopup)
+                } catch {
+                    ready.connection.close()
+                    throw error
+                }
+            } catch {
+                guard !HostSync.isDeclined(error) else { return }
+                presentRemoteTerminalError(hostName: host.name, message: error.localizedDescription,
+                                           retry: { [weak self] in
+                                               self?.newRemoteTerminal(on: hostID, hostName: hostName, inNewWorktree: inNewWorktree,
+                                                                       includeDrafts: includeDrafts, splitting: edge, asPopup: asPopup)
+                                           },
+                                           splitting: edge, asPopup: asPopup)
+            }
         }
     }
 
@@ -168,11 +197,12 @@ extension WorkspaceWindowModel {
 
     // MARK: Shells on hosts
 
-    func openHostTerminal(_ record: HostTerminalRecord, over connection: HostConnection,
+    func openHostTerminal(_ record: HostTerminalRecord, over connection: HostConnection, notice: String? = nil,
                           splitting edge: MainAreaLayout.Edge? = nil, asPopup: Bool? = nil) {
         updateHostTerminals { $0.add(record, for: $1) }
         let session = terminals.add(host: record)
         connectHostTerminal(session, record, initial: connection)
+        terminalControllers[session.id]?.remote?.notice = notice
         show(session.id, splitting: edge, asPopup: asPopup)
     }
 
@@ -190,7 +220,7 @@ extension WorkspaceWindowModel {
         controller.stateChanged = { [weak self] in self?.terminals.setState($0, for: id) }
         controller.exited = { [weak self, weak controller] _ in
             guard let self, let controller, terminalControllers[id] === controller else { return }
-            // As a shell here does when the person ends it. Its edits stay in the worktree.
+            // As a shell here does when the person ends it. Its edits stay in the folder.
             withAnimation(Motion.spring) { self.forgetHostTerminal(id) }
         }
         terminalControllers[id] = controller
@@ -265,7 +295,6 @@ struct TerminalOptionsSheet: View {
 
     private var title: String {
         switch options.folder {
-        case .newWorktree where options.hostID != nil: "Continue…"
         case .reattach: "Reattach"
         default: "Open"
         }

@@ -11,18 +11,27 @@ public struct HostTerminalRecord: Codable, Equatable, Sendable, Identifiable {
     /// The server process that owns it. Another one never knows this shell.
     public let instance: UUID
     public let run: ExecutionRun
-    /// The folder it was opened in (worktree path or live host directory).
+    /// The folder it was opened in.
     public let path: String
-    /// True when opened directly in a host directory rather than a managed execution worktree.
-    public let isHostFolder: Bool
+    public let place: Place
 
-    public init(hostID: UUID, hostName: String, instance: UUID, run: ExecutionRun, path: String, isHostFolder: Bool = false) {
+    /// What kind of folder that is.
+    public enum Place: String, Codable, Sendable {
+        /// The workspace's synced folder, the default.
+        case syncedFolder
+        /// A separate copy.
+        case worktree
+        /// One of the host's own folders.
+        case hostFolder
+    }
+
+    public init(hostID: UUID, hostName: String, instance: UUID, run: ExecutionRun, path: String, place: Place) {
         self.hostID = hostID
         self.hostName = hostName
         self.instance = instance
         self.run = run
         self.path = path
-        self.isHostFolder = isHostFolder
+        self.place = place
     }
 
     public var id: String { Self.idPrefix + run.id.rawValue.uuidString }
@@ -112,12 +121,12 @@ public final class RemoteTerminal: ObservableObject {
         self.open = open
     }
 
-    /// Open a shell in `worktree` over `connection`. A lost reply is looked up, never repeated.
-    public static func start(in worktree: Worktree, path: String, host: ExecutionHostProfile, over connection: HostConnection,
+    /// Open a shell in `worktree` (the synced folder is one to the host) over `connection`. A lost reply is looked up, never repeated.
+    public static func start(in worktree: Worktree, path: String, place: HostTerminalRecord.Place, host: ExecutionHostProfile, over connection: HostConnection,
                              columns: Int = 80, rows: Int = 24) async throws -> HostTerminalRecord {
         guard case .run(let info) = try await connection.performOnce(.startTerminal(worktree: worktree, columns: columns, rows: rows)),
               let instance = connection.info?.instance else { throw HostConnectionError.unexpected("startTerminal") }
-        return HostTerminalRecord(hostID: host.id, hostName: host.name, instance: instance, run: info.run, path: path, isHostFolder: false)
+        return HostTerminalRecord(hostID: host.id, hostName: host.name, instance: instance, run: info.run, path: path, place: place)
     }
 
     /// Open a shell directly in `directory` on `host` (empty string uses `$HOME`).
@@ -126,7 +135,7 @@ public final class RemoteTerminal: ObservableObject {
         guard case .run(let info) = try await connection.performOnce(.startDirectoryTerminal(directory: directory, columns: columns, rows: rows)),
               let instance = connection.info?.instance else { throw HostConnectionError.unexpected("startDirectoryTerminal") }
         let resolved = info.terminal?.directory ?? directory
-        return HostTerminalRecord(hostID: host.id, hostName: host.name, instance: instance, run: info.run, path: resolved, isHostFolder: true)
+        return HostTerminalRecord(hostID: host.id, hostName: host.name, instance: instance, run: info.run, path: resolved, place: .hostFolder)
     }
 
     // MARK: Connection
@@ -189,7 +198,7 @@ public final class RemoteTerminal: ObservableObject {
         guard connection.info?.instance == record.instance else {
             connection.close()
             lostReason = "Pre Server restarted on \(record.hostName), which ended this shell."
-                + (record.isHostFolder ? "" : " Its files are still in the worktree.")
+                + (record.place == .worktree ? " Its files are still in the worktree." : "")
             throw ServerConnectError.incompatible("restarted")
         }
         // Events can arrive before the attach reply says where the replay ends.

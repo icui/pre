@@ -389,12 +389,29 @@ public final class HostConnection {
     }
 
     /// Rebuild a sent baseline in an isolated worktree on the host, verified there.
-    /// When `reusable` is true, an idle, clean build worktree may be refreshed incrementally.
-    public func prepare(_ worktree: Worktree, baseline: GitBaseline, reusable: Bool = false) async throws -> PreparedWorktree {
-        guard case .prepared(let prepared) = try await performOnce(.prepare(worktree: worktree, snapshot: baseline.snapshot, reusable: reusable)) else {
+    public func prepare(_ worktree: Worktree, baseline: GitBaseline) async throws -> PreparedWorktree {
+        guard case .prepared(let prepared) = try await performOnce(.prepare(worktree: worktree, snapshot: baseline.snapshot)) else {
             throw HostConnectionError.unexpected("prepare")
         }
         return prepared
+    }
+
+    /// This workspace's synced folder as it is, or nil before its first sync.
+    public func syncedFolder(host: UUID) async throws -> SyncedFolder? {
+        guard case .syncedFolder(let folder) = try await call(.syncedFolder(host: Identity(host))) else {
+            throw HostConnectionError.unexpected("syncedFolder")
+        }
+        return folder
+    }
+
+    /// Bring the synced folder to a sent baseline. `replacing` is the host state the person agreed
+    /// to discard. Check `blocked`: when set, nothing was written.
+    public func syncFolder(host: UUID, to baseline: GitBaseline, replacing: String? = nil) async throws -> SyncedFolder {
+        guard case .syncedFolder(let folder?) = try await performOnce(.syncFolder(host: Identity(host), snapshot: baseline.snapshot,
+                                                                                 replacing: replacing)) else {
+            throw HostConnectionError.unexpected("syncFolder")
+        }
+        return folder
     }
 
     /// Start a noninteractive task in a verified worktree on the host. A lost start reply is

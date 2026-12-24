@@ -62,81 +62,6 @@ struct RemoteBuildTests {
         return (output, outcome)
     }
 
-    // MARK: Reusable build worktree, cache preservation, concurrent builds, edit protection
-
-    @Test func reusableBuildWorktreePreservesCachesMtimesAndProtectsEdits() async throws {
-        try FileManager.default.createDirectory(atPath: home, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(atPath: home) }
-        let runtime = try RuntimeDirectory.prepare(home: home)
-        let owner = try #require(try ServerOwner.start(runtime: runtime, home: home, release: "test-1"))
-        defer { owner.shutdown() }
-        let store = ProjectStore(home: home, uid: getuid())
-        let workspace = Identity<Workspace>()
-        let repo = try await makeRepo("app", files: [
-            ".gitignore": ".build/\n",
-            "a.txt": "alpha\n",
-            "b.txt": "beta\n"
-        ])
-
-        func sendBaseline() async throws -> GitBaseline {
-            let baseline = try await GitTransfer.capture(try await GitTransfer.preview(workspace: repo))
-            let haves = try await store.haves(workspace)
-            let bundle = try await GitTransfer.bundle(baseline, excluding: haves, root: repo) ?? Data()
-            let transfer = UUID()
-            if !bundle.isEmpty { try store.append(bundle, to: transfer, in: workspace) }
-            _ = try await store.importSnapshot(transfer, baseline: baseline, size: bundle.count, name: "app",
-                                                 in: workspace, keeping: [])
-            return baseline
-        }
-
-        // 1. First reusable prepare creates a fresh worktree.
-        let b1 = try await sendBaseline()
-        let p1 = try await store.prepare(Worktree(workspace: workspace, host: .init()), snapshot: b1.snapshot, reusable: true)
-        #expect(!p1.reused)
-        // Populate an ignored build cache inside the worktree.
-        let cacheDir = p1.path + "/.build"
-        try FileManager.default.createDirectory(atPath: cacheDir, withIntermediateDirectories: true)
-        try Data("cached-obj\n".utf8).write(to: URL(fileURLWithPath: cacheDir + "/cache.o"))
-        let aMtime1 = try #require(mtime(p1.path + "/a.txt"))
-        let bMtime1 = try #require(mtime(p1.path + "/b.txt"))
-
-        // 2. Unchanged rebuild reuses the same worktree, preserves cache, touches 0 source files.
-        try await Task.sleep(for: .milliseconds(50))
-        let p2 = try await store.prepare(Worktree(workspace: workspace, host: .init()), snapshot: b1.snapshot, reusable: true)
-        #expect(p2.reused && p2.path == p1.path && p2.worktree.id == p1.worktree.id)
-        #expect(try String(contentsOfFile: cacheDir + "/cache.o", encoding: .utf8) == "cached-obj\n")
-        let aMtime2 = try #require(mtime(p2.path + "/a.txt"))
-        let bMtime2 = try #require(mtime(p2.path + "/b.txt"))
-        #expect(aMtime1.tv_sec == aMtime2.tv_sec && aMtime1.tv_nsec == aMtime2.tv_nsec)
-        #expect(bMtime1.tv_sec == bMtime2.tv_sec && bMtime1.tv_nsec == bMtime2.tv_nsec)
-
-        // 3. One-file edit rebuild reuses the worktree, preserves cache, touches ONLY the changed file.
-        try await Task.sleep(for: .milliseconds(50))
-        try Data("alpha-v2\n".utf8).write(to: repo.appending(path: "a.txt"))
-        let b2 = try await sendBaseline()
-        let p3 = try await store.prepare(Worktree(workspace: workspace, host: .init()), snapshot: b2.snapshot, reusable: true)
-        #expect(p3.reused && p3.path == p1.path)
-        #expect(try String(contentsOfFile: p3.path + "/a.txt", encoding: .utf8) == "alpha-v2\n")
-        #expect(try String(contentsOfFile: cacheDir + "/cache.o", encoding: .utf8) == "cached-obj\n")
-        let bMtime3 = try #require(mtime(p3.path + "/b.txt"))
-        #expect(bMtime1.tv_sec == bMtime3.tv_sec && bMtime1.tv_nsec == bMtime3.tv_nsec)
-
-        // 4. Concurrent build while p1 is leased allocates a fresh worktree.
-        let lease = try store.begin(ProcessRunID(), label: "build-1", in: p3.worktree)
-        let pConcurrent = try await store.prepare(Worktree(workspace: workspace, host: .init()), snapshot: b2.snapshot, reusable: true)
-        #expect(!pConcurrent.reused && pConcurrent.path != p1.path)
-        withExtendedLifetime(lease) {}
-
-        // 5. Unexpected host edit in p1 protects it from reuse; next prepare allocates fresh worktree.
-        try Data("host-hand-edit\n".utf8).write(to: URL(fileURLWithPath: p1.path + "/b.txt"))
-        // Mark pConcurrent non-clean too so we verify neither dirty worktree is reused.
-        try Data("other-edit\n".utf8).write(to: URL(fileURLWithPath: pConcurrent.path + "/b.txt"))
-        let pFresh = try await store.prepare(Worktree(workspace: workspace, host: .init()), snapshot: b2.snapshot, reusable: true)
-        #expect(!pFresh.reused && pFresh.path != p1.path && pFresh.path != pConcurrent.path)
-        #expect(try String(contentsOfFile: p1.path + "/b.txt", encoding: .utf8) == "host-hand-edit\n")
-        #expect(try String(contentsOfFile: pFresh.path + "/b.txt", encoding: .utf8) == "beta\n")
-    }
-
     // MARK: Explicit live worktree build preserves agent edits and captures starting revision
 
     @Test func explicitLiveWorktreeBuildPreservesEditsAndCapturesStartSnapshot() async throws {
@@ -157,7 +82,7 @@ struct RemoteBuildTests {
 
         // Prepare a worktree, then simulate an agent edit in place.
         let agentTree = Worktree(workspace: workspace, host: .init())
-        let prepared = try await store.prepare(agentTree, snapshot: baseline.snapshot, reusable: false)
+        let prepared = try await store.prepare(agentTree, snapshot: baseline.snapshot)
         try Data("agent-edit\n".utf8).write(to: URL(fileURLWithPath: prepared.path + "/main.txt"))
         try Data("agent-new\n".utf8).write(to: URL(fileURLWithPath: prepared.path + "/agent.txt"))
 
@@ -249,7 +174,7 @@ struct RemoteBuildTests {
         }
     }
 
-    // MARK: Review regression tests (shell args, concurrent prepare reservation, live startSnapshot, stubborn child escalation, HostTaskStore)
+    // MARK: Review regression tests (shell args, separate worktrees, live startSnapshot, stubborn child escalation, HostTaskStore)
 
     @Test func reviewRegressionsShellArgsReservationLiveSnapshotAndEscalation() async throws {
         try FileManager.default.createDirectory(atPath: home, withIntermediateDirectories: true)
@@ -307,7 +232,7 @@ struct RemoteBuildTests {
             #expect(kill(childPID, 0) != 0 && errno == ESRCH)
         }
 
-        // 3 & 4. Concurrent prepare(reusable: true) reservation + live build startSnapshot via ServerOwner.
+        // 3 & 4. Separate worktrees for two devices + live build startSnapshot via ServerOwner.
         let workspace = Identity<Workspace>()
         let repo = try await makeRepo("rev-proj", files: ["file.txt": "v1\n"])
         let b1 = try await GitTransfer.capture(try await GitTransfer.preview(workspace: repo))
@@ -349,15 +274,15 @@ struct RemoteBuildTests {
         _ = try await rpc(c2, 2, .upload(transfer: t2, chunk: bundle2), instance: info2.instance)
         _ = try await rpc(c2, 3, .importSnapshot(transfer: t2, baseline: b2, size: bundle2.count, project: "rev-proj"), instance: info2.instance)
 
-        // Device 1 prepares a reusable worktree (reserved until start).
-        guard case .prepared(let prep1) = try await rpc(c1, 4, .prepare(worktree: Worktree(workspace: workspace, host: .init()), snapshot: b1.snapshot, reusable: true), instance: info1.instance) else {
+        // Device 1 prepares a worktree.
+        guard case .prepared(let prep1) = try await rpc(c1, 4, .prepare(worktree: Worktree(workspace: workspace, host: .init()), snapshot: b1.snapshot), instance: info1.instance) else {
             Issue.record("prep1 failed"); return
         }
-        // Device 2 prepares a reusable worktree BEFORE Device 1 starts -> must NOT reuse prep1!
-        guard case .prepared(let prep2) = try await rpc(c2, 4, .prepare(worktree: Worktree(workspace: workspace, host: .init()), snapshot: b2.snapshot, reusable: true), instance: info2.instance) else {
+        // Device 2 prepares one before Device 1 starts.
+        guard case .prepared(let prep2) = try await rpc(c2, 4, .prepare(worktree: Worktree(workspace: workspace, host: .init()), snapshot: b2.snapshot), instance: info2.instance) else {
             Issue.record("prep2 failed"); return
         }
-        #expect(prep1.path != prep2.path && !prep2.reused)
+        #expect(prep1.path != prep2.path)
         #expect(try String(contentsOfFile: prep1.path + "/file.txt", encoding: .utf8) == "v1\n")
         #expect(try String(contentsOfFile: prep2.path + "/file.txt", encoding: .utf8) == "v2\n")
 
@@ -483,8 +408,9 @@ struct RemoteBuildTests {
 
         do {
             // 1. First build: compiles both main.c and helper.c.
-            let p1 = try await connection.prepare(Worktree(workspace: workspace, host: .init()), baseline: b1, reusable: true)
-            #expect(!p1.reused)
+            let host = UUID()
+            let p1 = try await connection.syncFolder(host: host, to: b1)
+            #expect(p1.blocked == nil)
             let run1 = try await connection.startTask(p1.worktree, task: RemoteTaskSpec(label: "make", command: "make"))
             let (out1, res1) = try await waitForFinish(connection, run: run1.run.id)
             #expect(res1 == .exited(0))
@@ -495,9 +421,9 @@ struct RemoteBuildTests {
             let (gitOut, gitRes) = try await waitForFinish(connection, run: gitRun.run.id)
             #expect(gitRes == .exited(0) && gitOut.trimmingCharacters(in: .whitespacesAndNewlines) == headCommit)
 
-            // 3. Unchanged rebuild: reuses worktree + cache, compiles 0 files!
-            let p2 = try await connection.prepare(Worktree(workspace: workspace, host: .init()), baseline: b1, reusable: true)
-            #expect(p2.reused && p2.path == p1.path)
+            // 3. Unchanged rebuild: same folder and caches, compiles 0 files!
+            let p2 = try await connection.syncFolder(host: host, to: b1)
+            #expect(p2.updated == 0 && p2.path == p1.path)
             let run2 = try await connection.startTask(p2.worktree, task: RemoteTaskSpec(label: "make", command: "make"))
             let (out2, res2) = try await waitForFinish(connection, run: run2.run.id)
             #expect(res2 == .exited(0))
@@ -507,8 +433,8 @@ struct RemoteBuildTests {
             try Data("#include \"helper.h\"\nint helper_value(void) { return 42; }\n".utf8).write(to: repo.appending(path: "helper.c"))
             let b2 = try await GitTransfer.capture(try await GitTransfer.preview(workspace: repo))
             _ = try await connection.send(b2, project: name, root: repo)
-            let p3 = try await connection.prepare(Worktree(workspace: workspace, host: .init()), baseline: b2, reusable: true)
-            #expect(p3.reused && p3.path == p1.path)
+            let p3 = try await connection.syncFolder(host: host, to: b2)
+            #expect(p3.updated == 1 && p3.path == p1.path)
             let run3 = try await connection.startTask(p3.worktree, task: RemoteTaskSpec(label: "make", command: "make"))
             let (out3, res3) = try await waitForFinish(connection, run: run3.run.id)
             #expect(res3 == .exited(0))
@@ -527,10 +453,10 @@ struct RemoteBuildTests {
             }
             print("[BUILD-TIMING] \(alias) warm start ack ms: \(startTimings.map { String(format: "%.1f", $0) }.joined(separator: ", "))")
 
-            // 6. Cancellation & concurrent build allocation.
+            // 6. Cancellation, and a separate copy beside a running build.
             let slow = try await connection.startTask(p3.worktree, task: RemoteTaskSpec(label: "slow", command: "sleep", args: ["30"]))
-            let pConcurrent = try await connection.prepare(Worktree(workspace: workspace, host: .init()), baseline: b2, reusable: true)
-            #expect(!pConcurrent.reused && pConcurrent.path != p3.path)
+            let pConcurrent = try await connection.prepare(Worktree(workspace: workspace, host: .init()), baseline: b2)
+            #expect(pConcurrent.path != p3.path)
             _ = try await connection.call(.stop(run: slow.run.id))
             let (_, cancelRes) = try await waitForFinish(connection, run: slow.run.id)
             #expect(cancelRes == .cancelled)
@@ -547,10 +473,19 @@ struct RemoteBuildTests {
             #expect(liveRes == .exited(0) && liveOut.contains("val=99"))
             #expect(try await remote("cat '\(pConcurrent.path)/helper.c'").contains("return 99"))
 
-            // 9. Protection of host edits across reruns: pConcurrent is dirty, so reusable prepare won't touch it.
-            let pClean = try await connection.prepare(Worktree(workspace: workspace, host: .init()), baseline: b2, reusable: true)
-            #expect(pClean.path != pConcurrent.path)
-            #expect(try await remote("cat '\(pConcurrent.path)/helper.c'").contains("return 99"))
+            // 9. A host edit in the synced folder pauses the whole refresh before anything is written.
+            _ = try await remote("echo '// host' >> '\(p1.path)/main.c'")
+            try Data("#include \"helper.h\"\nint helper_value(void) { return 43; }\n".utf8).write(to: repo.appending(path: "helper.c"))
+            let b3 = try await GitTransfer.capture(try await GitTransfer.preview(workspace: repo))
+            _ = try await connection.send(b3, project: name, root: repo)
+            let paused = try await connection.syncFolder(host: host, to: b3)
+            #expect(paused.blocked?.files == ["main.c"])
+            #expect(try await remote("cat '\(p1.path)/helper.c'").contains("return 42"))
+            let replaced = try await connection.syncFolder(host: host, to: b3, replacing: try #require(paused.blocked).revision)
+            #expect(replaced.blocked == nil && replaced.updated == 2)
+            #expect(try await remote("cat '\(p1.path)/main.c' '\(p1.path)/helper.c'").contains("return 43"))
+            #expect(try await remote("ls '\(p1.path)/build'").contains("main.o"))
+            let pClean = p1
 
             // 10. Lost start reply reconciliation without duplicate build.
             let opKey = UUID()

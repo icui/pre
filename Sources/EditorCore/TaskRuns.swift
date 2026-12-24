@@ -751,8 +751,8 @@ public struct TaskRun: Identifiable, Equatable, Sendable {
     public var startSnapshot: CommitID?
     /// True when explicitly running in an existing live host worktree (never cleaned or reset).
     public var isLiveWorktree: Bool
-    /// True when an idle, clean build worktree was incrementally refreshed on the host.
-    public var reusedWorktree: Bool
+    /// True in the workspace's synced folder on the host, the default there.
+    public var usesSyncedFolder: Bool
     public var state: State
     public var problemCount: Int
 
@@ -774,8 +774,8 @@ public struct TaskRun: Identifiable, Equatable, Sendable {
         if host != .thisMac { detail += " · \(host.displayName)" }
         if let worktree {
             detail += " · Worktree \(worktree.id)"
-        } else if let remoteWorktreeID {
-            detail += isLiveWorktree ? " · Live worktree \(remoteWorktreeID.prefix(8))" : " · Worktree \(remoteWorktreeID.prefix(8))"
+        } else if let remoteWorktreeID, !usesSyncedFolder {
+            detail += " · Worktree \(remoteWorktreeID.prefix(8))"
         }
         if problemCount > 0 {
             let noun = problemCount == 1 ? "problem" : "problems"
@@ -834,7 +834,7 @@ public struct TaskRuns: Equatable, Sendable {
         baselineSnapshot: CommitID? = nil,
         startSnapshot: CommitID? = nil,
         isLiveWorktree: Bool = false,
-        reusedWorktree: Bool = false
+        usesSyncedFolder: Bool = false
     ) -> TaskRun {
         let entryID: SmartEntry.ID
         let title: String
@@ -866,7 +866,7 @@ public struct TaskRuns: Equatable, Sendable {
             baselineSnapshot: baselineSnapshot,
             startSnapshot: startSnapshot,
             isLiveWorktree: isLiveWorktree,
-            reusedWorktree: reusedWorktree,
+            usesSyncedFolder: usesSyncedFolder,
             state: .running,
             problemCount: 0
         )
@@ -889,7 +889,7 @@ public struct TaskRuns: Equatable, Sendable {
         baselineSnapshot: CommitID? = nil,
         startSnapshot: CommitID? = nil,
         isLiveWorktree: Bool = false,
-        reusedWorktree: Bool = false
+        usesSyncedFolder: Bool = false
     ) -> TaskRun? {
         guard let index = runs.firstIndex(where: { $0.id == id }) else { return nil }
         if let task { runs[index].task = task }
@@ -903,7 +903,7 @@ public struct TaskRuns: Equatable, Sendable {
         runs[index].baselineSnapshot = baselineSnapshot
         runs[index].startSnapshot = startSnapshot
         runs[index].isLiveWorktree = isLiveWorktree
-        runs[index].reusedWorktree = reusedWorktree
+        runs[index].usesSyncedFolder = usesSyncedFolder
         runs[index].state = .running
         runs[index].problemCount = 0
         return runs[index]

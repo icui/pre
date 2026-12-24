@@ -69,7 +69,7 @@ import Testing
         let (owner, line, tree, path) = try await setUp()
         defer { owner.shutdown() }
         let connection = try await line.open(workspace)
-        let record = try await RemoteTerminal.start(in: tree, path: path, host: host, over: connection)
+        let record = try await RemoteTerminal.start(in: tree, path: path, place: .worktree, host: host, over: connection)
         let (shell, screen) = terminal(record, line, initial: connection)
         shell.resize(columns: 100, rows: 31)
         shell.attach()
@@ -139,7 +139,7 @@ import Testing
         guard case .run(let task) = try await connection.call(.start(worktree: tree, task: RemoteTaskSpec(argv: ["/bin/sh", "-c", "echo made > built.txt; sleep 60"]))) else {
             Issue.record("task"); return
         }
-        let record = try await RemoteTerminal.start(in: tree, path: path, host: host, over: connection)
+        let record = try await RemoteTerminal.start(in: tree, path: path, place: .worktree, host: host, over: connection)
         let (shell, screen) = terminal(record, line, initial: connection)
         shell.attach()
         try await until("attached") { shell.state == .attached }
@@ -177,7 +177,7 @@ import Testing
         let (owner, line, tree, path) = try await setUp()
         defer { owner.shutdown() }
         let connection = try await line.open(workspace)
-        let record = try await RemoteTerminal.start(in: tree, path: path, host: host, over: connection)
+        let record = try await RemoteTerminal.start(in: tree, path: path, place: .worktree, host: host, over: connection)
         let (shell, screen) = terminal(record, line, initial: connection)
         shell.attach()
         try await until("attached") { shell.state == .attached }
@@ -198,7 +198,7 @@ import Testing
 
 /// `HostConnection`'s bootstrap answered locally, then the owner's socket.
 @MainActor
-private final class SocketTransport: ServerTransport {
+final class SocketTransport: ServerTransport {
     let artifact: ServerArtifact
     private let manifest: ServerManifest
     private let path: String

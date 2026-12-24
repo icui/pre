@@ -18,23 +18,23 @@ With the on-device model on, a finished command or a closed shell gets a short t
 
 ### Terminals in a worktree or on a host
 
-**Workspace → Run on** sets where this workspace’s tasks and terminals run on this Mac (**This Mac** or a host from **Settings → Hosts**). When **Run on** is set to a remote host, the sidebar’s **Terminal** entry shows the host name and opens directly on that host: in the host’s live folder if this workspace was cloned from that host, or in a new worktree after you approve what goes. Right-click **Terminal** in the sidebar to switch **Run on** or open **New Terminal with Options…**.
+**Workspace → Run on** sets where this workspace’s tasks and terminals run on this Mac (**This Mac** or a host from **Settings → Hosts**). With a host chosen, the sidebar’s **Terminal** entry shows its name and opens in the workspace’s [synced folder](10-execution-hosts.md#the-synced-folder) there, brought up to date with your saved files first. If it can’t be updated, the terminal still opens and says why. Right-click **Terminal** to switch **Run on** or open **New Terminal with Options…**.
 
 Choose **Workspace → New Terminal with Options…** (on iPad, **Workspace (⋯) → New Terminal…**) to override the destination for one shell and pick:
 
 - **Open on**: this Mac, or a host from **Settings → Hosts**. The iPad has no local shell, so it lists hosts only.
-- **Folder**: the current workspace (this Mac only), **Host Folder** (or **Host Home** on a host, opening a login shell directly on the host without creating a worktree or syncing local edits), a **New Worktree**, or **Join** a worktree a task already uses. Joining opens it exactly as it is. On a host you can also **Reattach** to a shell that's still running there.
+- **Folder**: the current workspace on this Mac, or on a host the **Synced Folder** that tasks there use too. **Host Folder** (or **Host Home**) is one of the host’s own folders, without your local edits. **New Worktree** is a separate copy of the files as they are now, and **Join** opens an existing one exactly as it is. On a host you can also **Reattach** to a shell that's still running there.
 
-A new worktree on a host sends your project first: check what goes, then choose **Send and Open Terminal**. **Open Terminal Here** in the worktree lists does the same as Join.
+The first time, Pre asks before sending anything to that host. **Open Terminal Here** in the worktree lists does the same as Join.
 
-A strip above a host terminal shows the host, whether it is a **Host folder** (not synced with local edits), the shell's current folder, and the running command or the connection's state.
+A strip above a host terminal shows the host, the shell's current folder, and the running command or the connection's state. A label appears only for exceptions: **Worktree** with its ID, or **Host folder**. To bring later local edits into an open terminal's folder, choose **Sync Now** from the title bar's host menu (on iPad, **Workspace (⋯)**).
 
 - **The shell belongs to the host.** Closing the window, quitting Pre, sleep and a lost connection only detach. Pre reconnects and continues after the last output you saw. Nothing typed while disconnected is sent later. If the connection drops while you type, Pre says your last input may not have arrived and doesn't repeat it.
 - **Long output.** The host keeps the last 2 MB for reattaching. The strip says so when earlier output is missing.
 - **Ending it.** Type `exit`, or close the terminal on the Mac (on iPad, choose **Close** on its sidebar row; closing its pane only hides it). Pre asks first if a command is still running, also for a terminal you haven’t opened since launch. If the host can't be reached, you can keep the terminal listed or remove it from Pre.
-- **Its files stay.** A worktree you opened a terminal in is marked **Kept** until you release or remove it. Edits stay in it and are never copied into your workspace by themselves.
+- **Its files stay.** Edits made on a host or in a worktree are never copied into your workspace by themselves; use [Retrieve Changes](05-git.md#retrieve-changes). A worktree you opened a terminal in is marked **Kept** until you release or remove it.
 
-A terminal uses your account on that computer. The worktree is where it starts, not a limit on what it can change.
+A terminal uses your account on that computer. The folder is where it starts, not a limit on what it can change.
 
 ## Define a task
 
@@ -96,33 +96,33 @@ In a task popup, **Run** and **Rerun** show output in place. **Edit Task** and *
 
 ## Where tasks and terminals run
 
-**Workspace → Run on** sets where this workspace's tasks and terminals run on this Mac (**This Mac**, or a host from **Settings → Hosts**). **Workspace → Tasks → Isolation** sets how tasks isolate files:
+**Workspace → Run on** sets where this workspace's tasks and terminals run on this Mac:
 
-- **Current Workspace** runs in your folder and works without Git.
-- **Worktree** (Git projects only) runs each task in an isolated copy of the repository. Remote tasks always run in a worktree on the host.
+- **This Mac** runs in your folder and works without Git.
+- **A host** from **Settings → Hosts** runs in the workspace’s [synced folder](10-execution-hosts.md#the-synced-folder) there. Tasks and terminals share it.
 
-While **Run on** is set to a host, the title bar shows a button with the host's name. It marks where work runs, not whether the host is reachable right now. Click it to see the remote folder (for a project cloned from that host), open a terminal there, see its worktrees, send the project, switch **Run on**, or open **Settings → Hosts**.
+While **Run on** is set to a host, the title bar shows a button with the host's name. It marks where work runs, not whether the host is reachable right now, and shows progress while files are sent. Click it to see when the synced folder was last updated, choose **Sync Now**, allow files that weren't sent, open a terminal there, see its worktrees, switch **Run on**, or open **Settings → Hosts**.
 
-The choice is remembered per workspace on this Mac only. When you clone a repository from an execution host with **Use this execution host after cloning** on, **Run on** starts on that host and remote terminals default to its original folder. Local Mac tasks and terminals continue to work offline.
+The choice is remembered per workspace on this Mac only. When you clone a repository from an execution host with **Use this execution host after cloning** on, **Run on** starts on that host. To work in its original folder there, choose **Host Folder** in **New Terminal with Options…**. Local Mac tasks and terminals continue to work offline.
 
-To change it for one run, choose **Run Task with Options…**. Pick the task, the host and the isolation, check the destination shown, then click **Run**. Your workspace choice stays as it was.
+To change it for one run, choose **Run Task with Options…**. Pick the task, the host and the folder, check the destination shown, then click **Run**. **New Worktree** runs in a separate copy of the files as they are now, for a fixed snapshot or a run beside another. It starts without build caches. Your workspace choice stays as it was.
 
 ### Remote builds on a host
 
 When you run a task on a remote host (macOS or Linux):
 
 - **Trust review**: Pre shows the host and command before the first run, and asks again if the task definition changes or you pick a different host.
-- **Clean snapshot and incremental caches**: By default, Pre sends a verified clean snapshot (HEAD, staged and unstaged changes, plus approved unsaved edits; ignored files and `.pre/` stay local) and refreshes an idle, clean build worktree on the host so build caches (`.build/`, `target/`, `build/`) are reused across rebuilds without carrying source edits across runs. Concurrent builds, unexpected edits, or worktrees awaiting review automatically allocate a fresh worktree.
-- **Untracked files**: New files not tracked by Git aren't sent unless you choose them. In **Run Task with Options…**, check individual untracked files (names that often hold secrets such as `.env` or `*.pem` are marked); on a direct run, Pre lists untracked files and asks whether to include them or send tracked files only. Unsaved edits to an unchecked untracked file are never sent.
-- **Explicit live worktree build**: In **Run Task with Options…** (Mac and iPad), pick an existing worktree on the host to build its live files in place. Pre shows that inputs are live, captures the starting revision, and never cleans or resets the worktree.
-- **Diagnostics and changed revisions**: Compiler paths from the host execution copy map back to your local workspace in **Problems** and task output. If you edit a file locally after a build starts (including while disconnected), or if a diagnostic came from a live host worktree, Pre flags it and asks before jumping to a potentially shifted line.
-- **Disconnect, window close, and recovery**: Builds belong to the host and keep running if SSH drops, you close the window, or you quit Pre. Reopening the workspace reattaches to running builds and replays missed output without duplicating the run. Closing a running build's entry or clicking **Stop** cancels the remote process group. If Pre can’t confirm cancellation, choose **Keep** to try again later or **Remove from Pre** to forget the run on this device. The build may still be running on the host. **Rerun** starts again with a fresh snapshot (or in place for a live worktree). Generated files stay remote.
+- **Up to date first**: Pre brings the synced folder up to date with your saved files, staged changes and commits, then starts the task. Only files that differ are written, and ignored files stay, so build caches keep working. If the update fails or stops for a question, the task doesn't start. Saving and running again while a build is going can change files under it, as it does locally.
+- **New files**: Pre asks about files Git doesn't track yet before the task starts. Allow the ones it needs or skip them; skipped files aren't asked about again (see [What is sent](10-execution-hosts.md#what-is-sent)).
+- **Join a worktree**: In **Run Task with Options…** (Mac and iPad), pick an existing worktree on the host to run in it as it is, without your latest edits. Pre never updates or resets it.
+- **Diagnostics and changed revisions**: Compiler paths from the host execution copy map back to your local workspace in **Problems** and task output. If you edit a file locally after a build starts (including while disconnected), or if a diagnostic came from a worktree you joined, Pre flags it and asks before jumping to a potentially shifted line.
+- **Disconnect, window close, and recovery**: Builds belong to the host and keep running if SSH drops, you close the window, or you quit Pre. Reopening the workspace reattaches to running builds and replays missed output without duplicating the run. Closing a running build's entry or clicking **Stop** cancels the remote process group. If Pre can’t confirm cancellation, choose **Keep** to try again later or **Remove from Pre** to forget the run on this device. The build may still be running on the host. **Rerun** uses the same kind of folder: the synced folder brought up to date, a new worktree, or the one you joined. Generated files stay remote.
 
 ### Worktree runs
 
 A worktree run starts from your workspace as it is: the same HEAD, the same staged changes, and your unstaged and untracked files on top, so `git status` in the copy looks like yours. When open files have unsaved changes, Pre asks whether to include them; the editors stay unsaved either way. The copy is a detached checkout in `<project>-worktrees/.pre/<id>/` next to your project. It has no branch and no `.pre` folder, and your index, branches and files don't change.
 
-Each run gets its own worktree, so two tasks running at once never share files. **Rerun** uses the same worktree as it is. To run another task in an existing worktree, choose it under **Isolation** in **Run Task with Options…**. Pre shows what's running in it and which workspace files changed since it was made; joining never refreshes it. The same task can't run twice in one worktree.
+Each run gets its own worktree, so two tasks running at once never share files. **Rerun** uses the same worktree as it is. To run another task in an existing worktree, choose it under **Folder** in **Run Task with Options…**. Pre shows what's running in it and which workspace files changed since it was made; joining never refreshes it. The same task can't run twice in one worktree.
 
 The task's header shows **Worktree** with its ID and how many files the run changed. Click it to **Reveal in Finder**, **Open in New Window** or **Discard Worktree…**. A worktree with edits stays until you discard it, even after you close the task. Pre never removes a worktree while a task runs in it. When you close a task whose worktree has no edits, Pre removes that worktree, unless you kept it, revealed it in Finder or saved a chat in it.
 
@@ -147,7 +147,7 @@ Tasks run on the execution host chosen in **Hosts**, never on the iPad itself. W
 
 A task's pane shows its status, command, host and folder, **Stop** while it runs and **Rerun** after. **Rerun** uses the host the task last ran on, even if you have since chosen another in **Hosts**, and stays dimmed while the new run is being sent. Tap a line with a `path:line` location, or a problem below the output, to open the file at that line. Remote compiler paths map back to your local project, and diagnostics for files edited after the build started are flagged as **Changed since run** and confirm before jumping. **Problems** lists every reported error and warning by file. The same 2 MB output and 1,000-problem limits apply.
 
-When a host is chosen, Pre sends a verified clean snapshot over SSH (asking before including unsaved edits or untracked files), reuses an idle clean build worktree when safe, and keeps generated files on the host. Choose **Run with Options…** in a task pane to pick individual untracked files or build inside an existing live worktree on the host. Without a host (or while offline), local editing and Git remain available.
+When a host is chosen, tasks run in the project's [synced folder](10-execution-hosts.md#the-synced-folder) there, updated first. Pre asks before it sends unsaved edits or new files. Generated files stay on the host. Choose **Run with Options…** in a task pane for a **New Worktree** or an existing one. Without a host (or while offline), local editing and Git remain available.
 
 ## Review changes on Mac
 

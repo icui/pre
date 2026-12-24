@@ -8,7 +8,7 @@ import Foundation
 /// every release must keep their wire shape unchanged, because a new bridge uses them to judge
 /// an owner from another release before anything else is negotiated.
 public enum ServerProtocol {
-    public static let version = 15
+    public static let version = 16
     public static let serverVersion = "0.5.0-dev"
     /// Largest `upload` chunk and `retrieve` bundle, so every line stays under the owner's 4 MB limit.
     public static let maxChunk = 1024 * 1024
@@ -76,10 +76,15 @@ public struct ServerRequest: Codable, Equatable, Sendable {
         /// upload, the checkout must already hold the baseline's commits.
         case importSnapshot(transfer: UUID, baseline: GitBaseline, size: Int, project: String)
         /// Rebuild an imported baseline's HEAD, staged state and working files in an isolated
-        /// checkout for `worktree`, and verify them before replying `prepared`. When `reusable` is
-        /// true, the host may incrementally refresh an idle, clean reusable build worktree for this
-        /// workspace (preserving ignored build caches) instead of creating a new checkout.
-        case prepare(worktree: Worktree, snapshot: CommitID, reusable: Bool = false)
+        /// checkout for `worktree`, and verify them before replying `prepared`.
+        case prepare(worktree: Worktree, snapshot: CommitID)
+        /// This workspace's synced folder as it is, or nil before its first sync.
+        case syncedFolder(host: Identity<ExecutionHost>)
+        /// Bring the workspace's synced folder to an imported baseline, making it the first time and
+        /// afterwards writing only files that differ, also while shells and tasks use it. Ignored
+        /// files stay. If the host's copy has changes of its own nothing is written and the reply
+        /// says what changed, unless `replacing` names exactly that state (`HostChanges.revision`).
+        case syncFolder(host: Identity<ExecutionHost>, snapshot: CommitID, replacing: String?)
         /// Start a noninteractive task in a verified managed worktree (either freshly prepared or
         /// an existing live worktree). When `live` is true, the host always verifies the worktree
         /// and captures its current starting revision without using any cached preparation snapshot.
@@ -310,17 +315,14 @@ public struct RemoteTaskSpec: Codable, Equatable, Hashable, Sendable {
     }
 }
 
-/// Result of preparing (or incrementally refreshing) a worktree on the host.
+/// Result of preparing a worktree on the host.
 public struct PreparedWorktree: Codable, Equatable, Sendable {
     public let worktree: Worktree
     public let path: String
-    /// True when an idle, clean build worktree was refreshed incrementally, preserving caches.
-    public let reused: Bool
 
-    public init(worktree: Worktree, path: String, reused: Bool = false) {
+    public init(worktree: Worktree, path: String) {
         self.worktree = worktree
         self.path = path
-        self.reused = reused
     }
 }
 
@@ -385,6 +387,7 @@ public enum ServerMessage: Codable, Equatable, Sendable {
         case commits(list: [CommitID])
         case project(HostProject)
         case prepared(PreparedWorktree)
+        case syncedFolder(SyncedFolder?)
         case result(RunResult)
         case worktrees(list: [ManagedWorktreeStatus])
         /// Where a promoted worktree went.

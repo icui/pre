@@ -53,8 +53,7 @@ struct CloneRepository: View {
                             for: cloned.localURL)
                         if cloned.useHost {
                             RunDestinations.shared.set(
-                                RunDestinationPreference(host: .remote(id: cloned.hostID, name: cloned.hostName),
-                                                         isolation: .worktree),
+                                RunDestinationPreference(host: .remote(id: cloned.hostID, name: cloned.hostName)),
                                 for: cloned.localURL)
                         }
                         finish(cloned.localURL)

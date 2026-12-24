@@ -94,9 +94,48 @@ public enum GitTransfer {
     /// Name-like paths that usually hold secrets, flagged in the untracked list.
     public static func looksSecret(_ path: String) -> Bool {
         let name = (path as NSString).lastPathComponent.lowercased()
-        let exact: Set = [".env", ".netrc", ".npmrc", ".pypirc", "credentials", "credentials.json", "id_rsa", "id_ed25519", "id_ecdsa"]
-        return exact.contains(name) || name.hasPrefix(".env.") || name.hasSuffix(".pem") || name.hasSuffix(".key")
-            || name.hasSuffix(".p12") || name.hasSuffix(".keystore")
+        return secretNames.contains(name) || name.hasPrefix(".env.") || secretSuffixes.contains(where: name.hasSuffix)
+    }
+
+    private static let secretNames: Set = [".env", ".netrc", ".npmrc", ".pypirc", "credentials", "credentials.json",
+                                           "id_rsa", "id_ed25519", "id_ecdsa"]
+    private static let secretSuffixes = [".pem", ".key", ".p12", ".keystore"]
+
+    /// Every version of a likely secret that sending `baseline` would add to what the host has in
+    /// `haves`: each commit is checked, so files deleted or renamed later are found too. Throws
+    /// when the history can't be read in full.
+    public static func outgoingSecrets(_ baseline: GitBaseline, excluding haves: [CommitID], root: URL) async throws -> [SecretFinding] {
+        let r = root.path, git = GitSnapshot.runner
+        let known = try await knownCommits(haves, root: root)
+        let revisions = Data(([baseline.snapshot.value] + known.map { "^" + $0 }).joined(separator: "\n").utf8 + [0x0A])
+        let names = (secretNames.sorted() + [".env.*"] + secretSuffixes.map { "*" + $0 }).map { ":(icase,glob)**/" + $0 }
+        // `-c` lists what a merge itself changed; what it took from a parent is found there.
+        let output = try await git.data(["--no-literal-pathspecs", "--no-replace-objects", "-c", "log.showRoot=true", "log", "--stdin",
+                                         "--full-history", "-c", "--raw", "--no-abbrev", "--no-renames", "--no-ext-diff", "-z",
+                                         "--format=commit:%H", "--"] + names, in: r, stdin: revisions)
+        var fields = output.split(separator: 0).map { String(decoding: $0, as: UTF8.self).drop { $0 == "\n" } }.filter { !$0.isEmpty }.makeIterator()
+        var found = SecretFindings(baseline)
+        var commit = ""
+        while let field = fields.next() {
+            if field.hasPrefix("commit:") {
+                commit = String(field.dropFirst("commit:".count))
+            } else if field.hasPrefix(":"), let path = fields.next() {
+                // `:<modes> <hashes> <status>`, with one more of each per extra parent. The new hash is last.
+                guard let blob = field.split(separator: " ").dropLast().last else { throw Failure.git("git log: unreadable output") }
+                if !blob.allSatisfy({ $0 == "0" }) { found.add(String(path), blob: String(blob), commit: commit) }
+            } else {
+                throw Failure.git("git log: unreadable output")
+            }
+        }
+        return found.list
+    }
+
+    /// Those of `haves` this repository also has.
+    private static func knownCommits(_ haves: [CommitID], root: URL) async throws -> [String] {
+        guard !haves.isEmpty else { return [] }
+        let query = Data(haves.map { $0.value + "^{commit}" }.joined(separator: "\n").utf8 + [0x0A])
+        let answers = try await GitSnapshot.runner.text(["cat-file", "--batch-check=%(objectname) %(objecttype)"], in: root.path, stdin: query)
+        return answers.split(separator: "\n").filter { $0.hasSuffix(" commit") }.map { String($0.prefix { $0 != " " }) }
     }
 
     // MARK: Preview
@@ -211,12 +250,7 @@ public enum GitTransfer {
     public static func bundle(_ baseline: GitBaseline, excluding haves: [CommitID], root: URL) async throws -> Data? {
         if haves.contains(baseline.snapshot) { return nil }
         let r = root.path, git = GitSnapshot.runner
-        var known: [String] = []
-        if !haves.isEmpty {
-            let query = Data(haves.map { $0.value + "^{commit}" }.joined(separator: "\n").utf8 + [0x0A])
-            let answers = try await git.text(["cat-file", "--batch-check=%(objectname) %(objecttype)"], in: r, stdin: query)
-            known = answers.split(separator: "\n").filter { $0.hasSuffix(" commit") }.map { "^" + $0.prefix { $0 != " " } }
-        }
+        let known = try await knownCommits(haves, root: root).map { "^" + $0 }
         let file = FileManager.default.temporaryDirectory.appending(path: "pre-\(UUID().uuidString).bundle")
         defer { try? FileManager.default.removeItem(at: file) }
         let revisions = Data(([GitBaseline.snapshotRef(baseline.snapshot)] + known).joined(separator: "\n").utf8 + [0x0A])
@@ -285,6 +319,11 @@ public struct HostProjectIDs: Codable, Equatable, Sendable {
         if path.hasPrefix(home + "/") { return "~" + path.dropFirst(home.count) }
         #endif
         return FileNode.canonical(root).path
+    }
+
+    /// The identity `root` was sent under before, if any.
+    public static func known(for root: URL, in url: URL = defaultURL()) -> Identity<Workspace>? {
+        (try? JSONDecoder().decode(HostProjectIDs.self, from: Data(contentsOf: url)))?.projects[key(for: root)].map { Identity($0) }
     }
 
     /// The identity for `root`, made and saved the first time.

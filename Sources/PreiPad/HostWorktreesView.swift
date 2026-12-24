@@ -23,7 +23,7 @@ final class IPadHostWorktrees: ObservableObject, Identifiable {
         models = hosts.list.hosts.map { host in
             (host.id, ManagedWorktreesModel(source: HostWorktreeSource(host: host, backend: hosts.backend) {
                 #if canImport(PreGit)
-                // The identity Send to Host used for this repository.
+                // The identity this repository is sent under.
                 return try HostProjectIDs.identity(for: EmbeddedGitTransfer.repositoryRoot(folder))
                 #else
                 throw GitSnapshot.Failure.refused("Embedded Git isn’t available in this build.")

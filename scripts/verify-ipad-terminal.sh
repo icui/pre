@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Host terminals from the iPad simulator (-PreiPadTerminalProbe) on an SSH alias (PRE_LIVE_ALIAS,
-# default nuc): sends the sample project, opens a shell, puts the app in the background with a job
+# default nuc): syncs the sample project, opens a shell, puts the app in the background with a job
 # running, brings it back, relaunches it, checks that Close asks about a running job in a hidden
 # terminal, then exits the shell. Authorizes the simulator's key for
 # this run only and removes the project it sent. Screenshots go to build/screenshots.
@@ -54,9 +54,11 @@ PY
 }
 NAME="$(on hostname)"
 rm -f "$PROBE/terminal-command.txt"
+# A fresh sample: history from other checks could hold files a sync stops for.
+rm -rf "$PROBE/../../../Documents/Sample"
 launch; sleep 2
 tell "send $H $U $P"
-until_ "attached to a shell in a new copy" "t.get('state') == 'attached'"
+until_ "attached to a shell in the synced folder" "t.get('state') == 'attached'"
 SENT="$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["terminals"][0]["directory"].split("-worktrees/")[0])' "$PROBE/terminal.json")"
 tell 'type echo on=$(hostname) at=$PWD; stty size; ls'
 until_ "hostname and files" "'on=$NAME at=' in t['text'] and 'README.md' in t['text']"

@@ -209,8 +209,8 @@ final class WorkspaceWindowModel: ObservableObject {
     @Published var runProof: RunProofController?
     /// Run with Options (step 37).
     @Published var runOptions: RunOptionsController?
-    /// Workspace › Tasks › Send to Host… (step 31).
-    @Published var hostTransfer: HostTransferController?
+    /// Keeps this workspace's synced folders on hosts up to date.
+    let hostSync = HostSync(hosts: ExecutionHostsModel.shared, git: .system, folder: AppSupport.folder())
     @Published var terminalOptions: TerminalOptionsModel?
     /// Files each worktree build entry's last run changed relative to its baseline.
     @Published var taskWorktreeEdits: [SmartEntry.ID: [String]] = [:]
@@ -2887,7 +2887,7 @@ struct WorkspaceWindow: View {
         .focusedSceneObject(swipe.commandState)
         .sheet(item: $model.runProof) { RunProofSheet(proof: $0) }
         .sheet(item: $model.runOptions) { RunOptionsSheet(options: $0) }
-        .sheet(item: $model.hostTransfer) { HostTransferSheet(transfer: $0) }
+        .hostSyncReview(model.hostSync)
         .sheet(item: $model.terminalOptions) { TerminalOptionsSheet(options: $0) }
         // Selecting an entry opens it at its kind's default location.
         .onChange(of: model.selection) {

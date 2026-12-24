@@ -3,6 +3,7 @@ import EditorCore
 import Foundation
 import PreCore
 import PreHostClient
+import PreHostUI
 import SwiftUI
 #if canImport(PreGit)
 import PreGit
@@ -27,7 +28,6 @@ struct IPadTaskRequest {
 enum IPadTaskPrompt: Identifiable {
     case approve(IPadTaskApproval)
     case includeDrafts(IPadTaskApproval, count: Int)
-    case includeUntracked(IPadTaskApproval, files: [String])
     case needsHost(label: String)
     case unconfirmedStop(HostTaskRecord)
 
@@ -35,7 +35,6 @@ enum IPadTaskPrompt: Identifiable {
         switch self {
         case .approve(let approval): "approve:" + approval.task.label
         case .includeDrafts(let approval, _): "drafts:" + approval.task.label
-        case .includeUntracked(let approval, _): "untracked:" + approval.task.label
         case .needsHost(let label): "host:" + label
         case .unconfirmedStop(let record): "stop:" + record.id.description
         }
@@ -62,12 +61,12 @@ struct IPadTaskApproval {
     let workspaceRoot: URL
     /// The entry a Rerun reuses.
     let entryID: SmartEntry.ID?
-    /// Explicit live remote worktree to build in place without cleaning or resetting (nil for clean snapshot).
+    /// A worktree on the host to run in as it is.
     let liveWorktree: (id: String, path: String)?
-    /// Whether unsaved editor drafts are included in a clean snapshot (nil = ask if any exist).
-    let includeDrafts: Bool?
-    /// Untracked files opted in for a clean snapshot (nil = ask if any exist).
-    let includeUntracked: [String]?
+    /// In a separate copy instead of the synced folder.
+    let inNewWorktree: Bool
+    /// Whether unsaved edits are sent (nil = ask if there are any).
+    var includeDrafts: Bool?
 }
 
 /// `-PreiPadTaskFixture <path>` (simulator checks only, see docs/TEMPORARY.md): replays a
@@ -186,8 +185,8 @@ extension IPadModel {
     /// Resolves the task here (the host finds the program), then asks for approval when this
     /// project, host and task haven't been approved yet. Runs on the selected host unless `host` is given.
     func runTask(_ task: TaskDefinition, on host: TaskHost? = nil, reusing entryID: SmartEntry.ID? = nil,
-                 liveWorktree: (id: String, path: String)? = nil,
-                 includeDrafts: Bool? = nil, includeUntracked: [String]? = nil) {
+                 liveWorktree: (id: String, path: String)? = nil, inNewWorktree: Bool = false,
+                 includeDrafts: Bool? = nil) {
         guard let root = workspace?.root else { return }
         guard let host = host ?? taskHost else {
             taskPrompt = .needsHost(label: task.label)
@@ -203,7 +202,7 @@ extension IPadModel {
         }
         let approval = IPadTaskApproval(task: task, host: host, resolved: resolved, workspaceRoot: root,
                                         entryID: entryID, liveWorktree: liveWorktree,
-                                        includeDrafts: includeDrafts, includeUntracked: includeUntracked)
+                                        inNewWorktree: inNewWorktree, includeDrafts: includeDrafts)
         if taskTrust.isTrusted(task, executable: nil, host: host, workspaceRoot: root) {
             launch(approval)
         } else {
@@ -241,22 +240,8 @@ extension IPadModel {
     }
 
     func confirmDrafts(_ approval: IPadTaskApproval, include: Bool) {
-        let updated = IPadTaskApproval(
-            task: approval.task, host: approval.host, resolved: approval.resolved,
-            workspaceRoot: approval.workspaceRoot, entryID: approval.entryID,
-            liveWorktree: approval.liveWorktree, includeDrafts: include,
-            includeUntracked: approval.includeUntracked
-        )
-        launch(updated)
-    }
-
-    func confirmUntracked(_ approval: IPadTaskApproval, files: [String]) {
-        let updated = IPadTaskApproval(
-            task: approval.task, host: approval.host, resolved: approval.resolved,
-            workspaceRoot: approval.workspaceRoot, entryID: approval.entryID,
-            liveWorktree: approval.liveWorktree, includeDrafts: approval.includeDrafts,
-            includeUntracked: files
-        )
+        var updated = approval
+        updated.includeDrafts = include
         launch(updated)
     }
 
@@ -297,7 +282,7 @@ extension IPadModel {
     private func launchRemotely(_ approval: IPadTaskApproval) {
         #if canImport(PreGit)
         guard case .remote(let hostID, _) = approval.host,
-              let hostsModel = hosts,
+              let hostsModel = hosts, let hostSync,
               let profile = hostsModel.list.hosts.first(where: { $0.id == hostID }) else {
             message = "Choose an execution host in Hosts to run “\(approval.task.label)”."
             return
@@ -317,92 +302,51 @@ extension IPadModel {
             defer { if let rerunID { self.startingRemoteReruns.remove(rerunID) } }
             var connection: HostConnection?
             do {
-                let repoRoot = try await Task.detached { try EmbeddedGitTransfer.repositoryRoot(workspaceRoot) }.value
+                let repoRoot = try? await Task.detached { try EmbeddedGitTransfer.repositoryRoot(workspaceRoot) }.value
                 guard !switchedAway() else { self.message = notStarted; return }
-                var chosenDrafts: [String: Data] = [:]
-                var previewForSnapshot: GitTransfer.Preview?
-                var chosenUntracked: [String] = []
-                if approval.liveWorktree == nil {
-                    let unsaved = self.unsavedDrafts(in: repoRoot)
-                    if approval.includeDrafts == nil, !unsaved.isEmpty {
-                        self.taskPrompt = .includeDrafts(approval, count: unsaved.count)
-                        return
-                    }
-                    if approval.includeDrafts == true { chosenDrafts = unsaved }
-                    let draftPaths = chosenDrafts.keys.sorted()
-                    let preview = try await Task.detached {
-                        try EmbeddedGitTransfer.preview(workspace: workspaceRoot, drafts: draftPaths)
-                    }.value
-                    guard !switchedAway() else { self.message = notStarted; return }
-                    if let firstProblem = preview.problems.first { throw GitSnapshot.Failure.refused(firstProblem) }
-                    if let explicit = approval.includeUntracked {
-                        chosenUntracked = preview.untracked.filter(Set(explicit).contains)
-                    } else if !preview.untracked.isEmpty {
-                        self.taskPrompt = .includeUntracked(approval, files: preview.untracked)
-                        return
-                    }
-                    // Keep only drafts allowed by the preview (drops ignored files), and never send
-                    // drafts of untracked files the person didn't opt into.
-                    let allowedDrafts = Set(preview.drafts)
-                    let unchosenUntracked = Set(preview.untracked).subtracting(chosenUntracked)
-                    chosenDrafts = chosenDrafts.filter { allowedDrafts.contains($0.key) && !unchosenUntracked.contains($0.key) }
-                    previewForSnapshot = preview
-                }
-                let hostProject = try HostProjectIDs.identity(for: repoRoot)
-                let open = try await hostsModel.backend.open(profile, workspace: hostProject) { _ in }
-                connection = open
-
-                let targetWorktree: Worktree
-                let remotePath: String
-                let baselineSnapshot: CommitID?
-                let isLive: Bool
-                let reusedWorktree: Bool
-
+                let root: URL, worktree: Worktree, path: String
+                var baseline: GitBaseline?
                 if let live = approval.liveWorktree {
                     guard let uuid = UUID(uuidString: live.id) else {
                         throw GitSnapshot.Failure.refused("Invalid remote worktree ID: \(live.id)")
                     }
-                    targetWorktree = Worktree(id: Identity(uuid), workspace: hostProject, host: Identity(profile.id))
-                    remotePath = live.path
-                    baselineSnapshot = nil
-                    isLive = true
-                    reusedWorktree = false
+                    guard let repoRoot else { throw GitSnapshot.Failure.refused("This project isn’t a Git repository.") }
+                    root = repoRoot
+                    let hostProject = try HostProjectIDs.identity(for: root)
+                    worktree = Worktree(id: Identity(uuid), workspace: hostProject, host: Identity(profile.id))
+                    path = live.path
+                    connection = try await hostsModel.backend.open(profile, workspace: hostProject) { _ in }
                 } else {
-                    guard let preview = previewForSnapshot else {
-                        throw GitSnapshot.Failure.refused("Snapshot preview unavailable.")
+                    let unsaved = approval.includeDrafts == false ? [:] : self.unsavedDrafts(in: repoRoot ?? workspaceRoot)
+                    if approval.includeDrafts == nil, !unsaved.isEmpty {
+                        self.taskPrompt = .includeDrafts(approval, count: unsaved.count)
+                        return
                     }
-                    let draftsSnapshot = chosenDrafts
-                    let untrackedSnapshot = chosenUntracked
-                    let baseline = try await Task.detached {
-                        try EmbeddedGitTransfer.capture(preview, untracked: untrackedSnapshot, drafts: draftsSnapshot)
-                    }.value
-                    _ = try await open.send(baseline, project: repoRoot.lastPathComponent) { haves in
-                        try await Task.detached { try EmbeddedGitTransfer.bundle(baseline, excluding: haves, root: repoRoot) }.value
-                    }
-                    let requested = Worktree(workspace: hostProject, host: Identity(profile.id))
-                    let prepared = try await open.prepare(requested, baseline: baseline, reusable: true)
-                    targetWorktree = prepared.worktree
-                    remotePath = prepared.path
-                    baselineSnapshot = baseline.snapshot
-                    isLive = false
-                    reusedWorktree = prepared.reused
+                    let ready = try await hostSync.ready(approval.inNewWorktree ? .newWorktree : .syncedFolder, for: workspaceRoot,
+                                                         on: profile, purpose: .task(approval.task.label), drafts: unsaved)
+                    (connection, root, worktree, path, baseline) = (ready.connection, ready.root, ready.worktree, ready.path, ready.baseline)
+                    if self.git == nil { self.refreshGit() }
                 }
+                guard let open = connection else { return }
+                guard !switchedAway() else { open.close(); self.message = notStarted; return }
 
                 let spec = try TaskResolver.remoteSpec(approval.task, variables: variables,
-                                                       repositoryRoot: repoRoot, remoteWorktreePath: remotePath)
+                                                       repositoryRoot: root, remoteWorktreePath: path)
                 let record = try await RemoteTask.start(
-                    in: targetWorktree, path: remotePath, spec: spec, command: approval.resolved.displayCommand,
-                    host: profile, baselineSnapshot: baselineSnapshot, isLiveWorktree: isLive,
-                    reusedWorktree: reusedWorktree, over: open
+                    in: worktree, path: path, spec: spec, command: approval.resolved.displayCommand,
+                    host: profile, baselineSnapshot: baseline?.snapshot, isLiveWorktree: approval.liveWorktree != nil,
+                    usesSyncedFolder: approval.liveWorktree == nil && !approval.inNewWorktree, over: open
                 )
                 self.saveRemoteTaskRecord(record, for: project)
                 // It keeps running on the host and reattaches when its project opens again.
                 guard !switchedAway() else { open.close(); return }
                 self.attachRemoteTask(record, task: approval.task, resolved: approval.resolved,
-                                      repoRoot: repoRoot, workspaceRoot: workspaceRoot,
+                                      repoRoot: root, workspaceRoot: workspaceRoot,
                                       reusingEntryID: approval.entryID, initial: open)
             } catch {
                 connection?.close()
+                // Declined or paused: they were just told what's in the way.
+                guard !HostSync.isDeclined(error) else { return }
                 self.message = "Couldn’t run “\(approval.task.label)”: \(error.localizedDescription)"
             }
         }
@@ -464,7 +408,7 @@ extension IPadModel {
                 resolvedCommand: record.command, workingDirectory: resolved.workingDirectory,
                 remoteWorktreeID: record.worktreeID, remoteWorktreePath: record.worktreePath,
                 baselineSnapshot: record.baselineSnapshot, startSnapshot: record.startSnapshot,
-                isLiveWorktree: record.isLiveWorktree, reusedWorktree: record.reusedWorktree
+                isLiveWorktree: record.isLiveWorktree, usesSyncedFolder: record.usesSyncedFolder
             )
         } else if let reuse, taskRuns.run(reuse) == nil, SmartEntry.isConfiguredTaskID(reuse) {
             run = taskRuns.add(
@@ -472,7 +416,7 @@ extension IPadModel {
                 resolvedCommand: record.command, workingDirectory: resolved.workingDirectory,
                 remoteWorktreeID: record.worktreeID, remoteWorktreePath: record.worktreePath,
                 baselineSnapshot: record.baselineSnapshot, startSnapshot: record.startSnapshot,
-                isLiveWorktree: record.isLiveWorktree, reusedWorktree: record.reusedWorktree
+                isLiveWorktree: record.isLiveWorktree, usesSyncedFolder: record.usesSyncedFolder
             )
         }
         let started = run ?? taskRuns.add(
@@ -480,7 +424,7 @@ extension IPadModel {
             resolvedCommand: record.command, workingDirectory: resolved.workingDirectory,
             remoteWorktreeID: record.worktreeID, remoteWorktreePath: record.worktreePath,
             baselineSnapshot: record.baselineSnapshot, startSnapshot: record.startSnapshot,
-            isLiveWorktree: record.isLiveWorktree, reusedWorktree: record.reusedWorktree
+            isLiveWorktree: record.isLiveWorktree, usesSyncedFolder: record.usesSyncedFolder
         )
         problems.resetRun(started.id)
         let mapping = OutputPathMapping(remoteRoot: record.worktreePath, localRoot: repoRoot)
@@ -629,7 +573,8 @@ extension IPadModel {
         let live: (id: String, path: String)? = run.isLiveWorktree
             ? run.remoteWorktreeID.flatMap { wtID in run.remoteWorktreePath.map { (wtID, $0) } }
             : nil
-        runTask(latest ?? run.task, on: run.host, reusing: id, liveWorktree: live)
+        runTask(latest ?? run.task, on: run.host, reusing: id, liveWorktree: live,
+                inNewWorktree: run.remoteWorktreeID != nil && live == nil && !run.usesSyncedFolder)
     }
 
     /// A task entry leaving the sidebar: stops its run and drops its output and Problems.

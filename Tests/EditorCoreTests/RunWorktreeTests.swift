@@ -69,18 +69,18 @@ struct RunWorktreeTests {
         let worktree = RunDestination(host: .thisMac, folder: .newWorktree)
         #expect(worktree.check(workspaceName: "notes", isGitRepository: false, hostProblem: nil).problem != nil)
         let host = TaskHost.remote(id: UUID(), name: "Builder")
-        #expect(RunDestination(host: host, folder: .current).check(workspaceName: "p", isGitRepository: true, hostProblem: nil).problem
-                == "Runs on Builder always use a worktree.")
+        #expect(RunDestination(host: host, folder: .current).check(workspaceName: "p", isGitRepository: true, hostProblem: nil)
+                == .ready("Builder · Synced folder"))
         #expect(RunDestination(host: host, folder: .newWorktree).check(workspaceName: "p", isGitRepository: true, hostProblem: "Offline.")
                 == .unavailable("Offline."))
 
         var store = RunDestinationStore()
         let folder = scratch.appending(path: "w")
         #expect(store.preference(for: folder) == RunDestinationPreference())
-        store.set(RunDestinationPreference(isolation: .worktree), for: folder)
+        store.set(RunDestinationPreference(host: host), for: folder)
         let file = scratch.appending(path: "RunDestinations.json")
         try store.save(to: file)
-        #expect(RunDestinationStore.load(from: file).preference(for: folder).isolation == .worktree)
+        #expect(RunDestinationStore.load(from: file).preference(for: folder).host == host)
     }
 
     @Test func worktreeHoldsApprovedInputsAndLeavesTheCheckoutAlone() async throws {

@@ -98,9 +98,15 @@ final class IPadModel: ObservableObject {
     var editorSelections: [URL: NSRange] = [:]
     /// Set after the last project has opened, so its remote runs reattach here.
     weak var hosts: HostsModel? {
-        didSet { if let selectedProject, folder != nil { restoreRemoteTasks(selectedProject) } }
+        didSet {
+            #if canImport(PreGit)
+            hostSync = hosts.map { HostSync(hosts: $0, git: .embedded, folder: .applicationSupportDirectory) }
+            #endif
+            if let selectedProject, folder != nil { restoreRemoteTasks(selectedProject) }
+        }
     }
-    @Published var hostTransfer: IPadHostTransferController?
+    /// Keeps projects' synced folders on hosts up to date.
+    private(set) var hostSync: HostSync?
     @Published var hostWorktrees: IPadHostWorktrees?
     /// Nil until remote builds: runs end with an explanation (`PendingHostRunner`).
     var taskRunner: IPadTaskRunner? = FixtureTaskRunner.requested()
@@ -113,9 +119,24 @@ final class IPadModel: ObservableObject {
     var hostTerminals: [SmartEntry.ID: IPadTerminal] = [:]
     var suspendedTerminals: [SmartEntry.ID] = []
 
-    func showHostTransfer(to hostID: UUID? = nil, opensTerminal: Bool = false) {
-        guard let root = workspace?.root, let hosts else { return }
-        hostTransfer = IPadHostTransferController(model: self, hosts: hosts, folder: root, hostID: hostID, opensTerminal: opensTerminal)
+    /// Bring the synced folder on `host` up to date, for shells already open in it.
+    func syncNow(on host: ExecutionHostProfile) {
+        guard let root = workspace?.root, let hostSync else { return }
+        Task {
+            let problem = await hostSync.syncNow(root, on: host)
+            if git == nil { refreshGit() }
+            if let problem { message = "Couldn’t sync to \(host.name): \(problem)" }
+        }
+    }
+
+    /// Choose which held files go to `host`, then send them.
+    func reviewFilesNotSent(to host: ExecutionHostProfile) {
+        guard let root = workspace?.root, let hostSync else { return }
+        Task {
+            do {
+                if try await hostSync.reviewHeldFiles(root, on: host) { syncNow(on: host) }
+            } catch { message = "Couldn’t read the files: \(error.localizedDescription)" }
+        }
     }
 
     func showHostWorktrees() {

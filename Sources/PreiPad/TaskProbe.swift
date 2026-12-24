@@ -92,7 +92,6 @@ enum TaskProbe {
         let prompt: String? = switch model.taskPrompt {
         case .approve(let approval)?: "approve \(approval.task.label) on \(approval.host.displayName): \(approval.resolved.displayCommand)"
         case .includeDrafts(let approval, let count)?: "include \(count) drafts for \(approval.task.label)"
-        case .includeUntracked(let approval, let files)?: "include \(files.count) untracked for \(approval.task.label)"
         case .unconfirmedStop(let record)?: "unconfirmed stop for \(record.label)"
         case .needsHost(let label)?: "needs host for \(label)"
         case nil: nil
@@ -127,7 +126,8 @@ enum TaskProbe {
 /// `scripts/verify-ipad-build.sh`: runs commands written to
 /// `Library/Application Support/HostProbe/build-command.txt` through the same model calls as the
 /// task controls (`setup <host> <user> <port>`, `run <label>`, `approve`, `open_problem`,
-/// `confirm_stale`, `rerun <label>`, `stop <label>`, `remove_hosts`), and writes state to `build.json`.
+/// `confirm_stale`, `rerun <label>`, `stop <label>`, `sync`, `accept [path]`, `decline`,
+/// `remove_hosts`), and writes state to `build.json`.
 @MainActor
 enum RemoteBuildProbe {
     struct Status: Encodable {
@@ -138,7 +138,7 @@ enum RemoteBuildProbe {
             var state: String
             var remoteState: String?
             var worktreePath: String?
-            var reusedWorktree: Bool
+            var usesSyncedFolder: Bool
             var output: String
             var problems: [Problem]
         }
@@ -151,6 +151,9 @@ enum RemoteBuildProbe {
         var runs: [Run]
         var prompt: String?
         var stalePrompt: String?
+        /// What a sync is asking, and the files it names.
+        var review: String?
+        var syncState: String?
         var activeEntry: String?
         var gitHead: String?
         var gitModified: [String]
@@ -181,7 +184,7 @@ enum RemoteBuildProbe {
                         state: "\(run.state)",
                         remoteState: model.remoteTaskStates[run.id].map { "\($0)" },
                         worktreePath: run.remoteWorktreePath,
-                        reusedWorktree: run.reusedWorktree,
+                        usesSyncedFolder: run.usesSyncedFolder,
                         output: output,
                         problems: probs
                     )
@@ -189,7 +192,6 @@ enum RemoteBuildProbe {
                 let prompt: String? = switch model.taskPrompt {
                 case .approve(let a)?: "approve:\(a.task.label)"
                 case .includeDrafts(let a, let c)?: "drafts:\(a.task.label):\(c)"
-                case .includeUntracked(let a, let f)?: "untracked:\(a.task.label):\(f.count)"
                 case .needsHost(let l)?: "needsHost:\(l)"
                 case .unconfirmedStop(let r)?: "unconfirmedStop:\(r.label)"
                 case nil: nil
@@ -207,6 +209,12 @@ enum RemoteBuildProbe {
                     runs: runs,
                     prompt: prompt,
                     stalePrompt: stalePrompt,
+                    review: model.hostSync?.review.map(describe),
+                    syncState: model.hostSync.flatMap { sync in
+                        guard let root = model.workspace?.root, let host = hosts.selected else { return nil }
+                        let record = sync.record(root: root, host: host.id)
+                        return (sync.activity[host.id] ?? HostSyncMenu.state(record)) + " held=" + record.held.joined(separator: ",")
+                    },
                     activeEntry: model.area.activeEntry,
                     gitHead: gitHead,
                     gitModified: gitModified,
@@ -218,6 +226,16 @@ enum RemoteBuildProbe {
                 try? JSONEncoder().encode(status).write(to: HostProbe.folder.appending(path: "build.json"), options: .atomic)
                 try? await Task.sleep(for: .milliseconds(400))
             }
+        }
+    }
+
+    private static func describe(_ review: HostSyncReview) -> String {
+        switch review.kind {
+        case .initialize: "initialize"
+        case .approve(let preview): "approve:" + preview.untracked.joined(separator: ",")
+        case .files(let files): "files:" + files.joined(separator: ",")
+        case .secrets(let findings): "secrets:" + findings.map(\.version.path).joined(separator: ",")
+        case .hostChanges(let changes, _): "hostChanges:" + changes.files.joined(separator: ",")
         }
     }
 
@@ -290,6 +308,12 @@ enum RemoteBuildProbe {
             let label = words.count > 1 ? words[1] : "Slow"
             let id = SmartEntry.configuredTaskID(label: label)
             model.stopTask(id)
+        case "sync": if let host = hosts.selected { model.syncNow(on: host) }
+        case "accept":
+            // `accept` alone agrees, choosing no files; `accept <path>` also chooses that one.
+            model.hostSync?.review?.selected = Set(words.dropFirst())
+            model.hostSync?.review?.finish(true)
+        case "decline": model.hostSync?.review?.finish(false)
         case "remove_hosts":
             for old in hosts.list.hosts { hosts.remove(old.id) }
             model.refreshGit()

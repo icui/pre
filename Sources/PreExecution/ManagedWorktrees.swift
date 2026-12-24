@@ -29,13 +29,13 @@ public struct RunWorktree: Codable, Equatable, Hashable, Sendable, Identifiable 
     public var kept = false
     /// Opened in another app, which can't say when it's done. Held until released.
     public var openedOutside = false
-    /// Eligible for incremental refresh by future snapshot builds when idle and clean.
-    public var reusable = false
+    /// Set for the workspace's synced folder, which follows the client's files.
+    public var sync: Sync?
     /// Runs that worked here, oldest first.
     public var uses: [WorktreeUse] = []
 
     public init(id: String, project: UUID, path: String, baseline: GitBaseline, inputs: SnapshotInputs = .init(),
-                created: Date, label: String, reusable: Bool = false) {
+                created: Date, label: String, sync: Sync? = nil) {
         self.id = id
         self.project = project
         self.path = path
@@ -43,7 +43,14 @@ public struct RunWorktree: Codable, Equatable, Hashable, Sendable, Identifiable 
         self.inputs = inputs
         self.created = created
         self.label = label
-        self.reusable = reusable
+        self.sync = sync
+    }
+
+    public struct Sync: Codable, Equatable, Hashable, Sendable {
+        /// The version being written. If that stopped partway, files holding it are Pre's own work.
+        public var pending: GitBaseline?
+
+        public init(pending: GitBaseline? = nil) { self.pending = pending }
     }
 
     public var folder: URL { URL(fileURLWithPath: path, isDirectory: true) }
@@ -155,6 +162,7 @@ public struct ManagedWorktrees: Sendable {
             for name in names where name.hasSuffix(".json") {
                 guard let record = Self.read(String(name.dropLast(5)), in: container) else { return nil }
                 needed.insert(record.baseline.snapshot.value)
+                if let pending = record.sync?.pending { needed.insert(pending.snapshot.value) }
                 needed.formUnion(record.uses.compactMap { $0.approvedBaseline?.value })
             }
         }
@@ -285,6 +293,7 @@ public struct ManagedWorktrees: Sendable {
         var status = ManagedWorktreeStatus(id: record.id, path: record.path, label: record.label, created: record.created,
                                            uses: record.uses, inUse: WorktreeLease.isHeld(on: record.path), kept: record.kept,
                                            openedOutside: record.openedOutside, awaitingReview: record.awaitingReview)
+        status.isSyncedFolder = record.sync != nil
         do {
             try await verify(record)
             if status.uses.contains(where: { $0.ended != nil }) {
@@ -365,6 +374,7 @@ public struct ManagedWorktrees: Sendable {
     public func promote(_ id: String, branch: String, base: CommitID?) async throws -> String {
         let (record, lease) = try takeAlone(id)
         defer { withExtendedLifetime(lease) {} }
+        guard record.sync == nil else { throw ManagedWorktreeError.refused("The synced folder can’t become a worktree.") }
         try await verify(record)
         let head = await head(of: record)
         guard head == base else {
@@ -422,11 +432,13 @@ public struct ManagedWorktrees: Sendable {
         return (record, lease)
     }
 
+    func dropResults(of runs: [ProcessRunID]) async {
+        for run in runs { _ = try? await git.data(["update-ref", "-d", "refs/pre/results/\(run)"], in: checkout) }
+    }
+
     /// Drop the record and what only it needed, then the managed folders once they're empty.
     private func forget(_ record: RunWorktree) async {
-        for use in record.uses {
-            _ = try? await git.data(["update-ref", "-d", "refs/pre/results/\(use.run)"], in: checkout)
-        }
+        await dropResults(of: record.uses.map(\.run))
         _ = try? await git.data(["update-ref", "-d", Self.baselineRef(record.id)], in: checkout)
         unlink(record.path + ".json")
         unlink(record.path + ".lock")

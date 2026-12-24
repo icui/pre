@@ -166,39 +166,19 @@ public final class RunWorktreeLeases: ObservableObject {
     private func key(_ folder: URL) -> String { FileNode.canonical(folder).path }
 }
 
-/// How a run is isolated from the person's files.
-public enum RunIsolation: String, Codable, Sendable, CaseIterable {
-    /// Directly in the workspace folder. Works without Git.
-    case currentWorkspace
-    /// In a fresh detached worktree from the approved working version. Needs Git.
-    case worktree
-
-    public var title: String {
-        switch self {
-        case .currentWorkspace: "Current Workspace"
-        case .worktree: "Worktree"
-        }
-    }
-}
-
 /// This device's choice for one workspace: where its runs go unless a run overrides it.
 public struct RunDestinationPreference: Codable, Equatable, Sendable {
     public var host: TaskHost
-    public var isolation: RunIsolation
 
-    public init(host: TaskHost = .thisMac, isolation: RunIsolation = .currentWorkspace) {
-        self.host = host
-        self.isolation = isolation
-    }
+    public init(host: TaskHost = .thisMac) { self.host = host }
 
-    public var destination: RunDestination {
-        RunDestination(host: host, folder: isolation == .worktree ? .newWorktree : .current)
-    }
+    public var destination: RunDestination { RunDestination(host: host, folder: .current) }
 }
 
 /// Where one run goes.
 public struct RunDestination: Equatable, Sendable {
     public enum Folder: Equatable, Sendable {
+        /// The workspace's own folder, or its synced folder on a host.
         case current
         case newWorktree
         /// Explicitly share an existing local worktree, as it is.
@@ -228,19 +208,13 @@ public struct RunDestination: Equatable, Sendable {
     /// destination is never replaced by another: the run doesn't start.
     /// `hostProblem` is why the host can't take the run (disconnected, unsupported), if so.
     public func check(workspaceName: String, isGitRepository: Bool, hostProblem: String?) -> Check {
-        if case .remote = host {
-            if folder == .current { return .unavailable("Runs on \(host.displayName) always use a worktree.") }
-            if let hostProblem { return .unavailable(hostProblem) }
-        }
+        if case .remote = host, let hostProblem { return .unavailable(hostProblem) }
         switch folder {
         case .current:
-            return .ready("\(host.displayName) · \(workspaceName)")
+            return .ready("\(host.displayName) · \(host == .thisMac ? workspaceName : "Synced folder")")
         case .newWorktree:
             guard isGitRepository else {
-                return .unavailable("\(workspaceName) isn’t a Git repository, so it can’t run in a worktree. Choose Current Workspace.")
-            }
-            if case .remote = host {
-                return .ready("\(host.displayName) · Clean snapshot of \(workspaceName)")
+                return .unavailable("\(workspaceName) isn’t a Git repository, so it can’t run in a worktree.")
             }
             return .ready("\(host.displayName) · New worktree from \(workspaceName)")
         case .join(let record):
@@ -248,7 +222,7 @@ public struct RunDestination: Equatable, Sendable {
             return .ready("\(host.displayName) · Worktree \(record.id)")
         case .joinRemote(let id, _, _):
             guard case .remote = host else { return .unavailable("Remote worktree \(id.prefix(8)) requires a remote host.") }
-            return .ready("\(host.displayName) · Live worktree \(id.prefix(8))")
+            return .ready("\(host.displayName) · Worktree \(id.prefix(8))")
         }
     }
 }

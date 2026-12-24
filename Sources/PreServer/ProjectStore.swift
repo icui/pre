@@ -275,59 +275,111 @@ final class ProjectStore {
 
     static func worktreeID(_ worktree: Worktree) -> String { worktree.id.value.uuidString.lowercased() }
 
-    /// Rebuild an imported baseline in a worktree and verify it. When `reusable` is true, an idle,
-    /// clean reusable build worktree for this workspace (not in `excluding`) is refreshed
-    /// incrementally (preserving ignored build caches); otherwise a fresh detached worktree is created.
-    func prepare(_ worktree: Worktree, snapshot: CommitID, reusable: Bool = false, excluding: Set<String> = []) async throws -> PreparedWorktree {
-        try await mapped {
-            let checkout = try requireCheckout(worktree.workspace)
-            guard await git.succeeds(["rev-parse", "--verify", "--quiet", GitBaseline.snapshotRef(snapshot) + "^{commit}"], in: checkout) else {
-                throw ServerFailure.git(message: "The host doesn’t have baseline \(snapshot.value.prefix(9)). Send it again.")
-            }
-            let (index, head) = try await GitBaselines.read(snapshot, in: checkout, git: git)
-            let baseline = GitBaseline(snapshot: snapshot, index: index, head: head, branch: nil)
+    /// The imported baseline a client names, or a request to send it again.
+    private func baseline(_ snapshot: CommitID, in checkout: String) async throws -> GitBaseline {
+        guard await git.succeeds(["rev-parse", "--verify", "--quiet", GitBaseline.snapshotRef(snapshot) + "^{commit}"], in: checkout) else {
+            throw ServerFailure.git(message: "The host doesn’t have baseline \(snapshot.value.prefix(9)). Send it again.")
+        }
+        let (index, head) = try await GitBaselines.read(snapshot, in: checkout, git: git)
+        return GitBaseline(snapshot: snapshot, index: index, head: head, branch: nil)
+    }
 
-            if reusable {
-                let mgr = try manager(worktree.workspace)
-                for record in mgr.records() where record.reusable && !excluding.contains(record.id)
-                    && !record.kept && !record.openedOutside && !record.awaitingReview {
-                    guard let existingUUID = UUID(uuidString: record.id) else { continue }
-                    guard let lease = WorktreeLease.take(on: record.path, exclusive: true) else { continue }
-                    defer { withExtendedLifetime(lease) {} }
-                    // Re-read under exclusive lease to ensure no concurrent state change.
-                    guard let fresh = mgr.record(record.id),
-                          fresh.reusable && !fresh.kept && !fresh.openedOutside && !fresh.awaitingReview else { continue }
-                    guard (try? await mgr.verify(fresh)) != nil else { continue }
-                    let currentHead = try? CommitID(try await git.text(["rev-parse", "--verify", "--quiet", "HEAD^{commit}"], in: fresh.path))
-                    guard currentHead == fresh.baseline.head else { continue }
-                    guard let changed = try? await mgr.changedFiles(in: fresh), changed.isEmpty else { continue }
-                    guard (try? await mgr.hasSavedState(in: fresh)) == false else { continue }
-                    do {
-                        try await GitBaselines.refresh(from: fresh.baseline.snapshot, to: snapshot, at: fresh.path,
-                                                       unbornBranch: ManagedWorktrees.standInBranch(fresh.id), git: git)
-                        try mgr.update(fresh.id) { $0.baseline = baseline }
-                        try noteUse(of: snapshot, checkout: checkout)
-                        let reusedTree = Worktree(id: Identity(existingUUID), workspace: worktree.workspace, host: worktree.host)
-                        return PreparedWorktree(worktree: reusedTree, path: fresh.path, reused: true)
-                    } catch {
-                        // Refresh failed verification: leave the worktree alone and stop reusing it.
-                        _ = try? mgr.update(fresh.id) { $0.reusable = false }
+    /// Rebuild an imported baseline in a new detached worktree and verify it.
+    func prepare(_ worktree: Worktree, snapshot: CommitID) async throws -> PreparedWorktree {
+        try await mapped {
+            PreparedWorktree(worktree: worktree, path: try await make(worktree, snapshot: snapshot, sync: nil).path)
+        }
+    }
+
+    private func make(_ worktree: Worktree, snapshot: CommitID, sync: RunWorktree.Sync?) async throws -> RunWorktree {
+        let checkout = try requireCheckout(worktree.workspace)
+        let baseline = try await baseline(snapshot, in: checkout)
+        let id = Self.worktreeID(worktree)
+        let path = try container(worktree.workspace) + "/" + id
+        guard !HostPaths.exists(path), !HostPaths.exists(path + ".json") else { throw ServerFailure.worktreeInUse }
+        try await GitBaselines.checkOut(snapshot, from: checkout, at: path, unbornBranch: ManagedWorktrees.standInBranch(id),
+                                        lockReason: "Pre execution worktree \(id)", git: git)
+        let record = RunWorktree(id: id, project: worktree.workspace.value, path: path, baseline: baseline,
+                                 created: ManagedWorktrees.now(), label: (checkout as NSString).lastPathComponent, sync: sync)
+        try manager(worktree.workspace).add(record)
+        try noteUse(of: snapshot, checkout: checkout)
+        return record
+    }
+
+    // MARK: Synced folder
+
+    private func worktree(_ record: RunWorktree, host: Identity<ExecutionHost>) throws -> Worktree {
+        guard let id = UUID(uuidString: record.id) else { throw ManagedWorktreeError.unknown(record.id) }
+        return Worktree(id: Identity(id), workspace: Identity(record.project), host: host)
+    }
+
+    func syncedFolder(host: Identity<ExecutionHost>, in workspace: Identity<Workspace>) async throws -> SyncedFolder? {
+        try await mapped {
+            guard try checkout(workspace) != nil else { return nil }
+            let manager = try manager(workspace)
+            guard let record = manager.syncedFolder else { return nil }
+            try await manager.verify(record)
+            return SyncedFolder(worktree: try worktree(record, host: host), path: record.path, baseline: record.baseline.snapshot)
+        }
+    }
+
+    /// Bring the synced folder to `snapshot`, or say what the host changed and write nothing. The
+    /// caller runs one at a time per workspace.
+    func sync(_ snapshot: CommitID, host: Identity<ExecutionHost>, replacing: String?, in workspace: Identity<Workspace>) async throws -> SyncedFolder {
+        try await mapped {
+            let checkout = try requireCheckout(workspace)
+            let manager = try manager(workspace)
+            guard let record = manager.syncedFolder else {
+                let made = try await make(Worktree(workspace: workspace, host: host), snapshot: snapshot, sync: .init())
+                return SyncedFolder(worktree: try worktree(made, host: host), path: made.path, baseline: snapshot)
+            }
+            // Held so nothing removes the folder meanwhile. Shells and tasks share it.
+            guard let lease = WorktreeLease.take(on: record.path) else { throw ManagedWorktreeError.inUse(record.id) }
+            defer { withExtendedLifetime(lease) {} }
+            try await manager.verify(record)
+            let target = try await baseline(snapshot, in: checkout)
+            let branch = ManagedWorktrees.standInBranch(record.id)
+            var folder = SyncedFolder(worktree: try worktree(record, host: host), path: record.path, baseline: record.baseline.snapshot)
+
+            var state: GitBaselines.FolderState
+            do {
+                state = try await GitBaselines.folderState(at: record.path, git: git)
+            } catch {
+                // Unresolved conflicts, most likely. There's no state to name beyond that.
+                let unreadable = "unreadable"
+                guard replacing == unreadable else {
+                    folder.blocked = HostChanges(files: [], problem: "Its files can’t be compared: \(error.localizedDescription)", revision: unreadable)
+                    return folder
+                }
+                try await GitBaselines.abandonOperation(at: record.path, git: git)
+                state = try await GitBaselines.folderState(at: record.path, git: git)
+            }
+            if replacing != "unreadable" {
+                let changes: HostChanges?
+                do {
+                    changes = try await GitBaselines.hostChanges(at: record.path, state: state,
+                                                                 written: [record.baseline] + [record.sync?.pending].compactMap { $0 },
+                                                                 target: target, unbornBranch: branch, git: git)
+                } catch {
+                    changes = HostChanges(files: [], problem: "What changed since the last sync can’t be checked: \(error.localizedDescription)",
+                                          revision: GitBaselines.revision(state))
+                }
+                if let changes {
+                    guard replacing == changes.revision else {
+                        folder.blocked = changes
+                        return folder
                     }
+                    try await GitBaselines.abandonOperation(at: record.path, git: git)
                 }
             }
-
-            let id = Self.worktreeID(worktree)
-            let path = try container(worktree.workspace) + "/" + id
-            guard !HostPaths.exists(path), !HostPaths.exists(path + ".json") else { throw ServerFailure.worktreeInUse }
-            try await GitBaselines.checkOut(snapshot, from: checkout, at: path, unbornBranch: ManagedWorktrees.standInBranch(id),
-                                            lockReason: "Pre execution worktree \(id)", git: git)
-            try manager(worktree.workspace).add(RunWorktree(
-                id: id, project: worktree.workspace.value, path: path,
-                baseline: baseline,
-                created: ManagedWorktrees.now(), label: (checkout as NSString).lastPathComponent,
-                reusable: reusable))
+            try manager.update(record.id) { $0.sync?.pending = target }
+            let updated = try await GitBaselines.update(record.path, from: state, to: target, unbornBranch: branch, git: git)
+            try manager.update(record.id) {
+                $0.baseline = target
+                $0.sync = .init()
+            }
             try noteUse(of: snapshot, checkout: checkout)
-            return PreparedWorktree(worktree: worktree, path: path, reused: false)
+            return SyncedFolder(worktree: folder.worktree, path: record.path, baseline: snapshot, updated: updated)
         }
     }
 
@@ -371,6 +423,8 @@ final class ProjectStore {
         let id = Self.worktreeID(worktree)
         manager.end(run, in: id)
         guard let record = manager.record(id) else { return }
+        // Changes in the synced folder show up at the next sync.
+        guard record.sync == nil else { return await manager.trimRuns(in: id) }
         let changed = try? await manager.changedFiles(in: record)
         if changed?.isEmpty != true { _ = try? manager.update(id) { $0.awaitingReview = true } }
     }
@@ -382,6 +436,8 @@ final class ProjectStore {
 
     func keep(_ id: String, _ keep: Bool, in workspace: Identity<Workspace>) async throws {
         try await mapped {
+            // It's never cleaned up by itself.
+            if try manager(workspace).record(id)?.sync != nil { return }
             _ = try manager(workspace).update(id) { record in
                 record.kept = keep
                 if !keep { record.openedOutside = false }
@@ -438,7 +494,7 @@ final class ProjectStore {
         // Without the project's own metadata nothing here can be told apart, so nothing goes.
         guard var metadata = metadata(checkout), metadata.workspace == workspace.value,
               let manager = try? manager(workspace) else { return }
-        for record in manager.records() where record.uses.isEmpty && !active.contains(where: { $0.uuidString.lowercased() == record.id })
+        for record in manager.records() where record.sync == nil && record.uses.isEmpty && !active.contains(where: { $0.uuidString.lowercased() == record.id })
             && record.created < now.addingTimeInterval(-Self.idleWorktreeLifetime) {
             // Refuses anything leased, kept, open elsewhere, awaiting review or changed.
             try? await manager.remove(record.id, discardingChanges: false)

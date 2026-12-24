@@ -1,5 +1,6 @@
 #if os(iOS)
 import EditorCore
+import PreHostUI
 import PreWorkspaceUI
 import SwiftUI
 import UIKit
@@ -42,8 +43,11 @@ struct MainAreaView: View {
                         }
                         Button("Project Plan", systemImage: "list.bullet.clipboard") { showingPlan = true }
                         Button("New Terminal…", systemImage: "terminal") { model.perform(.newTerminalWithOptions) }
-                        Button("Send to Host…", systemImage: "arrow.up.circle") { model.showHostTransfer() }
                         Button("Host Worktrees…", systemImage: "square.stack.3d.up") { model.showHostWorktrees() }
+                        if let root = model.workspace?.root, let sync = model.hostSync, let host = model.hosts?.selected {
+                            HostSyncMenu(sync: sync, title: host.name, root: root, host: host, syncNow: { model.syncNow(on: host) },
+                                         reviewFiles: { model.reviewFilesNotSent(to: host) })
+                        }
                         Divider()
                         Button("Find in Files…", systemImage: "magnifyingglass") { model.perform(.findInFiles) }
                         Button("Settings…", systemImage: "gearshape") { model.perform(.settings) }
@@ -57,7 +61,7 @@ struct MainAreaView: View {
             .sheet(isPresented: $showingPlan) {
                 if let root = model.workspace?.root { IPadPlan(root: root).id(root) }
             }
-            .sheet(item: $model.hostTransfer) { IPadHostTransferSheet(transfer: $0) }
+            .hostSyncReview(model.hostSync)
             .sheet(item: $model.hostWorktrees) { IPadHostWorktreesSheet(worktrees: $0) }
             .sheet(item: $model.terminalOptions) { IPadTerminalOptionsSheet(options: $0) }
             .alert(model.terminalAlert?.title ?? "",
