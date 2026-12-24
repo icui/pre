@@ -1,0 +1,18 @@
+{
+  "archived" : false,
+  "blockerNote" : "",
+  "blockerStepIDs" : [
+
+  ],
+  "completionCheck" : "Audit every Mac context menu against iPad; iPad sidebar rows, pane/popup headers, explorer, host terminals, tasks, and Git views offer the matching Mac actions (minus Mac-only items), the iPad simulator build passes, and affected User Guide topics under docs/help/ reflect the shared behavior.",
+  "id" : "53",
+  "instruction" : "Bring iPad context menus to parity with the Mac across the app instead of adding one-off exceptions: sidebar entries (files, folders, Git, tasks, terminals, chats, utilities), pane and popup headers, file explorer rows/canvas, terminal and task output, and Git/changes/history views. Share menu logic or action builders where practical so both platforms stay in sync. Omit only genuinely Mac-only items (such as Reveal in Finder, Open in New Window, or local-only shell/process actions) and keep native iPadOS touch-and-hold drag and text selection working cleanly.",
+  "notes" : "",
+  "order" : 79.625,
+  "priority" : "normal",
+  "schemaVersion" : 1,
+  "status" : "started",
+  "title" : "Make iPad context menus consistent with Mac",
+  "updatedAt" : "2026-12-24T20:32:33.321Z",
+  "updatedBy" : "human"
+}
