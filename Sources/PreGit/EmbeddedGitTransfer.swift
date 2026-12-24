@@ -73,6 +73,39 @@ public enum EmbeddedGitTransfer {
 }
 
 extension GitRepository {
+    /// Check each outgoing commit against its first parent, including merges.
+    private func checkPrivateFiles(_ walk: OpaquePointer?) throws {
+        while true {
+            var oid = git_oid()
+            let next = git_revwalk_next(&oid, walk)
+            if next == GIT_ITEROVER.rawValue { return }
+            try GitError.check(next)
+            var commit: OpaquePointer?
+            try GitError.check(git_commit_lookup(&commit, pointer, &oid))
+            defer { git_commit_free(commit) }
+            var tree: OpaquePointer?
+            try GitError.check(git_commit_tree(&tree, commit))
+            defer { git_tree_free(tree) }
+            var parentTree: OpaquePointer?
+            defer { git_tree_free(parentTree) }
+            if git_commit_parentcount(commit) > 0 {
+                var parent: OpaquePointer?
+                try GitError.check(git_commit_parent(&parent, commit, 0))
+                defer { git_commit_free(parent) }
+                try GitError.check(git_commit_tree(&parentTree, parent))
+            }
+            var diff: OpaquePointer?
+            try GitError.check(git_diff_tree_to_tree(&diff, pointer, parentTree, tree, nil))
+            defer { git_diff_free(diff) }
+            for index in 0..<git_diff_num_deltas(diff) {
+                guard let delta = git_diff_get_delta(diff, index)?.pointee, delta.status != GIT_DELTA_DELETED,
+                      let name = delta.new_file.path else { continue }
+                let path = String(cString: name)
+                if Self.isPrivate(path) { throw GitTransfer.privateFile(path, commit: Self.hex(oid)) }
+            }
+        }
+    }
+
     func blob(at relativePath: String, in snapshot: CommitID) -> Data? {
         var oid = git_oid()
         guard git_oid_fromstr(&oid, snapshot.value) == 0 else { return nil }
@@ -230,10 +263,16 @@ extension GitRepository {
         var walk: OpaquePointer?
         try GitError.check(git_revwalk_new(&walk, pointer))
         defer { git_revwalk_free(walk) }
-        try GitError.check(git_revwalk_push(walk, &snapshotOID))
-        for (_, var oid) in knownHaves {
-            try GitError.check(git_revwalk_hide(walk, &oid))
+        func startWalk() throws {
+            try GitError.check(git_revwalk_push(walk, &snapshotOID))
+            for (_, var oid) in knownHaves {
+                try GitError.check(git_revwalk_hide(walk, &oid))
+            }
         }
+        try startWalk()
+        try checkPrivateFiles(walk)
+        // libgit2 resets a completed walk. Pack the same range we just checked.
+        try startWalk()
 
         var packbuilder: OpaquePointer?
         try GitError.check(git_packbuilder_new(&packbuilder, pointer))

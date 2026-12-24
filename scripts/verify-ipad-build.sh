@@ -3,7 +3,7 @@
 # (PRE_LIVE_ALIAS, default nuc): starts a build, disconnects (terminates app) while running, edits
 # locally while offline, relaunches and retrieves the same run, verifies stale diagnostic warning
 # (never silently jumps), verifies unchanged local Git HEAD, reruns in the same synced folder, checks
-# host edits, conflicts, retrieval, New Worktree, Host Folder, held files and secrets in history (step 50), verifies Stop on a slow task, and verifies hostless local editing/Git.
+# host edits, conflicts, retrieval, New Worktree, Host Folder, held files and automatic transfer of committed history (step 50), verifies Stop on a slow task, and verifies hostless local editing/Git.
 set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 export DEVELOPER_DIR="${PRE_XCODE_DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
@@ -195,18 +195,12 @@ tell "accept New.swift"
 until_ "skipped file stays listed" "s.get('review') is None and s.get('syncState').endswith('held=.env') and r['task:Check']['state'] == 'exited(0)'"
 check "only the allowed file arrived" "test -f '$FOLDER/New.swift' && ! test -e '$FOLDER/.env'"
 
-# 5c. A secret that only history holds is found before anything is uploaded.
+# 5c. Sync approval covers committed history, including a previously skipped file.
 BLOB="$(SGIT hash-object .env)"
 SGIT add -f .env New.swift; SGIT commit -qm oops; SGIT rm -q .env; SGIT commit -qm removed
 tell "sync"
-until_ "a deleted secret in history stops the transfer" "s.get('review') == 'secrets:.env'"
-tell "decline"
-until_ "declined" "s.get('review') is None and 'approval' in s.get('syncState')"
-check "the secret never reached the host" "! git -C '$SENT' cat-file -e $BLOB 2>/dev/null"
-tell "sync"
-until_ "sync asks again about the secret" "s.get('review') == 'secrets:.env'"
-tell "accept"
-until_ "approved history was sent" "s.get('review') is None and 'updated' in s.get('syncState')"
+until_ "history synced without another prompt" "s.get('review') is None and 'updated' in s.get('syncState') and 'held=.env' not in s.get('syncState')"
+check "deleted file reached the host in history" "git -C '$SENT' cat-file -e $BLOB"
 check "one synced folder on the host" "test \$(ls -d '$SENT'-worktrees/.pre/*/ | wc -l) -eq 1"
 HEAD_BEFORE="$(SGIT rev-parse HEAD)"
 

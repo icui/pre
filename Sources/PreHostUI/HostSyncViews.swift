@@ -80,14 +80,12 @@ struct HostSyncReviewSheet: View {
         case .initialize(let folder): "\(folder.lastPathComponent) Isn’t a Git Repository"
         case .approve(let preview): "Keep \(preview.root.lastPathComponent) Synced to \(review.host)?"
         case .files: "New Files Not Sent to \(review.host)"
-        case .secrets: "Possible Secrets"
         case .hostChanges: "Files Changed on \(review.host)"
         }
     }
 
     private var cancelTitle: String {
         if case .hostChanges = review.kind { return review.task == nil ? "Keep Host Changes" : "Cancel" }
-        if case .secrets = review.kind { return "Don’t Send" }
         return "Cancel"
     }
 
@@ -97,7 +95,6 @@ struct HostSyncReviewSheet: View {
         case .approve: "Sync"
         case .files where review.task != nil: review.selected.isEmpty ? "Skip and Run" : "Send Selected and Run"
         case .files: "Allow Selected"
-        case .secrets: "Send These Versions"
         case .hostChanges: ""
         }
     }
@@ -118,19 +115,9 @@ struct HostSyncReviewSheet: View {
             text("Hosts get Git copies of a project, never folders. Initialize Git here to continue. Nothing is committed.")
         case .approve(let preview): approval(preview)
         case .files(let files):
-            text(review.task.map { "“\($0)” won’t see these files unless you allow them. Files you skip aren’t asked about again. You can allow them later from the host menu." }
+            text(review.task.map { "“\($0)” won’t see these files unless you allow them. Selected files keep syncing as they change. You can allow skipped files later from the host menu." }
                  ?? "Allowed files are sent from now on, as they change.")
             FilePicks(review: review, files: files)
-        case .secrets(let findings):
-            text("These versions would go to \(review.host) with your files or their history, even if a later commit removed them. If a file changes, Pre asks again. "
-                 + (review.task.map { "“\($0)” doesn’t start and nothing" } ?? "Nothing") + " is sent unless you agree.")
-            PathList(rows: findings.map { finding in
-                let commits = finding.commits.map { String($0.prefix(9)) }
-                let places = (finding.isCurrent ? ["Current files"] : [])
-                    + (commits.isEmpty ? [] : [(commits.count == 1 ? "Commit " : "Commits ") + commits.prefix(4).joined(separator: ", ")
-                                               + (commits.count > 4 ? " and \(commits.count - 4) more" : "")])
-                return (finding.version.path, places.joined(separator: " · "))
-            })
         case .hostChanges(let changes, let path, let isPaused):
             text(changes.summary + (isPaused ? " Sync is paused, and nothing was changed there." : " Everything else is synced.")
                  + (review.task.map { isPaused ? " “\($0)” didn’t start." : " “\($0)” would run with the host’s versions of these files." } ?? ""))
@@ -150,12 +137,12 @@ struct HostSyncReviewSheet: View {
     @ViewBuilder private func approval(_ preview: GitTransfer.Preview) -> some View {
         text("Tasks and terminals on \(review.host) use a folder there that follows your saved files. Pre updates it as you save while connected, before each task and when you open a terminal, without asking again. "
              + "Changes made on the host never come back by themselves.")
-        text(history(preview) + " Ignored files and .pre are never sent. Your branches, index and remotes stay as they are.")
+        text(history(preview) + " Tracked changes, staged files and future commits sync automatically, even if they contain secrets. Ignored untracked files and .pre stay private. Your branches, index and remotes stay as they are.")
         ForEach(preview.warnings, id: \.self) { warning in
             Label(warning, systemImage: "exclamationmark.triangle").foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
         }
         if !preview.untracked.isEmpty {
-            text("Choose which files Git doesn’t track yet to send:")
+            text("Choose untracked files to sync now and as they change.")
             FilePicks(review: review, files: preview.untracked)
         }
     }

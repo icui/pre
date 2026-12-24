@@ -1,47 +1,5 @@
 import Foundation
 
-/// One version of a file that looks like a secret, by path and content.
-public struct SecretVersion: Codable, Hashable, Sendable {
-    public let path: String
-    public let blob: String
-
-    public init(path: String, blob: String) {
-        self.path = path
-        self.blob = blob
-    }
-}
-
-/// A likely secret a transfer would send, and where it is.
-public struct SecretFinding: Equatable, Identifiable, Sendable {
-    public let version: SecretVersion
-    /// It's in the files as they are now, staged or on disk.
-    public internal(set) var isCurrent: Bool
-    /// Commits that hold it, newest first.
-    public internal(set) var commits: [String]
-
-    public var id: SecretVersion { version }
-}
-
-/// Collects findings by version while walking history.
-public struct SecretFindings {
-    private let baseline: GitBaseline
-    public private(set) var list: [SecretFinding] = []
-    private var places: [SecretVersion: Int] = [:]
-
-    public init(_ baseline: GitBaseline) { self.baseline = baseline }
-
-    public mutating func add(_ path: String, blob: String, commit: String) {
-        let version = SecretVersion(path: path, blob: blob)
-        let isCurrent = commit == baseline.snapshot.value || commit == baseline.index.value
-        if places[version] == nil {
-            places[version] = list.count
-            list.append(SecretFinding(version: version, isCurrent: false, commits: []))
-        }
-        let place = places[version]!
-        if isCurrent { list[place].isCurrent = true } else { list[place].commits.append(commit) }
-    }
-}
-
 /// What someone agreed to send from one workspace to one host, and how its synced folder stood.
 public struct HostSyncRecord: Codable, Equatable, Sendable {
     /// Syncing was approved. Until then nothing is sent.
@@ -50,9 +8,6 @@ public struct HostSyncRecord: Codable, Equatable, Sendable {
     public var allowed: Set<String> = []
     /// Untracked files someone chose not to send. They aren't asked about again.
     public var skipped: Set<String> = []
-    /// Versions of likely secrets that may be sent, or were.
-    public var versions: Set<SecretVersion> = []
-
     /// Untracked files not sent, as of the last look.
     public var held: [String] = []
     /// The version the synced folder last got from here.
@@ -84,13 +39,8 @@ public struct HostSyncRecord: Codable, Equatable, Sendable {
         skipped.formUnion(Set(offered).subtracting(chosen))
     }
 
-    /// The findings nobody agreed to. Allowing a file covers what it holds now, not old commits.
-    public func unapproved(_ findings: [SecretFinding]) -> [SecretFinding] {
-        findings.filter { !versions.contains($0.version) && !($0.commits.isEmpty && allowed.contains($0.version.path)) }
-    }
-
     /// `files` were retrieved from the synced folder, so they're this workspace's now and go back
-    /// with the next sync. A likely secret still needs its own approval.
+    /// with the next sync. Keep likely secrets in the untracked picker until allowed or staged.
     public mutating func noteRetrieved(_ files: [String: String]) {
         settled.merge(files) { $1 }
         let ordinary = files.keys.filter { !GitTransfer.looksSecret($0) }
@@ -100,11 +50,6 @@ public struct HostSyncRecord: Codable, Equatable, Sendable {
 
     /// Host versions the next sync may write over. A file not sent from here would be deleted there.
     public var replaceable: [String: String] { settled.filter { !held.contains($0.key) } }
-
-    /// Agree to send exactly these versions. A file that changes afterwards is asked about again.
-    public mutating func approve(_ findings: [SecretFinding]) {
-        versions.formUnion(findings.map(\.version))
-    }
 }
 
 /// This device's `HostSyncRecord`s by project identity and host, in Application Support: consent
@@ -151,7 +96,6 @@ public struct HostGit: Sendable {
     public let preview: @Sendable (_ workspace: URL, _ drafts: [String]) async throws -> GitTransfer.Preview
     public let capture: @Sendable (_ preview: GitTransfer.Preview, _ untracked: [String], _ drafts: [String: Data]) async throws -> GitBaseline
     public let blob: @Sendable (String, CommitID, URL) async throws -> Data
-    public let outgoingSecrets: @Sendable (_ baseline: GitBaseline, _ haves: [CommitID], _ root: URL) async throws -> [SecretFinding]
     public let bundle: @Sendable (_ baseline: GitBaseline, _ haves: [CommitID], _ root: URL) async throws -> Data?
     public let release: @Sendable (_ baseline: GitBaseline, _ root: URL) async -> Void
 
@@ -160,7 +104,6 @@ public struct HostGit: Sendable {
                 preview: @escaping @Sendable (URL, [String]) async throws -> GitTransfer.Preview,
                 capture: @escaping @Sendable (GitTransfer.Preview, [String], [String: Data]) async throws -> GitBaseline,
                 blob: @escaping @Sendable (String, CommitID, URL) async throws -> Data,
-                outgoingSecrets: @escaping @Sendable (GitBaseline, [CommitID], URL) async throws -> [SecretFinding],
                 bundle: @escaping @Sendable (GitBaseline, [CommitID], URL) async throws -> Data?,
                 release: @escaping @Sendable (GitBaseline, URL) async -> Void) {
         self.repositoryRoot = repositoryRoot
@@ -168,7 +111,6 @@ public struct HostGit: Sendable {
         self.preview = preview
         self.capture = capture
         self.blob = blob
-        self.outgoingSecrets = outgoingSecrets
         self.bundle = bundle
         self.release = release
     }
@@ -182,7 +124,6 @@ public struct HostGit: Sendable {
         blob: { path, snapshot, root in
             try await GitSnapshot.runner.data(["cat-file", "blob", "\(snapshot.value):\(path)"], in: root.path)
         },
-        outgoingSecrets: { try await GitTransfer.outgoingSecrets($0, excluding: $1, root: $2) },
         bundle: { try await GitTransfer.bundle($0, excluding: $1, root: $2) },
         release: { await GitTransfer.release($0, root: $1) })
     #endif

@@ -14,7 +14,6 @@ public final class HostSyncReview: ObservableObject, Identifiable {
         case approve(GitTransfer.Preview)
         /// Untracked files nobody decided about, or (from the host menu) all that aren't sent.
         case files([String])
-        case secrets([SecretFinding])
         /// `isPaused`: nothing is synced until these are replaced.
         case hostChanges(HostChanges, path: String, isPaused: Bool)
     }
@@ -276,7 +275,10 @@ public final class HostSync: ObservableObject {
                 }
             }
             do {
-                try await send(baseline, root, project, host, target, purpose, over: connection)
+                activity[host.id] = "Sending changes…"
+                _ = try await connection.send(baseline, project: root.lastPathComponent) { [git] haves in
+                    try await git.bundle(baseline, haves, root)
+                }
                 let ready: Ready
                 switch target {
                 case .newWorktree:
@@ -337,42 +339,6 @@ public final class HostSync: ObservableObject {
                 // A file was saved between reading and recording.
                 attempts += 1
                 guard attempts < 4 else { throw error }
-            }
-        }
-    }
-
-    private struct Unapproved: Error { let findings: [SecretFinding] }
-
-    /// Send the baseline once every likely secret in it was agreed to.
-    private func send(_ baseline: GitBaseline, _ root: URL, _ project: Identity<Workspace>, _ host: ExecutionHostProfile,
-                      _ target: Target, _ purpose: Purpose, over connection: HostConnection) async throws {
-        while true {
-            activity[host.id] = "Sending changes…"
-            var sent: [SecretFinding] = []
-            do {
-                _ = try await connection.send(baseline, project: root.lastPathComponent) { [self] haves in
-                    if haves.contains(baseline.snapshot) { return nil }
-                    // Before anything is uploaded. If this can't finish, nothing is.
-                    sent = try await git.outgoingSecrets(baseline, haves, root)
-                    let unapproved = store[project, host.id].unapproved(sent)
-                    guard unapproved.isEmpty else { throw Unapproved(findings: unapproved) }
-                    return try await git.bundle(baseline, haves, root)
-                }
-                // The host has them now, so committing one later isn't news.
-                if !sent.isEmpty { try update(project, host.id) { $0.versions.formUnion(sent.map(\.version)) } }
-                return
-            } catch let error as Unapproved {
-                let count = Set(error.findings.map(\.version.path)).count
-                let reason = "\(count == 1 ? "A file that may hold a secret needs" : "\(count) files that may hold secrets need") your approval before anything is sent."
-                if purpose == .background { throw Paused(reason: reason) }
-                // A terminal opens in the synced folder as it is, once there is one.
-                if purpose == .terminal, target == .syncedFolder, store[project, host.id].synced != nil { throw Paused(reason: reason) }
-                try update(project, host.id) { $0.pending = reason }
-                do { _ = try await ask(.secrets(error.findings), host: host.name, task: purpose.task) } catch { throw Paused(reason: reason) }
-                try update(project, host.id) {
-                    $0.approve(error.findings)
-                    $0.pending = nil
-                }
             }
         }
     }

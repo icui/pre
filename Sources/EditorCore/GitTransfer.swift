@@ -101,43 +101,23 @@ public enum GitTransfer {
                                            "id_rsa", "id_ed25519", "id_ecdsa"]
     private static let secretSuffixes = [".pem", ".key", ".p12", ".keystore"]
 
-    /// A bundle carries the history even if a later commit removed the private file.
-    public static func checkTransferPath(_ path: String, commit: @autoclosure () -> String) throws {
-        if GitSnapshot.isPrivate(path) {
-            throw Failure.refused("Can’t send \(path) in commit \(commit().prefix(9)). Pre never sends .pre files, even if a later commit deletes them.")
-        }
+    public static func privateFile(_ path: String, commit: String) -> Failure {
+        .refused("Can’t send \(path) in commit \(commit.prefix(9)). Pre never sends .pre files, even if a later commit deletes them.")
     }
 
-    /// Every version of a likely secret that sending `baseline` would add to what the host has in
-    /// `haves`: each commit is checked, so files deleted or renamed later are found too. Throws
-    /// when the history can't be read in full.
-    public static func outgoingSecrets(_ baseline: GitBaseline, excluding haves: [CommitID], root: URL) async throws -> [SecretFinding] {
-        let r = root.path, git = GitSnapshot.runner
-        let known = try await knownCommits(haves, root: root)
-        let revisions = Data(([baseline.snapshot.value] + known.map { "^" + $0 }).joined(separator: "\n").utf8 + [0x0A])
-        let names = (secretNames.sorted() + [".env.*"] + secretSuffixes.map { "*" + $0 }).map { ":(icase,glob)**/" + $0 }
-        // `-c` lists what a merge itself changed; what it took from a parent is found there.
-        let output = try await git.data(["--no-literal-pathspecs", "--no-replace-objects", "-c", "log.showRoot=true", "log", "--stdin",
-                                         "--full-history", "-c", "--raw", "--no-abbrev", "--no-renames", "--no-ext-diff", "-z",
-                                         "--format=commit:%H", "--"] + names + [":(glob)**/.pre/**", ":(glob)**/.pre"], in: r, stdin: revisions)
-        var fields = output.split(separator: 0).map { String(decoding: $0, as: UTF8.self).drop { $0 == "\n" } }.filter { !$0.isEmpty }.makeIterator()
-        var found = SecretFindings(baseline)
-        var commit = ""
-        while let field = fields.next() {
-            if field.hasPrefix("commit:") {
-                commit = String(field.dropFirst("commit:".count))
-            } else if field.hasPrefix(":"), let path = fields.next() {
-                // `:<modes> <hashes> <status>`, with one more of each per extra parent. The new hash is last.
-                guard let blob = field.split(separator: " ").dropLast().last else { throw Failure.git("git log: unreadable output") }
-                if !blob.allSatisfy({ $0 == "0" }) {
-                    try checkTransferPath(String(path), commit: commit)
-                    found.add(String(path), blob: String(blob), commit: commit)
-                }
-            } else {
-                throw Failure.git("git log: unreadable output")
-            }
-        }
-        return found.list
+    /// Walk every outgoing branch, comparing merges to their first parent. A later deletion
+    /// doesn't remove the original file from a bundle.
+    private static func checkPrivateFiles(_ revisions: Data, in root: String) async throws {
+        let output = try await GitSnapshot.runner.data([
+            "--no-literal-pathspecs", "--no-replace-objects", "-c", "log.showRoot=true", "log", "--stdin",
+            "--full-history", "--diff-merges=first-parent", "--no-renames", "--diff-filter=AMT",
+            "--name-only", "-z", "--format=%H", "-1", "--", ":(glob)**/.pre/**", ":(glob)**/.pre"
+        ], in: root, stdin: revisions)
+        guard !output.isEmpty else { return }
+        let fields = output.split(separator: 0)
+        guard fields.count >= 2 else { throw Failure.git("Can’t check outgoing history for .pre files.") }
+        throw privateFile(String(decoding: fields[1].drop { $0 == 10 }, as: UTF8.self),
+                          commit: String(decoding: fields[0], as: UTF8.self))
     }
 
     /// Those of `haves` this repository also has.
@@ -264,7 +244,8 @@ public enum GitTransfer {
         let file = FileManager.default.temporaryDirectory.appending(path: "pre-\(UUID().uuidString).bundle")
         defer { try? FileManager.default.removeItem(at: file) }
         let revisions = Data(([GitBaseline.snapshotRef(baseline.snapshot)] + known).joined(separator: "\n").utf8 + [0x0A])
-        _ = try await git.data(["bundle", "create", "--quiet", file.path, "--stdin"], in: r, stdin: revisions)
+        try await checkPrivateFiles(revisions, in: r)
+        _ = try await git.data(["--no-replace-objects", "bundle", "create", "--quiet", file.path, "--stdin"], in: r, stdin: revisions)
         return try Data(contentsOf: file)
     }
 

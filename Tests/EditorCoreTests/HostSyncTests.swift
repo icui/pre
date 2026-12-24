@@ -115,7 +115,6 @@ import Testing
             case .initialize: "initialize"
             case .approve(let preview): "approve " + preview.untracked.joined(separator: " ")
             case .files(let files): "files " + files.joined(separator: " ")
-            case .secrets(let findings): "secrets " + findings.map(\.version.path).joined(separator: " ")
             case .hostChanges(let changes, _, let isPaused):
                 "host " + changes.files.map { $0.path + ($0.isConflict ? "!" : "") }.joined(separator: " ") + (isPaused ? " paused" : "")
             }
@@ -481,19 +480,15 @@ import Testing
         _ = try await s.run()
         #expect(s.asked.count == asked)
 
-        // Staging isn't consent for a likely secret.
+        // Staging a skipped file makes it part of the Git snapshot.
         try await s.git("add", ".env")
-        s.answer { if case .secrets = $0 { nil } else { [] } }
-        #expect(try await s.isPaused())
-        #expect(s.asked.last == "secrets .env")
-        #expect(try await !s.hostHas("A=held\n"))
-        try await s.git("rm", "--quiet", "--cached", ".env")
-
-        // The host menu can still allow it.
-        s.answer { if case .files = $0 { [".env"] } else { nil } }
-        #expect(try await s.sync.reviewHeldFiles(s.repo, on: s.host))
         _ = try await s.run()
-        #expect(read(path + "/.env") == "A=held\n" && s.record.held.isEmpty)
+        #expect(s.asked.count == asked && s.record.held.isEmpty)
+        #expect(read(path + "/.env") == "A=held\n")
+
+        try s.write("A=updated\n", ".env")
+        let copy = try await s.run(.terminal, .newWorktree)
+        #expect(s.asked.count == asked && read(copy.path + "/.env") == "A=updated\n")
     }
 
     @Test func privateHistoryBlocksSyncAndNewWorktree() async throws {
@@ -521,77 +516,24 @@ import Testing
         #expect(try await !s.hostHas("private contents"))
     }
 
-    @Test func secretsInHistoryStopTheTransfer() async throws {
-        let s = try await Setup(files: ["a.txt": "a\n"])
+    @Test func privateFileAddedByMergeBlocksInitialTransfer() async throws {
+        let s = try await Setup(files: ["a.txt": "initial"])
         defer { s.end() }
-        s.answer { _ in [] }
-        let path = try await s.run().path
-        try s.write("KEY=1\n", "config/.ENV")
-        try await s.git("add", "-A")
-        try await s.git("commit", "--quiet", "-m", "oops")
-        let commit = try await s.git("rev-parse", "HEAD")
-        try await s.git("rm", "--quiet", "config/.ENV")
-        try s.write("a2\n", "a.txt")
-        try await s.git("commit", "--quiet", "-am", "remove it")
-
-        var found: [SecretFinding] = []
-        s.answer { if case .secrets(let list) = $0 { found = list; return nil } else { return [] } }
-        #expect(try await s.isPaused())
-        #expect(found.map(\.version.path) == ["config/.ENV"] && found.first?.commits == [commit] && found.first?.isCurrent == false)
-        // Sync Now and a new worktree are held to the same.
-        #expect(await s.sync.syncNow(s.repo, on: s.host) == nil)
-        await #expect(throws: HostSync.Paused.self) { _ = try await s.run(.task("Build"), .newWorktree) }
-        #expect(s.asked.suffix(3).allSatisfy { $0 == "secrets config/.ENV" } && s.record.pending != nil)
-        #expect(try await !s.hostHas("KEY=1\n"))
-        #expect(read(path + "/a.txt") == "a\n")
-
-        s.answer { _ in [] }
-        _ = try await s.run()
-        #expect(read(path + "/a.txt") == "a2\n" && s.record.pending == nil)
-        // Agreed to for that version only.
-        try s.write("KEY=2\n", "config/.ENV")
-        try await s.git("add", "-A")
-        s.answer { if case .secrets = $0 { nil } else { [] } }
-        #expect(try await s.isPaused())
-        #expect(try await !s.hostHas("KEY=2\n"))
-
-        // A terminal in a new worktree has no folder to fall back on, so it asks too.
-        let asked = s.asked.count
-        await #expect(throws: HostSync.Paused.self) { _ = try await s.run(.terminal, .newWorktree) }
-        #expect(s.asked.count == asked + 1 && s.asked.last == "secrets config/.ENV")
-        s.answer { _ in [] }
-        let copy = try await s.run(.terminal, .newWorktree)
-        #expect(copy.path != path && read(copy.path + "/config/.ENV") == "KEY=2\n" && s.record.pending == nil)
-
-        // Approving a staged version doesn't cover the next edit, staged or only saved.
-        try s.write("KEY=3\n", "config/.ENV")
-        s.answer { if case .secrets = $0 { nil } else { [] } }
-        #expect(try await s.isPaused())
-        #expect(try await !s.hostHas("KEY=3\n"))
-    }
-
-    @Test func mergesDontHideSecrets() async throws {
-        let s = try await Setup(files: ["a.txt": "a\n"])
-        defer { s.end() }
-        let start = try CommitID(try await s.git("rev-parse", "HEAD"))
         try await s.git("switch", "--quiet", "-c", "side")
-        try s.write("side\n", "server.pem")
+        try s.write("side", "side.txt")
         try await s.git("add", "-A")
-        try await s.git("commit", "--quiet", "-m", "side")
+        try await s.git("commit", "-qm", "side")
         try await s.git("switch", "--quiet", "main")
-        try s.write("main\n", "a.txt")
-        try await s.git("commit", "--quiet", "-am", "main")
-        try await s.git("merge", "--quiet", "--no-commit", "side")
-        try s.write("only in the merge\n", "id_rsa")
-        try await s.git("rm", "--quiet", "--cached", "server.pem")
-        try await s.git("add", "id_rsa")
-        try await s.git("commit", "--quiet", "-m", "merge")
-        try FileManager.default.removeItem(at: s.repo.appending(path: "server.pem"))
+        try await s.git("merge", "--quiet", "--no-ff", "--no-commit", "side")
+        try s.write("private", "sub/.pre/chat")
+        try await s.git("add", "-f", "sub/.pre/chat")
+        try await s.git("commit", "-qm", "merge")
         let preview = try await GitTransfer.preview(workspace: s.repo)
         let baseline = try await GitTransfer.capture(preview)
-        let all = try await GitTransfer.outgoingSecrets(baseline, excluding: [start], root: s.repo)
-        #expect(Set(all.map(\.version.path)) == ["server.pem", "id_rsa"])
-        #expect(try await GitTransfer.outgoingSecrets(baseline, excluding: [try #require(baseline.head)], root: s.repo).isEmpty)
+        let head = try #require(baseline.head)
+        await #expect(throws: GitTransfer.privateFile("sub/.pre/chat", commit: head.value)) {
+            _ = try await GitTransfer.bundle(baseline, excluding: [], root: s.repo)
+        }
     }
 
     @Test func syncOnSaveCombinesRapidSavesAndWaitsForReconnect() async throws {
@@ -723,7 +665,7 @@ import Testing
         #expect(s.backend.opens - opensBefore == 1 && s.record.pending?.contains("Permission denied") == true)
     }
 
-    @Test func backgroundSyncHandlesLockUntrackedAndSecretsQuietly() async throws {
+    @Test func backgroundSyncHandlesLockUntrackedAndCommittedHistory() async throws {
         let s = try await Setup(files: ["a.txt": "a0\n"])
         defer { s.end() }
         s.answer { _ in [] }
@@ -750,7 +692,7 @@ import Testing
         try await s.waitUntil { read(path + "/a.txt") == "a2\n" && s.record.pending == nil }
         #expect(read(path + "/a.txt") == "a2\n" && s.record.pending == nil)
 
-        // A secret in history stops background sync without uploading any blob or prompting.
+        // Sync approval includes files deleted in later commits, even with a secret-like name.
         try s.write("BG_SECRET=1\n", ".env")
         try await s.git("add", ".env")
         try await s.git("commit", "--quiet", "-m", "secret")
@@ -758,8 +700,8 @@ import Testing
         try s.write("a3\n", "a.txt")
         try await s.git("commit", "--quiet", "-am", "drop secret")
         s.sync.noteSaved(in: s.repo, savedPaths: ["a.txt"], on: s.host)
-        try await s.waitUntil { s.record.pending != nil }
-        #expect(try await !s.hostHas("BG_SECRET=1\n"))
-        #expect(read(path + "/a.txt") == "a2\n" && s.asked.count == askedBefore)
+        try await s.waitUntil { read(path + "/a.txt") == "a3\n" && s.sync.activity[s.host.id] == nil }
+        #expect(try await s.hostHas("BG_SECRET=1\n"))
+        #expect(read(path + "/a.txt") == "a3\n" && s.asked.count == askedBefore && s.record.pending == nil)
     }
 }

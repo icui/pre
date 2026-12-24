@@ -234,7 +234,6 @@ enum RemoteBuildProbe {
         case .initialize: "initialize"
         case .approve(let preview): "approve:" + preview.untracked.joined(separator: ",")
         case .files(let files): "files:" + files.joined(separator: ",")
-        case .secrets(let findings): "secrets:" + findings.map(\.version.path).joined(separator: ",")
         case .hostChanges(let changes, _, let isPaused):
             "hostChanges:" + changes.files.map { $0.path + ($0.isConflict ? "!" : "") }.joined(separator: ",") + (isPaused ? " paused" : "")
         }
