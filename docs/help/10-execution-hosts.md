@@ -67,13 +67,11 @@ The first time, Pre shows what goes to that host and asks. After that it doesn't
 
 The first time you sync to a host, Pre asks where to keep synced folders there, for example `~/synced`, where `~` is your home folder on that host. If another host already has a location, Pre fills it in as a suggestion. Each project gets its own folder inside: `~/synced/app`. A worktree's folder also starts with the project's name, such as `~/synced/app-topic`. You can change this project's **Folder name** in the same question.
 
-To change a host's location, edit **Synced folders** under that host in **Settings → Hosts** (on iPad, in **Hosts**). Projects you already sync stay where they are.
+To change a host's location, edit **Synced folders** under that host in **Settings → Hosts** (on iPad, in **Hosts**). Projects you already sync stay where they are until you [move them](#move-the-synced-folder).
 
 For later projects on that host the question shows the folder Pre will use. Edit it to put that project somewhere else.
 
 **Use a folder that's only for syncing, not one that holds an existing workspace.** Pre keeps it matching your files. It refuses a folder that already has files in it, or one inside a Git repository, and suggests a free name such as `~/synced/app-2`.
-
-To move a project's synced folder, [remove it](#remove-the-synced-folder) and sync again. Pre asks for the folder again.
 
 ### Files changed on the host
 
@@ -114,6 +112,12 @@ Pre refuses, with the reason, a repository it can't send faithfully: unresolved 
 - `~/.pre/projects/` holds the Git data behind them. Leave it alone. A version nothing uses is removed after a week.
 
 The folder is a detached, locked checkout, so your branch names stay free. If you delete the synced folder, the next sync makes it again.
+
+### Move the synced folder
+
+Choose **Move Synced Folder…** in the title bar's host menu (on iPad, **Workspace (⋯)**), enter the new folder and choose **Move**. Pre suggests a place in the host's current **Synced folders** location. Everything in the folder goes along, including edits made on the host and build caches, and nothing is sent again. Some build tools remember full paths and may need a clean build afterwards.
+
+Stop the folder's tasks and close its terminals first. The new place must be on the same disk. To use another disk, [retrieve any changes](05-git.md#retrieve-changes) you want to keep, remove the synced folder and sync again.
 
 ### Remove the synced folder
 

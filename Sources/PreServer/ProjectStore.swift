@@ -98,13 +98,15 @@ final class ProjectStore {
 
     // MARK: Placing the synced folder
 
-    /// Whether this workspace's synced folder can be `requested`. Never takes over a folder with
-    /// anything in it, or one inside someone's repository.
-    func check(folder requested: String, for workspace: Identity<Workspace>) async throws -> HostFolderCheck {
+    /// Whether this workspace's synced folder can be `requested`, or be moved there. Never takes over
+    /// a folder with anything in it, or one inside someone's repository.
+    func check(folder requested: String, moving: Bool = false, for workspace: Identity<Workspace>) async throws -> HostFolderCheck {
         func refuse(_ problem: String, _ suggestion: String? = nil) -> HostFolderCheck { .init(problem: problem, suggestion: suggestion) }
         guard let path = resolve(requested) else { return refuse("Enter a full path, such as ~/synced/app.") }
-        if try checkout(workspace) != nil, let current = try manager(workspace).syncedFolder {
-            return current.path == path ? .init() : refuse("This workspace already syncs to \(current.path) on this host.", current.path)
+        let current = try checkout(workspace) == nil ? nil : manager(workspace).syncedFolder
+        if let current {
+            if current.path == path { return .init() }
+            if !moving { return refuse("This workspace already syncs to \(current.path) on this host.", current.path) }
         }
         guard path != "/", path != home, !(home + "/").hasPrefix(path + "/") else { return refuse("Choose a folder inside your home folder or another disk, not one that holds it.") }
         guard path != home + "/.pre", !path.hasPrefix(home + "/.pre/") else { return refuse("Pre keeps its own files in ~/.pre. Choose another folder.") }
@@ -115,6 +117,9 @@ final class ProjectStore {
             return parent == path ? refuse("There’s already a file at \(requested).", freeFolder(like: requested)) : refuse("\(parent) isn’t a folder.")
         }
         guard access(parent, W_OK | X_OK) == 0 else { return refuse("Your account can’t write in \(parent).") }
+        if moving, let current, !Self.shareDisk(parent, current.path) {
+            return refuse("\(requested) is on another disk. A synced folder can only move within its own disk. To put it there, remove it and sync again.")
+        }
         if parent == path, (try? FileManager.default.contentsOfDirectory(atPath: path))?.isEmpty != true {
             return refuse("\(requested) already has files in it. Choose a new folder that’s only for syncing.", freeFolder(like: requested))
         }
@@ -122,6 +127,12 @@ final class ProjectStore {
             return refuse("\(requested) is inside the Git repository \(root). Choose a folder that’s only for syncing.")
         }
         return .init()
+    }
+
+    /// Whether one can be renamed into the other.
+    private static func shareDisk(_ a: String, _ b: String) -> Bool {
+        var first = stat(), second = stat()
+        return lstat(a, &first) == 0 && lstat(b, &second) == 0 && first.st_dev == second.st_dev
     }
 
     /// The canonical path for `/…` or `~/…`, following links in the part that exists.
@@ -404,6 +415,29 @@ final class ProjectStore {
             try noteUse(of: snapshot, workspace)
             return SyncedFolder(worktree: place, path: record.path, baseline: snapshot, updated: updated, changes: kept?.changes,
                                 hostPaths: kept?.paths.sorted() ?? [])
+        }
+    }
+
+    /// Move the synced folder to `requested` as it is. The caller runs it in turn with syncs.
+    func moveSyncedFolder(to requested: String, host: Identity<ExecutionHost>, in workspace: Identity<Workspace>) async throws -> SyncedFolder {
+        try await mapped {
+            let manager = try manager(workspace)
+            guard let record = manager.syncedFolder else { throw ServerFailure.git(message: "The synced folder is no longer there.") }
+            if let problem = try await check(folder: requested, moving: true, for: workspace).problem {
+                throw ServerFailure.folderUnavailable(message: problem)
+            }
+            guard let path = resolve(requested) else { throw ServerFailure.folderUnavailable(message: "Choose another folder.") }
+            if path != record.path {
+                try FileManager.default.createDirectory(atPath: (path as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
+                do { try await manager.move(record.id, to: path) } catch ManagedWorktreeError.inUse {
+                    throw ServerFailure.folderUnavailable(message: "The synced folder is in use. Stop its tasks and close its terminals first.")
+                }
+                if var metadata = metadata(workspace) {
+                    metadata.folder = path
+                    try save(metadata, workspace)
+                }
+            }
+            return SyncedFolder(worktree: try worktree(record, host: host), path: path, baseline: record.baseline.snapshot)
         }
     }
 

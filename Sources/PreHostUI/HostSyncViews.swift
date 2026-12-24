@@ -45,6 +45,12 @@ private struct HostSyncReviewPresenter: ViewModifier {
                         Button("OK") {}
                     } message: { Text(sync.removalProblem ?? "") }
             }
+            .background {
+                Color.clear
+                    .alert("Couldn’t Move the Synced Folder", isPresented: Binding(get: { sync.moveProblem != nil }, set: { if !$0 { sync.moveProblem = nil } })) {
+                        Button("OK") {}
+                    } message: { Text(sync.moveProblem ?? "") }
+            }
     }
 }
 
@@ -95,6 +101,7 @@ struct HostSyncReviewSheet: View {
         case .approve(let preview, _): "Keep \(preview.root.lastPathComponent) Synced to \(review.host)?"
         case .files: "New Files Not Sent to \(review.host)"
         case .hostChanges: "Files Changed on \(review.host)"
+        case .move: "Move the Synced Folder on \(review.host)"
         }
     }
 
@@ -110,6 +117,7 @@ struct HostSyncReviewSheet: View {
         case .files where review.task != nil: review.selected.isEmpty ? "Skip and Run" : "Send Selected and Run"
         case .files: "Allow Selected"
         case .hostChanges: ""
+        case .move: "Move"
         }
     }
 
@@ -121,6 +129,7 @@ struct HostSyncReviewSheet: View {
     private var canContinue: Bool {
         if case .files = review.kind, review.task == nil { return !review.selected.isEmpty }
         if case .approve = review.kind { return review.chosenFolder != nil }
+        if case .move(let path, let typed) = review.kind { return review.chosenFolder.map { $0 != path && $0 != typed } ?? false }
         return true
     }
 
@@ -129,6 +138,7 @@ struct HostSyncReviewSheet: View {
         case .initialize:
             text("Hosts get Git copies of a project, never folders. Initialize Git here to continue. Nothing is committed.")
         case .approve(let preview, let summary): approval(preview, summary)
+        case .move(let path, _): move(from: path)
         case .files(let files):
             text(review.task.map { "“\($0)” won’t see these files unless you allow them. Selected files keep syncing as they change. You can allow skipped files later from the host menu." }
                  ?? "Allowed files are sent from now on, as they change.")
@@ -147,6 +157,15 @@ struct HostSyncReviewSheet: View {
                  : "Retrieve Changes brings the host’s versions here. Replacing the selected files discards the host’s versions; files that aren’t on this device are deleted there.")
             Text(path).font(.caption.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
         }
+    }
+
+    @ViewBuilder private func move(from path: String) -> some View {
+        text("Everything in it goes along, including edits made there and build caches. Nothing is sent again. Some build tools remember full paths and may need a clean build.")
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Now at").fontWeight(.medium)
+            Text(path).font(.callout.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
+        }
+        folderChoice
     }
 
     @ViewBuilder private func approval(_ preview: GitTransfer.Preview, _ summary: GitTransfer.Summary) -> some View {
@@ -169,9 +188,14 @@ struct HostSyncReviewSheet: View {
     private static let settingsPlace = "Settings › Hosts"
     #endif
 
+    private var folderTitle: String {
+        if case .move = review.kind { return "Move to" }
+        return review.asksForLocation ? "Keep synced folders on \(review.host) in" : "Folder on \(review.host)"
+    }
+
     private var folderChoice: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(review.asksForLocation ? "Keep synced folders on \(review.host) in" : "Folder on \(review.host)").fontWeight(.medium)
+            Text(folderTitle).fontWeight(.medium)
             folderField("Folder", $review.folder, prompt: "~/synced", id: "PreSyncedFolderField")
             if review.asksForLocation {
                 text("Every project you sync to \(review.host) gets a folder here. You can change it in \(Self.settingsPlace).")
@@ -366,6 +390,7 @@ public struct HostSyncMenu: View {
             Button(record.held.count == 1 ? "1 File Not Sent…" : "\(record.held.count) Files Not Sent…", action: reviewFiles).disabled(busy != nil)
         }
         if record.synced != nil {
+            Button("Move Synced Folder…") { Task { await sync.move(root, on: host) } }.disabled(busy != nil)
             Button("Remove Synced Folder…", role: .destructive) { Task { await sync.askToRemove(root, from: host) } }.disabled(busy != nil)
         }
     }

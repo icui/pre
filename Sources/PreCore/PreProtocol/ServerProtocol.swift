@@ -11,7 +11,7 @@ import Foundation
 /// Raise `version` with every other change to the wire or its meaning, optional fields included:
 /// a client works through a busy owner from another release when the versions match.
 public enum ServerProtocol {
-    public static let version = 21
+    public static let version = 22
     public static let serverVersion = "0.5.0-dev"
     /// Largest `upload` chunk, so every line stays under the owner's 4 MB limit.
     public static let maxChunk = 1024 * 1024
@@ -83,8 +83,9 @@ public struct ServerRequest: Codable, Equatable, Sendable {
         /// upload, the repository must already hold the baseline's commits. `folder` is where the person
         /// put the synced folder (`folderUnavailable` when it can't go there); worktrees go beside it.
         case importSnapshot(transfer: UUID, baseline: GitBaseline, size: Int, folder: String)
-        /// Whether this workspace's synced folder can be `path` (`/…` or `~/…`). Makes nothing.
-        case checkFolder(path: String)
+        /// Whether this workspace's synced folder can be `path` (`/…` or `~/…`), or with `moving`,
+        /// whether the one it has can go there. Makes nothing.
+        case checkFolder(path: String, moving: Bool = false)
         /// Rebuild an imported baseline's HEAD, staged state and working files in an isolated
         /// checkout for `worktree`, and verify them before replying `prepared`.
         // STEP 8 (remote chats): kept on purpose, no caller in the apps yet. Revisit when remote chats are built.
@@ -97,6 +98,9 @@ public struct ServerRequest: Codable, Equatable, Sendable {
         /// exactly those versions. Nothing is written after a commit or branch switch there, or
         /// when HEAD or `branch` (the client's) changed while a file differs on both sides.
         case syncFolder(host: Identity<ExecutionHost>, snapshot: CommitID, branch: String?, replacing: HostReplacement)
+        /// Move the workspace's synced folder to `folder` on the same disk, with everything in it.
+        /// Refused while anything uses it (reply `syncedFolder`).
+        case moveSyncedFolder(host: Identity<ExecutionHost>, folder: String)
         /// Start a noninteractive task in a verified managed worktree. Unless it was just synced or
         /// prepared, the host captures its current state as the starting revision.
         case start(worktree: Worktree, task: RemoteTaskSpec)

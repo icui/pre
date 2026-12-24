@@ -389,9 +389,9 @@ public final class HostConnection {
         return HostTransferReport(bytes: bundle.count, project: host)
     }
 
-    /// Whether this workspace's synced folder can be `path`.
-    public func checkFolder(_ path: String) async throws -> HostFolderCheck {
-        guard case .folderCheck(let check) = try await call(.checkFolder(path: path)) else { throw HostConnectionError.unexpected("checkFolder") }
+    /// Whether this workspace's synced folder can be `path`, or be moved there.
+    public func checkFolder(_ path: String, moving: Bool = false) async throws -> HostFolderCheck {
+        guard case .folderCheck(let check) = try await call(.checkFolder(path: path, moving: moving)) else { throw HostConnectionError.unexpected("checkFolder") }
         return check
     }
 
@@ -420,6 +420,14 @@ public final class HostConnection {
             throw HostConnectionError.unexpected("syncFolder")
         }
         return folder
+    }
+
+    /// Move the synced folder to `folder` with everything in it.
+    public func moveSyncedFolder(host: UUID, to folder: String) async throws -> SyncedFolder {
+        guard case .syncedFolder(let moved?) = try await performOnce(.moveSyncedFolder(host: Identity(host), folder: folder)) else {
+            throw HostConnectionError.unexpected("moveSyncedFolder")
+        }
+        return moved
     }
 
     /// Start a noninteractive task in a verified worktree on the host. A lost start reply is

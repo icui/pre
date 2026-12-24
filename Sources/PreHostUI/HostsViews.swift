@@ -62,7 +62,7 @@ private struct SyncedFoldersField: View {
             .onDisappear(perform: apply)
             .accessibilityIdentifier("PreSyncedFoldersField_\(host.name)")
         if isInvalid { Text("Start with ~/ or /, such as ~/synced.").font(.caption).foregroundStyle(.red) }
-        Text("New projects each get a folder here, such as \(ExecutionHostList.folder(draft.text) ?? "~/synced")/app. Projects you already sync stay where they are.")
+        Text("New projects each get a folder here, such as \(ExecutionHostList.folder(draft.text) ?? "~/synced")/app. To move one you already sync, choose Move Synced Folder… in its host menu.")
             .font(.caption)
             .foregroundStyle(.secondary)
     }

@@ -15,7 +15,7 @@ public struct RunWorktree: Codable, Equatable, Hashable, Sendable, Identifiable 
     public let id: String
     /// The registered project it was made for. A copy of another project is never touched.
     public let project: UUID
-    public let path: String
+    public internal(set) var path: String
     /// Where the record and lock are, without their extensions: `<this>.json` and `<this>.lock`.
     public let state: String
     /// HEAD, the staged state and the working files (with the approved unsaved text) when the worktree was made or last refreshed.
@@ -344,6 +344,23 @@ public struct ManagedWorktrees: Sendable {
         _ = try await git.data(["worktree", "remove", "--force", "--force", "--", record.path], in: checkout)
         guard !WorktreeFiles.exists(record.path) else { throw ManagedWorktreeError.refused("Git left files in \(record.path).") }
         await forget(record)
+    }
+
+    /// Move the worktree with all its files to `path`, on the same disk, where nothing or an empty
+    /// folder is. Refused while anything uses it.
+    public func move(_ id: String, to path: String) async throws {
+        let (record, lease) = try takeAlone(id)
+        defer { withExtendedLifetime(lease) {} }
+        try await verify(record)
+        // Git would move it into a folder that exists. `rmdir` refuses one that isn't empty.
+        rmdir(path)
+        guard !WorktreeFiles.exists(path) else { throw ManagedWorktreeError.refused("There’s already something at \(path).") }
+        // Forced twice: it's locked.
+        _ = try await git.data(["worktree", "move", "--force", "--force", "--", record.path, path], in: checkout)
+        // `update` finds a record only while its folder is where it says.
+        guard var moved = Self.read(id, in: container) else { throw ManagedWorktreeError.unknown(id) }
+        moved.path = path
+        try Self.write(moved)
     }
 
     /// The record, read again once nothing else can use the worktree.

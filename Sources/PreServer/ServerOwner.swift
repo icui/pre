@@ -315,8 +315,8 @@ public final class ServerOwner {
         case .importSnapshot(let transfer, let baseline, let size, let folder):
             return .project(try await store.importSnapshot(transfer, baseline: baseline, size: size, folder: folder,
                                                            in: workspace, keeping: Set(checkouts.keys.map(\.value))))
-        case .checkFolder(let path):
-            return .folderCheck(try await store.check(folder: path, for: workspace))
+        case .checkFolder(let path, let moving):
+            return .folderCheck(try await store.check(folder: path, moving: moving, for: workspace))
         // STEP 8 (remote chats): kept on purpose, no caller in the apps yet. Revisit when remote chats are built.
         // `startTask` starts from this checkout's snapshot, which is stale once a chat edits the copy: have it capture then.
         case .prepare(let worktree, let snapshot):
@@ -330,18 +330,19 @@ public final class ServerOwner {
         case .syncedFolder(let host):
             return .syncedFolder(try await store.syncedFolder(host: host, in: workspace))
         case .syncFolder(let host, let snapshot, let branch, let replacing):
-            // One at a time: each compares the folder with what the one before wrote.
-            let previous = syncing[workspace]
-            let work = Task {
-                _ = await previous?.result
-                return try await self.store.sync(snapshot, branch: branch, host: host, replacing: replacing, in: workspace)
+            let folder = try await inTurn(workspace) {
+                try await self.store.sync(snapshot, branch: branch, host: host, replacing: replacing, in: workspace)
             }
-            syncing[workspace] = work
-            defer { if syncing[workspace] == work { syncing[workspace] = nil } }
-            let folder = try await work.value
             // A task in a folder with host changes starts from those too, so it's captured then.
             checkouts[folder.worktree.id] = folder.changes == nil
                 ? Checkout(path: folder.path, snapshot: snapshot, tree: folder.worktree) : nil
+            return .syncedFolder(folder)
+        case .moveSyncedFolder(let host, let requested):
+            let folder = try await inTurn(workspace) {
+                try await self.store.moveSyncedFolder(to: requested, host: host, in: workspace)
+            }
+            // The next task finds its new place and captures it.
+            checkouts[folder.worktree.id] = nil
             return .syncedFolder(folder)
         case .start(let worktree, let task):
             guard worktree.workspace == workspace else { throw ServerFailure.wrongWorkspace }
@@ -364,6 +365,19 @@ public final class ServerOwner {
         default:
             throw ServerFailure.invalidRequest(message: "not a Git operation")
         }
+    }
+
+    /// Change a workspace's synced folder one request at a time: each sync compares it with what the
+    /// one before wrote, where that left it.
+    private func inTurn(_ workspace: Identity<Workspace>, _ body: @escaping () async throws -> SyncedFolder) async throws -> SyncedFolder {
+        let previous = syncing[workspace]
+        let work = Task {
+            _ = await previous?.result
+            return try await body()
+        }
+        syncing[workspace] = work
+        defer { if syncing[workspace] == work { syncing[workspace] = nil } }
+        return try await work.value
     }
 
     /// A worktree that was removed takes no new runs. One that already
@@ -414,7 +428,7 @@ public final class ServerOwner {
         case .startDirectoryTerminal(let directory, let columns, let rows):
             let info = try startDirectoryTerminal(try hostFolder(directory), in: workspace, columns: columns, rows: rows)
             return .run(info: info)
-        case .beginClone, .haves, .checkFolder, .importSnapshot, .prepare, .syncedFolder, .syncFolder, .start,
+        case .beginClone, .haves, .checkFolder, .importSnapshot, .prepare, .syncedFolder, .syncFolder, .moveSyncedFolder, .start,
              .startTerminal, .worktrees, .reviewWorktree, .removeWorktree:
             throw ServerFailure.invalidRequest(message: "not a synchronous operation")
         case .runs:
@@ -814,7 +828,7 @@ public final class ServerOwner {
 extension ServerRequest.Operation {
     var recordsOutcome: Bool {
         switch self {
-        case .upload, .importSnapshot, .prepare, .syncFolder, .start, .startTerminal, .startDirectoryTerminal, .stop, .removeWorktree: true
+        case .upload, .importSnapshot, .prepare, .syncFolder, .moveSyncedFolder, .start, .startTerminal, .startDirectoryTerminal, .stop, .removeWorktree: true
         default: false
         }
     }
@@ -822,7 +836,7 @@ extension ServerRequest.Operation {
     /// Operations that run Git and reply asynchronously.
     var isGitOperation: Bool {
         switch self {
-        case .beginClone, .haves, .checkFolder, .importSnapshot, .prepare, .syncedFolder, .syncFolder, .start, .startTerminal,
+        case .beginClone, .haves, .checkFolder, .importSnapshot, .prepare, .syncedFolder, .syncFolder, .moveSyncedFolder, .start, .startTerminal,
              .worktrees, .reviewWorktree, .removeWorktree: true
         default: false
         }

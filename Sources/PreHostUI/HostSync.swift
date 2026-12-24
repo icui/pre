@@ -16,6 +16,8 @@ public final class HostSyncReview: ObservableObject, Identifiable {
         case files([String])
         /// `isPaused`: nothing is synced until these are replaced.
         case hostChanges(HostChanges, path: String, isPaused: Bool)
+        /// Where to move the synced folder that's at `path` now, chosen as `typed`.
+        case move(path: String, typed: String?)
     }
 
     public let kind: Kind
@@ -24,7 +26,7 @@ public final class HostSyncReview: ObservableObject, Identifiable {
     public let task: String?
     @Published public var selected: Set<String> = []
     /// For `approve`: where synced folders go on this host while `asksForLocation`, else this
-    /// project's own folder.
+    /// project's own folder. For `move`: its new place.
     @Published public var folder = ""
     public internal(set) var asksForLocation = false
     /// This project's folder inside the location, while `asksForLocation`.
@@ -167,6 +169,8 @@ public final class HostSync: ObservableObject {
     @Published public var removal: HostSyncRemoval?
     /// Why the synced folder couldn't be removed.
     @Published public var removalProblem: String?
+    /// Why the synced folder couldn't be moved.
+    @Published public var moveProblem: String?
     /// What's happening now, by host.
     @Published public private(set) var activity: [UUID: String] = [:]
     @Published private var store: HostSyncStore
@@ -548,17 +552,71 @@ public final class HostSync: ObservableObject {
         do {
             let root = try await git.repositoryRoot(workspace)
             guard let project = HostProjectIDs.known(for: root, in: projectsURL) else { return }
-            let list = try await HostWorktreeSource(host: host, backend: hosts.backend) { project }.list()
-            guard let folder = list.first(where: \.isSyncedFolder) else {
+            guard let folder = try await idleFolder(of: project, on: host) else {
                 // Already gone there. Forget it here too.
                 return try await removeSyncedFolder(of: project, on: host)
             }
-            if let problem = folder.problem { throw GitSnapshot.Failure.refused("\(problem) \(folder.path)") }
-            guard !folder.inUse else {
-                throw GitSnapshot.Failure.refused("It’s in use. Stop its tasks and close its terminals first. \(folder.path)")
-            }
             removal = HostSyncRemoval(project: project, folder: folder, host: host)
         } catch { removalProblem = error.localizedDescription }
+    }
+
+    /// The synced folder as it is now, or nil when it's gone. Throws the reason when it has to stay as it is.
+    private func idleFolder(of project: Identity<Workspace>, on host: ExecutionHostProfile) async throws -> ManagedWorktreeStatus? {
+        let list = try await HostWorktreeSource(host: host, backend: hosts.backend) { project }.list()
+        guard let folder = list.first(where: \.isSyncedFolder) else { return nil }
+        if let problem = folder.problem { throw GitSnapshot.Failure.refused("\(problem) \(folder.path)") }
+        guard !folder.inUse else {
+            throw GitSnapshot.Failure.refused("It’s in use. Stop its tasks and close its terminals first. \(folder.path)")
+        }
+        return folder
+    }
+
+    /// Move Synced Folder: ask where, starting from the host's location for synced folders, and move
+    /// it there with everything in it. What goes wrong is shown with the question, asked again.
+    public func move(_ workspace: URL, on host: ExecutionHostProfile) async {
+        do {
+            try await inTurn { [self] in
+                defer { activity[host.id] = nil }
+                let root = try await git.repositoryRoot(workspace)
+                guard let project = HostProjectIDs.known(for: root, in: projectsURL) else { return }
+                activity[host.id] = "Checking the folder on \(host.name)…"
+                guard let current = try await idleFolder(of: project, on: host) else {
+                    throw GitSnapshot.Failure.refused("It’s no longer on \(host.name). The next sync makes it again.")
+                }
+                let typed = store[project, host.id].folder
+                var shown = hosts.syncedFolders(on: host.id).map { $0 + "/" + (current.path as NSString).lastPathComponent }
+                    ?? typed ?? current.path
+                var problem: String?
+                while true {
+                    let review = try await ask(.move(path: current.path, typed: typed), host: host.name, task: nil, prepare: {
+                        $0.folder = shown
+                        $0.folderProblem = problem
+                    })
+                    shown = review.folder
+                    guard let folder = review.chosenFolder else {
+                        problem = "Start with ~/ or /, such as ~/synced/app."
+                        continue
+                    }
+                    do {
+                        activity[host.id] = "Moving the synced folder…"
+                        let connection = try await hosts.backend.open(host, workspace: project) { _ in }
+                        defer { connection.close() }
+                        let check = try await connection.checkFolder(folder, moving: true)
+                        if let refused = check.problem {
+                            problem = refused
+                            if let suggestion = check.suggestion { shown = suggestion }
+                            continue
+                        }
+                        _ = try await connection.moveSyncedFolder(host: host.id, to: folder)
+                    } catch {
+                        problem = error.localizedDescription
+                        continue
+                    }
+                    try update(project, host.id) { $0.folder = folder }
+                    return
+                }
+            }
+        } catch { if !Self.isDeclined(error) { moveProblem = error.localizedDescription } }
     }
 
     /// Only what the question described may be deleted: a folder that was clean then and has

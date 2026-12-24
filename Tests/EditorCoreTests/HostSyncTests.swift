@@ -107,7 +107,10 @@ import Testing
                     if let self, let review = sync.review {
                         asked.append(Self.name(review.kind))
                         if let problem = review.folderProblem { problems.append(problem) }
-                        if case .approve = review.kind, !typed.isEmpty { review.folder = typed.removeFirst() }
+                        switch review.kind {
+                        case .approve, .move: if !typed.isEmpty { review.folder = typed.removeFirst() }
+                        default: break
+                        }
                         let chosen = decide(review.kind)
                         review.selected = Set(chosen ?? [])
                         review.finish(chosen != nil)
@@ -121,6 +124,7 @@ import Testing
             switch kind {
             case .initialize: "initialize"
             case .approve(let preview, _): "approve " + preview.untracked.joined(separator: " ")
+            case .move: "move"
             case .files(let files): "files " + files.joined(separator: " ")
             case .hostChanges(let changes, _, let isPaused):
                 "host " + changes.files.map { $0.path + ($0.isConflict ? "!" : "") }.joined(separator: " ") + (isPaused ? " paused" : "")
@@ -436,6 +440,47 @@ import Testing
         try s.write("a\n", "a.txt", at: path)
         try await s.sync.removeSyncedFolder(of: project, on: s.host)
         #expect(!FileManager.default.fileExists(atPath: path) && !s.record.approved)
+    }
+
+    /// Move Synced Folder… in the host menu.
+    @Test func movingASyncedFolderKeepsEverythingInIt() async throws {
+        let s = try await Setup(files: ["a.txt": "a\n", ".gitignore": "cache\n"])
+        defer { s.end() }
+        s.answer { _ in [] }
+        let first = try await s.run()
+        try s.write("host\n", "a.txt", at: first.path)
+        try s.write("built\n", "cache/out", at: first.path)
+
+        // In use: only told why.
+        var lease: WorktreeLease? = try #require(WorktreeLease.take(on: s.projects[0] + "/worktrees/" + first.id.lowercased()))
+        await s.sync.move(s.repo, on: s.host)
+        withExtendedLifetime(lease) {}
+        lease = nil
+        #expect(s.sync.moveProblem?.contains("in use") == true && s.asked == ["approve "])
+        s.sync.moveProblem = nil
+
+        // A folder with files in it is refused, and the free name offered next is taken. An empty one will do.
+        try s.write("mine\n", "copies/app/notes.txt", at: s.home)
+        try FileManager.default.createDirectory(atPath: s.home + "/copies/app-2/", withIntermediateDirectories: true)
+        s.typed = [first.path + "/inside", "~/copies/app", "~/copies/app-2"]
+        await s.sync.move(s.repo, on: s.host)
+        let moved = s.home + "/copies/app-2"
+        #expect(s.sync.moveProblem == nil && s.problems.count == 2 && s.record.folder == "~/copies/app-2")
+        #expect(read(moved + "/a.txt") == "host\n" && read(moved + "/cache/out") == "built\n")
+        #expect(read(s.home + "/copies/app/notes.txt") == "mine\n" && !FileManager.default.fileExists(atPath: first.path))
+
+        // Later syncs use it there, as the same worktree, without asking where again.
+        try s.write("new\n", "b.txt")
+        try await s.git("add", "b.txt")
+        s.asked = []
+        let next = try await s.run(.manual)
+        #expect(next.path.hasSuffix(moved) && next.id == first.id && read(moved + "/b.txt") == "new\n" && read(moved + "/a.txt") == "host\n")
+        #expect(!s.asked.contains { $0.hasPrefix("approve") })
+
+        // Deleted there, it comes back in the new place.
+        try FileManager.default.removeItem(atPath: moved)
+        #expect(try await s.run().path.hasSuffix(moved))
+        #expect(!FileManager.default.fileExists(atPath: first.path))
     }
 
     /// Remove Synced Folder… in the host menu.
