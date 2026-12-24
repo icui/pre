@@ -33,7 +33,8 @@ Jump hosts (`ProxyJump`) are checked by your own SSH configuration, which may ad
 ## Connection problems
 
 - Lost connections and unreachable hosts are retried automatically, waiting a little longer each time, and at once when the Mac wakes or the network returns. **Cancel** stops trying; **Retry Now** skips the wait.
-- If another version of Pre Server is busy on the host (for example another copy of Pre still connected or running work), Pre leaves it alone and says what it's doing. Finish that work or disconnect the other copy, then click **Retry**. Pre never stops work to upgrade.
+- After you update Pre, running tasks and open terminals on the host usually stay available: Pre keeps using the older Pre Server while it's busy and replaces it once it's idle.
+- If the older Pre Server is too different to use, Pre leaves it alone and says what it's doing. Finish that work or disconnect the other copy of Pre, then click **Retry**. If only leftover jobs remain, you can choose **Stop Everything and Update…** instead. After you confirm, it ends every Pre task and terminal on that host, including ones started from your other devices, discards their unread results, and connects. Pre never stops work without asking.
 - A connected copy that hasn't been heard from for about 45 seconds (an iPad in the background, or one whose network dropped) no longer counts as busy. When it comes back it reconnects, and says so if the other version is now in use.
 - An idle older Pre Server is replaced automatically.
 - If installing Pre Server on the host doesn't finish in time (a slow connection), Pre stops instead of sending it again. Click **Retry** when the connection is better.

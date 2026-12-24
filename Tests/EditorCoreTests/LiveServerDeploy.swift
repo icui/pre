@@ -187,14 +187,14 @@ struct LiveServerDeploy {
         #expect(await shell(host, "test -x .pre/server/versions/\(a.release)/pre-server").outcome.isSuccess)
         log(host, "two projects on one owner; removing one left the other \(running == nil ? "connected" : "running")")
 
-        // Busy: another release finds work and leaves the owner alone.
-        let busy = await expectError { _ = try await open(host, other, stages: &stages) }
-        guard case .busy(let owner, let requested)? = busy else { Issue.record("expected busy, got \(String(describing: busy))"); return }
-        #expect(owner.release == a.release && requested == b.release && owner.pid == info.pid && owner.isBusy)
+        // Busy: another release with the same protocol version works through the running owner.
+        let shared = try await open(host, other, stages: &stages)
+        #expect(shared.info?.release == a.release && shared.info?.pid == info.pid)
+        shared.close()
         #expect(stages.contains("install \(b.release)"))
         #expect(await alive(host, info.pid))
         #expect(try await two.call(.runs) != .ok)
-        log(host, "busy mismatch refused: \(busy!.description)")
+        log(host, "busy owner used by another release")
 
         // Uncertain: a stopped owner is reported, never replaced.
         two.close()
@@ -202,11 +202,8 @@ struct LiveServerDeploy {
         if let running {
             // Finished with nobody attached: its unseen outcome still holds the owner.
             try await Task.sleep(for: .seconds(8))
-            let held = await expectError { _ = try await open(host, other, stages: &stages) }
-            guard case .busy(let owner, _)? = held, owner.unfetchedResults == 1, owner.activeRuns == 0, owner.sessions == 0 else {
-                Issue.record("expected an unseen outcome to hold the owner, got \(String(describing: held))"); return
-            }
-            let back = try await open(host, packaged, w2, stages: &stages)
+            let back = try await open(host, other, w2, stages: &stages)
+            #expect(back.info?.pid == info.pid, "an unseen outcome didn't hold the owner")
             guard case .ok = try await back.call(.stop(run: running)) else { Issue.record("not acknowledged"); return }
             back.close()
             log(host, "finished, unseen outcome held the upgrade until acknowledged")

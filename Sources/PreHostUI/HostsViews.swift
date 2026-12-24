@@ -77,10 +77,12 @@ struct HostSection: View {
     @ObservedObject var model: HostsModel
     @ObservedObject var session: HostSession
     let isSelected: Bool
-    private final class KeyLookup: ObservableObject {
-        var task: Task<Void, Never>?
+    private final class LocalState: ObservableObject {
+        var keyLookup: Task<Void, Never>?
+        /// The owner whose job counts the dialog shows; only that much work is stopped.
+        @Published var stopping: OwnerStatus?
     }
-    @StateObject private var keyLookup = KeyLookup()
+    @StateObject private var local = LocalState()
 
     var body: some View {
         Section {
@@ -92,6 +94,19 @@ struct HostSection: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityIdentifier("PreHostStatus_\(session.profile.name)")
                 buttons
+            }
+            if let owner = session.stoppableOwner {
+                Button("Stop Everything and Update…", role: .destructive) { local.stopping = owner }
+                    .rowButtonStyle()
+                    .accessibilityIdentifier("PreStopHostJobsButton")
+                    .confirmationDialog("Stop everything Pre is running on \(session.profile.name)?",
+                                        isPresented: Binding { local.stopping != nil } set: { if !$0 { local.stopping = nil } },
+                                        titleVisibility: .visible, presenting: local.stopping) { owner in
+                        Button("Stop Everything and Update", role: .destructive) { session.connect(stopping: owner) }
+                        Button("Cancel", role: .cancel) {}
+                    } message: { owner in
+                        Text("Running tasks and terminals to stop: \(owner.activeRuns). Unread results to discard: \(owner.unfetchedResults). This includes work started from your other devices. Unsaved work in terminals is lost. Files on the host stay.")
+                    }
             }
             if let reaches = session.reaches {
                 LabeledContent("Reaches", value: reaches)
@@ -177,12 +192,12 @@ struct HostSection: View {
                 }
                 Spacer(minLength: 0)
                 Button(session.fetchingKey ? "Getting Key…" : "Show Host Key…") {
-                    keyLookup.task = Task { await session.fetchKey() }
+                    local.keyLookup = Task { await session.fetchKey() }
                 }
                 .rowButtonStyle()
                 .disabled(session.fetchingKey)
                 .accessibilityIdentifier("PreShowHostKeyButton")
-                .onDisappear { keyLookup.task?.cancel() }
+                .onDisappear { local.keyLookup?.cancel() }
             }
         }
     }

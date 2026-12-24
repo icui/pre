@@ -18,7 +18,7 @@ import Testing
         var openDelay: Duration = .zero
         var failOpen: (any Error)?
         init(_ line: SocketTransport) { self.line = line }
-        func open(_ profile: ExecutionHostProfile, workspace: Identity<Workspace>,
+        func open(_ profile: ExecutionHostProfile, workspace: Identity<Workspace>, stopping: OwnerStatus?,
                   progress: @escaping (HostConnection.Stage) -> Void) async throws -> HostConnection {
             opens += 1
             if openDelay > .zero { try await Task.sleep(for: openDelay) }

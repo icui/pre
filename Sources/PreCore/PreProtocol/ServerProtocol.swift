@@ -4,11 +4,14 @@ import Foundation
 /// The operation set is closed: run management and Git snapshot exchange for this session's
 /// workspace. There is no file read, write or listing.
 ///
-/// `status` and `retire` (with `OwnerStatus` and `ActivationReport`) are the bootstrap subset:
-/// every release must keep their wire shape unchanged, because a new bridge uses them to judge
-/// an owner from another release before anything else is negotiated.
+/// `status`, `retire` and `stopAll` (with `OwnerStatus` and `ActivationReport`) are the bootstrap
+/// subset: every release must keep their wire shape unchanged, because a new bridge uses them to
+/// judge an owner from another release before anything else is negotiated.
+///
+/// Raise `version` with every other change to the wire or its meaning, optional fields included:
+/// a client works through a busy owner from another release when the versions match.
 public enum ServerProtocol {
-    public static let version = 20
+    public static let version = 21
     public static let serverVersion = "0.5.0-dev"
     /// Largest `upload` chunk, so every line stays under the owner's 4 MB limit.
     public static let maxChunk = 1024 * 1024
@@ -58,6 +61,10 @@ public struct ServerRequest: Codable, Equatable, Sendable {
         case status
         /// Bootstrap, before `hello` only: exit if idle (reply `retiring`), else reply `status`.
         case retire
+        /// Bootstrap, before `hello` only: end every run on this account's owner and drop their
+        /// results (reply `ok`), if no client is connected, no work is pending and the counts are still what the person
+        /// confirmed. Otherwise nothing stops (reply `status`).
+        case stopAll(confirmed: OwnerStatus)
         case hello(protocolVersion: Int, workspace: Identity<Workspace>)
         /// After `hello`, every `heartbeatInterval`: keeps the session counted as busy (reply `ok`).
         case ping
@@ -190,14 +197,18 @@ public struct OwnerStatus: Codable, Equatable, Sendable {
     }
 
     public var isBusy: Bool { activeRuns > 0 || sessions > 0 || pendingWork > 0 || unfetchedResults > 0 }
+
+    /// Only leftover jobs keep this owner, so `stopAll` can clear the way for another release.
+    /// Not while work is pending: a finished task still being captured is in neither count yet.
+    public var canStopAll: Bool { sessions == 0 && pendingWork == 0 && (activeRuns > 0 || unfetchedResults > 0) }
 }
 
 /// The first line `pre-server bridge` (and `mcp`) writes, before any `ServerMessage`. Frozen
 /// bootstrap shape. Only `ready` is followed by the protocol stream; the others end the session.
 public enum ActivationReport: Codable, Equatable, Sendable {
-    /// Connected to an owner from the bridge's own installation.
+    /// Connected to an owner that speaks the bridge's protocol version.
     case ready(owner: OwnerStatus)
-    /// An owner from another release is working; it was left running.
+    /// An owner with another protocol version is working; it was left running.
     case busy(owner: OwnerStatus, requested: String)
     /// An owner may exist but could not be judged (no answer, unknown reply, stuck lock). It was
     /// left alone.

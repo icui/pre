@@ -287,6 +287,10 @@ public final class ServerOwner {
                 retire(request.id, on: connection)
                 continue
             }
+            if case .stopAll(let confirmed) = request.op, connection.workspace == nil {
+                send(.reply(id: request.id, reply: stopAll(confirmed, asking: connection.id)), to: connection)
+                continue
+            }
             respond(request, Self.replySync { try handle(request.op, on: connection) }, to: connection)
         }
     }
@@ -383,7 +387,7 @@ public final class ServerOwner {
         }
         guard let workspace = connection.workspace else { throw ServerFailure.helloRequired }
         switch op {
-        case .hello, .status, .retire, .lookup:
+        case .hello, .status, .retire, .stopAll, .lookup:
             throw ServerFailure.alreadyGreeted
         case .planRequest:
             throw ServerFailure.alreadyGreeted
@@ -754,6 +758,19 @@ public final class ServerOwner {
         connections[connection.id] = nil
         resumeCaughtUp()
         connection.channel.close(flags: discardingOutput ? .stop : [])
+    }
+
+    /// End every run and drop their results, unless a client is connected, work is pending or the runs differ
+    /// from what the person confirmed. Runs end and are captured asynchronously; `status` shows when.
+    private func stopAll(_ confirmed: OwnerStatus, asking: Int) -> ServerMessage.Reply {
+        let current = status(asking: asking)
+        guard current.pid == confirmed.pid, current.canStopAll, current.activeRuns == confirmed.activeRuns,
+              current.unfetchedResults == confirmed.unfetchedResults else { return .status(owner: current) }
+        log("stopping \(current.activeRuns) runs for another release")
+        acknowledged.formUnion(runs.keys)
+        unseen.removeAll()
+        for id in runs.keys where (try? service.result(id)) == nil { try? service.stop(id) }
+        return .ok
     }
 
     /// Exit if idle: stop listening, reply, release the lock, then `onRetire`. Otherwise report

@@ -116,8 +116,10 @@ public enum ServerBootstrap {
     }
 
     /// Probe, then exec `pre-server <entry>` from the verified installation.
-    public static func connectCommand(_ manifest: ServerManifest, entry: String = "bridge") -> String {
+    /// `stopping` has the bridge first end everything on the busy owner the person confirmed.
+    public static func connectCommand(_ manifest: ServerManifest, entry: String = "bridge", stopping: OwnerStatus? = nil) -> String {
         precondition(["bridge", "mcp"].contains(entry))
+        let argument = stopping.flatMap { try? JSONEncoder().encode($0) }.map { " " + $0.base64EncodedString() } ?? ""
         let cases = manifest.artifacts.map { "\($0.platform.os)/\($0.platform.arch)) r=\($0.release); s=\($0.sha256);;" }
         let script = [
             "umask 077",
@@ -130,7 +132,7 @@ public enum ServerBootstrap {
             "if [ \"$h\" = none ] && [ -f \"$f\" ]; then \(digest("\"$f\"")); fi",
             "echo \"\(probePrefix)platform=$p release=$r installed=$h\"",
             // Marks the release as in use, so a new owner's pruning keeps it.
-            "if [ \"$h\" = \"$s\" ]; then touch \"$HOME/\(versionsPath)/$r\" 2>/dev/null; exec \"$f\" \(entry); fi",
+            "if [ \"$h\" = \"$s\" ]; then touch \"$HOME/\(versionsPath)/$r\" 2>/dev/null; exec \"$f\" \(entry)\(argument); fi",
             "exit 0"
         ].joined(separator: "; ")
         return wrap(script)
@@ -214,7 +216,7 @@ public enum ServerConnectError: Error, Equatable, Sendable, CustomStringConverti
     case damagedArtifact(String)
     /// The host refused to start the server (an unsafe runtime folder, say).
     case serverFailed(String)
-    /// An owner from another release is working and was left alone.
+    /// An owner with another protocol version is working and was left alone.
     case busy(owner: OwnerStatus, requested: String)
     /// An owner may be running but could not be judged, so it was left alone.
     case uncertain(String)
@@ -250,7 +252,8 @@ public enum ServerConnectError: Error, Equatable, Sendable, CustomStringConverti
         case .serverFailed(let detail): "Pre Server couldn't start on the host: \(detail)"
         case .busy(let owner, _):
             "Another version of Pre Server (\(owner.release)) is still busy on this host with \(Self.work(owner)). "
-                + "Finish or stop that work from the Pre that started it, then Retry. Nothing was stopped."
+                + (owner.canStopAll ? "Finish that work from the Pre that started it and Retry, or stop everything from this host's settings in Pre."
+                                    : "Finish that work or disconnect the other copy of Pre, then Retry.")
         case .uncertain(let detail): "Couldn't tell whether Pre Server on this host is still working (\(detail)). Nothing was stopped; Retry later."
         case .network(let detail): "Couldn't reach the host. \(detail)"
         case .stalled(let detail): "The connection stopped responding (\(detail))."

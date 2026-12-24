@@ -43,7 +43,7 @@ MAC_IP="$(ssh -o BatchMode=yes -- "$ALIAS" 'echo ${SSH_CLIENT%% *}')"
 printf 'restrict,from="%s" %s %s\n' "$MAC_IP" "$PUB" "$MARK" | ssh -o BatchMode=yes -- "$ALIAS" 'cat >> ~/.ssh/authorized_keys'
 echo "Authorized on localhost and $ALIAS (from $MAC_IP)"
 
-# 3. A second build of the bundled servers with other digests, for the busy mismatch.
+# 3. A second build of the bundled servers with other digests, for sharing and upgrading.
 rm -rf "$PROBE/variant" "$PROBE/scratch" "$PROBE/result.json"
 mkdir -p "$PROBE/variant"
 cp "$APP_DIR/Server/"pre-server-* "$PROBE/variant/"

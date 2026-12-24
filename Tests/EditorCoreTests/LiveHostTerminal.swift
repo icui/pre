@@ -100,16 +100,14 @@ struct LiveHostTerminal {
             #expect(shell.notice?.contains("may not have arrived") == true)
             log("stopped ssh for 4 s; reattached with: \(shell.notice ?? "")")
 
-            // Another build of the server finds the shell and leaves it alone.
+            // Another build of the server finds the shell and works through its owner.
             let other = try await LiveServerDeploy.variant(of: artifacts)
             defer { try? FileManager.default.removeItem(at: other.folder) }
-            do {
-                try await HostConnection.open(destination, artifacts: other, workspace: workspace).close()
-                Issue.record("a busy owner was replaced")
-            } catch ServerConnectError.busy(let owner, _) {
-                #expect(owner.activeRuns >= 1)
-                log("upgrade refused while busy")
-            }
+            let shared = try await HostConnection.open(destination, artifacts: other, workspace: workspace)
+            guard case .runs(let runs) = try await shared.call(.runs) else { Issue.record("no runs"); return }
+            #expect(shared.info?.release == release && runs.contains { $0.outcome == nil })
+            shared.close()
+            log("another build reached the running shell")
             if let extra = other.manifest.artifact(for: platform)?.release { _ = await remote("rm -rf ~/.pre/server/versions/'\(extra)'") }
 
             // Detached on purpose while it counts, then nothing is missing or repeated.

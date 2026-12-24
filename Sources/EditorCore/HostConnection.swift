@@ -157,9 +157,9 @@ private final class OpenSSHChannel: ServerChannel {
 extension HostConnection {
     /// Connect over the Mac's own `ssh`.
     public static func open(_ destination: SSHDestination, artifacts: ServerArtifacts, workspace: Identity<Workspace>,
-                            policy: ReconnectPolicy = .init(),
+                            policy: ReconnectPolicy = .init(), stopping: OwnerStatus? = nil,
                             progress: @escaping (Stage) -> Void = { _ in }) async throws -> HostConnection {
-        try await open(over: OpenSSHTransport(destination), artifacts: artifacts, workspace: workspace, policy: policy, progress: progress)
+        try await open(over: OpenSSHTransport(destination), artifacts: artifacts, workspace: workspace, policy: policy, stopping: stopping, progress: progress)
     }
 }
 

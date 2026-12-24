@@ -45,9 +45,9 @@ final class MacHostBackend: HostBackend {
         return await HostKeys.fingerprints(for: identity, trusted: trustedKeys)
     }
 
-    func open(_ profile: ExecutionHostProfile, workspace: Identity<Workspace>,
+    func open(_ profile: ExecutionHostProfile, workspace: Identity<Workspace>, stopping: OwnerStatus?,
               progress: @escaping (HostConnection.Stage) -> Void) async throws -> HostConnection {
-        try await HostConnection.open(destination(profile), artifacts: try ServerArtifacts.bundled(), workspace: workspace, progress: progress)
+        try await HostConnection.open(destination(profile), artifacts: try ServerArtifacts.bundled(), workspace: workspace, stopping: stopping, progress: progress)
     }
 
     func fetchHostKey(_ profile: ExecutionHostProfile) async throws -> HostKeyOffer {

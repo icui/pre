@@ -357,9 +357,22 @@ extension PreServerTests {
                                                      activeRuns: 0, sessions: 1, pendingWork: 0, unfetchedResults: 0)))
         let session = try #require(ready.1)
 
-        // Another release while a session is open: left alone.
-        let busy = await Task.detached {
+        // Another release while a session is open: used as is when the protocol matches.
+        let adopted = await Task.detached {
             ServerActivation.activate(runtime: runtime, release: "rel-b", executable: "/usr/bin/false", timeout: 3)
+        }.value
+        guard case .ready(let kept) = adopted.0, let shared = adopted.1 else { Issue.record("expected ready, got \(adopted.0)"); return }
+        #expect(kept.release == "rel-a" && !retired)
+        close(shared)
+        for _ in 0..<100 {
+            guard case .status(let current)? = try await asking.call(.status), current.sessions == 2 else { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+
+        // Another protocol version: left alone.
+        let busy = await Task.detached {
+            ServerActivation.activate(runtime: runtime, release: "rel-b", executable: "/usr/bin/false",
+                                      protocolVersion: ServerProtocol.version + 1, timeout: 3)
         }.value
         guard case .busy(let running, "rel-b") = busy.0 else { Issue.record("expected busy, got \(busy.0)"); return }
         #expect(running.release == "rel-a" && running.sessions == 2 && busy.1 == nil)
@@ -391,6 +404,53 @@ extension PreServerTests {
         _ = try await restarted.call(.hello(protocolVersion: ServerProtocol.version, workspace: .init()))
         #expect(try await restarted.call(.ping, owner: owner.info.instance) == .unknown)
         #expect(try await restarted.call(.ping) == .ok)
+    }
+
+    /// Leftover jobs of an owner with another protocol version end only as confirmed: not while a
+    /// client is connected, and not when the work has changed since.
+    @Test func stopAllEndsOnlyConfirmedWork() async throws {
+        let home = try scratch()
+        defer { try? FileManager.default.removeItem(atPath: home) }
+        let runtime = try RuntimeDirectory.prepare(home: home)
+        let owner = try #require(try ServerOwner.start(runtime: runtime, home: home, release: "rel-a"))
+        defer { owner.shutdown() }
+        var retired = false
+        owner.onRetire = { retired = true }
+        // Two workspaces, as from two devices.
+        var clients: [Client] = []
+        for _ in 0..<2 {
+            let client = try Client(runtime)
+            _ = try await client.call(.hello(protocolVersion: ServerProtocol.version, workspace: .init()))
+            guard case .run? = try await client.call(.startDirectoryTerminal(directory: home, columns: 80, rows: 24)) else {
+                Issue.record("no terminal"); return
+            }
+            clients.append(client)
+        }
+        func activate(stopping: OwnerStatus?) async -> ActivationReport {
+            await Task.detached {
+                ServerActivation.activate(runtime: runtime, release: "rel-b", executable: "/usr/bin/false",
+                                          protocolVersion: ServerProtocol.version + 1, stopping: stopping, timeout: 2).0
+            }.value
+        }
+        func confirmed(runs: Int) -> OwnerStatus {
+            OwnerStatus(release: "rel-a", version: ServerProtocol.serverVersion, protocolVersion: ServerProtocol.version,
+                        pid: getpid(), activeRuns: runs, sessions: 0, pendingWork: 0, unfetchedResults: 0)
+        }
+        guard case .busy(let connected, _) = await activate(stopping: confirmed(runs: 2)) else { Issue.record("expected busy"); return }
+        #expect(connected.activeRuns == 2 && connected.sessions == 2 && !connected.canStopAll)
+
+        clients.forEach { $0.close() }
+        for _ in 0..<100 where owner.status(asking: nil).sessions > 0 { try await Task.sleep(for: .milliseconds(10)) }
+        guard case .busy(let changed, _) = await activate(stopping: confirmed(runs: 1)) else { Issue.record("expected busy"); return }
+        #expect(changed == confirmed(runs: 2) && changed.canStopAll)
+        // A task still being captured isn't counted as running or unread, so nothing may stop yet.
+        #expect(!OwnerStatus(release: "rel-a", version: "", protocolVersion: 0, pid: 1, activeRuns: 1,
+                             sessions: 0, pendingWork: 1, unfetchedResults: 0).canStopAll)
+        guard case .busy(let untouched, _) = await activate(stopping: nil) else { Issue.record("expected busy"); return }
+        #expect(untouched.activeRuns == 2 && !retired)
+
+        #expect(await activate(stopping: changed) == .uncertain(reason: "the new server did not start listening"))
+        #expect(retired)
     }
 
     /// A greeted session that stops pinging no longer holds back an upgrade; pinging again

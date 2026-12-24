@@ -8,18 +8,22 @@ import Musl
 import Foundation
 import PreCore
 
-/// What `bridge` and `mcp` do before carrying any client bytes: find or start an owner from their
-/// own release, one activation per account at a time.
+/// What `bridge` and `mcp` do before carrying any client bytes: find or start an owner that speaks
+/// their protocol version, one activation per account at a time.
 ///
 /// - Same release running: use it.
 /// - Another release, idle: ask it to retire, wait for its lock, start this one.
-/// - Another release, busy: leave it and report `busy`.
+/// - Another release, busy, same protocol version: use it, so its jobs stay reachable. It's
+///   replaced once idle.
+/// - Another protocol version, busy: leave it and report `busy`, unless the person confirmed
+///   stopping everything on it (`stopping`). The owner checks that and ends its own runs.
 /// - No answer, an unknown reply, or a lock held by an owner that isn't listening: leave it and
 ///   report `uncertain`. Nothing here ever signals or kills an owner.
 public enum ServerActivation {
     public static func activate(runtime: RuntimeDirectory, release: String, executable: String,
+                                protocolVersion: Int = ServerProtocol.version, stopping: OwnerStatus? = nil,
                                 timeout: TimeInterval = 10) -> (ActivationReport, Int32?) {
-        let deadline = Date().addingTimeInterval(timeout)
+        var deadline = Date().addingTimeInterval(timeout)
         let lock = open(runtime.path + "/activation.lock", O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0o600)
         guard lock >= 0 else { return (.failed(reason: "cannot open the activation lock: \(String(cString: strerror(errno)))"), nil) }
         defer { close(lock) }
@@ -30,6 +34,8 @@ public enum ServerActivation {
             usleep(50_000)
         }
         var spawned = false
+        var stopping = stopping
+        var stopDeadline: Date?
         while true {
             let fd: Int32
             do { fd = try ServerBridge.connectVerified(runtime) } catch let error as RuntimeDirectoryError {
@@ -61,9 +67,31 @@ public enum ServerActivation {
                 return (.uncertain(reason: "a server from \(owner.release) answered instead of the one just started"), nil)
             }
             if owner.isBusy {
+                if owner.protocolVersion == protocolVersion { return (.ready(owner: owner), fd) }
+                if let confirmed = stopping {
+                    stopping = nil
+                    let answer = request(.stopAll(confirmed: confirmed), on: fd, deadline: deadline)
+                    close(fd)
+                    switch answer {
+                    case .ok?:
+                        // Runs get 2 s to end before they're killed, then their results are captured.
+                        stopDeadline = Date().addingTimeInterval(8)
+                        deadline = Date().addingTimeInterval(8 + timeout)
+                        continue
+                    case .status(let current)?:
+                        return (.busy(owner: current, requested: release), nil)
+                    default:
+                        return (.failed(reason: "the running server (\(owner.release)) didn't accept the request to stop its jobs"), nil)
+                    }
+                }
                 close(fd)
+                if let stopDeadline, Date() < stopDeadline {
+                    usleep(100_000)
+                    continue
+                }
                 return (.busy(owner: owner, requested: release), nil)
             }
+            if stopDeadline != nil { deadline = Date().addingTimeInterval(timeout) }
             let answer = request(.retire, on: fd, deadline: deadline)
             close(fd)
             switch answer {
@@ -73,6 +101,8 @@ public enum ServerActivation {
                     usleep(50_000)
                 }
             case .status(let busy)? where busy.isBusy:
+                // Work arrived in between: judge it again.
+                if busy.protocolVersion == protocolVersion, Date() < deadline { continue }
                 return (.busy(owner: busy, requested: release), nil)
             default:
                 return (.uncertain(reason: "the previous server did not agree to retire"), nil)

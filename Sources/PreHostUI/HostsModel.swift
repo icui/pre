@@ -12,7 +12,8 @@ public protocol HostBackend: AnyObject {
     func reaches(_ profile: ExecutionHostProfile) async throws -> String
     /// Host key fingerprints already known for the profile's host.
     func knownFingerprints(_ profile: ExecutionHostProfile) async -> [String]
-    func open(_ profile: ExecutionHostProfile, workspace: Identity<Workspace>,
+    /// `stopping` is the busy owner whose jobs the person confirmed ending.
+    func open(_ profile: ExecutionHostProfile, workspace: Identity<Workspace>, stopping: OwnerStatus?,
               progress: @escaping (HostConnection.Stage) -> Void) async throws -> HostConnection
     /// Connect only far enough to receive the host's key, offering no credential.
     func fetchHostKey(_ profile: ExecutionHostProfile) async throws -> HostKeyOffer
@@ -23,6 +24,13 @@ public protocol HostBackend: AnyObject {
     func forgetTrustedKey(_ profile: ExecutionHostProfile) async throws
     /// Where to check the host's own key before trusting it, in the trust prompt.
     var hostKeyHint: String { get }
+}
+
+extension HostBackend {
+    public func open(_ profile: ExecutionHostProfile, workspace: Identity<Workspace>,
+                     progress: @escaping (HostConnection.Stage) -> Void) async throws -> HostConnection {
+        try await open(profile, workspace: workspace, stopping: nil, progress: progress)
+    }
 }
 
 /// This device's execution hosts (Settings › Hosts) and the connection to each. App-wide, so a
@@ -184,14 +192,19 @@ public final class HostSession: ObservableObject {
         }
     }
 
-    public func connect() {
+    /// `stopping` ends everything on the busy owner the person confirmed. Only the first attempt
+    /// asks for it, so a reconnect never repeats it.
+    public func connect(stopping: OwnerStatus? = nil) {
+        var once = stopping
         disconnect()
         offered = nil
         keyProblem = nil
         let controller = ReconnectController<HostConnection>(
             connect: { [weak self] in
                 guard let self else { throw CancellationError() }
-                return try await self.open()
+                let stopping = once
+                once = nil
+                return try await self.open(stopping: stopping)
             },
             discard: { connection in
                 connection.onClose = nil
@@ -252,11 +265,11 @@ public final class HostSession: ObservableObject {
         controller?.noteWake()
     }
 
-    private func open() async throws -> HostConnection {
+    private func open(stopping: OwnerStatus?) async throws -> HostConnection {
         stage = "Connecting…"
         reaches = try await backend.reaches(profile)
         fingerprints = await backend.knownFingerprints(profile)
-        let connection = try await backend.open(profile, workspace: device) { [weak self] stage in
+        let connection = try await backend.open(profile, workspace: device, stopping: stopping) { [weak self] stage in
             switch stage {
             case .connecting: self?.stage = "Connecting…"
             case .installing(let artifact): self?.stage = "Installing Pre Server for \(artifact.platform)…"
@@ -329,6 +342,12 @@ public final class HostSession: ObservableObject {
 
     private static func sentence(_ text: String) -> String {
         text.hasSuffix(".") || text.hasSuffix(")") ? text : text + "."
+    }
+
+    /// The owner left with jobs this Pre can't reach, which `connect(stopping:)` can end.
+    public var stoppableOwner: OwnerStatus? {
+        guard case .busy(let owner, _) = stoppedError, owner.canStopAll else { return nil }
+        return owner
     }
 
     public var stoppedError: ServerConnectError? {

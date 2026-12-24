@@ -29,12 +29,12 @@ final class IPadHostBackend: HostBackend {
         return trusted.entries(for: HostAddress.keyName(host, port: port)).map(\.fingerprint)
     }
 
-    func open(_ profile: ExecutionHostProfile, workspace: Identity<Workspace>,
+    func open(_ profile: ExecutionHostProfile, workspace: Identity<Workspace>, stopping: OwnerStatus?,
               progress: @escaping (HostConnection.Stage) -> Void) async throws -> HostConnection {
         let (user, host, port) = try parts(profile)
         let destination = EmbeddedSSHDestination(user: user, host: host, port: port, key: try DeviceSSHKey.load(), trustedKeys: trusted)
         return try await HostConnection.open(over: EmbeddedSSHTransport(destination), artifacts: try ServerArtifacts.bundled(),
-                                             workspace: workspace, progress: progress)
+                                             workspace: workspace, stopping: stopping, progress: progress)
     }
 
     func fetchHostKey(_ profile: ExecutionHostProfile) async throws -> HostKeyOffer {

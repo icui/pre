@@ -6,7 +6,7 @@ import PreHostClient
 /// Temporary (docs/TEMPORARY.md): step 23's live checks of the embedded SSH client against a real
 /// host, shared by the iPad simulator probe (`-PreiPadHostProbe`) and the Mac's opt-in test
 /// (`PRE_LIVE_EMBEDDED=1`). Mirrors step 22's Mac checks: unknown and changed host keys, refused
-/// and missing keys, a missing remote command, reconnect, a busy mismatch held by an open session,
+/// and missing keys, a missing remote command, reconnect, another release sharing a busy owner,
 /// idle upgrade and cancel. Scenario names match `recovery.json`, so the observed error kinds can
 /// be compared with what OpenSSH produced on the Mac. Stops every `pre-server` of the account.
 @MainActor
@@ -112,7 +112,7 @@ public enum EmbeddedHostChecks {
     }
 
     /// Run every check against `host`. `trusted` is a scratch known-hosts file the checks own;
-    /// `variant` is another build of `artifacts` (different digests) for the busy mismatch.
+    /// `variant` is another build of `artifacts` (different digests) for sharing and upgrading.
     public static func run(_ host: Host, key: SSHClientKey, artifacts: ServerArtifacts, variant: ServerArtifacts,
                            scratch: URL, log: @escaping (String) -> Void) async -> Report {
         var report = Report(host: host.name)
@@ -208,34 +208,31 @@ public enum EmbeddedHostChecks {
         check("reconnect after losing the session", again == .connected && a.connection?.info?.pid == info.pid,
               "\(again) pid \(a.connection?.info?.pid ?? -1) in \(clock.now - start)")
 
-        // Busy mismatch: A's open session holds the owner; B waits for Retry; nothing replaced.
+        // Another release: A's open session holds the owner, so B uses it; nothing replaced.
         let b = controller(destination(), variant)
         b.start()
         let bState = await settle(b)
-        if case .needsRetry(.busy(let owner, _)) = bState {
-            report.scenarios["busy other release"] = "busy"
-            check("busy other release waits for Retry", owner.pid == info.pid && owner.sessions >= 1,
-                  "owner \(owner.release) pid \(owner.pid) sessions \(owner.sessions)")
-        } else {
-            report.scenarios["busy other release"] = stateError(bState).map(kind) ?? "\(bState)"
-            check("busy other release waits for Retry", false, "\(bState)")
-        }
+        let shared = b.connection?.info
+        check("other release shares the busy owner", bState == .connected && shared?.pid == info.pid,
+              "\(bState) \(shared?.release ?? "?") pid \(shared?.pid ?? -1)")
         var stillAnswers = false
         if case .runs = try? await a.connection?.call(.runs) { stillAnswers = true }
         let during = await owners()
         check("held session still answers, one owner", stillAnswers && during == [String(info.pid)], "owners \(during)")
 
-        // Idle upgrade once A disconnects, through Retry.
+        // Idle upgrade once both disconnect.
         drop(a)
+        drop(b)
         try? await Task.sleep(for: .milliseconds(300))
         start = clock.now
-        b.retry()
-        let upgradedState = await settle(b, seconds: 120)
-        let upgraded = b.connection?.info
+        let idle = controller(destination(), variant)
+        idle.start()
+        let upgradedState = await settle(idle, seconds: 120)
+        let upgraded = idle.connection?.info
         let after = await owners()
-        check("idle upgrade through Retry", upgradedState == .connected && upgraded.map { $0.pid != info.pid && $0.release != info.release } == true
+        check("idle upgrade", upgradedState == .connected && upgraded.map { $0.pid != info.pid && $0.release != info.release } == true
               && after == upgraded.map { [String($0.pid)] }, "\(upgradedState) in \(clock.now - start) to \(upgraded?.release ?? "?") pid \(upgraded?.pid ?? -1); owners \(after)")
-        drop(b)
+        drop(idle)
 
         // Cancel during an attempt ends it at once.
         try? await Task.sleep(for: .milliseconds(300))

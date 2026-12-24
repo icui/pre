@@ -104,7 +104,7 @@ public final class HostConnection {
     /// Connect, installing the matching packaged server first when the host lacks it, and greet
     /// for `workspace`. Throws `ServerConnectError`; see `ReconnectController` for what to do next.
     public static func open(over transport: any ServerTransport, artifacts: ServerArtifacts, workspace: Identity<Workspace>,
-                            policy: ReconnectPolicy = .init(),
+                            policy: ReconnectPolicy = .init(), stopping: OwnerStatus? = nil,
                             progress: @escaping (Stage) -> Void = { _ in }) async throws -> HostConnection {
         try transport.validate()
         var installed = false
@@ -112,7 +112,7 @@ public final class HostConnection {
             try Task.checkCancellation()
             progress(.connecting)
             let connection = HostConnection()
-            switch try await connection.bootstrap(transport, manifest: artifacts.manifest, stall: policy.stallTimeout) {
+            switch try await connection.bootstrap(transport, manifest: artifacts.manifest, stopping: stopping, stall: policy.stallTimeout) {
             case .unsupported(let platform):
                 throw ServerConnectError.unsupportedPlatform(platform)
             case .missing(let artifact, _):
@@ -126,7 +126,7 @@ public final class HostConnection {
             case .installed(let artifact):
                 try Task.checkCancellation()
                 progress(.starting)
-                try await connection.greet(workspace, expecting: artifact, stall: policy.stallTimeout)
+                try await connection.greet(workspace, stall: policy.stallTimeout)
                 connection.artifact = artifact
                 connection.policy = policy
                 connection.reopen = {
@@ -139,9 +139,9 @@ public final class HostConnection {
     }
 
     /// Run the probe command; for an installed copy, wait for the bridge's activation report too.
-    private func bootstrap(_ transport: any ServerTransport, manifest: ServerManifest, stall: Duration) async throws -> ServerBootstrap.Probe {
+    private func bootstrap(_ transport: any ServerTransport, manifest: ServerManifest, stopping: OwnerStatus?, stall: Duration) async throws -> ServerBootstrap.Probe {
         self.manifest = manifest
-        channel = transport.start(ServerBootstrap.connectCommand(manifest)) { [weak self] event in
+        channel = transport.start(ServerBootstrap.connectCommand(manifest, stopping: stopping)) { [weak self] event in
             self?.handle(event)
         }
         let watchdog = Task { [weak self] in
@@ -167,7 +167,7 @@ public final class HostConnection {
         close()
     }
 
-    private func greet(_ workspace: Identity<Workspace>, expecting artifact: ServerArtifact, stall: Duration) async throws {
+    private func greet(_ workspace: Identity<Workspace>, stall: Duration) async throws {
         let watchdog = Task { [weak self] in
             try await Task.sleep(for: stall)
             self?.stall()
@@ -191,9 +191,10 @@ public final class HostConnection {
             }
             throw ServerConnectError.incompatible(error.localizedDescription)
         }
-        guard case .hello(let info) = reply, info.release == artifact.release else {
+        // A busy owner from another release is used as is when it speaks this protocol version.
+        guard case .hello(let info) = reply, info.protocolVersion == ServerProtocol.version else {
             close()
-            throw ServerConnectError.incompatible("the server greeted as another release")
+            throw ServerConnectError.incompatible("the server speaks another protocol version")
         }
         self.info = info
     }

@@ -6,7 +6,7 @@ import Testing
 /// Opt-in check of step 22's Mac transport over real SSH (`PRE_LIVE_HOSTS=1`): an SSH alias from
 /// `~/.ssh/config` (`PRE_LIVE_ALIAS`, default `nuc`, Linux x86_64; `mac` is macOS arm64) and a manual localhost
 /// destination verified through Pre's own trusted-keys file. Covers host key trust, changed keys,
-/// missing credentials, cancellation, reconnect, a busy mismatch held by an open session and an
+/// missing credentials, cancellation, reconnect, another release sharing a busy owner and an
 /// idle upgrade, all through `ReconnectController` as Settings › Hosts drives it. Needs
 /// `build/server` from `scripts/package-server.sh`. Stops every `pre-server` of the account on
 /// each host. Prints `[HOSTS]` lines.
@@ -177,28 +177,30 @@ struct LiveHostConnect {
         #expect(again.pid == info.pid)
         log(name, "bridge killed; reconnected to pid \(again.pid) in \(clock.now - start)")
 
-        // Busy mismatch: A's open session holds the owner; B waits for Retry; nothing replaced.
+        // Another release: A's open session holds the owner, so B uses it; nothing replaced.
         let other = try await LiveServerDeploy.variant(of: packaged)
         let b = controller(destination, other)
         b.start()
-        guard case .needsRetry(.busy(let owner, _)) = try await settle(b) else { Issue.record("expected busy, got \(b.state)"); return }
-        #expect(owner.pid == info.pid && owner.sessions >= 1)
+        guard try await settle(b) == .connected else { Issue.record("expected connected, got \(b.state)"); return }
+        #expect(b.connection?.info?.pid == info.pid)
         guard case .runs = try await a.connection!.call(.runs) else { Issue.record("A's session broke"); return }
         let during = await owners(destination)
-        #expect(during == [String(info.pid)], "owners during mismatch: \(during)")
-        log(name, "mismatch held: \(b.state); A still answers; owners \(during)")
+        #expect(during == [String(info.pid)], "owners while shared: \(during)")
+        log(name, "owner shared: \(b.state); A still answers; owners \(during)")
 
-        // Idle upgrade once A disconnects, through Retry.
+        // Idle upgrade once both disconnect.
         drop(a)
+        drop(b)
         try await Task.sleep(for: .milliseconds(300))
         start = clock.now
-        b.retry()
-        guard try await settle(b) == .connected, let upgraded = b.connection?.info else { Issue.record("expected upgrade, got \(b.state)"); return }
+        let idle = controller(destination, other)
+        idle.start()
+        guard try await settle(idle) == .connected, let upgraded = idle.connection?.info else { Issue.record("expected upgrade, got \(idle.state)"); return }
         #expect(upgraded.pid != info.pid && upgraded.release != info.release)
         let after = await owners(destination)
         #expect(after == [String(upgraded.pid)], "owners after upgrade: \(after)")
         log(name, "idle upgrade in \(clock.now - start) to \(upgraded.release) pid \(upgraded.pid); owners \(after)")
-        drop(b)
+        drop(idle)
 
         // Cancel during the next attempt (a busy-free downgrade back to A): ssh ends at once.
         try await Task.sleep(for: .milliseconds(300))

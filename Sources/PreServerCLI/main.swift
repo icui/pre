@@ -10,9 +10,9 @@ import PreCore
 import PreServer
 
 // pre-server serve | bridge | mcp | version
-// The service entry points take no options: the runtime location comes from the account alone, so neither a repository,
+// Only bridge takes an option: the busy owner the person confirmed stopping. The runtime location comes from the account alone, so neither a repository,
 // the working directory nor $HOME can redirect the socket. All three entry points run from the
-// same installation (`Installation`), and bridge and mcp reach only an owner of that release.
+// same installation (`Installation`), and bridge and mcp reach only an owner with their protocol version.
 
 func fail(_ message: String, code: Int32 = 1) -> Never {
     FileHandle.standardError.write(Data("pre-server: \(message)\n".utf8))
@@ -21,7 +21,13 @@ func fail(_ message: String, code: Int32 = 1) -> Never {
 
 let usage = "usage: pre-server serve|bridge|mcp|version"
 let arguments = Array(CommandLine.arguments.dropFirst())
-guard arguments.count == 1 else { fail(usage, code: 64) }
+let stopping: OwnerStatus?
+if arguments.count == 2, arguments[0] == "bridge", let data = Data(base64Encoded: arguments[1]),
+   let owner = try? JSONDecoder().decode(OwnerStatus.self, from: data) {
+    stopping = owner
+} else if arguments.count == 1 {
+    stopping = nil
+} else { fail(usage, code: 64) }
 
 struct Context {
     let home: String
@@ -71,7 +77,7 @@ case "bridge":
     signal(SIGPIPE, SIG_IGN)
     let context = context()
     let (report, socket) = ServerActivation.activate(runtime: context.runtime, release: context.release,
-                                                     executable: context.executable)
+                                                     executable: context.executable, stopping: stopping)
     // The report line comes first, so a client learns the outcome even from another release.
     if let line = try? LineCodec.encode(report) { FileHandle.standardOutput.write(line) }
     guard let socket else { exit(0) }
@@ -81,7 +87,7 @@ case "mcp":
     let context = context()
     let (report, connected) = ServerActivation.activate(runtime: context.runtime, release: context.release,
                                                         executable: context.executable)
-    // Fail closed: without an owner of this release there is no MCP server.
+    // Fail closed: without an owner this helper can talk to there is no MCP server.
     guard let socket = connected else { fail(ServerConnectError.activation(report)?.description ?? "no server") }
     // The launching chat supplies a per-session capability, never a plan path.
     if let raw = ProcessInfo.processInfo.environment["PRE_PLAN_SESSION"] {

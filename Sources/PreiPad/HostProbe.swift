@@ -12,7 +12,7 @@ import PreGit
 /// scripts/verify-ipad-ssh.sh. `key` writes this iPad's public key to
 /// `Library/Application Support/HostProbe/device_key.pub` for the script to authorize on the test
 /// hosts. `run` reads `HostProbe/config.json` (hosts, a host for the refused-port check and a
-/// variant server build for the busy mismatch), runs `EmbeddedHostChecks` with the device key
+/// variant server build for sharing and upgrading), runs `EmbeddedHostChecks` with the device key
 /// and writes `HostProbe/result.json`.
 @MainActor
 enum HostProbe {
