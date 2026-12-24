@@ -496,6 +496,31 @@ import Testing
         #expect(read(path + "/.env") == "A=held\n" && s.record.held.isEmpty)
     }
 
+    @Test func privateHistoryBlocksSyncAndNewWorktree() async throws {
+        let s = try await Setup(files: ["a.txt": "initial"])
+        defer { s.end() }
+        s.answer { _ in [] }
+        let folder = try await s.run().path
+        try s.write("private contents", ".pre/tasks.json")
+        try await s.git("add", "-f", ".pre/tasks.json")
+        try await s.git("commit", "-qm", "private file")
+        let commit = try await s.git("rev-parse", "HEAD")
+        try await s.git("rm", ".pre/tasks.json")
+        try await s.git("commit", "-qm", "remove private file")
+        try s.write("changed", "a.txt")
+        for target in [HostSync.Target.syncedFolder, .newWorktree] {
+            do {
+                _ = try await s.run(.task("Build"), target)
+                Issue.record("Sent private history")
+            } catch {
+                #expect(error.localizedDescription.contains(".pre/tasks.json"))
+                #expect(error.localizedDescription.contains(String(commit.prefix(9))))
+            }
+        }
+        #expect(read(folder + "/a.txt") == "initial")
+        #expect(try await !s.hostHas("private contents"))
+    }
+
     @Test func secretsInHistoryStopTheTransfer() async throws {
         let s = try await Setup(files: ["a.txt": "a\n"])
         defer { s.end() }
@@ -610,6 +635,21 @@ import Testing
         s.sync.noteSaved(in: s.repo, savedPaths: ["b.txt"], on: s.host)
         try await s.waitUntil { read(path + "/b.txt") == "b3\n" }
         #expect(s.hosts.session(s.host).state == .connected && read(path + "/b.txt") == "b3\n")
+    }
+
+    @Test func uploadedDraftSurvivesReopeningUntilExplicitSync() async throws {
+        let s = try await Setup(files: ["a.txt": "saved", "b.txt": "initial"])
+        defer { s.end() }
+        s.answer { _ in [] }
+        let path = try await s.run(drafts: ["a.txt": Data("draft".utf8)]).path
+        let folder = URL(fileURLWithPath: s.home + "/support")
+        let reopened = HostSync(hosts: s.hosts, git: .system, folder: folder, projects: folder.appending(path: "projects.json"))
+        try s.write("changed", "b.txt")
+        try await reopened.ready(.syncedFolder, for: s.repo, on: s.host, purpose: .background).connection.close()
+        #expect(read(path + "/b.txt") == "changed" && read(path + "/a.txt") == "draft")
+        #expect(await reopened.syncNow(s.repo, on: s.host) == nil)
+        #expect(read(path + "/a.txt") == "saved")
+        #expect(reopened.record(root: s.repo, host: s.host.id).uploadedDrafts == nil)
     }
 
     @Test func syncOnSaveKeepsUploadedDraftUntilSavedOrExplicitSync() async throws {

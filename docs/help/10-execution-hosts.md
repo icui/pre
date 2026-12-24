@@ -82,9 +82,11 @@ A terminal still opens while sync is paused, in the folder as it is.
 
 - **Commits**: everything reachable from HEAD, including commits you haven't pushed.
 - **Changes**: staged and unstaged changes, exactly as they are now.
-- **Unsaved edits**: only when you choose them for a run. Saving other files in the background leaves an uploaded unsaved buffer alone on the host; saving that file, or the next **Sync Now** or run without unsaved edits, updates it to the saved version if the host still matches.
+- **Unsaved edits**: only when you choose them for a run. Saving other files in the background leaves an uploaded unsaved buffer alone on the host, even after you reopen Pre. Saving that file, or the next **Sync Now** or run without unsaved edits, updates it to the saved version if the host still matches.
 - **New files**: held until you allow them. A task asks before it starts. Otherwise **Files Not Sent…** in the host menu lists them, including the ones you skipped. Staging a file also allows it.
 - **Possible secrets**: names such as `.env` or `*.pem` are marked, and always need your approval, even when staged or committed. Pre also checks every commit it is about to send, so a `.env` that a later commit deleted is found too. Nothing is sent until you choose **Send These Versions**. If such a file changes later, Pre asks again.
+
+If an outgoing commit contains a `.pre` file, Pre blocks the transfer and shows the path and commit. Deleting the file in a later commit still leaves it in history.
 
 Ignored files, the `.pre` folder, Git settings, remotes and credentials are never sent. A link is sent as a link. Your branches, index, remotes and files don't change; sent versions are kept under private `refs/pre/snapshots/` refs that branch lists and pushes ignore.
 

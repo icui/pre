@@ -152,9 +152,6 @@ public final class HostSync: ObservableObject {
     }
 
     private let saveDebounce: Duration
-    /// Exact unsaved buffer bytes last uploaded to the synced folder, kept so background
-    /// sync-on-save for other files doesn't revert them on the host.
-    private var uploadedDrafts: [TargetKey: [String: Data]] = [:]
     private var saveTimers: [TargetKey: Task<Void, Never>] = [:]
     private var runningBackground: Set<TargetKey> = []
     private var needsFollowUp: [TargetKey: PendingSave] = [:]
@@ -262,7 +259,13 @@ public final class HostSync: ObservableObject {
         }
 
         do {
-            let effectiveDrafts = purpose == .background && drafts.isEmpty ? (uploadedDrafts[key] ?? [:]) : drafts
+            var effectiveDrafts = drafts
+            let record = store[project, host.id]
+            if purpose == .background, let paths = record.uploadedDrafts, let baseline = record.baseline {
+                for path in paths {
+                    effectiveDrafts[path] = try await git.blob(path, baseline.snapshot, root)
+                }
+            }
             let (baseline, sentDrafts) = try await capture(workspace, project, host, purpose, effectiveDrafts)
             activity[host.id] = "Connecting to \(host.name)…"
             let connection = try await hosts.backend.open(host, workspace: project) { [weak self] stage in
@@ -281,10 +284,7 @@ public final class HostSync: ObservableObject {
                     let made = try await connection.prepare(Worktree(workspace: project, host: Identity(host.id)), baseline: baseline)
                     ready = Ready(connection: connection, worktree: made.worktree, path: made.path, baseline: baseline, root: root, hostFiles: [], notice: nil)
                 case .syncedFolder:
-                    let folder = try await update(baseline, workspace, root, project, host, purpose, over: connection)
-                    if purpose != .background {
-                        uploadedDrafts[key] = sentDrafts.isEmpty ? nil : sentDrafts
-                    }
+                    let folder = try await update(baseline, workspace, root, project, host, purpose, drafts: Set(sentDrafts.keys), over: connection)
                     let conflicts = folder.changes?.conflicts ?? 0
                     ready = Ready(connection: connection, worktree: folder.worktree, path: folder.path, baseline: baseline, root: root,
                                   hostFiles: folder.hostPaths,
@@ -380,7 +380,7 @@ public final class HostSync: ObservableObject {
     /// Bring the synced folder to a sent baseline. Files changed on the host stay as they are there
     /// unless the person agrees to replace them.
     private func update(_ baseline: GitBaseline, _ workspace: URL, _ root: URL, _ project: Identity<Workspace>, _ host: ExecutionHostProfile,
-                        _ purpose: Purpose, over connection: HostConnection) async throws -> SyncedFolder {
+                        _ purpose: Purpose, drafts: Set<String>, over connection: HostConnection) async throws -> SyncedFolder {
         func sync(_ replacing: HostReplacement) async throws -> SyncedFolder {
             let folder = try await connection.syncFolder(host: host.id, to: baseline, replacing: replacing)
             let previous = store[project, host.id].baseline
@@ -389,6 +389,12 @@ public final class HostSync: ObservableObject {
                 $0.pending = folder.isPaused ? Self.pausedReason(folder) : nil
                 guard !folder.isPaused else { return }
                 $0.baseline = baseline
+                if purpose == .background {
+                    // A save during the transfer may already have cleared a draft.
+                    $0.uploadedDrafts?.formIntersection(drafts)
+                } else {
+                    $0.uploadedDrafts = drafts.isEmpty ? nil : drafts
+                }
                 $0.synced = Date()
                 $0.settled = [:]
             }
@@ -499,7 +505,6 @@ public final class HostSync: ObservableObject {
         }
         let key = TargetKey(project: project, host: host.id)
         clearPendingSave(for: key)
-        uploadedDrafts[key] = nil
         var fresh = HostSyncStore.load(from: storeURL)
         fresh.forget(project, host.id)
         try fresh.save(to: storeURL)
@@ -513,10 +518,9 @@ public final class HostSync: ObservableObject {
     /// so switching back later doesn't restore a stale draft.
     public func clearUploadedDrafts(in root: URL, savedPaths: [String]) {
         guard !savedPaths.isEmpty, let project = HostProjectIDs.known(for: root, in: projectsURL) else { return }
-        for key in uploadedDrafts.keys where key.project == project {
-            guard var drafts = uploadedDrafts[key] else { continue }
-            for path in savedPaths { drafts.removeValue(forKey: path) }
-            uploadedDrafts[key] = drafts.isEmpty ? nil : drafts
+        for host in store.syncedHosts(of: project) {
+            guard let drafts = store[project, host].uploadedDrafts, !drafts.isDisjoint(with: savedPaths) else { continue }
+            try? update(project, host) { $0.uploadedDrafts?.subtract(savedPaths) }
         }
     }
 

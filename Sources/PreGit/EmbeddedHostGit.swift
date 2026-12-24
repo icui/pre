@@ -12,6 +12,14 @@ extension HostGit {
         capture: { preview, untracked, drafts in
             try await work { try EmbeddedGitTransfer.capture(preview, untracked: untracked, drafts: drafts) }
         },
+        blob: { path, snapshot, root in
+            try await work {
+                guard let data = EmbeddedGitTransfer.blob(at: path, in: snapshot, root: root) else {
+                    throw GitSnapshot.Failure.refused("Can’t read the uploaded draft of \(path) from the last synced snapshot.")
+                }
+                return data
+            }
+        },
         outgoingSecrets: { baseline, haves, root in
             try await work { try GitRepository.open(at: root).outgoingSecrets(baseline, excluding: haves) }
         },
@@ -64,7 +72,7 @@ extension GitRepository {
                     defer { git_commit_free(parent) }
                     try GitError.check(git_commit_tree(&parentTree, parent))
                 }
-                let changed = try secretsChanged(from: parentTree, to: tree)
+                let changed = try secretsChanged(from: parentTree, to: tree, commit: oid)
                 versions = versions.map { $0.filter { changed[$0.key] != nil } } ?? changed
                 if versions?.isEmpty == true { break }
             }
@@ -73,7 +81,7 @@ extension GitRepository {
         return found.list
     }
 
-    private func secretsChanged(from old: OpaquePointer?, to new: OpaquePointer?) throws -> [String: String] {
+    private func secretsChanged(from old: OpaquePointer?, to new: OpaquePointer?, commit: git_oid) throws -> [String: String] {
         var diff: OpaquePointer?
         try GitError.check(git_diff_tree_to_tree(&diff, pointer, old, new, nil))
         defer { git_diff_free(diff) }
@@ -82,6 +90,7 @@ extension GitRepository {
             guard let delta = git_diff_get_delta(diff, index)?.pointee, delta.status != GIT_DELTA_DELETED,
                   let name = delta.new_file.path else { continue }
             let path = String(cString: name)
+            try GitTransfer.checkTransferPath(path, commit: Self.hex(commit))
             if GitTransfer.looksSecret(path) { changed[path] = Self.hex(delta.new_file.id) }
         }
         return changed

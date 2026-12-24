@@ -101,6 +101,13 @@ public enum GitTransfer {
                                            "id_rsa", "id_ed25519", "id_ecdsa"]
     private static let secretSuffixes = [".pem", ".key", ".p12", ".keystore"]
 
+    /// A bundle carries the history even if a later commit removed the private file.
+    public static func checkTransferPath(_ path: String, commit: @autoclosure () -> String) throws {
+        if GitSnapshot.isPrivate(path) {
+            throw Failure.refused("Can’t send \(path) in commit \(commit().prefix(9)). Pre never sends .pre files, even if a later commit deletes them.")
+        }
+    }
+
     /// Every version of a likely secret that sending `baseline` would add to what the host has in
     /// `haves`: each commit is checked, so files deleted or renamed later are found too. Throws
     /// when the history can't be read in full.
@@ -112,7 +119,7 @@ public enum GitTransfer {
         // `-c` lists what a merge itself changed; what it took from a parent is found there.
         let output = try await git.data(["--no-literal-pathspecs", "--no-replace-objects", "-c", "log.showRoot=true", "log", "--stdin",
                                          "--full-history", "-c", "--raw", "--no-abbrev", "--no-renames", "--no-ext-diff", "-z",
-                                         "--format=commit:%H", "--"] + names, in: r, stdin: revisions)
+                                         "--format=commit:%H", "--"] + names + [":(glob)**/.pre/**", ":(glob)**/.pre"], in: r, stdin: revisions)
         var fields = output.split(separator: 0).map { String(decoding: $0, as: UTF8.self).drop { $0 == "\n" } }.filter { !$0.isEmpty }.makeIterator()
         var found = SecretFindings(baseline)
         var commit = ""
@@ -122,7 +129,10 @@ public enum GitTransfer {
             } else if field.hasPrefix(":"), let path = fields.next() {
                 // `:<modes> <hashes> <status>`, with one more of each per extra parent. The new hash is last.
                 guard let blob = field.split(separator: " ").dropLast().last else { throw Failure.git("git log: unreadable output") }
-                if !blob.allSatisfy({ $0 == "0" }) { found.add(String(path), blob: String(blob), commit: commit) }
+                if !blob.allSatisfy({ $0 == "0" }) {
+                    try checkTransferPath(String(path), commit: commit)
+                    found.add(String(path), blob: String(blob), commit: commit)
+                }
             } else {
                 throw Failure.git("git log: unreadable output")
             }

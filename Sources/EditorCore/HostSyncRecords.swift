@@ -57,6 +57,8 @@ public struct HostSyncRecord: Codable, Equatable, Sendable {
     public var held: [String] = []
     /// The version the synced folder last got from here.
     public var baseline: GitBaseline?
+    /// Unsaved files to preserve from the baseline on background refreshes.
+    public var uploadedDrafts: Set<String>?
     public var synced: Date?
     /// Why the folder isn't up to date, after a sync that stopped.
     public var pending: String?
@@ -148,6 +150,7 @@ public struct HostGit: Sendable {
     public let initialize: @Sendable (_ folder: URL) async throws -> Void
     public let preview: @Sendable (_ workspace: URL, _ drafts: [String]) async throws -> GitTransfer.Preview
     public let capture: @Sendable (_ preview: GitTransfer.Preview, _ untracked: [String], _ drafts: [String: Data]) async throws -> GitBaseline
+    public let blob: @Sendable (String, CommitID, URL) async throws -> Data
     public let outgoingSecrets: @Sendable (_ baseline: GitBaseline, _ haves: [CommitID], _ root: URL) async throws -> [SecretFinding]
     public let bundle: @Sendable (_ baseline: GitBaseline, _ haves: [CommitID], _ root: URL) async throws -> Data?
     public let release: @Sendable (_ baseline: GitBaseline, _ root: URL) async -> Void
@@ -156,6 +159,7 @@ public struct HostGit: Sendable {
                 initialize: @escaping @Sendable (URL) async throws -> Void,
                 preview: @escaping @Sendable (URL, [String]) async throws -> GitTransfer.Preview,
                 capture: @escaping @Sendable (GitTransfer.Preview, [String], [String: Data]) async throws -> GitBaseline,
+                blob: @escaping @Sendable (String, CommitID, URL) async throws -> Data,
                 outgoingSecrets: @escaping @Sendable (GitBaseline, [CommitID], URL) async throws -> [SecretFinding],
                 bundle: @escaping @Sendable (GitBaseline, [CommitID], URL) async throws -> Data?,
                 release: @escaping @Sendable (GitBaseline, URL) async -> Void) {
@@ -163,6 +167,7 @@ public struct HostGit: Sendable {
         self.initialize = initialize
         self.preview = preview
         self.capture = capture
+        self.blob = blob
         self.outgoingSecrets = outgoingSecrets
         self.bundle = bundle
         self.release = release
@@ -174,6 +179,9 @@ public struct HostGit: Sendable {
         initialize: { try await GitTransfer.initialize($0) },
         preview: { try await GitTransfer.preview(workspace: $0, drafts: $1) },
         capture: { try await GitTransfer.capture($0, untracked: $1, drafts: $2) },
+        blob: { path, snapshot, root in
+            try await GitSnapshot.runner.data(["cat-file", "blob", "\(snapshot.value):\(path)"], in: root.path)
+        },
         outgoingSecrets: { try await GitTransfer.outgoingSecrets($0, excluding: $1, root: $2) },
         bundle: { try await GitTransfer.bundle($0, excluding: $1, root: $2) },
         release: { await GitTransfer.release($0, root: $1) })
