@@ -264,7 +264,24 @@ extension IPadModel {
         folder.isChosen = use
         destinations.setRemoteFolder(folder, for: project.value.uuidString)
         do { try destinations.save() } catch { message = "Couldn’t save the folder choice: \(error.localizedDescription)" }
-        if use { Task { await hostSync?.refreshBranch(of: folder, for: root) } }
+        if use {
+            hostSync?.cancelPendingSave(for: root, on: host)
+            Task { await hostSync?.refreshBranch(of: folder, for: root) }
+        }
+    }
+
+    /// Schedules a background sync after saving a file inside the project when using the synced folder.
+    /// Always clears remembered uploaded drafts for the saved file, even when Host Folder is selected.
+    func noteFileSaved(_ url: URL) {
+        guard let root = workspace?.root, let hostSync else { return }
+        let prefix = FileNode.canonical(root).path + "/"
+        let path = FileNode.canonical(url).path
+        guard path.hasPrefix(prefix) else { return }
+        let relative = String(path.dropFirst(prefix.count))
+        guard !GitSnapshot.isPrivate(relative) else { return }
+        hostSync.clearUploadedDrafts(in: root, savedPaths: [relative])
+        guard let host = hosts?.selected, chosenHostFolder(on: host.id) == nil else { return }
+        hostSync.noteSaved(in: root, root: root, savedPaths: [relative], on: host)
     }
 
     /// A shell in the synced folder, brought up to date first, or in a new worktree of the saved files.

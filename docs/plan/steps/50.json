@@ -14,8 +14,8 @@
   "order" : 79.5,
   "priority" : "normal",
   "schemaVersion" : 1,
-  "status" : "started",
+  "status" : "done",
   "title" : "[Deep] Run remote tasks and terminals in a synced folder, with worktrees on request",
-  "updatedAt" : "2026-12-23T23:33:56.618Z",
-  "updatedBy" : "human"
+  "updatedAt" : "2026-12-24T02:43:52.937Z",
+  "updatedBy" : "agent:antigravity"
 }

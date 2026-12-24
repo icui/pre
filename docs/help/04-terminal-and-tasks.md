@@ -27,7 +27,7 @@ Choose **Workspace → New Terminal with Options…** (on iPad, **Workspace (⋯
 
 The first time, Pre asks before sending anything to that host. **Open Terminal Here** in the worktree lists does the same as Join.
 
-A strip above a host terminal shows the host, the shell's current folder, and the running command or the connection's state. A label appears only for exceptions: **Worktree** with its ID, or **Host folder**. To bring later local edits into an open terminal's folder, choose **Sync Now** from the title bar's host menu (on iPad, **Workspace (⋯)**).
+A strip above a host terminal shows the host, the shell's current folder, and the running command or the connection's state. A label appears only for exceptions: **Worktree** with its ID, or **Host folder**. Saved files sync to the synced folder automatically while the host is connected (on the Mac, saving connects to the workspace's **Run on** host if needed); choose **Sync Now** from the title bar's host menu (on iPad, **Workspace (⋯)**) to refresh on demand.
 
 - **The shell belongs to the host.** Closing the window, quitting Pre, sleep and a lost connection only detach. Pre reconnects and continues after the last output you saw. Nothing typed while disconnected is sent later. If the connection drops while you type, Pre says your last input may not have arrived and doesn't repeat it.
 - **Long output.** The host keeps the last 2 MB for reattaching. The strip says so when earlier output is missing.

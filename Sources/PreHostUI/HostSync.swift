@@ -1,3 +1,4 @@
+import Combine
 import EditorCore
 import Foundation
 import PreCore
@@ -139,11 +140,34 @@ public final class HostSync: ObservableObject {
     private var last: Task<Void, Never>?
     private var lastAnswer = ContinuousClock.now - .seconds(1)
 
+    private struct TargetKey: Hashable {
+        let project: Identity<Workspace>
+        let host: UUID
+    }
+
+    private struct PendingSave {
+        let workspace: URL
+        let root: URL
+        let host: ExecutionHostProfile
+    }
+
+    private let saveDebounce: Duration
+    /// Exact unsaved buffer bytes last uploaded to the synced folder, kept so background
+    /// sync-on-save for other files doesn't revert them on the host.
+    private var uploadedDrafts: [TargetKey: [String: Data]] = [:]
+    private var saveTimers: [TargetKey: Task<Void, Never>] = [:]
+    private var runningBackground: Set<TargetKey> = []
+    private var needsFollowUp: [TargetKey: PendingSave] = [:]
+    private var waitingForReconnect: [TargetKey: PendingSave] = [:]
+    private var sessionObservations: [UUID: AnyCancellable] = [:]
+
     /// `projects` holds the repositories' identities.
-    public init(hosts: HostsModel, git: HostGit, folder: URL, projects: URL = HostProjectIDs.defaultURL()) {
+    public init(hosts: HostsModel, git: HostGit, folder: URL, projects: URL = HostProjectIDs.defaultURL(),
+                saveDebounce: Duration = .milliseconds(400)) {
         self.hosts = hosts
         self.git = git
         projectsURL = projects
+        self.saveDebounce = saveDebounce
         storeURL = HostSyncStore.url(in: folder)
         store = HostSyncStore.load(from: storeURL)
     }
@@ -196,7 +220,7 @@ public final class HostSync: ObservableObject {
     public func ready(_ target: Target, for workspace: URL, on host: ExecutionHostProfile, purpose: Purpose,
                       drafts: [String: Data] = [:]) async throws -> Ready {
         // The sheet or alert this came from may still be closing.
-        lastAnswer = .now
+        if purpose != .background { lastAnswer = .now }
         return try await inTurn { [self] in
             defer { activity[host.id] = nil }
             do {
@@ -232,9 +256,14 @@ public final class HostSync: ObservableObject {
             root = try await git.repositoryRoot(workspace)
         }
         let project = try HostProjectIDs.identity(for: root, in: projectsURL)
+        let key = TargetKey(project: project, host: host.id)
+        if target == .syncedFolder, purpose != .background {
+            clearPendingSave(for: key)
+        }
 
         do {
-            let baseline = try await capture(workspace, project, host, purpose, drafts)
+            let effectiveDrafts = purpose == .background && drafts.isEmpty ? (uploadedDrafts[key] ?? [:]) : drafts
+            let (baseline, sentDrafts) = try await capture(workspace, project, host, purpose, effectiveDrafts)
             activity[host.id] = "Connecting to \(host.name)…"
             let connection = try await hosts.backend.open(host, workspace: project) { [weak self] stage in
                 switch stage {
@@ -253,6 +282,9 @@ public final class HostSync: ObservableObject {
                     ready = Ready(connection: connection, worktree: made.worktree, path: made.path, baseline: baseline, root: root, hostFiles: [], notice: nil)
                 case .syncedFolder:
                     let folder = try await update(baseline, workspace, root, project, host, purpose, over: connection)
+                    if purpose != .background {
+                        uploadedDrafts[key] = sentDrafts.isEmpty ? nil : sentDrafts
+                    }
                     let conflicts = folder.changes?.conflicts ?? 0
                     ready = Ready(connection: connection, worktree: folder.worktree, path: folder.path, baseline: baseline, root: root,
                                   hostFiles: folder.hostPaths,
@@ -272,7 +304,7 @@ public final class HostSync: ObservableObject {
 
     /// Record the files as they may be sent, asking about whatever isn't settled yet.
     private func capture(_ workspace: URL, _ project: Identity<Workspace>, _ host: ExecutionHostProfile, _ purpose: Purpose,
-                         _ drafts: [String: Data]) async throws -> GitBaseline {
+                         _ drafts: [String: Data]) async throws -> (GitBaseline, [String: Data]) {
         let task = purpose.task
         var attempts = 0
         while true {
@@ -298,9 +330,9 @@ public final class HostSync: ObservableObject {
             let held = preview.untracked.filter { record.choice(for: $0) != .allowed }
             if held != record.held { try update(project, host.id) { $0.held = held } }
             let sendable = Set(preview.drafts).subtracting(held)
+            let sent = drafts.filter { sendable.contains($0.key) }
             do {
-                return try await git.capture(preview, preview.untracked.filter { !held.contains($0) },
-                                             drafts.filter { sendable.contains($0.key) })
+                return (try await git.capture(preview, preview.untracked.filter { !held.contains($0) }, sent), sent)
             } catch {
                 // A file was saved between reading and recording.
                 attempts += 1
@@ -465,10 +497,149 @@ public final class HostSync: ObservableObject {
                 throw GitSnapshot.Failure.refused("Files were changed there. They’re in \(folder.path).")
             }
         }
+        let key = TargetKey(project: project, host: host.id)
+        clearPendingSave(for: key)
+        uploadedDrafts[key] = nil
         var fresh = HostSyncStore.load(from: storeURL)
         fresh.forget(project, host.id)
         try fresh.save(to: storeURL)
         store = fresh
+    }
+
+    // MARK: Sync on save
+
+    /// Drop any remembered uploaded drafts for `savedPaths` across every host for `root`.
+    /// Call this on every save inside the repository, even when another destination is active,
+    /// so switching back later doesn't restore a stale draft.
+    public func clearUploadedDrafts(in root: URL, savedPaths: [String]) {
+        guard !savedPaths.isEmpty, let project = HostProjectIDs.known(for: root, in: projectsURL) else { return }
+        for key in uploadedDrafts.keys where key.project == project {
+            guard var drafts = uploadedDrafts[key] else { continue }
+            for path in savedPaths { drafts.removeValue(forKey: path) }
+            uploadedDrafts[key] = drafts.isEmpty ? nil : drafts
+        }
+    }
+
+    /// Files were saved in `workspace`. Syncs in the background while connected to `host`
+    /// (combining rapid saves without blocking editing); while offline, waits and sends the
+    /// current state once on reconnect. On the Mac, connects a host that isn't yet. Never prompts or pops up errors.
+    public func noteSaved(in workspace: URL, root: URL? = nil, savedPaths: [String], on host: ExecutionHostProfile) {
+        let repoRoot = root ?? workspace
+        clearUploadedDrafts(in: repoRoot, savedPaths: savedPaths)
+        guard let project = HostProjectIDs.known(for: repoRoot, in: projectsURL),
+              store[project, host.id].approved else { return }
+        let key = TargetKey(project: project, host: host.id)
+        let pending = PendingSave(workspace: workspace, root: repoRoot, host: host)
+        if hosts.session(host).state == .connected {
+            waitingForReconnect[key] = nil
+            scheduleBackgroundSync(key: key, pending: pending)
+        } else {
+            saveTimers[key]?.cancel()
+            saveTimers[key] = nil
+            needsFollowUp[key] = nil
+            waitingForReconnect[key] = pending
+            observeSession(for: host)
+            #if os(macOS)
+            // A workspace's Run on host needn't be the one Settings › Hosts connects.
+            if hosts.session(host).state == .idle { hosts.session(host).connect() }
+            #endif
+        }
+    }
+
+    /// Cancel any debounced or reconnect-deferred background sync for `root` on `hostID`
+    /// (for example when switching the workspace to Host Folder).
+    public func cancelPendingSave(for root: URL, on hostID: UUID) {
+        guard let project = HostProjectIDs.known(for: root, in: projectsURL) else { return }
+        clearPendingSave(for: TargetKey(project: project, host: hostID))
+    }
+
+    private func clearPendingSave(for key: TargetKey) {
+        saveTimers[key]?.cancel()
+        saveTimers[key] = nil
+        needsFollowUp[key] = nil
+        waitingForReconnect[key] = nil
+    }
+
+    private func scheduleBackgroundSync(key: TargetKey, pending: PendingSave) {
+        saveTimers[key]?.cancel()
+        saveTimers[key] = Task { [weak self] in
+            guard let self else { return }
+            if saveDebounce > .zero { try? await Task.sleep(for: saveDebounce) }
+            guard !Task.isCancelled else { return }
+            saveTimers[key] = nil
+            guard hosts.session(pending.host).state == .connected else {
+                waitingForReconnect[key] = pending
+                observeSession(for: pending.host)
+                return
+            }
+            if runningBackground.contains(key) {
+                needsFollowUp[key] = pending
+                return
+            }
+            await performBackgroundSync(key: key, pending: pending)
+        }
+    }
+
+    private func performBackgroundSync(key: TargetKey, pending initial: PendingSave) async {
+        runningBackground.insert(key)
+        defer { runningBackground.remove(key) }
+        var current = initial
+        while true {
+            guard store[key.project, key.host].approved else { break }
+            guard hosts.session(current.host).state == .connected else {
+                waitingForReconnect[key] = current
+                observeSession(for: current.host)
+                break
+            }
+            do {
+                let ready = try await ready(.syncedFolder, for: current.workspace, on: current.host, purpose: .background)
+                ready.connection.close()
+            } catch {
+                if Self.isTransientDisconnect(error) {
+                    waitingForReconnect[key] = current
+                    observeSession(for: current.host)
+                    if hosts.session(current.host).state == .connected {
+                        try? update(key.project, key.host) { $0.pending = error.localizedDescription }
+                    }
+                    break
+                }
+                if !(error is CancellationError), !(error is Paused) {
+                    try? update(key.project, key.host) { $0.pending = error.localizedDescription }
+                }
+            }
+            if let next = needsFollowUp.removeValue(forKey: key) {
+                current = next
+                continue
+            }
+            break
+        }
+    }
+
+    private func observeSession(for host: ExecutionHostProfile) {
+        guard sessionObservations[host.id] == nil else { return }
+        let hostID = host.id
+        sessionObservations[hostID] = hosts.session(host).$state
+            .dropFirst()
+            .sink { [weak self] state in
+                guard state == .connected else { return }
+                Task { @MainActor [weak self] in
+                    guard let self, self.hosts.session(host).state == .connected else { return }
+                    let ready = self.waitingForReconnect.filter { $0.key.host == hostID }
+                    for (key, pending) in ready {
+                        self.waitingForReconnect[key] = nil
+                        self.scheduleBackgroundSync(key: key, pending: pending)
+                    }
+                    if !self.waitingForReconnect.keys.contains(where: { $0.host == hostID }) {
+                        self.sessionObservations[hostID] = nil
+                    }
+                }
+            }
+    }
+
+    private static func isTransientDisconnect(_ error: any Error) -> Bool {
+        if let connect = error as? ServerConnectError { return connect.recovery == .retryAutomatically }
+        if case HostConnectionError.closed = error { return true }
+        return false
     }
 
     // MARK: Host menu

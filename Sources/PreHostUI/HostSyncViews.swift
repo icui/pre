@@ -148,7 +148,7 @@ struct HostSyncReviewSheet: View {
     }
 
     @ViewBuilder private func approval(_ preview: GitTransfer.Preview) -> some View {
-        text("Tasks and terminals on \(review.host) use a folder there that follows your saved files. Pre updates it before each task and when you open a terminal, without asking again. "
+        text("Tasks and terminals on \(review.host) use a folder there that follows your saved files. Pre updates it as you save while connected, before each task and when you open a terminal, without asking again. "
              + "Changes made on the host never come back by themselves.")
         text(history(preview) + " Ignored files and .pre are never sent. Your branches, index and remotes stay as they are.")
         ForEach(preview.warnings, id: \.self) { warning in

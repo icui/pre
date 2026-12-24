@@ -73,7 +73,7 @@ public final class HostsModel: ObservableObject {
     }
 
     /// Run on `id` (nil: the local target). Connects to the chosen host and disconnects the
-    /// previous one, so only the host shown as the target holds a session.
+    /// previous one. On the Mac, a workspace that runs on another host connects it on save.
     public func select(_ id: UUID?) {
         guard id != list.selected else { return }
         if let previous = list.selectedHost { sessions[previous.id]?.disconnect() }

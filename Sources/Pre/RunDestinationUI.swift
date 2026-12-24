@@ -49,6 +49,10 @@ extension WorkspaceWindowModel {
         get { mainFolder.map { RunDestinations.shared.preference(for: $0) } ?? RunDestinationPreference() }
         set {
             guard let mainFolder else { return }
+            let previous = RunDestinations.shared.preference(for: mainFolder)
+            if case .remote(let oldID, _) = previous.host, previous.host != newValue.host {
+                hostSync.cancelPendingSave(for: git?.root ?? mainFolder, on: oldID)
+            }
             RunDestinations.shared.set(newValue, for: mainFolder)
             objectWillChange.send()
         }
@@ -69,7 +73,10 @@ extension WorkspaceWindowModel {
         folder.isChosen = use
         RunDestinations.shared.setRemoteFolder(folder, for: mainFolder)
         objectWillChange.send()
-        if use { refreshHostBranch() }
+        if use {
+            hostSync.cancelPendingSave(for: git?.root ?? mainFolder, on: folder.hostID)
+            refreshHostBranch()
+        }
     }
 
     func refreshHostBranch() {
@@ -162,6 +169,27 @@ extension WorkspaceWindowModel {
             return
         }
         runOptions = RunOptionsController(window: self, task: first)
+    }
+
+    /// Schedules a background sync when files inside this workspace are saved and its remote
+    /// host is using the synced folder. Always clears remembered uploaded drafts for saved files,
+    /// even when another destination is currently selected.
+    func noteFilesSaved(_ urls: [URL]) {
+        guard let mainFolder else { return }
+        let root = git?.root ?? mainFolder
+        let prefix = FileNode.canonical(root).path + "/"
+        let paths = urls.compactMap { url -> String? in
+            let path = FileNode.canonical(url).path
+            guard path.hasPrefix(prefix) else { return nil }
+            let relative = String(path.dropFirst(prefix.count))
+            return GitSnapshot.isPrivate(relative) ? nil : relative
+        }
+        guard !paths.isEmpty else { return }
+        hostSync.clearUploadedDrafts(in: root, savedPaths: paths)
+        guard chosenHostFolder == nil,
+              case .remote(let hostID, _) = runDestinationPreference.host,
+              let host = ExecutionHostsModel.shared.list.hosts.first(where: { $0.id == hostID }) else { return }
+        hostSync.noteSaved(in: mainFolder, root: root, savedPaths: paths, on: host)
     }
 
     /// Bring the synced folder on `host` up to date, for shells already open in it.

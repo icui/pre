@@ -50,12 +50,15 @@ extension WorkspaceWindowModel {
 
     /// Saves each buffer, stopping at the first failure or cancelled save panel. True if all were saved.
     func save(_ buffers: [FileBuffer]) -> Bool {
+        var saved: [URL] = []
+        defer { if !saved.isEmpty { noteFilesSaved(saved) } }
         for buffer in buffers {
             if let untitledID = buffer.untitledID {
                 guard let destination = chooseSaveDestination(for: buffer) else { return false }
                 do {
                     try buffer.saveAs(to: destination)
                     promoteUntitledBuffer(untitledID, buffer: buffer, to: destination)
+                    saved.append(destination)
                 } catch {
                     let alert = NSAlert(error: error)
                     alert.messageText = "Couldn't save \(destination.lastPathComponent)."
@@ -66,6 +69,7 @@ extension WorkspaceWindowModel {
             }
             do {
                 try buffer.save()
+                saved.append(buffer.url)
             } catch {
                 let alert = NSAlert(error: error)
                 alert.messageText = "Couldn't save \(buffer.displayName)."

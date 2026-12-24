@@ -58,7 +58,7 @@ Tap **Hosts** (the server icon above the project list). Execution hosts on iPad 
 
 ## The synced folder
 
-Each workspace gets one folder per host that follows your files. Tasks and terminals there share it. Pre brings it up to date before each task, when you open a terminal, and when you choose **Sync Now** in the title bar's host menu (on iPad, **Workspace (⋯)**). It updates files under shells that are already open, writes only what differs and leaves ignored files such as build caches alone.
+Each workspace gets one folder per host that follows your files. Tasks and terminals there share it. Pre brings it up to date as you save while connected (combining rapid saves, waiting quietly while offline and sending the current state once on reconnect; on the Mac, saving connects to the workspace's **Run on** host if needed), before each task, when you open a terminal, and when you choose **Sync Now** in the title bar's host menu (on iPad, **Workspace (⋯)**). It updates files under shells that are already open, writes only what differs and leaves ignored files such as build caches alone. If another Git command holds a lock in the synced folder, Pre retries briefly and marks sync pending in the host menu if it is still busy.
 
 The first time, Pre shows what goes to that host and asks. After that it doesn't ask again for this workspace and host.
 
@@ -82,7 +82,7 @@ A terminal still opens while sync is paused, in the folder as it is.
 
 - **Commits**: everything reachable from HEAD, including commits you haven't pushed.
 - **Changes**: staged and unstaged changes, exactly as they are now.
-- **Unsaved edits**: only when you choose them for a run. The next sync uses the saved version again.
+- **Unsaved edits**: only when you choose them for a run. Saving other files in the background leaves an uploaded unsaved buffer alone on the host; saving that file, or the next **Sync Now** or run without unsaved edits, updates it to the saved version if the host still matches.
 - **New files**: held until you allow them. A task asks before it starts. Otherwise **Files Not Sent…** in the host menu lists them, including the ones you skipped. Staging a file also allows it.
 - **Possible secrets**: names such as `.env` or `*.pem` are marked, and always need your approval, even when staged or committed. Pre also checks every commit it is about to send, so a `.env` that a later commit deleted is found too. Nothing is sent until you choose **Send These Versions**. If such a file changes later, Pre asks again.
 

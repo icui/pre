@@ -14,9 +14,17 @@ import Testing
 @Suite(.serialized) struct HostSyncTests {
     @MainActor private final class Backend: HostBackend {
         let line: SocketTransport
+        var opens = 0
+        var openDelay: Duration = .zero
+        var failOpen: (any Error)?
         init(_ line: SocketTransport) { self.line = line }
         func open(_ profile: ExecutionHostProfile, workspace: Identity<Workspace>,
-                  progress: @escaping (HostConnection.Stage) -> Void) async throws -> HostConnection { try await line.open(workspace) }
+                  progress: @escaping (HostConnection.Stage) -> Void) async throws -> HostConnection {
+            opens += 1
+            if openDelay > .zero { try await Task.sleep(for: openDelay) }
+            if let failOpen { throw failOpen }
+            return try await line.open(workspace)
+        }
         func reaches(_ profile: ExecutionHostProfile) async throws -> String { "scratch" }
         func knownFingerprints(_ profile: ExecutionHostProfile) async -> [String] { [] }
         func fetchHostKey(_ profile: ExecutionHostProfile) async throws -> HostKeyOffer { .init(lines: "", fingerprints: []) }
@@ -27,13 +35,13 @@ import Testing
     }
 
     @MainActor private final class Setup {
-        let home: String, repo: URL, owner: ServerOwner, sync: HostSync
+        let home: String, repo: URL, owner: ServerOwner, hosts: HostsModel, backend: Backend, sync: HostSync
         let host = ExecutionHostProfile(name: "Scratch", address: .manual(user: "u", host: "h", port: 22, identityFile: "/k"))
         /// What was asked, in order.
         var asked: [String] = []
         private var watching: Task<Void, Never>?
 
-        init(files: [String: String]) async throws {
+        init(files: [String: String], saveDebounce: Duration = .milliseconds(50)) async throws {
             home = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().path + "/hs-" + UUID().uuidString.prefix(8)
             repo = URL(fileURLWithPath: home + "/app")
             try FileManager.default.createDirectory(at: repo, withIntermediateDirectories: true)
@@ -41,8 +49,10 @@ import Testing
             let line = SocketTransport(path: runtime.socketPath)
             owner = try #require(try ServerOwner.start(runtime: runtime, home: home, release: line.artifact.release))
             let folder = URL(fileURLWithPath: home + "/support")
-            let hosts = HostsModel(listURL: folder.appending(path: "hosts.json"), backend: Backend(line), localTarget: nil)
-            sync = HostSync(hosts: hosts, git: .system, folder: folder, projects: folder.appending(path: "projects.json"))
+            backend = Backend(line)
+            hosts = HostsModel(listURL: folder.appending(path: "hosts.json"), backend: backend, localTarget: nil)
+            sync = HostSync(hosts: hosts, git: .system, folder: folder, projects: folder.appending(path: "projects.json"),
+                            saveDebounce: saveDebounce)
             try await git("init", "--quiet", "--initial-branch=main")
             for (path, text) in files { try write(text, path) }
             try await git("add", "-A")
@@ -51,8 +61,23 @@ import Testing
 
         func end() {
             watching?.cancel()
+            hosts.session(host).disconnect()
             owner.shutdown()
             try? FileManager.default.removeItem(atPath: home)
+        }
+
+        func connectSession() async throws {
+            let session = hosts.session(host)
+            session.connect()
+            for _ in 0..<200 where session.state != .connected { try await Task.sleep(for: .milliseconds(10)) }
+            #expect(session.state == .connected)
+        }
+
+        func waitUntil(_ condition: () -> Bool) async throws {
+            for _ in 0..<300 {
+                if condition() { return }
+                try await Task.sleep(for: .milliseconds(20))
+            }
         }
 
         @discardableResult func git(_ args: String..., at folder: String? = nil) async throws -> String {
@@ -542,5 +567,159 @@ import Testing
         let all = try await GitTransfer.outgoingSecrets(baseline, excluding: [start], root: s.repo)
         #expect(Set(all.map(\.version.path)) == ["server.pem", "id_rsa"])
         #expect(try await GitTransfer.outgoingSecrets(baseline, excluding: [try #require(baseline.head)], root: s.repo).isEmpty)
+    }
+
+    @Test func syncOnSaveCombinesRapidSavesAndWaitsForReconnect() async throws {
+        let s = try await Setup(files: ["a.txt": "a0\n", "b.txt": "b0\n"], saveDebounce: .milliseconds(120))
+        defer { s.end() }
+        s.answer { _ in [] }
+        let path = try await s.run().path
+        try await s.connectSession()
+
+        // Rapid saves combine into a single background transfer.
+        let opensBefore = s.backend.opens
+        for version in ["a1\n", "a2\n", "a3\n"] {
+            try s.write(version, "a.txt")
+            s.sync.noteSaved(in: s.repo, savedPaths: ["a.txt"], on: s.host)
+        }
+        try await s.waitUntil { read(path + "/a.txt") == "a3\n" }
+        #expect(read(path + "/a.txt") == "a3\n")
+        #expect(s.backend.opens - opensBefore == 1)
+
+        // While offline, saves do nothing; on reconnect, the current state arrives once.
+        s.hosts.session(s.host).disconnect()
+        s.backend.failOpen = HostConnectionError.closed("offline")
+        try s.write("b1\n", "b.txt")
+        s.sync.noteSaved(in: s.repo, savedPaths: ["b.txt"], on: s.host)
+        try s.write("b2\n", "b.txt")
+        s.sync.noteSaved(in: s.repo, savedPaths: ["b.txt"], on: s.host)
+        try await Task.sleep(for: .milliseconds(250))
+        #expect(s.hosts.session(s.host).state != .connected && read(path + "/b.txt") == "b0\n")
+
+        s.backend.failOpen = nil
+        let offlineOpens = s.backend.opens
+        try await s.connectSession()
+        try await s.waitUntil { read(path + "/b.txt") == "b2\n" }
+        #expect(read(path + "/b.txt") == "b2\n")
+        // One open for HostSession.connect() and one for the single reconnect sync.
+        #expect(s.backend.opens - offlineOpens == 2)
+
+        // A host nothing has connected yet is connected by the save.
+        s.hosts.session(s.host).disconnect()
+        try s.write("b3\n", "b.txt")
+        s.sync.noteSaved(in: s.repo, savedPaths: ["b.txt"], on: s.host)
+        try await s.waitUntil { read(path + "/b.txt") == "b3\n" }
+        #expect(s.hosts.session(s.host).state == .connected && read(path + "/b.txt") == "b3\n")
+    }
+
+    @Test func syncOnSaveKeepsUploadedDraftUntilSavedOrExplicitSync() async throws {
+        let s = try await Setup(files: ["a.txt": "saved A\n", "b.txt": "saved B\n"])
+        defer { s.end() }
+        s.answer { _ in [] }
+        let path = try await s.run(drafts: ["a.txt": Data("draft A\n".utf8)]).path
+        #expect(read(path + "/a.txt") == "draft A\n")
+        try await s.connectSession()
+
+        // Saving another file updates it on the host without reverting the uploaded draft.
+        try s.write("saved B2\n", "b.txt")
+        s.sync.noteSaved(in: s.repo, savedPaths: ["b.txt"], on: s.host)
+        try await s.waitUntil { read(path + "/b.txt") == "saved B2\n" }
+        #expect(read(path + "/b.txt") == "saved B2\n" && read(path + "/a.txt") == "draft A\n" && s.record.changes == nil)
+
+        // Saving the drafted file sends its saved version cleanly when the host still matches.
+        try s.write("saved A2\n", "a.txt")
+        s.sync.noteSaved(in: s.repo, savedPaths: ["a.txt"], on: s.host)
+        try await s.waitUntil { read(path + "/a.txt") == "saved A2\n" }
+        #expect(read(path + "/a.txt") == "saved A2\n" && s.record.changes == nil)
+
+        // A host edit after an uploaded draft survives background saves of both other files and that file.
+        _ = try await s.run(drafts: ["a.txt": Data("draft A3\n".utf8)])
+        #expect(read(path + "/a.txt") == "draft A3\n")
+        try s.write("host A\n", "a.txt", at: path)
+        try s.write("saved B3\n", "b.txt")
+        s.sync.noteSaved(in: s.repo, savedPaths: ["b.txt"], on: s.host)
+        try await s.waitUntil { read(path + "/b.txt") == "saved B3\n" }
+        #expect(read(path + "/b.txt") == "saved B3\n" && read(path + "/a.txt") == "host A\n")
+
+        try s.write("saved A3\n", "a.txt")
+        s.sync.noteSaved(in: s.repo, savedPaths: ["a.txt"], on: s.host)
+        try await s.waitUntil { s.record.changes?.conflicts == 1 }
+        #expect(read(path + "/a.txt") == "host A\n" && s.record.changes?.conflicts == 1)
+    }
+
+    @Test func backgroundSyncHandlesConcurrentDraftUploadStaleDraftAndAuthFailure() async throws {
+        let s = try await Setup(files: ["a.txt": "saved A\n", "b.txt": "saved B\n"], saveDebounce: .milliseconds(40))
+        defer { s.end() }
+        s.answer { _ in [] }
+        let path = try await s.run().path
+        try await s.connectSession()
+
+        // Finding 1: saving b.txt while a task is uploading draft a.txt doesn't undo the draft.
+        s.backend.openDelay = .milliseconds(150)
+        let upload = Task { try await s.run(drafts: ["a.txt": Data("draft A\n".utf8)]) }
+        try await Task.sleep(for: .milliseconds(20))
+        try s.write("saved B2\n", "b.txt")
+        s.sync.noteSaved(in: s.repo, savedPaths: ["b.txt"], on: s.host)
+        _ = try await upload.value
+        s.backend.openDelay = .zero
+        try await s.waitUntil { read(path + "/b.txt") == "saved B2\n" && s.sync.activity[s.host.id] == nil }
+        #expect(read(path + "/a.txt") == "draft A\n" && read(path + "/b.txt") == "saved B2\n")
+
+        // Finding 2: saving a.txt while another destination is active clears its remembered draft.
+        try s.write("saved A2\n", "a.txt")
+        s.sync.clearUploadedDrafts(in: s.repo, savedPaths: ["a.txt"])
+        try s.write("saved B3\n", "b.txt")
+        s.sync.noteSaved(in: s.repo, savedPaths: ["b.txt"], on: s.host)
+        try await s.waitUntil { read(path + "/b.txt") == "saved B3\n" && s.sync.activity[s.host.id] == nil }
+        #expect(read(path + "/a.txt") == "saved A2\n" && read(path + "/b.txt") == "saved B3\n")
+
+        // Finding 3: auth failure while session is connected marks pending once without looping.
+        let opensBefore = s.backend.opens
+        s.backend.failOpen = ServerConnectError.authentication("Permission denied")
+        try s.write("saved B4\n", "b.txt")
+        s.sync.noteSaved(in: s.repo, savedPaths: ["b.txt"], on: s.host)
+        try await s.waitUntil { s.record.pending != nil }
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(s.backend.opens - opensBefore == 1 && s.record.pending?.contains("Permission denied") == true)
+    }
+
+    @Test func backgroundSyncHandlesLockUntrackedAndSecretsQuietly() async throws {
+        let s = try await Setup(files: ["a.txt": "a0\n"])
+        defer { s.end() }
+        s.answer { _ in [] }
+        let path = try await s.run().path
+        try await s.connectSession()
+        let askedBefore = s.asked.count
+
+        // Untracked files are held silently during background sync.
+        try s.write("new\n", "new.swift")
+        try s.write("a1\n", "a.txt")
+        s.sync.noteSaved(in: s.repo, savedPaths: ["a.txt"], on: s.host)
+        try await s.waitUntil { read(path + "/a.txt") == "a1\n" && s.sync.activity[s.host.id] == nil }
+        #expect(s.record.held == ["new.swift"] && read(path + "/new.swift") == nil && s.asked.count == askedBefore)
+
+        // A held .git/index.lock in the synced folder marks sync pending quietly instead of failing noisily.
+        let lockPath = try await s.git("rev-parse", "--path-format=absolute", "--git-path", "index.lock", at: path)
+        try Data("lock".utf8).write(to: URL(fileURLWithPath: lockPath))
+        try s.write("a2\n", "a.txt")
+        s.sync.noteSaved(in: s.repo, savedPaths: ["a.txt"], on: s.host)
+        try await s.waitUntil { s.record.pending != nil }
+        #expect(s.record.pending?.contains("Another Git command") == true && s.asked.count == askedBefore)
+        try FileManager.default.removeItem(atPath: lockPath)
+        s.sync.noteSaved(in: s.repo, savedPaths: ["a.txt"], on: s.host)
+        try await s.waitUntil { read(path + "/a.txt") == "a2\n" && s.record.pending == nil }
+        #expect(read(path + "/a.txt") == "a2\n" && s.record.pending == nil)
+
+        // A secret in history stops background sync without uploading any blob or prompting.
+        try s.write("BG_SECRET=1\n", ".env")
+        try await s.git("add", ".env")
+        try await s.git("commit", "--quiet", "-m", "secret")
+        try await s.git("rm", "--quiet", ".env")
+        try s.write("a3\n", "a.txt")
+        try await s.git("commit", "--quiet", "-am", "drop secret")
+        s.sync.noteSaved(in: s.repo, savedPaths: ["a.txt"], on: s.host)
+        try await s.waitUntil { s.record.pending != nil }
+        #expect(try await !s.hostHas("BG_SECRET=1\n"))
+        #expect(read(path + "/a.txt") == "a2\n" && s.asked.count == askedBefore)
     }
 }

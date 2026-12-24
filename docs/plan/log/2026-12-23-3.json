@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "Completed Increment 3 of step 50 on top of Increments 1 and 2 (commits a61198f and c6b92c8):\n- HostSync (Sources/PreHostUI/HostSync.swift, HostSyncViews.swift): added debounced and coalesced sync-on-save while connected (noteSaved, cancelPendingSave, clearUploadedDrafts), quiet offline deferral with single-shot sync on HostSession.$state reconnect (.dropFirst()), uploaded-draft preservation across background saves of other files (read inside the serialized sync queue and cleared across all hosts when the drafted file is saved under any destination), and quiet pending status for Git locks and non-transient connection/auth errors without retry loops.\n- Mac and iPad wiring (Sources/Pre/UnsavedChangesUI.swift, RunDestinationUI.swift, Sources/PreiPad/IPadModel.swift, IPadTerminals.swift): wired file saves and destination switches to HostSync.\n- Docs (DESIGN.md, docs/help/04-terminal-and-tasks.md, docs/help/10-execution-hosts.md): updated for sync on save, reconnect, lock handling, and uploaded-draft preservation.\n\nVerification:\n- `scripts/test.sh --filter HostSyncTests`: 18/18 passed before review fixes; `scripts/test.sh --filter \"syncOnSave|backgroundSync\"`: 4/4 passed (including new regression test `backgroundSyncHandlesConcurrentDraftUploadStaleDraftAndAuthFailure` covering concurrent draft upload, stale-draft clearing across destinations, and auth-failure non-looping).\n- `swift build`, `scripts/build-app.sh` (Pre Dev.app), and `scripts/build-ipad-sim.sh` (PreiPad.app) all succeeded.\n\nStill needs a human check:\n- Live Mac and iPad checks against Linux (`nuc`) and macOS (`mac`) hosts for Increment 3 (save while connected, saving another file with an uploaded unsaved buffer, disconnect/edit/reconnect arriving once).",
+  "createdAt" : "2026-12-24T02:43:53.184Z",
+  "date" : "2026-12-23",
+  "id" : "2026-12-23-3",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+    "50"
+  ],
+  "title" : "Step 50 complete: sync on save, reconnect, and uploaded-draft preservation",
+  "updatedAt" : "2026-12-24T02:43:53.184Z",
+  "updatedBy" : "agent:antigravity"
+}
