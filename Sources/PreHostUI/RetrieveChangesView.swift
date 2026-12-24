@@ -47,6 +47,10 @@ struct RetrieveSheet: View {
     let worktree: ManagedWorktreeStatus
     let root: URL
     let drafts: () -> [String: Data]
+    /// The last sync found host changes, whether or not the preview can show them.
+    let hasKnownChanges: Bool
+    /// Goes on to choose host versions to discard, after this closes. Nil when that's where this came from.
+    let replace: (() -> Void)?
     let onApply: ([String: String]) -> Void
     @Environment(\.dismiss) private var dismiss
     @StateObject private var state = Selection()
@@ -56,6 +60,11 @@ struct RetrieveSheet: View {
         @Published var selected = Set<String>()
         @Published var problem: String?
         @Published var applying = false
+    }
+
+    private var previewsChanges: Bool {
+        guard let review = state.review else { return false }
+        return !review.items.isEmpty || review.result.skipped > 0
     }
 
     var body: some View {
@@ -106,6 +115,12 @@ struct RetrieveSheet: View {
             Spacer()
             HStack {
                 Button("Cancel") { dismiss() }
+                if let replace, state.run == nil, hasKnownChanges || previewsChanges {
+                    Button("Replace with Local…") {
+                        replace()
+                        dismiss()
+                    }
+                }
                 Spacer()
                 Button("Apply Selected (\(state.selected.count))") {
                     guard let review = state.review else { return }

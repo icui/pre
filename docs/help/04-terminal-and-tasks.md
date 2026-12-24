@@ -101,7 +101,7 @@ In a task popup, **Run** and **Rerun** show output in place. **Edit Task** and *
 - **This Mac** runs in your folder and works without Git.
 - **A host** from **Settings → Hosts** runs in the workspace’s [synced folder](10-execution-hosts.md#the-synced-folder) there. Tasks and terminals share it.
 
-While **Run on** is set to a host, the title bar shows a button with the host's name. It marks where work runs, not whether the host is reachable right now, and shows progress while files are sent. Click it to see when the synced folder was last updated, choose **Sync Now**, see or retrieve files changed on the host, allow files that weren't sent, open a terminal there, [remove the synced folder](10-execution-hosts.md#remove-the-synced-folder), switch **Run on**, or open **Settings → Hosts**.
+While **Run on** is set to a host, the title bar shows a button with the host's name. It marks where work runs, not whether the host is reachable right now, and shows progress while files are sent. Click it to see when the synced folder was last updated, choose **Sync Now**, retrieve files changed on the host, allow files that weren't sent, open a terminal there, [remove the synced folder](10-execution-hosts.md#remove-the-synced-folder), switch **Run on**, or open **Settings → Hosts**.
 
 You can switch **Run on** back and forth. Running tasks and open terminals stay where they started, and the synced folder is kept. Files you save while on **This Mac** aren't sent. When you switch back to a host you already sync to, Pre updates its synced folder in the background, or once it reconnects.
 

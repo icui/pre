@@ -80,12 +80,18 @@ public final class HostSyncRetrieval: Identifiable {
     public let folder: ManagedWorktreeStatus
     let root: URL
     let host: ExecutionHostProfile
+    /// The last sync found host changes. The preview can leave some of them out.
+    let hasKnownChanges: Bool
+    let showChanges: (() -> Void)?
 
-    init(source: HostWorktreeSource, folder: ManagedWorktreeStatus, root: URL, host: ExecutionHostProfile) {
+    init(source: HostWorktreeSource, folder: ManagedWorktreeStatus, root: URL, host: ExecutionHostProfile,
+         hasKnownChanges: Bool, showChanges: (() -> Void)?) {
         self.source = source
         self.folder = folder
         self.root = root
         self.host = host
+        self.hasKnownChanges = hasKnownChanges
+        self.showChanges = showChanges
     }
 }
 
@@ -520,8 +526,9 @@ public final class HostSync: ObservableObject {
 
     // MARK: Retrieving
 
-    /// Open Retrieve Changes for the workspace's synced folder.
-    public func retrieve(_ workspace: URL, from host: ExecutionHostProfile) async {
+    /// Open Retrieve Changes for the workspace's synced folder. `showChanges` opens the list of host
+    /// changes from there, to discard some.
+    public func retrieve(_ workspace: URL, from host: ExecutionHostProfile, showChanges: (() -> Void)? = nil) async {
         do {
             let root = try await git.repositoryRoot(workspace)
             let project = try HostProjectIDs.identity(for: root, in: projectsURL)
@@ -532,7 +539,8 @@ public final class HostSync: ObservableObject {
             // The sheet this came from may still be closing.
             let wait = .milliseconds(600) - (ContinuousClock.now - lastAnswer)
             if wait > .zero { try await Task.sleep(for: wait) }
-            retrieval = HostSyncRetrieval(source: source, folder: folder, root: root, host: host)
+            retrieval = HostSyncRetrieval(source: source, folder: folder, root: root, host: host,
+                                           hasKnownChanges: (store[project, host.id].changes?.count ?? 0) > 0, showChanges: showChanges)
         } catch { retrievalProblem = error.localizedDescription }
     }
 

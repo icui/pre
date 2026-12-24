@@ -16,14 +16,21 @@ private struct HostSyncReviewPresenter: ViewModifier {
     @ObservedObject var sync: HostSync
     let drafts: (URL) -> [String: Data]
     let onApply: () -> Void
+    /// Opens the list of host changes once Retrieve Changes has closed.
+    @State private var showChanges: (() -> Void)?
 
     func body(content: Content) -> some View {
         content
             .sheet(item: $sync.review) { HostSyncReviewSheet(review: $0) }
             .background {
                 Color.clear
-                    .sheet(item: $sync.retrieval) { retrieval in
-                        RetrieveSheet(source: retrieval.source, worktree: retrieval.folder, root: retrieval.root, drafts: { drafts(retrieval.root) }) { files in
+                    .sheet(item: $sync.retrieval, onDismiss: {
+                        showChanges?()
+                        showChanges = nil
+                    }) { retrieval in
+                        RetrieveSheet(source: retrieval.source, worktree: retrieval.folder, root: retrieval.root, drafts: { drafts(retrieval.root) },
+                                      hasKnownChanges: retrieval.hasKnownChanges,
+                                      replace: retrieval.showChanges.map { show in { showChanges = show } }) { files in
                             onApply()
                             Task { await sync.noteRetrieved(files, for: retrieval.root, from: retrieval.host) }
                         }
@@ -385,13 +392,8 @@ public struct HostSyncMenu: View {
     @ViewBuilder private func items(_ record: HostSyncRecord, busy: String?) -> some View {
         Text(busy ?? Self.state(record))
         Button(record.pending == nil ? "Sync Now" : "Review and Sync…", action: syncNow).disabled(busy != nil)
-        if let changes = record.changes {
-            if changes.count > 0 {
-                Button("\(changes.count == 1 ? "1 File" : "\(changes.count) Files") Changed on \(host.name)…", action: showChanges).disabled(busy != nil)
-            }
-        }
         if record.synced != nil {
-            Button("Retrieve Changes…") { Task { await sync.retrieve(root, from: host) } }.disabled(busy != nil)
+            Button(Self.retrieveTitle(record)) { Task { await sync.retrieve(root, from: host, showChanges: showChanges) } }.disabled(busy != nil)
         }
         if !record.held.isEmpty {
             Button(record.held.count == 1 ? "1 File Not Sent…" : "\(record.held.count) Files Not Sent…", action: reviewFiles).disabled(busy != nil)
@@ -399,6 +401,15 @@ public struct HostSyncMenu: View {
         if record.synced != nil {
             Button("Move Synced Folder…") { Task { await sync.move(root, on: host) } }.disabled(busy != nil)
             Button("Remove Synced Folder…", role: .destructive) { Task { await sync.askToRemove(root, from: host) } }.disabled(busy != nil)
+        }
+    }
+
+    /// Counts what the last sync found. There may be more since, so it's offered without any too.
+    private static func retrieveTitle(_ record: HostSyncRecord) -> String {
+        switch record.changes?.count ?? 0 {
+        case 0: "Retrieve Changes…"
+        case 1: "Retrieve 1 Changed File…"
+        case let count: "Retrieve \(count) Changed Files…"
         }
     }
 

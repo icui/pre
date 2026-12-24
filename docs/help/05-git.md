@@ -171,10 +171,10 @@ Local iPad projects clone, fetch, pull and push with embedded Git, without Pre S
 
 ## Retrieve Changes
 
-Edits made in a host's [synced folder](10-execution-hosts.md#the-synced-folder) stay there until you bring them here. Choose **Retrieve Changes…** in the title bar's host menu (on iPad, **Workspace (⋯)**).
+Edits made in a host's [synced folder](10-execution-hosts.md#the-synced-folder) stay there until you bring them here. Choose **Retrieve Changes…** in the title bar's host menu (on iPad, **Workspace (⋯)**). When the last sync found changed files, the item shows how many, such as **Retrieve 3 Changed Files…**. The sheet can list fewer, because some kinds of file are omitted.
 
 Choose a finished run for its saved result, or **Current files** to include later edits. Review the text diffs, select files and choose **Apply Selected**. **Select All** leaves files that would discard your local edits for you to select individually. Cancel leaves your files alone. A rename appears as a deletion and an addition. Select both to move the file. A script can show **Make executable** or **Remove execute permission** even if its text hasn’t changed.
 
-Pre merges independent edits and leaves conflicts and unsaved files alone. Save or resolve them locally and retrieve again. You can also select a conflicting file to take the host's version and discard yours. Files you retrieve count as synced. If the preview goes stale, reopen it. Pre remembers accepted versions on this device, so you can return for other files and newer edits. Staging, commits and pushes stay local.
+Pre merges independent edits and leaves conflicts and unsaved files alone. Save or resolve them locally and retrieve again. You can also select a conflicting file to take the host's version and discard yours. Files you retrieve count as synced. If the preview goes stale, reopen it. Pre remembers accepted versions on this device, so you can return for other files and newer edits. To discard edits on the host instead, choose **Replace with Local…**. Staging, commits and pushes stay local.
 
 Private paths, links, Git LFS pointers, binary files and oversized changes are omitted. Check generated files before selecting them.
