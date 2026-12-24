@@ -1719,10 +1719,8 @@ struct GitContent: View {
         Button("Open to the Right") { model.openChanges(diff, of: change, group: group, placement: .split(.right)) }
         Divider()
         if let change {
-            ForEach(GitFileCommand.available(in: group, canTrashUntracked: repo.canTrashUntracked), id: \.self) { command in
-                Button(command == .discard ? "Discard Changes…" : command.title) {
-                    model.run(command, path: change.path, group: group)
-                }
+            GitFileCommandMenuItems(group: group, canTrashUntracked: repo.canTrashUntracked) { command in
+                model.run(command, path: change.path, group: group)
             }
             Divider()
         }

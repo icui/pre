@@ -563,22 +563,17 @@ private struct BlankSlotLeaf: View {
             return true
         } escape: { model.escape() })
         .contextMenu {
-            if let restore {
-                Button("Restore \(restore.entry.title)") { model.restoreBlankSlot(pane) }
+            EmptyPaneContextMenuItems(
+                restoreTitle: restore?.entry.title,
+                onRestore: { model.restoreBlankSlot(pane) },
+                onSplit: { model.splitBlank($0, from: pane) },
+                canResetSplits: canResetSplits,
+                onResetSplits: { model.resetSplitSizes() },
+                canRemove: canRemove,
+                onRemove: { model.removeBlankSlot(pane) }
+            ) {
                 Divider()
-            }
-            Button("Split Left") { model.splitBlank(.left, from: pane) }
-            Button("Split Right") { model.splitBlank(.right, from: pane) }
-            Button("Split Above") { model.splitBlank(.top, from: pane) }
-            Button("Split Below") { model.splitBlank(.bottom, from: pane) }
-            Divider()
-            Button("Reset Split Sizes") { model.resetSplitSizes() }
-                .disabled(!canResetSplits)
-            Divider()
-            shortcutsMenu
-            if canRemove {
-                Divider()
-                Button("Remove Empty Pane") { model.removeBlankSlot(pane) }
+                shortcutsMenu
             }
         }
         .accessibilityElement(children: .contain)

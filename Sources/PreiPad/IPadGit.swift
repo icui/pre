@@ -323,6 +323,8 @@ extension IPadModel: GitChangesModel {
         lastCommit = nil
         commitMessage = ""
         commitOptions = CommitOptions()
+        commitHistory.filePath = nil
+        changesTab = 0
         gitRevision += 1
     }
 
@@ -441,6 +443,21 @@ extension IPadModel: GitChangesModel {
             }) != nil else { return }
             lastCommit = nil
             if GitCommit.isBlank(commitMessage) { commitMessage = restoredMessage }
+        }
+    }
+
+    /// Undoes the latest commit however it was made: the branch moves back one commit,
+    /// its changes stay staged and its message returns to an empty field.
+    func undoHeadCommit(_ hash: String) {
+        guard let git, git.status.oid == hash, git.operation == nil else { return }
+        Task {
+            guard let detail = await runGitWrite({ service -> GitCommitDetail in
+                let detail = try await service.commitDetail(hash)
+                try await service.undoCommit(previous: detail.parents.first)
+                return detail
+            }) else { return }
+            if GitCommit.isBlank(commitMessage) { commitMessage = detail.message }
+            lastCommit = nil
         }
     }
 

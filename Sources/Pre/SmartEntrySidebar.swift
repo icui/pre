@@ -695,11 +695,7 @@ struct SidebarEntryRow: View {
                 Divider()
                 // The left swipe's equivalent: a reference leaves the window, any other
                 // persistent entry is hidden, and the rest are closed. ⌘Z undoes it.
-                Button(entry.kind == .referenceFolder ? "Remove Reference"
-                       : entry.kind == .terminal ? "Close Terminal"
-                       : entry.kind == .chat && entry.id != SmartEntry.chatLauncherID ? "Close Chat"
-                       : (entry.kind == .build && !SmartEntry.isConfiguredTaskID(entry.id)) ? "Close Build"
-                       : entry.isPersistent ? "Hide" : "Close") {
+                Button(ContextMenuLabels.sidebarCloseTitle(for: entry)) {
                     window.closeFromSidebar(entry, bySwipe: false)
                 }
             }

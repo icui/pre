@@ -25,17 +25,41 @@ struct ExplorerView: View {
                 }
             }
             .listRowBackground(Color.clear)
-            FolderChildren(url: root, inPopup: inPopup)
+            FolderChildren(root: root, url: root, inPopup: inPopup)
+            Color.clear
+                .frame(height: 120)
+                .contentShape(Rectangle())
+                .listRowInsets(EdgeInsets())
+                .listRowSeparator(.hidden)
+                .listRowBackground(Color.clear)
+                .contextMenu { folderCanvasMenu }
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .onAppear { model.loadFolder(root) }
         .refreshable { model.refreshContents() }
     }
+
+    @ViewBuilder
+    private var folderCanvasMenu: some View {
+        Button(EditorCommand.newFile.descriptor.title, systemImage: "doc.badge.plus") {
+            model.begin(.file, at: root)
+        }
+        Button(EditorCommand.newFolder.descriptor.title, systemImage: "folder.badge.plus") {
+            model.begin(.folder, at: root)
+        }
+        if root == model.workspace?.root, !model.hasGitDirectory {
+            Divider()
+            Button("Initialize Git Repository", systemImage: "arrow.triangle.branch") {
+                model.initializeRepository()
+            }
+        }
+    }
 }
 
 private struct FolderChildren: View {
     @EnvironmentObject private var model: IPadModel
+    let root: URL
     let url: URL
     let inPopup: Bool
 
@@ -46,10 +70,20 @@ private struct FolderChildren: View {
                 .listRowBackground(Color.clear)
         case .loaded(let items)? where items.isEmpty:
             Text("Empty Folder").foregroundStyle(.paneSecondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+                .contextMenu {
+                    Button(EditorCommand.newFile.descriptor.title, systemImage: "doc.badge.plus") {
+                        model.begin(.file, at: url)
+                    }
+                    Button(EditorCommand.newFolder.descriptor.title, systemImage: "folder.badge.plus") {
+                        model.begin(.folder, at: url)
+                    }
+                }
                 .listRowBackground(Color.clear)
         case .loaded(let items)?:
             ForEach(items, id: \.node.url) { item in
-                ExplorerRow(node: item.node, availability: item.availability, inPopup: inPopup)
+                ExplorerRow(root: root, node: item.node, availability: item.availability, inPopup: inPopup)
             }
         case .loading?, nil:
             ProgressView().frame(maxWidth: .infinity)
@@ -60,6 +94,7 @@ private struct FolderChildren: View {
 
 private struct ExplorerRow: View {
     @EnvironmentObject private var model: IPadModel
+    let root: URL
     let node: FileNode
     let availability: FileAvailability
     let inPopup: Bool
@@ -68,7 +103,7 @@ private struct ExplorerRow: View {
     var body: some View {
         if node.isDirectory {
             DisclosureGroup(isExpanded: $isExpanded) {
-                if isExpanded { FolderChildren(url: node.url, inPopup: inPopup) }
+                if isExpanded { FolderChildren(root: root, url: node.url, inPopup: inPopup) }
             } label: {
                 FileTypeIconLabel(node: node)
                     .contextMenu { menu }
@@ -105,33 +140,57 @@ private struct ExplorerRow: View {
     @ViewBuilder
     private var menu: some View {
         let entry = model.entry(for: node.url, isDirectory: node.isDirectory)
+        let targetFolder = node.isDirectory
+            ? node.url
+            : FileNode.canonical(node.url.deletingLastPathComponent())
         Button("Open", systemImage: "arrow.up.forward.square") { model.openFromView(entry, inPopup: inPopup) }
-        Button("Open in Pane", systemImage: "rectangle.inset.filled") { model.open(entry) }
-        OpenInSplitButtons(entry: entry)
-        Divider()
-        if node.isDirectory {
-            Button("New File") { model.begin(.file, at: node.url) }
-            Button("New Folder") { model.begin(.folder, at: node.url) }
+        Button("Open in Background", systemImage: "sidebar.leading") { model.openInBackground([entry]) }
+        if inPopup {
+            Button("Open in Pane", systemImage: "rectangle.inset.filled") { model.open(entry) }
+        } else {
+            Button("Open as Popup", systemImage: "rectangle.on.rectangle") { model.showPopup(entry) }
         }
-        Button("Rename") { model.begin(.rename, at: node.url) }
-        Button("Duplicate") { model.begin(.duplicate, at: node.url) }
-        Button("Move to Trash", role: .destructive) { model.begin(.trash, at: node.url) }
-    }
-}
-
-struct OpenInSplitButtons: View {
-    @EnvironmentObject private var model: IPadModel
-    let entry: SmartEntry
-
-    var body: some View {
-        action(.openRight, .right, "rectangle.righthalf.inset.filled")
-        action(.openLeft, .left, "rectangle.lefthalf.inset.filled")
-        action(.openAbove, .top, "rectangle.tophalf.inset.filled")
-        action(.openBelow, .bottom, "rectangle.bottomhalf.inset.filled")
-    }
-
-    private func action(_ command: EditorCommand, _ edge: MainAreaLayout.Edge, _ symbol: String) -> some View {
-        Button(command.descriptor.title, systemImage: symbol) { model.open(entry, splitting: edge) }
+        Menu("Open in Split", systemImage: "rectangle.split.2x1") {
+            OpenInSplitMenuItems { edge in
+                model.open(entry, splitting: edge)
+            }
+        }
+        if !node.isDirectory {
+            if let repo = model.git, let path = FileNode.relativePath(of: node.url, from: repo.root) {
+                Button("View File History", systemImage: "clock") {
+                    model.showCommitHistory(filePath: path)
+                }
+            }
+            if FilePreviewCatalog.builtIn.descriptor(for: node.url)?.id == "markdown" || model.isPatch(node.url) {
+                Button("Preview as Popup", systemImage: "eye") {
+                    model.previewAsPopup(node.url)
+                }
+            }
+        }
+        Divider()
+        Button(EditorCommand.newFile.descriptor.title, systemImage: "doc.badge.plus") {
+            model.begin(.file, at: targetFolder)
+        }
+        Button(EditorCommand.newFolder.descriptor.title, systemImage: "folder.badge.plus") {
+            model.begin(.folder, at: targetFolder)
+        }
+        Divider()
+        Button(EditorCommand.renameFile.descriptor.title, systemImage: "pencil") {
+            model.begin(.rename, at: node.url)
+        }
+        Button(EditorCommand.duplicateFile.descriptor.title, systemImage: "plus.square.on.square") {
+            model.begin(.duplicate, at: node.url)
+        }
+        Button(EditorCommand.moveToTrash.descriptor.title, systemImage: "trash", role: .destructive) {
+            model.begin(.trash, at: node.url)
+        }
+        if !node.isDirectory, targetFolder != FileNode.canonical(root) {
+            Divider()
+            Button(EditorCommand.openContainingFolder.descriptor.title, systemImage: "folder") {
+                model.openContainingFolder(node.url)
+            }
+            .disabled(!model.canOpenContainingFolder(node.url))
+        }
     }
 }
 

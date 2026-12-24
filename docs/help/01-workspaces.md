@@ -153,7 +153,7 @@ Pre won't overwrite something it didn't read:
 - A file you can't write opens as **Read Only**.
 - If Pre can no longer reach a Files folder (access was removed or the folder moved), the project stays in the list. Choose **Choose Folder Again…** to reconnect it.
 
-Use **New** in a folder to add a file or folder. Touch and hold an item to rename, duplicate or move it to Trash. Save edits first. If the provider doesn’t support Trash, Pre won’t delete the item permanently.
+Use **New** in a folder (or touch and hold empty space in the folder) to add a file or folder. Touch and hold (or secondary-click) sidebar entries, pane and popup headers, empty panes, explorer rows, and Find in Files results for the same context menus as the Mac—including **Open as Popup**, **Open in Pane**, **Open in Split**, **Open in Background**, **Peek Changes**, **View File History**, **Preview as Popup**, **Enclosing Folders**, **Copy Path** / **Copy Relative Path**, **Open Folder**, **Open .pre Folder**, **Rename…**, **Duplicate**, **Move to Trash**, and pane controls—omitting only Mac-only items such as Reveal in Finder. Save edits before moving an item to Trash. If the provider doesn’t support Trash, Pre won’t delete the item permanently.
 
 Switch back to Pre or pull down in a folder to refresh open files and expanded folders. Saved files reload automatically. If you edited a file that changed elsewhere, keep your draft, replace the disk copy or reload it.
 

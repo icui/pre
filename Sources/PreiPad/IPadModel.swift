@@ -157,6 +157,7 @@ final class IPadModel: ObservableObject {
     @Published var gitLimitations: [String] = []
     @Published var gitStaleLocks: [String] = []
     @Published var gitRevision = 0
+    @Published var changesTab = 0
     @Published var commitMessage = ""
     @Published var commitOptions = CommitOptions()
     @Published var gitActionError: String?
@@ -364,10 +365,123 @@ final class IPadModel: ObservableObject {
 
     @Published private(set) var pins = SidebarPins() { didSet { saveLayout() } }
 
+    func canTogglePin(_ entry: SmartEntry) -> Bool {
+        entry.kind != .mainFolder && entry.kind != .changes && entry.kind != .terminal
+    }
+
     func togglePin(_ entry: SmartEntry) {
-        guard entry.id != mainEntry?.id else { return }
+        guard canTogglePin(entry) else { return }
         // Task entries are pinned by default; others are not.
         pins.toggle(entry.id, defaultPersistent: taskEntry(id: entry.id)?.isPersistent ?? false)
+    }
+
+    func copyToPasteboard(_ text: String) {
+        UIPasteboard.general.string = text
+    }
+
+    func relativePath(for url: URL) -> String? {
+        guard let root = workspace?.root else { return nil }
+        return FileNode.relativePath(of: url, from: root)
+    }
+
+    /// Enclosing folders inside the open project (never leaking container paths above the project root).
+    func enclosingFolders(for url: URL) -> [FileOperations.EnclosingFolder] {
+        guard let root = workspace?.root else { return [] }
+        let canonicalRoot = FileNode.canonical(root)
+        return FileOperations.enclosingFolders(for: url).filter {
+            DiskChanges.url($0.folder, isAtOrUnder: canonicalRoot)
+        }
+    }
+
+    func canOpenContainingFolder(_ url: URL) -> Bool {
+        guard let root = workspace?.root else { return false }
+        let canonicalRoot = FileNode.canonical(root)
+        let parent = FileNode.canonical(url).deletingLastPathComponent()
+        var isDir: ObjCBool = false
+        return DiskChanges.url(parent, isAtOrUnder: canonicalRoot)
+            && FileManager.default.fileExists(atPath: parent.path, isDirectory: &isDir)
+            && isDir.boolValue
+    }
+
+    func openContainingFolder(_ url: URL) {
+        guard canOpenContainingFolder(url) else { return }
+        let parent = FileNode.canonical(url).deletingLastPathComponent()
+        openFolder(parent)
+    }
+
+    func canOpenEnclosingFolder(_ url: URL) -> Bool {
+        guard let root = workspace?.root else { return false }
+        let canonicalRoot = FileNode.canonical(root)
+        let canonical = FileNode.canonical(url)
+        guard canonical != canonicalRoot else { return false }
+        return canOpenContainingFolder(canonical)
+    }
+
+    func openEnclosingFolder(_ url: URL) {
+        guard canOpenEnclosingFolder(url) else { return }
+        openContainingFolder(url)
+    }
+
+    func canMutateFileItem(_ url: URL) -> Bool {
+        guard let root = workspace?.root else { return false }
+        let canonicalRoot = FileNode.canonical(root)
+        let canonical = FileNode.canonical(url)
+        return canonical != canonicalRoot
+            && DiskChanges.url(canonical, isAtOrUnder: canonicalRoot)
+            && FileManager.default.fileExists(atPath: canonical.path)
+    }
+
+    func openFolder(_ url: URL) {
+        open(entry(for: url, isDirectory: true))
+    }
+
+    func openInBackground(_ entries: [SmartEntry]) {
+        for entry in entries {
+            record(entry)
+        }
+    }
+
+    func canOpenPreFolder(main root: URL) -> Bool {
+        let pre = PreFolder.url(main: root)
+        var isDir: ObjCBool = false
+        return FileManager.default.fileExists(atPath: pre.path, isDirectory: &isDir) && isDir.boolValue
+    }
+
+    func openPreFolder(main root: URL) {
+        let pre = PreFolder.url(main: root)
+        guard canOpenPreFolder(main: root) else { return }
+        openFolder(pre)
+    }
+
+    func showProblems() {
+        open(.problems(count: problems.totalCount))
+    }
+
+    func showCommitHistory(filePath: String? = nil) {
+        commitHistory.filePath = filePath
+        changesTab = 1
+        open(git?.changes ?? .changes(count: 0))
+    }
+
+    func gitDiffEntry(for fileURL: URL) -> SmartEntry? {
+        guard let repo = git, let relative = FileNode.relativePath(of: fileURL, from: repo.root),
+              let change = repo.status.changes.first(where: { $0.path == relative }) else { return nil }
+        let group: String
+        if change.conflicted {
+            group = "Conflicts"
+        } else if change.worktree == "?" {
+            group = "Untracked"
+        } else if change.worktree != "." {
+            group = "Unstaged"
+        } else {
+            group = "Staged"
+        }
+        return .gitDiff(group: group, path: change.path)
+    }
+
+    func previewAsPopup(_ url: URL) {
+        previews.insert(url)
+        showPopup(entry(for: url, isDirectory: false))
     }
 
     var sidebar: SidebarList {

@@ -8,7 +8,6 @@ import SwiftUI
 struct IPadChangesView: View {
     @EnvironmentObject private var model: IPadModel
     let inPopup: Bool
-    @State private var tab = 0
     @State private var historyQuery = ""
 
     var body: some View {
@@ -32,7 +31,7 @@ struct IPadChangesView: View {
                     }
                 } else {
                     VStack(spacing: 0) {
-                        Picker("Section", selection: $tab) {
+                        Picker("Section", selection: $model.changesTab) {
                             Text("Changes").tag(0)
                             Text("History").tag(1)
                         }
@@ -40,7 +39,7 @@ struct IPadChangesView: View {
                         .padding(.horizontal, 12)
                         .padding(.vertical, 8)
                         Divider()
-                        if tab == 0 {
+                        if model.changesTab == 0 {
                             workingChanges(repo)
                         } else {
                             commitHistory(repo)
@@ -79,29 +78,39 @@ struct IPadChangesView: View {
                     .foregroundStyle(.orange)
             }
         } rowMenu: { diff, change, group in
-            let url = repo.root.appending(path: diff.title)
-            if FileManager.default.fileExists(atPath: url.path) {
-                Button("Open File", systemImage: "doc.text") {
-                    model.openFromView(model.entry(for: url, isDirectory: false), inPopup: inPopup)
-                }
-            }
-            Button("Open Diff", systemImage: "plusminus") {
+            Button("Open", systemImage: "plusminus") {
                 model.openFromView(diff, inPopup: inPopup)
+            }
+            Button("Open in Pane", systemImage: "rectangle.inset.filled") {
+                model.open(diff)
+            }
+            Button(EditorCommand.openRight.descriptor.title, systemImage: "rectangle.righthalf.inset.filled") {
+                model.open(diff, splitting: .right)
             }
             if let change {
                 Divider()
-                if group == "Staged" {
-                    Button("Unstage", systemImage: "minus.circle") { model.unstage([change]) }
-                } else {
-                    Button(group == "Conflicts" ? "Mark Resolved" : "Stage", systemImage: "plus.circle") {
-                        model.stage([change])
+                GitFileCommandMenuItems(group: group, canTrashUntracked: repo.canTrashUntracked) { command in
+                    switch command {
+                    case .stage, .markResolved: model.stage([change])
+                    case .unstage: model.unstage([change])
+                    case .discard: model.discard([change])
                     }
                 }
-                if GitFileCommand.available(in: group, canTrashUntracked: repo.canTrashUntracked).contains(.discard) {
-                    Button("Discard Changes…", systemImage: "arrow.uturn.backward.circle", role: .destructive) {
-                        model.discard([change])
+                Divider()
+                let url = repo.root.appending(path: change.path)
+                if FileManager.default.fileExists(atPath: url.path) {
+                    let fileEntry = model.entry(for: url, isDirectory: false)
+                    Button("Open File", systemImage: "doc.text") {
+                        model.openFromView(fileEntry, inPopup: inPopup)
+                    }
+                    Button("Open File in Background", systemImage: "sidebar.leading") {
+                        model.openInBackground([fileEntry])
                     }
                 }
+                Button(EditorCommand.openContainingFolder.descriptor.title, systemImage: "folder") {
+                    model.openContainingFolder(url)
+                }
+                .disabled(!model.canOpenContainingFolder(url))
             }
         }
         .refreshable { model.refreshGit() }
@@ -112,8 +121,25 @@ struct IPadChangesView: View {
                           query: $historyQuery, open: { entry in
             model.openFromView(entry, inPopup: inPopup)
         }) { commit in
-            Button("Open Commit", systemImage: SmartEntry.Kind.commit.symbolName) {
+            Button("Open", systemImage: SmartEntry.Kind.commit.symbolName) {
                 model.openFromView(commit.entry, inPopup: inPopup)
+            }
+            Button("Open in Pane", systemImage: "rectangle.inset.filled") {
+                model.open(commit.entry)
+            }
+            Button(EditorCommand.openRight.descriptor.title, systemImage: "rectangle.righthalf.inset.filled") {
+                model.open(commit.entry, splitting: .right)
+            }
+            Divider()
+            Button("Copy Commit Hash", systemImage: "doc.on.doc") {
+                model.copyToPasteboard(commit.hash)
+            }
+            if commit.hash == repo.status.oid {
+                Divider()
+                Button("Undo Commit", systemImage: "arrow.uturn.backward") {
+                    model.undoHeadCommit(commit.hash)
+                }
+                .disabled(repo.operation != nil)
             }
         }
     }

@@ -146,7 +146,7 @@ Use **Next Conflict** (⌃⌘↓) or **Previous Conflict** (⌃⌘↑) from the 
 Local iPad projects use embedded Git without needing a Git CLI or a server:
 
 - **Initialize a repository** from the workspace `…` menu or the project folder's **New** menu.
-- **Changes & History** appears in the sidebar once a project is a Git repository, showing staged, unstaged, untracked, and conflicted files along with Commit History. Leaving a project clears its draft commit message and commit options, including **Amend**.
+- **Changes & History** appears in the sidebar once a project is a Git repository, showing staged, unstaged, untracked, and conflicted files along with Commit History. Touch and hold (or secondary-click) any change or commit row for **Open**, **Open in Pane**, **Open to the Right**, staging/discarding, **Open File**, **Open File in Background**, **Open Folder**, **Copy Commit Hash**, and **Undo Commit** (on the latest commit). Leaving a project clears its draft commit message and commit options, including **Amend**.
 - **Stage or discard hunks** directly from each hunk header in a file's diff; discarding files or hunks, aborting an operation, and taking an entire conflict side always confirm first with Cancel as the default.
 - **Mark Resolved** and **Mark All Resolved** save edits to the selected conflicted files before staging. If a save fails, staging stops. If **Continue** reaches another rebase conflict, open files refresh to show it. If Git on a computer set aside uncommitted edits when it started the rebase (`rebase.autoStash`), **Continue** and **Abort** refuse; finish the rebase there so the edits are restored.
 - **Undo** after a commit keeps the changes staged. Creating or switching branches clears this option.

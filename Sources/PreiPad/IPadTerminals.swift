@@ -84,16 +84,24 @@ final class IPadTerminal: NSObject, @preconcurrency TerminalViewDelegate {
 }
 
 /// SwiftTerm's view in the system's colors, taking the keyboard when it's shown.
-final class IPadTerminalView: TerminalView {
+final class IPadTerminalView: TerminalView, UIContextMenuInteractionDelegate {
     var onFirstShown: (() -> Void)?
+    var contextMenuBuilder: (() -> UIMenu?)?
 
     override init(frame: CGRect, font: UIFont?) {
         super.init(frame: frame, font: font)
         applyAppearance()
         registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (view: IPadTerminalView, _) in view.applyAppearance() }
+        addInteraction(UIContextMenuInteraction(delegate: self))
     }
 
     required init?(coder: NSCoder) { fatalError() }
+
+    func contextMenuInteraction(_ interaction: UIContextMenuInteraction,
+                                configurationForMenuAtLocation location: CGPoint) -> UIContextMenuConfiguration? {
+        guard let menu = contextMenuBuilder?() else { return nil }
+        return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { _ in menu }
+    }
 
     private func applyAppearance() {
         nativeBackgroundColor = UIColor.paneTerminalBackground.resolvedColor(with: traitCollection)
@@ -122,7 +130,7 @@ struct IPadTerminalPane: View {
         if let terminal = model.hostTerminal(entryID) {
             VStack(spacing: 0) {
                 HostTerminalBar(terminal.remote)
-                Host(terminal: terminal).id(ObjectIdentifier(terminal))
+                Host(terminal: terminal, menuBuilder: { makeMenu(for: terminal) }).id(ObjectIdentifier(terminal))
                     .padding(.leading, 8)
                     .background(Color(uiColor: .paneTerminalBackground))
             }
@@ -133,18 +141,66 @@ struct IPadTerminalPane: View {
         }
     }
 
+    private func makeMenu(for terminal: IPadTerminal) -> UIMenu {
+        let view = terminal.view
+        let remote = terminal.remote
+        let record = remote.record
+        let remotePath = remote.terminal?.directory ?? record.path
+        let canCopy = view.canPerformAction(#selector(UIResponderStandardEditActions.copy(_:)), withSender: nil)
+        let canPaste = remote.state == .attached && !remote.isOver && UIPasteboard.general.hasStrings
+
+        let copy = UIAction(title: "Copy", image: UIImage(systemName: "doc.on.doc"),
+                            attributes: canCopy ? [] : .disabled) { [weak view] _ in
+            view?.copy(nil)
+        }
+        let paste = UIAction(title: "Paste", image: UIImage(systemName: "doc.on.clipboard"),
+                             attributes: canPaste ? [] : .disabled) { [weak view] _ in
+            view?.paste(nil)
+        }
+        let selectAll = UIAction(title: "Select All", image: UIImage(systemName: "selection.pin.in.out")) { [weak view] _ in
+            view?.selectAll(nil)
+        }
+
+        let clearScreen = UIAction(title: "Clear Screen", image: UIImage(systemName: "clear")) { [weak model] _ in
+            model?.clearTerminalScreen(entryID)
+        }
+        let clearScrollback = UIAction(title: "Clear Scrollback", image: UIImage(systemName: "trash")) { [weak model] _ in
+            model?.clearTerminalScrollback(entryID)
+        }
+
+        let newTitle = record.place == .hostFolder
+            ? "New Terminal Here"
+            : "New Terminal on \(record.hostName)"
+        let newTerminal = UIAction(title: newTitle, image: UIImage(systemName: "terminal")) { [weak model] _ in
+            model?.newHostTerminal(like: record, remotePath: remotePath)
+        }
+        let copyPath = UIAction(title: "Copy Remote Path", image: UIImage(systemName: "doc.on.doc")) { [weak model] _ in
+            model?.copyToPasteboard(remotePath)
+        }
+
+        return UIMenu(children: [
+            UIMenu(options: .displayInline, children: [copy, paste, selectAll]),
+            UIMenu(options: .displayInline, children: [clearScreen, clearScrollback]),
+            UIMenu(options: .displayInline, children: [newTerminal, copyPath])
+        ])
+    }
+
     private struct Host: UIViewRepresentable {
         let terminal: IPadTerminal
+        let menuBuilder: () -> UIMenu
 
         func makeUIView(context: Context) -> UIView {
             let container = UIView()
+            terminal.view.contextMenuBuilder = menuBuilder
             terminal.view.frame = container.bounds
             terminal.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
             container.addSubview(terminal.view)
             return container
         }
 
-        func updateUIView(_ container: UIView, context: Context) {}
+        func updateUIView(_ container: UIView, context: Context) {
+            terminal.view.contextMenuBuilder = menuBuilder
+        }
     }
 }
 
@@ -273,14 +329,40 @@ extension IPadModel {
         hostSync.noteSaved(in: root, root: root, savedPaths: [relative], on: host)
     }
 
-    /// A shell in the synced folder, brought up to date first.
-    /// Its pane or popup shows right away; the shell takes it over once it runs.
-    func newHostTerminal(on host: ExecutionHostProfile) {
+    /// A shell in the synced folder (brought up to date first), or directly in `directory`
+    /// on `host` without syncing. Its pane or popup shows right away; the shell takes it over once it runs.
+    func newHostTerminal(on host: ExecutionHostProfile, directory: String? = nil) {
         guard let root = workspace?.root else { return }
         let before = area
-        let session = terminals.add(startingOn: host.id, hostName: host.name, directory: nil, workingDirectory: root)
+        let session = terminals.add(startingOn: host.id, hostName: host.name, directory: directory, workingDirectory: root)
         open(session.entry)
         connectStartingTerminal(session.id, undo: (before, area))
+    }
+
+    func newHostTerminal(like record: HostTerminalRecord, remotePath: String) {
+        guard let host = hosts?.list.hosts.first(where: { $0.id == record.hostID }) else {
+            message = "\(record.hostName) is no longer in Hosts."
+            return
+        }
+        newHostTerminal(on: host, directory: record.place == .hostFolder ? remotePath : nil)
+    }
+
+    func clearTerminalScreen(_ id: SmartEntry.ID) {
+        guard let terminal = hostTerminal(id) else { return }
+        let emulator = terminal.view.getTerminal()
+        emulator.clearScrollback()
+        if terminal.remote.state == .attached, !terminal.remote.isOver, terminal.remote.terminal?.foreground == nil {
+            terminal.remote.send(Data([0x0c]))
+        } else {
+            terminal.view.feed(text: "\u{1b}[H\u{1b}[2J")
+        }
+        terminal.view.setNeedsDisplay()
+    }
+
+    func clearTerminalScrollback(_ id: SmartEntry.ID) {
+        guard let terminal = hostTerminal(id) else { return }
+        terminal.view.getTerminal().clearScrollback()
+        terminal.view.setNeedsDisplay()
     }
 
     /// Retry in a pane whose terminal couldn't be opened.
@@ -300,22 +382,35 @@ extension IPadModel {
         }
         Task {
             do {
-                let ready = try await hostSync.ready(.syncedFolder, for: root, on: host, purpose: .terminal,
-                                                       isWanted: { [weak self] in self?.terminals.session(id) != nil })
-                if git == nil { refreshGit() }
+                let connection: HostConnection
+                var ready: HostSync.Ready?
+                if start.directory != nil {
+                    let workspaceID = (try? HostProjectIDs.identity(for: git?.root ?? root)) ?? hosts.list.device
+                    connection = try await hosts.backend.open(host, workspace: workspaceID) { _ in }
+                } else {
+                    let synced = try await hostSync.ready(.syncedFolder, for: root, on: host, purpose: .terminal,
+                                                          isWanted: { [weak self] in self?.terminals.session(id) != nil })
+                    if git == nil { refreshGit() }
+                    connection = synced.connection
+                    ready = synced
+                }
                 // Closed, or another project opened, meanwhile.
-                guard terminals.session(id) != nil else { return ready.connection.close() }
+                guard terminals.session(id) != nil else { return connection.close() }
                 let record: HostTerminalRecord
                 do {
-                    record = try await RemoteTerminal.start(in: ready.worktree, path: ready.path, place: .syncedFolder,
-                                                                host: host, over: ready.connection)
+                    if let ready {
+                        record = try await RemoteTerminal.start(in: ready.worktree, path: ready.path, place: .syncedFolder,
+                                                                host: host, over: connection)
+                    } else {
+                        record = try await RemoteTerminal.start(inDirectory: start.directory ?? "", host: host, over: connection)
+                    }
                 } catch {
-                    ready.connection.close()
+                    connection.close()
                     throw error
                 }
-                guard let session = terminals.started(id, as: record) else { return await ready.connection.abandon(record.run.id) }
+                guard let session = terminals.started(id, as: record) else { return await connection.abandon(record.run.id) }
                 updateHostTerminals { $0.add(record, for: $1) }
-                connect(session, to: hosts.terminal(record, initial: ready.connection)).remote.notice = ready.notice
+                connect(session, to: hosts.terminal(record, initial: connection)).remote.notice = ready?.notice
                 renameInLayout(id, to: session.entry)
             } catch {
                 guard terminals.session(id) != nil else { return }

@@ -125,14 +125,14 @@ When you run a task on a remote host (macOS or Linux):
 
 ## Context menu
 
-Right-click (or Control-click) in a terminal or task output for:
+Right-click (or Control-click) on Mac—or touch and hold / secondary-click on iPad—in a terminal, task output, or **Problems** for:
 
-- **Open** a `path:line` link under the pointer.
+- **Open** a `path:line` link under the pointer (or at the selected line in iPad task output).
 - **Copy**, **Paste** (while running), and **Select All**.
-- **Clear Screen** and **Clear Scrollback**.
-- **Terminal only**: **Rerun** a finished command, **New Terminal Here**, **Open Folder** in Pre, and **Reveal in Finder**.
-- **Task only**: **Stop Task** or **Rerun Task**, **Show Problems**, and **Edit Task…**.
-- **New Chat with Output** or **Add to Chat** to attach the output (or just the selected text) to a chat.
+- **Clear Screen** and **Clear Scrollback** (in terminals).
+- **Terminal only**: **Rerun** a finished local command (Mac), **New Terminal Here** / **New Terminal on <host>**, **Copy Remote Path** (for host terminals), and **Open Folder** / **Reveal in Finder** (Mac local terminals).
+- **Task and Problems**: **Stop Task** or **Rerun Task**, **Show Problems**, **Edit Task…** (Mac), and **Open** / **Open in Pane** / **Open Folder** on problem rows and file headers.
+- **New Chat with Output** or **Add to Chat** (Mac) to attach the output (or just the selected text) to a chat.
 
 ## Tasks on iPad
 

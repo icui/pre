@@ -1,6 +1,7 @@
 import AppKit
 import EditorCore
 import PreHostClient
+import PreWorkspaceUI
 import SwiftUI
 
 /// Right-click context menu for pane and popup headers, combining file, folder, and terminal
@@ -139,27 +140,21 @@ struct PaneHeaderContextMenu: View {
 
     @ViewBuilder
     private func paneControls(for entry: SmartEntry) -> some View {
-        if let minimize {
-            Button("Minimize to Sidebar", action: minimize)
+        let emptyPanePinURL = (entry.kind.showsExplorer ? entry.url : nil).flatMap {
+            window.canPinFolderToEmptyPane($0) ? $0 : nil
         }
-        if let expand {
-            Button("Expand to Pane", action: expand)
-        }
-        if window.canTogglePin(entry) {
-            Button(entry.isPersistent ? "Unpin from Sidebar" : "Pin in Sidebar") {
-                window.togglePin(entry)
-            }
-        }
-        if entry.kind.showsExplorer, let url = entry.url, window.canPinFolderToEmptyPane(url) {
-            Button(window.isFolderPinnedToEmptyPane(url) ? "Unpin from Empty Pane" : "Pin to Empty Pane") {
-                window.toggleEmptyPanePinnedFolder(url)
-            }
-        }
-        Button(isPopup ? "Close Popup" : "Close Pane", action: close)
-        if !isPopup, let closeSplit {
-            Button(EditorCommand.closeSplit.descriptor.title, action: closeSplit)
-                .disabled(window.layout.slots.count <= 1)
-        }
+        PaneControlMenuItems(
+            isPopup: isPopup,
+            minimize: minimize,
+            expand: expand,
+            isPinnedInSidebar: window.canTogglePin(entry) ? entry.isPersistent : nil,
+            toggleSidebarPin: window.canTogglePin(entry) ? { window.togglePin(entry) } : nil,
+            isPinnedToEmptyPane: emptyPanePinURL.map { window.isFolderPinnedToEmptyPane($0) },
+            toggleEmptyPanePin: emptyPanePinURL.map { url in { window.toggleEmptyPanePinnedFolder(url) } },
+            close: close,
+            canCloseSplit: window.layout.slots.count > 1,
+            closeSplit: closeSplit
+        )
     }
 }
 
@@ -368,12 +363,11 @@ private struct EnclosingFolderMenuItems: View {
 
 private enum PanePathMenuHelpers {
     static func displayName(for url: URL) -> String {
-        let name = FileManager.default.displayName(atPath: url.path)
-        return name.isEmpty ? url.lastPathComponent : name
+        ContextMenuLabels.enclosingFolderDisplayName(for: url)
     }
 
     static func folderSymbol(for url: URL) -> String {
-        url.path == "/" ? "internaldrive" : "folder"
+        ContextMenuLabels.enclosingFolderSymbol(for: url)
     }
 
     static func symbolImage(_ name: String) -> NSImage? {

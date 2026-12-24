@@ -147,16 +147,27 @@ struct IPadTaskView: View {
                     .padding(.vertical, 6)
                     .background(PaneColors.inputBackground)
             }
-            TaskOutputText(text: OutputLinkDetector.stripANSI(output?.text ?? "")) { line in
-                let mapping = output?.pathMapping
-                guard let link = OutputLinkDetector.detect(in: line, workingDirectory: run.workingDirectory,
-                                                           pathMapping: mapping).first else { return }
-                let pseudo = TaskProblem(id: "", taskRunID: run.id, taskLabel: run.title, fileURL: link.fileURL,
-                                         displayPath: WindowProblems.displayPath(for: link.fileURL, workspaceRoot: model.workspace?.root),
-                                         line: link.line, column: link.column, severity: link.severity,
-                                         message: link.message, rawLine: line)
-                model.openTaskProblem(pseudo, inPopup: inPopup)
-            }
+            TaskOutputText(
+                text: OutputLinkDetector.stripANSI(output?.text ?? ""),
+                detectLink: { line in
+                    OutputLinkDetector.detect(in: line, workingDirectory: run.workingDirectory,
+                                              pathMapping: output?.pathMapping).first
+                },
+                onOpenLink: { link, line in
+                    let pseudo = TaskProblem(id: "", taskRunID: run.id, taskLabel: run.title, fileURL: link.fileURL,
+                                             displayPath: WindowProblems.displayPath(for: link.fileURL, workspaceRoot: model.workspace?.root),
+                                             line: link.line, column: link.column, severity: link.severity,
+                                             message: link.message, rawLine: line)
+                    model.openTaskProblem(pseudo, inPopup: inPopup)
+                },
+                isRunning: run.isRunning,
+                canRerun: !model.startingRemoteReruns.contains(run.id),
+                hasProblems: run.problemCount > 0,
+                onStopOrRerun: {
+                    if run.isRunning { model.stopTask(run.id) } else { model.rerunTask(run.id) }
+                },
+                onShowProblems: { model.showProblems() }
+            )
         }
     }
 
@@ -190,6 +201,19 @@ struct IPadTaskView: View {
                         }
                     }
                     .buttonStyle(.bordered)
+                    .contextMenu {
+                        Button("Open", systemImage: "arrow.up.forward.square") {
+                            model.openTaskProblem(problem, inPopup: inPopup)
+                        }
+                        Button("Open in Pane", systemImage: "rectangle.inset.filled") {
+                            model.openTaskProblem(problem, inPopup: false)
+                        }
+                        Divider()
+                        Button(EditorCommand.openContainingFolder.descriptor.title, systemImage: "folder") {
+                            model.openContainingFolder(problem.fileURL)
+                        }
+                        .disabled(!model.canOpenContainingFolder(problem.fileURL))
+                    }
                 }
             }
             .padding(.horizontal, 14)
@@ -265,10 +289,29 @@ struct IPadProblemsView: View {
                                         .foregroundStyle(.paneSecondary)
                                 }
                             }
+                            .contextMenu {
+                                Button("Open", systemImage: "arrow.up.forward.square") {
+                                    model.openTaskProblem(problem, inPopup: inPopup)
+                                }
+                                Button("Open in Pane", systemImage: "rectangle.inset.filled") {
+                                    model.openTaskProblem(problem, inPopup: false)
+                                }
+                                Divider()
+                                Button(EditorCommand.openContainingFolder.descriptor.title, systemImage: "folder") {
+                                    model.openContainingFolder(problem.fileURL)
+                                }
+                                .disabled(!model.canOpenContainingFolder(problem.fileURL))
+                            }
                             .listRowBackground(PaneColors.inputBackground)
                         }
                     } header: {
                         Text(group.displayPath)
+                            .contextMenu {
+                                Button(EditorCommand.openContainingFolder.descriptor.title, systemImage: "folder") {
+                                    model.openContainingFolder(group.fileURL)
+                                }
+                                .disabled(!model.canOpenContainingFolder(group.fileURL))
+                            }
                     }
                 }
             }
@@ -308,10 +351,17 @@ extension TaskProblem.Severity {
 }
 
 /// Read-only, selectable monospaced output that follows new text while scrolled to the end.
-/// Tapping a line hands it to `onTapLine`, which opens a `path:line` location in it.
+/// Tapping a line opens any `path:line` location in it, and the native edit menu adds task
+/// actions (Open location, Stop/Rerun Task, Show Problems) alongside Copy and Select All.
 private struct TaskOutputText: UIViewRepresentable {
     let text: String
-    let onTapLine: (String) -> Void
+    let detectLink: (String) -> DetectedOutputLink?
+    let onOpenLink: (DetectedOutputLink, String) -> Void
+    let isRunning: Bool
+    let canRerun: Bool
+    let hasProblems: Bool
+    let onStopOrRerun: () -> Void
+    let onShowProblems: () -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -319,6 +369,7 @@ private struct TaskOutputText: UIViewRepresentable {
         let view = UITextView()
         view.isEditable = false
         view.isSelectable = true
+        view.delegate = context.coordinator
         view.font = .monospacedSystemFont(ofSize: 13, weight: .regular)
         view.textContainerInset = UIEdgeInsets(top: 10, left: 10, bottom: 10, right: 10)
         view.backgroundColor = .clear
@@ -332,7 +383,13 @@ private struct TaskOutputText: UIViewRepresentable {
     }
 
     func updateUIView(_ view: UITextView, context: Context) {
-        context.coordinator.onTapLine = onTapLine
+        context.coordinator.detectLink = detectLink
+        context.coordinator.onOpenLink = onOpenLink
+        context.coordinator.isRunning = isRunning
+        context.coordinator.canRerun = canRerun
+        context.coordinator.hasProblems = hasProblems
+        context.coordinator.onStopOrRerun = onStopOrRerun
+        context.coordinator.onShowProblems = onShowProblems
         guard view.text != text else { return }
         let atEnd = view.contentOffset.y + view.bounds.height >= view.contentSize.height - 24
         view.text = text
@@ -342,16 +399,63 @@ private struct TaskOutputText: UIViewRepresentable {
         }
     }
 
-    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
-        var onTapLine: (String) -> Void = { _ in }
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate, UITextViewDelegate {
+        var detectLink: (String) -> DetectedOutputLink? = { _ in nil }
+        var onOpenLink: (DetectedOutputLink, String) -> Void = { _, _ in }
+        var isRunning = false
+        var canRerun = true
+        var hasProblems = false
+        var onStopOrRerun: () -> Void = {}
+        var onShowProblems: () -> Void = {}
 
         @objc func tapped(_ gesture: UITapGestureRecognizer) {
             guard let view = gesture.view as? UITextView,
                   let position = view.closestPosition(to: gesture.location(in: view)),
                   let range = view.tokenizer.rangeEnclosingPosition(position, with: .paragraph, inDirection: .storage(.backward))
                     ?? view.tokenizer.rangeEnclosingPosition(position, with: .paragraph, inDirection: .storage(.forward)),
-                  let line = view.text(in: range) else { return }
-            onTapLine(line.trimmingCharacters(in: .newlines))
+                  let raw = view.text(in: range) else { return }
+            let line = raw.trimmingCharacters(in: .newlines)
+            if let link = detectLink(line) {
+                onOpenLink(link, line)
+            }
+        }
+
+        func textView(_ textView: UITextView, editMenuForTextIn range: NSRange,
+                      suggestedActions: [UIMenuElement]) -> UIMenu? {
+            var children: [UIMenuElement] = []
+            let nsText = (textView.text ?? "") as NSString
+            if range.location <= nsText.length {
+                let lineRange = nsText.lineRange(for: NSRange(location: range.location, length: 0))
+                let line = nsText.substring(with: lineRange).trimmingCharacters(in: .newlines)
+                if let link = detectLink(line) {
+                    let column = link.column.map { ":\($0)" } ?? ""
+                    let title = "Open \(link.fileURL.lastPathComponent):\(link.line)\(column)"
+                    children.append(UIMenu(options: .displayInline, children: [
+                        UIAction(title: title, image: UIImage(systemName: "arrow.up.forward.square")) { [weak self] _ in
+                            self?.onOpenLink(link, line)
+                        }
+                    ]))
+                }
+            }
+            children.append(contentsOf: suggestedActions)
+            var taskActions: [UIMenuElement] = []
+            if isRunning {
+                taskActions.append(UIAction(title: "Stop Task", image: UIImage(systemName: "stop.fill")) { [weak self] _ in
+                    self?.onStopOrRerun()
+                })
+            } else {
+                taskActions.append(UIAction(title: "Rerun Task", image: UIImage(systemName: "arrow.clockwise"),
+                                            attributes: canRerun ? [] : .disabled) { [weak self] _ in
+                    self?.onStopOrRerun()
+                })
+            }
+            if hasProblems {
+                taskActions.append(UIAction(title: "Show Problems", image: UIImage(systemName: "exclamationmark.triangle")) { [weak self] _ in
+                    self?.onShowProblems()
+                })
+            }
+            children.append(UIMenu(options: .displayInline, children: taskActions))
+            return UIMenu(children: children)
         }
 
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,

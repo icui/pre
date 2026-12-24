@@ -332,18 +332,121 @@ private struct SidebarEntryRow: View {
         }
         .foregroundStyle(.primary)
         .contextMenu {
-            if entry.kind != .mainFolder && entry.kind != .changes && entry.kind != .terminal { pinAction(decorated) }
-            Button("Open as Popup", systemImage: "rectangle.on.rectangle") { model.showPopup(decorated, fromSidebar: true) }
-            OpenInSplitButtons(entry: decorated)
-            if !decorated.isPersistent || entry.kind == .terminal {
+            Button(EditorCommand.peekEntry.descriptor.title, systemImage: "rectangle.on.rectangle") {
+                model.showPopup(decorated, fromSidebar: true)
+            }
+            if entry.kind == .file, let url = entry.url, let diff = model.gitDiffEntry(for: url) {
+                Button("Peek Changes", systemImage: "plusminus") {
+                    model.showPopup(diff, fromSidebar: true)
+                }
+            }
+            if entry.kind == .commit {
+                Button("Show Commit History in Changes", systemImage: "clock") {
+                    model.showCommitHistory()
+                }
+            }
+            Menu("Open in Split", systemImage: "rectangle.split.2x1") {
+                OpenInSplitMenuItems { edge in
+                    model.open(decorated, splitting: edge)
+                }
+            }
+            if model.canTogglePin(decorated) {
+                pinAction(decorated)
+            }
+
+            if entry.kind == .build {
+                let run = model.taskRuns.run(entry.id)
+                let configuredTask = model.configuredTask(for: entry.id)
+                if run != nil || configuredTask != nil {
+                    Divider()
+                    if let run {
+                        if run.isRunning {
+                            Button("Stop", systemImage: "stop.fill") { model.stopTask(entry.id) }
+                        } else {
+                            Button("Rerun", systemImage: "arrow.clockwise") { model.rerunTask(entry.id) }
+                                .disabled(model.startingRemoteReruns.contains(entry.id))
+                        }
+                        if run.problemCount > 0 {
+                            Button("Show Problems", systemImage: "exclamationmark.triangle") { model.showProblems() }
+                        }
+                    } else if let task = configuredTask {
+                        Button("Run", systemImage: "play.fill") { model.runTask(task) }
+                    }
+                    if let task = configuredTask, task.source == .workspace, let root = model.workspace?.root {
+                        let tasksURL = TasksFile.workspaceURL(mainFolder: root)
+                        if FileManager.default.fileExists(atPath: tasksURL.path) {
+                            Button("Edit tasks.json", systemImage: "doc.text") {
+                                model.open(model.entry(for: tasksURL, isDirectory: false))
+                            }
+                        }
+                    }
+                }
+            }
+
+            if entry.kind == .terminal, let remote = model.hostTerminal(entry.id)?.remote {
                 Divider()
-                Button("Close", systemImage: "xmark", role: .destructive) { model.closeEntry(entry.id) }
+                let remotePath = remote.terminal?.directory ?? remote.record.path
+                let newTitle = remote.record.place == .hostFolder
+                    ? "New Terminal Here"
+                    : "New Terminal on \(remote.record.hostName)"
+                Button(newTitle, systemImage: "terminal") {
+                    model.newHostTerminal(like: remote.record, remotePath: remotePath)
+                }
+                Button("Copy Remote Path", systemImage: "doc.on.doc") {
+                    model.copyToPasteboard(remotePath)
+                }
+            }
+
+            if entry.kind == .file, let url = entry.url {
+                Divider()
+                if model.canMutateFileItem(url) {
+                    Button(EditorCommand.renameFile.descriptor.title, systemImage: "pencil") {
+                        model.begin(.rename, at: url)
+                    }
+                    Button(EditorCommand.duplicateFile.descriptor.title, systemImage: "plus.square.on.square") {
+                        model.begin(.duplicate, at: url)
+                    }
+                    Button(EditorCommand.moveToTrash.descriptor.title, systemImage: "trash", role: .destructive) {
+                        model.begin(.trash, at: url)
+                    }
+                }
+                Button(EditorCommand.openContainingFolder.descriptor.title, systemImage: "folder") {
+                    model.openContainingFolder(url)
+                }
+                .disabled(!model.canOpenContainingFolder(url))
+            } else if entry.kind.showsExplorer, let url = entry.url {
+                Divider()
+                Button("New File…", systemImage: "doc.badge.plus") {
+                    model.begin(.file, at: url)
+                }
+                Button(EditorCommand.newFolder.descriptor.title, systemImage: "folder.badge.plus") {
+                    model.begin(.folder, at: url)
+                }
+                Button("Open Enclosing Folder", systemImage: "folder") {
+                    model.openEnclosingFolder(url)
+                }
+                .disabled(!model.canOpenEnclosingFolder(url))
+                if entry.kind == .mainFolder {
+                    Button("Open .pre Folder", systemImage: "folder") {
+                        model.openPreFolder(main: url)
+                    }
+                    .disabled(!model.canOpenPreFolder(main: url))
+                }
+            }
+
+            if !decorated.isPersistent || entry.kind == .terminal
+                || (entry.kind == .build && !SmartEntry.isConfiguredTaskID(entry.id)) {
+                Divider()
+                Button(ContextMenuLabels.sidebarCloseTitle(for: decorated), systemImage: "xmark", role: .destructive) {
+                    model.closeEntry(entry.id)
+                }
             }
         }
     }
 
     private func pinAction(_ entry: SmartEntry) -> some View {
-        Button(entry.isPersistent ? "Unpin" : "Pin", systemImage: entry.isPersistent ? "pin.slash" : "pin") {
+        Button(ContextMenuLabels.sidebarPinTitle(isPersistent: entry.isPersistent),
+               systemImage: ContextMenuLabels.sidebarPinSymbol(isPersistent: entry.isPersistent)) {
             model.togglePin(entry)
         }
     }

@@ -984,6 +984,11 @@ private struct PaneHeader<Actions: View>: View {
             default: break
             }
         })
+        .contextMenu {
+            if let entry {
+                IPadPaneHeaderContextMenu(entry: entry, pane: pane, isPopup: isPopup)
+            }
+        }
     }
 
     private var draggableTitle: some View {
@@ -1048,6 +1053,142 @@ private struct PaneHeader<Actions: View>: View {
         }
         if let url = entry?.url, model.buffers[url]?.isEdited == true {
             Button("Save", systemImage: "square.and.arrow.down") { model.save(url) }
+        }
+    }
+}
+
+private struct IPadPaneHeaderContextMenu: View {
+    @EnvironmentObject private var model: IPadModel
+    let entry: SmartEntry
+    let pane: MainAreaLayout.PaneID?
+    let isPopup: Bool
+
+    var body: some View {
+        let decorated = model.sidebar.visibleEntries.first(where: { $0.id == entry.id }) ?? entry
+        if let url = entry.url, entry.kind == .file || entry.kind.showsExplorer {
+            let canonical = FileNode.canonical(url)
+            let enclosing = model.enclosingFolders(for: canonical)
+            let relative = model.relativePath(for: canonical)
+
+            if entry.kind == .file {
+                Button(EditorCommand.openContainingFolder.descriptor.title, systemImage: "folder") {
+                    model.openContainingFolder(canonical)
+                }
+                .disabled(!model.canOpenContainingFolder(canonical))
+
+                if !enclosing.isEmpty {
+                    Menu("Enclosing Folders", systemImage: "folder") {
+                        enclosingFolderItems(enclosing)
+                    }
+                }
+
+                Button("Copy Path", systemImage: "doc.on.doc") {
+                    model.copyToPasteboard(canonical.path)
+                }
+                if let relative {
+                    Button("Copy Relative Path", systemImage: "doc.on.doc") {
+                        model.copyToPasteboard(relative)
+                    }
+                }
+
+                if model.canMutateFileItem(canonical) {
+                    Divider()
+                    Button(EditorCommand.renameFile.descriptor.title, systemImage: "pencil") {
+                        model.begin(.rename, at: canonical)
+                    }
+                    Button(EditorCommand.duplicateFile.descriptor.title, systemImage: "plus.square.on.square") {
+                        model.begin(.duplicate, at: canonical)
+                    }
+                    Button(EditorCommand.moveToTrash.descriptor.title, systemImage: "trash", role: .destructive) {
+                        model.begin(.trash, at: canonical)
+                    }
+                }
+            } else {
+                Button("Open Enclosing Folder", systemImage: "folder") {
+                    model.openEnclosingFolder(canonical)
+                }
+                .disabled(!model.canOpenEnclosingFolder(canonical))
+
+                if !enclosing.isEmpty {
+                    Menu("Enclosing Folders", systemImage: "folder") {
+                        enclosingFolderItems(enclosing)
+                    }
+                }
+
+                Button("Copy Path", systemImage: "doc.on.doc") {
+                    model.copyToPasteboard(canonical.path)
+                }
+                if let relative {
+                    Button("Copy Relative Path", systemImage: "doc.on.doc") {
+                        model.copyToPasteboard(relative)
+                    }
+                }
+
+                if entry.kind == .mainFolder {
+                    Button("Open .pre Folder", systemImage: "folder") {
+                        model.openPreFolder(main: canonical)
+                    }
+                    .disabled(!model.canOpenPreFolder(main: canonical))
+                }
+
+                Divider()
+                Button("New File…", systemImage: "doc.badge.plus") {
+                    model.begin(.file, at: canonical)
+                }
+                Button(EditorCommand.newFolder.descriptor.title, systemImage: "folder.badge.plus") {
+                    model.begin(.folder, at: canonical)
+                }
+
+                if model.canMutateFileItem(canonical) {
+                    Divider()
+                    Button(EditorCommand.renameFile.descriptor.title, systemImage: "pencil") {
+                        model.begin(.rename, at: canonical)
+                    }
+                    Button(EditorCommand.duplicateFile.descriptor.title, systemImage: "plus.square.on.square") {
+                        model.begin(.duplicate, at: canonical)
+                    }
+                    Button(EditorCommand.moveToTrash.descriptor.title, systemImage: "trash", role: .destructive) {
+                        model.begin(.trash, at: canonical)
+                    }
+                }
+            }
+
+            Divider()
+        } else if entry.kind == .terminal, let remote = model.hostTerminal(entry.id)?.remote {
+            let remotePath = remote.terminal?.directory ?? remote.record.path
+            Button("Copy Remote Path", systemImage: "doc.on.doc") {
+                model.copyToPasteboard(remotePath)
+            }
+            Divider()
+        }
+
+        PaneControlMenuItems(
+            isPopup: isPopup,
+            minimize: (!isPopup && pane != nil) ? { if let pane { model.minimizePane(pane) } } : nil,
+            expand: isPopup ? { model.expandPopup() } : nil,
+            isPinnedInSidebar: model.canTogglePin(decorated) ? decorated.isPersistent : nil,
+            toggleSidebarPin: model.canTogglePin(decorated) ? { model.togglePin(decorated) } : nil,
+            close: {
+                if isPopup { model.closePopup() }
+                else if let pane { model.close(pane) }
+            },
+            canCloseSplit: model.area.layout.slots.count > 1,
+            closeSplit: (!isPopup && pane != nil) ? { if let pane { model.close(pane, collapseSlot: true) } } : nil
+        )
+    }
+
+    @ViewBuilder
+    private func enclosingFolderItems(_ enclosing: [FileOperations.EnclosingFolder]) -> some View {
+        ForEach(enclosing, id: \.folder) { item in
+            Button {
+                model.openFolder(item.folder)
+            } label: {
+                Label(
+                    ContextMenuLabels.enclosingFolderDisplayName(for: item.folder),
+                    systemImage: ContextMenuLabels.enclosingFolderSymbol(for: item.folder)
+                )
+            }
+            .disabled(!FileManager.default.fileExists(atPath: item.folder.path))
         }
     }
 }
@@ -1293,33 +1434,19 @@ private struct BlankPane: View {
         }
         .contextMenu {
             if let pane {
-                if let restore {
-                    Button("Restore \(restore.entry.title)", systemImage: "arrow.uturn.backward") {
-                        model.restoreBlankSlot(pane)
-                    }
-                    Divider()
-                }
-                Button("Split Left", systemImage: "rectangle.lefthalf.inset.filled") {
-                    model.focus(pane); model.split(.left)
-                }
-                Button("Split Right", systemImage: "rectangle.righthalf.inset.filled") {
-                    model.focus(pane); model.split(.right)
-                }
-                Button("Split Above", systemImage: "rectangle.tophalf.inset.filled") {
-                    model.focus(pane); model.split(.top)
-                }
-                Button("Split Below", systemImage: "rectangle.bottomhalf.inset.filled") {
-                    model.focus(pane); model.split(.bottom)
-                }
-                if !model.area.layout.splitFractions.isEmpty {
-                    Divider()
-                    Button("Reset Split Sizes", systemImage: "equal.square") { model.perform(.resetSplitSizes) }
-                }
-                if canRemove {
-                    Divider()
-                    Button("Close Split", systemImage: "xmark.rectangle", role: .destructive) {
-                        model.close(pane, collapseSlot: true)
-                    }
+                EmptyPaneContextMenuItems(
+                    restoreTitle: restore?.entry.title,
+                    onRestore: { model.restoreBlankSlot(pane) },
+                    onSplit: { edge in
+                        model.focus(pane)
+                        model.split(edge)
+                    },
+                    canResetSplits: !model.area.layout.splitFractions.isEmpty,
+                    onResetSplits: { model.perform(.resetSplitSizes) },
+                    canRemove: canRemove,
+                    onRemove: { model.close(pane, collapseSlot: true) }
+                ) {
+                    EmptyView()
                 }
             }
         }
