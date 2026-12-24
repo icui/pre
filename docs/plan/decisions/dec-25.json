@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "A local Mac chat works in the window's folder by default. When someone chooses New Worktree, it gets an ordinary Git worktree on its own branch and stays in the same window. It needs no host or Pre Server, and Pre never cleans it up automatically. Chats on execution hosts keep separate managed worktrees by default. This narrows the default for agent chats in \"Use worktrees for isolation on request\" to remote chats.\n\nWhy: a chat's result is something to continue, commit, merge or open as a pull request, so a branch fits better than a detached managed copy. It also makes parallel chats available to every local Git project.\n\nTradeoff: the worktree starts from the last commit without uncommitted edits or build caches, and local replies stop when Pre quits.",
+  "id" : "dec-25",
+  "schemaVersion" : 1,
+  "status" : "decided",
+  "stepIDs" : [
+    "51",
+    "52"
+  ],
+  "title" : "Run isolated local chats in ordinary worktrees",
+  "updatedAt" : "2026-12-24T12:32:48.127Z",
+  "updatedBy" : "agent:claude"
+}

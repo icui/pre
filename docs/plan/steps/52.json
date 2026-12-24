@@ -1,0 +1,18 @@
+{
+  "archived" : false,
+  "blockerNote" : "",
+  "blockerStepIDs" : [
+    "51"
+  ],
+  "completionCheck" : "In Pre Dev with fixture agents and the fake gh: commit and merge a worktree chat cleanly, then repeat with a conflict and with overlapping uncommitted edits in the main checkout. No edits are lost and the target branch is shown first. Create a pull request from the chat's branch. Remove a merged worktree, then try one with uncommitted work and one with unmerged commits, and confirm both warn. The transcript stays after removal.",
+  "id" : "52",
+  "instruction" : "Let someone finish a worktree chat without leaving its window. From the chat, offer Commit, Merge into the main checkout's current branch, Create Pull Request and Remove Worktree. Reuse the existing Git, conflict, pull request and worktree removal code, run against the right checkout.\n\nName the target branch before merging. If the chat's worktree has uncommitted changes, ask to commit them first. Use the existing conflict view when a merge conflicts, and never overwrite uncommitted edits in the main checkout. Remove Worktree warns about uncommitted or unmerged work, and deletes the branch only by explicit choice. Never merge, push or remove anything automatically.",
+  "notes" : "Split from step 8. Not a prerequisite for chats on execution hosts, whose changes return through Retrieve Changes and step 33.",
+  "order" : 79.875,
+  "priority" : "normal",
+  "schemaVersion" : 1,
+  "status" : "todo",
+  "title" : "Bring a worktree chat's work back",
+  "updatedAt" : "2026-12-24T12:32:47.445Z",
+  "updatedBy" : "agent:claude"
+}
