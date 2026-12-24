@@ -222,6 +222,8 @@ final class WorkspaceWindowModel: ObservableObject {
     var remoteTasks: [SmartEntry.ID: RemoteTask] = [:]
     /// Entries whose remote rerun is being sent and hasn't started yet; another Rerun is refused.
     var startingRemoteReruns: Set<SmartEntry.ID> = []
+    /// Listed remote builds that aren't running on their host yet.
+    @Published var startingRemoteRuns: [SmartEntry.ID: UUID] = [:]
     @Published var remoteTaskStates: [SmartEntry.ID: RemoteTask.State] = [:]
     @Published var remoteTaskNotices: [SmartEntry.ID: String] = [:]
 
@@ -1596,6 +1598,11 @@ final class WorkspaceWindowModel: ObservableObject {
     func popupDismissed() {
         let dismissedID = area.popup?.entry
         area.closePopup()
+        // A stacked popup can return to its pane, where the launch should continue.
+        if let dismissedID, !area.shownEntries.contains(dismissedID),
+           let start = terminals.session(dismissedID)?.starting, start.failure == nil {
+            return removeTerminalEntry(dismissedID)
+        }
         if let dismissedID, removeEmptyMinimizedChats([dismissedID]) { return }
         syncSelection()
     }

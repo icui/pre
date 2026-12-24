@@ -90,6 +90,8 @@ final class IPadModel: ObservableObject {
     var remoteTasks: [SmartEntry.ID: RemoteTask] = [:]
     /// Entries whose rerun is still being sent to its host, so a second tap can't start another build.
     @Published var startingRemoteReruns: Set<SmartEntry.ID> = []
+    /// Listed remote builds that aren't running on their host yet.
+    @Published var startingRemoteRuns: [SmartEntry.ID: UUID] = [:]
     @Published var remoteTaskStates: [SmartEntry.ID: RemoteTask.State] = [:]
     @Published var remoteTaskNotices: [SmartEntry.ID: String] = [:]
     @Published var staleDiagnosticPrompt: IPadStaleDiagnosticPrompt?
@@ -283,6 +285,7 @@ final class IPadModel: ObservableObject {
         for run in taskRuns.runs where !run.isRunning && run.host != .thisMac { removeRemoteTaskRecord(run.runID) }
         for remote in remoteTasks.values { remote.detach() }
         remoteTasks.removeAll()
+        startingRemoteRuns.removeAll()
         remoteTaskStates.removeAll()
         remoteTaskNotices.removeAll()
         for run in taskRuns.running { stopTask(run.id) }
@@ -492,7 +495,13 @@ final class IPadModel: ObservableObject {
     }
 
     func closePopup() {
+        let dismissedID = area.popup?.entry
         area.closePopup()
+        // A stacked popup can return to its pane, where the launch should continue.
+        if let dismissedID, !area.shownEntries.contains(dismissedID),
+           let start = terminals.session(dismissedID)?.starting, start.failure == nil {
+            terminals.remove(dismissedID)
+        }
         let row = popupMotion.topPopup.flatMap { sidebarFrame($0.entry.id) }
         popupMotion.dismissTop(reduceMotion: reduceMotion, rowFrame: row)
     }
@@ -532,12 +541,19 @@ final class IPadModel: ObservableObject {
     }
 
     func close(_ pane: MainAreaLayout.PaneID, collapseSlot: Bool = false) {
+        let closedID = area.layout.entry(in: pane)
+        area.close(pane, collapseSlot: collapseSlot)
+        if let closedID, !area.shownEntries.contains(closedID),
+           let start = terminals.session(closedID)?.starting, start.failure == nil {
+            dismissedSlots.removeValue(forKey: pane)
+            terminals.remove(closedID)
+            return
+        }
         if collapseSlot {
             dismissedSlots.removeValue(forKey: pane)
-        } else if let entryID = area.layout.entry(in: pane) {
-            dismissedSlots[pane] = DismissedSlotEntry(entryID: entryID, wasMinimized: false)
+        } else if let closedID {
+            dismissedSlots[pane] = DismissedSlotEntry(entryID: closedID, wasMinimized: false)
         }
-        area.close(pane, collapseSlot: collapseSlot)
     }
 
     /// The exact previous entry that left `pane` (closed or minimized), when it can still be restored here.
@@ -632,6 +648,18 @@ final class IPadModel: ObservableObject {
         }
         forgetTaskRun(id)
         removeFromLayout(id)
+    }
+
+    /// `entry` takes over the pane, popup and pin of `id`.
+    func renameInLayout(_ id: SmartEntry.ID, to entry: SmartEntry) {
+        pins.rename(entry: id, to: entry.id)
+        area.rename(entry: id, to: entry.id)
+        popupMotion.rename(from: id, to: entry)
+    }
+
+    func returnToLayout(_ previous: MainAreaState) {
+        area = previous
+        popupMotion.sync(with: area, entryLookup: entry(id:))
     }
 
     func removeFromLayout(_ id: SmartEntry.ID) {
@@ -858,9 +886,7 @@ final class IPadModel: ObservableObject {
             guard let path = old.url, let moved = changes.destination(of: path), moved != path else { continue }
             let new = entry(for: moved, isDirectory: old.kind == .folder)
             recent.replace(old.id, with: new)
-            pins.rename(entry: old.id, to: new.id)
-            area.rename(entry: old.id, to: new.id)
-            popupMotion.rename(from: old.id, to: new)
+            renameInLayout(old.id, to: new)
         }
         for path in Set(fileStates.keys).union(buffers.keys).union(listings.keys) {
             guard let moved = changes.destination(of: path), moved != path else { continue }

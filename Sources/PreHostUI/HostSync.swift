@@ -190,6 +190,11 @@ public final class HostSync: ObservableObject {
     /// Syncs run one at a time, as each may ask something.
     private var last: Task<Void, Never>?
     private var lastAnswer = ContinuousClock.now - .seconds(1)
+    /// Whether whoever asked for the sync that's running still wants it.
+    private var isWanted: () -> Bool = { true }
+    /// The pending save that sync took over. It's scheduled again if the sync is abandoned, unless
+    /// it was cancelled meanwhile.
+    private var replacedSave: TargetKey?
 
     private struct TargetKey: Hashable {
         let project: Identity<Workspace>
@@ -253,6 +258,7 @@ public final class HostSync: ObservableObject {
         // A sheet shown while the one before is still closing would be dropped.
         let wait = .milliseconds(600) - (ContinuousClock.now - lastAnswer)
         if wait > .zero { try await Task.sleep(for: wait) }
+        try checkWanted()
         var review: HostSyncReview!
         let accepted = await withCheckedContinuation { continuation in
             review = HostSyncReview(kind, host: host, task: task, retrieve: retrieve) { continuation.resume(returning: $0) }
@@ -263,6 +269,11 @@ public final class HostSync: ObservableObject {
         self.review = nil
         guard accepted else { throw CancellationError() }
         return review
+    }
+
+    /// Between steps, never during one: what the host was already asked to do finishes.
+    private func checkWanted() throws {
+        guard isWanted() else { throw CancellationError() }
     }
 
     /// Runs `body` after every sync before it.
@@ -282,13 +293,20 @@ public final class HostSync: ObservableObject {
     /// unsaved edits the person chose to include, by repository-relative path. Throws
     /// `CancellationError` when a question was declined; whatever waited for this must not start.
     /// A terminal still gets an existing synced folder as it is, with the reason in `notice`.
+    /// Once `isWanted` is false nothing more is asked or sent, and it throws `CancellationError` too.
     public func ready(_ target: Target, for workspace: URL, on host: ExecutionHostProfile, purpose: Purpose,
-                      drafts: [String: Data] = [:]) async throws -> Ready {
+                      drafts: [String: Data] = [:], isWanted: @escaping () -> Bool = { true }) async throws -> Ready {
         // The sheet or alert this came from may still be closing.
         if purpose != .background { lastAnswer = .now }
         return try await inTurn { [self] in
-            defer { activity[host.id] = nil }
+            self.isWanted = isWanted
+            defer {
+                activity[host.id] = nil
+                self.isWanted = { true }
+                replacedSave = nil
+            }
             do {
+                try checkWanted()
                 return try await sync(target, workspace, host, purpose, drafts)
             } catch {
                 guard purpose == .terminal, target == .syncedFolder, !(error is ServerConnectError), !(error is CancellationError),
@@ -322,8 +340,10 @@ public final class HostSync: ObservableObject {
         }
         let project = try HostProjectIDs.identity(for: root, in: projectsURL)
         let key = TargetKey(project: project, host: host.id)
+        let hadPendingSave = saveTimers[key] != nil || needsFollowUp[key] != nil || waitingForReconnect[key] != nil
         if target == .syncedFolder, purpose != .background {
             clearPendingSave(for: key)
+            if hadPendingSave { replacedSave = key }
         }
 
         do {
@@ -335,6 +355,7 @@ public final class HostSync: ObservableObject {
                 }
             }
             let (baseline, sentDrafts) = try await capture(workspace, project, host, purpose, effectiveDrafts)
+            try checkWanted()
             activity[host.id] = "Connecting to \(host.name)…"
             let connection = try await hosts.backend.open(host, workspace: project) { [weak self] stage in
                 switch stage {
@@ -344,10 +365,12 @@ public final class HostSync: ObservableObject {
                 }
             }
             do {
+                try checkWanted()
                 activity[host.id] = "Sending changes…"
-                _ = try await connection.send(baseline, folder: store[project, host.id].folder ?? "") { [git] haves in
+                _ = try await connection.send(baseline, folder: store[project, host.id].folder ?? "", check: checkWanted) { [git] haves in
                     try await git.bundle(baseline, haves, root)
                 }
+                try checkWanted()
                 let ready: Ready
                 switch target {
                 case .newWorktree: // STEP 8 (remote chats): see `Target.newWorktree`.
@@ -367,6 +390,8 @@ public final class HostSync: ObservableObject {
                 throw error
             }
         } catch {
+            // Files saved before it still go, as they would have without it.
+            if replacedSave == key, !isWanted() { noteSaved(in: workspace, root: root, savedPaths: [], on: host) }
             // What's waiting stays visible in the host menu. A dropped connection is just retried.
             if let paused = error as? Paused { try? update(project, host.id) { $0.pending = paused.reason } }
             // Something else took the place since. The next sync asks for another.
@@ -710,6 +735,7 @@ public final class HostSync: ObservableObject {
         saveTimers[key] = nil
         needsFollowUp[key] = nil
         waitingForReconnect[key] = nil
+        if replacedSave == key { replacedSave = nil }
     }
 
     private func scheduleBackgroundSync(key: TargetKey, pending: PendingSave) {

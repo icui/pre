@@ -47,72 +47,124 @@ extension WorkspaceWindowModel {
     /// Opens a terminal on a host in this workspace's synced folder, brought up to date first.
     func newRemoteTerminal(on hostID: UUID, hostName: String,
                            splitting edge: MainAreaLayout.Edge? = nil, asPopup: Bool? = nil) {
-        guard let mainFolder else { NSSound.beep(); return }
-        guard let host = ExecutionHostsModel.shared.list.hosts.first(where: { $0.id == hostID }) else {
-            presentRemoteTerminalError(hostName: hostName,
-                                       message: "\(hostName) is no longer in Settings › Hosts.",
-                                       splitting: edge, asPopup: asPopup)
-            return
-        }
-        Task { [weak self] in
-            guard let self else { return }
-            do {
-                let ready = try await hostSync.ready(.syncedFolder, for: mainFolder, on: host, purpose: .terminal)
-                if git == nil { refreshGit(immediate: true) }
-                let size = estimatedTerminalSize(splitting: edge, asPopup: asPopup)
-                do {
-                    let record = try await RemoteTerminal.start(in: ready.worktree, path: ready.path, place: .syncedFolder,
-                                                                host: host, over: ready.connection,
-                                                                columns: size.columns, rows: size.rows)
-                    openHostTerminal(record, over: ready.connection, notice: ready.notice, splitting: edge, asPopup: asPopup)
-                } catch {
-                    ready.connection.close()
-                    throw error
-                }
-            } catch {
-                guard !HostSync.isDeclined(error) else { return }
-                presentRemoteTerminalError(hostName: host.name, message: error.localizedDescription,
-                                           retry: { [weak self] in
-                                               self?.newRemoteTerminal(on: hostID, hostName: hostName, splitting: edge, asPopup: asPopup)
-                                           },
-                                           splitting: edge, asPopup: asPopup)
-            }
-        }
+        startHostTerminal(on: hostID, hostName: hostName, directory: nil, splitting: edge, asPopup: asPopup)
     }
 
     /// Opens a login shell directly in `directory` on `hostID` (nothing is synced).
     func openHostDirectoryTerminal(hostID: UUID, directory: String,
                                    splitting edge: MainAreaLayout.Edge? = nil, asPopup: Bool? = nil) {
+        startHostTerminal(on: hostID, hostName: "Host", directory: directory, splitting: edge, asPopup: asPopup)
+    }
+
+    /// Shows the terminal's pane or popup right away; the shell takes it over once it runs.
+    private func startHostTerminal(on hostID: UUID, hostName: String, directory: String?,
+                                   splitting edge: MainAreaLayout.Edge?, asPopup: Bool?) {
         guard let mainFolder else { NSSound.beep(); return }
+        guard let host = ExecutionHostsModel.shared.list.hosts.first(where: { $0.id == hostID }) else {
+            presentMissingHost(hostName, splitting: edge, asPopup: asPopup)
+            return
+        }
+        let size = estimatedTerminalSize(splitting: edge, asPopup: asPopup)
+        let before = area
+        let session = terminals.add(startingOn: host.id, hostName: host.name, directory: directory, workingDirectory: mainFolder)
+        show(session.id, splitting: edge, asPopup: asPopup)
+        // Nothing takes typing yet, and it mustn't land in the editor shown before.
+        window?.makeFirstResponder(nil)
+        connectStartingTerminal(session.id, size: size, undo: (before, area))
+    }
+
+    /// Retry in a pane whose terminal couldn't be opened.
+    func retryStartingTerminal(_ id: SmartEntry.ID) {
+        guard terminals.session(id)?.starting?.failure != nil else { return }
+        terminals.setFailure(nil, for: id)
+        connectStartingTerminal(id, size: estimatedTerminalSize(asPopup: area.popup?.entry == id))
+    }
+
+    /// `undo` is the main area before and after the terminal was shown, to go back to when the
+    /// person declines a question.
+    private func connectStartingTerminal(_ id: SmartEntry.ID, size: (columns: Int, rows: Int),
+                                         undo: (before: MainAreaState, after: MainAreaState)? = nil) {
+        guard let mainFolder, let start = terminals.session(id)?.starting else { return }
         let hosts = ExecutionHostsModel.shared
-        guard let host = hosts.list.hosts.first(where: { $0.id == hostID }) else {
-            presentRemoteTerminalError(hostName: "Host", message: "This host is no longer in Settings › Hosts.",
-                                       splitting: edge, asPopup: asPopup)
+        guard let host = hosts.list.hosts.first(where: { $0.id == start.hostID }) else {
+            terminals.setFailure("\(start.hostName) is no longer in Settings › Hosts.", for: id)
             return
         }
         Task { [weak self] in
             guard let self else { return }
             do {
-                let workspaceID = (try? HostProjectIDs.identity(for: self.git?.root ?? mainFolder)) ?? hosts.list.device
-                let connection = try await hosts.backend.open(host, workspace: workspaceID) { _ in }
-                let size = estimatedTerminalSize(splitting: edge, asPopup: asPopup)
+                let connection: HostConnection
+                var ready: HostSync.Ready?
+                if start.directory != nil {
+                    let workspaceID = (try? HostProjectIDs.identity(for: git?.root ?? mainFolder)) ?? hosts.list.device
+                    connection = try await hosts.backend.open(host, workspace: workspaceID) { _ in }
+                } else {
+                    let synced = try await hostSync.ready(.syncedFolder, for: mainFolder, on: host, purpose: .terminal,
+                                                                isWanted: { [weak self] in self?.terminals.session(id) != nil })
+                    if git == nil { refreshGit(immediate: true) }
+                    connection = synced.connection
+                    ready = synced
+                }
+                // Closed meanwhile.
+                guard terminals.session(id) != nil else { return connection.close() }
+                let record: HostTerminalRecord
                 do {
-                    let record = try await RemoteTerminal.start(inDirectory: directory, host: host, over: connection,
+                    if let ready {
+                        record = try await RemoteTerminal.start(in: ready.worktree, path: ready.path, place: .syncedFolder,
+                                                                host: host, over: connection,
                                                                 columns: size.columns, rows: size.rows)
-                    self.openHostTerminal(record, over: connection, splitting: edge, asPopup: asPopup)
+                    } else {
+                        record = try await RemoteTerminal.start(inDirectory: start.directory ?? "", host: host, over: connection,
+                                                                columns: size.columns, rows: size.rows)
+                    }
                 } catch {
                     connection.close()
                     throw error
                 }
+                guard let session = terminals.started(id, as: record) else { return await connection.abandon(record.run.id) }
+                updateHostTerminals { $0.add(record, for: $1) }
+                connectHostTerminal(session, record, initial: connection)
+                terminalControllers[session.id]?.remote?.notice = ready?.notice
+                replaceTerminalEntry(id, with: session)
             } catch {
-                self.presentRemoteTerminalError(hostName: host.name, message: error.localizedDescription,
-                                                retry: { [weak self] in
-                                                    self?.openHostDirectoryTerminal(hostID: hostID, directory: directory,
-                                                                                    splitting: edge, asPopup: asPopup)
-                                                },
-                                                splitting: edge, asPopup: asPopup)
+                guard HostSync.isDeclined(error) else { return terminals.setFailure(error.localizedDescription, for: id) }
+                let restores = undo.map { area == $0.after } ?? false
+                withAnimation(Motion.spring) {
+                    self.removeTerminalEntry(id)
+                    if restores, let undo {
+                        self.area = undo.before
+                        self.syncSelection()
+                    }
+                }
+                // A popup this one replaced comes back up.
+                if restores, let undo, let top = undo.before.popup?.entry,
+                   !undo.after.popups.contains(where: { $0.entry == top }), let entry = entry(id: top) {
+                    presentPopup(entry)
+                }
             }
         }
+    }
+
+    /// `session` takes over the pane or popup, sidebar row and rank of the terminal `id` that was
+    /// starting. It gets the keyboard unless the person has moved on.
+    private func replaceTerminalEntry(_ id: SmartEntry.ID, with session: TerminalSession) {
+        sidebarActivity.transfer(from: id, to: session.id)
+        heldSidebarOrder = heldSidebarOrder?.map { $0 == id ? session.id : $0 }
+        sidebarPins.rename(entry: id, to: session.id)
+        sidebarClose.rename(entry: id, to: session.id, renamedEntry: session.entry)
+        area.rename(entry: id, to: session.id)
+        renamePopupEntry(id, session.entry)
+        syncSelection()
+        saveArea()
+        if area.activeEntry == session.id, window?.firstResponder === window { focusTerminal(session.id) }
+    }
+
+    /// Open Local Terminal in a pane whose host terminal couldn't be opened: a shell here instead, in the same place.
+    func openLocalTerminal(insteadOf id: SmartEntry.ID) {
+        guard terminals.session(id) != nil, let session = addLocalTerminal() else { return }
+        window?.makeFirstResponder(nil)
+        replaceTerminalEntry(id, with: session)
+        terminals.remove(id)
     }
 
     /// Approximate character dimensions for the pane or popup a new host terminal will open in,
@@ -149,31 +201,19 @@ extension WorkspaceWindowModel {
         return (max(20, Int(width / cellWidth)), max(5, Int(height / cellHeight)))
     }
 
-    private func presentRemoteTerminalError(hostName: String, message: String, retry: (() -> Void)? = nil,
-                                            splitting edge: MainAreaLayout.Edge? = nil, asPopup: Bool? = nil) {
+    private func presentMissingHost(_ hostName: String, splitting edge: MainAreaLayout.Edge?, asPopup: Bool?) {
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = "Couldn’t Open Terminal on \(hostName)"
-        alert.informativeText = message
-        if retry != nil { alert.addButton(withTitle: "Retry") }
+        alert.informativeText = "\(hostName) is no longer in Settings › Hosts."
         alert.addButton(withTitle: "Open Local Terminal")
         alert.addButton(withTitle: "Options…")
         alert.addButton(withTitle: "Cancel")
         let handle = { [weak self] (response: NSApplication.ModalResponse) in
-            guard let self else { return }
-            if let retry {
-                switch response {
-                case .alertFirstButtonReturn: retry()
-                case .alertSecondButtonReturn: self.newLocalTerminal(splitting: edge, asPopup: asPopup)
-                case .alertThirdButtonReturn: self.showTerminalOptions()
-                default: break
-                }
-            } else {
-                switch response {
-                case .alertFirstButtonReturn: self.newLocalTerminal(splitting: edge, asPopup: asPopup)
-                case .alertSecondButtonReturn: self.showTerminalOptions()
-                default: break
-                }
+            switch response {
+            case .alertFirstButtonReturn: self?.newLocalTerminal(splitting: edge, asPopup: asPopup)
+            case .alertSecondButtonReturn: self?.showTerminalOptions()
+            default: break
             }
         }
         if let window { alert.beginSheetModal(for: window, completionHandler: handle) } else { handle(alert.runModal()) }
@@ -181,13 +221,12 @@ extension WorkspaceWindowModel {
 
     // MARK: Shells on hosts
 
-    func openHostTerminal(_ record: HostTerminalRecord, over connection: HostConnection, notice: String? = nil,
-                          splitting edge: MainAreaLayout.Edge? = nil, asPopup: Bool? = nil) {
+    /// Comes back to a shell already running on a host.
+    func openHostTerminal(_ record: HostTerminalRecord, over connection: HostConnection) {
         updateHostTerminals { $0.add(record, for: $1) }
         let session = terminals.add(host: record)
         connectHostTerminal(session, record, initial: connection)
-        terminalControllers[session.id]?.remote?.notice = notice
-        show(session.id, splitting: edge, asPopup: asPopup)
+        show(session.id)
     }
 
     /// Before the saved layout is read, so its panes find them. Each attaches when it's first shown.

@@ -22,7 +22,14 @@ struct IPadTaskView: View {
             if let run = model.taskRuns.run(entryID) {
                 VStack(spacing: 0) {
                     header(run)
-                    if let banner = remoteBanner(for: run) {
+                    if let hostID = model.startingRemoteRuns[run.id], let sync = model.hostSync {
+                        Divider()
+                        HostStartingStatus(sync: sync, hostID: hostID, hostName: run.host.displayName)
+                            .font(.caption)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 6)
+                    } else if let banner = remoteBanner(for: run) {
                         Divider()
                         HStack(spacing: 8) {
                             Image(systemName: banner.symbol)
@@ -79,7 +86,11 @@ struct IPadTaskView: View {
 
     private func header(_ run: TaskRun) -> some View {
         HStack(spacing: 10) {
-            status(run.state)
+            if model.startingRemoteRuns[run.id] != nil {
+                Label("Starting", systemImage: "circle.dotted").foregroundStyle(.paneSecondary)
+            } else {
+                status(run.state)
+            }
             VStack(alignment: .leading, spacing: 2) {
                 Text(run.resolvedCommand)
                     .font(.system(.callout, design: .monospaced))

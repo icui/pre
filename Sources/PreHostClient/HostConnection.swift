@@ -258,6 +258,12 @@ public final class HostConnection {
         }
     }
 
+    /// End a run that was just started but isn't wanted anymore, then close.
+    public func abandon(_ run: ProcessRunID) async {
+        _ = try? await performOnce(.stop(run: run, discardResult: true))
+        close()
+    }
+
     /// End the session. Runs keep going on the host.
     public func close() {
         planHandlers.removeAll()
@@ -370,8 +376,9 @@ public final class HostConnection {
     }
 
     /// Send the baseline's objects the host's repository for this workspace doesn't have yet and
-    /// import them there. `folder` is where this workspace's synced folder goes.
-    public func send(_ baseline: GitBaseline, folder: String,
+    /// import them there. `folder` is where this workspace's synced folder goes. `check` runs
+    /// before each step on the host and can stop there by throwing.
+    public func send(_ baseline: GitBaseline, folder: String, check: () throws -> Void = {},
                      makeBundle: ([CommitID]) async throws -> Data?) async throws -> HostTransferReport {
         guard case .commits(let haves) = try await call(.haves) else { throw HostConnectionError.unexpected("haves") }
         let bundle = try await makeBundle(haves) ?? Data()
@@ -379,9 +386,11 @@ public final class HostConnection {
         var offset = 0
         while offset < bundle.count {
             let end = min(offset + ServerProtocol.maxChunk, bundle.count)
+            try check()
             _ = try await performOnce(.upload(transfer: transfer, chunk: bundle.subdata(in: offset..<end)))
             offset = end
         }
+        try check()
         guard case .project(let host) = try await performOnce(.importSnapshot(transfer: transfer, baseline: baseline, size: bundle.count,
                                                                        folder: folder)) else {
             throw HostConnectionError.unexpected("importSnapshot")

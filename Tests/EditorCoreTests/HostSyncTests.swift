@@ -563,6 +563,69 @@ import Testing
         #expect(read(path + "/a.txt") == "host\n")
     }
 
+    @Test func aSyncNobodyWantsAnymoreSendsAndAsksNothingMore() async throws {
+        let s = try await Setup(files: ["a.txt": "saved\n"])
+        defer { s.end() }
+        // Closed before the first question.
+        do {
+            _ = try await s.sync.ready(.syncedFolder, for: s.repo, on: s.host, purpose: .terminal, isWanted: { false })
+            Issue.record("It went on")
+        } catch { #expect(HostSync.isDeclined(error)) }
+        #expect(s.sync.review == nil && s.backend.opens == 0)
+
+        s.answer { _ in [] }
+        let folder = try await s.run().path
+        // Stopped once it's connecting, connected or sending, with unsaved edits to send.
+        for stage in ["Reading files…", "Connecting to Scratch…", "Sending changes…"] {
+            var reached = false
+            do {
+                _ = try await s.sync.ready(.syncedFolder, for: s.repo, on: s.host, purpose: .task("Build"),
+                                           drafts: ["a.txt": Data("unsaved \(stage)\n".utf8)],
+                                           isWanted: {
+                                               if s.sync.activity[s.host.id] == stage { reached = true }
+                                               return !reached
+                                           })
+                Issue.record("It went on after \(stage)")
+            } catch { #expect(HostSync.isDeclined(error)) }
+            #expect(reached)
+            #expect(try await !s.hostHas("unsaved \(stage)\n"))
+            #expect(read(folder + "/a.txt") == "saved\n")
+        }
+        // The next one is unaffected.
+        _ = try await s.run(drafts: ["a.txt": Data("wanted\n".utf8)])
+        #expect(read(folder + "/a.txt") == "wanted\n")
+    }
+
+    /// `switchesHost`: the workspace moved to another host during the launch, which cancels the save.
+    @Test(arguments: [false, true]) func anAbandonedSyncPutsBackThePendingSave(switchesHost: Bool) async throws {
+        let s = try await Setup(files: ["a.txt": "a0\n"], saveDebounce: .milliseconds(400))
+        defer { s.end() }
+        s.answer { _ in [] }
+        let folder = try await s.run().path
+        try await s.connectSession()
+        try s.write("a1\n", "a.txt")
+        s.sync.noteSaved(in: s.repo, savedPaths: ["a.txt"], on: s.host)
+        var stopped = false
+        await #expect(throws: CancellationError.self) {
+            _ = try await s.sync.ready(.syncedFolder, for: s.repo, on: s.host, purpose: .task("Build"), isWanted: {
+                if !stopped, s.sync.activity[s.host.id] == "Connecting to Scratch…" {
+                    stopped = true
+                    if switchesHost { s.sync.cancelPendingSave(for: s.repo, on: s.host.id) }
+                }
+                return !stopped
+            })
+        }
+        #expect(stopped)
+        #expect(read(folder + "/a.txt") == "a0\n")
+        if switchesHost {
+            try await Task.sleep(for: .milliseconds(1500))
+            #expect(read(folder + "/a.txt") == "a0\n")
+        } else {
+            try await s.waitUntil { read(folder + "/a.txt") == "a1\n" }
+            #expect(read(folder + "/a.txt") == "a1\n")
+        }
+    }
+
     @Test func untrackedFilesWaitForAChoice() async throws {
         let s = try await Setup(files: ["a.txt": "a\n", ".gitignore": "ignored.txt\n"])
         defer { s.end() }

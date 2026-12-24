@@ -1,5 +1,6 @@
 import AppKit
 import EditorCore
+import PreHostUI
 import PreWorkspaceUI
 import SwiftUI
 
@@ -160,7 +161,15 @@ struct TaskRunView: View {
             .padding(.vertical, 6)
             .background(.bar)
 
-            if let banner = remoteBanner {
+            if let hostID = window.startingRemoteRuns[run.id] {
+                Divider()
+                HostStartingStatus(sync: window.hostSync, hostID: hostID, hostName: run.host.displayName)
+                    .font(.caption)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 5)
+                    .background(.bar)
+            } else if let banner = remoteBanner {
                 Divider()
                 HStack(spacing: 8) {
                     Image(systemName: banner.symbol)
@@ -264,7 +273,7 @@ struct TaskRunView: View {
         case .running:
             HStack(spacing: 4) {
                 ProgressView().controlSize(.mini)
-                Text("Running").font(.caption.weight(.medium)).foregroundStyle(.paneSecondary)
+                Text(window.startingRemoteRuns[run.id] == nil ? "Running" : "Starting").font(.caption.weight(.medium)).foregroundStyle(.paneSecondary)
             }
         case .exited(0):
             Label("Succeeded", systemImage: "checkmark.circle.fill")

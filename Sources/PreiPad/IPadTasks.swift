@@ -291,6 +291,7 @@ extension IPadModel {
             guard let self else { return }
             defer { if let rerunID { self.startingRemoteReruns.remove(rerunID) } }
             var connection: HostConnection?
+            var pending: TaskRun?
             do {
                 let repoRoot = try? await Task.detached { try EmbeddedGitTransfer.repositoryRoot(workspaceRoot) }.value
                 guard !switchedAway() else { self.message = notStarted; return }
@@ -299,12 +300,19 @@ extension IPadModel {
                     self.taskPrompt = .includeDrafts(approval, count: unsaved.count)
                     return
                 }
+                let run = self.showStartingRemoteRun(approval, on: profile)
+                pending = run
+                // From here the entry itself says it's running.
+                if let rerunID { self.startingRemoteReruns.remove(rerunID) }
                 let ready = try await hostSync.ready(.syncedFolder, for: workspaceRoot, on: profile,
-                                                     purpose: .task(approval.task.label), drafts: unsaved)
+                                                     purpose: .task(approval.task.label), drafts: unsaved,
+                                                     isWanted: { [weak self] in self?.taskRuns.entry(for: run.runID)?.isRunning == true })
                 let open = ready.connection
                 connection = open
                 if self.git == nil { self.refreshGit() }
                 guard !switchedAway() else { open.close(); self.message = notStarted; return }
+                // Stopped or closed meanwhile.
+                guard self.taskRuns.entry(for: run.runID)?.isRunning == true else { return open.close() }
 
                 let spec = try TaskResolver.remoteSpec(approval.task, variables: variables,
                                                        repositoryRoot: ready.root, remoteWorktreePath: ready.path)
@@ -312,22 +320,67 @@ extension IPadModel {
                     in: ready.worktree, path: ready.path, spec: spec, command: approval.resolved.displayCommand,
                     host: profile, baselineSnapshot: ready.baseline?.snapshot, hostFiles: ready.hostFiles, over: open
                 )
+                if !switchedAway(), self.taskRuns.entry(for: run.runID)?.isRunning != true {
+                    return await open.abandon(record.run.id)
+                }
                 self.saveRemoteTaskRecord(record, for: project)
                 // It keeps running on the host and reattaches when its project opens again.
                 guard !switchedAway() else { open.close(); return }
                 self.attachRemoteTask(record, task: approval.task, resolved: approval.resolved,
                                       repoRoot: ready.root, workspaceRoot: workspaceRoot,
-                                      reusingEntryID: approval.entryID, initial: open)
+                                      reusingEntryID: run.id, initial: open, opensPane: false)
             } catch {
                 connection?.close()
-                // Declined or paused: they were just told what's in the way.
-                guard !HostSync.isDeclined(error) else { return }
-                self.message = "Couldn’t run “\(approval.task.label)”: \(error.localizedDescription)"
+                let message = "Couldn’t run “\(approval.task.label)”: \(error.localizedDescription)"
+                guard let pending else { self.message = message; return }
+                if switchedAway() { self.message = notStarted; return }
+                // Closed, or stopped and run again.
+                guard self.taskRuns.entry(for: pending.runID) != nil else { return }
+                self.startingRemoteRuns[pending.id] = nil
+                if HostSync.isDeclined(error) {
+                    // They were just told what's in the way.
+                    self.taskRuns.markStopped(pending.runID)
+                } else if self.taskRuns.entry(for: pending.runID)?.isRunning == true {
+                    self.receiveTaskEvent(.output(.stderr, Data(message.utf8)), runID: pending.runID)
+                    self.receiveTaskEvent(.finished(.failedToLaunch(message)), runID: pending.runID)
+                }
             }
         }
         #else
         message = "Embedded Git isn’t available in this build."
         #endif
+    }
+
+    /// Shows a remote build's pane or popup right away; `attachRemoteTask` takes it over once the
+    /// host has started the task.
+    private func showStartingRemoteRun(_ approval: IPadTaskApproval, on host: ExecutionHostProfile) -> TaskRun {
+        let task = approval.task, resolved = approval.resolved
+        let runID = ProcessRunID()
+        let taskHost = TaskHost.remote(id: host.id, name: host.name)
+        let configuredID = SmartEntry.configuredTaskID(label: task.label)
+        var target = approval.entryID ?? (task.source == .workspace && configuredTask(for: configuredID) != nil ? configuredID : nil)
+        if let id = target {
+            if let existing = taskRuns.run(id) {
+                if existing.isRunning { target = nil } else {
+                    removeRemoteTaskRecord(existing.runID)
+                    remoteTasks.removeValue(forKey: id)?.detach()
+                    remoteTaskStates[id] = nil
+                    remoteTaskNotices[id] = nil
+                    taskOutputs[existing.runID] = nil
+                }
+            } else if !SmartEntry.isConfiguredTaskID(id) { target = nil }
+        }
+        let run = target.flatMap {
+            taskRuns.prepareRerun($0, runID: runID, host: taskHost, task: task,
+                                  resolvedCommand: resolved.displayCommand, workingDirectory: resolved.workingDirectory)
+        } ?? taskRuns.add(id: target, runID: runID, host: taskHost, task: task,
+                          resolvedCommand: resolved.displayCommand, workingDirectory: resolved.workingDirectory)
+        problems.resetRun(run.id)
+        taskOutputs[runID] = TaskRunOutput(runID: runID, entryID: run.id, taskLabel: run.title,
+                                           workingDirectory: resolved.workingDirectory, workspaceRoot: approval.workspaceRoot)
+        startingRemoteRuns[run.id] = host.id
+        if area.popup?.entry != run.id, area.layout.pane(containing: run.id) == nil { open(run.entry) }
+        return run
     }
 
     private static let hostTasksURL = HostTaskStore.url(in: .applicationSupportDirectory)
@@ -373,7 +426,8 @@ extension IPadModel {
         let reuse = reusingEntryID ?? (task.source == .workspace && configuredTask(for: configuredID) != nil ? configuredID : nil)
 
         var run: TaskRun?
-        if let reuse, let existing = taskRuns.run(reuse), !existing.isRunning {
+        if let reuse, let existing = taskRuns.run(reuse), !existing.isRunning || startingRemoteRuns[reuse] != nil {
+            startingRemoteRuns[reuse] = nil
             if existing.runID != runID { removeRemoteTaskRecord(existing.runID) }
             remoteTasks.removeValue(forKey: reuse)?.detach()
             taskOutputs[existing.runID] = nil
@@ -518,6 +572,7 @@ extension IPadModel {
                 }
             }
         } else {
+            startingRemoteRuns[id] = nil
             taskRuns.markStopped(run.runID)
             taskRunner?.stop(run.runID)
         }
@@ -539,6 +594,7 @@ extension IPadModel {
         } else if run.isRunning {
             taskRunner?.stop(run.runID)
         }
+        startingRemoteRuns[id] = nil
         remoteTaskStates[id] = nil
         remoteTaskNotices[id] = nil
         taskOutputs[run.runID] = nil

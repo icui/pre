@@ -277,6 +277,7 @@ extension WorkspaceWindowModel {
                 }
             }
         } else {
+            startingRemoteRuns[id] = nil
             taskRuns.markStopped(run.runID)
             try? execution.stop(run.runID)
         }
@@ -433,6 +434,7 @@ extension WorkspaceWindowModel {
 
     private func closeTaskController(_ id: SmartEntry.ID) {
         remoteTasks.removeValue(forKey: id)?.detach()
+        startingRemoteRuns[id] = nil
         remoteTaskStates[id] = nil
         remoteTaskNotices[id] = nil
         let controller = taskControllers.removeValue(forKey: id)
@@ -461,6 +463,7 @@ extension WorkspaceWindowModel {
             guard let self else { return }
             defer { if let reusingEntryID { self.startingRemoteReruns.remove(reusingEntryID) } }
             var connection: HostConnection?
+            var pending: TaskRun?
             do {
                 var drafts: [String: Data] = [:]
                 if includeDrafts != false, let gitRoot = self.git?.root {
@@ -473,23 +476,85 @@ extension WorkspaceWindowModel {
                         return
                     }
                 }
-                let ready = try await self.hostSync.ready(.syncedFolder, for: mainFolder, on: host, purpose: .task(task.label), drafts: drafts)
+                let run = self.showStartingRemoteRun(task, resolved: resolved, host: host,
+                                                     reusingEntryID: reusingEntryID, preserveHidden: preserveHidden)
+                pending = run
+                // From here the entry itself says it's running.
+                if let reusingEntryID { self.startingRemoteReruns.remove(reusingEntryID) }
+                let ready = try await self.hostSync.ready(.syncedFolder, for: mainFolder, on: host, purpose: .task(task.label), drafts: drafts,
+                                                          isWanted: { [weak self] in self?.taskRuns.entry(for: run.runID)?.isRunning == true })
                 connection = ready.connection
                 if self.git == nil { self.refreshGit(immediate: true) }
+                // Stopped or closed meanwhile.
+                guard self.taskRuns.entry(for: run.runID)?.isRunning == true else { return ready.connection.close() }
                 let spec = try TaskResolver.remoteSpec(task, variables: variables, repositoryRoot: ready.root, remoteWorktreePath: ready.path)
                 let record = try await RemoteTask.start(
                     in: ready.worktree, path: ready.path, spec: spec, command: resolved.displayCommand,
                     host: host, baselineSnapshot: ready.baseline?.snapshot, hostFiles: ready.hostFiles, over: ready.connection
                 )
+                guard self.taskRuns.entry(for: run.runID)?.isRunning == true else {
+                    return await ready.connection.abandon(record.run.id)
+                }
                 self.saveRemoteTaskRecord(record)
                 self.attachRemoteTask(record, task: task, resolved: resolved, repoRoot: ready.root, initial: ready.connection,
-                                      reusingEntryID: reusingEntryID, preserveHidden: preserveHidden)
+                                      reusingEntryID: run.id, preserveHidden: preserveHidden, revealsPane: false)
             } catch {
                 connection?.close()
-                // Declined or paused: they were just told what's in the way.
-                if !HostSync.isDeclined(error) { fail(error.localizedDescription) }
+                guard let pending else { fail(error.localizedDescription); return }
+                // Closed, or stopped and run again.
+                guard self.taskRuns.entry(for: pending.runID) != nil else { return }
+                self.startingRemoteRuns[pending.id] = nil
+                if HostSync.isDeclined(error) {
+                    // They were just told what's in the way.
+                    self.taskRuns.markStopped(pending.runID)
+                } else if self.taskRuns.entry(for: pending.runID)?.isRunning == true {
+                    let message = "Couldn’t run “\(task.label)”: \(error.localizedDescription) Nothing was started."
+                    self.taskControllers[pending.id]?.feedPipeOutput(Data(message.utf8))
+                    self.receiveTaskEvent(.output(.stderr, Data(message.utf8)), runID: pending.runID)
+                    self.receiveTaskEvent(.finished(.failedToLaunch(message)), runID: pending.runID)
+                }
             }
         }
+    }
+
+    /// The entry a remote run of `task` goes to: `reusing` or the task's own while it isn't
+    /// running (or only starting), nil for a new one.
+    private func remoteRunEntry(for task: TaskDefinition, reusing id: SmartEntry.ID?) -> SmartEntry.ID? {
+        let isFree = { [self] (id: SmartEntry.ID) in taskRuns.run(id)?.isRunning != true || startingRemoteRuns[id] != nil }
+        if let id, isFree(id) { return id }
+        let configuredID = SmartEntry.configuredTaskID(label: task.label)
+        guard task.source == .workspace, tasksCatalog.workspace.tasks.contains(where: { $0.label == task.label }),
+              taskRuns.run(configuredID)?.isRunning != true else { return nil }
+        return configuredID
+    }
+
+    /// Shows a remote build's pane or popup right away; `attachRemoteTask` takes it over once the
+    /// host has started the task.
+    private func showStartingRemoteRun(_ task: TaskDefinition, resolved: ResolvedTaskLaunch, host: ExecutionHostProfile,
+                                       reusingEntryID: SmartEntry.ID?, preserveHidden: Bool) -> TaskRun {
+        let runID = ProcessRunID()
+        let taskHost = TaskHost.remote(id: host.id, name: host.name)
+        let targetID = remoteRunEntry(for: task, reusing: reusingEntryID)
+        if let targetID {
+            if !preserveHidden { sidebarClose.unhide(targetID) }
+            if let previous = taskRuns.run(targetID)?.runID { removeRemoteTaskRecord(previous) }
+            closeTaskController(targetID)
+        }
+        let run = targetID.flatMap {
+            taskRuns.prepareRerun($0, runID: runID, host: taskHost, task: task,
+                                  resolvedCommand: resolved.displayCommand, workingDirectory: resolved.workingDirectory)
+        } ?? taskRuns.add(id: targetID, runID: runID, host: taskHost, task: task,
+                          resolvedCommand: resolved.displayCommand, workingDirectory: resolved.workingDirectory)
+        problems.resetRun(run.id)
+        taskLaunches[run.id] = resolved
+        taskOutputs[runID] = TaskRunOutput(runID: runID, entryID: run.id, taskLabel: run.title,
+                                           workingDirectory: resolved.workingDirectory, workspaceRoot: mainFolder)
+        let controller = TerminalController(id: run.id, title: run.title)
+        observeChatSelection(controller)
+        taskControllers[run.id] = controller
+        startingRemoteRuns[run.id] = host.id
+        showTaskRun(run.id, unhide: !preserveHidden)
+        return run
     }
 
     private func saveRemoteTaskRecord(_ record: HostTaskRecord) {
@@ -540,16 +605,9 @@ extension WorkspaceWindowModel {
                           preserveHidden: Bool = false, revealsPane: Bool = true) {
         let host = TaskHost.remote(id: record.hostID, name: record.hostName)
         let runID = record.run.id
-        let configuredID = SmartEntry.configuredTaskID(label: task.label)
-        let targetID: SmartEntry.ID?
-        if let reusingEntryID, taskRuns.run(reusingEntryID)?.isRunning != true {
-            targetID = reusingEntryID
-        } else if task.source == .workspace, tasksCatalog.workspace.tasks.contains(where: { $0.label == task.label }),
-                  taskRuns.run(configuredID)?.isRunning != true {
-            targetID = configuredID
-        } else {
-            targetID = nil
-        }
+        let targetID = remoteRunEntry(for: task, reusing: reusingEntryID)
+        // Keep the keyboard where it is when the new output view replaces the starting one.
+        let hadFocus = targetID.flatMap { taskControllers[$0]?.view }.map { window?.firstResponder === $0 } ?? false
 
         let run: TaskRun
         if let targetID {
@@ -618,7 +676,7 @@ extension WorkspaceWindowModel {
             self.receiveTaskEvent(event, runID: runID)
         }
         remote.attach()
-        if revealsPane { showTaskRun(run.id, unhide: !preserveHidden) }
+        if revealsPane { showTaskRun(run.id, unhide: !preserveHidden) } else if hadFocus { focusTaskTerminal(run.id) }
     }
 
     /// Checks whether a local file has changed since `run.baselineSnapshot` (checking open unsaved

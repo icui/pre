@@ -1,4 +1,5 @@
 import EditorCore
+import PreHostUI
 import SwiftUI
 
 /// One entry's content inside a pane or popup card: Home, a folder's file explorer, a file's
@@ -131,6 +132,13 @@ struct MainArea: View {
         } else if let entry, entry.kind == .terminal, let controller = model.terminalControllers[entry.id] {
             SearchableTerminalView(controller: controller)
                 .id(ObjectIdentifier(controller))
+        } else if let entry, entry.kind == .terminal, let start = model.terminals.session(entry.id)?.starting {
+            HostTerminalStartingView(start, sync: model.hostSync) {
+                Button("Retry") { model.retryStartingTerminal(entry.id) }
+                    .buttonStyle(.borderedProminent)
+                Button("Open Local Terminal") { model.openLocalTerminal(insteadOf: entry.id) }
+                Button("Options…") { model.showTerminalOptions() }
+            }
         } else if let entry, entry.id == SmartEntry.chatLauncherID {
             ContentUnavailableView {
                 Label("Chat", systemImage: entry.kind.symbolName)

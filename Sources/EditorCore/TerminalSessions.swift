@@ -106,6 +106,16 @@ public struct TerminalSession: Identifiable, Equatable, Sendable {
         case exited(Int32)
     }
 
+    /// A shell on its way to a host, listed right away so its pane or popup can show progress.
+    public struct HostStart: Equatable, Sendable {
+        public let hostID: UUID
+        public let hostName: String
+        /// The folder on the host to open in; nil for the workspace's synced folder.
+        public let directory: String?
+        /// Why it couldn't be opened.
+        public fileprivate(set) var failure: String?
+    }
+
     public let id: SmartEntry.ID
     /// The shell's name ("zsh"), numbered when several are open ("zsh 2").
     public let historyID = TerminalHistory.idPrefix + UUID().uuidString
@@ -115,11 +125,18 @@ public struct TerminalSession: Identifiable, Equatable, Sendable {
     public let workingDirectory: URL
     /// Set for a shell on a host. That host's Pre Server owns it.
     public var host: HostTerminalRecord?
+    /// Set for a shell still being started on a host, until its record replaces it.
+    public fileprivate(set) var starting: HostStart?
     public var state: State
     /// The command line of a command terminal (`$ swift build`); nil for an interactive shell.
     public let command: String?
 
     public var entry: SmartEntry {
+        if let starting {
+            return SmartEntry(id: id, kind: .terminal, title: title,
+                              detail: starting.failure == nil ? "Opening…" : "Couldn’t open",
+                              badge: starting.failure == nil ? .running : nil, isPersistent: true)
+        }
         let badge: SmartEntry.Badge? = switch state {
         case .idle: nil
         case .busy: .running
@@ -239,6 +256,33 @@ public struct TerminalSessions: Equatable, Sendable {
                                       host: record, state: .idle, command: nil)
         sessions.append(session)
         return session
+    }
+
+    /// Lists a shell that's about to be started on a host. `workingDirectory` is a local folder,
+    /// for actions that need one meanwhile.
+    public mutating func add(startingOn hostID: UUID, hostName: String, directory: String?,
+                             workingDirectory: URL) -> TerminalSession {
+        let session = TerminalSession(id: Self.idPrefix + "starting:" + UUID().uuidString, title: freeTitle(hostName),
+                                      workingDirectory: workingDirectory,
+                                      starting: .init(hostID: hostID, hostName: hostName, directory: directory),
+                                      state: .idle, command: nil)
+        sessions.append(session)
+        return session
+    }
+
+    /// Why a starting shell couldn't be opened; nil while trying (again).
+    public mutating func setFailure(_ failure: String?, for id: SmartEntry.ID) {
+        guard let index = sessions.firstIndex(where: { $0.id == id }) else { return }
+        sessions[index].starting?.failure = failure
+    }
+
+    /// The starting shell `id` now runs as `record`, whose ID it takes; its place and title stay.
+    public mutating func started(_ id: SmartEntry.ID, as record: HostTerminalRecord) -> TerminalSession? {
+        guard let index = sessions.firstIndex(where: { $0.id == id && $0.starting != nil }) else { return nil }
+        sessions[index] = TerminalSession(id: record.id, title: sessions[index].title,
+                                          workingDirectory: URL(filePath: record.path, directoryHint: .isDirectory),
+                                          host: record, state: .idle, command: nil)
+        return sessions[index]
     }
 
     private func freeTitle(_ name: String) -> String {

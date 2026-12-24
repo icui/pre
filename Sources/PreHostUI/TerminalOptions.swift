@@ -405,3 +405,57 @@ public struct HostTerminalBar: View {
         Label(text, systemImage: "exclamationmark.triangle").foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
     }
 }
+
+/// What a host is doing for a terminal or task that hasn't started there yet.
+public struct HostStartingStatus: View {
+    @ObservedObject var sync: HostSync
+    let hostID: UUID
+    let hostName: String
+
+    public init(sync: HostSync, hostID: UUID, hostName: String) {
+        self.sync = sync
+        self.hostID = hostID
+        self.hostName = hostName
+    }
+
+    public var body: some View {
+        HStack(spacing: 8) {
+            ProgressView().controlSize(.small)
+            Text(sync.activity[hostID] ?? "Connecting to \(hostName)…")
+        }
+        .foregroundStyle(.paneSecondary)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("PreHostStartingStatus")
+    }
+}
+
+/// A host terminal's pane before its shell runs: progress, or why it couldn't be opened, with
+/// `actions` to go on from there.
+public struct HostTerminalStartingView<Actions: View>: View {
+    let start: TerminalSession.HostStart
+    let sync: HostSync
+    let actions: Actions
+
+    public init(_ start: TerminalSession.HostStart, sync: HostSync, @ViewBuilder actions: () -> Actions) {
+        self.start = start
+        self.sync = sync
+        self.actions = actions()
+    }
+
+    public var body: some View {
+        Group {
+            if let failure = start.failure {
+                ContentUnavailableView {
+                    Label("Couldn’t Open Terminal on \(start.hostName)", systemImage: "exclamationmark.triangle")
+                } description: {
+                    Text(failure).textSelection(.enabled)
+                } actions: {
+                    actions
+                }
+            } else {
+                HostStartingStatus(sync: sync, hostID: start.hostID, hostName: start.hostName)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}

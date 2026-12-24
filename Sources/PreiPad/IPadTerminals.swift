@@ -126,6 +126,10 @@ struct IPadTerminalPane: View {
                     .padding(.leading, 8)
                     .background(Color(uiColor: .paneTerminalBackground))
             }
+        } else if let start = model.terminals.session(entryID)?.starting, let sync = model.hostSync {
+            HostTerminalStartingView(start, sync: sync) {
+                Button("Retry") { model.retryStartingTerminal(entryID) }.buttonStyle(.borderedProminent)
+            }
         }
     }
 
@@ -270,33 +274,67 @@ extension IPadModel {
     }
 
     /// A shell in the synced folder, brought up to date first.
+    /// Its pane or popup shows right away; the shell takes it over once it runs.
     func newHostTerminal(on host: ExecutionHostProfile) {
-        guard let root = workspace?.root, let hostSync else { return }
-        let project = selectedProject
+        guard let root = workspace?.root else { return }
+        let before = area
+        let session = terminals.add(startingOn: host.id, hostName: host.name, directory: nil, workingDirectory: root)
+        open(session.entry)
+        connectStartingTerminal(session.id, undo: (before, area))
+    }
+
+    /// Retry in a pane whose terminal couldn't be opened.
+    func retryStartingTerminal(_ id: SmartEntry.ID) {
+        guard terminals.session(id)?.starting?.failure != nil else { return }
+        terminals.setFailure(nil, for: id)
+        connectStartingTerminal(id)
+    }
+
+    /// `undo` is the main area before and after the terminal was shown, to go back to when the
+    /// person declines a question.
+    private func connectStartingTerminal(_ id: SmartEntry.ID, undo: (before: MainAreaState, after: MainAreaState)? = nil) {
+        guard let root = workspace?.root, let hosts, let hostSync, let start = terminals.session(id)?.starting else { return }
+        guard let host = hosts.list.hosts.first(where: { $0.id == start.hostID }) else {
+            terminals.setFailure("\(start.hostName) is no longer in Hosts.", for: id)
+            return
+        }
         Task {
             do {
-                let ready = try await hostSync.ready(.syncedFolder, for: root, on: host, purpose: .terminal)
+                let ready = try await hostSync.ready(.syncedFolder, for: root, on: host, purpose: .terminal,
+                                                       isWanted: { [weak self] in self?.terminals.session(id) != nil })
                 if git == nil { refreshGit() }
+                // Closed, or another project opened, meanwhile.
+                guard terminals.session(id) != nil else { return ready.connection.close() }
+                let record: HostTerminalRecord
                 do {
-                    guard selectedProject == project else { throw CancellationError() }
-                    let record = try await RemoteTerminal.start(in: ready.worktree, path: ready.path, place: .syncedFolder,
+                    record = try await RemoteTerminal.start(in: ready.worktree, path: ready.path, place: .syncedFolder,
                                                                 host: host, over: ready.connection)
-                    openHostTerminal(record, over: ready.connection, notice: ready.notice)
                 } catch {
                     ready.connection.close()
                     throw error
                 }
+                guard let session = terminals.started(id, as: record) else { return await ready.connection.abandon(record.run.id) }
+                updateHostTerminals { $0.add(record, for: $1) }
+                connect(session, to: hosts.terminal(record, initial: ready.connection)).remote.notice = ready.notice
+                renameInLayout(id, to: session.entry)
             } catch {
-                if !HostSync.isDeclined(error) { message = "Couldn’t open a terminal on \(host.name): \(error.localizedDescription)" }
+                guard terminals.session(id) != nil else { return }
+                guard HostSync.isDeclined(error) else { return terminals.setFailure(error.localizedDescription, for: id) }
+                let restores = undo.map { area == $0.after } ?? false
+                withAnimation(reduceMotion ? nil : Motion.spring) {
+                    forgetHostTerminal(id)
+                    if restores, let undo { returnToLayout(undo.before) }
+                }
             }
         }
     }
 
-    func openHostTerminal(_ record: HostTerminalRecord, over connection: HostConnection, notice: String? = nil) {
+    /// Comes back to a shell already running on a host.
+    func openHostTerminal(_ record: HostTerminalRecord, over connection: HostConnection) {
         guard let hosts else { return connection.close() }
         updateHostTerminals { $0.add(record, for: $1) }
         let session = terminals.add(host: record)
-        connect(session, to: hosts.terminal(record, initial: connection)).remote.notice = notice
+        connect(session, to: hosts.terminal(record, initial: connection))
         open(session.entry)
     }
 

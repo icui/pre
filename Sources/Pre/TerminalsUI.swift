@@ -27,13 +27,19 @@ extension WorkspaceWindowModel {
     }
 
     func newLocalTerminal(in directory: URL? = nil, splitting edge: MainAreaLayout.Edge? = nil, asPopup: Bool? = nil) {
-        guard let folder = directory ?? mainFolder else { NSSound.beep(); return }
+        guard let session = addLocalTerminal(in: directory) else { return }
+        show(session.id, splitting: edge, asPopup: asPopup)
+    }
+
+    /// Starts a shell without showing it.
+    func addLocalTerminal(in directory: URL? = nil) -> TerminalSession? {
+        guard let folder = directory ?? mainFolder else { NSSound.beep(); return nil }
         let launch = TerminalLaunch.shell(environment: AppEnvironmentStore.shared.effectiveEnvironment,
                                           workingDirectory: folder,
                                           fallbackShell: ShellEnvironment.defaultUserShell())
         let session = terminals.add(shell: launch.executable, workingDirectory: folder)
         start(session, launch: launch)
-        show(session.id, splitting: edge, asPopup: asPopup)
+        return session
     }
 
     /// Runs a shell command line in a new terminal (`$ swift build` in the input box; tasks
