@@ -265,23 +265,10 @@ extension WorkspaceWindowModel {
 
     /// `event` with advice that fits a CLI on another computer.
     func hostFailure(_ event: AgentEvent, in id: SmartEntry.ID) -> AgentEvent {
-        guard case .failed(let kind, _) = event, let session = chats.session(id), let provider = session.provider.agentProvider,
+        guard case .failed = event, let session = chats.session(id), let provider = session.provider.agentProvider,
               case .remote(let hostID, let host) = session.place?.host else { return event }
-        let name = session.provider.displayName
-        switch kind {
-        case .missingExecutable:
-            let command = (try? hostExecutable(session.provider)) ?? provider.rawValue
-            return .failed(kind: kind, message: "\(name) isn’t installed on \(host), or “\(command)” isn’t on the PATH of its login shell.")
-        case .missingLogin:
-            let profile = HostAgentProfileStore.shared.profilesByHost[hostID]?.first { $0.name == session.accountBinding?.profileName }
-            // As written in the profile: a leading ~ means the host's home.
-            let folder = profile?.environment(for: provider.rawValue, home: "~").filter { ["CLAUDE_CONFIG_DIR", "CODEX_HOME"].contains($0.key) } ?? [:]
-            var command = provider.signInCommand
-            command.insert(contentsOf: profile?.arguments(for: provider.rawValue, home: "~") ?? [], at: min(2, command.count))
-            let line = (folder.map { "\($0.key)=\($0.value)" } + command).joined(separator: " ")
-            return .failed(kind: kind, message: "\(name) isn’t signed in on \(host). Run `\(line)` in a terminal there, then send your message again.")
-        default: return event
-        }
+        return event.advising(provider, on: host, command: (try? hostExecutable(session.provider)) ?? provider.rawValue,
+                              profile: HostAgentProfileStore.shared.profilesByHost[hostID]?.first { $0.name == session.accountBinding?.profileName })
     }
 
     // MARK: Answers, messages and Stop

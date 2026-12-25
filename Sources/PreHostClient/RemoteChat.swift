@@ -228,3 +228,23 @@ public final class RemoteChat {
         } catch { return .refused }
     }
 }
+
+public extension AgentEvent {
+    /// This event with advice that fits a CLI on `host`, run as `command` there under `profile`.
+    func advising(_ provider: AgentProvider, on host: String, command: String, profile: HostAgentProfile?) -> AgentEvent {
+        guard case .failed(let kind, _) = self else { return self }
+        let name = provider.descriptor.displayName
+        switch kind {
+        case .missingExecutable:
+            return .failed(kind: kind, message: "\(name) isn’t installed on \(host), or “\(command)” isn’t on the PATH of its login shell.")
+        case .missingLogin:
+            // As written in the profile: a leading ~ means the host's home.
+            let folder = profile?.environment(for: provider.rawValue, home: "~").filter { ["CLAUDE_CONFIG_DIR", "CODEX_HOME"].contains($0.key) } ?? [:]
+            var signIn = provider.signInCommand
+            signIn.insert(contentsOf: profile?.arguments(for: provider.rawValue, home: "~") ?? [], at: min(2, signIn.count))
+            let line = (folder.map { "\($0.key)=\($0.value)" } + signIn).joined(separator: " ")
+            return .failed(kind: kind, message: "\(name) isn’t signed in on \(host). Run `\(line)` in a terminal there, then send your message again.")
+        default: return self
+        }
+    }
+}

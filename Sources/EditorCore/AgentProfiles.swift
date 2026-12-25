@@ -65,7 +65,7 @@ public extension AgentProfile {
 /// `.pre/` folder, so a repository cannot override the execution account. Selection uses the
 /// canonical source project path, independent of temporary worktree directory names.
 public struct HostAgentProfileBindings: Codable, Equatable, Sendable {
-    /// Keyed by canonical source project path → `[hostID.uuidString.lowercased(): profileName]`.
+    /// Keyed by source project (`HostProjectIDs.key`) → `[hostID.uuidString.lowercased(): profileName]`.
     public private(set) var projectHostProfiles: [String: [String: String]] = [:]
 
     public init() {}
@@ -92,7 +92,7 @@ public struct HostAgentProfileBindings: Codable, Equatable, Sendable {
     /// Chosen host profile name for `sourceProject` on `hostID`, or nil for the host's default account.
     public func profileName(for sourceProject: URL?, hostID: UUID) -> String? {
         guard let sourceProject else { return nil }
-        let projectKey = FileNode.canonical(sourceProject).path
+        let projectKey = HostProjectIDs.key(for: sourceProject)
         let hostKey = hostID.uuidString.lowercased()
         let raw = projectHostProfiles[projectKey]?[hostKey]?.trimmingCharacters(in: .whitespacesAndNewlines)
         return (raw?.isEmpty == false) ? raw : nil
@@ -100,7 +100,7 @@ public struct HostAgentProfileBindings: Codable, Equatable, Sendable {
 
     /// Binds `sourceProject` on `hostID` to `profileName` (or clears the binding for host default when nil/empty).
     public mutating func setProfileName(_ profileName: String?, for sourceProject: URL, hostID: UUID) {
-        let projectKey = FileNode.canonical(sourceProject).path
+        let projectKey = HostProjectIDs.key(for: sourceProject)
         let hostKey = hostID.uuidString.lowercased()
         let trimmed = profileName?.trimmingCharacters(in: .whitespacesAndNewlines)
         if let trimmed, !trimmed.isEmpty {

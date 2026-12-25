@@ -280,7 +280,8 @@ public struct HostProjectIDs: Codable, Equatable, Sendable {
         AppSupport.folder().appending(path: "HostProjects.json", directoryHint: .notDirectory)
     }
 
-    private static func key(for root: URL) -> String {
+    /// Also keys `HostAgentProfileBindings`.
+    static func key(for root: URL) -> String {
         #if os(iOS)
         // iPadOS moves the app's own folder when it updates or reinstalls the app.
         let home = URL(filePath: NSHomeDirectory(), directoryHint: .isDirectory).resolvingSymlinksInPath().path

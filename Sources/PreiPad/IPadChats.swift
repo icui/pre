@@ -127,7 +127,10 @@ extension IPadModel {
                $0.isRunning && $0.place?.host.hostID == host.id &&
                $0.messages.last(where: { $0.role == .user })?.permission?.writesWithoutAsking == true
            }) {
-            chats.update(id) { $0.writeWait = ChatWriteWait(holderID: holder.id, holderTitle: holder.title) }
+            // A chat that already waits keeps its place in line.
+            chats.update(id) {
+                $0.writeWait = ChatWriteWait(holderID: holder.id, holderTitle: holder.title, since: $0.writeWait?.since ?? .now)
+            }
             return
         }
         chats.update(id) {
@@ -167,11 +170,7 @@ extension IPadModel {
                     history: history, message: draft.forHost(folder: ready.root, workspace: root),
                     help: nil, resumeSessionID: chats.session(id)?.agentSessionID,
                     model: AgentModelChoice.resolve(chat: session.model, setting: nil), effort: session.effort)
-                var executable = session.provider.descriptor.defaultExecutableName ?? provider.rawValue
-                if UserDefaults.standard.bool(forKey: "PreAgentFixturesOnly") {
-                    executable = "fake-" + executable + "-server.sh"
-                }
-                let turn = HostChatTurn(provider: provider, executable: executable, request: request, images: [],
+                let turn = HostChatTurn(provider: provider, executable: Self.hostExecutable(provider), request: request, images: [],
                     skills: [], codexSandbox: .workspaceWrite, claudeInteractiveApprovals: true, planSession: nil)
                 let record = try await RemoteChat.start(turn, in: ready.worktree, path: ready.path,
                     account: account.binding, host: host, over: ready.connection)
@@ -190,7 +189,9 @@ extension IPadModel {
                     chats.update(id) {
                         $0.takeBack(sent.id)
                         $0.queue.insert(draft, at: 0)
-                        $0.messages.append(ChatMessage(role: .notice, text: error.localizedDescription))
+                        if !HostSync.isDeclined(error) {
+                            $0.messages.append(ChatMessage(role: .notice, text: "Not sent to \(host.name). \(error.localizedDescription)"))
+                        }
                     }
                 }
                 returnQueue(id)
@@ -198,6 +199,13 @@ extension IPadModel {
                 releaseChats()
             }
         }
+    }
+
+    /// The command the host looks up on its own PATH.
+    private static func hostExecutable(_ provider: AgentProvider) -> String {
+        let name = provider.descriptor.defaultExecutableName ?? provider.rawValue
+        // Test switch: never a real CLI.
+        return UserDefaults.standard.bool(forKey: "PreAgentFixturesOnly") ? "fake-\(name)-server.sh" : name
     }
 
     private struct ChatError: LocalizedError { let errorDescription: String? }
@@ -235,6 +243,10 @@ extension IPadModel {
                     }
                 }
                 var delivered = event
+                if let provider = session.provider.agentProvider {
+                    delivered = event.advising(provider, on: saved.record.hostName, command: Self.hostExecutable(provider),
+                                               profile: chatProfiles[saved.record.hostID]?.first { $0.name == account.profileName })
+                }
                 if case .approvalRequested(var request) = event {
                     request.account = account
                     request.sessionID = chats.session(id)?.agentSessionID
@@ -275,8 +287,9 @@ extension IPadModel {
                 hostSync?.noteSaved(in: root, root: git?.root ?? root, savedPaths: [], on: host)
             }
             saveChats()
-            advanceChat(id)
+            // Chats already waiting to write go before this chat's own follow-ups.
             releaseChats()
+            advanceChat(id)
         }
     }
 
@@ -297,7 +310,8 @@ extension IPadModel {
     }
 
     private func releaseChats() {
-        for session in chats.active where session.writeWait != nil { advanceChat(session.id) }
+        let waiting = chats.active.filter { $0.writeWait != nil }.sorted { $0.writeWait!.since < $1.writeWait!.since }
+        for session in waiting { advanceChat(session.id) }
     }
 
     private func returnQueue(_ id: String) {
