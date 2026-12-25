@@ -63,13 +63,6 @@ public final class HostsModel: ObservableObject {
         pathMonitor.start(queue: .global(qos: .utility))
     }
 
-    public var selected: ExecutionHostProfile? { list.selectedHost }
-
-    /// At launch: reconnect to the host this device runs on.
-    public func connectSelected() {
-        if let host = list.selectedHost { session(host).connect() }
-    }
-
     public func session(_ profile: ExecutionHostProfile) -> HostSession {
         if let session = sessions[profile.id] {
             if session.profile != profile { session.profile = profile }
@@ -78,16 +71,6 @@ public final class HostsModel: ObservableObject {
         let session = HostSession(profile: profile, device: list.device, backend: backend)
         sessions[profile.id] = session
         return session
-    }
-
-    /// Run on `id` (nil: the local target). Connects to the chosen host and disconnects the
-    /// previous one. On the Mac, a workspace that runs on another host connects it on save.
-    public func select(_ id: UUID?) {
-        guard id != list.selected else { return }
-        if let previous = list.selectedHost { sessions[previous.id]?.disconnect() }
-        list.selected = id
-        save()
-        if let host = list.selectedHost { session(host).connect() }
     }
 
     /// Where new synced folders go on this host. Existing ones stay where they are.
@@ -111,7 +94,6 @@ public final class HostsModel: ObservableObject {
     public func remove(_ id: UUID) {
         sessions.removeValue(forKey: id)?.disconnect()
         list.hosts.removeAll { $0.id == id }
-        if list.selected == id { list.selected = nil }
         save()
     }
 

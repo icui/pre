@@ -15,7 +15,7 @@ struct ExecutionHostsSections: View {
     }
 
     var body: some View {
-        HostsSections(model: model, explanation: "Choosing a host connects to it over SSH and installs Pre Server there if needed. Tasks, terminals and chats still run on this Mac for now.")
+        HostsSections(model: model, explanation: "Pre connects over SSH when work needs a host, and installs Pre Server there if needed. Each workspace chooses where its tasks and terminals run with the location button in its title bar. Chats run on this Mac for now.")
 
         Section {
             HStack {
@@ -41,17 +41,28 @@ struct ExecutionHostsSections: View {
             Text("Add a Host")
         }
         .sheet(isPresented: $sheet.addingManual) {
-            ManualHostSheet { model.add($0) }
+            AddHostSheet { model.add($0) }
         }
     }
 }
 
-private struct ManualHostSheet: View {
+/// Asks for a host's address and key or, given `aliases`, offers those from the SSH configuration first.
+struct AddHostSheet: View {
+    let aliases: [String]
     let add: (ExecutionHostProfile) -> Void
     @Environment(\.dismiss) private var dismiss
-    @StateObject private var draft = Draft()
+    @StateObject private var draft: Draft
+
+    init(aliases: [String] = [], add: @escaping (ExecutionHostProfile) -> Void) {
+        self.aliases = aliases
+        self.add = add
+        _draft = StateObject(wrappedValue: Draft(alias: aliases.first))
+    }
 
     private final class Draft: ObservableObject {
+        /// nil enters the address by hand.
+        @Published var alias: String?
+        init(alias: String?) { self.alias = alias }
         @Published var name = ""
         @Published var user = NSUserName()
         @Published var host = ""
@@ -60,6 +71,7 @@ private struct ManualHostSheet: View {
     }
 
     private var address: HostAddress? {
+        if let alias = draft.alias { return .alias(alias) }
         let host = draft.host.trimmingCharacters(in: .whitespaces)
         let user = draft.user.trimmingCharacters(in: .whitespaces)
         guard let port = Int(draft.port), (1...65535).contains(port), HostAddress.isSafeName(host), HostAddress.isSafeName(user),
@@ -71,13 +83,22 @@ private struct ManualHostSheet: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Add a Host").font(.headline)
             Form {
-                TextField("Name", text: $draft.name, prompt: Text(draft.host.isEmpty ? "Build server" : draft.host))
-                TextField("User", text: $draft.user)
-                TextField("Host", text: $draft.host, prompt: Text("server.example.com"))
-                TextField("Port", text: $draft.port)
-                HStack {
-                    TextField("Key", text: $draft.key)
-                    Button("Choose…", action: chooseKey)
+                if !aliases.isEmpty {
+                    Picker("SSH alias", selection: $draft.alias) {
+                        ForEach(aliases, id: \.self) { Text($0).tag(String?.some($0)) }
+                        Divider()
+                        Text("Enter Manually").tag(String?.none)
+                    }
+                }
+                TextField("Name", text: $draft.name, prompt: Text(draft.alias ?? (draft.host.isEmpty ? "Build server" : draft.host)))
+                if draft.alias == nil {
+                    TextField("User", text: $draft.user)
+                    TextField("Host", text: $draft.host, prompt: Text("server.example.com"))
+                    TextField("Port", text: $draft.port)
+                    HStack {
+                        TextField("Key", text: $draft.key)
+                        Button("Choose…", action: chooseKey)
+                    }
                 }
             }
             Text("Pre checks the host's key before connecting. If it isn't in your known hosts yet, Pre shows it for you to trust.")
@@ -89,7 +110,7 @@ private struct ManualHostSheet: View {
                 Button("Add") {
                     guard let address else { return }
                     let trimmed = draft.name.trimmingCharacters(in: .whitespaces)
-                    add(ExecutionHostProfile(name: trimmed.isEmpty ? draft.host : trimmed, address: address))
+                    add(ExecutionHostProfile(name: trimmed.isEmpty ? draft.alias ?? draft.host : trimmed, address: address))
                     dismiss()
                 }
                 .keyboardShortcut(.defaultAction)

@@ -56,7 +56,6 @@ public struct ExecutionHostProfile: Codable, Equatable, Identifiable, Sendable {
 /// in `execution-hosts.json` beside the device's settings. Hosts are per device, never per repository.
 public struct ExecutionHostList: Codable, Equatable, Sendable {
     public var hosts: [ExecutionHostProfile] = []
-    public var selected: UUID?
     /// Identifies this device to Pre Server when no workspace is involved (connection checks).
     public var device = Identity<Workspace>()
 
@@ -90,10 +89,6 @@ public struct ExecutionHostList: Codable, Equatable, Sendable {
         var text = typed.trimmingCharacters(in: .whitespacesAndNewlines)
         while text.count > 1, text.hasSuffix("/") { text.removeLast() }
         return text == "~" || text.hasPrefix("~/") || (text.hasPrefix("/") && text != "/") ? text : nil
-    }
-
-    public var selectedHost: ExecutionHostProfile? {
-        hosts.first { $0.id == selected }
     }
 }
 

@@ -395,7 +395,6 @@ final class PreAppDelegate: NSObject, NSApplicationDelegate {
                                                    object: nil, queue: nil) { note in
                 NSLog("Pre: a text view (%@) is switching to TextKit 1", String(describing: note.object.map { type(of: $0) }))
             }
-            ExecutionHostsModel.shared.connectSelected()
             // Marks the agents' test build (`Pre Dev.app`) in the Dock next to the installed Pre.
             if AppSupport.folderName != "Pre" { NSApp.dockTile.badgeLabel = "Dev" }
         }

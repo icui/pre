@@ -12,7 +12,7 @@ Press **⌘,** and start typing—the filter field already has focus, so your te
 - **Intelligence** (**Settings → General → Intelligence**): turn the **On-Device Model** on or off, choose whether it predicts intent while you type and auto-generates commit messages, and pick **Draft Pull Requests With** (the on-device model or an agent CLI).
 - **Agents, Profiles, Skills, and Voice**: configure default provider, permission level, and **Auto-Archive Minimized Chats** plus per-provider models, reasoning effort, advanced CLI options, and usage under **Settings → Agents**; manage folder-based account profiles under **Profiles**; inspect or open skill folders under **Skills**; and adjust Voice Mode under **Voice**. Click **Advanced** to show or hide the selected provider’s CLI options, including ones you’ve customized.
 - **Shell Command** (**Settings → Environment**): **Add to PATH** links the `pre` command into `/usr/local/bin` so a terminal can open files and folders in Pre; **Remove** deletes the link. See *Folders and panes › Open from a terminal*.
-- **Hosts** (**Settings → Hosts**): add SSH hosts and choose where this Mac runs work. See *Execution hosts*.
+- **Hosts** (**Settings → Hosts**): add SSH hosts, connect to them and check their keys. See *Execution hosts*.
 - **Diagnostics**: if a settings file contains an unknown key or invalid value, Pre ignores that entry and reports it in **Problems** and under **Settings → General → Settings Diagnostics**.
 
 ## Sidebar

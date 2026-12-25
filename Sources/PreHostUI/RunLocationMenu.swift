@@ -2,17 +2,18 @@ import EditorCore
 import PreHostClient
 import SwiftUI
 
-/// Where a workspace's tasks and terminals run: its hosts, changed files to retrieve, the chosen
+/// Where a workspace's tasks and terminals run: this Mac (on the Mac), its hosts, changed files to retrieve, the chosen
 /// host's synced copy, and adding or managing hosts. In the location button and the Workspace menu.
 public struct RunLocationMenu: View {
     public struct Actions {
-        let choose: (ExecutionHostProfile) -> Void
+        /// nil is this device (`HostsModel.localTarget`).
+        let choose: (ExecutionHostProfile?) -> Void
         let syncNow: (ExecutionHostProfile, _ showingChanges: Bool) -> Void
         let reviewFiles: (ExecutionHostProfile) -> Void
         let addHost: () -> Void
         let manageHosts: () -> Void
 
-        public init(choose: @escaping (ExecutionHostProfile) -> Void, syncNow: @escaping (ExecutionHostProfile, Bool) -> Void,
+        public init(choose: @escaping (ExecutionHostProfile?) -> Void, syncNow: @escaping (ExecutionHostProfile, Bool) -> Void,
                     reviewFiles: @escaping (ExecutionHostProfile) -> Void, addHost: @escaping () -> Void, manageHosts: @escaping () -> Void) {
             self.choose = choose
             self.syncNow = syncNow
@@ -26,20 +27,28 @@ public struct RunLocationMenu: View {
     @ObservedObject var sync: HostSync
     let root: URL
     let chosen: ExecutionHostProfile?
+    let problem: String?
     let isHeaded: Bool
     let actions: Actions
 
+    /// `chosen` is nil on this device, or with a `problem` saying why the host chosen before can't be used.
     /// `isHeaded` is false inside a submenu whose title already says what is chosen.
-    public init(hosts: HostsModel, sync: HostSync, root: URL, chosen: ExecutionHostProfile?, isHeaded: Bool = true, actions: Actions) {
+    public init(hosts: HostsModel, sync: HostSync, root: URL, chosen: ExecutionHostProfile?, problem: String? = nil, isHeaded: Bool = true, actions: Actions) {
         self.hosts = hosts
         self.sync = sync
         self.root = root
         self.chosen = chosen
+        self.problem = problem
         self.isHeaded = isHeaded
         self.actions = actions
     }
 
     public var body: some View {
+        // The Mac leaves menu icons out unless asked.
+        content.labelStyle(.titleAndIcon)
+    }
+
+    @ViewBuilder private var content: some View {
         if isHeaded {
             Section("Run tasks and terminals on") { locations }
         } else {
@@ -79,6 +88,13 @@ public struct RunLocationMenu: View {
     }
 
     @ViewBuilder private var locations: some View {
+        if let problem { Text(problem) }
+        if let local = hosts.localTarget {
+            Toggle(isOn: Binding(get: { chosen == nil && problem == nil }, set: { _ in actions.choose(nil) })) {
+                Text(local)
+                Text("In your folder")
+            }
+        }
         ForEach(hosts.list.hosts) { host in
             Toggle(isOn: Binding(get: { chosen?.id == host.id }, set: { _ in actions.choose(host) })) {
                 Text(host.name)

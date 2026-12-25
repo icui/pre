@@ -3,7 +3,7 @@ import EditorCore
 import PreHostUI
 import SwiftUI
 
-/// This Mac's Run on choice for each workspace (step 37). App-wide so every
+/// Where each workspace's tasks and terminals run, chosen on this Mac. App-wide so every
 /// window of a workspace and the Tasks menu agree.
 @MainActor
 final class RunDestinations: ObservableObject {
@@ -44,13 +44,9 @@ extension WorkspaceWindowModel {
         }
     }
 
-    /// The hosts the title bar shows: the one Run on names or, on This Mac, any whose synced
-    /// folder had changes of its own at the last sync, which a local run doesn't include.
-    var titlebarHosts: [TaskHost] {
-        let host = runDestinationPreference.host
-        guard host == .thisMac else { return [host] }
-        guard let root = git?.root ?? mainFolder else { return [] }
-        return hostSync.hostsWithChanges(root: root).map { .remote(id: $0.id, name: $0.name) }
+    /// Run this workspace's tasks and terminals on `host` (nil: This Mac) from now on.
+    func chooseRunHost(_ host: ExecutionHostProfile?) {
+        runDestinationPreference.host = host.map { .remote(id: $0.id, name: $0.name) } ?? .thisMac
     }
 
     /// The hosts a run can name: This Mac and Settings › Hosts.
@@ -213,7 +209,7 @@ struct RunOptionsSheet: View {
             .formStyle(.columns)
             details
             HStack {
-                Text("This run only. Workspace › Run on sets the default host.")
+                Text("This run only. Workspace › Run Tasks and Terminals On sets the default.")
                     .font(.caption).foregroundStyle(.secondary)
                 Spacer()
                 Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
@@ -252,27 +248,49 @@ struct RunOptionsSheet: View {
     }
 }
 
-/// Workspace › Run on: chooses where this workspace's tasks and terminals run on this Mac.
-struct RunOnMenu: View {
+/// Run Tasks and Terminals On, in the Workspace menu and the Terminal entry's menu.
+struct RunLocationSubmenu: View {
     let window: WorkspaceWindowModel?
 
     // The items observe the window: in the menu bar, the same window reference before and after
     // a folder opens would otherwise leave them out.
     var body: some View {
-        if let window { RunOnMenuItems(window: window) }
+        if let window { Items(window: window) }
+    }
+
+    private struct Items: View {
+        @ObservedObject var window: WorkspaceWindowModel
+
+        var body: some View {
+            if window.mainFolder != nil {
+                Menu("Run Tasks and Terminals On") { MacRunLocationMenu(window: window, isHeaded: false) }
+            }
+        }
     }
 }
 
-private struct RunOnMenuItems: View {
+/// `RunLocationMenu` for the window's workspace.
+struct MacRunLocationMenu: View {
     @ObservedObject var window: WorkspaceWindowModel
     @ObservedObject private var destinations = RunDestinations.shared
     @ObservedObject private var hosts = ExecutionHostsModel.shared
+    var isHeaded = true
+
+    init(window: WorkspaceWindowModel, isHeaded: Bool = true) {
+        self.window = window
+        self.isHeaded = isHeaded
+    }
 
     var body: some View {
-        if window.mainFolder != nil {
-            Picker("Run on", selection: Binding(get: { window.runDestinationPreference.host }, set: { window.runDestinationPreference.host = $0 })) {
-                ForEach(window.runHosts, id: \.self) { Text($0.displayName).tag($0) }
-            }
+        if let root = window.git?.root ?? window.mainFolder {
+            let host = window.runDestinationPreference.host
+            RunLocationMenu(hosts: hosts, sync: window.hostSync, root: root, chosen: hosts.list.hosts.first { $0.id == host.hostID },
+                            problem: window.runHostProblem(host), isHeaded: isHeaded, actions: .init(
+                choose: { window.chooseRunHost($0) },
+                syncNow: { window.syncNow(on: $0, showingChanges: $1) },
+                reviewFiles: { window.reviewFilesNotSent(to: $0) },
+                addHost: { window.isAddingRunHost = true },
+                manageHosts: { window.showHostSettings() }))
         }
     }
 }

@@ -721,7 +721,6 @@ public final class HostSync: ObservableObject {
             waitingForReconnect[key] = pending
             observeSession(for: host)
             #if os(macOS)
-            // A workspace's Run on host needn't be the one Settings › Hosts connects.
             if hosts.session(host).state == .idle { hosts.session(host).connect() }
             #endif
         }
