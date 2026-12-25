@@ -8,12 +8,12 @@
   "completionCheck" : "Use fixtures on both hosts, from Mac and iPad. Disconnect, edit overlapping and unrelated lines locally, then reconnect and retrieve. Verify accurate changes, conflicts for edits, renames and deletions, no writes when declined, and that unrelated edits, unsaved edits and the index are kept. Draft a pull request read-only, verify gh targets the intended repository, and confirm Git works without gh. Unapproved pushes and pull request writes are denied. Then, with the human's confirmation for each provider call, run one short real chat per available CLI on a host.",
   "id" : "33",
   "instruction" : "Run the official Claude, Codex and Antigravity CLIs on a host with their own profiles, in the synced folder. Preserve permission modes and approvals.\n\nFrom the Changed Files card of a remote turn, offer Retrieve Changes for those files. Offer it too when a file link in a remote chat points to a file that is missing here or differs on the host. Reuse the merge preview and conflict handling from step 36, including unsaved edits, and recheck revisions before writing. Nothing is applied without an explicit choice. Leave staging, commits and pushes to the user locally.\n\nDraft pull request text with the chat's profile on the host: Claude without tools, Codex read-only, Antigravity in Plan mode. Drafting never submits a pull request.\n\nLet gh on the host target the confirmed GitHub repository with the host's own account. Require explicit approval for GitHub changes, keep private transfer refs away from GitHub, and never forward local credentials.",
-  "notes" : "Retrieve Changes already does the merge, so this step connects it to chat turns rather than building another review. Real CLI runs need the human's confirmation under CLAUDE.md.",
+  "notes" : "Retrieve Changes already does the merge, so this step connects it to chat turns rather than building another review. Real CLI runs need the human's confirmation under CLAUDE.md.\n\nWhen checking real CLIs on a host, evaluate whether Settings › Hosts needs host CLI tool visibility or a way to reload/inspect the host's captured login-shell PATH (which pre-server currently caches once per owner process).",
   "order" : 83,
   "priority" : "normal",
   "schemaVersion" : 1,
   "status" : "todo",
   "title" : "Run subscription CLI agents remotely and bring changes back",
-  "updatedAt" : "2026-12-25T19:17:19.019Z",
-  "updatedBy" : "agent:claude"
+  "updatedAt" : "2026-12-25T20:48:37.069Z",
+  "updatedBy" : "agent:antigravity"
 }
