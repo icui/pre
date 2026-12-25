@@ -136,7 +136,8 @@ extension GitRepository {
         return Self.hex(oid)
     }
 
-    private func checkURL(_ url: String) throws {
+    private func checkURL(_ url: String, _ transport: GitTransportCallbacks) throws {
+        if transport.ssh != nil, GitSSHAddress(url) != nil { return }
         if let problem = GitRemoteURL.problem(url) { throw GitRemoteError.unsupportedURL(problem) }
     }
 
@@ -148,7 +149,7 @@ extension GitRepository {
     }
 
     func fetch(_ remote: String, prune: Bool, transport: GitTransportCallbacks) throws {
-        try checkURL(try remoteURL(remote))
+        try checkURL(try remoteURL(remote), transport)
         var handle: OpaquePointer?
         try GitError.check(git_remote_lookup(&handle, pointer, remote))
         defer { git_remote_free(handle) }
@@ -298,7 +299,7 @@ extension GitRepository {
     public func push(force: Bool, transport: GitTransportCallbacks) throws -> GitPushOutcome {
         let destination = try pushDestination()
         let url = try remoteURL(destination.remote, push: true)
-        try checkURL(url)
+        try checkURL(url, transport)
         let tracking = "refs/remotes/\(destination.remote)/\(Self.branchName(destination.ref))"
         if force { transport.lease = [destination.ref: try refTarget(tracking)] }
 

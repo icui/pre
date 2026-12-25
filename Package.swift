@@ -81,6 +81,8 @@ if hasLibgit2 {
     package.targets += [
         .binaryTarget(name: "libgit2", path: libgit2Path),
         .target(name: "PreGitShim", dependencies: ["libgit2"]),
-        .target(name: "PreGit", dependencies: ["libgit2", "PreGitShim", "EditorCore"])
+        .target(name: "PreGit", dependencies: ["libgit2", "PreGitShim", "EditorCore", "PreHostClient", "PreSSH"]),
+        // Prototype check of Git over the embedded SSH client; see docs/TEMPORARY.md.
+        .executableTarget(name: "PreGitSSHProbe", dependencies: ["PreGit", "PreHostClient", "PreSSH"])
     ]
 }

@@ -223,6 +223,13 @@ final class ExecCore: @unchecked Sendable {
     let destination: EmbeddedSSHDestination
     let command: String
     let mode: EmbeddedSSHChannel.Mode
+    /// Set when the receiver paces reading (`SSHCommandStream`); called on the event loop.
+    struct Pull: Sendable {
+        let accepted: @Sendable () -> Void
+        /// Whether to ask for more output once a batch was delivered; otherwise `readMore` does.
+        let wantsMore: @Sendable () -> Bool
+    }
+    let pull: Pull?
     private let emit: @Sendable (ServerChannelEvent) -> Void
     private let loop: EventLoop
     private let trusted: [KnownHostsFile.Entry]
@@ -241,11 +248,12 @@ final class ExecCore: @unchecked Sendable {
     private let lock = NSLock()
     private var _offered: KnownHostsFile.Entry?
 
-    init(destination: EmbeddedSSHDestination, command: String, mode: EmbeddedSSHChannel.Mode,
+    init(destination: EmbeddedSSHDestination, command: String, mode: EmbeddedSSHChannel.Mode, pull: Pull? = nil,
          emit: @escaping @Sendable (ServerChannelEvent) -> Void) {
         self.destination = destination
         self.command = command
         self.mode = mode
+        self.pull = pull
         self.emit = emit
         loop = EmbeddedSSHTransport.group.next()
         // Read before connecting, off the event loop.
@@ -322,6 +330,18 @@ final class ExecCore: @unchecked Sendable {
         }
     }
 
+    /// Writes once the command runs; `sent` follows when the bytes left or never will.
+    func write(_ buffer: ByteBuffer, sent: @escaping @Sendable () -> Void) {
+        loop.execute { [self] in
+            guard let child else { sent(); return }
+            child.writeAndFlush(SSHChannelData(type: .channel, data: .byteBuffer(buffer))).whenComplete { _ in sent() }
+        }
+    }
+
+    func readMore() {
+        loop.execute { [self] in child?.read() }
+    }
+
     func finishInput() {
         loop.execute { [self] in
             inputFinished = true
@@ -354,6 +374,10 @@ final class ExecCore: @unchecked Sendable {
         child = channel
         accepted = true
         flush()
+        if let pull {
+            pull.accepted()
+            channel.read()
+        }
     }
 
     private func flush() {
@@ -377,6 +401,10 @@ final class ExecCore: @unchecked Sendable {
         case .stdErr: emit(.stderr(bytes))
         default: break
         }
+    }
+
+    func readCompleted() {
+        if let pull, pull.wantsMore() { child?.read() }
     }
 
     func exited(_ status: Int32) { exitStatus = status }
@@ -511,6 +539,9 @@ private final class ExecHandler: ChannelDuplexHandler {
     func handlerAdded(context: ChannelHandlerContext) {
         // Keep reading output and the exit status after the host closes its side.
         context.channel.setOption(ChannelOptions.allowRemoteHalfClosure, value: true).whenFailure { [core] error in core.record(error) }
+        if core.pull != nil {
+            context.channel.setOption(ChannelOptions.autoRead, value: false).whenFailure { [core] error in core.record(error) }
+        }
     }
 
     func channelActive(context: ChannelHandlerContext) {
@@ -532,6 +563,11 @@ private final class ExecHandler: ChannelDuplexHandler {
 
     func channelRead(context: ChannelHandlerContext, data: NIOAny) {
         core.received(unwrapInboundIn(data))
+    }
+
+    func channelReadComplete(context: ChannelHandlerContext) {
+        core.readCompleted()
+        context.fireChannelReadComplete()
     }
 
     func channelInactive(context: ChannelHandlerContext) {

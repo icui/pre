@@ -12,6 +12,7 @@ public enum EmbeddedGit {
         _ = pre_git_set_fsync_gitdir(1)
         // Fail rather than hang when the network goes away: 15 s to connect, 60 s per read or write.
         _ = pre_git_set_server_timeouts(15_000, 60_000)
+        GitSSHTransport.register()
     }()
 
     static func start() { _ = initialized }
@@ -329,6 +330,8 @@ private final class OIDCollector { var ids: [git_oid] = [] }
 /// What a network operation reports and answers: the server certificate check, credentials,
 /// and for pushes the remote's answer per ref and an optional lease.
 public final class GitTransportCallbacks {
+    /// How to reach `ssh://` and `git@host:path` remotes; without it they fail before connecting.
+    public var ssh: GitSSHAccess?
     /// Called once per authentication request with the URL and the number of requests so far
     /// for that URL; return a user and secret, or nil to stop.
     public var credentials: ((_ url: String, _ attempt: Int) -> (user: String, secret: String)?)?
@@ -375,6 +378,10 @@ public final class GitTransportCallbacks {
                   let answer = this.credentials?(url, this.attemptsByURL[url]!)
             else { return GIT_EAUTH.rawValue }
             return git_credential_userpass_plaintext_new(out, answer.user, answer.secret)
+        }
+        callbacks.transfer_progress = { _, payload in
+            let this = Unmanaged<GitTransportCallbacks>.fromOpaque(payload!).takeUnretainedValue()
+            return this.ssh?.isCancelled == true ? GIT_EUSER.rawValue : 0
         }
         callbacks.push_update_reference = { refname, status, payload in
             guard let status else { return 0 }
