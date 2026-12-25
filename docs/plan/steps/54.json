@@ -1,0 +1,18 @@
+{
+  "archived" : false,
+  "blockerNote" : "",
+  "blockerStepIDs" : [
+
+  ],
+  "completionCheck" : "Mac and iPad Find in Files share the core state controller and PreWorkspaceUI views: both show manual Refresh and live progress/status, inline option toggles and Clear Filters, collapsible file groups with icons and match counts, highlighted/scrolled selection, truncation and regex-error banners, Previous/Next match navigation, ⇧⌘F selection pre-fill and auto-focus, Git scope filtering (via git CLI on Mac and embedded PreGit on iPad), and zero-result spelling suggestions. Verified in Pre Dev and the iPad simulator; update docs/help/01-workspaces.md if behavior changes.",
+  "id" : "54",
+  "instruction" : "Unify Find in Files state and UI between Mac (FindInFilesView.swift) and iPad (ProjectFind.swift) using shared EditorCore / PreWorkspaceUI components:\n1. Header status and manual Refresh: add a Refresh Search button and live progress/status indicator on iPad to match Mac and the User Guide.\n2. Shared Find state lifecycle: move query, results, collapsed files, selected match, streaming batching, debounce, refresh-in-place, and reset-on-pane-close into a shared @MainActor controller so iPad results survive popup dismiss/minimize and reset cleanly on pane close.\n3. Search bar and filter controls: share option toggles (Case, Whole Word, Regex, Symbols), clear-query button, active-filter indicator, and Clear Filters (adapting to narrow widths).\n4. Results list and states: share collapsible file group headers (FileTypeIconView, filename + muted directory, match-count badge), highlighted and auto-scrolled selected match rows, per-file and global truncation notices, ContentUnavailableView empty states, and a dedicated regex error banner.\n5. Previous / Next match navigation: expose consistent Previous/Next match controls and keyboard navigation on both platforms via SearchTarget.adjacent.\n6. Opening, focusing and selection pre-fill: pre-fill query from the active editor's single-line selection and auto-focus on ⇧⌘F on iPad, and align match-open placement (popup by default even from a docked Find pane).\n7. Git scope filtering: allow WorkspaceSearchEngine to accept an optional git-scoped path provider so iPad can support Modified in Git and Recently Changed via embedded PreGit without shelling out to git.\n8. Spelling suggestions: wire WorkspaceNameIndex.shared.spellingSuggestion on iPad for zero-result non-regex searches.",
+  "notes" : "Keep genuinely platform-specific parts separate: FSEvents watcher on Mac vs. foreground/return-to-app refresh on iPad, and Mac-only integrations (Ask/Add to Chat, Reveal in Finder, reference-folder root pills, and on-device AFM3 search proposals until present on iPad).",
+  "order" : 190,
+  "priority" : "future",
+  "schemaVersion" : 1,
+  "status" : "deferred",
+  "title" : "Unify Find in Files between Mac and iPad",
+  "updatedAt" : "2026-12-25T00:48:11.307Z",
+  "updatedBy" : "agent:antigravity"
+}
