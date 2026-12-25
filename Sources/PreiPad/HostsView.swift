@@ -62,13 +62,16 @@ final class IPadHostBackend: HostBackend {
 /// Hosts on the iPad: this iPad's key, the shared host sections and adding a host.
 struct HostsView: View {
     @ObservedObject var model: HostsModel
+    /// Opens Add Host right away.
+    let startsAdding: Bool
+    let added: (ExecutionHostProfile) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var isAdding = false
 
     var body: some View {
         NavigationStack {
             Form {
-                HostsSections(model: model, explanation: "Choosing a host connects to it over SSH with this iPad's key and installs Pre Server there if needed. Terminals open on it with New Terminal in the Workspace menu.")
+                HostsSections(model: model, explanation: "Choose a project’s host with the host button in its toolbar. Pre connects over SSH with this iPad’s key and installs Pre Server there if needed.")
                     .listRowBackground(PaneColors.cardBackground)
                 Section {
                     Button("Add Host…", systemImage: "plus") { isAdding = true }
@@ -87,8 +90,12 @@ struct HostsView: View {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
             .sheet(isPresented: $isAdding) {
-                AddHostSheet { model.add($0) }
+                AddHostSheet {
+                    model.add($0)
+                    added($0)
+                }
             }
+            .onAppear { if startsAdding { isAdding = true } }
         }
     }
 }

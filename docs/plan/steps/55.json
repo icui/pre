@@ -11,8 +11,8 @@
   "order" : 79.6875,
   "priority" : "normal",
   "schemaVersion" : 1,
-  "status" : "todo",
+  "status" : "done",
   "title" : "Add a run location button and per-workspace host choice on iPad",
-  "updatedAt" : "2026-12-25T05:52:45.342Z",
+  "updatedAt" : "2026-12-25T15:52:08.587Z",
   "updatedBy" : "agent:claude"
 }

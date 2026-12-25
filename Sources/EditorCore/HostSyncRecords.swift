@@ -16,6 +16,8 @@ public struct HostSyncRecord: Codable, Equatable, Sendable {
     /// Unsaved files to preserve from the baseline on background refreshes.
     public var uploadedDrafts: Set<String>?
     public var synced: Date?
+    /// Saves stay here until the person turns Pause Syncing off.
+    public var pausesSaves: Bool?
     /// Why the folder isn't up to date, after a sync that stopped.
     public var pending: String?
     /// What the host had of its own at the last sync.

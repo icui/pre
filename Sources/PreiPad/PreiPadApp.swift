@@ -23,8 +23,8 @@ struct PreiPadApp: App {
         LayoutFixture.applyIfRequested(to: model)
         _model = StateObject(wrappedValue: model)
         let hosts = HostsModel(listURL: ExecutionHostList.url(in: .applicationSupportDirectory), backend: IPadHostBackend(), localTarget: nil)
-        if !TextKitLab.enabled { hosts.connectSelected() }
         model.hosts = hosts
+        if !TextKitLab.enabled { model.connectRunHost() }
         #if canImport(PreGit)
         GitSSHProbe.runIfRequested(model)
         #endif

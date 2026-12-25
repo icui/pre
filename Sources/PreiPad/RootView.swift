@@ -76,7 +76,10 @@ struct RootView: View {
             CloneRepositoryView { _ in }
         }
         .sheet(isPresented: $model.isShowingHosts) {
-            HostsView(model: hosts)
+            HostsView(model: hosts, startsAdding: model.isAddingRunHost) { host in
+                if model.isAddingRunHost { model.chooseRunHost(host.id) }
+                model.isAddingRunHost = false
+            }
                 .presentationSizing(.page)
         }
         .onChange(of: scenePhase) { _, phase in

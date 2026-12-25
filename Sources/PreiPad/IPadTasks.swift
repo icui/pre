@@ -28,7 +28,7 @@ struct IPadTaskRequest {
 enum IPadTaskPrompt: Identifiable {
     case approve(IPadTaskApproval)
     case includeDrafts(IPadTaskApproval, count: Int)
-    case needsHost(label: String)
+    case needsHost(TaskDefinition)
     case unconfirmedStop(HostTaskRecord)
     /// Closing the entry of a running task.
     case closeRunning(SmartEntry.ID, label: String)
@@ -37,7 +37,7 @@ enum IPadTaskPrompt: Identifiable {
         switch self {
         case .approve(let approval): "approve:" + approval.task.label
         case .includeDrafts(let approval, _): "drafts:" + approval.task.label
-        case .needsHost(let label): "host:" + label
+        case .needsHost(let task): "host:" + task.label
         case .unconfirmedStop(let record): "stop:" + record.id.description
         case .closeRunning(let id, _): "close:" + id
         }
@@ -130,9 +130,9 @@ final class FixtureTaskRunner: IPadTaskRunner {
 /// project, host and task, runs on the selected host and their output and Problems. Uses the
 /// same EditorCore model as the Mac.
 extension IPadModel {
-    /// The host runs go to: the one selected in Hosts, or the fixture's stand-in.
+    /// The host runs go to: this project's, or the fixture's stand-in.
     var taskHost: TaskHost? {
-        if let profile = hosts?.selected { return .remote(id: profile.id, name: profile.name) }
+        if let profile = runHost { return .remote(id: profile.id, name: profile.name) }
         if taskRunner is FixtureTaskRunner { return .remote(id: FixtureTaskRunner.hostID, name: "Fixture Host") }
         return nil
     }
@@ -179,11 +179,11 @@ extension IPadModel {
     }
 
     /// Resolves the task here (the host finds the program), then asks for approval when this
-    /// project, host and task haven't been approved yet. Runs on the selected host unless `host` is given.
+    /// project, host and task haven't been approved yet. Runs on this project's host unless `host` is given.
     func runTask(_ task: TaskDefinition, on host: TaskHost? = nil, reusing entryID: SmartEntry.ID? = nil) {
         guard let root = workspace?.root else { return }
         guard let host = host ?? taskHost else {
-            taskPrompt = .needsHost(label: task.label)
+            taskPrompt = .needsHost(task)
             return
         }
         let resolved: ResolvedTaskLaunch
@@ -200,6 +200,17 @@ extension IPadModel {
             launch(approval)
         } else {
             taskPrompt = .approve(approval)
+        }
+    }
+
+    /// Choose Host in the prompt for a task run with none: this project uses it from now on.
+    func runTask(_ task: TaskDefinition, choosing host: ExecutionHostProfile) {
+        let project = selectedProject
+        chooseRunHost(host.id)
+        Task {
+            // The prompt this came from is still closing, and would take the next one with it.
+            try? await Task.sleep(for: .milliseconds(600))
+            if selectedProject == project { runTask(task) }
         }
     }
 
@@ -277,7 +288,7 @@ extension IPadModel {
         guard case .remote(let hostID, _) = approval.host,
               let hostsModel = hosts, let hostSync,
               let profile = hostsModel.list.hosts.first(where: { $0.id == hostID }) else {
-            message = "Choose an execution host in Hosts to run “\(approval.task.label)”."
+            message = "\(approval.host.displayName) is no longer in Hosts. Choose another host to run “\(approval.task.label)”."
             return
         }
         let workspaceRoot = approval.workspaceRoot

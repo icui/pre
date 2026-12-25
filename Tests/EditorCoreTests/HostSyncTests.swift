@@ -42,7 +42,7 @@ import Testing
         /// What to type as the folder, one per `approve`, instead of what's offered. Problems shown.
         var typed: [String] = []
         var problems: [String] = []
-        private var watching: Task<Void, Never>?
+        var watching: Task<Void, Never>?
 
         init(files: [String: String], saveDebounce: Duration = .milliseconds(50)) async throws {
             home = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().path + "/hs-" + UUID().uuidString.prefix(8)
@@ -624,6 +624,57 @@ import Testing
             try await s.waitUntil { read(folder + "/a.txt") == "a1\n" }
             #expect(read(folder + "/a.txt") == "a1\n")
         }
+    }
+
+    @Test func switchingHostsStopsASaveWaitingItsTurn() async throws {
+        let s = try await Setup(files: ["a.txt": "a0\n"], saveDebounce: .milliseconds(20))
+        defer { s.end() }
+        s.answer { _ in [] }
+        let folder = try await s.run().path
+        try await s.connectSession()
+        s.watching?.cancel()
+        // A task's question holds the turn while a save queues behind it.
+        try s.write("new\n", "new.txt")
+        let task = Task { try await s.sync.ready(.syncedFolder, for: s.repo, on: s.host, purpose: .task("Build")) }
+        try await s.waitUntil { s.sync.review != nil }
+        let review = try #require(s.sync.review)
+        try s.write("a1\n", "a.txt")
+        s.sync.noteSaved(in: s.repo, savedPaths: ["a.txt"], on: s.host)
+        try await Task.sleep(for: .milliseconds(300))
+        s.sync.cancelPendingSave(for: s.repo, on: s.host.id)
+        try s.write("a2\n", "a.txt")
+        review.finish(false)
+        await #expect(throws: CancellationError.self) { _ = try await task.value }
+        try await Task.sleep(for: .milliseconds(1500))
+        #expect(read(folder + "/a.txt") == "a0\n")
+        // Switching back sends the files as they are now.
+        s.sync.noteSaved(in: s.repo, savedPaths: [], on: s.host)
+        try await s.waitUntil { read(folder + "/a.txt") == "a2\n" }
+        #expect(read(folder + "/a.txt") == "a2\n")
+    }
+
+    @Test func pausedSavesStayHereUntilResumed() async throws {
+        let s = try await Setup(files: ["a.txt": "a0\n"], saveDebounce: .milliseconds(20))
+        defer { s.end() }
+        s.answer { _ in [] }
+        let folder = try await s.run().path
+        try await s.connectSession()
+        s.sync.setPaused(true, for: s.repo, on: s.host)
+        try s.write("a1\n", "a.txt")
+        s.sync.noteSaved(in: s.repo, savedPaths: ["a.txt"], on: s.host)
+        await #expect(throws: CancellationError.self) {
+            _ = try await s.sync.ready(.syncedFolder, for: s.repo, on: s.host, purpose: .background)
+        }
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(read(folder + "/a.txt") == "a0\n")
+        // Asking for it still updates the copy, and saves stay paused after.
+        #expect(await s.sync.syncNow(s.repo, on: s.host) == nil)
+        #expect(read(folder + "/a.txt") == "a1\n" && s.record.pausesSaves == true)
+        try s.write("a2\n", "a.txt")
+        s.sync.noteSaved(in: s.repo, savedPaths: ["a.txt"], on: s.host)
+        s.sync.setPaused(false, for: s.repo, on: s.host)
+        try await s.waitUntil { read(folder + "/a.txt") == "a2\n" }
+        #expect(read(folder + "/a.txt") == "a2\n")
     }
 
     @Test func untrackedFilesWaitForAChoice() async throws {

@@ -7,7 +7,8 @@ public struct HostCloneFields: View {
     @Binding var busy: Bool
     let parent: URL
     let install: (URL, URL, String) async throws -> Void
-    let opened: (URL) -> Void
+    /// The copy, and the host to run its work on if that was chosen.
+    let opened: (URL, UUID?) -> Void
     private final class Fields: ObservableObject {
         @Published var hostID: UUID?
         @Published var path = ""
@@ -21,15 +22,15 @@ public struct HostCloneFields: View {
 
     @StateObject private var fields: Fields
 
-    public init(hosts: HostsModel, busy: Binding<Bool>, parent: URL,
+    public init(hosts: HostsModel, preferred: UUID?, busy: Binding<Bool>, parent: URL,
                 install: @escaping (URL, URL, String) async throws -> Void,
-                opened: @escaping (URL) -> Void) {
+                opened: @escaping (URL, UUID?) -> Void) {
         self.hosts = hosts
         _busy = busy
         self.parent = parent
         self.install = install
         self.opened = opened
-        _fields = StateObject(wrappedValue: Fields(hostID: hosts.selected?.id ?? hosts.list.hosts.first?.id))
+        _fields = StateObject(wrappedValue: Fields(hostID: preferred ?? hosts.list.hosts.first?.id))
     }
 
     private var host: ExecutionHostProfile? { hosts.list.hosts.first { $0.id == fields.hostID } }
@@ -116,7 +117,6 @@ public struct HostCloneFields: View {
         try file.close()
         try await install(bundle, staging, source.branch)
         try fm.moveItem(at: staging, to: destination)
-        if fields.remember { hosts.select(fields.hostID) }
-        opened(destination)
+        opened(destination, fields.remember ? fields.hostID : nil)
     }
 }

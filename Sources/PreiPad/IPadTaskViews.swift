@@ -13,6 +13,7 @@ import PreGit
 /// A task entry: ready to run, or a run's status, command, Stop/Rerun, output and problems.
 struct IPadTaskView: View {
     @EnvironmentObject private var model: IPadModel
+    /// Observed for the names of its hosts.
     @EnvironmentObject private var hosts: HostsModel
     let entryID: SmartEntry.ID
     let inPopup: Bool
@@ -244,22 +245,21 @@ struct IPadTaskView: View {
                 .foregroundStyle(.paneSecondary)
                 .multilineTextAlignment(.center)
                 .textSelection(.enabled)
-            Button {
-                model.runTask(task)
-            } label: {
-                Label(host.map { "Run on \($0.displayName)" } ?? "Run", systemImage: "play.fill")
-            }
-            .buttonStyle(.borderedProminent)
-            .accessibilityIdentifier("PreTaskRun")
-            if host == nil {
-                Text("Choose an execution host in Hosts to run tasks from this iPad.")
-                    .font(.footnote)
-                    .foregroundStyle(.paneSecondary)
+            if let host {
+                Button { model.runTask(task) } label: { Label("Run on \(host.displayName)", systemImage: "play.fill") }
+                    .buttonStyle(.borderedProminent)
+                    .accessibilityIdentifier("PreTaskRun")
+            } else {
+                Menu { IPadRunLocationMenu() } label: { Label("Choose Host", systemImage: "server.rack") }
+                    // It opens upward here, which would reverse it.
+                    .menuOrder(.fixed)
+                    .buttonStyle(.borderedProminent)
+                    .accessibilityIdentifier("PreTaskChooseHost")
             }
         }
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .id(hosts.selected?.id)
+        .id(model.runHost?.id)
     }
 }
 
@@ -507,8 +507,12 @@ struct IPadTaskPromptModifier: ViewModifier {
                 Button("Include Unsaved Changes") { model.confirmDrafts(approval, include: true) }
                 Button("Use Saved Files") { model.confirmDrafts(approval, include: false) }
                 Button("Cancel", role: .cancel) {}
-            case .needsHost:
-                Button("OK", role: .cancel) {}
+            case .needsHost(let task):
+                ForEach(model.hosts?.list.hosts ?? []) { host in
+                    Button("Run on \(host.name)") { model.runTask(task, choosing: host) }
+                }
+                Button("Add Host…") { model.showHosts(adding: true) }
+                Button("Cancel", role: .cancel) {}
             case .unconfirmedStop(let record):
                 Button("Keep", role: .cancel) {}
                 Button("Remove from Pre", role: .destructive) {
@@ -542,8 +546,8 @@ struct IPadTaskPromptModifier: ViewModifier {
                 Text("The build may still be running on \(record.hostName). Keep it to try again later, or remove it from this iPad and lose the ability to reconnect.")
             case .closeRunning:
                 Text("Closing it ends the running command.")
-            case .needsHost(let label):
-                Text("“\(label)” runs on an execution host. Add or choose one in Hosts, then run it again.")
+            case .needsHost(let task):
+                Text("“\(task.label)” needs a host. Your files stay on this iPad. This project’s tasks and terminals run on the host you choose from now on.")
             }
         }
         .alert("File Changed Since Build Ran",
@@ -564,7 +568,7 @@ struct IPadTaskPromptModifier: ViewModifier {
             approval.task.source == .detected ? "Run detected task “\(approval.task.label)”?" : "Run workspace task “\(approval.task.label)”?"
         case .includeDrafts(let approval, _)?:
             "Include unsaved changes for “\(approval.task.label)”?"
-        case .needsHost?: "Choose an Execution Host"
+        case .needsHost?: "Choose Host"
         case .unconfirmedStop(let record)?: "Couldn’t confirm that “\(record.label)” stopped."
         case .closeRunning(_, let label)?: "Terminate the running process in “\(label)”?"
         case nil: ""

@@ -13,6 +13,8 @@ public struct Project: Identifiable, Hashable, Codable, Sendable {
     public let id: Identity<Workspace>
     public var name: String
     public var location: ProjectLocation
+    /// The execution host this device runs the project's tasks and terminals on.
+    public var runHost: UUID?
 
     public var isAppManaged: Bool {
         if case .appManaged = location { return true }
@@ -162,6 +164,11 @@ public struct ProjectLibrary: Sendable {
         projects[index].location = .external(bookmark: try Self.bookmark(for: url))
         projects[index].name = url.lastPathComponent
         sort()
+    }
+
+    public mutating func setRunHost(_ host: UUID?, for id: Identity<Workspace>) {
+        guard let index = projects.firstIndex(where: { $0.id == id }) else { return }
+        projects[index].runHost = host
     }
 
     /// Removes a Files folder from the list; its contents are untouched.

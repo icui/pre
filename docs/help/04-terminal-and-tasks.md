@@ -29,7 +29,7 @@ Choose **Workspace → New Terminal with Options…** (on iPad, **Workspace (⋯
 
 The first time, Pre asks before sending anything to that host.
 
-The header of a host terminal notes the host's name after the title (along with **Host folder** when the shell isn't in the synced folder, and the current remote path once you `cd` out of its starting folder). On the Mac, hover over the title for the shell's current folder and running command, or right-click the header or inside the terminal for **Copy Remote Path**. If the connection drops, a bar above the terminal says why and offers **Retry**; it goes away once you're reconnected. Saved files sync to the synced folder automatically while the host is connected (on the Mac, saving connects to the workspace's **Run on** host if needed); choose **Update Host Copy** from the title bar's host menu (on iPad, **Workspace (⋯)**) to refresh on demand.
+The header of a host terminal notes the host's name after the title (along with **Host folder** when the shell isn't in the synced folder, and the current remote path once you `cd` out of its starting folder). On the Mac, hover over the title for the shell's current folder and running command, or right-click the header or inside the terminal for **Copy Remote Path**. If the connection drops, a bar above the terminal says why and offers **Retry**; it goes away once you're reconnected. Saved files sync to the synced folder automatically while the host is connected (on the Mac, saving connects to the workspace's **Run on** host if needed); choose **Update Host Copy** from the title bar's host menu (on iPad, **Synced Copy on** the host in the host button’s menu) to refresh on demand.
 
 - **The shell belongs to the host.** Closing the window, quitting Pre, sleep and a lost connection only detach. Pre reconnects and continues after the last output you saw. Nothing typed while disconnected is sent later. If the connection drops while you type, Pre says your last input may not have arrived and doesn't repeat it.
 - **Long output.** The host keeps the last 2 MB for reattaching. A bar above the terminal says so when earlier output is missing.
@@ -134,13 +134,24 @@ Right-click (or Control-click) on Mac—or touch and hold / secondary-click on i
 - **Task and Problems**: **Stop Task** or **Rerun Task**, **Show Problems**, **Edit Task…** (Mac) / **Edit tasks.json** (iPad), and **Open** / **Open in Pane** / **Open Folder** on problem rows and file headers.
 - **New Chat with Output** or **Add to Chat** (Mac) to attach the output (or just the selected text) to a chat.
 
+## Choose a host on iPad
+
+The host button in the toolbar names the host this project’s tasks and terminals run on, or says **Choose Host**. When space is tight it shows only its icon. Tap it, then tap a host. Each project remembers its own host on this iPad. Running tasks and open terminals stay where they started.
+
+- **Retrieve Changed Files** appears, and the button shows a dot, when the last sync found files changed on one of your hosts, even one you haven’t chosen.
+- **Synced Copy on** the host has **Update Host Copy**, files not sent, and moving or removing the [synced folder](10-execution-hosts.md#the-synced-folder).
+- **Pause Syncing** stops sending saves until you turn it off.
+- **Add Host…** adds a host and chooses it for this project. **Manage Hosts…** opens **Hosts**.
+
+To hide the button, touch and hold it and choose **Hide from Toolbar**. Turn it back on with **Show Execution Host Button** in **Settings**. The same choices are always in **Workspace (⋯) › Run Tasks and Terminals On**.
+
 ## Tasks on iPad
 
 The iPad reads the same tasks as the Mac: the project's `.pre/tasks.json` and tasks detected from its build files. Workspace tasks appear in the sidebar; type a task's label in the command palette to run any of them.
 
-Tasks run on the execution host chosen in **Hosts**, never on the iPad itself. With no host chosen, Pre asks you to choose one. The first run of a task shows its command, the host and the folder; tap **Run Task** to approve. The approval covers that task in this project on that host, and Pre asks again when the task changes or you pick another host.
+Tasks run on the project’s host, never on the iPad itself. With no host chosen, the task’s pane shows **Choose Host**. The first run of a task shows its command, the host and the folder; tap **Run Task** to approve. The approval covers that task in this project on that host, and Pre asks again when the task changes or you pick another host.
 
-A task's pane shows its status, command, host and folder, **Stop** while it runs and **Rerun** after. **Rerun** uses the host the task last ran on, even if you have since chosen another in **Hosts**, and stays dimmed while the new run is being sent. To remove a detected task’s run, touch and hold its sidebar row and choose **Close Build**; Pre asks first if it is still running. Tap a line with a `path:line` location, or a problem below the output, to open the file at that line. Remote compiler paths map back to your local project, and diagnostics for files edited after the build started are flagged as **Changed since run** and confirm before jumping. **Problems** lists every reported error and warning by file. The same 2 MB output and 1,000-problem limits apply.
+A task's pane shows its status, command, host and folder, **Stop** while it runs and **Rerun** after. **Rerun** uses the host the task last ran on, even if you have since chosen another, and stays dimmed while the new run is being sent. To remove a detected task’s run, touch and hold its sidebar row and choose **Close Build**; Pre asks first if it is still running. Tap a line with a `path:line` location, or a problem below the output, to open the file at that line. Remote compiler paths map back to your local project, and diagnostics for files edited after the build started are flagged as **Changed since run** and confirm before jumping. **Problems** lists every reported error and warning by file. The same 2 MB output and 1,000-problem limits apply.
 
 When a host is chosen, tasks run in the project's [synced folder](10-execution-hosts.md#the-synced-folder) there, updated first. Pre asks before it sends unsaved edits or new files. Generated files stay on the host. Without a host (or while offline), local editing and Git remain available.
 

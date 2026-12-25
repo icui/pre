@@ -28,6 +28,9 @@ struct MainAreaView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) { WorkspaceCommandBar() }
+            if model.workspace != nil, model.showsRunLocationButton {
+                ToolbarItem(placement: .primaryAction) { RunLocationButton() }
+            }
             ToolbarItem(placement: .primaryAction) {
                 Menu {
                     Button("Home", systemImage: SmartEntry.Kind.home.symbolName) { model.perform(.home) }
@@ -41,11 +44,7 @@ struct MainAreaView: View {
                         }
                         Button("Project Plan", systemImage: "list.bullet.clipboard") { showingPlan = true }
                         Button("New Terminal…", systemImage: "terminal") { model.perform(.newTerminalWithOptions) }
-                        if let root = model.workspace?.root, let sync = model.hostSync, let host = model.hosts?.selected {
-                            HostSyncMenu(sync: sync, title: host.name, root: root, host: host, syncNow: { model.syncNow(on: host) },
-                                         showChanges: { model.syncNow(on: host, showingChanges: true) },
-                                         reviewFiles: { model.reviewFilesNotSent(to: host) })
-                        }
+                        Menu("Run Tasks and Terminals On", systemImage: "server.rack") { IPadRunLocationMenu(isHeaded: false) }
                     }
                     Divider()
                     if model.workspace != nil {

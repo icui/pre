@@ -360,19 +360,20 @@ private func listHeight(_ count: Int) -> CGFloat {
 /// The host menu's sync items: how the synced folder stands, Update Host Copy and files held back.
 public struct HostSyncMenu: View {
     @ObservedObject var sync: HostSync
-    let title: String
     let root: URL
     let host: ExecutionHostProfile
+    /// The menu around this one already offers what the last sync found.
+    let omitsKnownChanges: Bool
     let syncNow: () -> Void
     let showChanges: () -> Void
     let reviewFiles: () -> Void
 
-    public init(sync: HostSync, title: String = "", root: URL, host: ExecutionHostProfile, syncNow: @escaping () -> Void,
+    public init(sync: HostSync, root: URL, host: ExecutionHostProfile, omitsKnownChanges: Bool = false, syncNow: @escaping () -> Void,
                 showChanges: @escaping () -> Void, reviewFiles: @escaping () -> Void) {
         self.sync = sync
-        self.title = title
         self.root = root
         self.host = host
+        self.omitsKnownChanges = omitsKnownChanges
         self.syncNow = syncNow
         self.showChanges = showChanges
         self.reviewFiles = reviewFiles
@@ -381,18 +382,13 @@ public struct HostSyncMenu: View {
     public var body: some View {
         let record = sync.record(root: root, host: host.id)
         let busy = sync.activity[host.id]
-        // An empty title would still take a blank row in the menu.
-        if title.isEmpty {
-            Section { items(record, busy: busy) }
-        } else {
-            Section(title) { items(record, busy: busy) }
-        }
+        Section { items(record, busy: busy) }
     }
 
     @ViewBuilder private func items(_ record: HostSyncRecord, busy: String?) -> some View {
         Text(busy ?? Self.state(record))
         Button(record.pending == nil ? "Update Host Copy" : "Review and Update Host Copy…", action: syncNow).disabled(busy != nil)
-        if record.synced != nil {
+        if record.synced != nil, !(omitsKnownChanges && record.changes != nil) {
             Button(Self.retrieveTitle(record)) { Task { await sync.retrieve(root, from: host, showChanges: showChanges) } }.disabled(busy != nil)
         }
         if !record.held.isEmpty {
@@ -405,11 +401,12 @@ public struct HostSyncMenu: View {
     }
 
     /// Counts what the last sync found. There may be more since, so it's offered without any too.
-    private static func retrieveTitle(_ record: HostSyncRecord) -> String {
-        switch record.changes?.count ?? 0 {
-        case 0: "Retrieve Changes…"
-        case 1: "Retrieve 1 Changed File…"
-        case let count: "Retrieve \(count) Changed Files…"
+    static func retrieveTitle(_ record: HostSyncRecord, from host: String? = nil) -> String {
+        let source = host.map { " from \($0)" } ?? ""
+        return switch record.changes?.count ?? 0 {
+        case 0: "Retrieve Changes\(source)…"
+        case 1: "Retrieve 1 Changed File\(source)…"
+        case let count: "Retrieve \(count) Changed Files\(source)…"
         }
     }
 
@@ -418,6 +415,6 @@ public struct HostSyncMenu: View {
         guard let synced = record.synced else { return "Synced folder: not synced yet" }
         let time = Calendar.current.isDateInToday(synced) ? synced.formatted(date: .omitted, time: .shortened)
             : synced.formatted(date: .abbreviated, time: .shortened)
-        return "Synced folder: updated \(time)"
+        return record.pausesSaves == true ? "Syncing paused, last updated \(time)" : "Synced folder: updated \(time)"
     }
 }

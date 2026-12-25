@@ -43,7 +43,7 @@ Losing a connection never affects editing.
 
 ## On iPad
 
-Tap **Hosts** (the server icon above the project list). Execution hosts on iPad work the same way, with these differences from the Mac:
+Tap **Hosts…** in **Home** or **Workspace (⋯)**, or **Manage Hosts…** in the host button’s menu. Execution hosts on iPad work the same way, with these differences from the Mac:
 
 - **This iPad's SSH Key** is made on the iPad the first time you open Hosts and stays in its Keychain; it is never copied, synced or backed up to another device. Tap **Copy Public Key** and add the line to `~/.ssh/authorized_keys` on each host, for example from a Mac:
 
@@ -54,16 +54,20 @@ Tap **Hosts** (the server icon above the project list). Execution hosts on iPad 
 - **Add Host…** asks for a host, user and port. The iPad has no SSH configuration, agent or jump hosts, so a Mac's SSH aliases don't carry over; enter the host name or address the alias points to (`ssh -G alias` on the Mac shows it). A host behind a jump host can't be reached from the iPad yet.
 - Host keys are checked only against the keys you trusted on the iPad. The first connection shows **Show Host Key…** and **Trust and Connect**, as on the Mac. If the host sends no key within 10 seconds, tap **Show Host Key…** to retry. Closing Hosts cancels the lookup.
 - The host must offer an Ed25519 or ECDSA host key and AES-GCM encryption, which current OpenSSH servers do by default. RSA keys aren't supported on iPad.
-- **Run on** starts at **None**: the iPad has no local execution. Tasks run on the host you choose here (see [Tasks on iPad](04-terminal-and-tasks.md#tasks-on-ipad)).
+- Adding or connecting to a host doesn’t choose it. Each project has its own choice, made with the [host button](04-terminal-and-tasks.md#choose-a-host-on-ipad) in its toolbar. The iPad has no local execution.
 - Connections retry when Pre comes back to the foreground. Terminals detach while Pre is in the background and reattach when you return.
 
 ## The synced folder
 
 Syncing goes one way, from this device to the host. Use [**Retrieve Changes…**](05-git.md#retrieve-changes) to bring host edits back.
 
-Each workspace gets one folder per host that follows your files. Tasks and terminals there share it. Pre brings it up to date as you save while connected (combining rapid saves, waiting quietly while offline and sending the current state once on reconnect; on the Mac, saving connects to the workspace's **Run on** host if needed), before each task, when you open a terminal, and when you choose **Update Host Copy** in the title bar's host menu (on iPad, **Workspace (⋯)**). It updates files under shells that are already open, writes only what differs and leaves ignored files such as build caches alone. If another Git command holds a lock in the synced folder, Pre retries briefly and marks sync pending in the host menu if it is still busy.
+Each workspace gets one folder per host that follows your files. Tasks and terminals there share it. Pre brings it up to date as you save while connected (combining rapid saves, waiting quietly while offline and sending the current state once on reconnect; on the Mac, saving connects to the workspace's **Run on** host if needed), before each task, when you open a terminal, and when you choose **Update Host Copy** in the title bar's host menu (on iPad, **Synced Copy on** the host in the host button’s menu). It updates files under shells that are already open, writes only what differs and leaves ignored files such as build caches alone. If another Git command holds a lock in the synced folder, Pre retries briefly and marks sync pending in the host menu if it is still busy.
 
 The first time, Pre shows what goes to that host and asks. After that it doesn't ask again for this workspace and host.
+
+### Pause syncing on iPad
+
+Turn on **Pause Syncing** in the host button’s menu to keep saves on the iPad, for example while a build is using the folder. It applies to this project on this host until you turn it off, and then Pre sends your files as they are. Tasks, new terminals and **Update Host Copy** still update the folder while syncing is paused.
 
 ### Choose where synced folders go
 
@@ -117,12 +121,12 @@ The folder is a detached, locked checkout, so your branch names stay free. If yo
 
 ### Move the synced folder
 
-Choose **Move Synced Folder…** in the title bar's host menu (on iPad, **Workspace (⋯)**), enter the new folder and choose **Move**. Pre suggests a place in the host's current **Synced folders** location. Everything in the folder goes along, including edits made on the host and build caches, and nothing is sent again. Some build tools remember full paths and may need a clean build afterwards.
+Choose **Move Synced Folder…** in the title bar's host menu (on iPad, **Synced Copy on** the host in the host button’s menu), enter the new folder and choose **Move**. Pre suggests a place in the host's current **Synced folders** location. Everything in the folder goes along, including edits made on the host and build caches, and nothing is sent again. Some build tools remember full paths and may need a clean build afterwards.
 
 Stop the folder's tasks and close its terminals first. The new place must be on the same disk. To use another disk, [retrieve any changes](05-git.md#retrieve-changes) you want to keep, remove the synced folder and sync again.
 
 ### Remove the synced folder
 
-Choose **Remove Synced Folder…** in the title bar's host menu (on iPad, **Workspace (⋯)**). Pre deletes the folder on the host after you confirm, and warns you if files were changed there. Your files here don't change.
+Choose **Remove Synced Folder…** in the title bar's host menu (on iPad, **Synced Copy on** the host in the host button’s menu). Pre deletes the folder on the host after you confirm, and warns you if files were changed there. Your files here don't change.
 
 A folder in use can't be removed. Stop its tasks and close its terminals first. The next task or terminal asks where to put the folder and makes it again, without the build caches.

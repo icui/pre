@@ -64,7 +64,7 @@ enum TerminalProbe {
             try hosts.backend.trust(await hosts.backend.fetchHostKey(host))
             guard let root = model.workspace?.root else { return }
             if !model.hasGitDirectory { try EmbeddedGitTransfer.initialize(root) }
-            hosts.select(host.id)
+            model.chooseRunHost(host.id)
             model.newHostTerminal(on: host)
             for _ in 0..<200 where model.hostSync?.review == nil { try await Task.sleep(for: .milliseconds(100)) }
             guard let review = model.hostSync?.review, case .approve(let preview, _) = review.kind else { return }

@@ -98,7 +98,7 @@ enum TaskProbe {
         case .includeDrafts(let approval, let count)?: "include \(count) drafts for \(approval.task.label)"
         case .unconfirmedStop(let record)?: "unconfirmed stop for \(record.label)"
         case .closeRunning(_, let label)?: "close running \(label)"
-        case .needsHost(let label)?: "needs host for \(label)"
+        case .needsHost(let task)?: "needs host for \(task.label)"
         case nil: nil
         }
         let trusted = model.workspace.flatMap { workspace in
@@ -195,7 +195,7 @@ enum RemoteBuildProbe {
                 let prompt: String? = switch model.taskPrompt {
                 case .approve(let a)?: "approve:\(a.task.label)"
                 case .includeDrafts(let a, let c)?: "drafts:\(a.task.label):\(c)"
-                case .needsHost(let l)?: "needsHost:\(l)"
+                case .needsHost(let t)?: "needsHost:\(t.label)"
                 case .unconfirmedStop(let r)?: "unconfirmedStop:\(r.label)"
                 case .closeRunning(_, let l)?: "closeRunning:\(l)"
                 case nil: nil
@@ -215,7 +215,7 @@ enum RemoteBuildProbe {
                     stalePrompt: stalePrompt,
                     review: model.hostSync?.review.map(describe),
                     syncState: model.hostSync.flatMap { sync in
-                        guard let root = model.workspace?.root, let host = hosts.selected else { return nil }
+                        guard let root = model.workspace?.root, let host = model.runHost else { return nil }
                         let record = sync.record(root: root, host: host.id)
                         return (sync.activity[host.id] ?? HostSyncMenu.state(record)) + " changed=\(record.changes?.count ?? 0) held=" + record.held.joined(separator: ",")
                     },
@@ -252,7 +252,7 @@ enum RemoteBuildProbe {
             let host = ExecutionHostProfile(name: "probe", address: .device(user: words[2], host: words[1], port: Int(words[3]) ?? 22))
             for old in hosts.list.hosts { hosts.remove(old.id) }
             hosts.add(host)
-            hosts.select(host.id)
+            model.chooseRunHost(host.id)
             try hosts.backend.trust(await hosts.backend.fetchHostKey(host))
             guard let root = model.workspace?.root else { return }
             // Reset trust so first run asks for approval.
@@ -291,11 +291,11 @@ enum RemoteBuildProbe {
         case "run":
             let label = words.count > 1 ? words[1] : "Check"
             if let task = model.tasksCatalog.task(labeled: label) { model.runTask(task) }
-        case "changes": if let host = hosts.selected { model.syncNow(on: host, showingChanges: true) }
+        case "changes": if let host = model.runHost { model.syncNow(on: host, showingChanges: true) }
         case "retrieve":
             // Applies one file as the sheet would.
             #if canImport(PreGit)
-            guard let host = hosts.selected, let root = model.workspace?.root, let sync = model.hostSync else { return }
+            guard let host = model.runHost, let root = model.workspace?.root, let sync = model.hostSync else { return }
             await sync.retrieve(root, from: host)
             guard let retrieval = sync.retrieval else { return }
             sync.retrieval = nil
@@ -328,7 +328,7 @@ enum RemoteBuildProbe {
             let label = words.count > 1 ? words[1] : "Slow"
             let id = SmartEntry.configuredTaskID(label: label)
             model.stopTask(id)
-        case "sync": if let host = hosts.selected { model.syncNow(on: host) }
+        case "sync": if let host = model.runHost { model.syncNow(on: host) }
         case "accept":
             // `accept` alone agrees, choosing no files; `accept <path>` also chooses that one.
             model.hostSync?.review?.selected = Set(words.dropFirst())

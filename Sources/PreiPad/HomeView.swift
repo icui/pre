@@ -1,7 +1,6 @@
 #if os(iOS)
 import EditorCore
 import PreFiles
-import PreHostUI
 import PreWorkspaceUI
 import SwiftUI
 
@@ -9,7 +8,6 @@ import SwiftUI
 /// Replaces the old sidebar Projects stack so the sidebar stays identical to the Mac.
 struct IPadHomeView: View {
     @EnvironmentObject private var model: IPadModel
-    @EnvironmentObject private var hosts: HostsModel
     let inPopup: Bool
 
     var body: some View {
@@ -62,16 +60,7 @@ struct IPadHomeView: View {
                 Button {
                     model.showHosts()
                 } label: {
-                    HStack {
-                        Label("Hosts…", systemImage: "server.rack")
-                        Spacer()
-                        if let host = hosts.selected {
-                            Text(host.name)
-                                .font(.subheadline)
-                                .foregroundStyle(.paneSecondary)
-                                .lineLimit(1)
-                        }
-                    }
+                    Label("Hosts…", systemImage: "server.rack")
                 }
                 .accessibilityIdentifier("PreHostsButton")
             }

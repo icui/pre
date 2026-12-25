@@ -2,7 +2,7 @@ import PreCore
 import PreHostClient
 import SwiftUI
 
-/// Settings › Hosts on Mac and iPad: the Run on picker and one section per host with its state,
+/// Settings › Hosts on Mac and iPad: on the Mac the Run on picker, and one section per host with its state,
 /// identity, host key, Pre Server and connection controls. Each app adds its own way to add a
 /// host (SSH aliases and key files on the Mac, this iPad's key on the iPad).
 public struct HostsSections: View {
@@ -16,13 +16,16 @@ public struct HostsSections: View {
 
     public var body: some View {
         Section {
-            Picker("Run on", selection: Binding(get: { model.list.selected }, set: { model.select($0) })) {
-                Text(model.localTarget ?? "None").tag(UUID?.none)
-                ForEach(model.list.hosts) { host in
-                    Text(host.name).tag(UUID?.some(host.id))
+            // On iPad each project has its own choice (`RunLocationMenu`).
+            if let local = model.localTarget {
+                Picker("Run on", selection: Binding(get: { model.list.selected }, set: { model.select($0) })) {
+                    Text(local).tag(UUID?.none)
+                    ForEach(model.list.hosts) { host in
+                        Text(host.name).tag(UUID?.some(host.id))
+                    }
                 }
+                .accessibilityIdentifier("PreExecutionHostPicker")
             }
-            .accessibilityIdentifier("PreExecutionHostPicker")
             Text(explanation)
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -34,7 +37,7 @@ public struct HostsSections: View {
         }
 
         ForEach(model.list.hosts) { host in
-            HostSection(model: model, session: model.session(host), isSelected: model.list.selected == host.id)
+            HostSection(model: model, session: model.session(host), isSelected: model.localTarget != nil && model.list.selected == host.id)
         }
     }
 }

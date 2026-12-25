@@ -54,3 +54,5 @@ For iPad sidebar drags, a UIKit preview of the live list cell can be blank after
 For sidebar drags, provide the rendered label in `dragInteraction(_:previewForLifting:session:)` to control the initial lift. Setting only `UIDragItem.previewProvider` leaves UIKit free to lift the full interaction view first. Returning nil from the lift delegate suppresses the lift, so return `UITargetedDragPreview(view:)` for the standard header lift.
 
 Device Hub’s accessibility tree lists the simulated iPad’s toolbar, menus, sheets and alerts, and `AXPress` works on them. A pane or the sidebar is one opaque group, so its contents need a real click at the HID event tap (`postToPid` clicks are ignored; `postToPid` keys work once Device Hub is active). Don’t read the tree while a task pane shows megabytes of output: UIKit builds an element per paragraph and hangs the app.
+
+On iPad, touch and hold on a SwiftUI `Menu` opens the same menu as a tap, even with `compactContextMenu` attached, so put hold-only actions in that menu. A menu that opens upward reverses its items unless it has `.menuOrder(.fixed)`.

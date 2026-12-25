@@ -211,6 +211,9 @@ public final class HostSync: ObservableObject {
     private var saveTimers: [TargetKey: Task<Void, Never>] = [:]
     private var runningBackground: Set<TargetKey> = []
     private var needsFollowUp: [TargetKey: PendingSave] = [:]
+    /// How often each target's saves were cancelled, so a background sync already waiting its turn
+    /// or running stops too.
+    private var cancellations: [TargetKey: Int] = [:]
     private var waitingForReconnect: [TargetKey: PendingSave] = [:]
     private var sessionObservations: [UUID: AnyCancellable] = [:]
 
@@ -339,6 +342,7 @@ public final class HostSync: ObservableObject {
             root = try await git.repositoryRoot(workspace)
         }
         let project = try HostProjectIDs.identity(for: root, in: projectsURL)
+        if purpose == .background, store[project, host.id].pausesSaves == true { throw CancellationError() }
         let key = TargetKey(project: project, host: host.id)
         let hadPendingSave = saveTimers[key] != nil || needsFollowUp[key] != nil || waitingForReconnect[key] != nil
         if target == .syncedFolder, purpose != .background {
@@ -704,7 +708,7 @@ public final class HostSync: ObservableObject {
         let repoRoot = root ?? workspace
         clearUploadedDrafts(in: repoRoot, savedPaths: savedPaths)
         guard let project = HostProjectIDs.known(for: repoRoot, in: projectsURL),
-              store[project, host.id].approved else { return }
+              store[project, host.id].approved, store[project, host.id].pausesSaves != true else { return }
         let key = TargetKey(project: project, host: host.id)
         let pending = PendingSave(workspace: workspace, root: repoRoot, host: host)
         if hosts.session(host).state == .connected {
@@ -723,11 +727,21 @@ public final class HostSync: ObservableObject {
         }
     }
 
-    /// Cancel any debounced or reconnect-deferred background sync for `root` on `hostID`
+    /// Pause Syncing: saves stay here until it's turned off, which sends the files as they are then.
+    /// Tasks, new terminals and Update Host Copy still bring the synced folder up to date.
+    public func setPaused(_ paused: Bool, for workspace: URL, on host: ExecutionHostProfile) {
+        guard let project = HostProjectIDs.known(for: workspace, in: projectsURL) else { return }
+        try? update(project, host.id) { $0.pausesSaves = paused ? true : nil }
+        if paused { cancelPendingSave(for: workspace, on: host.id) } else { noteSaved(in: workspace, savedPaths: [], on: host) }
+    }
+
+    /// Cancel any debounced, queued or reconnect-deferred background sync for `root` on `hostID`
     /// (for example when the workspace switches to another host).
     public func cancelPendingSave(for root: URL, on hostID: UUID) {
         guard let project = HostProjectIDs.known(for: root, in: projectsURL) else { return }
-        clearPendingSave(for: TargetKey(project: project, host: hostID))
+        let key = TargetKey(project: project, host: hostID)
+        cancellations[key, default: 0] += 1
+        clearPendingSave(for: key)
     }
 
     private func clearPendingSave(for key: TargetKey) {
@@ -769,8 +783,10 @@ public final class HostSync: ObservableObject {
                 observeSession(for: current.host)
                 break
             }
+            let cancelled = cancellations[key]
             do {
-                let ready = try await ready(.syncedFolder, for: current.workspace, on: current.host, purpose: .background)
+                let ready = try await ready(.syncedFolder, for: current.workspace, on: current.host, purpose: .background,
+                                            isWanted: { [weak self] in self?.cancellations[key] == cancelled })
                 ready.connection.close()
             } catch {
                 if Self.isTransientDisconnect(error) {

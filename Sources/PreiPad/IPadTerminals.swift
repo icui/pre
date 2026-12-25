@@ -297,7 +297,7 @@ extension IPadModel {
     func showTerminalOptions() {
         guard let root = workspace?.root, let hosts else { return }
         terminalOptions = TerminalOptionsModel(
-            hosts: hosts, hostID: hosts.selected?.id, runsLocally: false,
+            hosts: hosts, hostID: runHost?.id, runsLocally: false,
             shown: Set(terminals.sessions.compactMap { $0.host?.run.id }),
             project: {
                 #if canImport(PreGit)
@@ -327,7 +327,7 @@ extension IPadModel {
         let relative = String(path.dropFirst(prefix.count))
         guard !GitSnapshot.isPrivate(relative) else { return }
         hostSync.clearUploadedDrafts(in: root, savedPaths: [relative])
-        guard let host = hosts?.selected else { return }
+        guard let host = runHost else { return }
         hostSync.noteSaved(in: root, root: root, savedPaths: [relative], on: host)
     }
 

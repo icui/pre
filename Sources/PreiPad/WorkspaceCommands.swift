@@ -294,6 +294,13 @@ struct WorkspaceSettings: View {
                 preference(.commandBarOpensPopups)
             }
             .listRowBackground(PaneColors.inputBackground)
+            Section("Toolbar") {
+                Toggle("Show Execution Host Button", isOn: Binding(
+                    get: { model.showsRunLocationButton },
+                    set: { model.setShowsRunLocationButton($0) }
+                ))
+            }
+            .listRowBackground(PaneColors.inputBackground)
             Section("Git") {
                 TextField("Author Name", text: Binding(
                     get: { model.gitAuthorName },

@@ -37,12 +37,13 @@ struct CloneRepositoryView: View {
                 .listRowBackground(Color.clear)
                 if fromHost {
                     #if canImport(PreGit)
-                    HostCloneFields(hosts: hosts, busy: $isCloning, parent: model.library.documents) { bundle, folder, branch in
+                    HostCloneFields(hosts: hosts, preferred: model.runHost?.id, busy: $isCloning, parent: model.library.documents) { bundle, folder, branch in
                         try await Task.detached { try GitRepository.cloneBundle(bundle, into: folder, branch: branch) }.value
-                    } opened: { cloned in
+                    } opened: { cloned, host in
                         model.refreshProjects()
                         if let project = model.library.projects.first(where: { $0.location == .appManaged(name: cloned.lastPathComponent) }) {
                             model.select(project.id)
+                            if let host { model.chooseRunHost(host) }
                             opened(project.id)
                         }
                         dismiss()

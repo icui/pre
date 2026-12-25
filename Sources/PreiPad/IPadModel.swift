@@ -59,6 +59,8 @@ final class IPadModel: ObservableObject {
     @Published var showingCommands = false
     /// `-PreiPadHosts YES` (simulator checks only, see docs/TEMPORARY.md) opens Hosts at launch.
     @Published var isShowingHosts = UserDefaults.standard.bool(forKey: "PreiPadHosts")
+    /// Hosts opened from the run location menu to add a host, which this project then runs on.
+    @Published var isAddingRunHost = false
     @Published var isNamingNewProject = false
     @Published var newProjectName = ""
     @Published var isPickingFolder = false
@@ -128,6 +130,47 @@ final class IPadModel: ObservableObject {
     /// Made when first shown.
     var hostTerminals: [SmartEntry.ID: IPadTerminal] = [:]
     var suspendedTerminals: [SmartEntry.ID] = []
+
+    // MARK: Run location
+
+    /// The host this project's tasks and terminals run on, if one is chosen and still in Hosts.
+    var runHost: ExecutionHostProfile? {
+        guard let id = selectedProject.flatMap({ library.project($0)?.runHost }) else { return nil }
+        return hosts?.list.hosts.first { $0.id == id }
+    }
+
+    /// Run this project's tasks and terminals on `id` from now on. Work already running, other
+    /// projects and the connection to the host before stay as they are.
+    func chooseRunHost(_ id: UUID) {
+        guard let project = selectedProject, let root = workspace?.root else { return }
+        let previous = library.project(project)?.runHost
+        if previous != id {
+            if let previous { hostSync?.cancelPendingSave(for: root, on: previous) }
+            library.setRunHost(id, for: project)
+            persist()
+        }
+        connectRunHost()
+        // Files saved while work ran elsewhere weren't sent. Shells still open there need them.
+        if previous != id, let runHost { hostSync?.noteSaved(in: root, savedPaths: [], on: runHost) }
+    }
+
+    /// Connects this project's host unless it is already, so saves reach its synced folder.
+    func connectRunHost() {
+        guard workspace != nil, let runHost, let session = hosts?.session(runHost), !session.isActive else { return }
+        session.connect()
+    }
+
+    var showsRunLocationButton: Bool { !hiddenToolbarItems.contains(.host) }
+
+    func setShowsRunLocationButton(_ shows: Bool) {
+        guard shows != showsRunLocationButton else { return }
+        set(SettingKey<[String]>.titlebarHiddenItems.rawValue,
+            to: .array(HiddenHeaderItems.toggled(TitlebarItem.host, in: hiddenToolbarItems).map(SettingValue.string)))
+    }
+
+    private var hiddenToolbarItems: Set<TitlebarItem> {
+        HiddenHeaderItems.resolved(settings.stringArray(for: .titlebarHiddenItems))
+    }
 
     /// Bring the synced folder on `host` up to date, for shells already open in it.
     func syncNow(on host: ExecutionHostProfile, showingChanges: Bool = false) {
@@ -204,10 +247,12 @@ final class IPadModel: ObservableObject {
     }
 
 
-    func set(_ key: SettingKey<Bool>, to value: Bool) {
+    func set(_ key: SettingKey<Bool>, to value: Bool) { set(key.rawValue, to: .bool(value)) }
+
+    private func set(_ key: String, to value: SettingValue) {
         let url = SettingsFile.globalURL()
         do {
-            try SettingsFile.update(key: key.rawValue, value: .bool(value), in: url)
+            try SettingsFile.update(key: key, value: value, in: url)
             settings = ResolvedSettings(global: SettingsFile.load(url: url, kind: .global))
         } catch {
             message = error.localizedDescription
@@ -267,7 +312,9 @@ final class IPadModel: ObservableObject {
         isCloning = true
     }
 
-    func showHosts() {
+    /// `adding` goes straight to Add Host, for this project to run on.
+    func showHosts(adding: Bool = false) {
+        isAddingRunHost = adding
         isShowingHosts = true
     }
 
@@ -353,6 +400,7 @@ final class IPadModel: ObservableObject {
         reloadTasks()
         if folder != nil {
             restoreRemoteTasks(id)
+            connectRunHost()
         }
     }
 
