@@ -129,7 +129,9 @@ struct ProjectFind: View {
                     }
                 } header: {
                     Text(file.relativePath)
-                        .compactContextMenu {
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                        .compactContextMenu(highlight: .rounded) {
                             if let first = file.matches.first {
                                 let target = SearchTarget(file: file, match: first)
                                 ContextMenuItem.button("Open First Match", systemImage: "arrow.up.forward.square") {

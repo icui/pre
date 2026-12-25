@@ -1015,7 +1015,7 @@ private struct PaneHeader<Actions: View>: View {
             default: break
             }
         })
-        .compactContextMenu {
+        .compactContextMenu(highlight: .fill) {
             if let entry {
                 IPadPaneHeaderContextMenu.items(for: entry, pane: pane, isPopup: isPopup, model: model)
             }

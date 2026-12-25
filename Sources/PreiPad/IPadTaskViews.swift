@@ -319,7 +319,9 @@ struct IPadProblemsView: View {
                         }
                     } header: {
                         Text(group.displayPath)
-                            .compactContextMenu {
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
+                            .compactContextMenu(highlight: .rounded) {
                                 ContextMenuItem.button(
                                     EditorCommand.openContainingFolder.descriptor.title,
                                     systemImage: "folder",

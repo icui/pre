@@ -397,12 +397,19 @@ public enum ContextMenuItemsBuilder {
 }
 
 #if os(iOS)
+/// Visual press-and-hold feedback shown before a compact context menu opens.
+public enum CompactMenuHighlight {
+    case none
+    case rounded
+    case fill
+}
+
 @MainActor
 public enum CompactMenuPresenter {
     private struct Entry {
         weak var view: UIView?
         weak var row: UICollectionViewCell?
-        let wholeRow: Bool
+        let highlight: CompactMenuHighlight
         var menuBuilder: @MainActor () -> UIMenu?
     }
 
@@ -456,8 +463,8 @@ public enum CompactMenuPresenter {
         objc_setAssociatedObject(view, &WindowAttachWatcher.associationKey, watcher, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
     }
 
-    fileprivate static func register(view: UIView, wholeRow: Bool = false, row: UICollectionViewCell? = nil, menuBuilder: @escaping @MainActor () -> UIMenu?) {
-        entries[ObjectIdentifier(view)] = Entry(view: view, row: wholeRow ? row : nil, wholeRow: wholeRow, menuBuilder: menuBuilder)
+    fileprivate static func register(view: UIView, wholeRow: Bool = false, row: UICollectionViewCell? = nil, highlight: CompactMenuHighlight = .none, menuBuilder: @escaping @MainActor () -> UIMenu?) {
+        entries[ObjectIdentifier(view)] = Entry(view: view, row: wholeRow ? row : nil, highlight: highlight, menuBuilder: menuBuilder)
         if let window = view.window {
             ensureWindowInteraction(on: window)
         }
@@ -545,15 +552,20 @@ public enum CompactMenuPresenter {
         }
 
         @objc private func showTint() {
-            guard let window = view?.window,
-                  let candidate = CompactMenuPresenter.candidates(at: start, in: window).first,
-                  candidate.entry.wholeRow else { return }
+            guard let window = view?.window else { return }
+            let winning = CompactMenuPresenter.candidates(at: start, in: window).first { candidate in
+                guard let menu = candidate.entry.menuBuilder() else { return false }
+                return !menu.children.isEmpty
+            }
+            guard let candidate = winning, candidate.entry.highlight != .none else { return }
             let target = candidate.view
             let overlay = UIView(frame: target.bounds)
             overlay.isUserInteractionEnabled = false
             overlay.backgroundColor = .tertiarySystemFill
-            overlay.layer.cornerRadius = 8
-            overlay.layer.cornerCurve = .continuous
+            if candidate.entry.highlight == .rounded {
+                overlay.layer.cornerRadius = 8
+                overlay.layer.cornerCurve = .continuous
+            }
             overlay.alpha = 0
             target.addSubview(overlay)
             tint = overlay
@@ -703,11 +715,13 @@ private final class WindowAttachWatcher {
 private struct CompactContextMenuAnchor: UIViewRepresentable {
     let isEnabled: Bool
     let wholeRow: Bool
+    let highlight: CompactMenuHighlight
     let build: @MainActor () -> [ContextMenuItem]
 
     func makeUIView(context: Context) -> AnchorView {
         let view = AnchorView()
         view.wholeRow = wholeRow
+        view.highlight = highlight
         view.isEnabled = isEnabled
         view.menuBuilder = { CompactMenuPresenter.makeUIMenu(from: build()) }
         return view
@@ -715,6 +729,7 @@ private struct CompactContextMenuAnchor: UIViewRepresentable {
 
     func updateUIView(_ uiView: AnchorView, context: Context) {
         uiView.wholeRow = wholeRow
+        uiView.highlight = highlight
         uiView.isEnabled = isEnabled
         uiView.menuBuilder = { CompactMenuPresenter.makeUIMenu(from: build()) }
         uiView.syncRegistration()
@@ -726,6 +741,7 @@ private struct CompactContextMenuAnchor: UIViewRepresentable {
 
     final class AnchorView: UIView {
         var wholeRow = false
+        var highlight: CompactMenuHighlight = .none
         var isEnabled: Bool = true
         var menuBuilder: @MainActor () -> UIMenu? = { nil }
 
@@ -746,7 +762,7 @@ private struct CompactContextMenuAnchor: UIViewRepresentable {
         func syncRegistration() {
             if window != nil && isEnabled {
                 let cell = enclosingCollectionViewCell
-                CompactMenuPresenter.register(view: self, wholeRow: wholeRow, row: cell, menuBuilder: menuBuilder)
+                CompactMenuPresenter.register(view: self, wholeRow: wholeRow, row: cell, highlight: highlight, menuBuilder: menuBuilder)
                 if let cell {
                     CompactMenuPresenter.attachCoordinatedInteraction(to: cell)
                 }
@@ -768,13 +784,14 @@ private struct CompactContextMenuAnchor: UIViewRepresentable {
 
 private struct CompactContextMenuModifier: ViewModifier {
     let wholeRow: Bool
+    let highlight: CompactMenuHighlight
     @Environment(\.isOccludedByPopup) private var isOccluded
     let items: @MainActor () -> [ContextMenuItem]
 
     func body(content: Content) -> some View {
         content
             .background {
-                CompactContextMenuAnchor(isEnabled: !isOccluded, wholeRow: wholeRow, build: items)
+                CompactContextMenuAnchor(isEnabled: !isOccluded, wholeRow: wholeRow, highlight: highlight, build: items)
             }
             .accessibilityActions {
                 if !isOccluded {
@@ -788,8 +805,12 @@ public extension View {
     /// Attaches an in-place compact context menu triggered natively by touch-and-hold
     /// and secondary-click, anchored at the press/click location without lifting or moving the view.
     /// Also exposes enabled actions as VoiceOver accessibility actions.
-    func compactContextMenu(wholeRow: Bool = false, @ContextMenuItemsBuilder items: @escaping @MainActor () -> [ContextMenuItem]) -> some View {
-        modifier(CompactContextMenuModifier(wholeRow: wholeRow, items: items))
+    func compactContextMenu(
+        wholeRow: Bool = false,
+        highlight: CompactMenuHighlight? = nil,
+        @ContextMenuItemsBuilder items: @escaping @MainActor () -> [ContextMenuItem]
+    ) -> some View {
+        modifier(CompactContextMenuModifier(wholeRow: wholeRow, highlight: highlight ?? (wholeRow ? .rounded : .none), items: items))
     }
 }
 
