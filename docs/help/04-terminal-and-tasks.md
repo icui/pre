@@ -147,7 +147,7 @@ The host button in the toolbar names the host this project’s tasks and termina
 - **Retrieve Changed Files** appears, and the button shows a dot, when the last sync found files changed on one of your hosts, even one you haven’t chosen.
 - **Synced Copy on** the host has **Update Host Copy**, files not sent, and moving or removing the [synced folder](10-execution-hosts.md#the-synced-folder).
 - **Pause Syncing** stops sending saves until you turn it off.
-- **Add Host…** adds a host and chooses it for this project. **Manage Hosts…** opens **Hosts**.
+- **Add Host…** adds a host, chooses it for this project and opens **Settings → Hosts**, where you trust its key. **Manage Hosts…** opens **Settings → Hosts** directly.
 
 To hide the button, touch and hold it and choose **Hide from Toolbar**. Turn it back on with **Show Execution Host Button** in **Settings**. The same choices are always in **Workspace (⋯) › Run Tasks and Terminals On**.
 

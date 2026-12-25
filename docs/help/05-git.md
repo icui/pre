@@ -165,7 +165,7 @@ Local iPad projects clone, fetch, pull and push with embedded Git, without Pre S
 - **Push** sends the current branch to its upstream, or publishes a new branch to `origin`. If the remote has commits your branch lacks, Pre offers **Pull** or **Force Push**. Force Push replaces the remote branch only while it's still where this iPad last fetched it.
 - Commit while offline and push later. A failed push, refused sign-in or lost connection never changes your commits or files. If the connection drops just as the server accepts a push, Pre asks the server whether it has your commit and treats the push as done.
 
-**Sign-in**: when a server asks for credentials, or refuses the saved ones, Pre asks for a user name and access token and tries again. Pre saves them in this iPad's Keychain only after they work, and **Settings › Git Credentials** lists them; swipe left to remove one. These are separate from the sign-ins of execution hosts.
+**Sign-in**: when a server asks for credentials, or refuses the saved ones, Pre asks for a user name and access token and tries again. Pre saves them in this iPad's Keychain only after they work, and **Settings → Git** lists them; swipe left to remove one. These are separate from the sign-ins of execution hosts.
 
 **SSH remotes** (`git@github.com:owner/repository.git` or `ssh://user@host/path`) sign in with this iPad's own SSH key instead of a token:
 

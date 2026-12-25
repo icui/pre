@@ -2,6 +2,10 @@
 
 Press **⌘,** and start typing—the filter field already has focus, so your text narrows settings right away. Switch between **Global** (your defaults) and **Workspace** (stored in `.pre/settings.json`), or click **Open JSON** to edit the underlying file directly.
 
+While you filter, each category shows how many settings match. In a narrow pane the categories move into a row above the settings.
+
+To find a setting in your own words, press **⌘L**, type something like “make font size 15”, press **Tab** and choose **Open Setting**. Pre opens Settings with that row highlighted; you change the value yourself.
+
 ## General, editor, and shortcuts
 
 - **Workspace** (**Settings → General → Workspace**): configure whether `.pre/` stays out of Git, the **Default Branch** (`workspace.defaultBranch`) to compare against in **Branch Changes** and target for new pull requests, and the **Plan Folder** (`plan.folder`) for committed plans (such as `docs/plan`). Use **Move Plan…** there or in **Workspace → Plan** to move an existing plan.
@@ -14,6 +18,15 @@ Press **⌘,** and start typing—the filter field already has focus, so your te
 - **Shell Command** (**Settings → Environment**): **Add to PATH** links the `pre` command into `/usr/local/bin` so a terminal can open files and folders in Pre; **Remove** deletes the link. See *Folders and panes › Open from a terminal*.
 - **Hosts** (**Settings → Hosts**): add SSH hosts, connect to them and check their keys. See *Execution hosts*.
 - **Diagnostics**: if a settings file contains an unknown key or invalid value, Pre ignores that entry and reports it in **Problems** and under **Settings → General → Settings Diagnostics**.
+
+## On iPad
+
+Tap **Settings…** in **Workspace (⋯)**. The layout and category names match the Mac, with the categories the iPad uses. Changes apply to every project on this iPad.
+
+- **General**: where utilities and command bar items open, and whether the toolbar shows the host button.
+- **Editor**: **Diff Layout**.
+- **Hosts**: your execution hosts, then **This iPad's SSH Key**. **Hosts…** in **Home** and **Manage Hosts…** in the host button’s menu open it directly. See *Execution hosts › On iPad*.
+- **Git**: the author name and email for your commits, and saved credentials. **This iPad's SSH Key** jumps to the key in **Hosts**.
 
 ## Sidebar
 

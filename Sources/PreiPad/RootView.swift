@@ -38,6 +38,7 @@ struct RootView: View {
     @EnvironmentObject private var model: IPadModel
     @EnvironmentObject private var hosts: HostsModel
     @Environment(\.scenePhase) private var scenePhase
+    @State private var addedRunHost = false
 
     var body: some View {
         NavigationSplitView {
@@ -75,12 +76,19 @@ struct RootView: View {
         .sheet(isPresented: $model.isCloning) {
             CloneRepositoryView { _ in }
         }
-        .sheet(isPresented: $model.isShowingHosts) {
-            HostsView(model: hosts, startsAdding: model.isAddingRunHost) { host in
-                if model.isAddingRunHost { model.chooseRunHost(host.id) }
-                model.isAddingRunHost = false
+        .sheet(isPresented: $model.isAddingHost, onDismiss: {
+            // Not while the sheet is up: a popup opening in the same update keeps it from closing.
+            if addedRunHost { model.showHosts() }
+            addedRunHost = false
+            model.isAddingRunHost = false
+        }) {
+            AddHostSheet { host in
+                hosts.add(host)
+                if model.isAddingRunHost {
+                    model.chooseRunHost(host.id)
+                    addedRunHost = true
+                }
             }
-                .presentationSizing(.page)
         }
         .onChange(of: scenePhase) { _, phase in
             // Folders may have been added, renamed or deleted in Files meanwhile.

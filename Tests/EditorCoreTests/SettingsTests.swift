@@ -343,7 +343,6 @@ struct SettingsTests {
         #expect(tabSize["x-pre-scope"] == .string("language"))
 
         let permLevel = try #require(properties["agent.permissionLevel"]?.objectValue)
-        #expect(permLevel["x-pre-agentPolicy"] == .string("readOnly"))
         let allowedLevels = try #require(permLevel["enum"]?.stringArrayValue)
         #expect(allowedLevels == ["plan", "ask", "acceptEdits", "auto", "fullAccess"])
 
@@ -353,63 +352,6 @@ struct SettingsTests {
         #expect(langProps["editor.tabSize"] != nil)
         #expect(langProps["environment.pathOverride"] == nil)
         #expect(langProps["editor.theme"] == nil)
-    }
-
-    @Test("Agent policy forbids modifying safeguards and binaries while allowing ordinary proposals")
-    func agentAccessPolicy() {
-        // Ordinary editor preference can be proposed
-        let ok = SettingsAgentBridge.checkProposal(
-            key: "editor.tabSize",
-            value: .int(2),
-            target: .workspace,
-            language: "swift"
-        )
-        #expect(ok == .allowedProposal(normalizedValue: .int(2)))
-
-        // Security / safeguard / binary settings are read-only for agents
-        for readOnlyKey in [
-            "environment.pathOverride",
-            "agent.permissionLevel",
-            "agent.claude.binary",
-            "agent.claude.interactiveApprovals",
-            "agent.codex.binary",
-            "agent.codex.sandbox"
-        ] {
-            let check = SettingsAgentBridge.checkProposal(
-                key: readOnlyKey,
-                value: .string("auto"),
-                target: .global
-            )
-            if case .forbidden = check {
-                // expected
-            } else {
-                Issue.record("Expected \(readOnlyKey) to be forbidden for agents, got \(check)")
-            }
-        }
-
-        // Scope check still enforced for allowed keys
-        let badScope = SettingsAgentBridge.checkProposal(
-            key: "intelligence.enabled",
-            value: .bool(false),
-            target: .workspace
-        )
-        if case .forbidden = badScope {
-            // expected
-        } else {
-            Issue.record("Expected global-only key to be forbidden in workspace target")
-        }
-
-        let badLang = SettingsAgentBridge.checkProposal(
-            key: "editor.theme",
-            value: .string("dark.json"),
-            target: .workspace,
-            language: "swift"
-        )
-        if case .forbidden = badLang {
-            // expected
-        } else {
-            Issue.record("Expected non-language key to be forbidden in language block")
-        }
     }
 
     @Test("Settings smart entry lifecycle: dynamic entry, pinning, popup close/undo, and default location")

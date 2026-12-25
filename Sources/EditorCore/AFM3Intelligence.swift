@@ -291,7 +291,7 @@ public final class AFM3InterfaceIntelligence: InterfaceIntelligenceProvider, @un
     Match the User input directly — never invent an unrelated action:
     1. commitMessage: when User input starts with "commit" or asks to commit with a message -> kind=commitMessage, payload=clean commit subject (without the word "commit").
     2. task: when User input asks to build, test, or run one of the listed Tasks -> kind=task, targetID=EXACT task label from Tasks (e.g. "Build Pre").
-    3. settingChange: when User input asks to change a listed Editable setting (font size, word wrap, tab width, theme, etc.) -> kind=settingChange, targetID=EXACT key from Editable settings, payload=new value (true/false, number, or enum). If the requested setting is NOT listed in Editable settings, return kind=none.
+    3. openSetting: when User input asks to change or turn on/off a listed Setting (font size, word wrap, tab width, theme, etc.) -> kind=openSetting, targetID=EXACT key from Settings, payload="". If the requested setting is NOT listed in Settings, return kind=none.
     4. command: when User input asks to open or perform a listed Command (e.g. "open settings" -> targetID="settings") -> kind=command, targetID=EXACT id from Commands.
     5. findInFiles: when User input asks where/how something is defined or used in the codebase -> kind=findInFiles, targetID="", payload=short code term or filename (e.g. "tasks.json", never the full English question), includeGlob=optional wildcard glob like "*.swift" or "".
     6. terminalCommand: when User input asks to run a shell command in terminal (e.g. "list files in terminal" -> payload="ls -la") -> kind=terminalCommand, payload=exact matching single-line shell command.
@@ -359,7 +359,7 @@ public final class AFM3InterfaceIntelligence: InterfaceIntelligenceProvider, @un
 
         var allowedKinds = [
             RawIntentProposal.Kind.command.rawValue,
-            RawIntentProposal.Kind.settingChange.rawValue,
+            RawIntentProposal.Kind.openSetting.rawValue,
             RawIntentProposal.Kind.none.rawValue
         ]
         if request.workspaceName != nil {
@@ -387,10 +387,9 @@ public final class AFM3InterfaceIntelligence: InterfaceIntelligenceProvider, @un
             }
         }
         if !readingHelp && !selectedSettings.isEmpty {
-            promptLines.append("Editable settings (use exact key as targetID):")
+            promptLines.append("Settings (use exact key as targetID):")
             for s in selectedSettings {
-                let choices = s.allowedValues.isEmpty ? s.valueType : "enum[\(s.allowedValues.joined(separator: ","))]"
-                promptLines.append("- \(s.key): \(s.title) (\(choices), current=\(s.currentValue))")
+                promptLines.append("- \(s.key): \(s.title)")
             }
         }
         if !readingHelp && !selectedChats.isEmpty {
@@ -413,12 +412,7 @@ public final class AFM3InterfaceIntelligence: InterfaceIntelligenceProvider, @un
             let targetSchema = readingHelp
                 ? DynamicGenerationSchema(name: "HelpTopicID", anyOf: selectedCommands.map(\.id) + [""])
                 : DynamicGenerationSchema(type: String.self)
-            let scopeSchema = DynamicGenerationSchema(
-                name: "SettingScopeChoice",
-                description: "Setting scope",
-                anyOf: ["global", "workspace"]
-            )
-            // Compact 5-field schema: IntentPreviewValidator synthesizes crisp deterministic reasons,
+            // Compact 4-field schema: IntentPreviewValidator synthesizes crisp deterministic reasons,
             // saving ~350-450 ms of token generation per on-device call.
             let rootSchema = DynamicGenerationSchema(
                 name: "IntentClassification",
@@ -426,9 +420,8 @@ public final class AFM3InterfaceIntelligence: InterfaceIntelligenceProvider, @un
                 properties: [
                     DynamicGenerationSchema.Property(name: "kind", description: "Action kind or none if unclear", schema: kindSchema),
                     DynamicGenerationSchema.Property(name: "targetID", description: "Exact command id, task label, setting key, or chat title; empty string if not applicable", schema: targetSchema),
-                    DynamicGenerationSchema.Property(name: "payload", description: "Shell command, commit message, search pattern, or setting value; empty string if not applicable", schema: DynamicGenerationSchema(type: String.self)),
-                    DynamicGenerationSchema.Property(name: "includeGlob", description: "Optional file glob for findInFiles (e.g. *.swift) or empty string", schema: DynamicGenerationSchema(type: String.self)),
-                    DynamicGenerationSchema.Property(name: "settingScope", description: "global or workspace for settingChange", schema: scopeSchema)
+                    DynamicGenerationSchema.Property(name: "payload", description: "Shell command, commit message, or search pattern; empty string if not applicable", schema: DynamicGenerationSchema(type: String.self)),
+                    DynamicGenerationSchema.Property(name: "includeGlob", description: "Optional file glob for findInFiles (e.g. *.swift) or empty string", schema: DynamicGenerationSchema(type: String.self))
                 ]
             )
             let schema = try GenerationSchema(root: rootSchema, dependencies: [])
@@ -448,7 +441,6 @@ public final class AFM3InterfaceIntelligence: InterfaceIntelligenceProvider, @un
             let targetID = (try? content.value(String.self, forProperty: "targetID"))
             let payload = (try? content.value(String.self, forProperty: "payload"))
             let includeGlob = (try? content.value(String.self, forProperty: "includeGlob"))
-            let settingScope = (try? content.value(String.self, forProperty: "settingScope"))
 
             let elapsedMs = elapsedMilliseconds(since: start)
             let raw = RawIntentProposal(
@@ -457,7 +449,6 @@ public final class AFM3InterfaceIntelligence: InterfaceIntelligenceProvider, @un
                 payload: payload?.isEmpty == true ? nil : payload,
                 includeGlob: includeGlob?.isEmpty == true ? nil : includeGlob,
                 isRegex: false,
-                settingScope: settingScope,
                 reason: ""
             )
             let validated = IntentPreviewValidator.validate(
@@ -1146,7 +1137,7 @@ public final class AFM3InterfaceIntelligence: InterfaceIntelligenceProvider, @un
         guard settings.count > limit else { return settings }
         let words = query.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init)
         let scored = settings.enumerated().map { idx, setting -> (score: Int, idx: Int, setting: IntentCandidateSetting) in
-            let haystack = "\(setting.key) \(setting.title) \(setting.description) \(setting.allowedValues.joined(separator: " "))".lowercased()
+            let haystack = "\(setting.key) \(setting.title) \(setting.description) \(setting.choices.joined(separator: " "))".lowercased()
             var score = 0
             for w in words where w.count >= 2 {
                 if haystack.contains(w) { score += 10 }

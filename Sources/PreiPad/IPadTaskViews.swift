@@ -511,7 +511,7 @@ struct IPadTaskPromptModifier: ViewModifier {
                 ForEach(model.hosts?.list.hosts ?? []) { host in
                     Button("Run on \(host.name)") { model.runTask(task, choosing: host) }
                 }
-                Button("Add Host…") { model.showHosts(adding: true) }
+                Button("Add Host…") { model.addRunHost() }
                 Button("Cancel", role: .cancel) {}
             case .unconfirmedStop(let record):
                 Button("Keep", role: .cancel) {}

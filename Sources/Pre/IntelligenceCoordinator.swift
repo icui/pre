@@ -51,11 +51,9 @@ enum AppIntelligence {
                         reason: "Runs the workspace Build Pre task"
                     ),
                     "make font size 15": RawIntentProposal(
-                        kind: .settingChange,
+                        kind: .openSetting,
                         targetID: SettingKey.editorFontSize.rawValue,
-                        payload: "15",
-                        settingScope: "workspace",
-                        reason: "Changes editor font size to 15 pt"
+                        reason: "Shows the editor font size"
                     ),
                     "commit fix sidebar boost": RawIntentProposal(
                         kind: .commitMessage,
@@ -104,17 +102,6 @@ enum AppIntelligence {
             )
         }
     }
-}
-
-/// Visual confirmation payload shown inside the Settings popup before applying a model-proposed edit.
-struct ProposedSettingChange: Equatable {
-    let key: String
-    let title: String
-    let currentDisplayValue: String
-    let proposedValue: SettingValue
-    let proposedDisplayValue: String
-    let scope: SettingsLayerKind
-    let reason: String
 }
 
 /// Per-window interface-intelligence state: deterministic curated reasons, optional AFM3 extra
@@ -480,11 +467,6 @@ extension WorkspaceWindowModel {
                                    category: "Help")
         }
 
-        let candidateSettings = IntentCandidateSetting.from(
-            registry: SettingsManager.shared.registry,
-            resolved: settings
-        )
-
         return IntentPreviewRequest(
             query: query,
             workspaceName: mainFolder?.lastPathComponent,
@@ -494,7 +476,7 @@ extension WorkspaceWindowModel {
             gitBranch: git?.status.branch,
             availableCommands: commands,
             availableTasks: tasks,
-            availableSettings: candidateSettings,
+            availableSettings: IntentCandidateSetting.from(registry: SettingsManager.shared.registry),
             availableChats: chats.active.map { IntentCandidateChat(id: $0.id, title: $0.title) }
         )
     }
@@ -570,30 +552,8 @@ extension WorkspaceWindowModel {
             sendChat(chatID)
             (composer.text, composer.attachments) = draft
 
-        case let .settingChange(key, value, scope):
-            let registry = SettingsManager.shared.registry
-            guard let descriptor = registry.descriptor(forKey: key),
-                  descriptor.agentPolicy == .proposeChange else {
-                NSSound.beep()
-                return
-            }
-            let effectiveScope: SettingsLayerKind = (scope == .workspace && mainFolder != nil && descriptor.scope.allowsWorkspace)
-                ? .workspace
-                : .global
-            let currentResolved = effectiveScope == .global
-                ? SettingsManager.shared.globalResolved().resolve(descriptor: descriptor).value
-                : settings.resolve(descriptor: descriptor).value
-            let proposal = ProposedSettingChange(
-                key: descriptor.key,
-                title: descriptor.title,
-                currentDisplayValue: descriptor.format(currentResolved),
-                proposedValue: value,
-                proposedDisplayValue: descriptor.format(value),
-                scope: effectiveScope,
-                reason: preview.reason
-            )
-            settingsViewState.presentProposal(proposal, in: registry)
-            showSettings(focusKey: descriptor.key, scope: effectiveScope)
+        case let .openSetting(key):
+            showSettings(focusKey: key)
         }
     }
 

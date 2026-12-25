@@ -21,6 +21,8 @@ struct PreiPadApp: App {
                                      listURL: .applicationSupportDirectory.appending(path: "Projects.json"))
         let model = IPadModel(library: library)
         LayoutFixture.applyIfRequested(to: model)
+        // `-PreiPadHosts YES` (simulator checks only, see docs/TEMPORARY.md) opens Settings › Hosts.
+        if UserDefaults.standard.bool(forKey: "PreiPadHosts") { model.showHosts() }
         _model = StateObject(wrappedValue: model)
         let hosts = HostsModel(listURL: ExecutionHostList.url(in: .applicationSupportDirectory), backend: IPadHostBackend(), localTarget: nil)
         model.hosts = hosts

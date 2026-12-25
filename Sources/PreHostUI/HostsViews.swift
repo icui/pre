@@ -1,5 +1,6 @@
 import PreCore
 import PreHostClient
+import PreWorkspaceUI
 import SwiftUI
 
 /// Settings › Hosts on Mac and iPad: one section per host with its state,
@@ -216,17 +217,5 @@ private extension RunKind {
         case .terminal: "terminals"
         case .agent: "agents"
         }
-    }
-}
-
-extension View {
-    /// Push buttons on the Mac. In an iPad form, a row with several default buttons fires all of
-    /// them on a tap anywhere in the row; borderless buttons each take only their own taps.
-    @ViewBuilder public func rowButtonStyle() -> some View {
-        #if os(iOS)
-        buttonStyle(.borderless)
-        #else
-        self
-        #endif
     }
 }

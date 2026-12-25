@@ -43,16 +43,16 @@ Losing a connection never affects editing.
 
 ## On iPad
 
-Tap **Hosts…** in **Home** or **Workspace (⋯)**, or **Manage Hosts…** in the host button’s menu. Execution hosts on iPad work the same way, with these differences from the Mac:
+Tap **Hosts…** in **Home** or **Workspace (⋯)**, or **Manage Hosts…** in the host button’s menu, to open **Settings → Hosts**. You don’t need an open project. Execution hosts on iPad work the same way, with these differences from the Mac:
 
-- **This iPad's SSH Key** is made on the iPad the first time you open Hosts and stays in its Keychain; it is never copied, synced or backed up to another device. Tap **Copy Public Key** and add the line to `~/.ssh/authorized_keys` on each host, for example from a Mac:
+- **This iPad's SSH Key** is made on the iPad the first time you open **Settings → Hosts**, below the host list, and stays in its Keychain; it is never copied, synced or backed up to another device. Tap **Copy Public Key** and add the line to `~/.ssh/authorized_keys` on each host, for example from a Mac:
 
   ```
   ssh host 'cat >> ~/.ssh/authorized_keys' <<< 'ssh-ed25519 AAAA… pre-ipad'
   ```
 
 - **Add Host…** asks for a host, user and port. The iPad has no SSH configuration, agent or jump hosts, so a Mac's SSH aliases don't carry over; enter the host name or address the alias points to (`ssh -G alias` on the Mac shows it). A host behind a jump host can't be reached from the iPad yet.
-- Host keys are checked only against the keys you trusted on the iPad. The first connection shows **Show Host Key…** and **Trust and Connect**, as on the Mac. If the host sends no key within 10 seconds, tap **Show Host Key…** to retry. Closing Hosts cancels the lookup.
+- Host keys are checked only against the keys you trusted on the iPad. The first connection shows **Show Host Key…** and **Trust and Connect**, as on the Mac. If the host sends no key within 10 seconds, tap **Show Host Key…** to retry. Closing Settings cancels the lookup.
 - The host must offer an Ed25519 or ECDSA host key and AES-GCM encryption, which current OpenSSH servers do by default. RSA keys aren't supported on iPad.
 - Adding or connecting to a host doesn’t choose it. Each project has its own choice, made with the [host button](04-terminal-and-tasks.md#choose-a-host-on-ipad) in its toolbar. The iPad has no local execution.
 - Connections retry when Pre comes back to the foreground. Terminals detach while Pre is in the background and reattach when you return.
@@ -73,7 +73,7 @@ Turn on **Pause Syncing** in the host button’s menu to keep saves on the iPad,
 
 The first time you sync to a host, Pre asks where to keep synced folders there, for example `~/synced`, where `~` is your home folder on that host. If another host already has a location, Pre fills it in as a suggestion. Each project gets its own folder inside: `~/synced/app`. A worktree's folder also starts with the project's name, such as `~/synced/app-topic`. You can change this project's **Folder name** in the same question.
 
-To change a host's location, edit **Synced folders** under that host in **Settings → Hosts** (on iPad, in **Hosts**). Projects you already sync stay where they are until you [move them](#move-the-synced-folder).
+To change a host's location, edit **Synced folders** under that host in **Settings → Hosts**. Projects you already sync stay where they are until you [move them](#move-the-synced-folder).
 
 For later projects on that host the question shows the folder Pre will use. Edit it to put that project somewhere else.
 

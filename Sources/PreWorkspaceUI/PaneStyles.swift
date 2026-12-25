@@ -91,6 +91,10 @@ public enum PaneColors {
     public static var placeholder: Color { Color(nsColor: .placeholderTextColor) }
     public static var inputBackground: Color { Color(nsColor: .paneInputBackground) }
     public static var separator: Color { Color(nsColor: .separatorColor) }
+    /// The selected segment's raised surface, on a recessed capsule.
+    public static let segmentThumb = Color(nsColor: NSColor(name: nil) { appearance in
+        NSColor(white: 1, alpha: appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? 0.20 : 1)
+    })
     #else
     public static var canvasBackground: Color { Color(uiColor: .paneCanvasBackground) }
     public static var cardBackground: Color { Color(uiColor: .entryCardBackground) }
@@ -99,6 +103,8 @@ public enum PaneColors {
     public static var placeholder: Color { Color(uiColor: .placeholderText) }
     public static var inputBackground: Color { Color(uiColor: .paneInputBackground) }
     public static var separator: Color { Color(uiColor: .separator) }
+    /// The selected segment's raised surface, on a recessed capsule.
+    public static let segmentThumb = Color(uiColor: UIColor { UIColor(white: 1, alpha: $0.userInterfaceStyle == .dark ? 0.20 : 1) })
     #endif
 }
 
@@ -122,6 +128,37 @@ extension View {
     /// SwiftUI selectable-text cursor rects from bleeding through the popup card.
     public func popupSafeTextSelection() -> some View {
         modifier(PopupSafeTextSelection())
+    }
+}
+
+/// A SwiftUI `TextField` drawn like `PaneInputField` (plain field on `paneInputSurface`, tint
+/// border while focused). Use it instead of `.roundedBorder`, whose own fill doesn't match cards.
+private struct PaneTextFieldStyle: ViewModifier {
+    @FocusState private var isFocused: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .textFieldStyle(.plain)
+            .focused($isFocused)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 5)
+            .paneInputSurface(isFocused: isFocused, cornerRadius: 6)
+    }
+}
+
+extension View {
+    public func paneTextField() -> some View { modifier(PaneTextFieldStyle()) }
+}
+
+extension View {
+    /// Push buttons on the Mac. In an iPad form, a row with several default buttons fires all of
+    /// them on a tap anywhere in the row; borderless buttons each take only their own taps.
+    @ViewBuilder public func rowButtonStyle() -> some View {
+        #if os(iOS)
+        buttonStyle(.borderless)
+        #else
+        self
+        #endif
     }
 }
 

@@ -176,10 +176,7 @@ struct InterfaceIntelligenceTests {
             availableTasks: [
                 IntentCandidateTask(label: "Build Pre", source: "Workspace", commandPreview: "scripts/build-app.sh")
             ],
-            availableSettings: IntentCandidateSetting.from(
-                registry: .builtIn,
-                resolved: ResolvedSettings()
-            )
+            availableSettings: IntentCandidateSetting.from(registry: .builtIn)
         )
     }
 
@@ -202,7 +199,7 @@ struct InterfaceIntelligenceTests {
         #expect(await fixture.classifyIntent(sampleIntentRequest(query: "42:3")) == nil)
     }
 
-    @Test("Intent preview validates commands, tasks, terminal commands, commits, searches, and editable settings")
+    @Test("Intent preview validates commands, tasks, terminal commands, commits, searches, and settings")
     func intentPreviewAllTargetTypes() async {
         let fixture = FixtureInterfaceIntelligence(
             intentByQuery: [
@@ -211,7 +208,7 @@ struct InterfaceIntelligenceTests {
                 "check disk space": RawIntentProposal(kind: .terminalCommand, payload: "df -h", reason: "Shows disk usage"),
                 "commit fix parser": RawIntentProposal(kind: .commitMessage, payload: "Fix parser", reason: "Prefills commit message"),
                 "where is tasks.json parsed": RawIntentProposal(kind: .findInFiles, payload: "tasks.json", includeGlob: "*.swift", reason: "Finds tasks.json references"),
-                "set font size to 15": RawIntentProposal(kind: .settingChange, targetID: "editor.fontSize", payload: "15", settingScope: "workspace", reason: "Updates editor font size")
+                "set font size to 15": RawIntentProposal(kind: .openSetting, targetID: "editor.fontSize", payload: "15", reason: "Shows the font size")
             ]
         )
 
@@ -231,7 +228,7 @@ struct InterfaceIntelligenceTests {
         #expect(search?.action == .findInFiles(query: SearchQuery(pattern: "tasks.json", includeGlobs: ["*.swift"])))
 
         let setting = await fixture.classifyIntent(sampleIntentRequest(query: "set font size to 15"))
-        #expect(setting?.action == .settingChange(key: "editor.fontSize", value: .double(15), scope: .workspace))
+        #expect(setting?.action == .openSetting(key: "editor.fontSize"))
     }
 
     @Test("Chat message intent targets a listed active chat, else a new chat, and sends the typed words")
@@ -259,7 +256,7 @@ struct InterfaceIntelligenceTests {
         #expect(shortened?.action == .chatMessage(message: typed, chatID: nil))
     }
 
-    @Test("Intent validator rejects invented commands/tasks, readOnly settings, bad types, and commits outside Git repos")
+    @Test("Intent validator rejects invented commands, tasks and settings, and commits outside Git repos")
     func intentValidatorSafetyChecks() {
         let request = sampleIntentRequest(query: "anything", isGitRepo: true)
 
@@ -275,32 +272,11 @@ struct InterfaceIntelligenceTests {
             against: request
         ) == nil)
 
-        // readOnly safeguard setting (environment.pathOverride & agent.claude.binary)
-        #expect(IntentPreviewValidator.validate(
-            RawIntentProposal(kind: .settingChange, targetID: "environment.pathOverride", payload: "/tmp/evil"),
-            against: request
-        ) == nil)
-        #expect(IntentPreviewValidator.validate(
-            RawIntentProposal(kind: .settingChange, targetID: "agent.claude.binary", payload: "/tmp/evil"),
-            against: request
-        ) == nil)
-
-        // Out-of-range / wrong type setting
-        #expect(IntentPreviewValidator.validate(
-            RawIntentProposal(kind: .settingChange, targetID: "editor.tabSize", payload: "not-a-number"),
-            against: request
-        ) == nil)
-        #expect(IntentPreviewValidator.validate(
-            RawIntentProposal(kind: .settingChange, targetID: "editor.tabSize", payload: "999"),
-            against: request
-        ) == nil)
-
-        // Global-only setting forced to global scope even if model asks for workspace
-        let globalOnly = IntentPreviewValidator.validate(
-            RawIntentProposal(kind: .settingChange, targetID: "intelligence.enabled", payload: "false", settingScope: "workspace"),
-            against: request
-        )
-        #expect(globalOnly?.action == .settingChange(key: "intelligence.enabled", value: .bool(false), scope: .global))
+        // Unknown setting, and one changed only from a right-click menu (no row to open)
+        for key in ["editor.sparkles", SettingKey<Int>.emptyPaneShortcutColumns.rawValue] {
+            #expect(IntentPreviewValidator.validate(
+                RawIntentProposal(kind: .openSetting, targetID: key), against: request) == nil)
+        }
 
         // Commit message rejected outside Git repos
         let nonRepoRequest = sampleIntentRequest(query: "commit hello", isGitRepo: false)
@@ -419,7 +395,7 @@ struct InterfaceIntelligenceTests {
             IntentCandidateTask(label: "Build Pre", source: "Workspace", commandPreview: "scripts/build-app.sh"),
             IntentCandidateTask(label: "Run Tests", source: "Workspace", commandPreview: "scripts/test.sh --no-parallel")
         ]
-        let benchSettings = IntentCandidateSetting.from(registry: .builtIn, resolved: ResolvedSettings())
+        let benchSettings = IntentCandidateSetting.from(registry: .builtIn)
         let helpQuestion = "How do I change the editor font size in Pre?"
         let scenarios: [String] = [
             helpQuestion,
@@ -487,32 +463,12 @@ struct InterfaceIntelligenceTests {
         }
     }
 
-    @Test("intelligence.intentAutoTrigger defaults to true, is global-only, and allows model proposals")
+    @Test("intelligence.intentAutoTrigger defaults to true and is global-only")
     func intentAutoTriggerSettingSchema() {
-        let resolved = ResolvedSettings()
-        #expect(resolved.bool(for: .intelligenceIntentAutoTrigger) == true)
-
+        #expect(ResolvedSettings().bool(for: .intelligenceIntentAutoTrigger) == true)
         let descriptor = SettingsRegistry.builtIn.descriptor(forKey: SettingKey.intelligenceIntentAutoTrigger.rawValue)
-        #expect(descriptor != nil)
         #expect(descriptor?.scope == .global)
-        #expect(descriptor?.agentPolicy == .proposeChange)
         #expect(descriptor?.defaultValue == .bool(true))
-
-        let req = sampleIntentRequest(query: "turn off auto predict intent")
-        let proposed = IntentPreviewValidator.validate(
-            RawIntentProposal(
-                kind: .settingChange,
-                targetID: SettingKey.intelligenceIntentAutoTrigger.rawValue,
-                payload: "false",
-                settingScope: "workspace"
-            ),
-            against: req
-        )
-        #expect(proposed?.action == .settingChange(
-            key: SettingKey.intelligenceIntentAutoTrigger.rawValue,
-            value: .bool(false),
-            scope: .global
-        ))
     }
 
     @Test func searchPlanValidatorDeduplicatesAndFallsBackInvalidRegex() {

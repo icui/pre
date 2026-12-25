@@ -12,15 +12,7 @@ final class AppEnvironmentStore: ObservableObject {
     let inheritedPath: String = ProcessInfo.processInfo.environment["PATH"] ?? ""
 
     @Published private(set) var shellEnvironment: ShellEnvironment?
-    @Published var pathOverride: String {
-        didSet {
-            guard pathOverride != oldValue else { return }
-            if !isSyncingFromSettings {
-                SettingsManager.shared.setGlobal(.string(pathOverride), forKey: SettingKey.environmentPathOverride.rawValue)
-            }
-            scheduleToolRefresh()
-        }
-    }
+    @Published private(set) var pathOverride: String
     @Published private(set) var resolvedTools: [ResolvedTool] = []
     @Published private(set) var isCapturingShell = false
     @Published private(set) var isCheckingTools = false
@@ -29,7 +21,6 @@ final class AppEnvironmentStore: ObservableObject {
     private var debounceTask: Task<Void, Never>?
     private var toolProbeTask: Task<Void, Never>?
     private var toolProbeGeneration = 0
-    private var isSyncingFromSettings = false
     private var lastAgentBinaries: [AgentProvider: String] = [:]
     private var subscriptions = Set<AnyCancellable>()
 
@@ -60,9 +51,7 @@ final class AppEnvironmentStore: ObservableObject {
 
         var needsRefresh = false
         if nextPath != pathOverride {
-            isSyncingFromSettings = true
             pathOverride = nextPath
-            isSyncingFromSettings = false
             needsRefresh = true
         }
         if nextBinaries != lastAgentBinaries {
@@ -137,11 +126,6 @@ final class AppEnvironmentStore: ObservableObject {
             self.resolvedTools = results
             self.isCheckingTools = false
         }
-    }
-
-    func clearPathOverride() {
-        pathOverride = ""
-        refreshTools()
     }
 
     /// Cancels in-flight login-shell capture and tool version probe tasks (e.g. during app quit)

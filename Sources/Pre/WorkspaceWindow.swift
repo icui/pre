@@ -2377,14 +2377,13 @@ final class WorkspaceWindowModel: ObservableObject {
 
     /// Opens Settings at Hosts.
     func showHostSettings() {
-        settingsViewState.searchQuery = ""
-        settingsViewState.selectedCategory = .hosts
+        settingsViewState.show(.hosts)
         showSettings(scope: .global)
     }
 
     /// Pre › Settings… (`⌘,`): opens Settings inside this window as a dynamic smart entry,
     /// opened where Utilities entries open (or focusing its existing docked pane if already open).
-    /// Passing `focusKey` scrolls to and highlights that setting (hook for Step 16 AFM3).
+    /// Passing `focusKey` scrolls to and highlights that setting.
     func showSettings(focusKey: String? = nil, scope: SettingsLayerKind? = nil, asPopup: Bool? = nil) {
         if let scope {
             settingsViewState.scope = (scope == .workspace && mainFolder == nil) ? .global : scope

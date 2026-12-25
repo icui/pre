@@ -166,7 +166,7 @@ struct CloneRepositoryView: View {
     }
 }
 
-/// Settings › Git Credentials: servers with a saved user name and token, each removable.
+/// Settings › Git: servers with a saved user name and token, each removable.
 struct GitCredentialsSection: View {
     @State private var entries: [(key: String, user: String)] = []
     @State private var error: String?

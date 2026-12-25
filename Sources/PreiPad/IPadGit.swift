@@ -154,7 +154,7 @@ extension IPadModel: GitChangesModel {
             let name = configName.isEmpty ? fallbackName : configName
             let email = configEmail.isEmpty ? fallbackEmail : configEmail
             guard !name.isEmpty, !email.isEmpty else {
-                throw GitServiceError.failed("Set your Git name and email in Settings before committing.")
+                throw GitServiceError.failed("Set your author name and email in Settings › Git before committing.")
             }
             return GitSignature(name: name, email: email)
         }, credentials: gitCredentials, ssh: Self.gitSSH)

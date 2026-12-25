@@ -59,69 +59,37 @@ final class IPadHostBackend: HostBackend {
     var hostKeyHint: String { "on the host: cat /etc/ssh/ssh_host_*_key.pub | ssh-keygen -lf -" }
 }
 
-/// Hosts on the iPad: this iPad's key, the shared host sections and adding a host.
-struct HostsView: View {
-    @ObservedObject var model: HostsModel
-    /// Opens Add Host right away.
-    let startsAdding: Bool
-    let added: (ExecutionHostProfile) -> Void
-    @Environment(\.dismiss) private var dismiss
-    @State private var isAdding = false
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                HostsSections(model: model, explanation: "Choose a project’s host with the host button in its toolbar. Pre connects over SSH with this iPad’s key and installs Pre Server there if needed.")
-                    .listRowBackground(PaneColors.cardBackground)
-                Section {
-                    Button("Add Host…", systemImage: "plus") { isAdding = true }
-                        .accessibilityIdentifier("PreAddHostButton")
-                } footer: {
-                    Text("Enter the host's address, user and port. The iPad reads no SSH configuration, so SSH aliases and jump hosts from a Mac don't apply; it signs in with this iPad's key only.")
-                }
-                .listRowBackground(PaneColors.cardBackground)
-                DeviceKeySection(footer: "Add this line to ~/.ssh/authorized_keys on each host. The private key was made on this iPad and stays in its Keychain; it is never copied or synced.")
-                    .listRowBackground(PaneColors.cardBackground)
-            }
-            .scrollContentBackground(.hidden)
-            .background(PaneColors.canvasBackground)
-            .navigationTitle("Hosts")
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
-            }
-            .sheet(isPresented: $isAdding) {
-                AddHostSheet {
-                    model.add($0)
-                    added($0)
-                }
-            }
-            .onAppear { if startsAdding { isAdding = true } }
-        }
-    }
-}
-
 /// This iPad's public key with a copy button, made first when there is none.
 struct DeviceKeySection: View {
+    /// Scroll target for Settings › Git's link.
+    static let rowID = "hosts.deviceKey"
     let footer: String
+    var isHighlighted = false
     @State private var key: SSHClientKey?
     @State private var keyError: String?
 
     var body: some View {
         Section {
-            if let key {
-                LabeledContent("Fingerprint") {
-                    Text(key.fingerprint).font(.caption.monospaced()).textSelection(.enabled)
+            // One row whatever has loaded, so a link can scroll to it.
+            Group {
+                if let key {
+                    LabeledContent("Fingerprint") {
+                        Text(key.fingerprint).font(.caption.monospaced()).textSelection(.enabled)
+                    }
+                } else if let keyError {
+                    Text(keyError).foregroundStyle(.red)
+                } else {
+                    ProgressView()
                 }
+            }
+            .settingRowHighlight(key: Self.rowID, highlightedKey: isHighlighted ? Self.rowID : nil)
+            if let key {
                 Text(key.authorizedLine)
                     .font(.caption.monospaced())
                     .textSelection(.enabled)
                 Button("Copy Public Key", systemImage: "doc.on.doc") {
                     UIPasteboard.general.string = key.authorizedLine
                 }
-            } else if let keyError {
-                Text(keyError).foregroundStyle(.red)
-            } else {
-                ProgressView()
             }
         } header: {
             Text("This iPad's SSH Key")
@@ -144,7 +112,7 @@ extension KnownHostsFile {
     static let trusted = KnownHostsFile(url: ExecutionHostList.trustedKeysURL(in: .applicationSupportDirectory))
 }
 
-private struct AddHostSheet: View {
+struct AddHostSheet: View {
     let add: (ExecutionHostProfile) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var name = ""

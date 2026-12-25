@@ -22,25 +22,6 @@ extension View {
     }
 }
 
-/// A SwiftUI `TextField` drawn like `PaneInputField` (plain field on `paneInputSurface`, tint
-/// border while focused). Use it instead of `.roundedBorder`, whose own fill doesn't match cards.
-private struct PaneTextFieldStyle: ViewModifier {
-    @FocusState private var isFocused: Bool
-
-    func body(content: Content) -> some View {
-        content
-            .textFieldStyle(.plain)
-            .focused($isFocused)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 5)
-            .paneInputSurface(isFocused: isFocused, cornerRadius: 6)
-    }
-}
-
-extension View {
-    func paneTextField() -> some View { modifier(PaneTextFieldStyle()) }
-}
-
 @MainActor
 private final class PaneInputFocusState: ObservableObject {
     @Published var isFocused = false

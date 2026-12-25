@@ -1518,7 +1518,7 @@ private struct EntryContent: View {
             case .diff, .commit:
                 IPadGitDiffView(entry: entry)
             case .settings:
-                WorkspaceSettings()
+                IPadSettingsView()
             case .help:
                 GuideView(library: model.guide)
             case .build:

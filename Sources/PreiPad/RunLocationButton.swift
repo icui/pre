@@ -15,7 +15,7 @@ struct IPadRunLocationMenu: View {
                 choose: { if let host = $0 { model.chooseRunHost(host.id) } },
                 syncNow: { model.syncNow(on: $0, showingChanges: $1) },
                 reviewFiles: { model.reviewFilesNotSent(to: $0) },
-                addHost: { model.showHosts(adding: true) },
+                addHost: { model.addRunHost() },
                 manageHosts: { model.showHosts() }))
         }
     }

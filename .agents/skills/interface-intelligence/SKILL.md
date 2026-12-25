@@ -22,24 +22,24 @@ Put every decision behind the interface-intelligence protocol in `EditorCore`, w
 - `PrivateCloudComputeLanguageModel` (macOS 27+) is off-device and out of scope: no workspace content leaves the Mac for interface decisions.
 - **Guided generation without Swift macros**: use `DynamicGenerationSchema` + `GenerationSchema(root:dependencies:)` + `GeneratedContent` (macOS 26.0+, zero compiler macros, avoids CLT SwiftPM macro plugin issues) with `GenerationOptions(samplingMode: .greedy, maximumResponseTokens: ...)`.
 - **`GenerationSchema` dependency gotcha**: never pass inline nested `DynamicGenerationSchema` objects in `dependencies:`; `GenerationSchema` throws `"<Root> contains two or more types named <Nested>"`. Pass `dependencies: []` when child schemas are embedded inline, and only pass schemas in `dependencies:` when referenced via `DynamicGenerationSchema(referenceTo:)`.
-- **Prompt layout for 3B models**: place `User input: "..."` at the **end** of the prompt (after compact tasks/commands/settings lists capped to ≤10 tasks, ≤16 commands, ≤12 settings on 8192 tokens; tighter on 4096). Validate all target IDs, task labels, and `SettingsRegistry` keys (`agentPolicy == .proposeChange` only) strictly before showing any preview.
+- **Prompt layout for 3B models**: place `User input: "..."` at the **end** of the prompt (after compact tasks/commands/settings lists capped to ≤10 tasks, ≤16 commands, ≤12 settings on 8192 tokens; tighter on 4096). Validate all target IDs, task labels, and `SettingsRegistry` keys strictly before showing any preview.
 - **Slot-number enums for selection**: map candidate IDs (such as chat context candidates) to compact `"1"..."N"` strings in `DynamicGenerationSchema(anyOf: slots)` so guided decoding stays fast and immune to long paths or special characters.
 
 ## Live benchmark results (`PRE_LIVE_AFM3=1 scripts/test.sh --no-parallel --filter liveAFM3ScenarioBenchmark`)
 
 Measured on **AFM 3 Core Advanced (8192 tokens)** with `samplingMode: .greedy`:
 
-- **Prewarming + compact schema**: prewarm single-shot `LanguageModelSession` pools (`prewarm(promptPrefix:)` with static instructions + workspace prefix, consumed once per call so `transcript` stays single-turn) when the unified input box opens (`prewarmIntentClassifier`) and when Find in Files opens/focuses (`prewarmSearchProposal`, placing `Question:` after the stable workspace prefix). Compacting `classifyIntent` to 5 fields (`kind`, `targetID`, `payload`, `includeGlob`, `settingScope`) while letting `IntentPreviewValidator` synthesize crisp deterministic reasons cuts intent latency from `1640–2007 ms` down to **`1225–1505 ms`** (`10/10` accurate).
+- **Prewarming + compact schema**: prewarm single-shot `LanguageModelSession` pools (`prewarm(promptPrefix:)` with static instructions + workspace prefix, consumed once per call so `transcript` stays single-turn) when the unified input box opens (`prewarmIntentClassifier`) and when Find in Files opens/focuses (`prewarmSearchProposal`, placing `Question:` after the stable workspace prefix). Compacting `classifyIntent` to 4 fields (`kind`, `targetID`, `payload`, `includeGlob`) while letting `IntentPreviewValidator` synthesize crisp deterministic reasons cuts intent latency from `1640–2007 ms` down to **`1225–1505 ms`** (`10/10` accurate).
 - **Unified input Intent Preview** (`10/10` scenarios accurate, **`1225–1505 ms`** prewarmed + compact schema; previously `1640–2007 ms` cold):
   - `"build the app"` → `task("Build Pre")` (`1985 ms`)
   - `"run the test suite"` → `task("Run Tests")` (`1917 ms`)
-  - `"make font size 15"` → `settingChange("editor.fontSize", 15, workspace)` (`1874 ms`)
-  - `"turn on word wrap"` → `settingChange("editor.wordWrap", true, workspace)` (`1858 ms`)
+  - `"make font size 15"` → `openSetting("editor.fontSize")` (`1397 ms`)
+  - `"turn on word wrap"` → `openSetting("editor.wordWrap")` (`1299 ms`)
   - `"commit fix sidebar ranking"` → `commitMessage("fix sidebar ranking")` (`1918 ms`)
   - `"where do we parse tasks.json"` → `findInFiles("tasks.json")` (`2007 ms`)
   - `"list files in terminal"` → `terminalCommand("ls -la")` (`1817 ms`)
   - `"open settings"` → `command("settings", "Settings…")` (`1685 ms`)
-  - `"set claude cli path to /usr/local/bin/claude"` → `nil` (`readOnly` setting blocked, `1640 ms`)
+  - `"set claude cli path to /usr/local/bin/claude"` → `nil` (rejected, `1640 ms`)
   - `"hello there"` → `nil` (ambiguous rejected, `1673 ms`)
 - **Chat message target (Step 17)**: rule 7 `chatMessage` (questions or requests for explanation no other rule performs), `targetID` = exact title from a `Chats:` list of up to 6 active chats (in the per-call prompt, not the warm prefix), else new chat. The validator always sends the typed text (the model once shortened "what does ChatPromptBuilder reserve for history" to "ChatPromptBuilder") and an unknown title falls back to a new chat. Live on this repo all 10 scenarios above kept their kinds; "explain how chat profiles are stored" → new chat, "in the explain how chat profiles are stored chat, ask which scope wins" → that chat. "run the test suite" picks "Build Pre" when the test task is named "Test EditorCore" (pre-existing). `PreIntelligenceDebug` NSLog lines didn't show in `log show` this time; read the suggestion row through the AX tree instead (row value starts with "Suggested action:").
 - **Find in Files multi-filter search plan (Step 25)**:
@@ -53,6 +53,10 @@ Measured on **AFM 3 Core Advanced (8192 tokens)** with `samplingMode: .greedy`:
   - **Git scope guard**: the model reads "files changed on disk" as `gitScope: modified` and finds nothing; `validatePlan` keeps a Git scope only when the question has a Git cue (`asksAboutGitChanges`).
 - **Removed low-value surfaces (2026-12-04, 2026-12-07)**: `refineSearch` ("Dig Deeper": a single-shot re-plan from question-ranked paths when a plan returned ≤1 file; right file in top 5 for 1/8 and 0/2 misses, the model mostly repeated its earlier clauses), AFM3 `rankSidebar` (redundant over `CuratedSidebarRanker`, which already scores the exact same signals synchronously; cost ~1.3 s per context change), and `reorderSearchResults` (Find in Files result-file reordering: ~1.6–1.75 s over only the top 10–16 files to promote implementation files above tests/docs, causing async list jumpiness; replaced by deterministic code→tests→docs and non-comment ranking in `WorkspaceSearchEngine.runSearchPlan`) were removed. Don't re-add them without a new measurement that beats these. `suggestSidebarExtras` stays and is cached in `IntelligenceDecisionCache`.
 - **Chat Context Picker suggestions (Step 25)**: `suggestChatContext` uses slot-number enums (`"1"..."N"`, bounded to 18 candidates on 8192 tokens / 10 on 4096, `maximumResponseTokens: 180`), validated by `ChatContextSuggestionValidator` (up to 3 real candidates, never invents files, attaches only on click). File candidates are the focused editor file plus `WorkspaceNameIndex.rankedFiles(for: draft)`, listed before outputs and skills so the 18-candidate cut doesn't drop them; build candidates say whether the run failed. Live (`--filter groundedChatContextBenchmark`, the 18 questions as drafts): right file among 10 candidates 18/18 (14/18 with the old path-word ranking), suggested by the model 17/18 (13/18).
+
+## Settings requests
+
+The model only finds a setting: `openSetting` carries a registry key, and confirming calls `showSettings(focusKey:)`, which opens and highlights the row. It never proposes a value or scope, and nothing writes settings for it.
 
 ## Sidebar row limits and extra entries
 

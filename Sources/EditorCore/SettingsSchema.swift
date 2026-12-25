@@ -32,17 +32,6 @@ public enum SettingScope: String, CaseIterable, Equatable, Hashable, Sendable {
     }
 }
 
-/// Governs how coding agents may interact with a setting (DESIGN.md §Human in the loop).
-public enum SettingAgentPolicy: String, Equatable, Hashable, Sendable {
-    /// Agents may inspect the schema and effective value, but may never propose or apply edits.
-    /// Used for executable paths, `PATH` overrides, and permission/sandbox safeguards.
-    case readOnly
-
-    /// Agents may read the value and propose a change for explicit human confirmation.
-    /// Agents never silently write settings without user approval.
-    case proposeChange
-}
-
 /// Extensible UI/schema grouping for settings. Future steps (keybindings, terminal, tasks,
 /// find) can define new sections without changing core storage or UI plumbing.
 public struct SettingSection: Equatable, Hashable, Sendable {
@@ -176,7 +165,7 @@ public struct SettingsValidationError: Error, Equatable, Sendable {
 }
 
 /// Single-source-of-truth schema entry shared by the Settings UI, JSON file validation,
-/// JSON Schema export, and future agent inspection/proposals.
+/// and JSON Schema export.
 public struct SettingDescriptor: Equatable, Hashable, Sendable, Identifiable {
     public var id: String { key }
 
@@ -187,7 +176,6 @@ public struct SettingDescriptor: Equatable, Hashable, Sendable, Identifiable {
     public let valueType: SettingValueType
     public let defaultValue: SettingValue
     public let scope: SettingScope
-    public let agentPolicy: SettingAgentPolicy
     public let placeholder: String?
 
     public init(
@@ -198,7 +186,6 @@ public struct SettingDescriptor: Equatable, Hashable, Sendable, Identifiable {
         valueType: SettingValueType,
         defaultValue: SettingValue,
         scope: SettingScope,
-        agentPolicy: SettingAgentPolicy = .proposeChange,
         placeholder: String? = nil
     ) {
         self.key = key
@@ -208,9 +195,19 @@ public struct SettingDescriptor: Equatable, Hashable, Sendable, Identifiable {
         self.valueType = valueType
         self.defaultValue = defaultValue
         self.scope = scope
-        self.agentPolicy = agentPolicy
         self.placeholder = placeholder
     }
+
+    /// Changed from right-click menus, with no row in Settings.
+    public var isMenuOnly: Bool { Self.menuOnlyKeys.contains(key) }
+
+    private static let menuOnlyKeys: Set<String> = [
+        SettingKey<[String]>.emptyPaneShortcuts.rawValue,
+        SettingKey<Int>.emptyPaneShortcutColumns.rawValue,
+        SettingKey<[String]>.emptyPanePinnedFolders.rawValue,
+        SettingKey<[String]>.titlebarHiddenItems.rawValue,
+        SettingKey<[String]>.paneHeaderHiddenItems.rawValue
+    ]
 
     /// Formats a value using enum labels where available.
     public func format(_ value: SettingValue) -> String {
@@ -361,7 +358,7 @@ public struct SettingsRegistry: Equatable, Sendable {
     }
 
     /// Exports this registry as a Draft 2020-12 JSON Schema, including top-level properties,
-    /// scope/agent-policy metadata, and `patternProperties` for `"[language]"` override blocks.
+    /// scope metadata, and `patternProperties` for `"[language]"` override blocks.
     public func exportJSONSchema(title: String = "Pre Settings") throws -> Data {
         var topProperties: [String: SettingValue] = [
             "$schema": .object([
@@ -399,8 +396,7 @@ public struct SettingsRegistry: Equatable, Sendable {
         var obj: [String: SettingValue] = [
             "description": .string(descriptor.description),
             "default": descriptor.defaultValue,
-            "x-pre-scope": .string(descriptor.scope.rawValue),
-            "x-pre-agentPolicy": .string(descriptor.agentPolicy.rawValue)
+            "x-pre-scope": .string(descriptor.scope.rawValue)
         ]
 
         switch descriptor.valueType {
@@ -437,8 +433,7 @@ public struct SettingsRegistry: Equatable, Sendable {
         SettingDescriptor(
             key: "commands.keybindings", title: "Keyboard Shortcuts",
             description: "A list of {\"key\": \"cmd+shift+j\", \"command\": \"home\", \"when\": \"editor\"}; \"-home\" removes home's shortcut. when is a scope (global, editor, terminal, inputBox, sidebar, explorer, find, changes, settings); the more specific scope wins, and yours beat the built-in ones.",
-            section: .keyboard, valueType: .objectList, defaultValue: .array([]), scope: .global,
-            agentPolicy: .proposeChange
+            section: .keyboard, valueType: .objectList, defaultValue: .array([]), scope: .global
         ),
         SettingDescriptor(
             key: SettingKey.terminalOptionAsMeta.rawValue,
@@ -447,14 +442,13 @@ public struct SettingsRegistry: Equatable, Sendable {
             section: .keyboard,
             valueType: .bool,
             defaultValue: .bool(false),
-            scope: .global,
-            agentPolicy: .proposeChange
+            scope: .global
         ),
         SettingDescriptor(
             key: SettingKey.terminalHistoryLimit.rawValue, title: "Closed Terminals to Keep",
             description: "Maximum number of archived terminals per workspace. Zero clears history and disables recording.",
             section: .environment, valueType: .int(min: 0, max: 100), defaultValue: .int(20),
-            scope: .global, agentPolicy: .proposeChange
+            scope: .global
         ),
         // MARK: Editor
         SettingDescriptor(
@@ -464,8 +458,7 @@ public struct SettingsRegistry: Equatable, Sendable {
             section: .editor,
             valueType: .string,
             defaultValue: .string(""),
-            scope: .workspace,
-            agentPolicy: .proposeChange
+            scope: .workspace
         ),
         SettingDescriptor(
             key: SettingKey.editorFontFamily.rawValue,
@@ -475,7 +468,6 @@ public struct SettingsRegistry: Equatable, Sendable {
             valueType: .string,
             defaultValue: .string(""),
             scope: .language,
-            agentPolicy: .proposeChange,
             placeholder: "System Monospaced"
         ),
         SettingDescriptor(
@@ -485,8 +477,7 @@ public struct SettingsRegistry: Equatable, Sendable {
             section: .editor,
             valueType: .double(min: 8, max: 72),
             defaultValue: .double(13),
-            scope: .language,
-            agentPolicy: .proposeChange
+            scope: .language
         ),
         SettingDescriptor(
             key: SettingKey.editorTabSize.rawValue,
@@ -495,8 +486,7 @@ public struct SettingsRegistry: Equatable, Sendable {
             section: .editor,
             valueType: .int(min: 1, max: 16),
             defaultValue: .int(4),
-            scope: .language,
-            agentPolicy: .proposeChange
+            scope: .language
         ),
         SettingDescriptor(
             key: SettingKey.editorInsertSpaces.rawValue,
@@ -505,8 +495,7 @@ public struct SettingsRegistry: Equatable, Sendable {
             section: .editor,
             valueType: .bool,
             defaultValue: .bool(true),
-            scope: .language,
-            agentPolicy: .proposeChange
+            scope: .language
         ),
         SettingDescriptor(
             key: SettingKey.editorDetectIndentation.rawValue,
@@ -515,8 +504,7 @@ public struct SettingsRegistry: Equatable, Sendable {
             section: .editor,
             valueType: .bool,
             defaultValue: .bool(true),
-            scope: .language,
-            agentPolicy: .proposeChange
+            scope: .language
         ),
         SettingDescriptor(
             key: SettingKey.editorWordWrap.rawValue,
@@ -525,8 +513,7 @@ public struct SettingsRegistry: Equatable, Sendable {
             section: .editor,
             valueType: .bool,
             defaultValue: .bool(false),
-            scope: .language,
-            agentPolicy: .proposeChange
+            scope: .language
         ),
         SettingDescriptor(
             key: SettingKey.editorLineNumbers.rawValue,
@@ -535,8 +522,7 @@ public struct SettingsRegistry: Equatable, Sendable {
             section: .editor,
             valueType: .bool,
             defaultValue: .bool(true),
-            scope: .language,
-            agentPolicy: .proposeChange
+            scope: .language
         ),
         SettingDescriptor(
             key: SettingKey.editorDiffLayout.rawValue,
@@ -548,77 +534,76 @@ public struct SettingsRegistry: Equatable, Sendable {
                 SettingEnumOption(value: "unified", label: "Unified")
             ]),
             defaultValue: .string("split"),
-            scope: .workspace,
-            agentPolicy: .proposeChange
+            scope: .workspace
         ),
 
         SettingDescriptor(key: SettingKey.sidebarFileLimit.rawValue, title: "Visible Recent Files",
             description: "How many closed unpinned files appear in the sidebar (open panes and unsaved files always appear). Other recent files remain searchable.",
             section: .sidebar, valueType: .int(min: -1, max: 20), defaultValue: .int(8),
-            scope: .workspace, agentPolicy: .proposeChange),
+            scope: .workspace),
         SettingDescriptor(key: SettingKey.sidebarFolderLimit.rawValue, title: "Visible Recent Folders",
             description: "How many closed unpinned folders appear in the sidebar (open panes always appear). Other recent folders remain searchable.",
             section: .sidebar, valueType: .int(min: -1, max: 20), defaultValue: .int(3),
-            scope: .workspace, agentPolicy: .proposeChange),
+            scope: .workspace),
         SettingDescriptor(key: SettingKey.sidebarHistoryLimit.rawValue, title: "Visible Past Terminals",
             description: "How many closed archived terminals appear in the sidebar (open panes always appear). Search all retained terminals in the unified input.",
             section: .sidebar, valueType: .int(min: -1, max: 100), defaultValue: .int(1),
-            scope: .workspace, agentPolicy: .proposeChange),
+            scope: .workspace),
         SettingDescriptor(key: SettingKey.sidebarCommitLimit.rawValue, title: "Visible Recent Commits",
             description: "How many closed recent commits appear in the sidebar (open panes always appear). Search the latest \(SettingKey.loadedCommitCount) in the unified input.",
             section: .sidebar, valueType: .int(min: 0, max: SettingKey.loadedCommitCount), defaultValue: .int(3),
-            scope: .workspace, agentPolicy: .proposeChange),
+            scope: .workspace),
         SettingDescriptor(key: SettingKey.sidebarChatLimit.rawValue, title: "Visible Past Chats",
             description: "How many closed finished chats appear in the sidebar (open panes always appear). Search all past chats in the unified input.",
             section: .sidebar, valueType: .int(min: -1, max: 100), defaultValue: .int(3),
-            scope: .workspace, agentPolicy: .proposeChange),
+            scope: .workspace),
         SettingDescriptor(key: SettingKey.sidebarSuggestExtras.rawValue, title: "Suggest One Extra Entry per Group",
             description: "Uses the on-device model to show one more entry in a limited group when it relates to your current work. Hover the entry to see why.",
             section: .sidebar, valueType: .bool, defaultValue: .bool(true),
-            scope: .workspace, agentPolicy: .proposeChange),
+            scope: .workspace),
         SettingDescriptor(key: SettingKey.utilitiesOpenAsPopups.rawValue, title: "Open Utilities as Popups",
             description: "Find in Files, Settings, and Help open as popups. Turn off to open them in panes.",
             section: .workspace, valueType: .bool, defaultValue: .bool(true),
-            scope: .workspace, agentPolicy: .proposeChange),
+            scope: .workspace),
         SettingDescriptor(key: SettingKey.commandBarOpensPopups.rawValue, title: "Open Command Bar Items as Popups",
             description: "Files, folders, and sidebar entries chosen in the command bar (⌘L) open as popups instead of panes. Entries already in a pane are focused there.",
             section: .workspace, valueType: .bool, defaultValue: .bool(false),
-            scope: .workspace, agentPolicy: .proposeChange),
+            scope: .workspace),
         SettingDescriptor(key: SettingKey.sidebarOrder.rawValue, title: "Dynamic Entry Order",
             description: "Order the sidebar entries below the divider.",
             section: .sidebar, valueType: .enumeration(DynamicSidebarMode.allCases.map {
                 SettingEnumOption(value: $0.rawValue, label: $0.title)
-            }), defaultValue: .string(DynamicSidebarMode.groups.rawValue), scope: .workspace, agentPolicy: .proposeChange),
+            }), defaultValue: .string(DynamicSidebarMode.groups.rawValue), scope: .workspace),
         SettingDescriptor(key: SettingKey.sidebarGroupOrder.rawValue, title: "Custom Group Order",
             description: "Move dynamic groups up or down in Custom Group Order mode.",
             section: .sidebar, valueType: .stringArray,
             defaultValue: .array(DynamicSidebarGroup.allCases.map { .string($0.rawValue) }),
-            scope: .workspace, agentPolicy: .proposeChange),
+            scope: .workspace),
 
         // MARK: Workspace
         SettingDescriptor(key: SettingKey.emptyPaneShortcuts.rawValue, title: "Empty Pane Shortcuts",
             description: "Buttons shown in an empty pane slot: \(EmptyPaneShortcut.allCases.map(\.rawValue).joined(separator: ", ")).",
             section: .workspace, valueType: .stringArray,
             defaultValue: .array(EmptyPaneShortcut.defaults.map { .string($0.rawValue) }),
-            scope: .global, agentPolicy: .proposeChange),
+            scope: .global),
         SettingDescriptor(key: SettingKey.emptyPaneShortcutColumns.rawValue, title: "Shortcut Columns",
             description: "Maximum number of icon tile columns shown in an empty pane (\(EmptyPaneShortcut.columnRange.lowerBound)–\(EmptyPaneShortcut.columnRange.upperBound)).",
             section: .workspace, valueType: .int(min: EmptyPaneShortcut.columnRange.lowerBound, max: EmptyPaneShortcut.columnRange.upperBound),
             defaultValue: .int(EmptyPaneShortcut.defaultColumns),
-            scope: .global, agentPolicy: .proposeChange),
+            scope: .global),
         SettingDescriptor(key: SettingKey.emptyPanePinnedFolders.rawValue, title: "Pinned Folders",
             description: "Workspace folders pinned as shortcut tiles in an empty pane.",
             section: .workspace, valueType: .stringArray, defaultValue: .array([]),
-            scope: .workspace, agentPolicy: .proposeChange),
+            scope: .workspace),
         SettingDescriptor(key: SettingKey.titlebarHiddenItems.rawValue, title: "Hidden Title Bar Items",
             description: "Title bar items to hide: \(TitlebarItem.allCases.map(\.rawValue).joined(separator: ", ")). Right-click the title bar to change.",
             section: .workspace, valueType: .stringArray,
             defaultValue: .array(TitlebarItem.defaultHidden.map { .string($0.rawValue) }),
-            scope: .global, agentPolicy: .proposeChange),
+            scope: .global),
         SettingDescriptor(key: SettingKey.paneHeaderHiddenItems.rawValue, title: "Hidden Pane Header Items",
             description: "Pane and popup header controls to hide: \(PaneHeaderItem.allCases.map(\.rawValue).joined(separator: ", ")). Right-click a pane header to change.",
             section: .workspace, valueType: .stringArray, defaultValue: .array([]),
-            scope: .global, agentPolicy: .proposeChange),
+            scope: .global),
         SettingDescriptor(
             key: SettingKey.workspaceKeepPreOutOfGit.rawValue,
             title: "Keep .pre/ out of Git",
@@ -626,8 +611,7 @@ public struct SettingsRegistry: Equatable, Sendable {
             section: .workspace,
             valueType: .bool,
             defaultValue: .bool(true),
-            scope: .workspace,
-            agentPolicy: .proposeChange
+            scope: .workspace
         ),
         SettingDescriptor(
             key: SettingKey.workspaceDefaultBranch.rawValue,
@@ -637,7 +621,6 @@ public struct SettingsRegistry: Equatable, Sendable {
             valueType: .string,
             defaultValue: .string(""),
             scope: .workspace,
-            agentPolicy: .proposeChange,
             placeholder: "Auto (remote default)"
         ),
         SettingDescriptor(
@@ -648,7 +631,6 @@ public struct SettingsRegistry: Equatable, Sendable {
             valueType: .string,
             defaultValue: .string(""),
             scope: .workspace,
-            agentPolicy: .proposeChange,
             placeholder: ".pre/plan (or discovered)"
         ),
 
@@ -660,8 +642,7 @@ public struct SettingsRegistry: Equatable, Sendable {
             section: .intelligence,
             valueType: .bool,
             defaultValue: .bool(true),
-            scope: .global,
-            agentPolicy: .proposeChange
+            scope: .global
         ),
         SettingDescriptor(
             key: SettingKey.intelligenceIntentAutoTrigger.rawValue,
@@ -670,8 +651,7 @@ public struct SettingsRegistry: Equatable, Sendable {
             section: .intelligence,
             valueType: .bool,
             defaultValue: .bool(true),
-            scope: .global,
-            agentPolicy: .proposeChange
+            scope: .global
         ),
         SettingDescriptor(
             key: SettingKey.intelligenceAutoGenerateCommitMessage.rawValue,
@@ -680,8 +660,7 @@ public struct SettingsRegistry: Equatable, Sendable {
             section: .intelligence,
             valueType: .bool,
             defaultValue: .bool(true),
-            scope: .global,
-            agentPolicy: .proposeChange
+            scope: .global
         ),
         SettingDescriptor(
             key: SettingKey.intelligencePullRequestDrafter.rawValue,
@@ -692,8 +671,7 @@ public struct SettingsRegistry: Equatable, Sendable {
                 SettingEnumOption(value: $0.rawValue, label: $0.label)
             }),
             defaultValue: .string(PullRequestDrafter.onDevice.rawValue),
-            scope: .global,
-            agentPolicy: .readOnly
+            scope: .global
         ),
 
         // MARK: Environment
@@ -705,7 +683,6 @@ public struct SettingsRegistry: Equatable, Sendable {
             valueType: .string,
             defaultValue: .string(""),
             scope: .global,
-            agentPolicy: .readOnly,
             placeholder: "/opt/homebrew/bin:~/.local/bin"
         ),
 
@@ -721,8 +698,7 @@ public struct SettingsRegistry: Equatable, Sendable {
                 SettingEnumOption(value: "antigravity", label: "Antigravity")
             ]),
             defaultValue: .string("claude"),
-            scope: .workspace,
-            agentPolicy: .proposeChange
+            scope: .workspace
         ),
         SettingDescriptor(
             key: SettingKey.agentPermissionLevel.rawValue,
@@ -733,8 +709,7 @@ public struct SettingsRegistry: Equatable, Sendable {
                 SettingEnumOption(value: $0.rawValue, label: $0.displayName, description: $0.summary)
             }),
             defaultValue: .string(AgentPermissionLevel.ask.rawValue),
-            scope: .workspace,
-            agentPolicy: .readOnly
+            scope: .workspace
         ),
         SettingDescriptor(
             key: SettingKey.agentAutoArchiveMinimizedChats.rawValue,
@@ -745,14 +720,12 @@ public struct SettingsRegistry: Equatable, Sendable {
                 SettingEnumOption(value: $0.rawValue, label: $0.displayName)
             }),
             defaultValue: .string(ChatAutoArchiveDelay.off.rawValue),
-            scope: .workspace,
-            agentPolicy: .proposeChange
+            scope: .workspace
         ),
         SettingDescriptor(
             key: AgentProfile.settingKey, title: "Profiles",
             description: "Named agent accounts: a list of {\"name\": \"Acme\", \"folders\": [\"~/work\"], \"claudeConfigDir\": \"~/.claude-acme\", \"codexHome\": \"~/.codex-acme\", \"antigravityDir\": \"~/.gemini-acme\", \"environment\": {}}. A window whose main folder is inside one of a profile's folders runs its agents with that profile's config folders; the longest matching folder wins. Empty folders keep that agent's default account.",
-            section: .agents, valueType: .objectList, defaultValue: .array([]), scope: .global,
-            agentPolicy: .readOnly
+            section: .agents, valueType: .objectList, defaultValue: .array([]), scope: .global
         ),
         SettingDescriptor(
             key: SettingKey.agentClaudeBinary.rawValue,
@@ -762,7 +735,6 @@ public struct SettingsRegistry: Equatable, Sendable {
             valueType: .string,
             defaultValue: .string(""),
             scope: .global,
-            agentPolicy: .readOnly,
             placeholder: "Auto (from PATH)"
         ),
         SettingDescriptor(
@@ -773,7 +745,6 @@ public struct SettingsRegistry: Equatable, Sendable {
             valueType: .string,
             defaultValue: .string(""),
             scope: .workspace,
-            agentPolicy: .proposeChange,
             placeholder: "CLI default"
         ),
         SettingDescriptor(
@@ -783,8 +754,7 @@ public struct SettingsRegistry: Equatable, Sendable {
             section: .agents,
             valueType: .bool,
             defaultValue: .bool(true),
-            scope: .workspace,
-            agentPolicy: .readOnly
+            scope: .workspace
         ),
         SettingDescriptor(
             key: SettingKey.agentClaudeEffort.rawValue,
@@ -800,8 +770,7 @@ public struct SettingsRegistry: Equatable, Sendable {
                 SettingEnumOption(value: "max", label: "Max")
             ]),
             defaultValue: .string(""),
-            scope: .workspace,
-            agentPolicy: .proposeChange
+            scope: .workspace
         ),
         SettingDescriptor(
             key: SettingKey.agentClaudeIdleTimeoutMinutes.rawValue,
@@ -810,8 +779,7 @@ public struct SettingsRegistry: Equatable, Sendable {
             section: .agents,
             valueType: .int(min: 0, max: 1440),
             defaultValue: .int(15),
-            scope: .global,
-            agentPolicy: .proposeChange
+            scope: .global
         ),
         SettingDescriptor(
             key: SettingKey.agentCodexBinary.rawValue,
@@ -821,7 +789,6 @@ public struct SettingsRegistry: Equatable, Sendable {
             valueType: .string,
             defaultValue: .string(""),
             scope: .global,
-            agentPolicy: .readOnly,
             placeholder: "Auto (from PATH)"
         ),
         SettingDescriptor(
@@ -832,7 +799,6 @@ public struct SettingsRegistry: Equatable, Sendable {
             valueType: .string,
             defaultValue: .string(""),
             scope: .workspace,
-            agentPolicy: .proposeChange,
             placeholder: "CLI default"
         ),
         SettingDescriptor(
@@ -848,8 +814,7 @@ public struct SettingsRegistry: Equatable, Sendable {
                 SettingEnumOption(value: "xhigh", label: "Extra High")
             ]),
             defaultValue: .string(""),
-            scope: .workspace,
-            agentPolicy: .proposeChange
+            scope: .workspace
         ),
         SettingDescriptor(
             key: SettingKey.agentCodexSandbox.rawValue,
@@ -862,8 +827,7 @@ public struct SettingsRegistry: Equatable, Sendable {
                 SettingEnumOption(value: "danger-full-access", label: "Full Access")
             ]),
             defaultValue: .string("workspace-write"),
-            scope: .workspace,
-            agentPolicy: .readOnly
+            scope: .workspace
         ),
         SettingDescriptor(
             key: SettingKey.agentCodexProfile.rawValue,
@@ -873,7 +837,6 @@ public struct SettingsRegistry: Equatable, Sendable {
             valueType: .string,
             defaultValue: .string(""),
             scope: .workspace,
-            agentPolicy: .proposeChange,
             placeholder: "None"
         ),
         SettingDescriptor(
@@ -883,8 +846,7 @@ public struct SettingsRegistry: Equatable, Sendable {
             section: .agents,
             valueType: .int(min: 0, max: 1440),
             defaultValue: .int(0),
-            scope: .global,
-            agentPolicy: .proposeChange
+            scope: .global
         ),
         SettingDescriptor(
             key: SettingKey.agentAntigravityBinary.rawValue,
@@ -894,7 +856,6 @@ public struct SettingsRegistry: Equatable, Sendable {
             valueType: .string,
             defaultValue: .string(""),
             scope: .global,
-            agentPolicy: .readOnly,
             placeholder: "Auto (from PATH)"
         ),
         SettingDescriptor(
@@ -905,7 +866,6 @@ public struct SettingsRegistry: Equatable, Sendable {
             valueType: .string,
             defaultValue: .string(""),
             scope: .workspace,
-            agentPolicy: .proposeChange,
             placeholder: "CLI default"
         ),
         SettingDescriptor(
@@ -921,8 +881,7 @@ public struct SettingsRegistry: Equatable, Sendable {
                 SettingEnumOption(value: "xhigh", label: "Extra High")
             ]),
             defaultValue: .string(""),
-            scope: .workspace,
-            agentPolicy: .proposeChange
+            scope: .workspace
         ),
         SettingDescriptor(
             key: SettingKey.agentAntigravityIdleTimeoutMinutes.rawValue,
@@ -931,8 +890,7 @@ public struct SettingsRegistry: Equatable, Sendable {
             section: .agents,
             valueType: .int(min: 0, max: 1440),
             defaultValue: .int(0),
-            scope: .global,
-            agentPolicy: .proposeChange
+            scope: .global
         ),
         SettingDescriptor(
             key: SettingKey.agentVoiceEnabled.rawValue,
@@ -941,8 +899,7 @@ public struct SettingsRegistry: Equatable, Sendable {
             section: .agents,
             valueType: .bool,
             defaultValue: .bool(true),
-            scope: .global,
-            agentPolicy: .proposeChange
+            scope: .global
         ),
         SettingDescriptor(
             key: SettingKey.agentVoiceIdentifier.rawValue,
@@ -952,7 +909,6 @@ public struct SettingsRegistry: Equatable, Sendable {
             valueType: .string,
             defaultValue: .string(""),
             scope: .global,
-            agentPolicy: .proposeChange,
             placeholder: "System Default"
         ),
         SettingDescriptor(
@@ -962,8 +918,7 @@ public struct SettingsRegistry: Equatable, Sendable {
             section: .agents,
             valueType: .double(min: 0.5, max: 2.0),
             defaultValue: .double(1.0),
-            scope: .global,
-            agentPolicy: .proposeChange
+            scope: .global
         ),
         SettingDescriptor(
             key: SettingKey.agentVoiceSilenceSeconds.rawValue,
@@ -972,8 +927,7 @@ public struct SettingsRegistry: Equatable, Sendable {
             section: .agents,
             valueType: .double(min: 0.6, max: 4.0),
             defaultValue: .double(1.6),
-            scope: .global,
-            agentPolicy: .proposeChange
+            scope: .global
         )
     ])
 }

@@ -1,0 +1,119 @@
+#if os(iOS)
+import EditorCore
+import PreHostClient
+import PreHostUI
+import PreWorkspaceUI
+import SwiftUI
+
+extension SettingsCategoryID {
+    /// Author and saved sign-ins for the iPad's embedded Git; the Mac uses the person's own Git setup.
+    static let git = SettingsCategoryID(title: "Git", symbolName: "arrow.triangle.branch")
+}
+
+/// Settings on the iPad: the shared frame with the categories the iPad can use. Global settings only.
+struct IPadSettingsView: View {
+    @EnvironmentObject private var model: IPadModel
+    @EnvironmentObject private var hosts: HostsModel
+
+    var body: some View {
+        IPadSettingsContent(model: model, hosts: hosts, navigation: model.settingsNavigation)
+    }
+}
+
+private struct IPadSettingsContent: View {
+    @ObservedObject var model: IPadModel
+    @ObservedObject var hosts: HostsModel
+    @ObservedObject var navigation: SettingsNavigation
+
+    private static let toolbarKeywords = ["toolbar", "host button", "execution"]
+    private static let hostsKeywords = ["host", "hosts", "ssh", "execution", "server", "remote", "run on", "public key", "fingerprint"]
+    private static let gitKeywords = ["git", "author", "name", "email", "credentials", "token", "password", "ssh key"]
+
+    private var categories: [SettingsCategory] {
+        func settings(_ keys: [String]) -> [SettingDescriptor] { keys.compactMap(model.settings.registry.descriptor(forKey:)) }
+        return [
+            SettingsCategory(.general, settings: settings(PanesSettingsSection.keys), keywords: Self.toolbarKeywords),
+            SettingsCategory(.editor, settings: settings(DiffSettingsSection.keys)),
+            SettingsCategory(.hosts, keywords: Self.hostsKeywords),
+            SettingsCategory(.git, keywords: Self.gitKeywords)
+        ]
+    }
+
+    private func editContext(_ query: SettingsQuery = SettingsQuery()) -> SettingsEditContext {
+        SettingsEditContext(settings: model.settings, query: query, highlightedKey: navigation.highlightedKey,
+                            write: { model.set($1, to: $0) })
+    }
+
+    private var notice: SettingsNotice? {
+        let context = editContext()
+        guard context.isFileMalformed else { return nil }
+        return SettingsNotice(message: "Settings can’t be read. Editing controls are paused.", detail: context.diagnostics.first?.message)
+    }
+
+    var body: some View {
+        SettingsFrame(navigation: navigation, categories: categories, notice: notice) { text, _ in
+            TextField("Filter settings…", text: text)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .submitLabel(.done)
+                .accessibilityIdentifier("PreSettingsSearchField")
+        } content: { category, query in
+            sections(for: category, editContext(query))
+        }
+    }
+
+    @ViewBuilder
+    private func sections(for category: SettingsCategoryID, _ context: SettingsEditContext) -> some View {
+        switch category {
+        case .general:
+            PanesSettingsSection(context: context)
+            if context.query.matches(keywords: Self.toolbarKeywords) {
+                Section("Toolbar") {
+                    Toggle("Show Execution Host Button", isOn: Binding(
+                        get: { model.showsRunLocationButton },
+                        set: { model.setShowsRunLocationButton($0) }
+                    ))
+                }
+            }
+        case .editor:
+            DiffSettingsSection(context: context)
+        case .hosts:
+            HostsSections(model: hosts, explanation: "Choose a project’s host with the host button in its toolbar. Pre connects over SSH with this iPad’s key and installs Pre Server there if needed.")
+            Section {
+                Button("Add Host…", systemImage: "plus") { model.isAddingHost = true }
+                    .accessibilityIdentifier("PreAddHostButton")
+            } footer: {
+                Text("Enter the host's address, user and port. The iPad reads no SSH configuration, so SSH aliases and jump hosts from a Mac don't apply; it signs in with this iPad's key only.")
+            }
+            DeviceKeySection(footer: "Add this line to ~/.ssh/authorized_keys on each host. The private key was made on this iPad and stays in its Keychain; it is never copied or synced.",
+                             isHighlighted: navigation.highlightedKey == DeviceKeySection.rowID)
+        case .git:
+            Section {
+                TextField("Author Name", text: Binding(get: { model.gitAuthorName }, set: { model.gitAuthorName = $0 }))
+                    .textContentType(.name)
+                    .autocorrectionDisabled()
+                TextField("Author Email", text: Binding(get: { model.gitAuthorEmail }, set: { model.gitAuthorEmail = $0 }))
+                    .textContentType(.emailAddress)
+                    .keyboardType(.emailAddress)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+            } header: {
+                Text("Author")
+            } footer: {
+                Text("Used for the commits you make on this iPad.")
+            }
+            GitCredentialsSection()
+            Section {
+                Button("This iPad's SSH Key", systemImage: "key") {
+                    navigation.highlight(DeviceKeySection.rowID, in: .hosts)
+                }
+                .accessibilityIdentifier("PreShowDeviceKeyButton")
+            } footer: {
+                Text("SSH remotes sign in with the same key as hosts. It’s in Hosts.")
+            }
+        default:
+            EmptyView()
+        }
+    }
+}
+#endif

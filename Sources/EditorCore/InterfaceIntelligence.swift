@@ -458,68 +458,33 @@ public struct IntentCandidateTask: Equatable, Hashable, Sendable, Codable {
     }
 }
 
-/// Compact setting schema summary sent to AFM3 (only `proposeChange` settings).
+/// A setting the intent preview may open for the person to change.
 public struct IntentCandidateSetting: Equatable, Hashable, Sendable, Codable {
     public let key: String
     public let title: String
     public let description: String
-    public let valueType: String
-    public let allowedValues: [String]
-    public let currentValue: String
-    public let allowsWorkspaceScope: Bool
+    /// An enumeration's values, to find the setting by what it can be set to.
+    public let choices: [String]
 
-    public init(
-        key: String,
-        title: String,
-        description: String,
-        valueType: String,
-        allowedValues: [String] = [],
-        currentValue: String,
-        allowsWorkspaceScope: Bool
-    ) {
+    public init(key: String, title: String, description: String, choices: [String] = []) {
         self.key = key
         self.title = title
         self.description = description
-        self.valueType = valueType
-        self.allowedValues = allowedValues
-        self.currentValue = currentValue
-        self.allowsWorkspaceScope = allowsWorkspaceScope
+        self.choices = choices
     }
 
-    /// Builds bounded setting summaries from `SettingsRegistry`, excluding `readOnly` safeguards.
-    public static func from(
-        registry: SettingsRegistry,
-        resolved: ResolvedSettings
-    ) -> [IntentCandidateSetting] {
-        registry.descriptors.compactMap { descriptor -> IntentCandidateSetting? in
-            guard descriptor.agentPolicy == .proposeChange else { return nil }
-            let typeLabel: String
-            var allowed: [String] = []
+    /// Settings with a row of their own to open; lists and right-click settings have none.
+    public static func from(registry: SettingsRegistry) -> [IntentCandidateSetting] {
+        registry.descriptors.compactMap { descriptor in
+            guard !descriptor.isMenuOnly else { return nil }
+            var choices: [String] = []
             switch descriptor.valueType {
-            case .bool: typeLabel = "bool (true/false)"
-            case .int(let min, let max):
-                let bounds = [min.map { "min \($0)" }, max.map { "max \($0)" }].compactMap { $0 }.joined(separator: ", ")
-                typeLabel = bounds.isEmpty ? "int" : "int (\(bounds))"
-            case .double(let min, let max):
-                let bounds = [min.map { "min \(Int($0))" }, max.map { "max \(Int($0))" }].compactMap { $0 }.joined(separator: ", ")
-                typeLabel = bounds.isEmpty ? "number" : "number (\(bounds))"
-            case .string: typeLabel = "string"
-            case .enumeration(let options):
-                typeLabel = "enum"
-                allowed = options.map(\.value)
-            case .stringArray, .object, .objectList:
-                // Complex structured keys are edited in dedicated UI or JSON rather than single-line intent previews.
-                return nil
+            case .stringArray, .object, .objectList: return nil
+            case .enumeration(let options): choices = options.map(\.value)
+            case .bool, .int, .double, .string: break
             }
-            return IntentCandidateSetting(
-                key: descriptor.key,
-                title: descriptor.title,
-                description: descriptor.description,
-                valueType: typeLabel,
-                allowedValues: allowed,
-                currentValue: descriptor.format(resolved.resolve(descriptor: descriptor).value),
-                allowsWorkspaceScope: descriptor.scope.allowsWorkspace
-            )
+            return IntentCandidateSetting(key: descriptor.key, title: descriptor.title,
+                                          description: descriptor.description, choices: choices)
         }
     }
 }
@@ -614,7 +579,8 @@ public enum IntentAction: Equatable, Hashable, Sendable {
     case task(label: String)
     case commitMessage(message: String)
     case findInFiles(query: SearchQuery)
-    case settingChange(key: String, value: SettingValue, scope: SettingsLayerKind)
+    /// Shows the setting in Settings; the person changes it there.
+    case openSetting(key: String)
     /// A message for a chat: an active one by id, or a new chat when `chatID` is nil.
     case chatMessage(message: String, chatID: String?)
 }
@@ -653,25 +619,23 @@ public struct RawIntentProposal: Equatable, Hashable, Sendable, Codable {
         case task
         case commitMessage
         case findInFiles
-        case settingChange
+        case openSetting
         case chatMessage
         case none
     }
 
     public let kind: Kind
-    /// Command ID (for `.command`), task label (for `.task`), setting key (for `.settingChange`),
+    /// Command ID (for `.command`), task label (for `.task`), setting key (for `.openSetting`),
     /// or an active chat's title (for `.chatMessage`; empty for a new chat).
     public let targetID: String?
     /// Shell command (for `.terminalCommand`), commit message (for `.commitMessage`),
-    /// search pattern (for `.findInFiles`), or serialized setting value (for `.settingChange`);
-    /// unused for `.chatMessage`, which always sends the typed text.
+    /// or search pattern (for `.findInFiles`); unused for `.openSetting` and for `.chatMessage`,
+    /// which always sends the typed text.
     public let payload: String?
     /// Optional include glob when `kind == .findInFiles`.
     public let includeGlob: String?
     /// Optional regex flag when `kind == .findInFiles`.
     public let isRegex: Bool
-    /// Optional scope ("global" or "workspace") when `kind == .settingChange`.
-    public let settingScope: String?
     /// Short one-line explanation shown in the popover preview.
     public let reason: String
 
@@ -681,7 +645,6 @@ public struct RawIntentProposal: Equatable, Hashable, Sendable, Codable {
         payload: String? = nil,
         includeGlob: String? = nil,
         isRegex: Bool = false,
-        settingScope: String? = nil,
         reason: String = ""
     ) {
         self.kind = kind
@@ -689,13 +652,12 @@ public struct RawIntentProposal: Equatable, Hashable, Sendable, Codable {
         self.payload = payload
         self.includeGlob = includeGlob
         self.isRegex = isRegex
-        self.settingScope = settingScope
         self.reason = reason
     }
 }
 
 /// Validates model/fixture intent proposals against real workspace state and `SettingsRegistry`.
-/// Guarantees AFM3 can never invent commands, tasks, or edit `readOnly` settings.
+/// Guarantees AFM3 can never invent commands, tasks or settings.
 public enum IntentPreviewValidator {
     public static func validate(
         _ raw: RawIntentProposal,
@@ -845,84 +807,20 @@ public enum IntentPreviewValidator {
                 latencyMilliseconds: latencyMilliseconds
             )
 
-        case .settingChange:
-            guard let rawKey = raw.targetID?.trimmingCharacters(in: .whitespacesAndNewlines),
-                  let rawValue = raw.payload?.trimmingCharacters(in: .whitespacesAndNewlines),
-                  !rawKey.isEmpty, !rawValue.isEmpty,
-                  let resolvedDescriptor = registry.descriptor(forKey: rawKey),
-                  resolvedDescriptor.agentPolicy == .proposeChange else {
+        case .openSetting:
+            guard let key = raw.targetID?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  request.availableSettings.contains(where: { $0.key == key }),
+                  let descriptor = registry.descriptor(forKey: key) else {
                 return nil
             }
-            // Ensure the setting was among the eligible candidates if candidates were provided.
-            if !request.availableSettings.isEmpty,
-               !request.availableSettings.contains(where: { $0.key == resolvedDescriptor.key }) {
-                return nil
-            }
-            guard let parsedValue = parseSettingValue(rawValue, for: resolvedDescriptor.valueType),
-                  case .success(let validatedValue) = resolvedDescriptor.valueType.validate(parsedValue) else {
-                return nil
-            }
-            let requestedScope: SettingsLayerKind = {
-                if raw.settingScope?.lowercased() == "workspace",
-                   request.workspaceName != nil,
-                   resolvedDescriptor.scope.allowsWorkspace {
-                    return .workspace
-                }
-                return .global
-            }()
-            let formattedValue = resolvedDescriptor.format(validatedValue)
-            let scopeLabel = requestedScope == .workspace ? "Workspace" : "Global"
             return IntentPreview(
-                action: .settingChange(key: resolvedDescriptor.key, value: validatedValue, scope: requestedScope),
-                title: "Set \(resolvedDescriptor.title) to \(formattedValue)",
-                subtitle: "Settings (\(scopeLabel)) · Review before applying",
-                reason: reason.isEmpty ? "Opens Settings at \(resolvedDescriptor.key) for confirmation" : reason,
-                confirmLabel: "Review in Settings",
+                action: .openSetting(key: key),
+                title: "Open Setting “\(descriptor.title)”",
+                subtitle: "Settings · \(descriptor.section.title)",
+                reason: reason.isEmpty ? "Shows \(descriptor.title) in Settings for you to change" : reason,
+                confirmLabel: "Open Setting",
                 latencyMilliseconds: latencyMilliseconds
             )
-        }
-    }
-
-    /// Parses a string-serialized value from an LLM into a typed `SettingValue`.
-    public static func parseSettingValue(_ raw: String, for type: SettingValueType) -> SettingValue? {
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        let unquoted: String = {
-            if trimmed.count >= 2,
-               (trimmed.hasPrefix("\"") && trimmed.hasSuffix("\""))
-                || (trimmed.hasPrefix("'") && trimmed.hasSuffix("'")) {
-                return String(trimmed.dropFirst().dropLast())
-            }
-            return trimmed
-        }()
-
-        switch type {
-        case .bool:
-            switch unquoted.lowercased() {
-            case "true", "yes", "on", "enable", "enabled", "1": return .bool(true)
-            case "false", "no", "off", "disable", "disabled", "0": return .bool(false)
-            default: return nil
-            }
-        case .int:
-            if let intVal = Int(unquoted) { return .int(intVal) }
-            if let dblVal = Double(unquoted), dblVal.isFinite, dblVal.rounded() == dblVal {
-                return .int(Int(dblVal))
-            }
-            return nil
-        case .double:
-            guard let dblVal = Double(unquoted), dblVal.isFinite else { return nil }
-            return .double(dblVal)
-        case .string:
-            return .string(unquoted)
-        case .enumeration(let options):
-            if let exact = options.first(where: { $0.value.caseInsensitiveCompare(unquoted) == .orderedSame }) {
-                return .string(exact.value)
-            }
-            if let byLabel = options.first(where: { $0.label.caseInsensitiveCompare(unquoted) == .orderedSame }) {
-                return .string(byLabel.value)
-            }
-            return nil
-        case .stringArray, .object, .objectList:
-            return nil
         }
     }
 }

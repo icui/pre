@@ -51,16 +51,24 @@ final class IPadModel: ObservableObject {
 
     /// This device's main area for the open project: panes, splits, popups and focus. Shared
     /// placement rules (EditorCore) decide where entries open; the layout itself stays local.
-    @Published private(set) var area = MainAreaState() { didSet { saveLayout() } }
+    @Published private(set) var area = MainAreaState() {
+        didSet {
+            saveLayout()
+            // Closed Settings opens fresh next time, as on the Mac.
+            if oldValue.shownEntries.contains(SmartEntry.settingsID), !area.shownEntries.contains(SmartEntry.settingsID) {
+                settingsNavigation.reset()
+            }
+        }
+    }
     /// Files, folders and utilities opened in this project, most recent first: the sidebar's
     /// dynamic entries.
     @Published private(set) var recent = RecentFiles() { didSet { saveLayout() } }
     @Published private(set) var settings: ResolvedSettings
     @Published var showingCommands = false
-    /// `-PreiPadHosts YES` (simulator checks only, see docs/TEMPORARY.md) opens Hosts at launch.
-    @Published var isShowingHosts = UserDefaults.standard.bool(forKey: "PreiPadHosts")
-    /// Hosts opened from the run location menu to add a host, which this project then runs on.
-    @Published var isAddingRunHost = false
+    let settingsNavigation = SettingsNavigation()
+    @Published var isAddingHost = false
+    /// Add Host was opened from the run location menu, so this project then runs on the new host.
+    var isAddingRunHost = false
     @Published var isNamingNewProject = false
     @Published var newProjectName = ""
     @Published var isPickingFolder = false
@@ -247,9 +255,8 @@ final class IPadModel: ObservableObject {
     }
 
 
-    func set(_ key: SettingKey<Bool>, to value: Bool) { set(key.rawValue, to: .bool(value)) }
-
-    private func set(_ key: String, to value: SettingValue) {
+    /// Writes a global setting; nil resets it.
+    func set(_ key: String, to value: SettingValue?) {
         let url = SettingsFile.globalURL()
         do {
             try SettingsFile.update(key: key, value: value, in: url)
@@ -312,10 +319,20 @@ final class IPadModel: ObservableObject {
         isCloning = true
     }
 
-    /// `adding` goes straight to Add Host, for this project to run on.
-    func showHosts(adding: Bool = false) {
-        isAddingRunHost = adding
-        isShowingHosts = true
+    /// Settings › Hosts, where a new host's key is trusted and this iPad's key copied.
+    func showHosts() {
+        settingsNavigation.show(.hosts)
+        // `open` would expand a popup that is already showing Settings.
+        if !area.shownEntries.contains(SmartEntry.settingsID) || area.popup.map({ $0.entry != SmartEntry.settingsID }) == true {
+            perform(.settings)
+        }
+    }
+
+    /// Asks for a host for this project to run on. Settings › Hosts opens once it's added,
+    /// for trusting its key.
+    func addRunHost() {
+        isAddingRunHost = true
+        isAddingHost = true
     }
 
     var workspace: LocalWorkspace? { folder?.workspace }

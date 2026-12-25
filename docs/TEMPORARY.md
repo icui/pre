@@ -33,7 +33,7 @@ Set with `open "build/Pre Dev.app" --args -Key value` or `defaults write dev.ccu
 | `PreiPadBuildProbe` (`YES`) | `RemoteBuildProbe` in `Sources/PreiPad/TaskProbe.swift`; run by `scripts/verify-ipad-build.sh` | Step 32: drives remote builds in the simulator through the same model calls as the task controls, checking disconnect/relaunch recovery, offline edits, stale diagnostic warnings, Stop, Rerun in the synced folder, host edits, conflicts, retrieval, held files and automatic transfer of committed history, and hostless local editing/Git. | Keep while the iPad app has no UI automation. |
 | `PreiPadClone` (`YES`) | `RootView` in `Sources/PreiPad/RootView.swift` | Opens Clone Repository at launch, for simulator looks without tapping. | Keep while the iPad app has no UI automation. |
 | `PreiPadCloneURL` (URL) | `CloneRepositoryView` in `Sources/PreiPad/CloneViews.swift` | Fills in the address, with `PreiPadClone YES`, to look at the HTTPS and SSH forms. | Keep while the iPad app has no UI automation. |
-| `PreiPadHosts` (`YES`) | `RootView` in `Sources/PreiPad/RootView.swift` | Opens Hosts at launch, for simulator looks without tapping. | Keep while the iPad app has no UI automation. |
+| `PreiPadHosts` (`YES`) | `PreiPadApp` in `Sources/PreiPad/PreiPadApp.swift` | Opens Settings › Hosts at launch, for simulator looks without tapping. | Keep while the iPad app has no UI automation. |
 | `PreSwipeDebug` | `Sources/Pre/SwipeController.swift` | Logs swipe frames and state. | Keep. |
 | `PreAnimationScale` | `SwipeController.swift` | Slows or speeds swipe animation for frame-by-frame captures. | Keep. |
 | `PreIntelligenceDebug` | `IntelligenceCoordinator.swift` | Logs on-device model decisions and timing. | Keep. |

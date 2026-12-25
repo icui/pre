@@ -1,6 +1,6 @@
 # On-device intelligence (AFM)
 
-Pre uses Apple’s Foundation Model (AFM) locally on your Mac to suggest actions, answer Pre questions, plan natural-language searches, suggest chat context, draft commit messages, name chats and terminals, and surface related hidden sidebar entries. Toggle it under **Settings → General → On-Device Intelligence → On-Device Model**. When Apple Intelligence is unavailable, all direct commands, file opening, and searches keep working as usual.
+Pre uses Apple’s Foundation Model (AFM) locally on your Mac to suggest actions, answer Pre questions, plan natural-language searches, suggest chat context, draft commit messages, name chats and terminals, and surface related hidden sidebar entries. Toggle it under **Settings → General → Intelligence → On-Device Model**. When Apple Intelligence is unavailable, all direct commands, file opening, and searches keep working as usual.
 
 | Feature | Where it appears | Example |
 | --- | --- | --- |
@@ -18,7 +18,7 @@ Pre uses Apple’s Foundation Model (AFM) locally on your Mac to suggest actions
 Press **⌘L**, describe what you want, and press **Tab** to request or select a **Suggested Action**. Review the proposed action and target, then press **Return** to confirm.
 
 - **Run a command or task**: “run the test suite” or “open terminal”.
-- **Change a setting**: “make font size 15” opens a preview with the current value, proposed value, and scope; choose **Apply** or **Cancel**.
+- **Find a setting**: “make font size 15” suggests **Open Setting “Font Size”**, which opens Settings with that row highlighted. Pre never changes the value for you.
 - **Ask about your code**: “why does the parser skip empty lines” suggests **Ask in Chat** (starts a chat with your exact words).
 - **Send to a named chat**: “in the parser chat, ask which case fails” suggests **Send** to that active chat without disturbing anything typed in its field.
 
