@@ -199,6 +199,8 @@ public struct RunReview: Identifiable, Equatable, Codable, Sendable {
     public let id: UUID
     /// The transcript message the run ended after; the review card shows below it.
     public let afterMessageID: UUID?
+    /// Where each run stacked under this one ended, oldest first; nil for a single run's card.
+    public private(set) var stackedMessageIDs: [UUID]?
     public let changes: [RunFileChange]
     /// The folder had more files than a snapshot watches.
     public let isTruncated: Bool
@@ -216,6 +218,11 @@ public struct RunReview: Identifiable, Equatable, Codable, Sendable {
         self.changes = changes
         self.changesUnavailable = changesUnavailable
         self.isTruncated = isTruncated
+    }
+
+    /// The messages this card's runs ended after, oldest first.
+    public var runEndMessageIDs: [UUID] {
+        (stackedMessageIDs ?? []) + (afterMessageID.map { [$0] } ?? [])
     }
 
     /// Files both runs changed that one card can't show correctly: the file changed between the
@@ -266,6 +273,7 @@ public struct RunReview: Identifiable, Equatable, Codable, Sendable {
         }
         var stacked = RunReview(id: later.id, afterMessageID: later.afterMessageID, changes: changes,
                                 isTruncated: earlier.isTruncated || later.isTruncated)
+        stacked.stackedMessageIDs = earlier.runEndMessageIDs + (later.stackedMessageIDs ?? [])
         stacked.isReviewed = earlier.isReviewed && later.isReviewed
         stacked.revertedPaths = reverted
         return stacked

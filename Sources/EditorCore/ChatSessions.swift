@@ -128,16 +128,28 @@ public struct ChatAttachment: Identifiable, Hashable, Codable, Sendable {
 
     /// A run's changed files and diffs, for reviewing changes in another chat.
     /// Lists every changed file first, then includes diffs up to `limit`.
-    /// The author's `reply` comes first, so a reviewer can answer its stated decisions instead of
-    /// re-raising them.
-    public static func runChanges(_ review: RunReview, reply: String? = nil,
+    /// The author's final reply from each of the card's runs comes first, oldest first, so a
+    /// reviewer can answer its stated decisions instead of re-raising them.
+    public static func runChanges(_ review: RunReview, replies: [String] = [],
                                   limit: Int = textLimit) -> ChatAttachment {
         let count = review.changes.count
         let title = "Changed \(count) \(count == 1 ? "file" : "files")"
         var text = ""
-        if let reply = reply?.trimmingCharacters(in: .whitespacesAndNewlines), !reply.isEmpty {
+        var limit = limit
+        let replies = replies.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        if replies.count == 1 {
             text += "The author's final reply (its own account; check it against the diff):\n"
-                + bounded(reply, limit: 3_000) + "\n\n"
+                + bounded(replies[0], limit: 3_000) + "\n\n"
+        } else if !replies.isEmpty {
+            // The replies share one budget, and what they use past a single reply's extends
+            // `limit`, so a stack's diffs get as much room as one run's.
+            let replyLimit = min(3_000, 9_000 / replies.count)
+            text += "The author's final replies, one per stacked run, oldest first (its own account; later replies may supersede earlier ones; check them against the diff):\n"
+            for (index, reply) in replies.enumerated() {
+                text += "\n[Reply \(index + 1) of \(replies.count)]\n" + bounded(reply, limit: replyLimit) + "\n"
+            }
+            text += "\n"
+            limit += max(0, text.count - 3_000)
         }
         text += title + ".\n"
         if review.isTruncated {
@@ -622,11 +634,14 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
 
     // MARK: Review
 
-    /// The agent's last reply in the run that led to `review`'s changes, or nil when that run
+    /// The agent's last reply in each run on `review`'s card, oldest first. Skips a run that
     /// (since its user message) sent no text, such as one stopped before replying.
-    public func lastReply(for review: RunReview) -> String? {
-        guard let end = review.afterMessageID,
-              let endIndex = messages.firstIndex(where: { $0.id == end }) else { return nil }
+    public func finalReplies(for review: RunReview) -> [String] {
+        review.runEndMessageIDs.compactMap(finalReply(endingAt:))
+    }
+
+    private func finalReply(endingAt end: UUID) -> String? {
+        guard let endIndex = messages.firstIndex(where: { $0.id == end }) else { return nil }
         for message in messages[...endIndex].reversed() {
             if message.role == .user { return nil }
             if message.role == .assistant { return message.text }

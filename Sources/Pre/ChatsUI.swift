@@ -1080,9 +1080,9 @@ extension WorkspaceWindowModel {
         }
     }
 
-    /// A run's changes with the author's last reply, for a reviewer chat.
+    /// A card's changes with the author's final reply from each of its runs, for a reviewer chat.
     private func reviewAttachment(_ review: RunReview, chatID: SmartEntry.ID) -> ChatAttachment {
-        .runChanges(review, reply: chats.session(chatID)?.lastReply(for: review))
+        .runChanges(review, replies: chats.session(chatID)?.finalReplies(for: review) ?? [])
     }
 
     private static let reviewPrompt = "Review changes. If you disagree with a decision the author’s reply states, name that decision and give a concrete reason. Don’t modify files or run commands that change the workspace; report findings only."
