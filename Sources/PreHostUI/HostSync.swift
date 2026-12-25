@@ -130,7 +130,7 @@ public final class HostSync: ObservableObject {
     public enum Purpose: Equatable {
         case task(String)
         case terminal
-        /// Sync Now.
+        /// Update Host Copy.
         case manual
         /// Show what changed on the host, also when nothing needs an answer.
         case changes
@@ -822,7 +822,7 @@ public final class HostSync: ObservableObject {
 
     // MARK: Host menu
 
-    /// Sync Now: bring the synced folder up to date for shells already open in it. Returns what
+    /// Update Host Copy: bring the synced folder up to date for shells already open in it. Returns what
     /// went wrong, if anything did. `showingChanges` also lists what changed only on the host.
     public func syncNow(_ workspace: URL, on host: ExecutionHostProfile, showingChanges: Bool = false) async -> String? {
         do {

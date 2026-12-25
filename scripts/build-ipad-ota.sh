@@ -39,7 +39,57 @@ if [ ! -f "$PROFILE_PATH" ]; then
 fi
 
 TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/pre-ipad-ota.XXXXXX")"
-trap 'rm -rf "$TMP_DIR"' EXIT
+SIGN_JOB="gui/$(id -u)/dev.ccui.pre.ipad-sign.$$"
+SIGN_JOB_LOADED=0
+cleanup() {
+    if [ "$SIGN_JOB_LOADED" = 1 ]; then launchctl bootout "$SIGN_JOB" 2>/dev/null || true; fi
+    rm -rf "$TMP_DIR"
+}
+trap cleanup EXIT
+
+# Over SSH (including Pre's remote tasks) the login keychain is locked and codesign fails with
+# errSecInternalComponent, so signing runs in this account's desktop session instead.
+SIGN_IN_GUI=0
+if [ "$(launchctl managername)" != "Aqua" ]; then
+    SIGN_IN_GUI=1
+    if ! launchctl print "gui/$(id -u)" >/dev/null 2>&1; then
+        echo "error: signing needs the login keychain; log in to this Mac's desktop as $(id -un) first." >&2
+        exit 1
+    fi
+fi
+
+run_codesign() {
+    if [ "$SIGN_IN_GUI" = 0 ]; then
+        codesign "$@"
+        return
+    fi
+    local job="$TMP_DIR/sign.plist" log="$TMP_DIR/sign.log" status="$TMP_DIR/sign.status"
+    {
+        printf '/usr/bin/codesign'
+        printf ' %q' "$@"
+        printf '\necho $? > %q\n' "$status"
+    } > "$TMP_DIR/sign.sh"
+    plutil -create xml1 "$job"
+    plutil -insert Label -string "${SIGN_JOB##*/}" "$job"
+    plutil -insert ProgramArguments -json '["/bin/bash"]' "$job"
+    plutil -insert ProgramArguments.1 -string "$TMP_DIR/sign.sh" "$job"
+    plutil -insert RunAtLoad -bool true "$job"
+    plutil -insert StandardOutPath -string "$log" "$job"
+    plutil -insert StandardErrorPath -string "$log" "$job"
+    launchctl bootstrap "${SIGN_JOB%/*}" "$job"
+    SIGN_JOB_LOADED=1
+    local deadline=$((SECONDS + 120))
+    while [ ! -s "$status" ]; do
+        if [ "$SECONDS" -ge "$deadline" ]; then
+            cat "$log" >&2 2>/dev/null || true
+            echo "error: signing timed out; check this Mac's screen for a keychain prompt." >&2
+            return 1
+        fi
+        sleep 0.2
+    done
+    cat "$log" >&2
+    return "$(cat "$status")"
+}
 
 PROFILE_PLIST="$TMP_DIR/profile.plist"
 ENTITLEMENTS_PLIST="$TMP_DIR/entitlements.plist"
@@ -128,7 +178,7 @@ cp "$PROFILE_PATH" "$APP_DIR/embedded.mobileprovision"
 chmod +x "$APP_DIR/$EXECUTABLE_NAME"
 
 echo "Signing $APP_DIR ($BUNDLE_ID) with $SIGN_LABEL..."
-codesign --force \
+run_codesign --force \
     --sign "$SIGN_IDENTITY" \
     --entitlements "$ENTITLEMENTS_PLIST" \
     --identifier "$BUNDLE_ID" \

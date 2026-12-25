@@ -357,7 +357,7 @@ private func listHeight(_ count: Int) -> CGFloat {
     #endif
 }
 
-/// The host menu's sync items: how the synced folder stands, Sync Now and files held back.
+/// The host menu's sync items: how the synced folder stands, Update Host Copy and files held back.
 public struct HostSyncMenu: View {
     @ObservedObject var sync: HostSync
     let title: String
@@ -391,7 +391,7 @@ public struct HostSyncMenu: View {
 
     @ViewBuilder private func items(_ record: HostSyncRecord, busy: String?) -> some View {
         Text(busy ?? Self.state(record))
-        Button(record.pending == nil ? "Sync Now" : "Review and Sync…", action: syncNow).disabled(busy != nil)
+        Button(record.pending == nil ? "Update Host Copy" : "Review and Update Host Copy…", action: syncNow).disabled(busy != nil)
         if record.synced != nil {
             Button(Self.retrieveTitle(record)) { Task { await sync.retrieve(root, from: host, showChanges: showChanges) } }.disabled(busy != nil)
         }

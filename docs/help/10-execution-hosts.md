@@ -59,7 +59,9 @@ Tap **Hosts** (the server icon above the project list). Execution hosts on iPad 
 
 ## The synced folder
 
-Each workspace gets one folder per host that follows your files. Tasks and terminals there share it. Pre brings it up to date as you save while connected (combining rapid saves, waiting quietly while offline and sending the current state once on reconnect; on the Mac, saving connects to the workspace's **Run on** host if needed), before each task, when you open a terminal, and when you choose **Sync Now** in the title bar's host menu (on iPad, **Workspace (⋯)**). It updates files under shells that are already open, writes only what differs and leaves ignored files such as build caches alone. If another Git command holds a lock in the synced folder, Pre retries briefly and marks sync pending in the host menu if it is still busy.
+Syncing goes one way, from this device to the host. Use [**Retrieve Changes…**](05-git.md#retrieve-changes) to bring host edits back.
+
+Each workspace gets one folder per host that follows your files. Tasks and terminals there share it. Pre brings it up to date as you save while connected (combining rapid saves, waiting quietly while offline and sending the current state once on reconnect; on the Mac, saving connects to the workspace's **Run on** host if needed), before each task, when you open a terminal, and when you choose **Update Host Copy** in the title bar's host menu (on iPad, **Workspace (⋯)**). It updates files under shells that are already open, writes only what differs and leaves ignored files such as build caches alone. If another Git command holds a lock in the synced folder, Pre retries briefly and marks sync pending in the host menu if it is still busy.
 
 The first time, Pre shows what goes to that host and asks. After that it doesn't ask again for this workspace and host.
 
@@ -95,7 +97,7 @@ Approving sync for a workspace and host covers its synced folder.
 
 - **Git history** includes all commits reachable from HEAD, including unpushed commits and files deleted later. The host receives any secrets in that history without a separate prompt.
 - **Tracked changes and staged files** sync automatically. Staging a skipped file such as `.env` includes it in the next transfer.
-- **Unsaved edits**: only when you choose them for a run. Saving other files in the background leaves an uploaded unsaved buffer alone on the host, even after you reopen Pre. Saving that file, or the next **Sync Now** or run without unsaved edits, updates it to the saved version if the host still matches.
+- **Unsaved edits**: only when you choose them for a run. Saving other files in the background leaves an uploaded unsaved buffer alone on the host, even after you reopen Pre. Saving that file, or the next **Update Host Copy** or run without unsaved edits, updates it to the saved version if the host still matches.
 - **Untracked files** wait for your choice. A task asks before it starts. **Select All** leaves likely secrets such as `.env` and `*.pem` for you to select individually. Allowed files keep syncing as they change. To allow a skipped file later, open **Files Not Sent…** in the host menu.
 
 If an outgoing commit contains a `.pre` file, Pre blocks the transfer and shows the path and commit. Deleting the file in a later commit still leaves it in history.
