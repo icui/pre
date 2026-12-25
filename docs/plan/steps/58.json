@@ -1,0 +1,18 @@
+{
+  "archived" : false,
+  "blockerNote" : "",
+  "blockerStepIDs" : [
+    "56"
+  ],
+  "completionCheck" : "Mac and iPad show the same frame, with matching names, icons and order for the categories they share. In Pre Dev, search and its match counts, the compact picker, Global/Workspace switching, reset, Open JSON, diagnostics and malformed-file warnings still work. \"Make font size 15\" offers Open Setting, then opens and highlights Font Size without changing it, and no proposal banner or policy code remains. In the iPad simulator, Manage Hosts and Hosts on the Home screen open Settings › Hosts, also with no project open. A host can be added and trusted there, the SSH key copied, and Git author and credentials edited. The old Mac frame, iPad form and Hosts sheet are gone.",
+  "id" : "58",
+  "instruction" : "Rewrite the Settings frame once as shared SwiftUI: category list, search with match counts, compact category picker for narrow panes, detail form, and jumping to a highlighted setting. Each app passes in its categories with their title, icon, search terms and content, so the frame knows nothing about windows, agents or SSH. Build shared setting rows (switch, picker, number, text, reset) from the settings registry and use them in every category, including Mac-only ones. Delete the old Mac frame and the iPad form in this step.\n\nShare Hosts, the Panes settings, and the Editor settings iPad supports. Keep Environment, Shell Command, Agents, Profiles, Skills and Voice in the Mac app until iPad uses them. Hide categories iPad can't use, with no placeholders. iPad edits global settings only, so show Global/Workspace only on Mac. Keep touch-sized rows on iPad.\n\nReplace the iPad Hosts sheet with Settings › Hosts, in the same place in the category order as on Mac. Put this iPad's SSH key below the host list, with a link from Settings › Git, which holds the author and saved credentials. Open Settings › Hosts directly from Manage Hosts in the location button and from Hosts on the Home screen, including with no project open.\n\nRemove proposed setting changes: the Apply/Cancel banner, the model's proposed value and scope, SettingsAgentBridge and its tests, and the per-setting agent policy. A plain-language request in the command bar offers Open Setting, then opens and highlights that row for the person to change. Update the settings, execution hosts and on-device intelligence help.",
+  "notes" : "",
+  "order" : 79.7265625,
+  "priority" : "normal",
+  "schemaVersion" : 1,
+  "status" : "todo",
+  "title" : "[Deep] Share the Settings layout and move iPad Hosts into it",
+  "updatedAt" : "2026-12-25T05:59:04.188Z",
+  "updatedBy" : "agent:claude"
+}
