@@ -208,18 +208,21 @@ struct IPadTaskView: View {
                         }
                     }
                     .buttonStyle(.bordered)
-                    .contextMenu {
-                        Button("Open", systemImage: "arrow.up.forward.square") {
+                    .compactContextMenu {
+                        ContextMenuItem.button("Open", systemImage: "arrow.up.forward.square") {
                             model.openTaskProblem(problem, inPopup: inPopup)
                         }
-                        Button("Open in Pane", systemImage: "rectangle.inset.filled") {
+                        ContextMenuItem.button("Open in Pane", systemImage: "rectangle.inset.filled") {
                             model.openTaskProblem(problem, inPopup: false)
                         }
-                        Divider()
-                        Button(EditorCommand.openContainingFolder.descriptor.title, systemImage: "folder") {
+                        ContextMenuItem.divider
+                        ContextMenuItem.button(
+                            EditorCommand.openContainingFolder.descriptor.title,
+                            systemImage: "folder",
+                            disabled: !model.canOpenContainingFolder(problem.fileURL)
+                        ) {
                             model.openContainingFolder(problem.fileURL)
                         }
-                        .disabled(!model.canOpenContainingFolder(problem.fileURL))
                     }
                 }
             }
@@ -296,28 +299,34 @@ struct IPadProblemsView: View {
                                         .foregroundStyle(.paneSecondary)
                                 }
                             }
-                            .contextMenu {
-                                Button("Open", systemImage: "arrow.up.forward.square") {
+                            .compactContextMenu {
+                                ContextMenuItem.button("Open", systemImage: "arrow.up.forward.square") {
                                     model.openTaskProblem(problem, inPopup: inPopup)
                                 }
-                                Button("Open in Pane", systemImage: "rectangle.inset.filled") {
+                                ContextMenuItem.button("Open in Pane", systemImage: "rectangle.inset.filled") {
                                     model.openTaskProblem(problem, inPopup: false)
                                 }
-                                Divider()
-                                Button(EditorCommand.openContainingFolder.descriptor.title, systemImage: "folder") {
+                                ContextMenuItem.divider
+                                ContextMenuItem.button(
+                                    EditorCommand.openContainingFolder.descriptor.title,
+                                    systemImage: "folder",
+                                    disabled: !model.canOpenContainingFolder(problem.fileURL)
+                                ) {
                                     model.openContainingFolder(problem.fileURL)
                                 }
-                                .disabled(!model.canOpenContainingFolder(problem.fileURL))
                             }
                             .listRowBackground(PaneColors.inputBackground)
                         }
                     } header: {
                         Text(group.displayPath)
-                            .contextMenu {
-                                Button(EditorCommand.openContainingFolder.descriptor.title, systemImage: "folder") {
+                            .compactContextMenu {
+                                ContextMenuItem.button(
+                                    EditorCommand.openContainingFolder.descriptor.title,
+                                    systemImage: "folder",
+                                    disabled: !model.canOpenContainingFolder(group.fileURL)
+                                ) {
                                     model.openContainingFolder(group.fileURL)
                                 }
-                                .disabled(!model.canOpenContainingFolder(group.fileURL))
                             }
                     }
                 }

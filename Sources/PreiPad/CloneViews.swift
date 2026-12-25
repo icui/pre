@@ -181,8 +181,8 @@ struct GitCredentialsSection: View {
                     .swipeActions {
                         Button("Remove", role: .destructive) { remove(entry.key) }
                     }
-                    .contextMenu {
-                        Button("Remove", systemImage: "trash", role: .destructive) { remove(entry.key) }
+                    .compactContextMenu {
+                        ContextMenuItem.button("Remove", systemImage: "trash", role: .destructive) { remove(entry.key) }
                     }
             }
             if let error { Text(error).foregroundStyle(.red) }

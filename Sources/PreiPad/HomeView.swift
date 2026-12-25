@@ -94,11 +94,11 @@ struct IPadHomeView: View {
                 Section("From Files") {
                     ForEach(external) { project in
                         projectRow(project, symbol: "folder.badge.person.crop")
-                            .contextMenu {
-                                Button("Choose Folder Again…", systemImage: "folder") {
+                            .compactContextMenu {
+                                ContextMenuItem.button("Choose Folder Again…", systemImage: "folder") {
                                     model.beginChoosingFolder(reconnecting: project.id)
                                 }
-                                Button("Remove from List", systemImage: "minus.circle", role: .destructive) {
+                                ContextMenuItem.button("Remove from List", systemImage: "minus.circle", role: .destructive) {
                                     model.remove(project.id)
                                 }
                             }

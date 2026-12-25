@@ -79,6 +79,7 @@ public struct CommitHistoryView<RowMenu: View>: View {
     @Binding var query: String
     let open: (SmartEntry) -> Void
     let rowMenu: (HistoryCommit) -> RowMenu
+    let compactRowMenu: (@MainActor (HistoryCommit) -> [ContextMenuItem])?
 
     public init(state: CommitHistoryState, git: GitWorkspace?, service: (any GitService)?, query: Binding<String>,
                 open: @escaping (SmartEntry) -> Void,
@@ -89,6 +90,20 @@ public struct CommitHistoryView<RowMenu: View>: View {
         self._query = query
         self.open = open
         self.rowMenu = rowMenu
+        self.compactRowMenu = nil
+    }
+
+    public init(state: CommitHistoryState, git: GitWorkspace?, service: (any GitService)?, query: Binding<String>,
+                open: @escaping (SmartEntry) -> Void,
+                @ContextMenuItemsBuilder compactRowMenu: @escaping @MainActor (HistoryCommit) -> [ContextMenuItem])
+    where RowMenu == EmptyView {
+        self.state = state
+        self.git = git
+        self.service = service
+        self._query = query
+        self.open = open
+        self.rowMenu = { _ in EmptyView() }
+        self.compactRowMenu = compactRowMenu
     }
 
     public var body: some View {
@@ -127,7 +142,8 @@ public struct CommitHistoryView<RowMenu: View>: View {
                             HistoryRow(entry: commit.entry, title: commit.entry.title,
                                        detail: String(commit.hash.prefix(8)) + " · " + commit.author,
                                        date: commit.date) { open(commit.entry) }
-                                .contextMenu { rowMenu(commit) }
+                                .modifier(PlatformRowMenu(swiftUIMenu: { rowMenu(commit) },
+                                                          compactMenu: compactRowMenu.map { builder in { builder(commit) } }))
                         }
                         if state.canLoadMoreCommits, query.isEmpty {
                             Button(state.isLoadingCommits ? "Loading…" : "Load More Commits") {

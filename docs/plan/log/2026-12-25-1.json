@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "Completed the Mac-to-iPad context menu parity audit and unified iPad context menus onto an in-place compact presenter (`CompactMenuPresenter` and `View.compactContextMenu` in `Sources/PreWorkspaceUI/ContextMenuHelpers.swift`).\n\nChanges:\n- Audited every Mac context menu against iPad across sidebar rows, pane/popup headers, empty panes, explorer rows/canvas, Find in Files, host terminals, task output, Problems, and Git Changes/Commit History/Diffs.\n- Added **Edit tasks.json** to iPad task output's edit menu (`IPadTaskViews.swift`), guarded explorer mutations with `canMutateFileItem` (`EntryViews.swift`), and shared `OpenInSplitMenuItems` in Mac Find in Files (`FindInFilesView.swift`).\n- Replaced iPad SwiftUI `.contextMenu` and terminal `UIContextMenuInteraction` with `CompactMenuPresenter` (a root-view `UIContextMenuInteraction` coordinated with `IPadEntryDragSource` on draggable cells/headers, using an invisible 1×1 `UITargetedPreview` at the touch/click point) so touch-and-hold and secondary-click open the exact same compact floating menu in place without lifting or moving UI elements, while exposing enabled actions to VoiceOver via `.accessibilityActions`.\n- Updated `docs/help/01-workspaces.md` and `docs/help/04-terminal-and-tasks.md` to document the shared menus and in-place touch-and-hold behavior.\n\nVerification:\n- `scripts/install-sim.sh` built, installed, and launched `PreiPad.app` on the iPad Pro 13-inch (M5) simulator; live long-press checks confirmed in-place menus with zero element movement on sidebar rows, empty panes, and pane headers.\n- `swift build --disable-sandbox` passed for Mac and shared targets.\n\nNeeds human check:\n- Touch-and-hold vs. secondary-click feel across remaining iPad surfaces (explorer, Changes/History, Find, Problems, host terminal) and physical iPad drag/touch ergonomics.",
+  "createdAt" : "2026-12-25T13:20:30.231Z",
+  "date" : "2026-12-25",
+  "id" : "2026-12-25-1",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+    "53"
+  ],
+  "title" : "Step 53: Make iPad context menus consistent with Mac",
+  "updatedAt" : "2026-12-25T13:20:30.231Z",
+  "updatedBy" : "agent:antigravity"
+}

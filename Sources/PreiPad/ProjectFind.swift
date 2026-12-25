@@ -111,43 +111,49 @@ struct ProjectFind: View {
                             }.font(.system(.callout, design: .monospaced))
                         }
                         .foregroundStyle(.primary)
-                        .contextMenu {
-                            Button("Open", systemImage: "arrow.up.forward.square") { reveal(target, placement: .fromView) }
-                            Button("Open in Pane", systemImage: "rectangle.inset.filled") { reveal(target, placement: .pane) }
-                            Divider()
-                            OpenInSplitMenuItems { edge in reveal(target, placement: .split(edge)) }
-                            Divider()
-                            Button(EditorCommand.openContainingFolder.descriptor.title, systemImage: "folder") {
+                        .compactContextMenu {
+                            ContextMenuItem.button("Open", systemImage: "arrow.up.forward.square") { reveal(target, placement: .fromView) }
+                            ContextMenuItem.button("Open in Pane", systemImage: "rectangle.inset.filled") { reveal(target, placement: .pane) }
+                            ContextMenuItem.divider
+                            ContextMenuItem.openInSplit { edge in reveal(target, placement: .split(edge)) }
+                            ContextMenuItem.divider
+                            ContextMenuItem.button(
+                                EditorCommand.openContainingFolder.descriptor.title,
+                                systemImage: "folder",
+                                disabled: !model.canOpenContainingFolder(file.fileURL)
+                            ) {
                                 model.openContainingFolder(file.fileURL)
                             }
-                            .disabled(!model.canOpenContainingFolder(file.fileURL))
                         }
                         .listRowBackground(Color.clear)
                     }
                 } header: {
                     Text(file.relativePath)
-                        .contextMenu {
+                        .compactContextMenu {
                             if let first = file.matches.first {
                                 let target = SearchTarget(file: file, match: first)
-                                Button("Open First Match", systemImage: "arrow.up.forward.square") {
+                                ContextMenuItem.button("Open First Match", systemImage: "arrow.up.forward.square") {
                                     reveal(target, placement: .fromView)
                                 }
-                                Button("Open in Pane", systemImage: "rectangle.inset.filled") {
+                                ContextMenuItem.button("Open in Pane", systemImage: "rectangle.inset.filled") {
                                     reveal(target, placement: .pane)
                                 }
-                                Button("Open in Background", systemImage: "sidebar.leading") {
+                                ContextMenuItem.button("Open in Background", systemImage: "sidebar.leading") {
                                     model.openInBackground([model.entry(for: file.fileURL, isDirectory: false)])
                                 }
-                                Divider()
-                                OpenInSplitMenuItems(edges: [.right, .bottom]) { edge in
+                                ContextMenuItem.divider
+                                ContextMenuItem.openInSplit(edges: [.right, .bottom]) { edge in
                                     reveal(target, placement: .split(edge))
                                 }
-                                Divider()
+                                ContextMenuItem.divider
                             }
-                            Button(EditorCommand.openContainingFolder.descriptor.title, systemImage: "folder") {
+                            ContextMenuItem.button(
+                                EditorCommand.openContainingFolder.descriptor.title,
+                                systemImage: "folder",
+                                disabled: !model.canOpenContainingFolder(file.fileURL)
+                            ) {
                                 model.openContainingFolder(file.fileURL)
                             }
-                            .disabled(!model.canOpenContainingFolder(file.fileURL))
                         }
                 }
                 .listRowBackground(Color.clear)

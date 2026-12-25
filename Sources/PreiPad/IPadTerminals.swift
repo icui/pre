@@ -84,7 +84,7 @@ final class IPadTerminal: NSObject, @preconcurrency TerminalViewDelegate {
 }
 
 /// SwiftTerm's view in the system's colors, taking the keyboard when it's shown.
-final class IPadTerminalView: TerminalView, UIContextMenuInteractionDelegate {
+final class IPadTerminalView: TerminalView {
     var onFirstShown: (() -> Void)?
     var contextMenuBuilder: (() -> UIMenu?)?
 
@@ -92,16 +92,12 @@ final class IPadTerminalView: TerminalView, UIContextMenuInteractionDelegate {
         super.init(frame: frame, font: font)
         applyAppearance()
         registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (view: IPadTerminalView, _) in view.applyAppearance() }
-        addInteraction(UIContextMenuInteraction(delegate: self))
+        CompactMenuPresenter.install(on: self) { [weak self] in
+            self?.contextMenuBuilder?()
+        }
     }
 
     required init?(coder: NSCoder) { fatalError() }
-
-    func contextMenuInteraction(_ interaction: UIContextMenuInteraction,
-                                configurationForMenuAtLocation location: CGPoint) -> UIContextMenuConfiguration? {
-        guard let menu = contextMenuBuilder?() else { return nil }
-        return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { _ in menu }
-    }
 
     private func applyAppearance() {
         nativeBackgroundColor = UIColor.paneTerminalBackground.resolvedColor(with: traitCollection)
@@ -124,14 +120,16 @@ final class IPadTerminalView: TerminalView, UIContextMenuInteractionDelegate {
 /// A host terminal in a pane or popup.
 struct IPadTerminalPane: View {
     @EnvironmentObject private var model: IPadModel
+    @Environment(\.isOccludedByPopup) private var isOccluded
     let entryID: SmartEntry.ID
 
     var body: some View {
         if let terminal = model.hostTerminal(entryID) {
+            let occluded = isOccluded
             VStack(spacing: 0) {
                 HostTerminalBar(terminal.remote)
                 Host(terminal: terminal) { [weak terminal, weak model, entryID] in
-                    guard let terminal, let model else { return nil }
+                    guard !occluded, let terminal, let model else { return nil }
                     return Self.makeMenu(for: terminal, model: model, entryID: entryID)
                 }
                     .id(ObjectIdentifier(terminal))

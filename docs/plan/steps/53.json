@@ -11,8 +11,8 @@
   "order" : 79.625,
   "priority" : "normal",
   "schemaVersion" : 1,
-  "status" : "started",
+  "status" : "done",
   "title" : "Make iPad context menus consistent with Mac",
-  "updatedAt" : "2026-12-24T20:32:33.321Z",
-  "updatedBy" : "human"
+  "updatedAt" : "2026-12-25T13:20:29.955Z",
+  "updatedBy" : "agent:antigravity"
 }

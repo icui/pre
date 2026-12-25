@@ -62,6 +62,7 @@ public struct GitWorkingChangesList<Model: GitChangesModel, BranchAccessory: Vie
     let branchAccessory: BranchAccessory
     let banner: Banner
     let rowMenu: (SmartEntry, GitChange?, String) -> RowMenu
+    let compactRowMenu: (@MainActor (SmartEntry, GitChange?, String) -> [ContextMenuItem])?
 
     public init(model: Model, repo: GitWorkspace,
                 @ViewBuilder branchAccessory: () -> BranchAccessory,
@@ -72,6 +73,20 @@ public struct GitWorkingChangesList<Model: GitChangesModel, BranchAccessory: Vie
         self.branchAccessory = branchAccessory()
         self.banner = banner()
         self.rowMenu = rowMenu
+        self.compactRowMenu = nil
+    }
+
+    public init(model: Model, repo: GitWorkspace,
+                @ViewBuilder branchAccessory: () -> BranchAccessory,
+                @ViewBuilder banner: () -> Banner,
+                @ContextMenuItemsBuilder compactRowMenu: @escaping @MainActor (SmartEntry, GitChange?, String) -> [ContextMenuItem])
+    where RowMenu == EmptyView {
+        self.model = model
+        self.repo = repo
+        self.branchAccessory = branchAccessory()
+        self.banner = banner()
+        self.rowMenu = { _, _, _ in EmptyView() }
+        self.compactRowMenu = compactRowMenu
     }
 
     public var body: some View {
@@ -229,7 +244,8 @@ public struct GitWorkingChangesList<Model: GitChangesModel, BranchAccessory: Vie
                         }
                     }
                 }
-                .contextMenu { rowMenu(diff, change, group) }
+                .modifier(PlatformRowMenu(swiftUIMenu: { rowMenu(diff, change, group) },
+                                          compactMenu: compactRowMenu.map { builder in { builder(diff, change, group) } }))
                 .listRowBackground(Color.clear)
             }
         } header: {

@@ -77,40 +77,43 @@ struct IPadChangesView: View {
                 Label(limitation, systemImage: "exclamationmark.triangle")
                     .foregroundStyle(.orange)
             }
-        } rowMenu: { diff, change, group in
-            Button("Open", systemImage: "plusminus") {
+        } compactRowMenu: { diff, change, group in
+            ContextMenuItem.button("Open", systemImage: "plusminus") {
                 model.openFromView(diff, inPopup: inPopup)
             }
-            Button("Open in Pane", systemImage: "rectangle.inset.filled") {
+            ContextMenuItem.button("Open in Pane", systemImage: "rectangle.inset.filled") {
                 model.open(diff)
             }
-            Button(EditorCommand.openRight.descriptor.title, systemImage: "rectangle.righthalf.inset.filled") {
+            ContextMenuItem.button(EditorCommand.openRight.descriptor.title, systemImage: "rectangle.righthalf.inset.filled") {
                 model.open(diff, splitting: .right)
             }
             if let change {
-                Divider()
-                GitFileCommandMenuItems(group: group, canTrashUntracked: repo.canTrashUntracked) { command in
+                ContextMenuItem.divider
+                ContextMenuItem.gitFileCommands(group: group, canTrashUntracked: repo.canTrashUntracked) { command in
                     switch command {
                     case .stage, .markResolved: model.stage([change])
                     case .unstage: model.unstage([change])
                     case .discard: model.discard([change])
                     }
                 }
-                Divider()
+                ContextMenuItem.divider
                 let url = repo.root.appending(path: change.path)
                 if FileManager.default.fileExists(atPath: url.path) {
                     let fileEntry = model.entry(for: url, isDirectory: false)
-                    Button("Open File", systemImage: "doc.text") {
+                    ContextMenuItem.button("Open File", systemImage: "doc.text") {
                         model.openFromView(fileEntry, inPopup: inPopup)
                     }
-                    Button("Open File in Background", systemImage: "sidebar.leading") {
+                    ContextMenuItem.button("Open File in Background", systemImage: "sidebar.leading") {
                         model.openInBackground([fileEntry])
                     }
                 }
-                Button(EditorCommand.openContainingFolder.descriptor.title, systemImage: "folder") {
+                ContextMenuItem.button(
+                    EditorCommand.openContainingFolder.descriptor.title,
+                    systemImage: "folder",
+                    disabled: !model.canOpenContainingFolder(url)
+                ) {
                     model.openContainingFolder(url)
                 }
-                .disabled(!model.canOpenContainingFolder(url))
             }
         }
         .refreshable { model.refreshGit() }
@@ -118,28 +121,27 @@ struct IPadChangesView: View {
 
     private func commitHistory(_ repo: GitWorkspace) -> some View {
         CommitHistoryView(state: model.commitHistory, git: repo, service: model.gitService,
-                          query: $historyQuery, open: { entry in
+                          query: $historyQuery) { entry in
             model.openFromView(entry, inPopup: inPopup)
-        }) { commit in
-            Button("Open", systemImage: SmartEntry.Kind.commit.symbolName) {
+        } compactRowMenu: { commit in
+            ContextMenuItem.button("Open", systemImage: SmartEntry.Kind.commit.symbolName) {
                 model.openFromView(commit.entry, inPopup: inPopup)
             }
-            Button("Open in Pane", systemImage: "rectangle.inset.filled") {
+            ContextMenuItem.button("Open in Pane", systemImage: "rectangle.inset.filled") {
                 model.open(commit.entry)
             }
-            Button(EditorCommand.openRight.descriptor.title, systemImage: "rectangle.righthalf.inset.filled") {
+            ContextMenuItem.button(EditorCommand.openRight.descriptor.title, systemImage: "rectangle.righthalf.inset.filled") {
                 model.open(commit.entry, splitting: .right)
             }
-            Divider()
-            Button("Copy Commit Hash", systemImage: "doc.on.doc") {
+            ContextMenuItem.divider
+            ContextMenuItem.button("Copy Commit Hash", systemImage: "doc.on.doc") {
                 model.copyToPasteboard(commit.hash)
             }
             if commit.hash == repo.status.oid {
-                Divider()
-                Button("Undo Commit", systemImage: "arrow.uturn.backward") {
+                ContextMenuItem.divider
+                ContextMenuItem.button("Undo Commit", systemImage: "arrow.uturn.backward", disabled: repo.operation != nil) {
                     model.undoHeadCommit(commit.hash)
                 }
-                .disabled(repo.operation != nil)
             }
         }
     }
