@@ -30,6 +30,8 @@ enum IPadTaskPrompt: Identifiable {
     case includeDrafts(IPadTaskApproval, count: Int)
     case needsHost(label: String)
     case unconfirmedStop(HostTaskRecord)
+    /// Closing the entry of a running task.
+    case closeRunning(SmartEntry.ID, label: String)
 
     var id: String {
         switch self {
@@ -37,6 +39,7 @@ enum IPadTaskPrompt: Identifiable {
         case .includeDrafts(let approval, _): "drafts:" + approval.task.label
         case .needsHost(let label): "host:" + label
         case .unconfirmedStop(let record): "stop:" + record.id.description
+        case .closeRunning(let id, _): "close:" + id
         }
     }
 }

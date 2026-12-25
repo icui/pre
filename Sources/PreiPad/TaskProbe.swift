@@ -74,6 +74,10 @@ enum TaskProbe {
             if let current { model.stopTask(current) }
         case "rerun":
             if let current { model.rerunTask(current) }
+        case "close":
+            if let current { model.closeEntry(current) }
+        case "confirm":
+            if case .closeRunning(let id, _)? = model.taskPrompt { model.taskPrompt = nil; model.closeEntry(id, confirmed: true) }
         case "link":
             if let current, let problem = model.problems.problems(for: current).first {
                 model.openProblem(problem.fileURL, line: problem.line, column: problem.column, inPopup: false)
@@ -93,6 +97,7 @@ enum TaskProbe {
         case .approve(let approval)?: "approve \(approval.task.label) on \(approval.host.displayName): \(approval.resolved.displayCommand)"
         case .includeDrafts(let approval, let count)?: "include \(count) drafts for \(approval.task.label)"
         case .unconfirmedStop(let record)?: "unconfirmed stop for \(record.label)"
+        case .closeRunning(_, let label)?: "close running \(label)"
         case .needsHost(let label)?: "needs host for \(label)"
         case nil: nil
         }
@@ -192,6 +197,7 @@ enum RemoteBuildProbe {
                 case .includeDrafts(let a, let c)?: "drafts:\(a.task.label):\(c)"
                 case .needsHost(let l)?: "needsHost:\(l)"
                 case .unconfirmedStop(let r)?: "unconfirmedStop:\(r.label)"
+                case .closeRunning(_, let l)?: "closeRunning:\(l)"
                 case nil: nil
                 }
                 let stalePrompt = model.staleDiagnosticPrompt.map { "\($0.displayPath):\($0.line)" }

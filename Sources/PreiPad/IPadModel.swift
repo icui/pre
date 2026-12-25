@@ -743,8 +743,13 @@ final class IPadModel: ObservableObject {
     }
 
     /// Takes an entry out of the sidebar and the main area (a row's Close).
-    func closeEntry(_ id: SmartEntry.ID) {
+    /// A running task or busy terminal asks first.
+    func closeEntry(_ id: SmartEntry.ID, confirmed: Bool = false) {
         if terminals.session(id) != nil { return closeHostTerminal(id) }
+        if !confirmed, let run = taskRuns.run(id), run.isRunning {
+            taskPrompt = .closeRunning(id, label: run.title)
+            return
+        }
         if let url = entry(id: id)?.url { previews.remove(url) }
         if let remote = remoteTasks[id], taskRuns.run(id)?.isRunning == true {
             Task { [weak self] in

@@ -489,6 +489,9 @@ struct IPadTaskPromptModifier: ViewModifier {
                     model.forgetTaskRun(run.id)
                     model.removeFromLayout(run.id)
                 }
+            case .closeRunning(let id, _):
+                Button("Terminate", role: .destructive) { model.closeEntry(id, confirmed: true) }
+                Button("Cancel", role: .cancel) {}
             }
         } message: { prompt in
             switch prompt {
@@ -510,6 +513,8 @@ struct IPadTaskPromptModifier: ViewModifier {
                      + " unsaved changes. It can use them or the saved files. Your editors stay unsaved either way.")
             case .unconfirmedStop(let record):
                 Text("The build may still be running on \(record.hostName). Keep it to try again later, or remove it from this iPad and lose the ability to reconnect.")
+            case .closeRunning:
+                Text("Closing it ends the running command.")
             case .needsHost(let label):
                 Text("“\(label)” runs on an execution host. Add or choose one in Hosts, then run it again.")
             }
@@ -534,6 +539,7 @@ struct IPadTaskPromptModifier: ViewModifier {
             "Include unsaved changes for “\(approval.task.label)”?"
         case .needsHost?: "Choose an Execution Host"
         case .unconfirmedStop(let record)?: "Couldn’t confirm that “\(record.label)” stopped."
+        case .closeRunning(_, let label)?: "Terminate the running process in “\(label)”?"
         case nil: ""
         }
     }
