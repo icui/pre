@@ -10,6 +10,8 @@ Choose **View → Enter Full Screen** to expand the workspace. The sidebar and m
 
 ## Open folders and files
 
+On iPad, touch and hold anywhere on a file or folder row in Explorer. The row shades in place as its menu opens. Slide to scroll before the menu opens to cancel.
+
 | Goal | How |
 | --- | --- |
 | Open a workspace folder | **Workspace → Open Workspace Folder…** (`⇧⌘O`), drag a folder from Finder onto the Pre app icon, or run `pre <folder>` in a terminal |

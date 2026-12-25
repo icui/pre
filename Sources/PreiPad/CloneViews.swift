@@ -181,7 +181,7 @@ struct GitCredentialsSection: View {
                     .swipeActions {
                         Button("Remove", role: .destructive) { remove(entry.key) }
                     }
-                    .compactContextMenu {
+                    .compactContextMenu(wholeRow: true) {
                         ContextMenuItem.button("Remove", systemImage: "trash", role: .destructive) { remove(entry.key) }
                     }
             }

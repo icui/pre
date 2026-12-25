@@ -299,7 +299,7 @@ struct IPadProblemsView: View {
                                         .foregroundStyle(.paneSecondary)
                                 }
                             }
-                            .compactContextMenu {
+                            .compactContextMenu(wholeRow: true) {
                                 ContextMenuItem.button("Open", systemImage: "arrow.up.forward.square") {
                                     model.openTaskProblem(problem, inPopup: inPopup)
                                 }

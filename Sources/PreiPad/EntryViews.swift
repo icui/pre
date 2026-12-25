@@ -72,7 +72,7 @@ private struct FolderChildren: View {
             Text("Empty Folder").foregroundStyle(.paneSecondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
-                .compactContextMenu {
+                .compactContextMenu(wholeRow: true) {
                     ContextMenuItem.button(EditorCommand.newFile.descriptor.title, systemImage: "doc.badge.plus") {
                         model.begin(.file, at: url)
                     }
@@ -106,7 +106,7 @@ private struct ExplorerRow: View {
                 if isExpanded { FolderChildren(root: root, url: node.url, inPopup: inPopup) }
             } label: {
                 FileTypeIconLabel(node: node)
-                    .compactContextMenu { menu }
+                    .compactContextMenu(wholeRow: true) { menu }
             }
             .onChange(of: isExpanded) { _, expanded in
                 if expanded { model.loadFolder(node.url) }
@@ -132,7 +132,7 @@ private struct ExplorerRow: View {
                 }
             }
             .foregroundStyle(.primary)
-            .compactContextMenu { menu }
+            .compactContextMenu(wholeRow: true) { menu }
             .listRowBackground(Color.clear)
         }
     }

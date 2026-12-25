@@ -111,7 +111,7 @@ struct ProjectFind: View {
                             }.font(.system(.callout, design: .monospaced))
                         }
                         .foregroundStyle(.primary)
-                        .compactContextMenu {
+                        .compactContextMenu(wholeRow: true) {
                             ContextMenuItem.button("Open", systemImage: "arrow.up.forward.square") { reveal(target, placement: .fromView) }
                             ContextMenuItem.button("Open in Pane", systemImage: "rectangle.inset.filled") { reveal(target, placement: .pane) }
                             ContextMenuItem.divider

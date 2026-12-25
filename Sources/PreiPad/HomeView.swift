@@ -94,7 +94,7 @@ struct IPadHomeView: View {
                 Section("From Files") {
                     ForEach(external) { project in
                         projectRow(project, symbol: "folder.badge.person.crop")
-                            .compactContextMenu {
+                            .compactContextMenu(wholeRow: true) {
                                 ContextMenuItem.button("Choose Folder Again…", systemImage: "folder") {
                                     model.beginChoosingFolder(reconnecting: project.id)
                                 }

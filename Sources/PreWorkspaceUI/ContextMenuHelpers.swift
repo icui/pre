@@ -401,6 +401,8 @@ public enum ContextMenuItemsBuilder {
 public enum CompactMenuPresenter {
     private struct Entry {
         weak var view: UIView?
+        weak var row: UICollectionViewCell?
+        let wholeRow: Bool
         var menuBuilder: @MainActor () -> UIMenu?
     }
 
@@ -454,8 +456,8 @@ public enum CompactMenuPresenter {
         objc_setAssociatedObject(view, &WindowAttachWatcher.associationKey, watcher, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
     }
 
-    fileprivate static func register(view: UIView, menuBuilder: @escaping @MainActor () -> UIMenu?) {
-        entries[ObjectIdentifier(view)] = Entry(view: view, menuBuilder: menuBuilder)
+    fileprivate static func register(view: UIView, wholeRow: Bool = false, row: UICollectionViewCell? = nil, menuBuilder: @escaping @MainActor () -> UIMenu?) {
+        entries[ObjectIdentifier(view)] = Entry(view: view, row: wholeRow ? row : nil, wholeRow: wholeRow, menuBuilder: menuBuilder)
         if let window = view.window {
             ensureWindowInteraction(on: window)
         }
@@ -467,6 +469,12 @@ public enum CompactMenuPresenter {
 
     fileprivate static func ensureWindowInteraction(on window: UIWindow) {
         guard let rootView = window.rootViewController?.view else { return }
+        if windowDelegates[ObjectIdentifier(rootView)]?.hostView !== rootView {
+            let feedback = PressFeedback(target: nil, action: nil)
+            feedback.delaysTouchesEnded = false
+            feedback.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
+            rootView.addGestureRecognizer(feedback)
+        }
         attachCoordinatedInteraction(to: rootView)
     }
 
@@ -484,7 +492,7 @@ public enum CompactMenuPresenter {
         hostView.addInteraction(UIContextMenuInteraction(delegate: delegate))
     }
 
-    fileprivate static func bestMenu(at location: CGPoint, in window: UIWindow) -> UIMenu? {
+    private static func candidates(at location: CGPoint, in window: UIWindow) -> [(view: UIView, path: [Int], entry: Entry)] {
         let topRoot: UIView? = {
             guard let hit = window.hitTest(location, with: nil) else { return nil }
             var current: UIView? = hit
@@ -494,16 +502,17 @@ public enum CompactMenuPresenter {
             return current
         }()
 
-        var candidates: [(view: UIView, path: [Int], menuBuilder: @MainActor () -> UIMenu?)] = []
+        var candidates: [(view: UIView, path: [Int], entry: Entry)] = []
         for (key, entry) in entries {
             guard let view = entry.view else {
                 entries.removeValue(forKey: key)
                 continue
             }
-            guard view.window === window, isVisibleAndContains(location, in: view, window: window) else { continue }
+            let target = entry.row ?? view
+            guard view.window === window, isVisibleAndContains(location, in: target, window: window) else { continue }
             if let topRoot, !view.isDescendant(of: topRoot) { continue }
             guard let path = subviewPath(of: view, in: window) else { continue }
-            candidates.append((view, path, entry.menuBuilder))
+            candidates.append((target, path, entry))
         }
 
         // Frontmost in painter's order (lexicographically greatest subview path), with deeper
@@ -518,8 +527,67 @@ public enum CompactMenuPresenter {
             return a.path.count > b.path.count
         }
 
-        for candidate in candidates {
-            if let menu = candidate.menuBuilder(), !menu.children.isEmpty {
+        return candidates
+    }
+
+    // Observe the hold without ever recognizing a gesture or delaying taps, scrolling or dragging.
+    private final class PressFeedback: UIGestureRecognizer {
+        private var start = CGPoint.zero
+        private var tint: UIView?
+
+        // UIKit begins recognizing before the menu is visible. Keep observing until display.
+        override func canBePrevented(by preventingGestureRecognizer: UIGestureRecognizer) -> Bool { false }
+
+        override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+            guard numberOfTouches == 1, let touch = touches.first else { state = .failed; return }
+            start = touch.location(in: nil)
+            perform(#selector(showTint), with: nil, afterDelay: 0.1, inModes: [.common])
+        }
+
+        @objc private func showTint() {
+            guard let window = view?.window,
+                  let candidate = CompactMenuPresenter.candidates(at: start, in: window).first,
+                  candidate.entry.wholeRow else { return }
+            let target = candidate.view
+            let overlay = UIView(frame: target.bounds)
+            overlay.isUserInteractionEnabled = false
+            overlay.backgroundColor = .tertiarySystemFill
+            overlay.layer.cornerRadius = 8
+            overlay.layer.cornerCurve = .continuous
+            overlay.alpha = 0
+            target.addSubview(overlay)
+            tint = overlay
+            UIView.animate(withDuration: 0.32, delay: 0, options: [.curveEaseOut, .allowUserInteraction]) {
+                overlay.alpha = 1
+            }
+        }
+
+        override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
+            guard let point = touches.first?.location(in: nil) else { return }
+            if hypot(point.x - start.x, point.y - start.y) > 10 { state = .failed }
+        }
+
+        override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) { state = .failed }
+        override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { state = .failed }
+
+        override func reset() {
+            super.reset()
+            hideTint()
+        }
+
+        func hideTint() {
+            NSObject.cancelPreviousPerformRequests(withTarget: self)
+            guard let overlay = tint else { return }
+            tint = nil
+            UIView.animate(withDuration: 0.12, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) {
+                overlay.alpha = 0
+            } completion: { _ in overlay.removeFromSuperview() }
+        }
+    }
+
+    fileprivate static func bestMenu(at location: CGPoint, in window: UIWindow) -> UIMenu? {
+        for candidate in candidates(at: location, in: window) {
+            if let menu = candidate.entry.menuBuilder(), !menu.children.isEmpty {
                 return menu
             }
         }
@@ -576,6 +644,17 @@ public enum CompactMenuPresenter {
 
         func contextMenuInteraction(
             _ interaction: UIContextMenuInteraction,
+            willDisplayMenuFor configuration: UIContextMenuConfiguration,
+            animator: UIContextMenuInteractionAnimating?
+        ) {
+            let root = hostView?.window?.rootViewController?.view
+            for case let feedback as PressFeedback in root?.gestureRecognizers ?? [] {
+                feedback.hideTint()
+            }
+        }
+
+        func contextMenuInteraction(
+            _ interaction: UIContextMenuInteraction,
             configurationForMenuAtLocation location: CGPoint
         ) -> UIContextMenuConfiguration? {
             guard let hostView, let window = hostView.window else { return nil }
@@ -623,16 +702,19 @@ private final class WindowAttachWatcher {
 
 private struct CompactContextMenuAnchor: UIViewRepresentable {
     let isEnabled: Bool
+    let wholeRow: Bool
     let build: @MainActor () -> [ContextMenuItem]
 
     func makeUIView(context: Context) -> AnchorView {
         let view = AnchorView()
+        view.wholeRow = wholeRow
         view.isEnabled = isEnabled
         view.menuBuilder = { CompactMenuPresenter.makeUIMenu(from: build()) }
         return view
     }
 
     func updateUIView(_ uiView: AnchorView, context: Context) {
+        uiView.wholeRow = wholeRow
         uiView.isEnabled = isEnabled
         uiView.menuBuilder = { CompactMenuPresenter.makeUIMenu(from: build()) }
         uiView.syncRegistration()
@@ -643,6 +725,7 @@ private struct CompactContextMenuAnchor: UIViewRepresentable {
     }
 
     final class AnchorView: UIView {
+        var wholeRow = false
         var isEnabled: Bool = true
         var menuBuilder: @MainActor () -> UIMenu? = { nil }
 
@@ -662,8 +745,9 @@ private struct CompactContextMenuAnchor: UIViewRepresentable {
 
         func syncRegistration() {
             if window != nil && isEnabled {
-                CompactMenuPresenter.register(view: self, menuBuilder: menuBuilder)
-                if let cell = enclosingCollectionViewCell {
+                let cell = enclosingCollectionViewCell
+                CompactMenuPresenter.register(view: self, wholeRow: wholeRow, row: cell, menuBuilder: menuBuilder)
+                if let cell {
                     CompactMenuPresenter.attachCoordinatedInteraction(to: cell)
                 }
             } else {
@@ -683,13 +767,14 @@ private struct CompactContextMenuAnchor: UIViewRepresentable {
 }
 
 private struct CompactContextMenuModifier: ViewModifier {
+    let wholeRow: Bool
     @Environment(\.isOccludedByPopup) private var isOccluded
     let items: @MainActor () -> [ContextMenuItem]
 
     func body(content: Content) -> some View {
         content
             .background {
-                CompactContextMenuAnchor(isEnabled: !isOccluded, build: items)
+                CompactContextMenuAnchor(isEnabled: !isOccluded, wholeRow: wholeRow, build: items)
             }
             .accessibilityActions {
                 if !isOccluded {
@@ -703,8 +788,8 @@ public extension View {
     /// Attaches an in-place compact context menu triggered natively by touch-and-hold
     /// and secondary-click, anchored at the press/click location without lifting or moving the view.
     /// Also exposes enabled actions as VoiceOver accessibility actions.
-    func compactContextMenu(@ContextMenuItemsBuilder items: @escaping @MainActor () -> [ContextMenuItem]) -> some View {
-        modifier(CompactContextMenuModifier(items: items))
+    func compactContextMenu(wholeRow: Bool = false, @ContextMenuItemsBuilder items: @escaping @MainActor () -> [ContextMenuItem]) -> some View {
+        modifier(CompactContextMenuModifier(wholeRow: wholeRow, items: items))
     }
 }
 
@@ -753,7 +838,7 @@ struct PlatformRowMenu<SwiftUIMenu: View>: ViewModifier {
     func body(content: Content) -> some View {
         #if os(iOS)
         if let compactMenu {
-            content.compactContextMenu(items: compactMenu)
+            content.compactContextMenu(wholeRow: true, items: compactMenu)
         } else {
             content.contextMenu { swiftUIMenu() }
         }
