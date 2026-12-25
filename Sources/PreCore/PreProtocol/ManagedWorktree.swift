@@ -17,7 +17,7 @@ public struct WorktreeUse: Codable, Equatable, Hashable, Sendable {
     }
 }
 
-/// A host's managed worktree (the synced folder, or a separate copy) as the host sees it now.
+/// A host's managed worktree as the host sees it now.
 public struct ManagedWorktreeStatus: Codable, Equatable, Sendable, Identifiable {
     public let id: String
     public let path: String
@@ -27,40 +27,37 @@ public struct ManagedWorktreeStatus: Codable, Equatable, Sendable, Identifiable 
     public var uses: [WorktreeUse]
     /// A run or a shell holds a lease on it.
     public var inUse: Bool
-    /// STEP 8 (remote chats): only separate copies set it. See `RunWorktree.awaitingReview`.
-    public var awaitingReview: Bool
     /// Files that differ from the approved baseline, or nil when they couldn't be read.
     public var changedFiles: Int?
     /// Chats, tasks or settings someone saved in its `.pre/`.
     public var hasSavedState = false
     /// Commits were made in it, or its HEAD moved.
     public var headMoved: Bool
-    /// The workspace's synced folder rather than a separate copy.
+    /// The workspace's synced folder, which follows the client's files.
     public var isSyncedFolder = false
     /// Why Pre can't vouch that it owns this copy. It is then never changed or removed.
     public var problem: String?
 
     public init(id: String, path: String, label: String, created: Date,
                 uses: [WorktreeUse] = [], inUse: Bool = false,
-                awaitingReview: Bool = false, changedFiles: Int? = nil, headMoved: Bool = false, problem: String? = nil) {
+                changedFiles: Int? = nil, headMoved: Bool = false, problem: String? = nil) {
         self.id = id
         self.path = path
         self.label = label
         self.created = created
         self.uses = uses
         self.inUse = inUse
-        self.awaitingReview = awaitingReview
         self.changedFiles = changedFiles
         self.headMoved = headMoved
         self.problem = problem
     }
 
-    /// Nothing in it would be missed: no changes, nobody using it, nothing to review.
+    /// Nothing in it would be missed: no changes, nobody using it.
     public var isDisposable: Bool {
-        problem == nil && !inUse && !awaitingReview && changedFiles == 0 && !hasSavedState && !headMoved
+        problem == nil && !inUse && changedFiles == 0 && !hasSavedState && !headMoved
     }
 
-    /// "In use · 2 changed files · Awaiting review", for a row or a terminal listing.
+    /// "In use · 2 changed files", for a row or a terminal listing.
     public var summary: String {
         if let problem { return problem }
         var parts: [String] = []
@@ -73,7 +70,6 @@ public struct ManagedWorktreeStatus: Codable, Equatable, Sendable, Identifiable 
         }
         if hasSavedState { parts.append("Saved chats or settings") }
         if headMoved { parts.append("HEAD moved") }
-        if awaitingReview { parts.append("Awaiting review") }
         return parts.joined(separator: " · ")
     }
 }

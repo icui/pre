@@ -33,10 +33,12 @@ let package = Package(
     targets: [
         .target(name: "PreCore"),
         .target(name: "PreExecution", dependencies: ["PreCore"]),
+        // Agent CLI sessions: launch, protocols, parsers and permissions, shared by the apps and Pre Server.
+        .target(name: "PreAgents", dependencies: ["PreExecution"]),
         // Local file access shared by Mac and iPad: listing, text files, folder access and bookmarks.
         .target(name: "PreFiles", dependencies: ["PreCore"]),
         // The Pre Server client both apps share: bootstrap, sessions and host profiles over any SSH transport.
-        .target(name: "PreHostClient", dependencies: ["PreCore"]),
+        .target(name: "PreHostClient", dependencies: ["PreAgents", "PreCore"]),
         // Shared Settings › Hosts model and views (Mac and iPad).
         .target(name: "PreHostUI", dependencies: ["PreHostClient", "EditorCore", "PreWorkspaceUI"]),
         // Embedded SSH transport and the device's own key (iPad; also built on Mac for live checks).
@@ -46,7 +48,7 @@ let package = Package(
             .product(name: "NIOCore", package: "swift-nio"),
             .product(name: "NIOTransportServices", package: "swift-nio-transport-services")
         ]),
-        .target(name: "EditorCore", dependencies: ["PreExecution", "PreFiles", "PreHostClient"], path: "Sources/EditorCore"),
+        .target(name: "EditorCore", dependencies: ["PreAgents", "PreExecution", "PreFiles", "PreHostClient"], path: "Sources/EditorCore"),
         // SwiftUI presentation both apps share: entry icons, badges, sidebar rows and pane chrome.
         .target(name: "PreWorkspaceUI", dependencies: ["EditorCore"]),
         .executableTarget(
@@ -67,11 +69,11 @@ let package = Package(
                           path: "Sources/PreGitContract",
                           swiftSettings: hasLibgit2 ? [.define("PRE_EMBEDDED_GIT")] : []),
         // Per-user execution owner behind a private Unix socket, and the stdio bridge SSH runs.
-        .target(name: "PreServer", dependencies: ["PreExecution"]),
+        .target(name: "PreServer", dependencies: ["PreAgents", "PreExecution"]),
         .executableTarget(name: "PreServerCLI", dependencies: ["PreCore", "PreServer"], path: "Sources/PreServerCLI"),
         .testTarget(
             name: "EditorCoreTests",
-            dependencies: ["EditorCore", "PreExecution", "PreFiles", "PreHostUI", "PreServer", "PreSSH"],
+            dependencies: ["EditorCore", "PreAgents", "PreExecution", "PreFiles", "PreHostUI", "PreServer", "PreSSH"],
             resources: [.copy("Fixtures")]
         )
     ]

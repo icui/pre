@@ -171,8 +171,7 @@ struct LiveServerDeploy {
         let baseline = try await GitTransfer.capture(try await GitTransfer.preview(workspace: repo))
         let sentOne = try await one.send(baseline, folder: "~/pre-deploy-one", root: repo)
         let second = try await two.send(baseline, folder: "~/pre-deploy-two", root: repo)
-        let tree = Worktree(workspace: w2, host: .init())
-        _ = try await two.prepare(tree, baseline: baseline)
+        let tree = try await two.syncFolder(host: UUID(), to: baseline).worktree
         if two.info?.capabilities.contains(.task) == true {
             guard case .run(let started) = try await two.call(.start(worktree: tree, task: RemoteTaskSpec(argv: ["/bin/sleep", "8"]))) else {
                 Issue.record("no run"); return

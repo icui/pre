@@ -58,11 +58,11 @@ public final class ExecutionService {
             record.stop = nil
             record.approvals = []
             delivered = .finished(result)
-        case .output(_, let data), .pty(let data):
+        case .output(_, let data), .pty(let data), .agent(let data):
             record.bytes += data.count
             record.history.append(event)
-            // Typing in a terminal makes many tiny events; the byte limit is the one that matters.
-            let limit = record.run.kind == .terminal ? 65536 : 8192
+            // Typing in a terminal and a streamed reply make many tiny events; the byte limit is the one that matters.
+            let limit = record.run.kind != .task ? 65536 : 8192
             while record.bytes > 2 * 1024 * 1024 || record.history.count > limit {
                 if record.history.startIndex >= 8192 { record.history = ArraySlice(Array(record.history)) }
                 // A slice can keep its discarded prefix alive. Release byte buffers immediately.
@@ -71,7 +71,7 @@ public final class ExecutionService {
                 record.history[oldest] = nil
                 record.history.removeFirst()
                 switch dropped {
-                case .output(_, let chunk), .pty(let chunk): record.bytes -= chunk.count
+                case .output(_, let chunk), .pty(let chunk), .agent(let chunk): record.bytes -= chunk.count
                 case .finished, nil: break
                 }
             }

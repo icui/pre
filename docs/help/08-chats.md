@@ -54,6 +54,20 @@ Pre saves attached images in `.pre/chats/images/`, downscaled to at most 2000 pi
 
 Press Return to send. While a reply is streaming, anything you send is queued and goes out when the reply finishes. Antigravity and Codex are the exceptions: they take the message into the running reply (see below), unless you change permissions or skills mid-reply, in which case the message queues with the permission and skills selected when you pressed Return. Later changes apply to later messages. Press Stop (⌘.) to end a reply early. The partial reply stays, and any queued messages return to the message field.
 
+## Chat on a host
+
+A new chat runs where **Run on** points in the [location button's menu](04-terminal-and-tasks.md#choose-where-work-runs): this Mac or a host. Its header names the host. Until you send the first message, the chat follows changes to that choice. After that it stays where it started, and changing the choice affects only new chats.
+
+On a host, the agent works in the workspace's [synced copy](10-execution-hosts.md#the-synced-copy). It uses the CLI installed there and that CLI's own sign-in, or the [host profile](#remote-host-profiles) you chose for the project. Pre brings the folder up to date before every message and asks to approve syncing the first time.
+
+- **While you're away.** Replies keep running if the connection drops or you quit Pre. When you're back, the chat catches up and shows any approval still waiting. Pre never answers one for you or sends a message twice. A message that didn't reach the host goes back to the message field.
+- **Newer edits.** If a commit or branch switch on the host paused syncing, or another chat is editing the folder, the chat uses the folder as it is and says so.
+- **Changed on both sides.** If a file changed here and on the host, Pre asks before the message goes out.
+- **The agent's edits** stay in the synced copy. [Retrieve them](05-git.md#retrieve-changes) to bring them here. **Changed files** cards and **Revert** are for chats on this Mac.
+- **File links** open this Mac's copy of the file. If the file isn't here, or is different on the host, Pre says so.
+
+If you remove the host, or it's no longer available, the chat stays readable and says why it can't continue. Start a new chat to go on.
+
 ## Voice mode
 
 Click the **waveform** button beside the send button (or choose **Workspace → Toggle Voice Mode**, ⌥⌘V) to start a continuous hands-free voice loop on that chat pane. Pre pins the bundled `voice` skill for the session, transcribes your speech on-device, sends each utterance after a short pause (or click **Send** to send right away), and speaks the reply aloud before resuming listening. Click the **microphone** button in the voice bar (or choose **Workspace → Mute Voice Microphone**, ⌥⌘M) to mute or unmute the microphone without ending the session.
@@ -201,13 +215,13 @@ If the card says **Changes unavailable**, Pre couldn’t compare the workspace a
 
 ## One editing chat at a time
 
-Only one chat at a time edits a workspace without asking (Accept Edits, Auto or Full Access), so two agents don't change the same files at once and each run's card stays its own. If you send such a message while another chat is doing that, the message waits instead: the chat shows **Waiting for “…” to finish editing this workspace** and its sidebar row says **Waiting to edit**. It sends by itself when the other reply ends or is stopped. Messages you send meanwhile go after it.
+Only one chat at a time edits a folder without asking (Accept Edits, Auto or Full Access), so two agents don't change the same files at once and each run's card stays its own. If you send such a message while another chat is doing that, the message waits instead: the chat shows **Waiting for “…” to finish editing this workspace** and its sidebar row says **Waiting to edit**. It sends by itself when the other reply ends or is stopped. Messages you send meanwhile go after it.
 
 - **Send Now** sends it right away anyway.
 - **Cancel** stops waiting and puts the message back in the message field.
 - If you finish or close a chat while it’s waiting, it moves to past chats with the queued messages back in the message field. Send them before quitting Pre or removing the past chat from the sidebar.
 
-Plan and Ask chats never wait, because they ask before each edit. While the first message waits, its provider is locked. Cancel it to choose another provider. In a step-linked chat, Mark Step Done becomes available after queued work finishes. A waiting message isn't kept if Pre quits.
+Chats on this Mac and chats on a host use different folders, so they don't wait for each other. Plan and Ask chats never wait, because they ask before each edit. While the first message waits, its provider is locked. Cancel it to choose another provider. In a step-linked chat, Mark Step Done becomes available after queued work finishes. A waiting message isn't kept if Pre quits.
 
 ## Revert a run's changes
 
@@ -240,7 +254,7 @@ Swiping left on the **Chat** entry shows **Hide**. Choose **Workspace → New Ch
 
 ## Saved chats
 
-Chats in a folder are saved in its `.pre/chats/` folder, one file per chat, so active and past chats come back with their transcripts when you reopen the folder. A reply that was still running when Pre quit comes back stopped, with the note “Stopped when Pre quit.” Removing a past chat deletes its file. Pre saves a chat once you send a message or pin context. If a saved CLI session is no longer available when you resume a chat, Pre starts a fresh session with your recent transcript automatically.
+Chats in a folder are saved in its `.pre/chats/` folder, one file per chat, so active and past chats come back with their transcripts when you reopen the folder. A reply that was still running on this Mac when Pre quit comes back stopped, with the note “Stopped when Pre quit.” One on a host carries on. Removing a past chat deletes its file. Pre saves a chat once you send a message or pin context. If a saved CLI session is no longer available when you resume a chat, Pre starts a fresh session with your recent transcript automatically.
 
 Choose a terminal or build from the chat composer’s **+** menu, or right-click its sidebar entry and choose **Add to Chat**. The attachment captures the latest 12,000 characters of output at that moment. Expand **Terminal History** to choose a saved session by folder, closing time, and command when available.
 
@@ -287,7 +301,7 @@ If you change a window's profile, an existing chat continues in a new session un
 
 ### Remote host profiles
 
-In **Settings → Agents → Profiles**, each configured execution host has a section where you can add or edit trusted host profiles (stored in `~/.pre/agent-profiles.json` on that host) and choose which host profile to bind to the current project (or **Default** for the host's default CLI accounts). Provider credentials stay on the executing machine, and project-to-host bindings are stored on this device only (never in repository settings). If another device changed the host's profiles since you loaded them, your edit isn't saved; Pre shows the current list so you can make it again. Removing a profile keeps projects bound to its name, shown as **(not on host)**, until you choose another. **Add Host Profile…** asks for a name; reusing a removed profile's name reconnects the projects still bound to it, on every device. Remote chat execution will use these bindings once remote chats are enabled.
+In **Settings → Agents → Profiles**, each configured execution host has a section where you can add or edit trusted host profiles (stored in `~/.pre/agent-profiles.json` on that host) and choose which host profile to bind to the current project (or **Default** for the host's default CLI accounts). Provider credentials stay on the executing machine, and project-to-host bindings are stored on this device only (never in repository settings). If another device changed the host's profiles since you loaded them, your edit isn't saved; Pre shows the current list so you can make it again. Removing a profile keeps projects bound to its name, shown as **(not on host)**, until you choose another. **Add Host Profile…** asks for a name; reusing a removed profile's name reconnects the projects still bound to it, on every device. [Chats on that host](#chat-on-a-host) use the chosen profile. If it was removed from the host, the chat says so instead of using another account.
 
 ## Agent usage
 

@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import EditorCore
+@testable import PreAgents
 
 /// The managed worktrees a host keeps, reviewing what a run changed and retrieving files,
 /// offline with real Git.
@@ -103,9 +104,8 @@ struct ManagedWorktreeTests {
     @Test func cleanupLeavesEverythingWorthKeeping() async throws {
         defer { try? FileManager.default.removeItem(at: scratch) }
         try await makeRepository()
-        let review = try await prepare("review"), modified = try await prepare("modified")
+        let modified = try await prepare("modified")
         let committed = try await prepare("committed"), leased = try await prepare("leased"), idle = try await prepare("idle")
-        try manager.update(review.id) { $0.awaitingReview = true }
         try write("edit\n", "new file.txt", in: modified.folder)
         try await git("commit", "-q", "-am", "work", in: committed.folder)
         // A process outside the app holds this one, as a shell on a host does.
@@ -118,7 +118,7 @@ struct ManagedWorktreeTests {
         try holder.run()
         _ = output.fileHandleForReading.availableData
 
-        for record in [review, modified, committed, leased] {
+        for record in [modified, committed, leased] {
             #expect(await !cleanupRemoves(record), "\(record.label) should survive cleanup")
             #expect(record.exists && manager.record(record.id) != nil)
         }

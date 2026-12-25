@@ -23,26 +23,20 @@ public enum AgentSkillDelivery: String, Equatable, Sendable {
 }
 
 /// Data description of a chat/agent provider (PLAN › Foundation › Agent framework, step 19c).
-/// Centralizes provider names, capabilities, settings keys, default executable, launch spec,
+/// Centralizes provider names, capabilities, default executable, launch spec,
 /// skill delivery, default effort levels, built-in models, and pre-Send descriptions so callers
-/// don't duplicate per-provider `switch` lists.
+/// don't duplicate per-provider `switch` lists. The apps' settings keys and icons are an EditorCore extension.
 public struct AgentProviderDescriptor: Equatable, Sendable {
     public var provider: ChatProvider
     public var agentProvider: AgentProvider?
     public var displayName: String
     public var shortName: String
-    /// Default monochrome icon glyph for this provider in Pre's built-in icon pack.
-    public var iconGlyph: IconGlyph
     public var supportsSteering: Bool
     public var defaultExecutableName: String?
     public var wireProtocol: AgentLaunchSpec.WireProtocol?
     public var defaultLaunchArguments: [String]
-    public var binarySettingKey: SettingKey<String>?
     public var binarySettingLabel: String?
     public var installName: String?
-    public var modelSettingKey: SettingKey<String>?
-    public var effortSettingKey: SettingKey<String>?
-    public var idleTimeoutSettingKey: SettingKey<Int>?
     public var defaultIdleTimeoutMinutes: Int
     public var signInCommand: [String]
     public var authStatusCommand: [String]
@@ -56,17 +50,12 @@ public struct AgentProviderDescriptor: Equatable, Sendable {
         agentProvider: AgentProvider? = nil,
         displayName: String,
         shortName: String,
-        iconGlyph: IconGlyph,
         supportsSteering: Bool = false,
         defaultExecutableName: String? = nil,
         wireProtocol: AgentLaunchSpec.WireProtocol? = nil,
         defaultLaunchArguments: [String] = [],
-        binarySettingKey: SettingKey<String>? = nil,
         binarySettingLabel: String? = nil,
         installName: String? = nil,
-        modelSettingKey: SettingKey<String>? = nil,
-        effortSettingKey: SettingKey<String>? = nil,
-        idleTimeoutSettingKey: SettingKey<Int>? = nil,
         defaultIdleTimeoutMinutes: Int = 0,
         signInCommand: [String] = [],
         authStatusCommand: [String] = [],
@@ -79,17 +68,12 @@ public struct AgentProviderDescriptor: Equatable, Sendable {
         self.agentProvider = agentProvider
         self.displayName = displayName
         self.shortName = shortName
-        self.iconGlyph = iconGlyph
         self.supportsSteering = supportsSteering
         self.defaultExecutableName = defaultExecutableName
         self.wireProtocol = wireProtocol
         self.defaultLaunchArguments = defaultLaunchArguments
-        self.binarySettingKey = binarySettingKey
         self.binarySettingLabel = binarySettingLabel
         self.installName = installName
-        self.modelSettingKey = modelSettingKey
-        self.effortSettingKey = effortSettingKey
-        self.idleTimeoutSettingKey = idleTimeoutSettingKey
         self.defaultIdleTimeoutMinutes = defaultIdleTimeoutMinutes
         self.signInCommand = signInCommand
         self.authStatusCommand = authStatusCommand
@@ -129,8 +113,11 @@ public struct AgentProviderDescriptor: Equatable, Sendable {
     public func permissionsSummary(
         permission: AgentPermissionLevel = .ask,
         claudeInteractiveApprovals: Bool = true,
-        codexSandbox: CodexSandboxMode = .workspaceWrite
+        codexSandbox: CodexSandboxMode = .workspaceWrite,
+        host: String? = nil
     ) -> String {
+        let place = host.map { "on \($0), in this workspace’s synced copy," } ?? "in this window's main folder"
+        let references = host == nil ? " and can also read the reference folders" : ""
         switch provider {
         case .fixture:
             return "Replays a recorded transcript so you can try the chat view without a model. Ask it to fix or change something to see the review badge."
@@ -146,7 +133,7 @@ public struct AgentProviderDescriptor: Equatable, Sendable {
             case .auto, .fullAccess:
                 permission.summary(on: provider, codexSandbox: effectiveSandbox)
             }
-            return "Codex runs in this window's main folder with the \(effectiveSandbox.rawValue) sandbox and can also read the reference folders. \(behavior)"
+            return "Codex runs \(place) with the \(effectiveSandbox.rawValue) sandbox\(references). \(behavior)"
         case .antigravity:
             let behavior: String = switch permission {
             case .plan:
@@ -160,10 +147,10 @@ public struct AgentProviderDescriptor: Equatable, Sendable {
             case .fullAccess:
                 "Permission Full Access (auto mode): Pre allows every edit and command it asks for without showing you."
             }
-            return "Antigravity runs in this window's main folder and can also read the reference folders. \(behavior)"
+            return "Antigravity runs \(place)\(references). \(behavior)"
         case .claude:
             let mode = AgentPermissionManager.claudeMode(for: permission)
-            return "Claude Code runs in this window's main folder with your Claude settings and can also read the reference folders. "
+            return "Claude Code runs \(place) with \(host == nil ? "your" : "that account’s") Claude settings\(references). "
                 + Self.claudeModeDescription(mode)
                 + (permission.isPlan
                     ? (claudeInteractiveApprovals
@@ -192,7 +179,6 @@ public struct AgentProviderDescriptor: Equatable, Sendable {
         provider: .fixture,
         displayName: "Fixture Transcript",
         shortName: "Fixture",
-        iconGlyph: .badged(base: "bubble.left", badge: .sfSymbol("flask.fill")),
         builtInModels: [
             AgentModelOption(value: AgentModelOption.defaultValue, displayName: "Fixture",
                              description: "Replays a recorded transcript")
@@ -205,17 +191,12 @@ public struct AgentProviderDescriptor: Equatable, Sendable {
         agentProvider: .claude,
         displayName: "Claude Code",
         shortName: "Claude",
-        iconGlyph: .badged(base: "bubble.left", badge: .vector(.claude)),
         supportsSteering: false,
         defaultExecutableName: "claude",
         wireProtocol: .claudeStreamJSON,
         defaultLaunchArguments: [],
-        binarySettingKey: .agentClaudeBinary,
         binarySettingLabel: "Claude Binary",
         installName: "Claude Code",
-        modelSettingKey: .agentClaudeModel,
-        effortSettingKey: .agentClaudeEffort,
-        idleTimeoutSettingKey: .agentClaudeIdleTimeoutMinutes,
         defaultIdleTimeoutMinutes: 15,
         signInCommand: ["claude", "auth", "login"],
         authStatusCommand: ["claude", "auth", "status"],
@@ -230,17 +211,12 @@ public struct AgentProviderDescriptor: Equatable, Sendable {
         agentProvider: .codex,
         displayName: "Codex",
         shortName: "Codex",
-        iconGlyph: .badged(base: "bubble.left", badge: .vector(.codex)),
         supportsSteering: true,
         defaultExecutableName: "codex",
         wireProtocol: .codexAppServer,
         defaultLaunchArguments: ["app-server"],
-        binarySettingKey: .agentCodexBinary,
         binarySettingLabel: "Codex Binary",
         installName: "Codex",
-        modelSettingKey: .agentCodexModel,
-        effortSettingKey: .agentCodexEffort,
-        idleTimeoutSettingKey: .agentCodexIdleTimeoutMinutes,
         defaultIdleTimeoutMinutes: 0,
         signInCommand: ["codex", "login"],
         authStatusCommand: ["codex", "login", "status"],
@@ -258,17 +234,12 @@ public struct AgentProviderDescriptor: Equatable, Sendable {
         agentProvider: .antigravity,
         displayName: "Antigravity",
         shortName: "Antigravity",
-        iconGlyph: .badged(base: "bubble.left", badge: .vector(.antigravity)),
         supportsSteering: true,
         defaultExecutableName: "agy",
         wireProtocol: .acp,
         defaultLaunchArguments: ["acp"],
-        binarySettingKey: .agentAntigravityBinary,
         binarySettingLabel: "Antigravity Binary",
         installName: "the Antigravity CLI",
-        modelSettingKey: .agentAntigravityModel,
-        effortSettingKey: .agentAntigravityEffort,
-        idleTimeoutSettingKey: .agentAntigravityIdleTimeoutMinutes,
         defaultIdleTimeoutMinutes: 0,
         signInCommand: ["agy", "acp", "--login"],
         authStatusCommand: [],

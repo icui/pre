@@ -1,6 +1,6 @@
 # Execution hosts
 
-An execution host is a Mac or Linux computer you reach over SSH where Pre can run work. Your files stay on this Mac; Pre never browses or edits the host's files. **Settings → Hosts** is where you add, connect, disconnect and remove hosts. Each workspace picks where its tasks and terminals run with the [location button](04-terminal-and-tasks.md#where-tasks-and-terminals-run) in its title bar. Hosts belong to this Mac, so they work with no folder open.
+An execution host is a Mac or Linux computer you reach over SSH where Pre can run work. Your files stay on this Mac; Pre never browses or edits the host's files. **Settings → Hosts** is where you add, connect, disconnect and remove hosts. Each workspace picks where its tasks, terminals and new chats run with the [location button](04-terminal-and-tasks.md#choose-where-work-runs) in its title bar. Hosts belong to this Mac, so they work with no folder open.
 
 ## Add a host
 
@@ -17,9 +17,9 @@ Pre connects when a workspace needs the host. To check a host yourself, click **
 - **Host key**: the fingerprints Pre checks the host against.
 - **Pre Server**: its version, platform, release and what it can run.
 
-Connecting doesn't change where anything runs. Chats still run on this Mac for now. To work on a host yourself, open a [terminal there](04-terminal-and-tasks.md#terminals-on-a-host).
+Connecting doesn't change where anything runs. To run work on the host, choose it under [**Run on**](04-terminal-and-tasks.md#choose-where-work-runs). [Chats there](08-chats.md#chat-on-a-host) use the agent CLIs installed on the host and their sign-ins. To work on a host yourself, open a [terminal there](04-terminal-and-tasks.md#terminals-on-a-host).
 
-**Disconnect** closes the connection; tasks and terminals keep running on the host. **Remove** takes the host off this Mac’s list and leaves its files alone. A workspace that used it asks you to choose again and never switches by itself.
+**Disconnect** closes the connection; tasks, terminals and chat replies keep running on the host. **Remove** takes the host off this Mac’s list and leaves its files alone. A workspace that used it asks you to choose again and never switches by itself.
 
 ## Host keys
 
@@ -63,7 +63,9 @@ Tap **Hosts…** in **Home** or **Workspace (⋯)**, or **Manage Hosts…** in t
 
 Syncing goes one way, from this device to the host. Use [**Retrieve Changes…**](05-git.md#retrieve-changes) to bring host edits back.
 
-Each workspace gets a synced copy on each host it uses: one folder there that follows your files. Tasks and terminals there share it. Pre brings it up to date as you save while connected (combining rapid saves, waiting quietly while offline and sending the current state once on reconnect; on the Mac, saving connects to the workspace's host if needed), before each task, when you open a terminal, and when you choose **Synced Copy on** the host → **Update Synced Copy** in the location button’s menu. It updates files under shells that are already open, writes only what differs and leaves ignored files such as build caches alone. If another Git command holds a lock in the synced copy, Pre retries briefly and marks sync pending under **Synced Copy on** the host if it is still busy.
+Each workspace gets a synced copy on each host it uses: one folder there that follows your files. Tasks, terminals and chats there share it. Pre brings it up to date as you save while connected (combining rapid saves, waiting quietly while offline and sending the current state once on reconnect; on the Mac, saving connects to the workspace's host if needed), before each task and each chat message, when you open a terminal, and when you choose **Synced Copy on** the host → **Update Synced Copy** in the location button’s menu. It updates files under shells that are already open, writes only what differs and leaves ignored files such as build caches alone. If another Git command holds a lock in the synced copy, Pre retries briefly and marks sync pending under **Synced Copy on** the host if it is still busy.
+
+While a chat that can edit without asking (**Accept Edits**, **Auto** or **Full Access**) is replying, updates to the folder wait until its reply ends. A task, terminal or chat you start meanwhile uses the folder as it is and says so.
 
 The first time, Pre shows what goes to that host and asks. After that it doesn't ask again for this workspace and host.
 
@@ -131,4 +133,4 @@ Stop the folder's tasks and close its terminals first. The new place must be on 
 
 Choose **Synced Copy on** the host → **Remove Synced Copy…** in the location button’s menu. Pre deletes the folder on the host after you confirm, and warns you if files were changed there. Your files here don't change.
 
-A folder in use can't be removed. Stop its tasks and close its terminals first. The next task or terminal asks where to put the folder and makes it again, without the build caches.
+A folder in use can't be removed. Stop its tasks and close its terminals first. The next task, terminal or chat asks where to put the folder and makes it again, without the build caches.

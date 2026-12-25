@@ -3,7 +3,7 @@ import EditorCore
 import PreHostUI
 import SwiftUI
 
-/// Where each workspace's tasks and terminals run, chosen on this Mac. App-wide so every
+/// Where each workspace's tasks, terminals and new chats run, chosen on this Mac. App-wide so every
 /// window of a workspace and the Tasks menu agree.
 @MainActor
 final class RunDestinations: ObservableObject {
@@ -44,7 +44,7 @@ extension WorkspaceWindowModel {
         }
     }
 
-    /// Run this workspace's tasks and terminals on `host` (nil: This Mac) from now on.
+    /// Run this workspace's tasks, terminals and new chats on `host` (nil: This Mac) from now on.
     func chooseRunHost(_ host: ExecutionHostProfile?) {
         runDestinationPreference.host = host.map { .remote(id: $0.id, name: $0.name) } ?? .thisMac
     }
@@ -55,7 +55,7 @@ extension WorkspaceWindowModel {
     }
 
     /// How to replace a workspace's host that was removed, for alerts.
-    static let chooseRunHostHint = "Choose another place under Workspace › Run Tasks and Terminals On."
+    static let chooseRunHostHint = "Choose another place under Workspace › Run On."
 
     /// Why `host` can't take a task from this window, if it can't.
     func runHostProblem(_ host: TaskHost) -> String? {
@@ -212,7 +212,7 @@ struct RunOptionsSheet: View {
             .formStyle(.columns)
             details
             HStack {
-                Text("This run only. Workspace › Run Tasks and Terminals On sets the default.")
+                Text("This run only. Workspace › Run On sets the default.")
                     .font(.caption).foregroundStyle(.secondary)
                 Spacer()
                 Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
@@ -235,7 +235,7 @@ struct RunOptionsSheet: View {
                 Label(options.window?.runPlace(on: options.host) ?? "", systemImage: "arrow.right.circle")
                     .accessibilityIdentifier("PreRunDestination")
                 Text(options.host == .thisMac ? "Runs directly in the workspace folder and can change its files."
-                     : "Your files on \(options.host.displayName), updated before the task starts. Terminals there share it, and build caches stay.")
+                     : "Your files on \(options.host.displayName), updated before the task starts. Terminals and chats there share it, and build caches stay.")
                     .foregroundStyle(.secondary)
                 if options.host != .thisMac, !options.draftPaths.isEmpty {
                     Toggle("Include unsaved changes in \(options.draftPaths.count == 1 ? "1 file" : "\(options.draftPaths.count) files")",
@@ -251,7 +251,7 @@ struct RunOptionsSheet: View {
     }
 }
 
-/// Run Tasks and Terminals On, in the Workspace menu and the Terminal entry's menu.
+/// Run On, in the Workspace menu and the Terminal entry's menu.
 struct RunLocationSubmenu: View {
     let window: WorkspaceWindowModel?
 
@@ -266,7 +266,7 @@ struct RunLocationSubmenu: View {
 
         var body: some View {
             if window.mainFolder != nil {
-                Menu("Run Tasks and Terminals On") { MacRunLocationMenu(window: window, isHeaded: false) }
+                Menu("Run On") { MacRunLocationMenu(window: window, isHeaded: false) }
             }
         }
     }

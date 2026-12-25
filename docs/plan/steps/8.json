@@ -15,8 +15,8 @@
   "order" : 80,
   "priority" : "normal",
   "schemaVersion" : 1,
-  "status" : "todo",
+  "status" : "started",
   "title" : "[Deep] Run chats on an execution host from Mac",
-  "updatedAt" : "2026-12-25T19:23:47.747Z",
-  "updatedBy" : "agent:claude"
+  "updatedAt" : "2026-12-25T19:24:25.121Z",
+  "updatedBy" : "human"
 }

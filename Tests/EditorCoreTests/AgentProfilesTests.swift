@@ -4,6 +4,7 @@ import PreExecution
 @testable import PreServer
 import Testing
 @testable import EditorCore
+@testable import PreAgents
 
 struct AgentProfilesTests {
     let home = FileManager.default.homeDirectoryForCurrentUser.path

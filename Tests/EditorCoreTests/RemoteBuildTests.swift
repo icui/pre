@@ -50,6 +50,7 @@ struct RemoteBuildTests {
             switch event {
             case .output(_, let data), .pty(let data): output += String(decoding: data, as: UTF8.self)
             case .finished(let outcome): finished = outcome
+            case .agent: break
             }
         }
         _ = try await connection.call(.attach(run: id, after: 0))
@@ -78,11 +79,10 @@ struct RemoteBuildTests {
         let transfer = UUID()
         try store.append(bundle, to: transfer, in: workspace)
         _ = try await store.importSnapshot(transfer, baseline: baseline, size: bundle.count, folder: "~/synced/agent-proj",
-                                             in: workspace, keeping: [])
+                                             in: workspace)
 
-        // Prepare a worktree, then simulate an agent edit in place.
-        let agentTree = Worktree(workspace: workspace, host: .init())
-        let prepared = try await store.prepare(agentTree, snapshot: baseline.snapshot)
+        // Sync the folder, then simulate an agent edit in place.
+        let prepared = try await store.sync(baseline.snapshot, branch: baseline.branch, host: .init(), replacing: .init(), in: workspace)
         try Data("agent-edit\n".utf8).write(to: URL(fileURLWithPath: prepared.path + "/main.txt"))
         try Data("agent-new\n".utf8).write(to: URL(fileURLWithPath: prepared.path + "/agent.txt"))
 
@@ -231,7 +231,7 @@ struct RemoteBuildTests {
             #expect(kill(childPID, 0) != 0 && errno == ESRCH)
         }
 
-        // 3 & 4. Separate worktrees for two devices + startSnapshot via ServerOwner.
+        // 3 & 4. One synced folder for two devices + startSnapshot via ServerOwner.
         let workspace = Identity<Workspace>()
         let repo = try await makeRepo("rev-proj", files: ["file.txt": "v1\n"])
         let b1 = try await GitTransfer.capture(try await GitTransfer.preview(workspace: repo))
@@ -273,24 +273,19 @@ struct RemoteBuildTests {
         _ = try await rpc(c2, 2, .upload(transfer: t2, chunk: bundle2), instance: info2.instance)
         _ = try await rpc(c2, 3, .importSnapshot(transfer: t2, baseline: b2, size: bundle2.count, folder: "~/synced/rev-proj"), instance: info2.instance)
 
-        // Device 1 prepares a worktree.
-        guard case .prepared(let prep1) = try await rpc(c1, 4, .prepare(worktree: Worktree(workspace: workspace, host: .init()), snapshot: b1.snapshot), instance: info1.instance) else {
-            Issue.record("prep1 failed"); return
+        // Both devices sync the workspace's one folder; the last sync is what's there.
+        guard case .syncedFolder(let prep1?) = try await rpc(c1, 4, .syncFolder(host: .init(), snapshot: b1.snapshot, branch: b1.branch, replacing: .init()), instance: info1.instance),
+              case .syncedFolder(let prep2?) = try await rpc(c2, 4, .syncFolder(host: .init(), snapshot: b2.snapshot, branch: b2.branch, replacing: .init()), instance: info2.instance) else {
+            Issue.record("sync failed"); return
         }
-        // Device 2 prepares one before Device 1 starts.
-        guard case .prepared(let prep2) = try await rpc(c2, 4, .prepare(worktree: Worktree(workspace: workspace, host: .init()), snapshot: b2.snapshot), instance: info2.instance) else {
-            Issue.record("prep2 failed"); return
-        }
-        #expect(prep1.path != prep2.path)
-        #expect(try String(contentsOfFile: prep1.path + "/file.txt", encoding: .utf8) == "v1\n")
-        #expect(try String(contentsOfFile: prep2.path + "/file.txt", encoding: .utf8) == "v2\n")
+        #expect(prep1.path == prep2.path)
+        #expect(try String(contentsOfFile: prep1.path + "/file.txt", encoding: .utf8) == "v2\n")
 
-        // A freshly prepared copy starts from what was sent.
+        // A run starts from what was sent.
         guard case .run(let startInfo) = try await rpc(c1, 5, .start(worktree: prep1.worktree, task: RemoteTaskSpec(label: "check", command: "cat", args: ["file.txt"])), instance: info1.instance) else {
             Issue.record("start failed"); return
         }
-        #expect(startInfo.startSnapshot == b1.snapshot)
-        #expect(try String(contentsOfFile: prep1.path + "/file.txt", encoding: .utf8) == "v1\n")
+        #expect(startInfo.startSnapshot == b2.snapshot)
 
         // 5. HostTaskStore round-trip persistence & rerun replacement cleanup.
         let storeURL = URL(fileURLWithPath: home + "/HostTasks.json")
@@ -447,10 +442,8 @@ struct RemoteBuildTests {
             }
             print("[BUILD-TIMING] \(alias) warm start ack ms: \(startTimings.map { String(format: "%.1f", $0) }.joined(separator: ", "))")
 
-            // 6. Cancellation, and a separate copy beside a running build.
+            // 6. Cancellation.
             let slow = try await connection.startTask(p3.worktree, task: RemoteTaskSpec(label: "slow", command: "sleep", args: ["30"]))
-            let pConcurrent = try await connection.prepare(Worktree(workspace: workspace, host: .init()), baseline: b2)
-            #expect(pConcurrent.path != p3.path)
             _ = try await connection.call(.stop(run: slow.run.id))
             let (_, cancelRes) = try await waitForFinish(connection, run: slow.run.id)
             #expect(cancelRes == .cancelled)

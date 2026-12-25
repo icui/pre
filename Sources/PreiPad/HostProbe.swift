@@ -202,13 +202,15 @@ enum HostProbe {
             }
             let transport = EmbeddedSSHTransport(dest)
 
+            let hostID = UUID()
+
             // Empty history repo
             let emptyWorkspace = Identity<Workspace>()
             let emptyConn = try await HostConnection.open(over: transport, artifacts: artifacts, workspace: emptyWorkspace)
             let emptyReport = try await emptyConn.send(emptyBaseline, folder: "~/pre-ipad-probe-empty") { haves in
                 try EmbeddedGitTransfer.bundle(emptyBaseline, excluding: haves, root: emptyDir)
             }
-            let emptyWT = try await emptyConn.prepare(Worktree(workspace: emptyWorkspace, host: .init()), baseline: emptyBaseline).path
+            let emptyWT = try await emptyConn.syncFolder(host: hostID, to: emptyBaseline).path
             emptyConn.close()
 
             // Full repo: cold, repeat (0 bytes), corrupt (refused), incremental
@@ -217,7 +219,7 @@ enum HostProbe {
             let cold = try await conn.send(baseline, folder: "~/pre-ipad-probe-app") { haves in
                 try EmbeddedGitTransfer.bundle(baseline, excluding: haves, root: repoDir)
             }
-            let wt = try await conn.prepare(Worktree(workspace: workspace, host: .init()), baseline: baseline).path
+            let wt = try await conn.syncFolder(host: hostID, to: baseline).path
 
             let repeated = try await conn.send(baseline, folder: "~/pre-ipad-probe-app") { haves in
                 try EmbeddedGitTransfer.bundle(baseline, excluding: haves, root: repoDir)
@@ -241,7 +243,7 @@ enum HostProbe {
             let inc = try await conn.send(editedBaseline, folder: "~/pre-ipad-probe-app") { haves in
                 try EmbeddedGitTransfer.bundle(editedBaseline, excluding: haves, root: repoDir)
             }
-            let incWT = try await conn.prepare(Worktree(workspace: workspace, host: .init()), baseline: editedBaseline).path
+            let incWT = try await conn.syncFolder(host: hostID, to: editedBaseline).path
             conn.close()
 
             // Restore b.txt so second host sees the same state

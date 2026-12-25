@@ -4,5 +4,7 @@ import Foundation
 public enum ExecutionEvent: Codable, Equatable, Sendable {
     case output(ProcessStream, Data)
     case pty(Data)
+    /// One encoded `AgentEvent` of a chat turn.
+    case agent(Data)
     case finished(ProcessOutcome)
 }

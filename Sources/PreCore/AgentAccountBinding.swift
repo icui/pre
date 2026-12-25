@@ -14,8 +14,8 @@ public enum AgentAccountTarget: Codable, Hashable, Sendable {
 public struct AgentAccountBinding: Codable, Hashable, Sendable {
     public let target: AgentAccountTarget
     public let profileName: String?
-    /// Resolved config folder for the provider on the executing machine (nil for the CLI's default
-    /// folder). Included in identity so editing a profile's folder without renaming it still resets
+    /// The profile's config folder for the provider, as the executing machine has it (nil for the
+    /// CLI's default folder). Included in identity so editing a profile's folder without renaming it still resets
     /// session IDs, session approval grants, and usage isolation.
     public let configFolder: String?
 
@@ -150,8 +150,9 @@ public struct HostAgentProfile: Codable, Hashable, Sendable, Identifiable {
         return base + trimmed.dropFirst()
     }
 
-    /// Resolved config folder on the executing host for `providerRawValue` (`"claude"`, `"codex"`, `"antigravity"`).
-    public func configFolder(for providerRawValue: String, home: String) -> String? {
+    /// The provider's config folder as written, or nil for the CLI's default. A chat's account
+    /// includes it, so moving a profile to another folder isn't taken for the same sign-in.
+    public func rawConfigFolder(for providerRawValue: String) -> String? {
         let raw = switch providerRawValue {
         case "claude": claudeConfigDir
         case "codex": codexHome
@@ -159,7 +160,12 @@ public struct HostAgentProfile: Codable, Hashable, Sendable, Identifiable {
         default: ""
         }
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty ? nil : Self.expand(trimmed, home: home)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
+    /// Resolved config folder on the executing host for `providerRawValue` (`"claude"`, `"codex"`, `"antigravity"`).
+    public func configFolder(for providerRawValue: String, home: String) -> String? {
+        rawConfigFolder(for: providerRawValue).map { Self.expand($0, home: home) }
     }
 
     /// Environment additions on the executing host for `providerRawValue`.

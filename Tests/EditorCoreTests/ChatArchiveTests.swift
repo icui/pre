@@ -1,6 +1,9 @@
 import Foundation
 import Testing
 @testable import EditorCore
+@testable import PreAgents
+import PreCore
+import PreHostClient
 
 struct ChatArchiveTests {
     private func scratch() throws -> URL {
@@ -27,6 +30,26 @@ struct ChatArchiveTests {
         #expect(loaded.reviews[0].changes[0].hunks.count == 1)
         #expect(loaded.run.hasUnreviewedEdits)
         #expect(!ChatArchive.sameStoredContent(loaded, { var s = loaded; s.markReviewed(); return s }()))
+    }
+
+    /// Quitting mid-reply: plan access and unsynced edits must outlast it, as neither is sent again.
+    @Test func aReplyRunningOnAHostKeepsItsPlanAccessAndEdits() throws {
+        var session = ChatSession(id: "chat:4", title: "Host", provider: .claude, permission: .acceptEdits)
+        session.send(ChatDraft(text: "edit files", permission: .acceptEdits))
+        let record = HostTaskRecord(hostID: UUID(), hostName: "nuc", instance: UUID(), run: ExecutionRun(worktree: Worktree(workspace: .init(), host: .init()), kind: .agent),
+                                    worktreePath: "/w", label: "Chat", command: "")
+        session.hostRun = HostChatRun(record: record, cursor: 7, planSession: UUID())
+        let edited = Date(timeIntervalSince1970: 1_800_000_000.9)
+        session.hostEdits = ["notes.txt": edited]
+
+        let loaded = try #require(ChatArchive.decode(ChatArchive.encode(session)))
+        #expect(loaded.hostRun?.planSession == session.hostRun?.planSession && loaded.hostRun?.cursor == 7)
+        // A sync earlier in the same second hasn't seen the edit.
+        var sync = HostSyncRecord()
+        sync.synced = edited.addingTimeInterval(-0.4)
+        #expect(sync.mayDiffer("notes.txt", editedAt: loaded.hostEdits["notes.txt"]))
+        sync.synced = edited.addingTimeInterval(0.4)
+        #expect(!sync.mayDiffer("notes.txt", editedAt: loaded.hostEdits["notes.txt"]))
     }
 
     @Test func savedChatsComeBackWithTranscriptsAndFinishedState() throws {

@@ -1,5 +1,6 @@
 import AppKit
 import EditorCore
+import PreHostUI
 import PreWorkspaceUI
 import SwiftUI
 
@@ -107,47 +108,54 @@ extension WorkspaceWindowModel {
     }
 
     /// `pre-mcp` in propose mode for a CLI chat, so the agent can read the plan and propose changes.
+    /// For chats on this Mac; one on a host gets `pre-server mcp` instead (`startHostTurn`).
     func planServer(for session: ChatSession) -> PlanMCPLaunch? {
         guard let agent = session.provider.agentProvider, let mainFolder,
               let executable = PlanMCPExecutable.url?.path else { return nil }
         return PlanMCPLaunch(executable: executable, workspace: mainFolder, chatID: session.id, agent: agent.rawValue)
     }
 
-    func chatAdapter(for provider: ChatProvider) -> any ChatAdapter {
+    /// The folder a chat on this Mac works in.
+    func chatFolder(_ session: ChatSession) -> URL? {
+        session.place?.folder.map { URL(filePath: $0, directoryHint: .isDirectory) } ?? mainFolder
+    }
+
+    /// Runs `provider` on this Mac in `folder`.
+    func chatAdapter(for provider: ChatProvider, in folder: URL?) -> any ChatAdapter {
         let descriptor = provider.descriptor
         switch provider {
         case .fixture: return FixtureChatAdapter()
         case .codex:
-            guard let mainFolder else {
+            guard let folder else {
                 return UnavailableChatAdapter(provider: .codex, message: descriptor.openFolderPrompt ?? "")
             }
             let spec = AgentLaunchSpec.codex(executable: agentExecutable(.codex),
                                              configProfile: settings.string(for: .agentCodexProfile),
                                              skillFolders: skillCatalog.hostRootFolders,
                                              profile: agentProfile)
-            return CodexChatAdapter(connection: agentConnection(spec, in: mainFolder),
+            return CodexChatAdapter(connection: agentConnection(spec, in: folder),
                                     additionalDirectories: folders.references,
                                     sandbox: configuredCodexSandbox,
                                     model: modelSetting(.codex),
                                     effort: effortSetting(.codex),
                                     skillCatalog: skillCatalog)
         case .antigravity:
-            guard let mainFolder else {
+            guard let folder else {
                 return UnavailableChatAdapter(provider: .antigravity, message: descriptor.openFolderPrompt ?? "")
             }
             let spec = AgentLaunchSpec.antigravity(executable: agentExecutable(.antigravity),
                                                    additionalDirectories: folders.references,
                                                    profile: agentProfile)
-            return AntigravityChatAdapter(connection: agentConnection(spec, in: mainFolder),
+            return AntigravityChatAdapter(connection: agentConnection(spec, in: folder),
                                           model: modelSetting(.antigravity),
                                           effort: effortSetting(.antigravity),
                                           skillCatalog: skillCatalog)
         case .claude:
-            guard let mainFolder else {
+            guard let folder else {
                 return UnavailableChatAdapter(provider: .claude, message: descriptor.openFolderPrompt ?? "")
             }
             let executable = agentExecutable(.claude)
-            return ClaudeChatAdapter(executable: executable, workingDirectory: mainFolder,
+            return ClaudeChatAdapter(executable: executable, workingDirectory: folder,
                                      additionalDirectories: folders.references,
                                      pluginDirectories: skillCatalog.claudePluginFolders,
                                      skillCatalog: skillCatalog,
@@ -155,7 +163,7 @@ extension WorkspaceWindowModel {
                                      effort: effortSetting(.claude),
                                      interactiveApprovals: settings.bool(for: .agentClaudeInteractiveApprovals),
                                      environment: { await AppEnvironmentStore.shared.environment() },
-                                     sessions: claudeSessions(executable: executable, in: mainFolder))
+                                     sessions: claudeSessions(executable: executable, in: folder))
         }
     }
 
@@ -357,12 +365,12 @@ extension WorkspaceWindowModel {
     }
 
     /// The workspace model setting for a CLI provider.
-    fileprivate func modelSetting(_ provider: ChatProvider) -> String? {
+    func modelSetting(_ provider: ChatProvider) -> String? {
         provider.descriptor.modelSettingKey.map { settings.string(for: $0) }
     }
 
     /// The workspace reasoning effort setting for a CLI provider.
-    private func effortSetting(_ provider: ChatProvider) -> String? {
+    func effortSetting(_ provider: ChatProvider) -> String? {
         provider.descriptor.effortSettingKey.map { settings.string(for: $0) }
     }
 
@@ -635,6 +643,7 @@ extension WorkspaceWindowModel {
         guard let session = chats.session(id),
               !text.isEmpty || (session.pinnedContext.map(\.attachment) + composer.attachments).contains(where: { $0.kind == .image })
         else { return }
+        guard chatPlaceProblem(session) == nil else { return NSSound.beep() }
         let attached = session.pinnedContext.map(\.attachment) + composer.attachments
         let draft = ChatDraft(text: text, attachments: attached,
                               permission: session.permission, skills: sendableSkills(session))
@@ -647,10 +656,12 @@ extension WorkspaceWindowModel {
         } else if let running = chats.session(id), running.isRunning {
             // A turn that takes messages mid-reply gets it now unless permissions, pinned skills
             // or the account changed or earlier follow-ups are already queued; otherwise it waits in the queue.
-            if running.queue.isEmpty,
+            if let remote = remoteChats[id], willSteerChat(running) {
+                steerHostChat(id, draft, into: remote)
+            } else if running.queue.isEmpty,
                chatControls[id]?.permission == draft.permission,
                chatControls[id]?.skills == draft.skills,
-               chatControls[id]?.account.isSameAccount(as: activeAgentAccount(for: running.provider)) == true,
+               chatControls[id]?.account.isSameAccount(as: chatAccount(running)) == true,
                chatControls[id]?.steer(draft) == true {
                 chats.update(id) { $0.steer(draft) }
             } else {
@@ -664,7 +675,7 @@ extension WorkspaceWindowModel {
     /// Asks when sending would restart Claude and so end the chat's background work (for example
     /// after switching to Full Access). True when it asked; Send and Stop Work then sends.
     private func asksBeforeSending(_ draft: ChatDraft, in session: ChatSession) -> Bool {
-        guard !backgroundTasks(session).isEmpty, let adapter = chatAdapter(for: session.provider) as? ClaudeChatAdapter,
+        guard !backgroundTasks(session).isEmpty, let adapter = chatAdapter(for: session.provider, in: chatFolder(session)) as? ClaudeChatAdapter,
               adapter.needsRelaunch(ChatTurnRequest(history: [], message: draft, permission: draft.permission,
                                                     resumeSessionID: session.agentSessionID, model: session.model,
                                                     effort: session.effort, planServer: planServer(for: session)))
@@ -700,7 +711,8 @@ extension WorkspaceWindowModel {
             && session.provider.agentProvider?.supportsSteering == true
             && chatControls[session.id]?.permission == session.permission
             && chatControls[session.id]?.skills == sendableSkills(session)
-            && chatControls[session.id]?.account.isSameAccount(as: activeAgentAccount(for: session.provider)) == true
+            && chatControls[session.id]?.account.isSameAccount(as: chatAccount(session)) == true
+            && (session.hostRun == nil || remoteChats[session.id]?.run.connection != nil)
     }
 
     /// Whether any chat in this workspace is currently running a turn that can edit files without asking.
@@ -710,20 +722,21 @@ extension WorkspaceWindowModel {
         }
     }
 
-    /// The other chat whose running turn edits files without asking, if any.
-    private func writeHolder(excluding id: SmartEntry.ID) -> ChatSession? {
+    /// The other chat whose running turn edits `place`'s files without asking, if any.
+    private func writeHolder(excluding id: SmartEntry.ID, in place: ChatPlace) -> ChatSession? {
         chats.sessions.first { other in
             other.id != id && other.isRunning && chatControls[other.id]?.permission.writesWithoutAsking == true
+                && other.place?.sharesFiles(with: place) == true
         }
     }
 
-    /// Starts the longest-waiting held writing run once no other chat is writing, and points
-    /// the rest at whichever chat now holds the workspace. Runs whenever a turn ends.
-    private func startWaitingWrites() {
+    /// Starts the longest-waiting held writing run in each folder no other chat is writing in, and
+    /// points the rest at whichever chat now holds theirs. Runs whenever a turn ends.
+    func startWaitingWrites() {
         let waiting = chats.sessions.filter { $0.writeWait != nil && !$0.isRunning }
             .sorted { $0.writeWait!.since < $1.writeWait!.since }
         for session in waiting {
-            if let holder = writeHolder(excluding: session.id) {
+            if let holder = writeHolder(excluding: session.id, in: chatPlace(session)) {
                 chats.update(session.id) {
                     $0.writeWait?.holderID = holder.id
                     $0.writeWait?.holderTitle = holder.title
@@ -762,20 +775,24 @@ extension WorkspaceWindowModel {
     }
 
     /// `selfStarted` is the session of a turn Claude started by itself: no message is sent.
-    private func startChatTurn(_ id: SmartEntry.ID, _ draft: ChatDraft, retryHistory: [ChatMessage]? = nil,
+    func startChatTurn(_ id: SmartEntry.ID, _ draft: ChatDraft, retryHistory: [ChatMessage]? = nil,
                                waitForWrites: Bool = true, selfStarted: String? = nil) {
         guard let session = chats.session(id) else { return }
-        // One run that edits without asking per workspace (step 20e): a second waits, with its reason.
+        let place = chatPlace(session)
+        // One run that edits without asking per folder (step 20e): a second waits, with its reason.
         if waitForWrites, retryHistory == nil, draft.permission.writesWithoutAsking,
-           let holder = writeHolder(excluding: id) {
+           let holder = writeHolder(excluding: id, in: place) {
             chats.update(id) {
                 if $0.messages.isEmpty, $0.queue.isEmpty { $0.title = ChatSession.title(for: draft.visibleText) }
                 $0.finished = nil
+                $0.place = place
                 $0.queue.insert(draft, at: 0)
                 $0.writeWait = ChatWriteWait(holderID: holder.id, holderTitle: holder.title)
             }
             return
         }
+        if place.host != .thisMac { return startHostTurn(id, draft, on: place.host, retryHistory: retryHistory) }
+        chats.update(id) { $0.place = place }
         let help = helpSelector.passage(for: draft.text)
         let account = activeAgentAccount(for: session.provider)
         if let bound = session.accountBinding, !bound.isSameAccount(as: account) {
@@ -803,7 +820,7 @@ extension WorkspaceWindowModel {
             cancelAutoCommitMessageGeneration()
         }
         if selfStarted == nil { sidebarActivity.record(id) }
-        let adapter = chatAdapter(for: updatedSession.provider)
+        let adapter = chatAdapter(for: updatedSession.provider, in: chatFolder(updatedSession))
         let sandbox = (adapter as? CodexChatAdapter)?.sandbox(for: draft.permission)
         let resumeID = (retryHistory == nil && !profileChanged) ? updatedSession.agentSessionID : nil
         let pinnedSkills = skillCatalog.pinned(named: draft.skills, for: updatedSession.provider)
@@ -820,7 +837,7 @@ extension WorkspaceWindowModel {
         let selfStartedStream = selfStarted.flatMap { (adapter as? ClaudeChatAdapter)?.selfStartedStream(session: $0, control: control) }
         // Every turn snapshots the folder before the prompt goes out (step 20b); even Plan can
         // write once you click Allow. A turn that changes nothing adds no review card.
-        let snapshotRoot = mainFolder
+        let snapshotRoot = chatFolder(updatedSession)
         chatTasks[id] = Task { [weak self] in
             if let root = snapshotRoot, let self, self.runStarts[id] == nil {
                 let start = await DirectComparison.begin(root: root)
@@ -846,74 +863,107 @@ extension WorkspaceWindowModel {
                 }
             }
             let stream = selfStartedStream ?? adapter.stream(request, control: control)
-            var retryFresh = false
-            for await event in stream {
-                guard let self, !Task.isCancelled else { return }
-                if case .failed(kind: .sessionNotFound, _) = event, resumeID != nil, retryHistory == nil {
-                    retryFresh = true
-                    break
-                }
-                if case let .modelsReported(models) = event { AgentModelStore.shared.update(models, for: provider) }
-                if case let .rateLimitsReported(snapshot) = event { AgentUsageStore.shared.record(snapshot, account: account) }
-                if case let .fileEdited(edits) = event { self.runStarts[id]?.reported.formUnion(edits.map(\.path)) }
-                var deliveredEvent = event
-                if case var .approvalRequested(approval) = event {
-                    approval.account = account
-                    approval.sessionID = self.chats.session(id)?.agentSessionID
-                    deliveredEvent = .approvalRequested(approval)
-                    if let session = self.chats.session(id),
-                       session.accountBinding == account,
-                       session.sessionGrants.contains(approval.sessionGrantKey),
-                       control.answer(approval, .approveOnce, expectedAccount: account) {
-                        self.runStarts[id]?.canWrite = true
-                        self.chats.update(id) {
-                            $0.messages.append(ChatMessage(role: .notice,
-                                text: "Allowed for session \(approval.toolName): \(approval.summary)"))
-                            $0.streamingMessageID = nil
-                        }
-                        continue
-                    }
-                }
-                self.chats.update(id) {
-                    if case .sessionStarted = deliveredEvent { $0.codexSandbox = sandbox }
-                    $0.apply(deliveredEvent, isShown: self.area.shownEntries.contains(id))
-                }
-                self.chatVoice.handleChatEvent(deliveredEvent, for: id, providerName: provider.displayName)
-            }
-            guard let self, !Task.isCancelled else { return }
-            self.chatTasks[id] = nil
-            if self.chatControls[id] === control { self.chatControls[id] = nil }
-            if retryFresh {
-                if let current = self.chats.session(id) { self.closeAgentSession(for: current) }
-                self.chats.update(id) {
-                    $0.agentSessionID = nil
-                    $0.messages.append(ChatMessage(role: .notice,
-                        text: "Previous session wasn’t found; starting a new session with recent chat history."))
-                }
-                self.startChatTurn(id, draft, retryHistory: history)
-                return
-            }
-            if self.chats.session(id)?.isRunning == true {
-                // The stream ended without saying how; treat it as finished.
-                let shown = self.area.shownEntries.contains(id)
-                self.chats.update(id) { $0.apply(.turnCompleted(summary: nil, usage: nil), isShown: shown) }
-            }
-            // Compare before the next queued message runs, so its edits aren't counted here.
-            let edited = await self.finishRun(id)
-            self.nameChatAfterFirstTurn(id)
-            self.chatVoice.handleTurnFinished(for: id)
-            let receivedUsage = AgentUsageStore.shared.receivedUpdate(for: provider, account: account, since: turnStartedAt)
-            self.refreshAgentUsage(for: provider, trigger: .turnFinished(receivedUsageDuringTurn: receivedUsage))
-            // Chats already waiting to write go before this chat's own follow-ups.
-            self.startWaitingWrites()
-            if let next = self.dequeueChatDraft(id) {
-                self.startChatTurn(id, next)
+            let end = await self?.followChatTurn(id, stream, control: control, sandbox: sandbox, startsOver: resumeID != nil && retryHistory == nil)
+            guard let self, let end, !Task.isCancelled else { return }
+            if end == .sessionMissing {
+                self.startChatTurnOver(id, draft, history: history)
             } else {
-                self.followSelfStartedTurn(id)
+                await self.chatTurnEnded(id, provider: provider, account: account, startedAt: turnStartedAt)
             }
-            if edited {
-                self.scheduleAutoCommitMessageAfterAgentEdit()
+        }
+    }
+
+    enum ChatTurnEnd { case ended, sessionMissing }
+
+    /// Shows a turn's events until it ends. With `startsOver`, a resumed session its CLI no longer
+    /// has ends with `sessionMissing` instead of a failure.
+    func followChatTurn(_ id: SmartEntry.ID, _ stream: AsyncStream<AgentEvent>, control: ChatTurnControl, sandbox: CodexSandboxMode?,
+                        startsOver: Bool, remote: RemoteChat? = nil) async -> ChatTurnEnd {
+        guard let provider = chats.session(id)?.provider else { return .ended }
+        let account = control.account
+        var isMissing = false
+        for await event in stream {
+            guard !Task.isCancelled else { return .ended }
+            let cursor = remote?.takeCursor()
+            // The host's run ends by itself; what else it says doesn't matter.
+            if isMissing { continue }
+            if case .failed(kind: .sessionNotFound, _) = event, startsOver {
+                isMissing = true
+                if remote == nil { break }
+                continue
             }
+            // Another computer's CLI may offer other models than the one here.
+            if remote == nil, case let .modelsReported(models) = event { AgentModelStore.shared.update(models, for: provider) }
+            if case let .rateLimitsReported(snapshot) = event { AgentUsageStore.shared.record(snapshot, account: account) }
+            if case let .fileEdited(edits) = event { runStarts[id]?.reported.formUnion(edits.map(\.path)) }
+            var deliveredEvent = remote == nil ? event : hostFailure(event, in: id)
+            if case var .approvalRequested(approval) = event {
+                approval.account = account
+                approval.sessionID = chats.session(id)?.agentSessionID
+                deliveredEvent = .approvalRequested(approval)
+                if let session = chats.session(id),
+                   session.accountBinding == account,
+                   session.sessionGrants.contains(approval.sessionGrantKey),
+                   control.answer(approval, .approveOnce, expectedAccount: account) {
+                    runStarts[id]?.canWrite = true
+                    chats.update(id) {
+                        $0.messages.append(ChatMessage(role: .notice,
+                            text: "Allowed for session \(approval.toolName): \(approval.summary)"))
+                        $0.streamingMessageID = nil
+                        if let cursor { $0.hostRun?.cursor = cursor }
+                    }
+                    continue
+                }
+            }
+            chats.update(id) {
+                if case .sessionStarted = deliveredEvent { $0.codexSandbox = sandbox }
+                $0.apply(deliveredEvent, isShown: area.shownEntries.contains(id))
+                if remote != nil, case let .fileEdited(edits) = event { for edit in edits { $0.hostEdits[edit.path] = Date() } }
+                if let cursor { $0.hostRun?.cursor = cursor }
+            }
+            chatVoice.handleChatEvent(deliveredEvent, for: id, providerName: provider.displayName)
+        }
+        guard !Task.isCancelled else { return .ended }
+        chatTasks[id] = nil
+        if chatControls[id] === control { chatControls[id] = nil }
+        return isMissing ? .sessionMissing : .ended
+    }
+
+    /// The CLI no longer has the chat's session: sends the same message in a new one, with recent history.
+    func startChatTurnOver(_ id: SmartEntry.ID, _ draft: ChatDraft, history: [ChatMessage]) {
+        if let current = chats.session(id) { closeAgentSession(for: current) }
+        chats.update(id) {
+            $0.agentSessionID = nil
+            $0.messages.append(ChatMessage(role: .notice,
+                text: "Previous session wasn’t found; starting a new session with recent chat history."))
+        }
+        startChatTurn(id, draft, retryHistory: history)
+    }
+
+    /// Finishes a turn whose stream ended, then starts whatever waited for it.
+    func chatTurnEnded(_ id: SmartEntry.ID, provider: ChatProvider, account: AgentAccountBinding, startedAt: Date) async {
+        if chats.session(id)?.isRunning == true {
+            // The stream ended without saying how; treat it as finished.
+            let shown = area.shownEntries.contains(id)
+            chats.update(id) { $0.apply(.turnCompleted(summary: nil, usage: nil), isShown: shown) }
+        }
+        // Compare before the next queued message runs, so its edits aren't counted here.
+        let edited = await finishRun(id)
+        nameChatAfterFirstTurn(id)
+        chatVoice.handleTurnFinished(for: id)
+        if !account.isRemote {
+            let receivedUsage = AgentUsageStore.shared.receivedUpdate(for: provider, account: account, since: startedAt)
+            refreshAgentUsage(for: provider, trigger: .turnFinished(receivedUsageDuringTurn: receivedUsage))
+        }
+        // Chats already waiting to write go before this chat's own follow-ups.
+        startWaitingWrites()
+        if let next = dequeueChatDraft(id) {
+            startChatTurn(id, next)
+        } else {
+            followSelfStartedTurn(id)
+        }
+        if edited {
+            scheduleAutoCommitMessageAfterAgentEdit()
         }
     }
 
@@ -1108,7 +1158,7 @@ extension WorkspaceWindowModel {
         let initial = RunAgentReview(provider: provider, modelName: modelLabel)
         chats.update(chatID) { $0.setAgentReview(initial, in: review.id) }
 
-        let adapter = chatAdapter(for: provider)
+        let adapter = chatAdapter(for: provider, in: mainFolder)
         let draft = ChatDraft(text: Self.reviewPrompt, attachments: [reviewAttachment(review, chatID: chatID)],
                               permission: .plan)
         let request = ChatTurnRequest(history: [], message: draft, permission: .plan,
@@ -1249,6 +1299,7 @@ extension WorkspaceWindowModel {
         let sent = decision == .approveForSession && !request.allowsSessionGrant ? AgentApprovalDecision.approveOnce : decision
         // Validate against the live turn's bound account, not `activeAgentAccount`: changing profile
         // settings mid-turn takes effect on the next turn and must not strand a live approval or block Deny.
+        guard canAnswerHostChat(id) else { return }
         guard let control = chatControls[id],
               let session = chats.session(id),
               session.isApprovalValid(request, for: control.account),
@@ -1283,6 +1334,7 @@ extension WorkspaceWindowModel {
 
     /// Answers a pending user-input question prompt in a running chat.
     func answerChatUserInput(_ id: SmartEntry.ID, request: AgentUserInputRequest, response: AgentUserInputResponse) {
+        guard canAnswerHostChat(id) else { return }
         guard chatControls[id]?.answerUserInput(request.id, response) == true else {
             NSSound.beep()
             return
@@ -1309,7 +1361,8 @@ extension WorkspaceWindowModel {
         }
     }
 
-    private func closeAgentSession(for session: ChatSession) {
+    func closeAgentSession(for session: ChatSession) {
+        if case .remote(let hostID, _) = session.place?.host { return closeHostSession(of: session, on: hostID) }
         guard let agent = session.provider.agentProvider, let saved = session.agentSessionID, !saved.isEmpty else { return }
         agentConnections[agent]?.close(session: saved)
     }
@@ -1320,7 +1373,9 @@ extension WorkspaceWindowModel {
         guard let session = chats.session(id), session.isRunning || session.writeWait != nil else { return }
         chatVoice.handleTurnStopped(for: id)
         let queued = session.queue
-        if session.isRunning {
+        if session.isRunning, session.place?.host.hostID != nil {
+            stopHostChat(id)
+        } else if session.isRunning {
             chatTasks.removeValue(forKey: id)?.cancel()
             chatControls[id] = nil
             chats.update(id) { session in
@@ -1339,16 +1394,23 @@ extension WorkspaceWindowModel {
             chats.update(id) {
                 $0.queue.removeAll()
                 $0.writeWait = nil
+                // Nothing was sent yet, so it follows Run on again.
+                if $0.messages.isEmpty { $0.place = nil }
             }
         }
-        if !queued.isEmpty {
-            let composer = chatComposer(for: id)
-            let restored = queued.map(\.text) + (composer.text.isEmpty ? [] : [composer.text])
-            composer.text = restored.joined(separator: "\n\n")
-            var included = Set(session.pinnedContext.map(\.id))
-            composer.attachments = (queued.flatMap(\.attachments) + composer.attachments)
-                .filter { included.insert($0.id).inserted }
-        }
+        // A message a host never got went back already, with what was queued behind it.
+        if session.hostRun != nil || session.place?.host.hostID == nil || !session.isRunning { restoreToComposer(queued, in: id) }
+    }
+
+    /// Puts messages that weren't sent back in the composer, before what's typed there.
+    func restoreToComposer(_ drafts: [ChatDraft], in id: SmartEntry.ID) {
+        guard !drafts.isEmpty, let session = chats.session(id) else { return }
+        let composer = chatComposer(for: id)
+        let restored = drafts.map(\.text) + (composer.text.isEmpty ? [] : [composer.text])
+        composer.text = restored.joined(separator: "\n\n")
+        var included = Set(session.pinnedContext.map(\.id))
+        composer.attachments = (drafts.flatMap(\.attachments) + composer.attachments)
+            .filter { included.insert($0.id).inserted }
     }
 
     /// Whether minimizing or dismissing `id` should remove the chat directly instead of leaving
@@ -1432,6 +1494,7 @@ extension WorkspaceWindowModel {
     func restoreChats(main: URL) {
         let saved = ChatArchive.load(main: main)
         chats.restore(saved)
+        for session in saved where session.hostRun != nil { resumeHostChat(session.id) }
         savedChats = Dictionary(saved.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
     }
 
@@ -1452,6 +1515,9 @@ extension WorkspaceWindowModel {
         for task in chatTasks.values { task.cancel() }
         chatTasks.removeAll()
         chatControls.removeAll()
+        // Replies on hosts go on without this window and are picked up when it opens again.
+        for remote in remoteChats.values { remote.run.detach() }
+        remoteChats.removeAll()
         for connection in agentConnections.values { connection.shutdown() }
         agentConnections.removeAll()
     }
@@ -1523,7 +1589,7 @@ struct ChatView: View {
         }
         .task(id: session?.provider) {
             // Codex reports its own skills only through its process; ask once a Codex chat is shown.
-            if !isCardOpenerClone, session?.provider == .codex { window.loadCodexSkillsIfNeeded() }
+            if !isCardOpenerClone, session?.provider == .codex, session.map(window.chatPlace)?.host == .thisMac { window.loadCodexSkillsIfNeeded() }
         }
         .onExitCommand { window.escape() }
         .onChange(of: composer.focusRequest) { if !isCardOpenerClone { focusComposer() } }
@@ -1597,7 +1663,7 @@ struct ChatView: View {
             .environment(\.chatFindHighlight, navigator.highlight)
             .environment(\.chatSyntax, ChatSyntax(registry: window.registry, settings: window.settings))
             .environment(\.openURL, OpenURLAction { url in
-                window.openChatLink(url) ? .handled : .systemAction
+                window.openChatLink(url, in: chatID) ? .handled : .systemAction
             })
         }
         // Observe the visible row without feeding its ID back as a top-aligned scroll
@@ -1814,11 +1880,10 @@ struct ChatView: View {
                     .id("proposal:\(proposal.id)")
             }
         }
-        if session.isRunning, session.streamingMessageID == nil {
-            HStack(spacing: 6) {
-                ProgressView().controlSize(.small)
-                Text("Working…").foregroundStyle(.paneSecondary)
-            }
+        if session.isRunning, session.place?.host.hostID != nil {
+            HostChatStatus(window: window, sync: window.hostSync, session: session)
+        } else if session.isRunning, session.streamingMessageID == nil {
+            ChatWorkingLabel(text: "Working…")
         }
         pendingCards(session)
         failureActions(session)
@@ -1870,11 +1935,18 @@ struct ChatView: View {
             Text(Self.providerDescription(session.provider,
                                           permission: session.permission,
                                           interactiveApprovals: window.settings.bool(for: .agentClaudeInteractiveApprovals),
-                                          codexSandbox: window.configuredCodexSandbox))
+                                          codexSandbox: window.configuredCodexSandbox,
+                                          host: window.chatPlace(session).host == .thisMac ? nil : window.chatPlace(session).host.displayName))
                 .foregroundStyle(.paneSecondary)
                 .fixedSize(horizontal: false, vertical: true)
             if window.mainFolder == nil, let prompt = session.provider.descriptor.openFolderPrompt {
                 Text(prompt).foregroundStyle(.paneSecondary)
+            } else if case .remote(_, let host) = window.chatPlace(session).host {
+                if window.chatPlaceProblem(session) == nil {
+                    Text("It uses the CLI and account set up on \(host). Your saved files are sent before each message.")
+                        .foregroundStyle(.paneSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             } else if session.provider.agentProvider != nil, let folder = window.mainFolder,
                environment.shellEnvironment != nil {
                 let executable = window.agentExecutable(session.provider)
@@ -1896,10 +1968,10 @@ struct ChatView: View {
 
     /// What the provider sees and may do, in ordinary language, shown before the first message.
     static func providerDescription(_ provider: ChatProvider, permission: AgentPermissionLevel,
-                                    interactiveApprovals: Bool, codexSandbox: CodexSandboxMode) -> String {
+                                    interactiveApprovals: Bool, codexSandbox: CodexSandboxMode, host: String?) -> String {
         provider.descriptor.permissionsSummary(permission: permission,
                                                claudeInteractiveApprovals: interactiveApprovals,
-                                               codexSandbox: codexSandbox)
+                                               codexSandbox: codexSandbox, host: host)
     }
 
     private var chatProposals: [PlanProposal] {
@@ -1968,7 +2040,19 @@ struct ChatView: View {
     /// Under a failed Claude turn: sign in from a terminal, or where to install the CLI.
     @ViewBuilder
     private func failureActions(_ session: ChatSession) -> some View {
-        if session.provider.agentProvider != nil, let failure = session.run.lastFailure, !session.isRunning {
+        if case .remote(let hostID, let host) = session.place?.host {
+            if session.run.lastFailure?.kind == .missingLogin, !session.isRunning, window.chatPlaceProblem(session) == nil {
+                HStack(spacing: 8) {
+                    Label("Not signed in to \(session.provider.displayName) on \(host)", systemImage: "person.crop.circle.badge.exclamationmark")
+                    Spacer()
+                    Button("Open Terminal") { window.newRemoteTerminal(on: hostID, hostName: host) }
+                        .help("Sign in there, then send your message again.")
+                }
+                .font(.callout)
+                .padding(10)
+                .paneCardSurface(cornerRadius: 8)
+            }
+        } else if session.provider.agentProvider != nil, let failure = session.run.lastFailure, !session.isRunning {
             switch failure.kind {
             case .missingLogin:
                 HStack(spacing: 8) {
@@ -2048,6 +2132,13 @@ struct ChatView: View {
 
     private var composerBar: some View {
         VStack(alignment: .leading, spacing: 8) {
+            if let problem = session.flatMap(window.chatPlaceProblem) {
+                Label(problem, systemImage: "exclamationmark.triangle")
+                    .font(.callout)
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
             contextBar
             let matches = window.slashMatches(for: chatID)
             let selected = matches.isEmpty ? nil : matches[min(composer.slashIndex, matches.count - 1)]
@@ -2163,8 +2254,9 @@ struct ChatView: View {
                                     composer.choosingModel.toggle()
                                 })
             }
-            if let session, session.provider.agentProvider != nil, let profile = window.agentProfile {
-                Text(profile.name)
+            if let session { ChatPlaceLabel(window: window, session: session) }
+            if let session, session.provider.agentProvider != nil, let profile = window.chatProfileName(session) {
+                Text(profile)
                     .font(.caption)
                     .foregroundStyle(.paneSecondary)
                     .lineLimit(1)
@@ -2172,8 +2264,8 @@ struct ChatView: View {
                     .padding(.vertical, 2)
                     .background(.quaternary, in: Capsule())
                     .fixedSize()
-                    .help("Agent profile \u{201C}\(profile.name)\u{201D} for this folder (Settings › Agents › Profiles)")
-                    .accessibilityLabel("Agent profile \(profile.name)")
+                    .help("Agent profile \u{201C}\(profile)\u{201D} for this folder (Settings › Agents › Profiles)")
+                    .accessibilityLabel("Agent profile \(profile)")
             }
             permissionMenu
         }
@@ -2202,7 +2294,7 @@ struct ChatView: View {
             }
             .buttonStyle(.plain)
             .foregroundStyle(.tint)
-            .disabled(composer.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            .disabled(session.flatMap(window.chatPlaceProblem) != nil || composer.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                       && !((session?.pinnedContext.map(\.attachment) ?? []) + composer.attachments).contains(where: { $0.kind == .image }))
             .help(session?.isRunning == true
                   ? (session.map(window.willSteerChat) == true ? "Send into running reply (Return)" : "Queue follow-up (Return)")

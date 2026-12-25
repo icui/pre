@@ -28,6 +28,16 @@ public struct HostSyncRecord: Codable, Equatable, Sendable {
 
     public init() {}
 
+    /// Whether the host's `path` may not be the same as here. An agent's edit counts until a later
+    /// sync has compared the file, which finds it the same once it was retrieved.
+    public func mayDiffer(_ path: String, editedAt: Date?) -> Bool {
+        if let changes, changes.files.contains(where: { $0.path == path }) { return true }
+        guard let editedAt else { return false }
+        guard let synced, synced > editedAt else { return true }
+        // Only the first files are listed.
+        return changes.map { $0.count > $0.files.count } ?? false
+    }
+
     public enum Choice: Sendable { case allowed, skipped, undecided }
 
     public func choice(for path: String) -> Choice {

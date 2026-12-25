@@ -1,4 +1,6 @@
 import Foundation
+import PreCore
+import PreExecution
 
 /// The client side of one Codex turn over `codex app-server` (JSON-RPC 2.0 lines on stdio),
 /// checked against the offline schema of codex-cli 0.171.0 (`codex app-server

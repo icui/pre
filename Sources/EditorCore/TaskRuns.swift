@@ -948,6 +948,7 @@ public struct TaskRunOutput: Sendable {
             guard !data.isEmpty else { return [] }
             append(String(decoding: data, as: UTF8.self))
             lines = scanner.append(ArraySlice(data))
+        case .agent: return []
         case .finished:
             finished = true
             lines = scanner.finish()

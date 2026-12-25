@@ -105,7 +105,9 @@ import Testing
         let request = ServerRequest.Operation.planRequest(token: token, line: "request")
         #expect(try await helper.call(request) == .planResult(data: nil))
         #expect(try await client.call(.planAccess(token: token, enabled: true)) == .ok)
-        #expect(try await other.call(.planAccess(token: token, enabled: true)) == .unknown)
+        // The chat's window reconnecting takes its token over; nobody else can end it.
+        #expect(try await other.call(.planAccess(token: token, enabled: true)) == .ok)
+        #expect(try await client.call(.planAccess(token: token, enabled: true)) == .ok)
         async let result = helper.call(request)
         let message = await client.receivePlanCall()
         guard case .planCall(token, let ticket, "request") = message else {
@@ -119,6 +121,15 @@ import Testing
         #expect(received == .planResult(data: data))
         client.close()
         #expect(try await helper.call(request) == .planResult(data: nil))
+        // Pre reopened and granted the saved token again: the same helper gets answers.
+        #expect(try await other.call(.planAccess(token: token, enabled: true)) == .ok)
+        async let resumed = helper.call(request)
+        guard case .planCall(token, let next, "request") = await other.receivePlanCall() else {
+            Issue.record("Missing forwarded call after reopening")
+            return
+        }
+        #expect(try await other.call(.planAnswer(ticket: next, data: data)) == .ok)
+        #expect(try await resumed == .planResult(data: data))
     }
 
     @Test func rejectsOtherAccountsAndForeignRuns() async throws {
@@ -194,8 +205,7 @@ extension PreServerTests {
 
         // A client that never reads is cut off once its queue passes the limit.
         let slow = try await client()
-        let loudTree = try await prepared(slow, workspace: workspace, scratch: home)
-        guard case .run(let loud)? = try await slow.call(.start(worktree: loudTree, task: RemoteTaskSpec(argv: ["/bin/sh", "-c", "sleep 0.2; head -c 30000000 /dev/zero"]))) else {
+        guard case .run(let loud)? = try await slow.call(.start(worktree: tree, task: RemoteTaskSpec(argv: ["/bin/sh", "-c", "sleep 0.2; head -c 30000000 /dev/zero"]))) else {
             Issue.record("start failed"); return
         }
         _ = try await slow.call(.attach(run: loud.run.id))
@@ -225,7 +235,7 @@ extension PreServerTests {
     }
 
     /// A one-commit repository in `scratch`, sent as a baseline (as project `name`) and rebuilt
-    /// in a new worktree. Returns the worktree and its path on the host.
+    /// in the synced folder. Returns the worktree and its path on the host.
     @discardableResult
     private func prepared(_ client: Client, workspace: Identity<Workspace>, scratch: String,
                           name: String = "src") async throws -> Worktree {
@@ -253,14 +263,13 @@ extension PreServerTests {
         #expect(try await client.call(.upload(transfer: transfer, chunk: bundle)) == .ok)
         let imported = try await client.call(.importSnapshot(transfer: transfer, baseline: baseline, size: bundle.count, folder: "~/synced/" + name))
         guard case .project? = imported else { throw ServerFailure.git(message: "import failed: \(String(describing: imported))") }
-        let tree = Worktree(workspace: workspace, host: .init())
-        guard case .prepared(let prepared)? = try await client.call(.prepare(worktree: tree, snapshot: baseline.snapshot)) else {
-            throw ServerFailure.git(message: "prepare failed")
+        guard case .syncedFolder(let folder?)? = try await client.call(.syncFolder(host: .init(), snapshot: baseline.snapshot, branch: baseline.branch, replacing: .init())) else {
+            throw ServerFailure.git(message: "sync failed")
         }
-        return (tree, prepared.path)
+        return (folder.worktree, folder.path)
     }
 
-    /// Runs only in a checkout the owner prepared, once per checkout, and leave a result the
+    /// Runs start only in a folder the owner made, and leave a result the
     /// host captures even with nobody attached.
     @Test func checkoutsShareRunsAndCaptureResultsWhileDetached() async throws {
         let home = try scratch()
@@ -284,7 +293,7 @@ extension PreServerTests {
         let resolved = try #require(realpath(home, nil))
         let canonicalHome = String(cString: resolved)
         free(resolved)
-        #expect(checkout == canonicalHome + "/synced/src-worktrees/\(tree.id.value.uuidString.lowercased().prefix(8))")
+        #expect(checkout == canonicalHome + "/synced/src")
         guard case .run(let started)? = try await first.call(.start(worktree: tree, task: RemoteTaskSpec(argv: [
             "/bin/sh", "-c", "pwd; sleep 0.5; echo two >> file.txt; echo new > added.txt"]))) else {
             Issue.record("start failed"); return
@@ -296,7 +305,6 @@ extension PreServerTests {
         }
         #expect(try await first.call(command, operationID: key) == .unknown)
         #expect(try await first.call(.lookup(operation: key), owner: UUID()) == .unknown)
-        #expect(try await first.call(.prepare(worktree: tree, snapshot: fake)) == .failure(reason: .worktreeInUse))
         first.close()
         try await Task.sleep(for: .seconds(1.5))
 
@@ -318,7 +326,7 @@ extension PreServerTests {
         let replay = await again.readUntilFinished(started.run.id)
         // `pwd` may spell the folder /var/… rather than /private/var/….
         guard case .output(.stdout, let printed)? = replay.first else { Issue.record("no output"); return }
-        #expect(String(decoding: printed, as: UTF8.self).hasSuffix("/synced/src-worktrees/\(tree.id.value.uuidString.lowercased().prefix(8))\n"))
+        #expect(String(decoding: printed, as: UTF8.self).hasSuffix("/synced/src\n"))
         guard case .ready(let result) = ended.capture, let snapshot = ended.startSnapshot else { Issue.record("no result"); return }
         #expect(try await again.call(.stop(run: started.run.id)) == .ok)
         let repo = canonicalHome + "/.pre/projects/\(workspace.value.uuidString.lowercased())/repository"

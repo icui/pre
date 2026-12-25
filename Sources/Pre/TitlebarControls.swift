@@ -126,7 +126,7 @@ private struct TitlebarBranchControl: View {
     }
 }
 
-/// Where this workspace's tasks and terminals run. A dot marks files changed on any of its hosts.
+/// Run on: where this workspace's tasks, terminals and new chats run. A dot marks files changed on any of its hosts.
 /// It doesn't say whether the host is reachable: no connection is held per workspace.
 private struct TitlebarRunLocationControl: View {
     @ObservedObject var model: WorkspaceWindowModel
@@ -176,9 +176,9 @@ private struct TitlebarRunLocationControl: View {
         .menuIndicator(.hidden)
         .buttonStyle(FlatToolbarButtonStyle(flexibleWidth: true, elevatesWhenPressed: true))
         .fixedSize()
-        .help(problem ?? "Tasks and terminals run on \(name)."
+        .help(problem ?? "Tasks, terminals and new chats run on \(name)."
               + (changed.isEmpty ? "" : " Files changed on \(changed.map(\.name).formatted(.list(type: .and)))."))
-        .accessibilityLabel("Run tasks and terminals on \(name)")
+        .accessibilityLabel("Run on \(name)")
         .accessibilityValue(changed.isEmpty ? "" : "Changed files to retrieve")
         .accessibilityIdentifier("PreRunLocationButton")
     }

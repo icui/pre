@@ -1,6 +1,7 @@
 import CoreGraphics
 import Testing
 @testable import EditorCore
+@testable import PreAgents
 
 @Suite("ChatComposerGeometry")
 struct ChatComposerLayoutTests {

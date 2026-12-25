@@ -2,7 +2,7 @@ import EditorCore
 import PreHostClient
 import SwiftUI
 
-/// Where a workspace's tasks and terminals run: this Mac (on the Mac), its hosts, changed files to retrieve, the chosen
+/// Where a workspace's work runs: this Mac (on the Mac), its hosts, changed files to retrieve, the chosen
 /// host's synced copy, and adding or managing hosts. In the location button and the Workspace menu.
 public struct RunLocationMenu: View {
     public struct Actions {
@@ -50,7 +50,7 @@ public struct RunLocationMenu: View {
 
     @ViewBuilder private var content: some View {
         if isHeaded {
-            Section("Run tasks and terminals on") { locations }
+            Section("Run on") { locations }
         } else {
             Section { locations }
         }

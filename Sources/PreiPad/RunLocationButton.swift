@@ -64,7 +64,7 @@ struct RunLocationButton: View {
                     }
                 }
             }
-            .accessibilityLabel(name.map { "Run tasks and terminals on \($0)" } ?? "Choose Host")
+            .accessibilityLabel(name.map { "Run on \($0)" } ?? "Choose Host")
             .accessibilityValue(hasChanges ? "Changed files to retrieve" : "")
             .accessibilityIdentifier("PreRunLocationButton")
         }

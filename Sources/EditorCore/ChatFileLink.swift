@@ -9,7 +9,10 @@ public struct ChatFileLink: Equatable, Sendable {
     public let column: Int?
 
     /// The file location `url` points at, or nil for web and other non-file links.
-    public init?(_ url: URL, root: URL?) {
+    public init?(_ url: URL, root: URL?) { self.init(url, root: root, home: URL.homeDirectory.path) }
+
+    /// Without `home`, a `~` path stays as it is written, for a computer whose home isn't known.
+    private init?(_ url: URL, root: URL?, home: String?) {
         if let scheme = url.scheme?.lowercased(), Self.webSchemes.contains(scheme) { return nil }
         var text = url.absoluteString
         if text.hasPrefix("file://") { text.removeFirst("file://".count) }
@@ -35,7 +38,7 @@ public struct ChatFileLink: Equatable, Sendable {
             }
         }
         if text.hasPrefix("~/") {
-            text = URL.homeDirectory.path + text.dropFirst()
+            text = home.map { $0 + text.dropFirst() } ?? "/" + text
         }
         guard !text.isEmpty else { return nil }
         if text.hasPrefix("/") {
@@ -45,6 +48,33 @@ public struct ChatFileLink: Equatable, Sendable {
         } else {
             return nil
         }
+        self.line = line
+        self.column = column
+    }
+
+    /// Where a link in a reply from a host leads on this device.
+    public enum FromHost: Equatable, Sendable {
+        /// The local copy of a file in the synced folder, and its path in there.
+        case local(ChatFileLink, path: String)
+        /// A path outside the synced folder, which means nothing here.
+        case elsewhere(String)
+    }
+
+    /// `folder` is the synced folder's path on the host and `root` the local folder it follows.
+    /// Nil for web and other non-file links.
+    public static func fromHost(_ url: URL, folder: String, root: URL) -> FromHost? {
+        // Resolve as on the host first, so `..` can't lead out of either folder.
+        guard let there = ChatFileLink(url, root: URL(fileURLWithPath: folder, isDirectory: true), home: nil) else { return nil }
+        let path = there.fileURL.path
+        let base = URL(fileURLWithPath: folder, isDirectory: true).standardizedFileURL.path
+        guard path == base || path.hasPrefix(base + "/") else { return .elsewhere(path) }
+        let relative = String(path.dropFirst(base.count + 1))
+        return .local(ChatFileLink(fileURL: relative.isEmpty ? root : root.appendingPathComponent(relative).standardizedFileURL,
+                                   line: there.line, column: there.column), path: relative)
+    }
+
+    private init(fileURL: URL, line: Int?, column: Int?) {
+        self.fileURL = fileURL
         self.line = line
         self.column = column
     }

@@ -118,7 +118,7 @@ struct ChatUsageBadge: View {
     @StateObject private var popover = PopoverState()
 
     var body: some View {
-        let account = window.activeAgentAccount(for: session.provider)
+        let account = window.chatAccount(session)
         let snapshot = store.snapshot(for: session.provider, account: account)
         let isRefreshing = store.isRefreshing(session.provider, account: account)
         let modelValue = window.chatModel(session).option.value
@@ -162,13 +162,13 @@ struct ChatUsageBadge: View {
                 .accessibilityLabel(Self.accessibilityText(provider: session.provider, summary: summary))
             }
             .popover(isPresented: $popover.isPresented, arrowEdge: .bottom) {
-                AgentUsagePopover(window: window, provider: session.provider, modelValue: modelValue, store: store)
+                AgentUsagePopover(window: window, session: session, provider: session.provider, modelValue: modelValue, store: store)
             }
             .onAppear {
-                window.refreshAgentUsage(for: session.provider, trigger: .chatOpened)
+                if !account.isRemote { window.refreshAgentUsage(for: session.provider, trigger: .chatOpened) }
             }
             .onChange(of: session.provider) { _, newProvider in
-                window.refreshAgentUsage(for: newProvider, trigger: .chatOpened)
+                if !account.isRemote { window.refreshAgentUsage(for: newProvider, trigger: .chatOpened) }
             }
         }
     }
@@ -313,6 +313,7 @@ private struct UsageProgressRing: View {
 /// refresh button, and link to Settings › Agents.
 struct AgentUsagePopover: View {
     @ObservedObject var window: WorkspaceWindowModel
+    let session: ChatSession
     let provider: ChatProvider
     let modelValue: String?
     @ObservedObject var store: AgentUsageStore
@@ -320,14 +321,14 @@ struct AgentUsagePopover: View {
     var body: some View {
         TimelineView(.periodic(from: .now, by: 60)) { context in
             let now = context.date
-            let account = window.activeAgentAccount(for: provider)
+            let account = window.chatAccount(session)
             let snapshot = store.snapshot(for: provider, account: account)
             let isRefreshing = store.isRefreshing(provider, account: account)
-            let canRefresh = AgentUsageRefreshPolicy.supportsActiveRefresh(provider)
+            let canRefresh = !account.isRemote && AgentUsageRefreshPolicy.supportsActiveRefresh(provider)
 
             VStack(alignment: .leading, spacing: 12) {
                 HStack(alignment: .center, spacing: 8) {
-                    Text("\(provider.displayName) Usage" + (window.agentProfile.map { " · \($0.name)" } ?? ""))
+                    Text("\(provider.displayName) Usage" + (window.chatProfileName(session).map { " · \($0)" } ?? ""))
                         .font(.headline)
                     Spacer(minLength: 12)
                     if canRefresh {

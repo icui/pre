@@ -1,4 +1,6 @@
 import Foundation
+import PreCore
+import PreExecution
 
 /// Supported local coding-agent CLI providers.
 public enum AgentProvider: String, Codable, Hashable, Sendable, CaseIterable {
@@ -84,7 +86,7 @@ public enum AgentAuthProbe {
 }
 
 /// Token and cost accounting reported at the end of a turn.
-public struct AgentUsage: Equatable, Sendable {
+public struct AgentUsage: Codable, Equatable, Sendable {
     public var inputTokens: Int
     public var outputTokens: Int
     public var cachedInputTokens: Int
@@ -104,7 +106,7 @@ public struct AgentUsage: Equatable, Sendable {
 }
 
 /// Execution status of a single agent tool call or command.
-public enum AgentToolStatus: String, Equatable, Sendable {
+public enum AgentToolStatus: String, Codable, Equatable, Sendable {
     case running
     case completed
     case failed
@@ -112,14 +114,14 @@ public enum AgentToolStatus: String, Equatable, Sendable {
 }
 
 /// Type of file modification reported by an agent.
-public enum AgentFileEditKind: String, Equatable, Sendable {
+public enum AgentFileEditKind: String, Codable, Equatable, Sendable {
     case create
     case update
     case delete
 }
 
 /// A file modification reported by an agent event stream.
-public struct AgentFileEdit: Equatable, Sendable {
+public struct AgentFileEdit: Codable, Equatable, Sendable {
     public var path: String
     public var kind: AgentFileEditKind
     public var diff: String?
@@ -132,7 +134,7 @@ public struct AgentFileEdit: Equatable, Sendable {
 }
 
 /// Normalized tool/command activity emitted by either provider.
-public struct AgentToolActivity: Equatable, Sendable {
+public struct AgentToolActivity: Codable, Equatable, Sendable {
     public var id: String
     public var name: String
     public var summary: String
@@ -161,14 +163,14 @@ public struct AgentToolActivity: Equatable, Sendable {
 }
 
 /// Category of interactive approval requested by an agent host protocol.
-public enum AgentApprovalKind: String, Equatable, Sendable {
+public enum AgentApprovalKind: String, Codable, Equatable, Sendable {
     case command
     case fileEdit
     case tool
 }
 
 /// An interactive approval prompt that the host (Pre) can answer.
-public struct AgentApprovalRequest: Equatable, Sendable {
+public struct AgentApprovalRequest: Codable, Equatable, Sendable {
     public var id: String
     public var kind: AgentApprovalKind
     public var toolName: String
@@ -215,7 +217,7 @@ public struct AgentApprovalRequest: Equatable, Sendable {
 }
 
 /// User response to an interactive `AgentApprovalRequest`.
-public enum AgentApprovalDecision: String, Equatable, Sendable {
+public enum AgentApprovalDecision: String, Codable, Equatable, Sendable {
     case approveOnce
     case approveForSession
     case deny
@@ -223,7 +225,7 @@ public enum AgentApprovalDecision: String, Equatable, Sendable {
 }
 
 /// A selectable choice for an `AgentUserInputQuestion`.
-public struct AgentUserInputOption: Equatable, Sendable {
+public struct AgentUserInputOption: Codable, Equatable, Sendable {
     public var value: String
     public var label: String
     public var description: String?
@@ -236,7 +238,7 @@ public struct AgentUserInputOption: Equatable, Sendable {
 }
 
 /// One question in an interactive `AgentUserInputRequest`.
-public struct AgentUserInputQuestion: Equatable, Sendable, Identifiable {
+public struct AgentUserInputQuestion: Codable, Equatable, Sendable, Identifiable {
     public var id: String
     public var header: String?
     public var question: String
@@ -269,7 +271,7 @@ public struct AgentUserInputQuestion: Equatable, Sendable, Identifiable {
 
 /// An interactive question prompt from an agent (Claude `AskUserQuestion`, Codex
 /// `item/tool/requestUserInput`, Antigravity ACP `elicitation/create`).
-public struct AgentUserInputRequest: Equatable, Sendable, Identifiable {
+public struct AgentUserInputRequest: Codable, Equatable, Sendable, Identifiable {
     public var id: String
     public var title: String?
     public var questions: [AgentUserInputQuestion]
@@ -283,13 +285,13 @@ public struct AgentUserInputRequest: Equatable, Sendable, Identifiable {
 
 /// User response to an `AgentUserInputRequest`: submitted answers keyed by question `id`,
 /// or cancelled.
-public enum AgentUserInputResponse: Equatable, Sendable {
+public enum AgentUserInputResponse: Codable, Equatable, Sendable {
     case submitted([String: [String]])
     case cancelled
 }
 
 /// A non-interactive permission denial reported by the provider.
-public struct AgentPermissionDenial: Equatable, Sendable {
+public struct AgentPermissionDenial: Codable, Equatable, Sendable {
     public var toolName: String
     public var toolUseID: String?
     public var summary: String
@@ -316,7 +318,7 @@ public enum AgentFailureKind: String, Codable, Equatable, Sendable {
 }
 
 /// Provider-neutral event stream consumed by chat views, badges, and change review.
-public enum AgentEvent: Equatable, Sendable {
+public enum AgentEvent: Codable, Equatable, Sendable {
     case sessionStarted(sessionID: String, model: String?, permissionMode: String?)
     case turnStarted(turnID: String?)
     case assistantTextDelta(messageID: String?, text: String)

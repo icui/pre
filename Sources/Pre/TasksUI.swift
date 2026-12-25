@@ -483,7 +483,7 @@ extension WorkspaceWindowModel {
                 pending = run
                 // From here the entry itself says it's running.
                 if let reusingEntryID { self.startingRemoteReruns.remove(reusingEntryID) }
-                let ready = try await self.hostSync.ready(.syncedFolder, for: mainFolder, on: host, purpose: .task(task.label), drafts: drafts,
+                let ready = try await self.hostSync.ready(for: mainFolder, on: host, purpose: .task(task.label), drafts: drafts,
                                                           isWanted: { [weak self] in self?.taskRuns.entry(for: run.runID)?.isRunning == true })
                 connection = ready.connection
                 if self.git == nil { self.refreshGit(immediate: true) }
@@ -500,6 +500,11 @@ extension WorkspaceWindowModel {
                 self.saveRemoteTaskRecord(record)
                 self.attachRemoteTask(record, task: task, resolved: resolved, repoRoot: ready.root, initial: ready.connection,
                                       reusingEntryID: run.id, preserveHidden: preserveHidden, revealsPane: false)
+                // It runs in the folder as it was.
+                if ready.baseline == nil, let entry = self.taskRuns.entry(for: record.run.id) {
+                    self.remoteTasks[entry.id]?.notice = ready.notice
+                    self.remoteTaskNotices[entry.id] = ready.notice
+                }
             } catch {
                 connection?.close()
                 guard let pending else { fail(error.localizedDescription); return }
@@ -672,6 +677,7 @@ extension WorkspaceWindowModel {
             switch event {
             case .output(_, let data), .pty(let data):
                 self.taskControllers[run.id]?.feedPipeOutput(data)
+            case .agent: break
             case .finished:
                 break
             }
@@ -934,12 +940,19 @@ extension WorkspaceWindowModel {
     /// remembered location, jumping to `line` (and optional `column`) and recording Back/Forward history.
     /// Opens a file link from a chat reply in Pre, at its line when it has one. Returns false
     /// for web links, which open in the default browser.
-    func openChatLink(_ url: URL) -> Bool {
-        guard let link = ChatFileLink(url, root: mainFolder) else { return false }
+    func openChatLink(_ url: URL, in chatID: SmartEntry.ID) -> Bool {
+        let session = chats.session(chatID)
+        if let session, case .remote(_, let host) = session.place?.host { return openHostChatLink(url, in: session, host: host) }
+        guard let link = ChatFileLink(url, root: session.flatMap(chatFolder) ?? mainFolder) else { return false }
+        openFileLink(link)
+        return true
+    }
+
+    func openFileLink(_ link: ChatFileLink) {
         var isFolder: ObjCBool = false
         guard FileManager.default.fileExists(atPath: link.fileURL.path, isDirectory: &isFolder) else {
             NSSound.beep()
-            return true
+            return
         }
         if isFolder.boolValue {
             openLink(folderEntry(link.fileURL))
@@ -949,7 +962,6 @@ extension WorkspaceWindowModel {
             let url = FileNode.canonical(link.fileURL)
             openLink(.file(url, relativeTo: containingFolder(of: url)))
         }
-        return true
     }
 
     /// `showsProblems` shows the task problems on that line in a popover after the jump.

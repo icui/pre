@@ -26,6 +26,9 @@ public enum HostConnectionError: Error, Equatable, LocalizedError {
             "Outcome unknown for operation \(id). Pre hasn’t repeated it. Check the host before deciding whether to try again."
         case .closed(let detail): "The connection to Pre Server closed. \(detail)"
         case .failure(.git(let message)), .failure(.worktreeHasWork(let message)), .failure(.folderUnavailable(let message)): message
+        case .failure(.folderHeld): "An agent is editing files there, so newer local edits aren’t included."
+        case .failure(.agentProfilesChanged): "The agent profiles on the host changed meanwhile. Try again."
+        case .failure(.invalidRequest(let message)): message
         case .failure(let failure): "Pre Server refused: \(failure)"
         case .unexpected(let detail): "Unexpected reply from Pre Server: \(detail)"
         }
@@ -48,9 +51,10 @@ public final class HostConnection {
     public var onEvent: ((ProcessRunID, ExecutionEvent) -> Void)?
     private var planHandlers: [UUID: (String) -> Data?] = [:]
 
-    public func grantPlanAccess(_ handle: @escaping (String) -> Data?) async throws -> UUID {
-        if let replacement { return try await replacement.grantPlanAccess(handle) }
-        let token = UUID()
+    /// Pass the `token` of an earlier grant to move it here after its connection was lost.
+    @discardableResult
+    public func grantPlanAccess(_ token: UUID = UUID(), _ handle: @escaping (String) -> Data?) async throws -> UUID {
+        if let replacement { return try await replacement.grantPlanAccess(token, handle) }
         guard case .ok = try await call(.planAccess(token: token, enabled: true)) else {
             throw HostConnectionError.unexpected("planAccess")
         }
@@ -402,15 +406,6 @@ public final class HostConnection {
     public func checkFolder(_ path: String, moving: Bool = false) async throws -> HostFolderCheck {
         guard case .folderCheck(let check) = try await call(.checkFolder(path: path, moving: moving)) else { throw HostConnectionError.unexpected("checkFolder") }
         return check
-    }
-
-    /// Rebuild a sent baseline in an isolated worktree on the host, verified there.
-    // STEP 8 (remote chats): kept on purpose, no caller in the apps yet. Revisit when remote chats are built.
-    public func prepare(_ worktree: Worktree, baseline: GitBaseline) async throws -> PreparedWorktree {
-        guard case .prepared(let prepared) = try await performOnce(.prepare(worktree: worktree, snapshot: baseline.snapshot)) else {
-            throw HostConnectionError.unexpected("prepare")
-        }
-        return prepared
     }
 
     /// This workspace's synced folder as it is, or nil before its first sync.

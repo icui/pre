@@ -1,4 +1,6 @@
 import Foundation
+import PreCore
+import PreExecution
 
 /// Chat with the installed Codex CLI (PLAN steps 19 and 19d) through `codex app-server`. The
 /// window's chats share one long-lived process (`CodexAgentConnection`) with one thread per chat.
@@ -12,6 +14,8 @@ public struct CodexChatAdapter: ChatAdapter {
     public var model: String?
     public var effort: String?
     public var skillCatalog: SkillCatalog
+    /// How pinned skills reach Codex. On a host they have no files there, so they go in the prompt.
+    public var skillDelivery = AgentSkillDelivery.codexExtraRoots
 
     public init(connection: CodexAgentConnection, additionalDirectories: [URL] = [],
                 sandbox: CodexSandboxMode = .workspaceWrite,
@@ -53,7 +57,7 @@ public struct CodexChatAdapter: ChatAdapter {
             workingDirectory: workingDirectory.standardizedFileURL.path,
             additionalDirectories: additionalDirectories.map { $0.standardizedFileURL.path },
             resumeSessionID: request.resumeSessionID,
-            prompt: AgentPromptBuilder.prompt(for: request, delivery: .codexExtraRoots, skillCatalog: skillCatalog),
+            prompt: AgentPromptBuilder.prompt(for: request, delivery: skillDelivery, skillCatalog: skillCatalog),
             sandbox: sandbox(for: request.permission),
             approvalPolicy: AgentPermissionManager.codexApprovalPolicy(for: request.permission),
             readOnly: request.permission.isPlan,

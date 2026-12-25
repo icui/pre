@@ -145,6 +145,12 @@ final class WorkspaceWindowModel: ObservableObject {
     var pendingChatTitles: [SmartEntry.ID: String] = [:]
     /// Where a running chat turn takes approval answers.
     var chatControls: [SmartEntry.ID: ChatTurnControl] = [:]
+    /// Chat turns running on hosts, by chat.
+    var remoteChats: [SmartEntry.ID: RemoteChat] = [:]
+    /// What each host chat's connection is doing, for its status line.
+    @Published var remoteChatStates: [SmartEntry.ID: RemoteTask.State] = [:]
+    /// The plan access each host chat was given, kept while Pre runs so its agent stays open between messages.
+    var hostChatPlanTokens: [SmartEntry.ID: UUID] = [:]
     /// Running inline auto-reviews from `RunReviewCard` ("Review in…" auto mode), keyed by `RunReview.id`.
     var reviewTasks: [UUID: Task<Void, Never>] = [:]
     /// Controls for running inline auto-reviews, keyed by `RunReview.id`.
@@ -206,7 +212,7 @@ final class WorkspaceWindowModel: ObservableObject {
     private(set) var localWorkspace: LocalWorkspace?
     /// Run with Options (step 37).
     @Published var runOptions: RunOptionsController?
-    /// Add Host in the run location menu: the new host then runs this workspace's tasks and terminals.
+    /// Add Host in the run location menu: the new host then runs this workspace's tasks, terminals and new chats.
     @Published var isAddingRunHost = false
     /// Keeps this workspace's synced folders on hosts up to date.
     let hostSync = HostSync(hosts: ExecutionHostsModel.shared, git: .system, folder: AppSupport.folder())

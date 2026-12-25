@@ -1,4 +1,6 @@
 import Foundation
+import PreCore
+import PreExecution
 
 /// Chat with the installed Claude Code CLI (PLAN step 18), verified against Claude Code 2.1.329.
 ///

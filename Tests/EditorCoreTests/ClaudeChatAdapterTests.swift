@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import EditorCore
+@testable import PreAgents
 
 /// Replays recorded Claude Code streams through the real adapter and process runner, using
 /// `fake-claude.sh` in place of the CLI (tests never start a real agent CLI).

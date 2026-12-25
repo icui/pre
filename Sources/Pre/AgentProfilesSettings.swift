@@ -29,6 +29,13 @@ final class HostAgentProfileStore: ObservableObject {
         try? bindings.save()
     }
 
+    /// The host's list as a chat just read it, unless edits here are still being saved.
+    func note(_ profiles: [HostAgentProfile], on hostID: UUID) {
+        guard pendingSaves[hostID] == nil, !loadingHosts.contains(hostID) else { return }
+        hostLists[hostID] = profiles
+        if profilesByHost[hostID] != profiles { profilesByHost[hostID] = profiles }
+    }
+
     func load(host: ExecutionHostProfile) {
         guard !loadingHosts.contains(host.id) else { return }
         loadingHosts.insert(host.id)

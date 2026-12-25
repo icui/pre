@@ -7,6 +7,7 @@ import Musl
 #endif
 import Dispatch
 import Foundation
+import PreAgents
 import PreExecution
 
 /// The persistent per-user owner. It holds the runtime lock, listens on the private socket and
@@ -45,6 +46,8 @@ public final class ServerOwner {
     private var terminalStates: [ProcessRunID: TerminalState] = [:]
     /// Running noninteractive tasks.
     private var tasks: [ProcessRunID: HostTask] = [:]
+    /// Chat turns and the agent processes behind them.
+    private let chats: HostChats
     /// Host path and starting snapshot per run, reported in `RunInfo` for path mapping and results.
     private var runWorktreePaths: [ProcessRunID: String] = [:]
     private var runStartSnapshots: [ProcessRunID: CommitID] = [:]
@@ -68,10 +71,8 @@ public final class ServerOwner {
         }
         send(.reply(id: request.id, reply: reply), to: connection)
     }
-    /// Prepared checkouts shared by runs in the same worktree.
+    /// Synced checkouts shared by runs in the same worktree.
     private var checkouts: [Identity<Worktree>: Checkout] = [:]
-    /// Worktrees being built, so a retried `prepare` can't build the same one twice.
-    private var preparing: Set<Identity<Worktree>> = []
     /// The latest sync of each workspace's synced folder, while it runs.
     private var syncing: [Identity<Workspace>: Task<SyncedFolder, Error>] = [:]
     private let log: (String) -> Void
@@ -137,11 +138,12 @@ public final class ServerOwner {
         self.sessionTimeout = sessionTimeout
         self.release = release
         store = ProjectStore(home: home, uid: expectedUID)
+        chats = HostChats(home: store.home)
         self.expectedUID = expectedUID
         self.lockFD = lockFD
         self.listenFD = listenFD
         self.log = log
-        service = ExecutionService(capabilities: [.task, .terminal])
+        service = ExecutionService(capabilities: [.task, .terminal, .agent])
         // Warm the host login-shell environment in the background so the first task starts fast.
         let envHome = home
         envCaptureTask = Task.detached { HostEnvironment.capture(home: envHome) }
@@ -313,25 +315,15 @@ public final class ServerOwner {
         case .haves:
             return .commits(list: try await store.haves(workspace))
         case .importSnapshot(let transfer, let baseline, let size, let folder):
-            return .project(try await store.importSnapshot(transfer, baseline: baseline, size: size, folder: folder,
-                                                           in: workspace, keeping: Set(checkouts.keys.map(\.value))))
+            return .project(try await store.importSnapshot(transfer, baseline: baseline, size: size, folder: folder, in: workspace))
         case .checkFolder(let path, let moving):
             return .folderCheck(try await store.check(folder: path, moving: moving, for: workspace))
-        // STEP 8 (remote chats): kept on purpose, no caller in the apps yet. Revisit when remote chats are built.
-        // `startTask` starts from this checkout's snapshot, which is stale once a chat edits the copy: have it capture then.
-        case .prepare(let worktree, let snapshot):
-            guard worktree.workspace == workspace else { throw ServerFailure.wrongWorkspace }
-            guard checkouts[worktree.id] == nil, !preparing.contains(worktree.id) else { throw ServerFailure.worktreeInUse }
-            preparing.insert(worktree.id)
-            defer { preparing.remove(worktree.id) }
-            let prepared = try await store.prepare(worktree, snapshot: snapshot)
-            checkouts[worktree.id] = Checkout(path: prepared.path, snapshot: snapshot, tree: worktree)
-            return .prepared(prepared)
         case .syncedFolder(let host):
             return .syncedFolder(try await store.syncedFolder(host: host, in: workspace))
         case .syncFolder(let host, let snapshot, let branch, let replacing):
             let folder = try await inTurn(workspace) {
-                try await self.store.sync(snapshot, branch: branch, host: host, replacing: replacing, in: workspace)
+                guard !self.chats.isEditing(workspace) else { throw ServerFailure.folderHeld }
+                return try await self.store.sync(snapshot, branch: branch, host: host, replacing: replacing, in: workspace)
             }
             // A task in a folder with host changes starts from those too, so it's captured then.
             checkouts[folder.worktree.id] = folder.changes == nil
@@ -343,10 +335,14 @@ public final class ServerOwner {
             }
             // The next task finds its new place and captures it.
             checkouts[folder.worktree.id] = nil
+            chats.endProcesses(in: folder.worktree.id)
             return .syncedFolder(folder)
         case .start(let worktree, let task):
             guard worktree.workspace == workspace else { throw ServerFailure.wrongWorkspace }
             return .run(info: try await startTask(worktree, task: task))
+        case .startChat(let worktree, let account, let turn):
+            guard worktree.workspace == workspace else { throw ServerFailure.wrongWorkspace }
+            return .run(info: try await startChat(worktree, account: account, turn: turn))
         case .startTerminal(let worktree, let columns, let rows):
             guard worktree.workspace == workspace else { throw ServerFailure.wrongWorkspace }
             let path = try await store.verifiedPath(worktree)
@@ -361,6 +357,7 @@ public final class ServerOwner {
         case .removeWorktree(let id, let discardingChanges):
             try await store.remove(id, discardingChanges: discardingChanges, in: workspace)
             forgetCheckout(id)
+            if let removed = UUID(uuidString: id) { chats.endProcesses(in: Identity(removed)) }
             return .ok
         default:
             throw ServerFailure.invalidRequest(message: "not a Git operation")
@@ -406,8 +403,14 @@ public final class ServerOwner {
         case .planRequest:
             throw ServerFailure.alreadyGreeted
         case .planAccess(let token, let enabled):
-            guard planClients[token] == nil || planClients[token] == connection.id else { return .unknown }
-            if enabled { planClients[token] = connection.id } else { revokePlan(token) }
+            if enabled {
+                // A client that lost its connection grants the same access again over the next one.
+                if planClients[token] != connection.id { revokePlan(token) }
+                planClients[token] = connection.id
+            } else {
+                guard planClients[token] == connection.id else { return .unknown }
+                revokePlan(token)
+            }
             return .ok
         case .planAnswer(let ticket, let data):
             guard let call = planCalls[ticket], planClients[call.token] == connection.id else { return .unknown }
@@ -428,8 +431,20 @@ public final class ServerOwner {
         case .startDirectoryTerminal(let directory, let columns, let rows):
             let info = try startDirectoryTerminal(try hostFolder(directory), in: workspace, columns: columns, rows: rows)
             return .run(info: info)
-        case .beginClone, .haves, .checkFolder, .importSnapshot, .prepare, .syncedFolder, .syncFolder, .moveSyncedFolder, .start,
-             .startTerminal, .worktrees, .reviewWorktree, .removeWorktree:
+        case .chatInput(let id, let input):
+            _ = try authorized(id, in: workspace)
+            guard let input = try? JSONDecoder().decode(HostChatInput.self, from: input) else {
+                throw ServerFailure.invalidRequest(message: "unreadable chat input")
+            }
+            var images: [UUID: Data] = [:]
+            if case .steer(_, let sent) = input { images = try takeImages(sent, in: workspace) }
+            try chats.input(input, to: id, images: images)
+            return .ok
+        case .closeChat(let session):
+            chats.close(session: session, in: workspace)
+            return .ok
+        case .beginClone, .haves, .checkFolder, .importSnapshot, .syncedFolder, .syncFolder, .moveSyncedFolder, .start,
+             .startTerminal, .startChat, .worktrees, .reviewWorktree, .removeWorktree:
             throw ServerFailure.invalidRequest(message: "not a synchronous operation")
         case .runs:
             return .runs(list: runs.values.filter { $0.worktree.workspace == workspace }
@@ -466,14 +481,16 @@ public final class ServerOwner {
             if try service.result(id) != nil {
                 acknowledged.insert(id)
                 unseen.remove(id)
-                if run.kind == .terminal {
+                // A task's output stays to be looked at again. A chat's client keeps the reply.
+                if run.kind != .task {
                     service.close(id)
                     runs[id] = nil
                     terminalStates[id] = nil
+                    runWorktreePaths[id] = nil
                 }
             } else {
                 try service.stop(id)
-                if discardResult && run.kind == .task { acknowledged.insert(id) }
+                if discardResult && run.kind != .terminal { acknowledged.insert(id) }
             }
             return .ok
         case .input(let id, let data):
@@ -717,6 +734,64 @@ public final class ServerOwner {
         return self.snapshot(run)
     }
 
+    // MARK: Chats
+
+    private func takeImages(_ images: [HostChatTurn.Image], in workspace: Identity<Workspace>) throws -> [UUID: Data] {
+        try images.reduce(into: [:]) { $0[$1.attachment] = try store.takeUpload($1.transfer, size: $1.size, in: workspace) }
+    }
+
+    private func startChat(_ worktree: Worktree, account: AgentAccountBinding, turn: Data) async throws -> RunInfo {
+        guard let turn = try? JSONDecoder().decode(HostChatTurn.self, from: turn) else {
+            throw ServerFailure.invalidRequest(message: "unreadable chat turn")
+        }
+        let workspace = worktree.workspace
+        let images = try takeImages(turn.images, in: workspace)
+        // Refused before anything else happens; `prepare` checks again when it uses the profile.
+        _ = try HostChats.profile(for: account, provider: turn.provider, home: store.home)
+        let environment = await resolvedHostEnvironment()
+        // A sync that already began finishes first. From here on an editing turn holds the next one.
+        while let sync = syncing[workspace] {
+            _ = await sync.result
+            await Task.yield()
+        }
+        let path = try await store.verifiedPath(worktree)
+        let id = ProcessRunID()
+        let lease = try store.begin(id, label: "Chat", in: worktree)
+        let prepared: HostChats.Prepared
+        do {
+            prepared = try chats.prepare(id, turn, account: account, in: worktree, path: path, environment: environment, images: images)
+        } catch {
+            Task { await store.end(id, in: worktree) }
+            throw error
+        }
+        // The agent may change files, so the next task captures the folder as it is.
+        checkouts[worktree.id] = nil
+        let run = try service.start(id: id, in: worktree, kind: .agent, account: account) { _, emit in
+            chats.start(id, prepared, in: worktree, account: account, emit: { event in
+                if let data = try? JSONEncoder().encode(event.boundedForHost) { emit(.agent(data)) }
+            }, approvals: { [weak self] in
+                try? self?.service.setApprovals($0, for: id)
+            }, finish: { [weak self] outcome in
+                guard let self else { return }
+                checkouts[worktree.id] = nil
+                pendingWork += 1
+                Task {
+                    let manager = try? self.store.manager(workspace)
+                    try? await manager?.saveResult(id, in: ProjectStore.worktreeID(worktree))
+                    await self.store.end(id, in: worktree)
+                    withExtendedLifetime(lease) {}
+                    self.pendingWork -= 1
+                }
+                // The reply is kept only here until a client has it.
+                if !acknowledged.contains(id) { unseen.insert(id) }
+                emit(.finished(outcome))
+            })
+        }
+        runWorktreePaths[id] = path
+        runs[id] = run
+        return snapshot(run)
+    }
+
     private func snapshot(_ run: ExecutionRun, gap: Bool = false) -> RunInfo {
         RunInfo(run: run, outcome: try? service.result(run.id), capture: captureState[run.id] ?? .waiting,
                 cursor: (try? service.cursor(run.id)) ?? 0, gap: gap,
@@ -811,6 +886,7 @@ public final class ServerOwner {
 
     private func finishRetiring() {
         guard lockFD >= 0 else { return }
+        chats.shutdown()
         shutdown()
         onRetire?()
     }
@@ -828,7 +904,7 @@ public final class ServerOwner {
 extension ServerRequest.Operation {
     var recordsOutcome: Bool {
         switch self {
-        case .upload, .importSnapshot, .prepare, .syncFolder, .moveSyncedFolder, .start, .startTerminal, .startDirectoryTerminal, .stop, .removeWorktree: true
+        case .upload, .importSnapshot, .syncFolder, .moveSyncedFolder, .start, .startChat, .chatInput, .startTerminal, .startDirectoryTerminal, .stop, .removeWorktree: true
         default: false
         }
     }
@@ -836,7 +912,7 @@ extension ServerRequest.Operation {
     /// Operations that run Git and reply asynchronously.
     var isGitOperation: Bool {
         switch self {
-        case .beginClone, .haves, .checkFolder, .importSnapshot, .prepare, .syncedFolder, .syncFolder, .moveSyncedFolder, .start, .startTerminal,
+        case .beginClone, .haves, .checkFolder, .importSnapshot, .syncedFolder, .syncFolder, .moveSyncedFolder, .start, .startChat, .startTerminal,
              .worktrees, .reviewWorktree, .removeWorktree: true
         default: false
         }

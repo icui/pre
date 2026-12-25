@@ -1,75 +1,21 @@
 import Foundation
+import PreHostClient
 
-/// Who answers a chat. CLI agents (Claude Code, Codex, Antigravity) join in steps 18–19b.
-public enum ChatProvider: String, Codable, Hashable, Sendable, CaseIterable {
-    /// A recorded transcript replayed with delays, for trying the chat view without a model.
-    case fixture
-    /// The installed Claude Code CLI (PLAN step 18).
-    case claude
-    case codex
-    /// The installed Antigravity CLI over ACP (`agy acp`, PLAN step 19b).
-    case antigravity
-
-    public var descriptor: AgentProviderDescriptor { .descriptor(for: self) }
-
-    public var displayName: String { descriptor.displayName }
-
-    /// The CLI provider behind this chat provider, if any.
-    public var agentProvider: AgentProvider? { descriptor.agentProvider }
-
-    /// Short label for the sidebar row's detail.
-    public var shortName: String { descriptor.shortName }
-
-    /// Default monochrome icon glyph for this chat provider.
-    public var iconGlyph: IconGlyph { descriptor.iconGlyph }
-}
-
-/// Context the person attached to a chat message: shown as a removable pill before Send
-/// and listed with the message afterwards, so it's clear exactly what the agent saw.
-public struct ChatAttachment: Identifiable, Hashable, Codable, Sendable {
-    public enum Kind: String, Codable, Sendable {
-        case file, selection, findResults, problems, changes, reviewComment, helpTopic, terminal, build
-        /// A pull request's failing CI check with its failed-step log.
-        case check
-        /// A pasted image saved under `.pre/chats/images/` (`ChatImages`); `path` is the absolute file path.
-        case image
-        case pane = "view"
-    }
-
-    public var id: UUID
-    public var kind: Kind
-    /// Pill label: a file name, `Parser.swift:12–30`, `Find “tasks.json”`.
-    public var title: String
-    /// The text passed to the agent (already bounded by the caller).
-    public var text: String
-    /// The file the context came from, relative to the main folder when inside it.
-    public var path: String?
-
-    public init(id: UUID = UUID(), kind: Kind, title: String, text: String, path: String? = nil) {
-        self.id = id
-        self.kind = kind
-        self.title = title
-        self.text = text
-        self.path = path
-    }
-
-    /// The most text one attachment may carry; longer selections and files are cut here.
-    public static let textLimit = 12_000
-
+public extension ChatAttachment {
     /// A selection in a file, with its 1-based line range in the title.
-    public static func selection(_ text: String, path: String, firstLine: Int, lastLine: Int) -> ChatAttachment {
+    static func selection(_ text: String, path: String, firstLine: Int, lastLine: Int) -> ChatAttachment {
         let name = (path as NSString).lastPathComponent
         let range = firstLine == lastLine ? "\(firstLine)" : "\(firstLine)–\(lastLine)"
         return ChatAttachment(kind: .selection, title: "\(name):\(range)", text: bounded(text), path: path)
     }
 
-    public static func file(_ text: String, path: String) -> ChatAttachment {
+    static func file(_ text: String, path: String) -> ChatAttachment {
         ChatAttachment(kind: .file, title: (path as NSString).lastPathComponent, text: bounded(text), path: path)
     }
 
     /// Find in Files results: the search, then each file's matched lines (never whole files).
     /// Stops adding files at `textLimit` and says how many were left out.
-    public static func findResults(_ query: SearchQuery, results: [SearchFileResult], wasTruncated: Bool = false,
+    static func findResults(_ query: SearchQuery, results: [SearchFileResult], wasTruncated: Bool = false,
                                    limit: Int = textLimit) -> ChatAttachment {
         let matchCount = results.reduce(0) { $0 + $1.matches.count }
         var options: [String] = []
@@ -101,7 +47,7 @@ public struct ChatAttachment: Identifiable, Hashable, Codable, Sendable {
 
     /// The Problems list: one `path:line:column: severity: message` line each, errors first,
     /// after any task-configuration errors.
-    public static func problems(_ problems: [TaskProblem], configurationErrors: [String] = [],
+    static func problems(_ problems: [TaskProblem], configurationErrors: [String] = [],
                                 limit: Int = textLimit) -> ChatAttachment {
         let sorted = problems.enumerated().sorted {
             ($0.element.severity.rank, $0.offset) < ($1.element.severity.rank, $1.offset)
@@ -130,7 +76,7 @@ public struct ChatAttachment: Identifiable, Hashable, Codable, Sendable {
     /// Lists every changed file first, then includes diffs up to `limit`.
     /// The author's final reply from each of the card's runs comes first, oldest first, so a
     /// reviewer can answer its stated decisions instead of re-raising them.
-    public static func runChanges(_ review: RunReview, replies: [String] = [],
+    static func runChanges(_ review: RunReview, replies: [String] = [],
                                   limit: Int = textLimit) -> ChatAttachment {
         let count = review.changes.count
         let title = "Changed \(count) \(count == 1 ? "file" : "files")"
@@ -186,12 +132,12 @@ public struct ChatAttachment: Identifiable, Hashable, Codable, Sendable {
     }
 
     /// An inline code review's output handed back to the origin chat.
-    public static func agentReview(_ text: String, reviewer: String, limit: Int = textLimit) -> ChatAttachment {
+    static func agentReview(_ text: String, reviewer: String, limit: Int = textLimit) -> ChatAttachment {
         ChatAttachment(kind: .reviewComment, title: "Review · \(reviewer)", text: bounded(text, limit: limit))
     }
 
     /// A pull request review comment thread, optionally paired with the referenced source lines.
-    public static func reviewComment(
+    static func reviewComment(
         _ thread: GitHubReviewThread,
         pullRequestNumber: Int? = nil,
         codeSnippet: String? = nil,
@@ -225,7 +171,7 @@ public struct ChatAttachment: Identifiable, Hashable, Codable, Sendable {
     }
 
     /// A top-level PR conversation comment or review summary.
-    public static func pullRequestComment(
+    static func pullRequestComment(
         _ comment: GitHubPRComment,
         pullRequestNumber: Int? = nil,
         limit: Int = textLimit
@@ -246,7 +192,7 @@ public struct ChatAttachment: Identifiable, Hashable, Codable, Sendable {
     }
 
     /// A GitHub pull request summary, for discussing or reviewing it in a chat.
-    public static func pullRequest(_ pr: GitHubPullRequest, limit: Int = textLimit) -> ChatAttachment {
+    static func pullRequest(_ pr: GitHubPullRequest, limit: Int = textLimit) -> ChatAttachment {
         var text = "GitHub Pull Request #\(pr.number): \(pr.title)\n"
         text += "State: \(pr.stateTitle)"
         if !pr.headRefName.isEmpty || !pr.baseRefName.isEmpty {
@@ -261,7 +207,7 @@ public struct ChatAttachment: Identifiable, Hashable, Codable, Sendable {
     }
 
     /// A GitHub issue summary, for planning or implementing it in a chat.
-    public static func issue(_ issue: GitHubIssue, limit: Int = textLimit) -> ChatAttachment {
+    static func issue(_ issue: GitHubIssue, limit: Int = textLimit) -> ChatAttachment {
         var text = "GitHub Issue #\(issue.number): \(issue.title)\n"
         text += "State: \(issue.stateTitle)\n"
         text += "Author: @\(issue.author)\n"
@@ -274,7 +220,7 @@ public struct ChatAttachment: Identifiable, Hashable, Codable, Sendable {
     }
 
     /// A failing pull request check and the end of its failed-step log, where errors usually are.
-    public static func failingCheck(_ check: GitHubCheck, log: String, pullRequestNumber: Int?,
+    static func failingCheck(_ check: GitHubCheck, log: String, pullRequestNumber: Int?,
                                     limit: Int = textLimit) -> ChatAttachment {
         let name = check.workflowName.map { "\($0) / \(check.name)" } ?? check.name
         var text = "Failing GitHub Actions check “\(name)” (\(check.resultTitle.lowercased()))"
@@ -288,85 +234,13 @@ public struct ChatAttachment: Identifiable, Hashable, Codable, Sendable {
     }
 
     /// A very short quoted preview for a pill: the first line, cut to `length` characters.
-    public static func preview(of text: String, length: Int = 12) -> String {
+    static func preview(of text: String, length: Int = 12) -> String {
         let line = text.split(whereSeparator: \.isNewline).first.map(String.init) ?? text
         let trimmed = line.trimmingCharacters(in: .whitespaces)
         let multiline = text.contains(where: \.isNewline)
         let short = trimmed.count > length || multiline
             ? String(trimmed.prefix(length)).trimmingCharacters(in: .whitespaces) + "…" : trimmed
         return "“" + short + "”"
-    }
-
-    public static func bounded(_ text: String, limit: Int = textLimit) -> String {
-        guard text.count > limit else { return text }
-        return String(text.prefix(limit)) + "\n… (truncated)"
-    }
-}
-
-/// One message in a chat transcript.
-public struct ChatMessage: Identifiable, Hashable, Codable, Sendable {
-    public enum Role: String, Codable, Sendable {
-        case user, assistant
-        /// Pre's own line in the transcript: a stop, a failure, an approval or a revert.
-        case notice
-        /// A routine tool call or file edit; runs of them collapse into one line (`ChatTranscript`).
-        case activity
-
-        /// The person's and the agent's words, as opposed to Pre's own lines.
-        public var isConversation: Bool { self == .user || self == .assistant }
-    }
-
-    public var id: UUID
-    public var role: Role
-    public var text: String
-    /// Short user-facing label shown in the transcript instead of a generated prompt in `text`.
-    public var displayText: String?
-    public var attachments: [ChatAttachment]
-    /// The bundled Help topic passed to the model with this message, if any.
-    public var helpTopic: String?
-    /// The permission level a user message was sent with.
-    public var permission: AgentPermissionLevel?
-    /// Skill names (`SKILL.md`) pinned when a user message was sent.
-    public var skills: [String]
-
-    /// What the transcript shows for this message.
-    public var visibleText: String { displayText ?? text }
-
-    public init(id: UUID = UUID(), role: Role, text: String, displayText: String? = nil,
-                attachments: [ChatAttachment] = [], helpTopic: String? = nil,
-                permission: AgentPermissionLevel? = nil, skills: [String] = []) {
-        self.id = id
-        self.role = role
-        self.text = text
-        self.displayText = displayText
-        self.attachments = attachments
-        self.helpTopic = helpTopic
-        self.permission = permission
-        self.skills = skills
-    }
-}
-
-/// A queued follow-up, sent when the running turn ends.
-public struct ChatDraft: Hashable, Sendable {
-    public var text: String
-    /// Short user-facing label shown in the transcript instead of a generated prompt in `text`.
-    public var displayText: String?
-    public var attachments: [ChatAttachment]
-    /// The permission level selected when the message was sent, so a queued message keeps it.
-    public let permission: AgentPermissionLevel
-    /// The skill names pinned when the message was sent.
-    public let skills: [String]
-
-    /// What the transcript and queue notice show for this draft.
-    public var visibleText: String { displayText ?? text }
-
-    public init(text: String, displayText: String? = nil, attachments: [ChatAttachment] = [],
-                permission: AgentPermissionLevel = .ask, skills: [String] = []) {
-        self.text = text
-        self.displayText = displayText
-        self.attachments = attachments
-        self.permission = permission
-        self.skills = skills
     }
 }
 
@@ -396,6 +270,27 @@ public struct PinnedChatContext: Identifiable, Equatable, Codable, Sendable {
     public init(attachment: ChatAttachment, source: SmartEntry.ID?) {
         self.attachment = attachment
         self.source = source
+    }
+}
+
+/// Where a chat's agent runs. Fixed by the chat's first message: changing Run on later affects only
+/// new chats.
+public struct ChatPlace: Codable, Equatable, Sendable {
+    public var host: TaskHost
+    /// The folder there: the synced folder's path on a host. Nil on this Mac for the workspace's own
+    /// folder, so moving the workspace doesn't strand its chats.
+    public var folder: String?
+
+    public init(host: TaskHost, folder: String? = nil) {
+        self.host = host
+        self.folder = folder
+    }
+
+    /// Whether both work on the same files, so only one of them edits at a time. A host has one
+    /// synced folder per workspace.
+    public func sharesFiles(with other: ChatPlace) -> Bool {
+        if let id = host.hostID { return id == other.host.hostID }
+        return other.host == .thisMac && folder == other.folder
     }
 }
 
@@ -441,6 +336,13 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
     /// Changing profile clears `agentSessionID` and `sessionGrants` so the next turn starts a new
     /// session with recent chat history instead of resuming across accounts.
     public var accountBinding: AgentAccountBinding?
+    /// Where the agent runs, or nil until the first message is sent.
+    public var place: ChatPlace?
+    /// The reply running on a host, or nil without one. Saved, so it can be followed after a relaunch.
+    public var hostRun: HostChatRun?
+    /// When an agent on a host last reported editing a file, by path in the workspace. Saved, since
+    /// edits already received aren't sent again after a relaunch.
+    public var hostEdits: [String: Date] = [:]
     /// The composer's model and effort for the next message; nil follows settings and CLI defaults.
     public var model: String? { didSet { if model != oldValue { recordUse() } } }
     public var effort: String? { didSet { if effort != oldValue { recordUse() } } }
@@ -466,7 +368,7 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
     }
 
     /// The provider is fixed after the first message: it keeps its own session.
-    public var canChangeProvider: Bool { messages.isEmpty && queue.isEmpty }
+    public var canChangeProvider: Bool { !messages.contains { $0.role == .user } && queue.isEmpty }
 
     /// Switches provider before the first message. Models belong to a provider, so the model
     /// and effort choice resets.
@@ -557,6 +459,7 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
             && lhs.codexSandbox == rhs.codexSandbox && lhs.turnCount == rhs.turnCount
             && lhs.agentSessionID == rhs.agentSessionID && lhs.accountBinding == rhs.accountBinding
             && lhs.model == rhs.model && lhs.effort == rhs.effort
+            && lhs.place == rhs.place && lhs.hostRun == rhs.hostRun && lhs.hostEdits == rhs.hostEdits
     }
 
     /// The window also checks for unsent text and attachments in the composer.
@@ -595,8 +498,8 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
     /// The row detail: the provider, with the permission level when it differs from Ask.
     public var detail: String {
         if writeWait != nil { return "Waiting to edit · \(provider.shortName)" }
-        guard permission != .ask else { return provider.shortName }
-        return "\(permission.shortName) · \(provider.shortName)"
+        let name = place?.host.hostID == nil ? provider.shortName : "\(provider.shortName) · \(place!.host.displayName)"
+        return permission == .ask ? name : "\(permission.shortName) · \(name)"
     }
 
     /// A chat's title: the first line of its first message, shortened.
@@ -739,7 +642,7 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
             queue.append(draft)
             return false
         }
-        if messages.isEmpty { title = Self.title(for: draft.visibleText) }
+        if !messages.contains(where: { $0.role == .user }) { title = Self.title(for: draft.visibleText) }
         turnCount += 1
         finished = nil
         messages.append(ChatMessage(role: .user, text: draft.text, displayText: draft.displayText,
@@ -748,6 +651,20 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
         streamingMessageID = nil
         run.apply(.turnStarted(turnID: nil))
         return true
+    }
+
+    /// Undoes `send` for a message that never reached the agent. A chat with nothing else in it can
+    /// run anywhere again.
+    public mutating func takeBack(_ messageID: UUID) {
+        guard let index = messages.lastIndex(where: { $0.id == messageID }) else { return }
+        messages.remove(at: index)
+        turnCount = max(0, turnCount - 1)
+        run.isRunning = false
+        streamingMessageID = nil
+        guard !messages.contains(where: { $0.role == .user }) else { return }
+        title = "New Chat"
+        place = nil
+        accountBinding = nil
     }
 
     /// Adds a message the running turn took mid-reply (steering). The reply continues in a new

@@ -98,7 +98,7 @@ struct HostSection: View {
                         Button("Stop Everything and Update", role: .destructive) { session.connect(stopping: owner) }
                         Button("Cancel", role: .cancel) {}
                     } message: { owner in
-                        Text("Running tasks and terminals to stop: \(owner.activeRuns). Unread results to discard: \(owner.unfetchedResults). This includes work started from your other devices. Unsaved work in terminals is lost. Files on the host stay.")
+                        Text("Running work to stop: \(owner.activeRuns). Unread results to discard: \(owner.unfetchedResults). This includes work started from your other devices. Unsaved work in terminals is lost. Files on the host stay.")
                     }
             }
             if let reaches = session.reaches {

@@ -1,4 +1,6 @@
 import Foundation
+import PreCore
+import PreExecution
 
 /// Sandbox policy passed to `codex exec --sandbox` or `codex app-server` `thread/start` / `turn/start`.
 public enum CodexSandboxMode: String, Codable, Hashable, Sendable, CaseIterable {

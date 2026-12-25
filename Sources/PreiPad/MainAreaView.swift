@@ -48,7 +48,7 @@ struct MainAreaView: View {
                         Button("Project Plan", systemImage: "list.bullet.clipboard") { showingPlan = true }
                         Menu("Tasks", systemImage: "play.circle") { TaskMenuItems(selectOnly: false) }
                         Button("New Terminal…", systemImage: "terminal") { model.perform(.newTerminalWithOptions) }
-                        Menu("Run Tasks and Terminals On", systemImage: "server.rack") { IPadRunLocationMenu(isHeaded: false) }
+                        Menu("Run On", systemImage: "server.rack") { IPadRunLocationMenu(isHeaded: false) }
                     }
                     Divider()
                     if model.workspace != nil {

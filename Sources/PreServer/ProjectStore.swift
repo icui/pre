@@ -10,14 +10,13 @@ import PreExecution
 
 /// Per-user, per-project Git storage on the host. Each client workspace gets one private
 /// repository, made the first time it sends a baseline. It has no files of its own: the synced
-/// folder and worktrees are its linked worktrees, where the person asked for them. Private refs
+/// folder and worktrees are its linked worktree, where the person asked for it. Private refs
 /// keep baselines and results out of branch lists and pushes.
 ///
 ///     ~/.pre/projects/<workspace>/repository/                objects and refs
 ///     ~/.pre/projects/<workspace>/project.json               `Metadata`
 ///     ~/.pre/projects/<workspace>/worktrees/<id>.json        each worktree's record (`ManagedWorktrees`)
 ///     <folder>/                                              the synced folder, detached and locked
-///     <folder>-worktrees/<short id>/                         a separate copy, detached and locked (step 8)
 ///     ~/.pre/server/transfers/<workspace>/<transfer>.bundle  an upload in progress
 ///
 ///     refs/pre/snapshots/<commit>, refs/pre/results/<run>
@@ -56,7 +55,7 @@ final class ProjectStore {
         /// The synced folder's canonical path. Worktrees go beside it.
         var folder: String
         var created: Date
-        /// When each baseline was last imported or prepared, by snapshot commit.
+        /// When each baseline was last imported, by snapshot commit.
         var snapshots: [String: Date] = [:]
     }
 
@@ -200,11 +199,21 @@ final class ProjectStore {
         guard UnixSocket.writeAll(fd, chunk) else { throw RuntimeDirectoryError.system("write \(path)", errno: errno) }
     }
 
+    /// A finished upload that isn't a Git bundle (an image for a chat), removed once read.
+    func takeUpload(_ transfer: UUID, size: Int, in workspace: Identity<Workspace>) throws -> Data {
+        let file = try incoming(workspace, transfer)
+        defer { unlink(file) }
+        guard let data = FileManager.default.contents(atPath: file), data.count == size else {
+            throw ServerFailure.invalidRequest(message: "The attached image arrived incomplete. Send it again.")
+        }
+        return data
+    }
+
     /// Import a finished upload (or nothing, when the checkout already holds the baseline),
     /// check the baseline's shape and keep it under `refs/pre/snapshots/<snapshot>`. Makes the
     /// repository on the first transfer. The upload is removed either way.
     func importSnapshot(_ transfer: UUID, baseline: GitBaseline, size: Int, folder: String,
-                        in workspace: Identity<Workspace>, keeping active: Set<UUID>) async throws -> HostProject {
+                        in workspace: Identity<Workspace>) async throws -> HostProject {
         let file = try incoming(workspace, transfer)
         defer { unlink(file) }
         return try await mapped {
@@ -225,7 +234,7 @@ final class ProjectStore {
             }
             do {
                 return try await importBaseline(file, uploaded: uploaded, info: info, baseline: baseline, size: size,
-                                                checkout: checkout, workspace: workspace, keeping: active,
+                                                checkout: checkout, workspace: workspace,
                                                 created: existing == nil)
             } catch {
                 // A first transfer that fails leaves nothing behind.
@@ -236,7 +245,7 @@ final class ProjectStore {
     }
 
     private func importBaseline(_ file: String, uploaded: Bool, info: stat, baseline: GitBaseline, size: Int, checkout: String,
-                                workspace: Identity<Workspace>, keeping active: Set<UUID>, created: Bool) async throws -> HostProject {
+                                workspace: Identity<Workspace>, created: Bool) async throws -> HostProject {
         if uploaded {
             guard info.st_mode & S_IFMT == S_IFREG, Int(info.st_size) == size else {
                 throw ServerFailure.git(message: "The transfer arrived incomplete. Send it again.")
@@ -257,7 +266,7 @@ final class ProjectStore {
         }
         _ = try await git.data(["update-ref", GitBaseline.snapshotRef(baseline.snapshot), baseline.snapshot.value], in: checkout)
         try noteUse(of: baseline.snapshot, workspace)
-        await expire(checkout: checkout, workspace: workspace, keeping: active)
+        await expire(checkout: checkout, workspace: workspace)
         return HostProject(path: checkout, folder: metadata(workspace)?.folder ?? "", created: created)
     }
 
@@ -294,15 +303,7 @@ final class ProjectStore {
         return GitBaseline(snapshot: snapshot, index: index, head: head, branch: branch)
     }
 
-    /// Rebuild an imported baseline in a new detached worktree and verify it.
-    // STEP 8 (remote chats): kept on purpose, no caller in the apps yet. Revisit when remote chats are built.
-    func prepare(_ worktree: Worktree, snapshot: CommitID) async throws -> PreparedWorktree {
-        try await mapped {
-            PreparedWorktree(worktree: worktree, path: try await make(worktree, snapshot: snapshot, branch: nil, sync: nil).path)
-        }
-    }
-
-    private func make(_ worktree: Worktree, snapshot: CommitID, branch: String?, sync: RunWorktree.Sync?) async throws -> RunWorktree {
+    private func make(_ worktree: Worktree, snapshot: CommitID, branch: String?) async throws -> RunWorktree {
         let workspace = worktree.workspace
         let checkout = try requireCheckout(workspace)
         guard let folder = metadata(workspace)?.folder else { throw HostPaths.refused }
@@ -311,21 +312,13 @@ final class ProjectStore {
         try RuntimeDirectory.ensurePrivate(base: home, components: Self.components(workspace) + ["worktrees"], uid: uid, verifyBase: true)
         let state = records(workspace) + "/" + id
         guard !HostPaths.exists(state + ".json") else { throw ServerFailure.worktreeInUse }
-        let path: String
-        if sync != nil {
-            path = try await place(folder, for: workspace)
-            await manager.forgetMissing(at: path)
-        } else {
-            // STEP 8 (remote chats): a separate copy, beside the synced folder. See `prepare`.
-            let short = folder + "-worktrees/" + id.prefix(8)
-            path = HostPaths.exists(short) ? folder + "-worktrees/" + id : short
-            guard !HostPaths.exists(path) else { throw ServerFailure.worktreeInUse }
-        }
+        let path = try await place(folder, for: workspace)
+        await manager.forgetMissing(at: path)
         try FileManager.default.createDirectory(atPath: (path as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
         try await GitBaselines.checkOut(snapshot, from: checkout, at: path, unbornBranch: ManagedWorktrees.standInBranch(id),
                                         lockReason: "Pre execution worktree \(id)", git: git)
         let record = RunWorktree(id: id, project: workspace.value, path: path, state: state, baseline: baseline,
-                                 created: ManagedWorktrees.now(), label: (folder as NSString).lastPathComponent, sync: sync)
+                                 created: ManagedWorktrees.now(), label: (folder as NSString).lastPathComponent, sync: .init())
         try manager.add(record)
         try noteUse(of: snapshot, workspace)
         return record
@@ -356,7 +349,7 @@ final class ProjectStore {
             let checkout = try requireCheckout(workspace)
             let manager = try manager(workspace)
             guard let record = manager.syncedFolder else {
-                let made = try await make(Worktree(workspace: workspace, host: host), snapshot: snapshot, branch: branch, sync: .init())
+                let made = try await make(Worktree(workspace: workspace, host: host), snapshot: snapshot, branch: branch)
                 return SyncedFolder(worktree: try worktree(made, host: host), path: made.path, baseline: snapshot)
             }
             // Held so nothing removes the folder meanwhile. Shells and tasks share it.
@@ -479,13 +472,7 @@ final class ProjectStore {
         guard let manager = try? manager(worktree.workspace) else { return }
         let id = Self.worktreeID(worktree)
         manager.end(run, in: id)
-        guard let record = manager.record(id) else { return }
-        // Changes in the synced folder show up at the next sync.
-        guard record.sync == nil else { return await manager.trimRuns(in: id) }
-        // STEP 8 (remote chats): a separate copy waits for review if anything changed there or that
-        // can't be told. Revisit when remote chats are built.
-        let changed = try? await manager.changedFiles(in: record)
-        if changed?.isEmpty != true { _ = try? manager.update(id) { $0.awaitingReview = true } }
+        await manager.trimRuns(in: id)
     }
 
     func worktrees(_ workspace: Identity<Workspace>) async throws -> [ManagedWorktreeStatus] {
@@ -512,10 +499,9 @@ final class ProjectStore {
 
     // MARK: Expiry
 
-    /// Drop stalled uploads, worktrees prepared but never used (unless this owner still holds
-    /// them) and baselines nothing uses any more. Worktrees that ran, and the baselines and
-    /// results they need, stay for review.
-    func expire(checkout: String, workspace: Identity<Workspace>, keeping active: Set<UUID>, now: Date = Date()) async {
+    /// Drop stalled uploads and baselines nothing uses any more. Worktrees that ran, and the
+    /// baselines and results they need, stay for review.
+    func expire(checkout: String, workspace: Identity<Workspace>, now: Date = Date()) async {
         if let folder = try? transfers(workspace), let names = try? FileManager.default.contentsOfDirectory(atPath: folder) {
             for name in names {
                 let path = folder + "/" + name
@@ -528,12 +514,6 @@ final class ProjectStore {
         // Without the project's own metadata nothing here can be told apart, so nothing goes.
         guard var metadata = metadata(workspace), metadata.workspace == workspace.value,
               let manager = try? manager(workspace) else { return }
-        // STEP 8 (remote chats): only separate copies can be here. Revisit when remote chats are built.
-        for record in manager.records() where record.sync == nil && record.uses.isEmpty && !active.contains(where: { $0.uuidString.lowercased() == record.id })
-            && record.created < now.addingTimeInterval(-Self.idleWorktreeLifetime) {
-            // Refuses anything leased, awaiting review or changed.
-            try? await manager.remove(record.id, discardingChanges: false)
-        }
         // A record that can't be read may need any baseline.
         guard var used = manager.neededSnapshots() else { return }
         let results = (try? await git.text(["for-each-ref", "--format=%(objectname)^", "refs/pre/results/"], in: checkout)) ?? ""

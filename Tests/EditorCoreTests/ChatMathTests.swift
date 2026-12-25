@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import EditorCore
+@testable import PreAgents
 
 struct ChatMathTests {
     private func text(_ blocks: [ChatMarkdownBlock]) -> [String] {

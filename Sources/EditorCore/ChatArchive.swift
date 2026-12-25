@@ -1,11 +1,12 @@
 import Foundation
+import PreHostClient
 
 /// Chats saved under the main folder's `.pre/chats/`, one JSON file per chat, so active and
 /// past chats survive a relaunch (PLAN step 17), with their run reviews (step 20e). Run state isn't saved: a reply that was still
-/// streaming comes back stopped, with a notice saying so.
+/// streaming comes back stopped, with a notice saying so, unless it runs on a host.
 public enum ChatArchive {
     public static let folderName = "chats"
-    static let version = 8
+    static let version = 9
 
     public static func folder(main: URL) -> URL {
         PreFolder.url(main: main).appending(path: folderName, directoryHint: .isDirectory)
@@ -41,6 +42,13 @@ public enum ChatArchive {
         var codexSandbox: CodexSandboxMode?
         var agentSessionID: String?
         var accountBinding: AgentAccountBinding?
+        var place: ChatPlace?
+        /// A reply that goes on running on a host, with what it waited for.
+        var hostRun: HostChatRun?
+        var hostApprovals: [AgentApprovalRequest]?
+        var hostQuestions: [AgentUserInputRequest]?
+        /// Exact times: they're compared with the last sync's.
+        var hostEdits: [String: TimeInterval]?
         /// The chat's model and effort choice.
         var model: String?
         var effort: String?
@@ -66,9 +74,12 @@ public enum ChatArchive {
                             permission: session.permission, pinnedSkills: session.pinnedSkills, stepID: session.stepID,
                             pinnedContext: session.pinnedContext, messages: session.messages, reviews: session.reviews, finished: session.finished,
                             codexSandbox: session.codexSandbox, agentSessionID: session.agentSessionID,
-                            accountBinding: session.accountBinding,
+                            accountBinding: session.accountBinding, place: session.place, hostRun: session.hostRun,
+                            hostApprovals: session.hostRun == nil ? nil : session.run.pendingApprovals,
+                            hostQuestions: session.hostRun == nil ? nil : session.run.pendingUserInputs,
+                            hostEdits: session.hostEdits.isEmpty ? nil : session.hostEdits.mapValues(\.timeIntervalSince1970),
                             model: session.model, effort: session.effort, createdAt: session.createdAt.timeIntervalSince1970,
-                            lastUsedAt: session.lastUsedAt, interrupted: session.isRunning,
+                            lastUsedAt: session.lastUsedAt, interrupted: session.isRunning && session.hostRun == nil,
                             isUnread: session.isUnread ? true : nil,
                             lastFailure: session.run.lastFailure.map { StoredFailure(kind: $0.kind, message: $0.message) })
         let encoder = JSONEncoder()
@@ -101,6 +112,16 @@ public enum ChatArchive {
         session.agentSessionID = stored.agentSessionID
         session.accountBinding = stored.accountBinding
         session.codexSandbox = stored.codexSandbox
+        session.place = stored.place
+        session.hostEdits = (stored.hostEdits ?? [:]).mapValues { Date(timeIntervalSince1970: $0) }
+        if let hostRun = stored.hostRun {
+            session.hostRun = hostRun
+            session.run.isRunning = true
+            session.run.pendingApprovals = stored.hostApprovals ?? []
+            session.run.pendingUserInputs = stored.hostQuestions ?? []
+            // The rest of the reply continues its last message.
+            if let last = session.messages.last, last.role == .assistant { session.streamingMessageID = last.id }
+        }
         session.model = stored.model
         session.effort = stored.effort
         session.lastUsedAt = stored.lastUsedAt
@@ -160,7 +181,8 @@ public enum ChatArchive {
             && a.stepID == b.stepID && a.lastUsedAt == b.lastUsedAt
             && a.messages == b.messages && a.reviews == b.reviews && a.pinnedContext == b.pinnedContext && a.finished == b.finished && a.isRunning == b.isRunning
             && a.codexSandbox == b.codexSandbox && a.agentSessionID == b.agentSessionID && a.accountBinding == b.accountBinding && a.model == b.model && a.effort == b.effort
-            && a.isUnread == b.isUnread
+            && a.isUnread == b.isUnread && a.place == b.place && a.hostRun == b.hostRun && a.hostEdits == b.hostEdits
+            && (a.hostRun == nil || (a.run.pendingApprovals == b.run.pendingApprovals && a.run.pendingUserInputs == b.run.pendingUserInputs))
             && a.run.lastFailure?.kind == b.run.lastFailure?.kind
             && a.run.lastFailure?.message == b.run.lastFailure?.message
     }

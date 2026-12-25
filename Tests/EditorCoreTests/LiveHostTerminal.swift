@@ -57,8 +57,8 @@ struct LiveHostTerminal {
         let project = try await connection.send(baseline, folder: "~/" + repo.lastPathComponent, root: repo).project
         let cleanup = "pkill -f '[v]ersions/\(release)/pre-server serve'; sleep 0.5; " + project.cleanup
         do {
-            let tree = Worktree(workspace: workspace, host: .init())
-            let path = try await connection.prepare(tree, baseline: baseline).path
+            let folder = try await connection.syncFolder(host: UUID(), to: baseline)
+            let tree = folder.worktree, path = folder.path
             var task: ExecutionRun?
             if connection.info?.capabilities.contains(.task) == true {
                 guard case .run(let info) = try await connection.call(.start(worktree: tree, task: RemoteTaskSpec(argv: ["/bin/sh", "-c", "echo made > built.txt; sleep 90"]))) else {

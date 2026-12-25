@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import EditorCore
+@testable import PreAgents
 
 struct ChatSessionsTests {
     @Test func waitingFirstMessageKeepsChatWhenFinished() {
@@ -163,6 +164,20 @@ struct ChatSessionsTests {
         #expect(session.entry.badge == .review)
         #expect(session.messages.contains { $0.role == .assistant && $0.text.contains("A.swift:3") })
         #expect(session.messages.contains { $0.role == .notice && $0.text == "Read: A.swift:3" })
+    }
+
+    /// A host's paths open only as the local copy of the same file, never as a path on this Mac.
+    @Test func hostLinksMapIntoTheLocalFolder() throws {
+        let root = URL(fileURLWithPath: "/Users/me/app"), folder = "/home/me/synced/app"
+        func local(_ link: String) throws -> String? {
+            guard case .local(let link, let path)? = ChatFileLink.fromHost(try #require(URL(string: link)), folder: folder, root: root) else { return nil }
+            return "\(link.fileURL.path) \(path) \(link.line ?? 0)"
+        }
+        #expect(try local("Sources/A.swift:42") == "/Users/me/app/Sources/A.swift Sources/A.swift 42")
+        #expect(try local("/home/me/synced/app/Sources/A.swift:7") == "/Users/me/app/Sources/A.swift Sources/A.swift 7")
+        for outside in ["/etc/hosts", "~/notes.txt", "../other/a.txt", "/home/me/synced/app-2/a.txt", "/home/me/synced/app/../../x", "/Users/me/app/a.txt"] {
+            #expect(try local(outside) == nil, "\(outside)")
+        }
     }
 
     @Test func fixtureStreamStopsWhenCancelled() async {

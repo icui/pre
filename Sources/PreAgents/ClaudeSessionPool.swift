@@ -1,4 +1,6 @@
 import Foundation
+import PreCore
+import PreExecution
 
 /// Long-lived `claude -p --input-format stream-json` processes for a window's Claude chats
 /// (PLAN step 19d). Claude holds one session per process, so each chat gets its own process,

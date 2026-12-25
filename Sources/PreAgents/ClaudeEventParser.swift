@@ -1,4 +1,6 @@
 import Foundation
+import PreCore
+import PreExecution
 
 /// Permission modes supported by `claude --permission-mode` (Claude Code 2.1.329).
 /// `bypassPermissions` is used only when the person picks Full Access.

@@ -1,4 +1,6 @@
 import Foundation
+import PreCore
+import PreExecution
 
 /// The client side of one Antigravity turn over the Agent Client Protocol (`agy acp`, JSON-RPC
 /// over stdio), verified live against Antigravity CLI 1.5.16–1.5.18.
@@ -463,7 +465,7 @@ public struct AntigravityACPClient: AgentSessionClient {
         // person reviews, so its tools run without asking, even at the Plan level (live, agy 1.5.16:
         // they arrive as kind "other" named `mcp_pre_<tool>`).
         // Exact names only: a user's own server named `pre_…` gets the same `mcp_pre_` prefix.
-        if planServer != nil, PlanMCPServer.toolNames.contains(where: { name == "mcp_\(PlanMCPServer.serverName)_\($0)" }) {
+        if planServer != nil, PlanMCPLaunch.toolNames.contains(where: { name == "mcp_\(PlanMCPLaunch.serverName)_\($0)" }) {
             if let line = Self.permissionResponse(permission, .approveOnce) { step.writes.append(line) }
             return
         }

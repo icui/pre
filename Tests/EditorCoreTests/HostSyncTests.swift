@@ -131,9 +131,8 @@ import Testing
             }
         }
 
-        func run(_ purpose: HostSync.Purpose = .task("Build"), _ target: HostSync.Target = .syncedFolder,
-                 drafts: [String: Data] = [:]) async throws -> (path: String, id: String, notice: String?) {
-            let ready = try await sync.ready(target, for: repo, on: host, purpose: purpose, drafts: drafts)
+        func run(_ purpose: HostSync.Purpose = .task("Build"), drafts: [String: Data] = [:]) async throws -> (path: String, id: String, notice: String?) {
+            let ready = try await sync.ready(for: repo, on: host, purpose: purpose, drafts: drafts)
             ready.connection.close()
             return (ready.path, ready.worktree.id.value.uuidString, ready.notice)
         }
@@ -193,10 +192,6 @@ import Testing
         #expect(read(first.path + "/.build/cache.o") == "object\n" && date(first.path + "/b.txt") == before)
         #expect(try await s.git("rev-parse", "HEAD", at: first.path) == s.git("rev-parse", "HEAD"))
         #expect(try await s.git("status", "--porcelain", at: first.path) == "A  c.txt")
-
-        // A separate copy leaves it alone.
-        let other = try await s.run(.task("Build"), .newWorktree)
-        #expect(other.path != first.path && read(other.path + "/a.txt") == "a2\n")
     }
 
     private func keepingHostChanges(_ s: Setup) { s.answer { if case .hostChanges = $0 { nil } else { [] } } }
@@ -271,7 +266,7 @@ import Testing
         s.answer { _ in [] }
         let path = try await s.run().path
         for index in 0..<count { try s.write("host\n", "f\(index).txt", at: path) }
-        let ready = try await s.sync.ready(.syncedFolder, for: s.repo, on: s.host, purpose: .task("Build"))
+        let ready = try await s.sync.ready(for: s.repo, on: s.host, purpose: .task("Build"))
         ready.connection.close()
         #expect(ready.hostFiles.count == count && s.record.changes?.files.count == HostChanges.listed)
     }
@@ -350,9 +345,11 @@ import Testing
         try FileManager.default.removeItem(atPath: path + "/gone.txt")
         try s.write("1\n2\nmine\n", "a.txt")
         try s.write("mine\n", "b.txt")
-        let background = try await s.sync.ready(.syncedFolder, for: s.repo, on: s.host, purpose: .background)
+        let background = try await s.sync.ready(for: s.repo, on: s.host, purpose: .background)
         background.connection.close()
         #expect(Set(background.hostFiles) == ["a.txt", "b.txt", "gone.txt", "new.txt"] && s.asked.count == 1)
+        let edited = Date()
+        #expect(s.record.mayDiffer("a.txt", editedAt: nil) && !s.record.mayDiffer("other.txt", editedAt: nil))
 
         await s.sync.retrieve(s.repo, from: s.host)
         let retrieval = try #require(s.sync.retrieval)
@@ -368,6 +365,8 @@ import Testing
             #expect(read(folder + "/a.txt") == "host\n2\nmine\n" && read(folder + "/b.txt") == "host\n")
             #expect(read(folder + "/new.txt") == "made there\n" && read(folder + "/gone.txt") == nil)
         }
+        // Links to them open here without a warning, until the agent edits one again.
+        #expect(!s.record.mayDiffer("a.txt", editedAt: edited) && s.record.mayDiffer("a.txt", editedAt: Date()))
         #expect(s.record.changes == nil && s.record.settled.isEmpty && s.asked.count == 1)
         try s.write("edited here\n", "new.txt")
         _ = try await s.run()
@@ -568,7 +567,7 @@ import Testing
         defer { s.end() }
         // Closed before the first question.
         do {
-            _ = try await s.sync.ready(.syncedFolder, for: s.repo, on: s.host, purpose: .terminal, isWanted: { false })
+            _ = try await s.sync.ready(for: s.repo, on: s.host, purpose: .terminal, isWanted: { false })
             Issue.record("It went on")
         } catch { #expect(HostSync.isDeclined(error)) }
         #expect(s.sync.review == nil && s.backend.opens == 0)
@@ -579,7 +578,7 @@ import Testing
         for stage in ["Reading files…", "Connecting to Scratch…", "Sending changes…"] {
             var reached = false
             do {
-                _ = try await s.sync.ready(.syncedFolder, for: s.repo, on: s.host, purpose: .task("Build"),
+                _ = try await s.sync.ready(for: s.repo, on: s.host, purpose: .task("Build"),
                                            drafts: ["a.txt": Data("unsaved \(stage)\n".utf8)],
                                            isWanted: {
                                                if s.sync.activity[s.host.id] == stage { reached = true }
@@ -607,7 +606,7 @@ import Testing
         s.sync.noteSaved(in: s.repo, savedPaths: ["a.txt"], on: s.host)
         var stopped = false
         await #expect(throws: CancellationError.self) {
-            _ = try await s.sync.ready(.syncedFolder, for: s.repo, on: s.host, purpose: .task("Build"), isWanted: {
+            _ = try await s.sync.ready(for: s.repo, on: s.host, purpose: .task("Build"), isWanted: {
                 if !stopped, s.sync.activity[s.host.id] == "Connecting to Scratch…" {
                     stopped = true
                     if switchesHost { s.sync.cancelPendingSave(for: s.repo, on: s.host.id) }
@@ -635,7 +634,7 @@ import Testing
         s.watching?.cancel()
         // A task's question holds the turn while a save queues behind it.
         try s.write("new\n", "new.txt")
-        let task = Task { try await s.sync.ready(.syncedFolder, for: s.repo, on: s.host, purpose: .task("Build")) }
+        let task = Task { try await s.sync.ready(for: s.repo, on: s.host, purpose: .task("Build")) }
         try await s.waitUntil { s.sync.review != nil }
         let review = try #require(s.sync.review)
         try s.write("a1\n", "a.txt")
@@ -663,7 +662,7 @@ import Testing
         try s.write("a1\n", "a.txt")
         s.sync.noteSaved(in: s.repo, savedPaths: ["a.txt"], on: s.host)
         await #expect(throws: CancellationError.self) {
-            _ = try await s.sync.ready(.syncedFolder, for: s.repo, on: s.host, purpose: .background)
+            _ = try await s.sync.ready(for: s.repo, on: s.host, purpose: .background)
         }
         try await Task.sleep(for: .milliseconds(500))
         #expect(read(folder + "/a.txt") == "a0\n")
@@ -704,11 +703,11 @@ import Testing
         #expect(read(path + "/.env") == "A=held\n")
 
         try s.write("A=updated\n", ".env")
-        let copy = try await s.run(.terminal, .newWorktree)
-        #expect(s.asked.count == asked && read(copy.path + "/.env") == "A=updated\n")
+        _ = try await s.run(.terminal)
+        #expect(s.asked.count == asked && read(path + "/.env") == "A=updated\n")
     }
 
-    @Test func privateHistoryBlocksSyncAndNewWorktree() async throws {
+    @Test func privateHistoryBlocksSync() async throws {
         let s = try await Setup(files: ["a.txt": "initial"])
         defer { s.end() }
         s.answer { _ in [] }
@@ -720,14 +719,12 @@ import Testing
         try await s.git("rm", ".pre/tasks.json")
         try await s.git("commit", "-qm", "remove private file")
         try s.write("changed", "a.txt")
-        for target in [HostSync.Target.syncedFolder, .newWorktree] {
-            do {
-                _ = try await s.run(.task("Build"), target)
-                Issue.record("Sent private history")
-            } catch {
-                #expect(error.localizedDescription.contains(".pre/tasks.json"))
-                #expect(error.localizedDescription.contains(String(commit.prefix(9))))
-            }
+        do {
+            _ = try await s.run()
+            Issue.record("Sent private history")
+        } catch {
+            #expect(error.localizedDescription.contains(".pre/tasks.json"))
+            #expect(error.localizedDescription.contains(String(commit.prefix(9))))
         }
         #expect(read(folder + "/a.txt") == "initial")
         #expect(try await !s.hostHas("private contents"))
@@ -804,7 +801,7 @@ import Testing
         let folder = URL(fileURLWithPath: s.home + "/support")
         let reopened = HostSync(hosts: s.hosts, git: .system, folder: folder, projects: folder.appending(path: "projects.json"))
         try s.write("changed", "b.txt")
-        try await reopened.ready(.syncedFolder, for: s.repo, on: s.host, purpose: .background).connection.close()
+        try await reopened.ready(for: s.repo, on: s.host, purpose: .background).connection.close()
         #expect(read(path + "/b.txt") == "changed" && read(path + "/a.txt") == "draft")
         #expect(await reopened.syncNow(s.repo, on: s.host) == nil)
         #expect(read(path + "/a.txt") == "saved")

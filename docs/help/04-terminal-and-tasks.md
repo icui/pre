@@ -20,7 +20,7 @@ With the on-device model on, a finished command or a closed shell gets a short t
 
 ### Terminals on a host
 
-The location button in the title bar sets where this workspace’s tasks and terminals run: **This Mac** or a host. With a host chosen, the sidebar’s **Terminal** entry shows its name and opens in the workspace’s [synced copy](10-execution-hosts.md#the-synced-copy) there, brought up to date with your saved files first. Its pane or popup opens right away and shows what the host is doing until the shell is ready; close the pane or dismiss the popup to cancel the launch and stop the update at its next step (a step the host has already started finishes). If the host can’t be reached, the pane says why and offers **Retry** (on the Mac, also **Open on This Mac** and **Options…**). If the folder can’t be updated, the terminal still opens and says why. Right-click **Terminal** to switch under **Run Tasks and Terminals On** or choose **New Terminal with Options…**.
+The location button in the title bar sets where this workspace’s work runs: **This Mac** or a host. With a host chosen, the sidebar’s **Terminal** entry shows its name and opens in the workspace’s [synced copy](10-execution-hosts.md#the-synced-copy) there, brought up to date with your saved files first. Its pane or popup opens right away and shows what the host is doing until the shell is ready; close the pane or dismiss the popup to cancel the launch and stop the update at its next step (a step the host has already started finishes). If the host can’t be reached, the pane says why and offers **Retry** (on the Mac, also **Open on This Mac** and **Options…**). If the folder can’t be updated, the terminal still opens and says why. Right-click **Terminal** to switch under **Run On** or choose **New Terminal with Options…**.
 
 Choose **Workspace → New Terminal with Options…** (on iPad, **Workspace (⋯) → New Terminal…**) to override the destination for one shell and pick:
 
@@ -96,12 +96,12 @@ Closing a task’s pane with **×** or **⌘W** stops the task if it is running 
 
 When a task won’t run on **This Mac**, its run buttons name the host, such as **Run on nuc**. In a task popup, **Run** and **Rerun** show output in place. **Edit Task** and **Show Problems** open over the task. Press ⌘W to return.
 
-## Where tasks and terminals run
+## Choose where work runs
 
-The location button in the title bar names where this workspace's tasks and terminals run. Click it to choose:
+The location button in the title bar names where this workspace's tasks, terminals and new chats run. Click it and choose under **Run on**:
 
 - **This Mac** runs in your folder and works without Git.
-- **A host** runs in the workspace’s [synced copy](10-execution-hosts.md#the-synced-copy) there. Tasks and terminals share it.
+- **A host** runs in the workspace’s [synced copy](10-execution-hosts.md#the-synced-copy) there. Tasks, terminals and chats share it. See [Chat on a host](08-chats.md#chat-on-a-host).
 
 The same menu has:
 
@@ -109,9 +109,9 @@ The same menu has:
 - **Synced Copy on** the chosen host: when it was last updated, **Update Synced Copy**, files that weren't sent, and moving or [removing the synced copy](10-execution-hosts.md#remove-the-synced-copy).
 - **Add Host…**, which adds a host and chooses it for this workspace, and **Manage Hosts…**, which opens **Settings → Hosts**.
 
-The button marks where work runs, not whether the host is reachable right now, and shows progress while files are sent. In a narrow window it shows only its icon. To hide it, right-click the title bar and turn off **Execution Host**. The same choices are always under **Workspace → Run Tasks and Terminals On** and when you right-click **Terminal** in the sidebar.
+The button marks where work runs, not whether the host is reachable right now, and shows progress while files are sent. In a narrow window it shows only its icon. To hide it, right-click the title bar and turn off **Execution Host**. The same choices are always under **Workspace → Run On** and when you right-click **Terminal** in the sidebar.
 
-You can switch back and forth. Running tasks and open terminals stay where they started, and the synced copy is kept. Files you save while on **This Mac** aren't sent. When you switch back to a host you already sync to, Pre updates its synced copy in the background, or once it reconnects.
+You can switch back and forth. Running tasks, open terminals and chats you’ve started stay where they are, and the synced copy is kept. Files you save while on **This Mac** aren't sent. When you switch back to a host you already sync to, Pre updates its synced copy in the background, or once it reconnects.
 
 To use another host just once, choose **Workspace → Tasks → Run Task with Options…** or **Workspace → New Terminal with Options…**.
 
@@ -151,7 +151,7 @@ The location button in the toolbar names the host this project’s tasks and ter
 - **Pause Syncing** stops sending saves until you turn it off.
 - **Add Host…** adds a host, chooses it for this project and opens **Settings → Hosts**, where you trust its key. **Manage Hosts…** opens **Settings → Hosts** directly.
 
-To hide the button, touch and hold it and choose **Hide from Toolbar**. Turn it back on with **Show Execution Host Button** in **Settings**. The same choices are always in **Workspace (⋯) › Run Tasks and Terminals On**.
+To hide the button, touch and hold it and choose **Hide from Toolbar**. Turn it back on with **Show Execution Host Button** in **Settings**. The same choices are always in **Workspace (⋯) › Run On**.
 
 ## Tasks on iPad
 

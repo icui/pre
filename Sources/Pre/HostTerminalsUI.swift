@@ -101,7 +101,7 @@ extension WorkspaceWindowModel {
                     let workspaceID = (try? HostProjectIDs.identity(for: git?.root ?? mainFolder)) ?? hosts.list.device
                     connection = try await hosts.backend.open(host, workspace: workspaceID) { _ in }
                 } else {
-                    let synced = try await hostSync.ready(.syncedFolder, for: mainFolder, on: host, purpose: .terminal,
+                    let synced = try await hostSync.ready(for: mainFolder, on: host, purpose: .terminal,
                                                                 isWanted: { [weak self] in self?.terminals.session(id) != nil })
                     if git == nil { refreshGit(immediate: true) }
                     connection = synced.connection

@@ -23,9 +23,6 @@ public struct RunWorktree: Codable, Equatable, Hashable, Sendable, Identifiable 
     public let created: Date
     /// What it was made for: the task that first ran in it, or the project sent to a host.
     public let label: String
-    /// A run left edits in a separate copy that nobody has reviewed yet. Pre never removes it.
-    // STEP 8 (remote chats): kept on purpose, no caller in the apps yet. Revisit when remote chats are built.
-    public var awaitingReview = false
     /// Set for the workspace's synced folder, which follows the client's files.
     public var sync: Sync?
     /// Runs that worked here, oldest first.
@@ -104,7 +101,7 @@ public final class WorktreeLease: @unchecked Sendable {
     }
 }
 
-/// The managed worktrees of one project on a host: its synced folder, and separate copies. Ownership comes from a record naming this project and the worktree's ID,
+/// The managed worktrees of one project on a host: its synced folder. Ownership comes from a record naming this project and the worktree's ID,
 /// confirmed by Git's own list for the repository. A path or folder name alone never makes
 /// something Pre's to delete, and anything missing or unreadable means it's left alone.
 public struct ManagedWorktrees: Sendable {
@@ -273,8 +270,7 @@ public struct ManagedWorktrees: Sendable {
 
     public func status(of record: RunWorktree) async -> ManagedWorktreeStatus {
         var status = ManagedWorktreeStatus(id: record.id, path: record.path, label: record.label, created: record.created,
-                                           uses: record.uses, inUse: WorktreeLease.isHeld(on: record.state),
-                                           awaitingReview: record.awaitingReview)
+                                           uses: record.uses, inUse: WorktreeLease.isHeld(on: record.state))
         status.isSyncedFolder = record.sync != nil
         do {
             try await verify(record)
@@ -338,7 +334,6 @@ public struct ManagedWorktrees: Sendable {
             if try await hasSavedState(in: record) {
                 throw ManagedWorktreeError.needsConfirmation("Worktree \(id) has saved chats or settings that would be deleted.")
             }
-            if record.awaitingReview { throw ManagedWorktreeError.needsConfirmation("Worktree \(id) is awaiting review.") }
         }
         // Forced twice: it's locked and may hold changes. Git deletes links, never what they point to.
         _ = try await git.data(["worktree", "remove", "--force", "--force", "--", record.path], in: checkout)

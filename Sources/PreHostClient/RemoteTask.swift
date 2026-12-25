@@ -77,7 +77,8 @@ public struct HostTaskStore: Codable, Equatable, Sendable {
     }
 }
 
-/// This device's end of one remote task run, shared by Mac and iPad.
+/// This device's end of one remote task run, shared by Mac and iPad. `RemoteChat` follows a chat
+/// turn through it too.
 /// Mirrors `RemoteTerminal`: losing the connection detaches without stopping the host build;
 /// reconnecting resumes from the last delivered cursor so no output duplicates.
 @MainActor
@@ -104,14 +105,22 @@ public final class RemoteTask: ObservableObject {
     private let open: () async throws -> HostConnection
     private var initial: HostConnection?
     private var controller: ReconnectController<HostConnection>?
-    private var cursor = 0
+    /// The last event this device has.
+    public private(set) var cursor: Int
+    /// Connected, or connected again, with everything before it replayed.
+    public var onConnect: ((HostConnection, RunInfo) -> Void)?
+    /// The open connection, while attached.
+    public var connection: HostConnection? { state == .attached ? controller?.connection.flatMap { $0.isOpen ? $0 : nil } : nil }
+    /// The host was taken off Settings › Hosts, so retrying can't help.
+    public private(set) var isHostRemoved = false
     private var lostReason: String?
     private var stopReason: String?
     public var wakes: AnyCancellable?
 
-    public init(_ record: HostTaskRecord, initial: HostConnection? = nil, open: @escaping () async throws -> HostConnection) {
+    public init(_ record: HostTaskRecord, initial: HostConnection? = nil, after cursor: Int = 0, open: @escaping () async throws -> HostConnection) {
         self.record = record
         self.initial = initial
+        self.cursor = cursor
         self.open = open
     }
 
@@ -236,6 +245,7 @@ public final class RemoteTask: ObservableObject {
         do {
             if let initial, initial.isOpen { connection = initial } else { connection = try await open() }
         } catch let error as HostRemoved {
+            isHostRemoved = true
             stopReason = "\(record.hostName) is no longer in Settings › Hosts."
             throw error
         }
@@ -269,6 +279,7 @@ public final class RemoteTask: ObservableObject {
         let replay = early ?? []
         early = nil
         for item in replay { receive(item.event, item.sequence, over: connection) }
+        if !isOver { onConnect?(connection, info) }
         return connection
     }
 

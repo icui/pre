@@ -80,7 +80,7 @@ struct HostSyncReviewSheet: View {
                 Button(cancelTitle, role: .cancel) { review.finish(false) }.keyboardShortcut(.cancelAction)
                 if case .hostChanges(let changes, _, let isPaused) = review.kind {
                     if review.task != nil, !isPaused, review.replacement == nil {
-                        Button("Run with Host Versions") { review.finish(true) }.keyboardShortcut(.defaultAction)
+                        Button(review.isChat ? "Send with Host Versions" : "Run with Host Versions") { review.finish(true) }.keyboardShortcut(.defaultAction)
                     } else {
                         // Never the default: Return shouldn't discard work.
                         Button(replaceTitle(changes), role: .destructive) { review.finish(true) }
@@ -123,6 +123,7 @@ struct HostSyncReviewSheet: View {
         switch review.kind {
         case .initialize: "Initialize Git"
         case .approve: "Sync"
+        case .files where review.isChat: review.selected.isEmpty ? "Skip and Send" : "Sync Selected and Send"
         case .files where review.task != nil: review.selected.isEmpty ? "Skip and Run" : "Send Selected and Run"
         case .files: "Allow Selected"
         case .hostChanges: ""
@@ -178,7 +179,7 @@ struct HostSyncReviewSheet: View {
     }
 
     @ViewBuilder private func approval(_ preview: GitTransfer.Preview, _ summary: GitTransfer.Summary) -> some View {
-        text("Tasks and terminals on \(review.host) run in a synced copy: a folder there that follows your saved files. Pre updates it as you save while connected, before each task and when you open a terminal, without asking again. "
+        text(Self.syncedCopyExplanation(on: review.host) + " "
              + "Changes made on the host never come back by themselves.")
         folderChoice
         text(history(preview, summary) + " Tracked changes, staged files and future commits sync automatically, even if they contain secrets. Ignored untracked files and .pre stay private. Your branches, index and remotes stay as they are.")
@@ -189,6 +190,14 @@ struct HostSyncReviewSheet: View {
             text("Choose untracked files to sync now and as they change.")
             FilePicks(review: review, files: preview.untracked)
         }
+    }
+
+    private static func syncedCopyExplanation(on host: String) -> String {
+        #if os(macOS)
+        "Tasks, terminals and chats on \(host) run in a synced copy: a folder there that follows your saved files. Pre updates it as you save while connected, before each task or chat message and when you open a terminal, without asking again."
+        #else
+        "Tasks and terminals on \(host) run in a synced copy: a folder there that follows your saved files. Pre updates it as you save while connected, before each task and when you open a terminal, without asking again."
+        #endif
     }
 
     private var folderTitle: String {

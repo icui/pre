@@ -1,4 +1,6 @@
 import Foundation
+import PreCore
+import PreExecution
 
 /// Stateful parser that translates one provider's stdout/stderr lines and process exit outcome
 /// into provider-neutral `AgentEvent` values.

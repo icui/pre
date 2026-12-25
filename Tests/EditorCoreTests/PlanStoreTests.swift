@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import EditorCore
+@testable import PreAgents
 
 @Suite struct PlanStoreTests {
     private func scratch(_ prefix: String = "pre-plan") throws -> URL {

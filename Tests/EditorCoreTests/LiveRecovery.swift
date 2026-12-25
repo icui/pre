@@ -75,7 +75,7 @@ struct LiveRecovery {
                 if let self, dropped == nil || pendingReplies > 0, case .stdout(let data) = event {
                     buffer.append(data)
                     for line in LineCodec.takeLines(&buffer) {
-                        if case .reply(let id, .prepared)? = try? JSONDecoder().decode(ServerMessage.self, from: line) {
+                        if case .reply(let id, .syncedFolder(_?))? = try? JSONDecoder().decode(ServerMessage.self, from: line) {
                             if dropped != nil {
                                 // Lose an in-flight lookup halfway through the pending replies.
                                 if pendingReplies == 5, !droppedLookup {
@@ -154,13 +154,13 @@ struct LiveRecovery {
             try await cleanup()
 
             func verify() async throws {
-                let checkout = tree(workspace)
-                let path = try await connection.prepare(checkout, baseline: baseline).path
+                let folder = try await connection.syncFolder(host: UUID(), to: baseline)
+                let path = folder.path, checkout = folder.worktree
                 let elapsed = try #require(transport.dropped).duration(to: .now)
                 #expect(recovery == [true, false])
                 #expect(transport.droppedLookup == (trial == 3))
                 #expect(transport.transientFailures == 0 && transport.pendingReplies == 0)
-                if trial < 3 { print("[RECOVERY] lost prepare to confirmed path", Self.ms(elapsed)) }
+                if trial < 3 { print("[RECOVERY] lost sync to confirmed path", Self.ms(elapsed)) }
                 #expect(try await connection.worktrees().count == 1)
                 if remote {
                     let quoted = path.replacingOccurrences(of: "'", with: "'\\''")

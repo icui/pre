@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import EditorCore
+@testable import PreAgents
 
 @Suite struct RunStackTests {
     private func change(_ path: String, _ before: String?, _ after: String?, reported: Bool = true) -> RunFileChange {

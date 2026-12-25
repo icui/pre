@@ -1,4 +1,6 @@
 import Foundation
+import PreCore
+import PreExecution
 
 /// One rate-limit window (for example, 5-hour rolling usage or 7-day weekly usage).
 public struct AgentRateLimitWindow: Equatable, Hashable, Codable, Sendable {

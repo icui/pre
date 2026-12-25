@@ -1,4 +1,6 @@
 import Foundation
+import PreCore
+import PreExecution
 
 /// How Pre launches an agent CLI and which protocol it speaks (PLAN › Foundation › Agent framework).
 /// Provider differences are data here, so a user-configured agent can later plug in with its own

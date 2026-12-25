@@ -42,8 +42,8 @@ import Testing
         let connection = try await line.open(workspace)
         defer { connection.close() }
         _ = try await connection.send(baseline, folder: "~/synced/src", root: repo)
-        let tree = Worktree(workspace: workspace, host: Identity(host.id))
-        return (owner, line, tree, try await connection.prepare(tree, baseline: baseline).path)
+        let folder = try await connection.syncFolder(host: host.id, to: baseline)
+        return (owner, line, folder.worktree, folder.path)
     }
 
     private final class Screen {
@@ -127,7 +127,7 @@ import Testing
         defer { after.close() }
         try await until("released") { !WorktreeLease.isHeld(on: home + "/.pre/projects/\(workspace.value.uuidString.lowercased())/worktrees/\(tree.id.value.uuidString.lowercased())") }
         let status = try #require(try await after.worktrees().first)
-        #expect(status.changedFiles == 1 && status.awaitingReview && !status.inUse)
+        #expect(status.changedFiles == 1 && !status.inUse)
         await #expect(throws: HostConnectionError.self) { try await after.call(.removeWorktree(worktree: status.id, discardingChanges: false)) }
     }
 

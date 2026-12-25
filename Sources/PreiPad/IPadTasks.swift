@@ -338,7 +338,7 @@ extension IPadModel {
                 pending = run
                 // From here the entry itself says it's running.
                 if let rerunID { self.startingRemoteReruns.remove(rerunID) }
-                let ready = try await hostSync.ready(.syncedFolder, for: workspaceRoot, on: profile,
+                let ready = try await hostSync.ready(for: workspaceRoot, on: profile,
                                                      purpose: .task(approval.task.label), drafts: unsaved,
                                                      isWanted: { [weak self] in self?.taskRuns.entry(for: run.runID)?.isRunning == true })
                 let open = ready.connection
@@ -363,6 +363,8 @@ extension IPadModel {
                 self.attachRemoteTask(record, task: approval.task, resolved: approval.resolved,
                                       repoRoot: ready.root, workspaceRoot: workspaceRoot,
                                       reusingEntryID: run.id, initial: open, opensPane: false)
+                // It runs in the folder as it was.
+                if ready.baseline == nil, let entry = self.taskRuns.entry(for: record.run.id) { self.remoteTasks[entry.id]?.notice = ready.notice }
             } catch {
                 connection?.close()
                 let message = "Couldn’t run “\(approval.task.label)”: \(error.localizedDescription)"

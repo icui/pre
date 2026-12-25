@@ -1,0 +1,199 @@
+import Darwin
+@testable import EditorCore
+@testable import PreAgents
+import Foundation
+import PreExecution
+import PreHostClient
+@testable import PreServer
+import Testing
+
+/// Chats on a host end to end: a real owner in a scratch home running `fake-claude-server.sh`, and
+/// the client's session over a transport that can drop.
+@MainActor
+@Suite(.serialized, .timeLimit(.minutes(1))) struct RemoteChatTests {
+    /// What the client has of one turn, as the chat's transcript would.
+    @MainActor private final class Turn {
+        let chat: RemoteChat, control: ChatTurnControl
+        var text = "", session: String?, notices: [String] = [], events: [AgentEvent] = []
+        var approvals: [AgentApprovalRequest] = [], isOver = false, cursor = 0
+
+        init(_ chat: RemoteChat, permission: AgentPermissionLevel) {
+            self.chat = chat
+            control = ChatTurnControl(permission: permission, skills: [], account: chat.account)
+            chat.attach(to: control)
+            chat.onNotice = { [weak self] in self?.notices.append($0) }
+            Task { [weak self] in
+                for await event in chat.events {
+                    guard let self else { return }
+                    cursor = chat.takeCursor()
+                    events.append(event)
+                    switch event {
+                    case .assistantTextDelta(_, let more): text += more
+                    case .sessionStarted(let id, _, _): session = id
+                    case .approvalRequested(let request): approvals.append(request)
+                    case .approvalResolved(let id): approvals.removeAll { $0.id == id }
+                    default: break
+                    }
+                }
+                self?.isOver = true
+            }
+            chat.run.attach()
+        }
+    }
+
+    @MainActor private final class Setup {
+        let home: String, repo: URL, owner: ServerOwner, line: SocketTransport, connection: HostConnection, folder: SyncedFolder
+        let workspace = Identity<Workspace>()
+        let host = ExecutionHostProfile(name: "Scratch", address: .manual(user: "u", host: "h", port: 22, identityFile: "/k"))
+        var account: AgentAccountBinding { .host(host.id, profile: "Work", configFolder: "~/.claude-work") }
+        var launches: String { (try? String(contentsOfFile: home + "/launches", encoding: .utf8)) ?? "" }
+        var messages: Int {
+            ((try? String(contentsOfFile: home + "/stdin", encoding: .utf8)) ?? "").components(separatedBy: #""type":"user""#).count - 1
+        }
+
+        init() async throws {
+            home = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().path + "/rc-" + UUID().uuidString.prefix(8)
+            repo = URL(fileURLWithPath: home + "/src")
+            try FileManager.default.createDirectory(at: repo, withIntermediateDirectories: true)
+            let runtime = try RuntimeDirectory.prepare(home: home)
+            line = SocketTransport(path: runtime.socketPath)
+            owner = try #require(try ServerOwner.start(runtime: runtime, home: home, release: line.artifact.release))
+            try await GitTransfer.initialize(repo)
+            try Data("one\ntwo\nthree\n".utf8).write(to: repo.appending(path: "notes.txt"))
+            connection = try await line.open(workspace)
+            let baseline = try await Self.baseline(repo)
+            _ = try await connection.send(baseline, folder: "~/synced/src", root: repo)
+            folder = try await connection.syncFolder(host: host.id, to: baseline)
+            let scripts = try #require(Bundle.module.resourceURL).appending(path: "Fixtures/AgentSpike").path
+            _ = try await connection.saveAgentProfiles([HostAgentProfile(
+                name: "Work", claudeConfigDir: "~/.claude-work",
+                environment: ["PATH": scripts + ":/usr/bin:/bin", "FAKE_CLAUDE_LAUNCH_LOG": home + "/launches",
+                              "FAKE_CLAUDE_STDIN_LOG": home + "/stdin"])], replacing: [])
+        }
+
+        static func baseline(_ repo: URL) async throws -> GitBaseline {
+            let preview = try await GitTransfer.preview(workspace: repo)
+            return try await GitTransfer.capture(preview, untracked: preview.untracked)
+        }
+
+        func end() {
+            connection.close()
+            owner.shutdown()
+            try? FileManager.default.removeItem(atPath: home)
+        }
+
+        func start(_ text: String, _ permission: AgentPermissionLevel = .ask, resume: String? = nil,
+                   account: AgentAccountBinding? = nil) async throws -> HostTaskRecord {
+            let request = ChatTurnRequest(history: [], message: ChatDraft(text: text, permission: permission), resumeSessionID: resume)
+            return try await RemoteChat.start(HostChatTurn(provider: .claude, executable: "fake-claude-server.sh", request: request),
+                                              in: folder.worktree, path: folder.path, account: account ?? self.account, host: host, over: connection)
+        }
+
+        func follow(_ record: HostTaskRecord, after cursor: Int = 0, session: String? = nil,
+                    approvals: [AgentApprovalRequest] = [], permission: AgentPermissionLevel = .ask) -> Turn {
+            let task = RemoteTask(record, initial: nil, after: cursor) { [line, workspace] in try await line.open(workspace) }
+            return Turn(RemoteChat(task, account: account, session: session, approvals: approvals), permission: permission)
+        }
+    }
+
+    private func until(_ what: String, _ done: () -> Bool) async throws {
+        for _ in 0..<500 {
+            if done() { return }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        Issue.record("timed out: \(what)")
+        throw CancellationError()
+    }
+
+    @Test func aReplyGoesOnWithoutTheClientAndRecoversOneApproval() async throws {
+        let s = try await Setup()
+        defer { s.end() }
+        let record = try await s.start("ask me")
+        let first = s.follow(record)
+        try await until("asked") { !first.approvals.isEmpty }
+        let asked = first.approvals[0]
+        #expect(asked.account == s.account && asked.sessionID == first.session)
+
+        // Pre quits while the approval waits; what it saved is the transcript up to `cursor`.
+        s.line.dropAll()
+        let again = s.follow(record, after: first.cursor, session: first.session, approvals: first.approvals)
+        try await until("reconnected") { again.chat.run.connection != nil }
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(again.events.isEmpty, "nothing is shown twice: \(again.events)")
+
+        // Answers for another session or account are refused; the valid one goes through once.
+        let direct = try await s.line.open(s.workspace)
+        for (session, account) in [("other", s.account), (first.session, AgentAccountBinding.host(s.host.id))] {
+            let stale = try JSONEncoder().encode(HostChatInput.approval(id: asked.id, decision: .approveOnce, session: session, account: account))
+            await #expect(throws: HostConnectionError.failure(.staleAnswer)) { _ = try await direct.call(.chatInput(run: record.run.id, input: stale)) }
+        }
+        // A client that saved nothing gets everything, and sees the approval settled elsewhere.
+        let fresh = s.follow(record)
+        try await until("asked too") { fresh.approvals == [asked] }
+        #expect(again.control.answer(asked.id, .approveOnce))
+        try await until("over") { again.isOver }
+        #expect(again.text == "Answered allow." && s.messages == 1)
+        direct.close()
+
+        try await until("replayed") { fresh.isOver }
+        #expect(fresh.approvals.isEmpty && fresh.text == "Answered allow.")
+    }
+
+    @Test func followsUpInOneSessionAndStops() async throws {
+        let s = try await Setup()
+        defer { s.end() }
+        let hello = s.follow(try await s.start("hello"))
+        try await until("replied") { hello.isOver }
+        let session = try #require(hello.session)
+        #expect(hello.text.hasPrefix("Reply 1 from") && hello.text.contains(": ") && hello.text.contains("hello"))
+
+        let waiting = s.follow(try await s.start("wait", resume: session))
+        try await until("waiting") { waiting.text.contains("Waiting") }
+        #expect(await waiting.chat.run.stop() == nil)
+        try await until("stopped") { waiting.isOver }
+        #expect(waiting.session == session && !waiting.text.contains("Late"))
+
+        let after = s.follow(try await s.start("still there", resume: session))
+        try await until("replied again") { after.isOver }
+        // One process did all of it.
+        #expect(after.text.hasPrefix("Reply 3 from") && s.launches.components(separatedBy: "launch ").count == 2)
+    }
+
+    @Test func anEditingTurnHoldsUpdatesAndAskingOnesDoNot() async throws {
+        let s = try await Setup()
+        defer { s.end() }
+        let reading = s.follow(try await s.start("wait", .plan))
+        try await until("reading") { reading.text.contains("Waiting") }
+        try Data("one\ntwo\nthree\nfour\n".utf8).write(to: s.repo.appending(path: "notes.txt"))
+        var baseline = try await Setup.baseline(s.repo)
+        _ = try await s.connection.send(baseline, folder: "~/synced/src", root: s.repo)
+        #expect(try await s.connection.syncFolder(host: s.host.id, to: baseline).updated == 1)
+
+        let editing = s.follow(try await s.start("wait", .acceptEdits), permission: .acceptEdits)
+        try await until("editing") { editing.text.contains("Waiting") }
+        try Data("new\n".utf8).write(to: s.repo.appending(path: "new.txt"))
+        baseline = try await Setup.baseline(s.repo)
+        _ = try await s.connection.send(baseline, folder: "~/synced/src", root: s.repo)
+        await #expect(throws: HostConnectionError.failure(.folderHeld)) { _ = try await s.connection.syncFolder(host: s.host.id, to: baseline) }
+        #expect(!FileManager.default.fileExists(atPath: s.folder.path + "/new.txt"))
+        _ = await editing.chat.run.stop()
+        try await until("stopped") { editing.isOver }
+        #expect(try await s.connection.syncFolder(host: s.host.id, to: baseline).updated == 1)
+
+        // What the agent changed is kept, and reported.
+        let edits = s.follow(try await s.start("edit files", .acceptEdits), permission: .acceptEdits)
+        try await until("edited") { edits.isOver }
+        let kept = try await s.connection.syncFolder(host: s.host.id, to: baseline)
+        #expect(Set(kept.hostPaths) == ["notes.txt", "docs/summary.md", "config.txt"] && !kept.isPaused)
+        _ = await reading.chat.run.stop()
+    }
+
+    @Test func aMissingOrChangedHostProfileIsRefused() async throws {
+        let s = try await Setup()
+        defer { s.end() }
+        for account in [AgentAccountBinding.host(s.host.id, profile: "Gone"), .host(s.host.id, profile: "Work", configFolder: "~/.claude-old")] {
+            await #expect(throws: HostConnectionError.self) { _ = try await s.start("hello", account: account) }
+        }
+        #expect(s.launches.isEmpty)
+    }
+}

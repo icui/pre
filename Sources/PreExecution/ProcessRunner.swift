@@ -1,5 +1,11 @@
 #if canImport(Darwin)
 import Darwin
+#elseif canImport(Glibc)
+import Glibc
+#elseif canImport(Musl)
+import Musl
+#endif
+import Dispatch
 import Foundation
 import PreCore
 
@@ -577,7 +583,7 @@ final class StdinWriter: @unchecked Sendable {
 
     func attach(_ fd: Int32) {
         queue.async { [self] in
-            guard !closed else { Darwin.close(fd); return }
+            guard !closed else { Sys.close(fd); return }
             self.fd = fd
             for data in pending { writeAll(fd: fd, data: data) }
             pending.removeAll()
@@ -597,7 +603,7 @@ final class StdinWriter: @unchecked Sendable {
             guard !closed else { return }
             closed = true
             pending.removeAll()
-            if let fd { Darwin.close(fd) }
+            if let fd { Sys.close(fd) }
             fd = nil
         }
     }
@@ -605,14 +611,6 @@ final class StdinWriter: @unchecked Sendable {
 
 private struct SpawnError: Error {
     let message: String
-}
-
-private func makePipe() -> (readFD: Int32, writeFD: Int32)? {
-    var fds: [Int32] = [-1, -1]
-    guard Darwin.pipe(&fds) == 0 else { return nil }
-    _ = fcntl(fds[0], F_SETFD, FD_CLOEXEC)
-    _ = fcntl(fds[1], F_SETFD, FD_CLOEXEC)
-    return (fds[0], fds[1])
 }
 
 private func setNonBlocking(_ fd: Int32) {
@@ -630,32 +628,38 @@ private func spawnProcess(
     stdinData: Data?,
     keepsStdinOpen: Bool = false
 ) -> Result<SpawnedProcess, SpawnError> {
-    #if !os(macOS)
+    #if os(iOS)
     // The iPad runs nothing locally: builds, terminals and agents go to an execution host.
     return .failure(SpawnError(message: "Local processes aren’t available on iPad."))
     #else
-    guard let stdoutPipe = makePipe() else {
+    guard let stdoutPipe = Sys.pipe() else {
         return .failure(SpawnError(message: "Failed to create stdout pipe: \(String(cString: strerror(errno)))"))
     }
-    guard let stderrPipe = makePipe() else {
-        Darwin.close(stdoutPipe.readFD)
-        Darwin.close(stdoutPipe.writeFD)
+    guard let stderrPipe = Sys.pipe() else {
+        Sys.close(stdoutPipe.readFD)
+        Sys.close(stdoutPipe.writeFD)
         return .failure(SpawnError(message: "Failed to create stderr pipe: \(String(cString: strerror(errno)))"))
     }
 
     var stdinPipe: (readFD: Int32, writeFD: Int32)?
     if keepsStdinOpen || stdinData?.isEmpty == false {
-        guard let pipe = makePipe() else {
-            Darwin.close(stdoutPipe.readFD)
-            Darwin.close(stdoutPipe.writeFD)
-            Darwin.close(stderrPipe.readFD)
-            Darwin.close(stderrPipe.writeFD)
+        guard let pipe = Sys.pipe() else {
+            Sys.close(stdoutPipe.readFD)
+            Sys.close(stdoutPipe.writeFD)
+            Sys.close(stderrPipe.readFD)
+            Sys.close(stderrPipe.writeFD)
             return .failure(SpawnError(message: "Failed to create stdin pipe: \(String(cString: strerror(errno)))"))
         }
         stdinPipe = pipe
     }
 
+    #if canImport(Darwin)
     var attr: posix_spawnattr_t?
+    var actions: posix_spawn_file_actions_t?
+    #else
+    var attr = posix_spawnattr_t()
+    var actions = posix_spawn_file_actions_t()
+    #endif
     var attrInitResult = posix_spawnattr_init(&attr)
     guard attrInitResult == 0 else {
         closePipes(stdoutPipe, stderrPipe, stdinPipe)
@@ -663,17 +667,25 @@ private func spawnProcess(
     }
     defer { posix_spawnattr_destroy(&attr) }
 
-    // Put the child in its own process group (pgid == child pid) and close all parent fds
-    // except those explicitly configured by file actions.
-    let flags = Int16(POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_CLOEXEC_DEFAULT)
-    attrInitResult = posix_spawnattr_setflags(&attr, flags)
+    // Put the child in its own process group (pgid == child pid), with default signals (Pre Server
+    // ignores SIGPIPE), and close all parent fds except those explicitly configured by file actions.
+    // Linux has no flag for the last part: every descriptor there is opened close-on-exec.
+    var flags = Int32(POSIX_SPAWN_SETPGROUP) | Int32(POSIX_SPAWN_SETSIGMASK) | Int32(POSIX_SPAWN_SETSIGDEF)
+    #if canImport(Darwin)
+    flags |= Int32(POSIX_SPAWN_CLOEXEC_DEFAULT)
+    #endif
+    attrInitResult = posix_spawnattr_setflags(&attr, Int16(flags))
     guard attrInitResult == 0 else {
         closePipes(stdoutPipe, stderrPipe, stdinPipe)
         return .failure(SpawnError(message: "posix_spawnattr_setflags failed: \(String(cString: strerror(attrInitResult)))"))
     }
     _ = posix_spawnattr_setpgroup(&attr, 0)
+    var noSignals = sigset_t(), allSignals = sigset_t()
+    sigemptyset(&noSignals)
+    sigfillset(&allSignals)
+    _ = posix_spawnattr_setsigmask(&attr, &noSignals)
+    _ = posix_spawnattr_setsigdefault(&attr, &allSignals)
 
-    var actions: posix_spawn_file_actions_t?
     let actionsInitResult = posix_spawn_file_actions_init(&actions)
     guard actionsInitResult == 0 else {
         closePipes(stdoutPipe, stderrPipe, stdinPipe)
@@ -682,7 +694,11 @@ private func spawnProcess(
     defer { posix_spawn_file_actions_destroy(&actions) }
 
     if let workingDirectory {
+        #if canImport(Darwin)
         let chdirResult = posix_spawn_file_actions_addchdir(&actions, workingDirectory)
+        #else
+        let chdirResult = posix_spawn_file_actions_addchdir_np(&actions, workingDirectory)
+        #endif
         guard chdirResult == 0 else {
             closePipes(stdoutPipe, stderrPipe, stdinPipe)
             return .failure(SpawnError(message: "Failed to set working directory: \(String(cString: strerror(chdirResult)))"))
@@ -719,13 +735,15 @@ private func spawnProcess(
     }
 
     // Close child ends in the parent immediately.
-    Darwin.close(stdoutPipe.writeFD)
-    Darwin.close(stderrPipe.writeFD)
+    Sys.close(stdoutPipe.writeFD)
+    Sys.close(stderrPipe.writeFD)
     var keptStdin: Int32?
     if let stdinPipe {
-        Darwin.close(stdinPipe.readFD)
+        Sys.close(stdinPipe.readFD)
         let writeFD = stdinPipe.writeFD
+        #if canImport(Darwin)
         _ = fcntl(writeFD, F_SETNOSIGPIPE, 1)
+        #endif
         if keepsStdinOpen {
             // `StdinWriter` writes the initial data and closes it.
             keptStdin = writeFD
@@ -746,18 +764,18 @@ private func closePipes(
     _ stderrPipe: (readFD: Int32, writeFD: Int32),
     _ stdinPipe: (readFD: Int32, writeFD: Int32)?
 ) {
-    Darwin.close(stdoutPipe.readFD)
-    Darwin.close(stdoutPipe.writeFD)
-    Darwin.close(stderrPipe.readFD)
-    Darwin.close(stderrPipe.writeFD)
+    Sys.close(stdoutPipe.readFD)
+    Sys.close(stdoutPipe.writeFD)
+    Sys.close(stderrPipe.readFD)
+    Sys.close(stderrPipe.writeFD)
     if let stdinPipe {
-        Darwin.close(stdinPipe.readFD)
-        Darwin.close(stdinPipe.writeFD)
+        Sys.close(stdinPipe.readFD)
+        Sys.close(stdinPipe.writeFD)
     }
 }
 
 private func writeAllAndClose(fd: Int32, data: Data) {
-    defer { Darwin.close(fd) }
+    defer { Sys.close(fd) }
     writeAll(fd: fd, data: data)
 }
 
@@ -766,7 +784,7 @@ private func writeAll(fd: Int32, data: Data) {
         guard let base = rawBuffer.baseAddress else { return }
         var offset = 0
         while offset < rawBuffer.count {
-            let written = Darwin.write(fd, base.advanced(by: offset), rawBuffer.count - offset)
+            let written = Sys.write(fd, base.advanced(by: offset), rawBuffer.count - offset)
             if written > 0 {
                 offset += written
             } else if written == -1 && errno == EINTR {
@@ -792,7 +810,9 @@ internal final class ProcessRunController: @unchecked Sendable {
     private var deferredLaunchTask: Task<Void, Never>?
     private var stdoutSource: DispatchSourceRead?
     private var stderrSource: DispatchSourceRead?
+    #if canImport(Darwin)
     private var exitSource: DispatchSourceProcess?
+    #endif
     private var killTimer: DispatchWorkItem?
     private var groupPollTimer: DispatchSourceTimer?
     private var pipeDrainTimer: DispatchWorkItem?
@@ -897,15 +917,18 @@ internal final class ProcessRunController: @unchecked Sendable {
         self.stdoutSource = self.makeReadSource(fd: stdoutReadFD, stream: .stdout)
         self.stderrSource = self.makeReadSource(fd: stderrReadFD, stream: .stderr)
 
+        self.stdoutSource?.resume()
+        self.stderrSource?.resume()
+        #if canImport(Darwin)
         let processSource = DispatchSource.makeProcessSource(identifier: pid, eventMask: .exit, queue: self.queue)
         processSource.setEventHandler { [weak self] in
             self?.reapAfterExitLocked()
         }
         self.exitSource = processSource
-
-        self.stdoutSource?.resume()
-        self.stderrSource?.resume()
         processSource.resume()
+        #else
+        self.pollExitLocked()
+        #endif
 
         // Probe once in case the child exited before the process source was armed.
         self.reapIfReadyLocked()
@@ -978,7 +1001,7 @@ internal final class ProcessRunController: @unchecked Sendable {
             self?.readAvailableLocked(fd: fd, stream: stream)
         }
         source.setCancelHandler {
-            Darwin.close(fd)
+            Sys.close(fd)
         }
         return source
     }
@@ -987,7 +1010,7 @@ internal final class ProcessRunController: @unchecked Sendable {
         var buffer = [UInt8](repeating: 0, count: 16_384)
         // Bound reads per callback so cancellation and the sibling stream cannot starve.
         for _ in 0..<4 {
-            let count = Darwin.read(fd, &buffer, buffer.count)
+            let count = Sys.read(fd, &buffer, buffer.count)
             if count > 0 {
                 let chunk = Data(buffer[0..<count])
                 onData?(stream, chunk)
@@ -1031,11 +1054,26 @@ internal final class ProcessRunController: @unchecked Sendable {
         }
     }
 
+    #if !canImport(Darwin)
+    /// Linux has no process source: poll for the exit, then read whatever the pipes still hold. A
+    /// pipe that closes without a byte may not wake its read source, so keep reading until both end.
+    private func pollExitLocked() {
+        guard !completed else { return }
+        reapIfReadyLocked()
+        if processReaped {
+            if !stdoutFinished, let fd = stdoutSource.map({ Int32($0.handle) }) { readAvailableLocked(fd: fd, stream: .stdout) }
+            if !stderrFinished, let fd = stderrSource.map({ Int32($0.handle) }) { readAvailableLocked(fd: fd, stream: .stderr) }
+        }
+        guard !completed else { return }
+        queue.asyncAfter(deadline: .now() + .milliseconds(25)) { [weak self] in self?.pollExitLocked() }
+    }
+    #endif
+
     private func reapIfReadyLocked() {
         guard !processReaped, pid > 0 else { return }
         var status: Int32 = 0
         while true {
-            let result = Darwin.waitpid(pid, &status, WNOHANG)
+            let result = Sys.waitpid(pid, &status, WNOHANG)
             if result == pid {
                 markReapedLocked(outcome: Self.decodeWaitStatus(status))
                 return
@@ -1054,8 +1092,10 @@ internal final class ProcessRunController: @unchecked Sendable {
 
     private func markReapedLocked(outcome: ProcessOutcome) {
         processReaped = true
+        #if canImport(Darwin)
         exitSource?.cancel()
         exitSource = nil
+        #endif
         rawOutcome = rawOutcome ?? outcome
 
         if cancellationRequested {
@@ -1147,8 +1187,10 @@ internal final class ProcessRunController: @unchecked Sendable {
         groupPollTimer = nil
         pipeDrainTimer?.cancel()
         pipeDrainTimer = nil
+        #if canImport(Darwin)
         exitSource?.cancel()
         exitSource = nil
+        #endif
         stdoutSource?.cancel()
         stdoutSource = nil
         stderrSource?.cancel()
@@ -1177,15 +1219,14 @@ internal final class ProcessRunController: @unchecked Sendable {
 
     private static func signalProcessGroup(_ pgid: pid_t, signal: Int32) {
         guard pgid > 0 else { return }
-        _ = Darwin.kill(-pgid, signal)
+        _ = Sys.kill(-pgid, signal)
     }
 
     private static func isProcessGroupAlive(_ pgid: pid_t) -> Bool {
         guard pgid > 0 else { return false }
-        if Darwin.kill(-pgid, 0) == 0 {
+        if Sys.kill(-pgid, 0) == 0 {
             return true
         }
         return errno != ESRCH
     }
 }
-#endif

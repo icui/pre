@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import EditorCore
+@testable import PreAgents
 
 /// The shared agent process (PLAN step 19d) against `fake-agy-server.sh`, which holds several
 /// ACP sessions in one process.

@@ -58,7 +58,7 @@ done
 # Proposes "<step> done" and a log entry through the `pre` server in $mcp_config; prints its reply text.
 propose_done() {
   /usr/bin/python3 -I - "$mcp_config" "$1" <<'PY'
-import json, subprocess, sys
+import json, os, subprocess, sys
 server = json.loads(sys.argv[1])["mcpServers"]["pre"]
 step = sys.argv[2]
 lines = [
@@ -72,7 +72,7 @@ lines = [
              "body": "Fixture agent: changed nothing real; checked with the fake server."}]}}},
 ]
 out = subprocess.run([server["command"]] + server["args"], input="".join(json.dumps(l) + "\n" for l in lines),
-                     capture_output=True, text=True).stdout
+                     capture_output=True, text=True, env={**os.environ, **server.get("env", {})}).stdout
 reply = json.loads(out.splitlines()[-1])["result"]["content"][0]["text"]
 print(reply.replace("\\", " ").replace('"', "'").replace("\n", " "))
 PY
@@ -171,7 +171,7 @@ while IFS= read -r line; do
           tool() { printf '{"type":"assistant","message":{"id":"msg-%s-%s","type":"message","role":"assistant","content":[{"type":"tool_use","id":"tu-%s-%s","name":"%s","input":%s}]},"session_id":"%s"}\n' "$n" "$1" "$n" "$1" "$2" "$3" "$sid"; }
           done_tool() { printf '{"type":"user","message":{"role":"user","content":[{"tool_use_id":"tu-%s-%s","type":"tool_result","content":"%s"}]},"session_id":"%s"}\n' "$n" "$1" "$2" "$sid"; }
           tool 1 Edit "{\"file_path\":\"$PWD/notes.txt\",\"old_string\":\"x\",\"new_string\":\"y\"}"
-          [ -f notes.txt ] && sed -i '' '3s/.*/line 3 (edited by the agent)/' notes.txt
+          [ -f notes.txt ] && sed '3s/.*/line 3 (edited by the agent)/' notes.txt > notes.txt.new && mv notes.txt.new notes.txt
           done_tool 1 "The file notes.txt has been updated successfully."
           tool 2 Write "{\"file_path\":\"$PWD/docs/summary.md\",\"content\":\"x\"}"
           mkdir -p docs && printf '# Summary\n\nWritten by the fixture agent.\n' > docs/summary.md

@@ -2,6 +2,7 @@ import Darwin
 import Foundation
 import Testing
 @testable import EditorCore
+@testable import PreAgents
 
 @Suite("Agent spike fixtures and common event model")
 struct AgentEventModelTests {

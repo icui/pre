@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import EditorCore
+@testable import PreAgents
 
 @Suite("Interface intelligence (AFM3 & curated ranking)")
 struct InterfaceIntelligenceTests {

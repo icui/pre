@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import EditorCore
+@testable import PreAgents
 
 struct NativeSkillsTests {
     private func write(_ text: String, to url: URL) throws {

@@ -70,7 +70,7 @@ public struct HostCloneFields: View {
                 LabeledContent("Branch", value: preview.branch)
                 TextField("Project name", text: $fields.name)
                 Text(parent.appendingPathComponent(fields.name).path).font(.caption)
-                Toggle("Run tasks and terminals on this host", isOn: $fields.remember).toggleStyle(.switch)
+                Toggle("Run on this host", isOn: $fields.remember).toggleStyle(.switch)
                 Button("Copy") { run { connection in try await clone(preview, over: connection) } }
                     .disabled(fields.name.isEmpty || fields.name.hasPrefix(".") || fields.name.contains("/") || fields.name.contains(":"))
             }

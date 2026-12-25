@@ -239,6 +239,7 @@ public final class RemoteTerminal: ObservableObject {
         cursor = max(cursor, sequence)
         switch event {
         case .pty(let data), .output(_, let data): onOutput?(data, isReplay)
+        case .agent: break
         case .finished(let outcome):
             state = .ended(outcome)
             ending?.resume()

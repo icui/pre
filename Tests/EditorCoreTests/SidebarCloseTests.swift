@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import EditorCore
+@testable import PreAgents
 
 @Suite struct SidebarCloseTests {
     private func file(_ name: String) -> SmartEntry { SmartEntry(id: "file:/\(name)", kind: .file, title: name) }

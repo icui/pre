@@ -15,7 +15,7 @@ struct ExecutionHostsSections: View {
     }
 
     var body: some View {
-        HostsSections(model: model, explanation: "Pre connects over SSH when work needs a host, and installs Pre Server there if needed. Each workspace chooses where its tasks and terminals run with the location button in its title bar. Chats run on this Mac for now.")
+        HostsSections(model: model, explanation: "Pre connects over SSH when work needs a host, and installs Pre Server there if needed. Each workspace chooses where its tasks, terminals and new chats run with the location button in its title bar.")
 
         Section {
             HStack {

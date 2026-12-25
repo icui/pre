@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import EditorCore
+@testable import PreAgents
 
 /// Codex chat over `codex app-server` (PLAN step 19d) against `fake-codex-server.sh`, which holds
 /// several threads in one process, and the live `codex-appserver-approval.jsonl` recording.

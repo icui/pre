@@ -1,22 +1,5 @@
 import Foundation
 
-/// A section of the bundled Pre Help passed to a chat when the question is about Pre.
-public struct HelpPassage: Equatable, Sendable {
-    /// The topic's file name without extension (`04-terminal-and-tasks`).
-    public var topicID: String
-    public var topicTitle: String
-    public var heading: String
-    /// The section's Markdown, bounded.
-    public var text: String
-
-    public init(topicID: String, topicTitle: String, heading: String, text: String) {
-        self.topicID = topicID
-        self.topicTitle = topicTitle
-        self.heading = heading
-        self.text = text
-    }
-}
-
 /// Picks the Help section that answers a question about how Pre works, deterministically and
 /// without the model. The message must read as a question or name Pre, and must name something
 /// in a topic's title or a section heading (tasks, settings, worktrees…), so coding questions
@@ -186,8 +169,6 @@ public struct HelpAnswerRequest: Equatable, Hashable, Sendable {
         return question.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() + "|" + passageKey
     }
 }
-
-extension HelpPassage: Hashable {}
 
 /// A short answer to a question about Pre, grounded in one Pre Help section.
 public struct HelpAnswer: Equatable, Hashable, Sendable {

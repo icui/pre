@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import EditorCore
+@testable import PreAgents
 
 /// Claude's long-lived process per chat (PLAN step 19d) against `fake-claude-server.sh`, which
 /// keeps one session and answers each message until stdin closes.

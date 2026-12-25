@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import EditorCore
+@testable import PreAgents
 
 @Suite struct PullRequestCLIDraftTests {
     @Test func parsesTitleAndBody() throws {

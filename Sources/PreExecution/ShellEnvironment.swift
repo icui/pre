@@ -1,5 +1,10 @@
 #if canImport(Darwin)
 import Darwin
+#elseif canImport(Glibc)
+import Glibc
+#elseif canImport(Musl)
+import Musl
+#endif
 import Foundation
 
 /// Captures the user's login-shell environment once per launch, applies an optional Settings
@@ -327,4 +332,3 @@ public struct ShellEnvironment: Equatable, Sendable {
         return String(format: "%.1f", seconds)
     }
 }
-#endif

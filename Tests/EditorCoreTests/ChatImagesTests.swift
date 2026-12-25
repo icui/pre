@@ -4,6 +4,7 @@ import ImageIO
 import Testing
 import UniformTypeIdentifiers
 @testable import EditorCore
+@testable import PreAgents
 
 struct ChatImagesTests {
     private func scratch() throws -> URL {

@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import EditorCore
+@testable import PreAgents
 
 /// One place at a time: an entry shows in a pane or the popup, never both.
 @Suite struct PopupPlaceTests {

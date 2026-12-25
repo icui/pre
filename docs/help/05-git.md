@@ -8,7 +8,7 @@ Choose **Projects › + › Clone Repository…**. Enter an HTTPS or SSH address
 
 For a host, first verify it in **Settings › Hosts**. Enter the full physical path to a checkout owned by your SSH account. The checkout needs its own `.git` directory and a checked-out local branch with commits.
 
-This is a one-time copy of that branch’s committed history. Uncommitted changes, other branches, remotes and Git sign-ins stay on the host, and the copy doesn’t stay connected to the original. If the repository is also on a server such as GitHub, clone its URL instead so you can fetch and push. Turn on **Run tasks and terminals on this host** to run the copy’s work there, in its own [synced copy](10-execution-hosts.md#the-synced-copy).
+This is a one-time copy of that branch’s committed history. Uncommitted changes, other branches, remotes and Git sign-ins stay on the host, and the copy doesn’t stay connected to the original. If the repository is also on a server such as GitHub, clone its URL instead so you can fetch and push. Turn on **Run on this host** to run the copy’s work there, in its own [synced copy](10-execution-hosts.md#the-synced-copy).
 
 ## Stage and commit changes
 
@@ -129,7 +129,7 @@ Use Git worktrees to work on a second branch without stashing or disturbing your
 3. Open the linked worktree in its own Pre window to edit, chat, and run tasks independently.
 4. Choose **Open Main Checkout** (from **Workspace** or **⌘L**) whenever you want to return.
 
-A new worktree starts with the main checkout's choice of [where tasks and terminals run](04-terminal-and-tasks.md#where-tasks-and-terminals-run), then keeps its own choice. On a host it gets its own [synced copy](10-execution-hosts.md#the-synced-copy). When you remove a worktree, Pre offers to remove that folder too. Pre keeps it if something is running in it or files were changed there.
+A new worktree starts with the main checkout's choice under [**Run on**](04-terminal-and-tasks.md#choose-where-work-runs), then keeps its own choice. On a host it gets its own [synced copy](10-execution-hosts.md#the-synced-copy). When you remove a worktree, Pre offers to remove that folder too. Pre keeps it if something is running in it or files were changed there.
 
 ## Resolve a conflict
 

@@ -141,16 +141,11 @@ public struct SkillCatalog: Equatable, Sendable {
             return resource
         }
         let repoFallback = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent() // Sources/EditorCore
+            .deletingLastPathComponent() // Sources/PreAgents
             .deletingLastPathComponent() // Sources
             .deletingLastPathComponent() // repo root
             .appendingPathComponent("docs/skills", isDirectory: true)
         return isDirectory(repoFallback) ? repoFallback : nil
-    }
-
-    /// Global user skills folder (`~/Library/Application Support/Pre/skills`; see `AppSupport`).
-    public static func defaultGlobalFolder() -> URL? {
-        AppSupport.folder().appending(path: "skills", directoryHint: .isDirectory)
     }
 
     /// Skills bundled with Pre.

@@ -16,7 +16,7 @@ Set with `open "build/Pre Dev.app" --args -Key value` or `defaults write dev.ccu
 
 | Key | Where | What it does | Plan |
 |---|---|---|---|
-| `PreAgentFixturesOnly` (`YES`) | `fixtureGuarded` in `Sources/Pre/ChatsUI.swift`; set by `scripts/open-fixture-app.sh` | Chats run only `fake-*` scripts at absolute paths. Any other Claude, Codex or Antigravity binary resolves to a missing path, so app checks can't reach a real provider. | Keep (agent tool). |
+| `PreAgentFixturesOnly` (`YES`) | `fixtureGuarded` in `Sources/Pre/ChatsUI.swift`, `hostExecutable` in `Sources/Pre/HostChatsUI.swift`; set by `scripts/open-fixture-app.sh` | Chats run only `fake-*` scripts at absolute paths. Any other Claude, Codex or Antigravity binary resolves to a missing path, and a chat on a host runs only a `fake-*` command there, so app checks can't reach a real provider. | Keep (agent tool). |
 | `PreSidebarFixture` (`midTask`, `overflow`, `minimal`, `workspace`) | `WorkspaceWindow.swift`, `PreApp.swift` | Same as Prototype › Sidebar Contents; used by agents for quick looks. | Keep. |
 | `PreIntelligenceFixture` (any name, or `unavailable`) | `Sources/Pre/IntelligenceCoordinator.swift` | Replaces the on-device model with recorded intent and ranking answers, or simulates it being unavailable. | Keep. |
 | `PreGHExecutable` (absolute path) | `ghExecutable` in `Sources/Pre/GitHubWorkspace.swift` | Runs this script instead of `gh`, for GitHub checks with `Tests/EditorCoreTests/Fixtures/gh/fake-gh.sh`. | Keep (agent tool). |
@@ -58,7 +58,6 @@ Set with `open "build/Pre Dev.app" --args -Key value` or `defaults write dev.ccu
 
 | Item | Where | Why it exists | Plan |
 |---|---|---|---|
-| Separate copies on a host | Lines marked `STEP 8 (remote chats)`: `grep -rn "STEP 8 (remote chats)" Sources` (`HostSync.Target.newWorktree`, the `prepare` request from `HostConnection` to `ProjectStore`, `awaitingReview`, cleanup of unused copies) | Execution worktrees were removed from tasks and terminals. Remote chats are expected to need a separate copy on the host, so this part of the engine stays. Nothing in the apps calls it; only tests do. | Revisit when step 8 (remote chats) is built: use it and drop the markers, or **Remove** it. |
 
 ## TextKit 2 validation
 

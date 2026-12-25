@@ -11,7 +11,7 @@ import Foundation
 /// Raise `version` with every other change to the wire or its meaning, optional fields included:
 /// a client works through a busy owner from another release when the versions match.
 public enum ServerProtocol {
-    public static let version = 22
+    public static let version = 23
     public static let serverVersion = "0.5.0-dev"
     /// Largest `upload` chunk, so every line stays under the owner's 4 MB limit.
     public static let maxChunk = 1024 * 1024
@@ -86,23 +86,20 @@ public struct ServerRequest: Codable, Equatable, Sendable {
         /// Whether this workspace's synced folder can be `path` (`/…` or `~/…`), or with `moving`,
         /// whether the one it has can go there. Makes nothing.
         case checkFolder(path: String, moving: Bool = false)
-        /// Rebuild an imported baseline's HEAD, staged state and working files in an isolated
-        /// checkout for `worktree`, and verify them before replying `prepared`.
-        // STEP 8 (remote chats): kept on purpose, no caller in the apps yet. Revisit when remote chats are built.
-        case prepare(worktree: Worktree, snapshot: CommitID)
         /// This workspace's synced folder as it is, or nil before its first sync.
         case syncedFolder(host: Identity<ExecutionHost>)
         /// Bring the workspace's synced folder to an imported baseline, making it the first time and
         /// afterwards writing only files that differ, also while shells and tasks use it. Ignored
         /// files stay. Files changed on the host are kept and reported, unless `replacing` names
         /// exactly those versions. Nothing is written after a commit or branch switch there, or
-        /// when HEAD or `branch` (the client's) changed while a file differs on both sides.
+        /// when HEAD or `branch` (the client's) changed while a file differs on both sides. Refused
+        /// with `folderHeld` while a chat turn that may edit runs there.
         case syncFolder(host: Identity<ExecutionHost>, snapshot: CommitID, branch: String?, replacing: HostReplacement)
         /// Move the workspace's synced folder to `folder` on the same disk, with everything in it.
         /// Refused while anything uses it (reply `syncedFolder`).
         case moveSyncedFolder(host: Identity<ExecutionHost>, folder: String)
-        /// Start a noninteractive task in a verified managed worktree. Unless it was just synced or
-        /// prepared, the host captures its current state as the starting revision.
+        /// Start a noninteractive task in a verified managed worktree. Unless it was just synced,
+        /// the host captures its current state as the starting revision.
         case start(worktree: Worktree, task: RemoteTaskSpec)
         /// Open the account's login shell on a terminal in one of this workspace's managed
         /// worktrees, exactly as the worktree is. It runs until it exits or is stopped, whether or
@@ -111,6 +108,15 @@ public struct ServerRequest: Codable, Equatable, Sendable {
         /// Open the account's login shell on a terminal in an existing directory on the host
         /// (not a managed worktree; no snapshot or result capture). Empty string uses `$HOME`.
         case startDirectoryTerminal(directory: String, columns: Int, rows: Int)
+        /// Run one chat turn with the agent CLI installed on the host, in a managed worktree. `turn`
+        /// is an encoded `HostChatTurn`. The host resolves `account`'s profile itself, and refuses one
+        /// it doesn't have or whose folder is no longer the one named. The turn goes on without a client.
+        case startChat(worktree: Worktree, account: AgentAccountBinding, turn: Data)
+        /// Answer or steer a running chat turn with an encoded `HostChatInput`. Refused with
+        /// `staleAnswer` when nothing in that session and account is waiting for it.
+        case chatInput(run: ProcessRunID, input: Data)
+        /// A chat was closed: end the process that holds its agent session, if it's idle.
+        case closeChat(session: String)
         /// Type into a terminal. `ok` means the host took the bytes. Never sent twice: when the
         /// reply is lost, nobody knows whether they arrived.
         case input(run: ProcessRunID, data: Data)
@@ -327,17 +333,6 @@ public struct RemoteTaskSpec: Codable, Equatable, Hashable, Sendable {
     }
 }
 
-/// Result of preparing a worktree on the host.
-public struct PreparedWorktree: Codable, Equatable, Sendable {
-    public let worktree: Worktree
-    public let path: String
-
-    public init(worktree: Worktree, path: String) {
-        self.worktree = worktree
-        self.path = path
-    }
-}
-
 public enum ServerFailure: Error, Codable, Equatable, Sendable {
     case helloRequired
     case alreadyGreeted
@@ -349,7 +344,7 @@ public enum ServerFailure: Error, Codable, Equatable, Sendable {
     case alreadyAttached(run: ProcessRunID)
     case unsupported(kind: RunKind)
     case invalidRequest(message: String)
-    /// No prepared checkout for this worktree.
+    /// No such worktree on this host.
     case notPrepared
     /// The worktree already has a checkout or a run; a retried request never starts a second one.
     case worktreeInUse
@@ -358,6 +353,10 @@ public enum ServerFailure: Error, Codable, Equatable, Sendable {
     case worktreeHasWork(message: String)
     /// The synced folder can't be where it was meant to go. Nothing was made.
     case folderUnavailable(message: String)
+    /// An agent is editing the synced folder, so it can't be updated until its turn ends.
+    case folderHeld
+    /// The approval, question or turn this answers is over, or belongs to another session or account.
+    case staleAnswer
     /// Another device saved agent profiles since this client last read them. Nothing was written.
     case agentProfilesChanged
 }
@@ -384,8 +383,6 @@ public enum ServerMessage: Codable, Equatable, Sendable {
         case agentProfiles(list: [HostAgentProfile])
         case commits(list: [CommitID])
         case project(HostProject)
-        /// STEP 8 (remote chats): answers `prepare`.
-        case prepared(PreparedWorktree)
         case syncedFolder(SyncedFolder?)
         case worktrees(list: [ManagedWorktreeStatus])
         case worktreeChanges(WorktreeChanges)

@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import EditorCore
+@testable import PreAgents
 
 @Suite struct PlanMCPTests {
     private let t0 = Date(timeIntervalSince1970: 1_800_000_000)

@@ -59,9 +59,9 @@ public final class PlanMCPServer {
         }
     }
 
-    public static let serverName = "pre"
+    public static let serverName = PlanMCPLaunch.serverName
     /// Every tool this server serves, in `tools/list` order.
-    public static let toolNames = ["plan_summary", "plan_get_step", "plan_get_current_state", "plan_list", "plan_submit"]
+    public static let toolNames = PlanMCPLaunch.toolNames
 
     public let configuration: Configuration
     fileprivate var authorizedLocation: ResolvedPlanLocation?
@@ -242,46 +242,6 @@ public final class PlanMCPServer {
 
 extension PlanMCPServer: MCPToolProvider {}
 
-/// How a Pre chat starts `pre-mcp` in propose mode, in each provider's MCP config shape.
-public struct PlanMCPLaunch: Equatable, Sendable {
-    public var executable: String
-    public var workspace: URL
-    public var chatID: String
-    public var agent: String
-
-    public init(executable: String, workspace: URL, chatID: String, agent: String) {
-        self.executable = executable
-        self.workspace = workspace
-        self.chatID = chatID
-        self.agent = agent
-    }
-
-    public var arguments: [String] {
-        ["--workspace", workspace.path, "--mode", PlanMCPServer.Mode.propose.rawValue, "--chat", chatID, "--agent", agent]
-    }
-
-    /// `claude --mcp-config <json>`.
-    public var claudeConfigJSON: String {
-        let object: [String: Any] = ["mcpServers": [PlanMCPServer.serverName: ["type": "stdio", "command": executable, "args": arguments]]]
-        let data = (try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys, .withoutEscapingSlashes])) ?? Data()
-        return String(decoding: data, as: UTF8.self)
-    }
-
-    /// Claude tool names are `mcp__<server>__<tool>`; allowing the server allows all its tools.
-    public static var claudeAllowedTool: String { "mcp__\(PlanMCPServer.serverName)" }
-
-    /// Dotted overrides for Codex `thread/start` / `thread/resume` `config` (the `-c` form).
-    public var codexConfig: [String: Any] {
-        ["mcp_servers.\(PlanMCPServer.serverName).command": executable,
-         "mcp_servers.\(PlanMCPServer.serverName).args": arguments]
-    }
-
-    /// One entry of ACP `session/new` / `session/resume` `mcpServers`.
-    public var acpServer: [String: Any] {
-        ["name": PlanMCPServer.serverName, "command": executable, "args": arguments, "env": [[String: Any]]()]
-    }
-}
-
 /// One authorized remote chat. The client chooses the local workspace, agent and chat link.
 /// Renew access if the plan location changes. JSON-RPC IDs are scoped to this helper session.
 @MainActor
@@ -299,13 +259,17 @@ public final class RemotePlanSession {
     }
 
     /// Pass the returned UUID as PRE_PLAN_SESSION only to this chat's pre-server mcp.
-    public func grant(on connection: HostConnection) async throws -> UUID {
-        try await connection.grantPlanAccess { [self] line in handle(line) }
+    /// Granting the same `token` again keeps a helper that's still running usable.
+    @discardableResult
+    public func grant(_ token: UUID = UUID(), on connection: HostConnection) async throws -> UUID {
+        try await connection.grantPlanAccess(token) { [self] line in handle(line) }
     }
 
     func handle(_ line: String) -> Data? {
         guard let message = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
               let id = message["id"], !(id is NSNull) else { return nil }
+        // A helper that starts again counts its requests from the beginning.
+        if message["method"] as? String == "initialize" { submissions = [:] }
         guard message["method"] as? String == "tools/call",
               let params = message["params"] as? [String: Any],
               params["name"] as? String == "plan_submit" else { return server.handle(line: line) }
