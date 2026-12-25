@@ -15,8 +15,8 @@
   "order" : 80,
   "priority" : "normal",
   "schemaVersion" : 1,
-  "status" : "started",
+  "status" : "done",
   "title" : "[Deep] Run chats on an execution host from Mac",
-  "updatedAt" : "2026-12-25T19:24:25.121Z",
-  "updatedBy" : "human"
+  "updatedAt" : "2026-12-25T20:58:48.002Z",
+  "updatedBy" : "agent:codex"
 }
