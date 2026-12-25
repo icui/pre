@@ -206,6 +206,8 @@ final class WorkspaceWindowModel: ObservableObject {
     private(set) var localWorkspace: LocalWorkspace?
     /// Run with Options (step 37).
     @Published var runOptions: RunOptionsController?
+    /// Add Host in the run location menu: the new host then runs this workspace's tasks and terminals.
+    @Published var isAddingRunHost = false
     /// Keeps this workspace's synced folders on hosts up to date.
     let hostSync = HostSync(hosts: ExecutionHostsModel.shared, git: .system, folder: AppSupport.folder())
     @Published var terminalOptions: TerminalOptionsModel?
@@ -2918,6 +2920,12 @@ struct WorkspaceWindow: View {
         .focusedSceneObject(model)
         .focusedSceneObject(swipe.commandState)
         .sheet(item: $model.runOptions) { RunOptionsSheet(options: $0) }
+        .sheet(isPresented: $model.isAddingRunHost) {
+            AddHostSheet(aliases: ExecutionHostsModel.shared.availableAliases()) {
+                ExecutionHostsModel.shared.add($0)
+                model.chooseRunHost($0)
+            }
+        }
         .hostSyncReview(model.hostSync, drafts: { model.unsavedDrafts(in: $0) }, onApply: { model.refreshGit(immediate: true) })
         .sheet(item: $model.terminalOptions) { TerminalOptionsSheet(options: $0) }
         // Selecting an entry opens it at its kind's default location.

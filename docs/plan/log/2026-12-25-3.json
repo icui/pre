@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "The Mac title bar now has one button for where tasks and terminals run, using the shared menu from step 55.\n\nChanges:\n- The button shows by default in a workspace, including on This Mac and with no hosts. An orange dot marks changed files on any host, chosen or not. It replaces the separate dimmed host buttons.\n- `RunLocationMenu` lists This Mac (In your folder) first on Mac. The same choices are in Workspace › Run Tasks and Terminals On and the Terminal entry's menu. Run Task with Options and New Terminal with Options remain one-time overrides.\n- Add Host… opens a sheet with SSH aliases or manual entry, then chooses the new host for that workspace.\n- In a narrow window, This Mac's name is dropped before the branch; on a host, the branch goes first. A chosen host that was removed from Settings shows a warning.\n- The title bar menu no longer has New Terminal items.\n- At the human's request, removed the Run on picker in Settings › Hosts, its saved selection and the reconnect at launch. Pre connects when work needs a host, or with each host's Connect button. This settles the note from step 55.\n- Updated the help and the native-editor skill.\n\nVerification:\n- Pre Dev, before the picker was removed: with no hosts, the menu showed This Mac and Add Host. Adding a host updated the button, Terminal entry and Workspace menu together, and a second workspace stayed on This Mac.\n- Pre Dev with a real sync to this Mac over SSH, also before the picker was removed: the dot stayed after switching to This Mac, Retrieve brought the changed file back, and the dot cleared. The button shrank to an icon at a 400 pt window width, and could be hidden and shown by right-clicking the title bar.\n- iPad simulator with one made-up host: order, labels and symbols matched, and choosing a host worked. Retrieve and Synced Copy were not compared there.\n- After the picker was removed: Settings › Hosts in Pre Dev showed both hosts with Connect and no picker. `swift build`, `scripts/build-app.sh` and `scripts/build-ipad-sim.sh` passed, and `scripts/test.sh --filter hostListRoundTrips` passed (1 test).\n- Reviews by Antigravity (before the picker removal) and Codex (after it) found no issues that matter.\n\nNeeds human check:\n- Look and feel of the title bar button and its dot.\n- Open Run Tasks and Terminals On from the Terminal entry's right-click menu; the item was seen but its submenu wasn't opened.\n- After reopening Pre, save a file in a workspace that already syncs to a host: Pre should connect and update the host copy by itself. No host was connected after the picker was removed.",
+  "createdAt" : "2026-12-25T16:47:14.014Z",
+  "date" : "2026-12-25",
+  "id" : "2026-12-25-3",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+    "56"
+  ],
+  "title" : "Step 56: Same run location button on Mac",
+  "updatedAt" : "2026-12-25T16:47:14.014Z",
+  "updatedBy" : "agent:claude"
+}

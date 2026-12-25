@@ -9,15 +9,15 @@ An execution host is a Mac or Linux computer you reach over SSH where Pre can ru
 
 Pre never asks for a password or passphrase. Use a key that's in the SSH agent or has no passphrase.
 
-## Choose where to run
+## Connect to a host
 
-Pick a host under **Run on**. Pre connects (and reconnects when it next opens), installs the matching Pre Server in `~/.pre/server` on the host the first time, and shows:
+Pre connects when a workspace needs the host. To check a host yourself, click **Connect** in its section. Pre installs the matching Pre Server in `~/.pre/server` on the host the first time, and shows:
 
 - **Reaches**: the user, host name and port the address resolves to, and any jump host.
 - **Host key**: the fingerprints Pre checks the host against.
 - **Pre Server**: its version, platform, release and what it can run.
 
-Choosing **This Mac** disconnects the previous host. Chats still run on this Mac for now. To work on a host yourself, open a [terminal there](04-terminal-and-tasks.md#terminals-on-a-host). Each workspace picks where its tasks and terminals run under **Workspace → Run on** (see [Where tasks and terminals run](04-terminal-and-tasks.md#where-tasks-and-terminals-run)).
+Connecting doesn't change where anything runs. Chats still run on this Mac for now. To work on a host yourself, open a [terminal there](04-terminal-and-tasks.md#terminals-on-a-host). Each workspace picks where its tasks and terminals run with the [location button](04-terminal-and-tasks.md#where-tasks-and-terminals-run) in its title bar.
 
 ## Host keys
 
@@ -61,7 +61,7 @@ Tap **Hosts…** in **Home** or **Workspace (⋯)**, or **Manage Hosts…** in t
 
 Syncing goes one way, from this device to the host. Use [**Retrieve Changes…**](05-git.md#retrieve-changes) to bring host edits back.
 
-Each workspace gets one folder per host that follows your files. Tasks and terminals there share it. Pre brings it up to date as you save while connected (combining rapid saves, waiting quietly while offline and sending the current state once on reconnect; on the Mac, saving connects to the workspace's **Run on** host if needed), before each task, when you open a terminal, and when you choose **Update Host Copy** in the title bar's host menu (on iPad, **Synced Copy on** the host in the host button’s menu). It updates files under shells that are already open, writes only what differs and leaves ignored files such as build caches alone. If another Git command holds a lock in the synced folder, Pre retries briefly and marks sync pending in the host menu if it is still busy.
+Each workspace gets one folder per host that follows your files. Tasks and terminals there share it. Pre brings it up to date as you save while connected (combining rapid saves, waiting quietly while offline and sending the current state once on reconnect; on the Mac, saving connects to the workspace's host if needed), before each task, when you open a terminal, and when you choose **Synced Copy on** the host → **Update Host Copy** in the location button’s menu. It updates files under shells that are already open, writes only what differs and leaves ignored files such as build caches alone. If another Git command holds a lock in the synced folder, Pre retries briefly and marks sync pending in the host menu if it is still busy.
 
 The first time, Pre shows what goes to that host and asks. After that it doesn't ask again for this workspace and host.
 
@@ -121,12 +121,12 @@ The folder is a detached, locked checkout, so your branch names stay free. If yo
 
 ### Move the synced folder
 
-Choose **Move Synced Folder…** in the title bar's host menu (on iPad, **Synced Copy on** the host in the host button’s menu), enter the new folder and choose **Move**. Pre suggests a place in the host's current **Synced folders** location. Everything in the folder goes along, including edits made on the host and build caches, and nothing is sent again. Some build tools remember full paths and may need a clean build afterwards.
+Choose **Synced Copy on** the host → **Move Synced Folder…** in the location button’s menu, enter the new folder and choose **Move**. Pre suggests a place in the host's current **Synced folders** location. Everything in the folder goes along, including edits made on the host and build caches, and nothing is sent again. Some build tools remember full paths and may need a clean build afterwards.
 
 Stop the folder's tasks and close its terminals first. The new place must be on the same disk. To use another disk, [retrieve any changes](05-git.md#retrieve-changes) you want to keep, remove the synced folder and sync again.
 
 ### Remove the synced folder
 
-Choose **Remove Synced Folder…** in the title bar's host menu (on iPad, **Synced Copy on** the host in the host button’s menu). Pre deletes the folder on the host after you confirm, and warns you if files were changed there. Your files here don't change.
+Choose **Synced Copy on** the host → **Remove Synced Folder…** in the location button’s menu. Pre deletes the folder on the host after you confirm, and warns you if files were changed there. Your files here don't change.
 
 A folder in use can't be removed. Stop its tasks and close its terminals first. The next task or terminal asks where to put the folder and makes it again, without the build caches.

@@ -961,6 +961,10 @@ public enum TaskHost: Hashable, Codable, Sendable {
         }
     }
 
+    public var hostID: UUID? {
+        if case .remote(let id, _) = self { id } else { nil }
+    }
+
     /// Stable across renames.
     var trustKey: String {
         switch self {

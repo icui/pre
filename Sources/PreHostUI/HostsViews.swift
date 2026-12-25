@@ -2,7 +2,7 @@ import PreCore
 import PreHostClient
 import SwiftUI
 
-/// Settings › Hosts on Mac and iPad: on the Mac the Run on picker, and one section per host with its state,
+/// Settings › Hosts on Mac and iPad: one section per host with its state,
 /// identity, host key, Pre Server and connection controls. Each app adds its own way to add a
 /// host (SSH aliases and key files on the Mac, this iPad's key on the iPad).
 public struct HostsSections: View {
@@ -16,16 +16,6 @@ public struct HostsSections: View {
 
     public var body: some View {
         Section {
-            // On iPad each project has its own choice (`RunLocationMenu`).
-            if let local = model.localTarget {
-                Picker("Run on", selection: Binding(get: { model.list.selected }, set: { model.select($0) })) {
-                    Text(local).tag(UUID?.none)
-                    ForEach(model.list.hosts) { host in
-                        Text(host.name).tag(UUID?.some(host.id))
-                    }
-                }
-                .accessibilityIdentifier("PreExecutionHostPicker")
-            }
             Text(explanation)
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -33,11 +23,11 @@ public struct HostsSections: View {
                 Text(error).font(.caption).foregroundStyle(.red)
             }
         } header: {
-            Text("Execution Host")
+            Text("Execution Hosts")
         }
 
         ForEach(model.list.hosts) { host in
-            HostSection(model: model, session: model.session(host), isSelected: model.localTarget != nil && model.list.selected == host.id)
+            HostSection(model: model, session: model.session(host))
         }
     }
 }
@@ -79,7 +69,6 @@ private struct SyncedFoldersField: View {
 struct HostSection: View {
     @ObservedObject var model: HostsModel
     @ObservedObject var session: HostSession
-    let isSelected: Bool
     private final class LocalState: ObservableObject {
         var keyLookup: Task<Void, Never>?
         /// The owner whose job counts the dialog shows; only that much work is stopped.
@@ -145,7 +134,6 @@ struct HostSection: View {
         } header: {
             HStack {
                 Text(session.profile.name)
-                if isSelected { Text("· Run on").foregroundStyle(.secondary) }
                 Spacer()
                 Button("Remove", role: .destructive) { model.remove(session.profile.id) }
                     .buttonStyle(.borderless)

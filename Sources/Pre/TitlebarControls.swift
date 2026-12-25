@@ -20,21 +20,17 @@ final class TitlebarMetrics: ObservableObject {
 struct TitlebarLeadingControls: View {
     @ObservedObject var model: WorkspaceWindowModel
     @ObservedObject private var destinations = RunDestinations.shared
-    @ObservedObject private var sync: HostSync
-    /// `titlebarHosts` leaves out removed hosts and shows their current names.
-    @ObservedObject private var hosts = ExecutionHostsModel.shared
 
-    init(model: WorkspaceWindowModel) {
-        self.model = model
-        sync = model.hostSync
-    }
+    init(model: WorkspaceWindowModel) { self.model = model }
 
-    /// The widest set that fits. The host goes last, as it changes where commands run.
+    /// The widest set that fits. A host's name outlasts the branch, as it changes where commands
+    /// run; This Mac's goes first.
     var body: some View {
+        let runsHere = model.runDestinationPreference.host == .thisMac
         ViewThatFits(in: .horizontal) {
             controls()
             controls(pullRequest: false)
-            controls(branch: false, pullRequest: false)
+            controls(branch: runsHere, pullRequest: false, hostName: !runsHere)
             controls(branch: false, pullRequest: false, hostName: false)
         }
     }
@@ -44,10 +40,8 @@ struct TitlebarLeadingControls: View {
             if branch, model.showsTitlebarItem(.branch), let repo = model.git {
                 TitlebarBranchControl(model: model, repo: repo)
             }
-            if model.showsTitlebarItem(.host) {
-                ForEach(model.titlebarHosts, id: \.self) { host in
-                    TitlebarHostControl(model: model, host: host, showsName: hostName, sync: sync)
-                }
+            if model.showsTitlebarItem(.host), let root = model.git?.root ?? model.mainFolder {
+                TitlebarRunLocationControl(model: model, root: root, showsName: hostName, sync: model.hostSync)
             }
             if pullRequest, model.showsTitlebarItem(.pullRequest), model.git != nil,
                let pr = model.gitHub.pullRequest, pr.state == .open {
@@ -132,43 +126,40 @@ private struct TitlebarBranchControl: View {
     }
 }
 
-/// The remote host this workspace's tasks and terminals run on or, dimmed while they run on This
-/// Mac, one whose synced folder has changes to retrieve. It doesn't say whether the host is
-/// reachable: no connection is held per workspace.
-private struct TitlebarHostControl: View {
+/// Where this workspace's tasks and terminals run. A dot marks files changed on any of its hosts.
+/// It doesn't say whether the host is reachable: no connection is held per workspace.
+private struct TitlebarRunLocationControl: View {
     @ObservedObject var model: WorkspaceWindowModel
-    let host: TaskHost
+    let root: URL
     let showsName: Bool
     @ObservedObject var sync: HostSync
+    /// Observed for removed hosts and their current names.
     @ObservedObject private var hosts = ExecutionHostsModel.shared
 
+    init(model: WorkspaceWindowModel, root: URL, showsName: Bool, sync: HostSync) {
+        self.model = model
+        self.root = root
+        self.showsName = showsName
+        self.sync = sync
+    }
+
     var body: some View {
-        let name = host.displayName
-        let runsHere = model.runDestinationPreference.host == host
+        let host = model.runDestinationPreference.host
+        let name = hosts.list.hosts.first { $0.id == host.hostID }?.name ?? host.displayName
         let problem = model.runHostProblem(host)
-        let summary = runsHere ? "Tasks and terminals run on \(name)" : "Files changed on \(name). Tasks and terminals run on This Mac"
-        let hostID: UUID? = if case .remote(let id, _) = host { id } else { nil }
+        let changed = sync.hostsWithChanges(root: root)
         Menu {
-            Text(problem ?? summary)
-            if problem == nil, let root = model.git?.root ?? model.mainFolder, let profile = hosts.list.hosts.first(where: { $0.id == hostID }) {
-                HostSyncMenu(sync: sync, root: root, host: profile, syncNow: { model.syncNow(on: profile) },
-                             showChanges: { model.syncNow(on: profile, showingChanges: true) },
-                             reviewFiles: { model.reviewFilesNotSent(to: profile) })
-            }
-            Divider()
-            Button("New Terminal on \(name)") { if let hostID { model.newRemoteTerminal(on: hostID, hostName: name) } }
-                .disabled(problem != nil)
-            Button("New Terminal with Options…") { model.showTerminalOptions() }
-            Divider()
-            RunOnMenu(window: model)
-            Button("Host Settings…") { model.showHostSettings() }
+            MacRunLocationMenu(window: model)
         } label: {
             HStack(spacing: 4) {
-                if let hostID, sync.activity[hostID] != nil {
+                if !sync.activity.isEmpty {
                     ProgressView().controlSize(.mini)
                 } else {
-                    Image(systemName: problem == nil ? "server.rack" : "exclamationmark.triangle")
+                    Image(systemName: problem != nil ? "exclamationmark.triangle" : host == .thisMac ? "desktopcomputer" : "server.rack")
                         .font(.system(size: 11, weight: .medium))
+                        .overlay(alignment: .topTrailing) {
+                            if !changed.isEmpty { Circle().fill(.orange).frame(width: 6, height: 6).offset(x: 3, y: -3) }
+                        }
                 }
                 if showsName {
                     Text(name)
@@ -178,15 +169,18 @@ private struct TitlebarHostControl: View {
                         .frame(maxWidth: 120, alignment: .leading)
                 }
             }
-            .foregroundStyle(problem != nil ? Color.orange : runsHere ? Color.accentColor : Color.secondary)
+            // `.primary` keeps the button style's own color.
+            .foregroundStyle(problem != nil ? AnyShapeStyle(.orange) : host == .thisMac ? AnyShapeStyle(.primary) : AnyShapeStyle(Color.accentColor))
         }
         .menuStyle(.button)
         .menuIndicator(.hidden)
         .buttonStyle(FlatToolbarButtonStyle(flexibleWidth: true, elevatesWhenPressed: true))
         .fixedSize()
-        .help(problem ?? summary + (runsHere ? ". Click for terminals, sync and other hosts." : ". Click to review or retrieve them."))
-        .accessibilityLabel(runsHere ? "Execution host \(name)" : "Files changed on \(name)")
-        .accessibilityIdentifier("PreTitlebarHostButton")
+        .help(problem ?? "Tasks and terminals run on \(name)."
+              + (changed.isEmpty ? "" : " Files changed on \(changed.map(\.name).formatted(.list(type: .and)))."))
+        .accessibilityLabel("Run tasks and terminals on \(name)")
+        .accessibilityValue(changed.isEmpty ? "" : "Changed files to retrieve")
+        .accessibilityIdentifier("PreRunLocationButton")
     }
 }
 

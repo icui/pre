@@ -137,7 +137,7 @@ struct ContextCommands: Commands {
             windowCommandButton(.toggleVoiceMode, window)
             windowCommandButton(.toggleVoiceMute, window)
             Divider()
-            RunOnMenu(window: window)
+            RunLocationSubmenu(window: window)
             Divider()
             windowCommandButton(.newTerminal, window)
             windowCommandButton(.newTerminalWithOptions, window)

@@ -66,10 +66,9 @@ struct ExecutionHostsTests {
         var list = ExecutionHostList()
         list.hosts = [ExecutionHostProfile(name: "nuc", address: .alias("nuc")),
                       ExecutionHostProfile(name: "local", address: .manual(user: "me", host: "localhost", port: 22, identityFile: "/k"))]
-        list.selected = list.hosts[1].id
         try list.save(to: url)
         let loaded = ExecutionHostList.load(from: url)
-        #expect(loaded == list && loaded.selectedHost?.name == "local")
+        #expect(loaded == list)
     }
 
     /// Pre's own known-hosts file as the iPad reads it: exact names only, hashed names, markers and

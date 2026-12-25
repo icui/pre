@@ -20,7 +20,7 @@ With the on-device model on, a finished command or a closed shell gets a short t
 
 ### Terminals on a host
 
-**Workspace → Run on** sets where this workspace’s tasks and terminals run on this Mac (**This Mac** or a host from **Settings → Hosts**). With a host chosen, the sidebar’s **Terminal** entry shows its name and opens in the workspace’s [synced folder](10-execution-hosts.md#the-synced-folder) there, brought up to date with your saved files first. Its pane or popup opens right away and shows what the host is doing until the shell is ready; close the pane or dismiss the popup to cancel the launch and stop the update at its next step (a step the host has already started finishes). If the host can’t be reached, the pane says why and offers **Retry** (on the Mac, also **Open Local Terminal** and **Options…**). If the folder can’t be updated, the terminal still opens and says why. Right-click **Terminal** to switch **Run on** or choose **New Terminal with Options…**.
+The location button in the title bar sets where this workspace’s tasks and terminals run: **This Mac** or a host. With a host chosen, the sidebar’s **Terminal** entry shows its name and opens in the workspace’s [synced folder](10-execution-hosts.md#the-synced-folder) there, brought up to date with your saved files first. Its pane or popup opens right away and shows what the host is doing until the shell is ready; close the pane or dismiss the popup to cancel the launch and stop the update at its next step (a step the host has already started finishes). If the host can’t be reached, the pane says why and offers **Retry** (on the Mac, also **Open Local Terminal** and **Options…**). If the folder can’t be updated, the terminal still opens and says why. Right-click **Terminal** to switch under **Run Tasks and Terminals On** or choose **New Terminal with Options…**.
 
 Choose **Workspace → New Terminal with Options…** (on iPad, **Workspace (⋯) → New Terminal…**) to override the destination for one shell and pick:
 
@@ -29,7 +29,7 @@ Choose **Workspace → New Terminal with Options…** (on iPad, **Workspace (⋯
 
 The first time, Pre asks before sending anything to that host.
 
-The header of a host terminal notes the host's name after the title (along with **Host folder** when the shell isn't in the synced folder, and the current remote path once you `cd` out of its starting folder). On the Mac, hover over the title for the shell's current folder and running command, or right-click the header or inside the terminal for **Copy Remote Path**. If the connection drops, a bar above the terminal says why and offers **Retry**; it goes away once you're reconnected. Saved files sync to the synced folder automatically while the host is connected (on the Mac, saving connects to the workspace's **Run on** host if needed); choose **Update Host Copy** from the title bar's host menu (on iPad, **Synced Copy on** the host in the host button’s menu) to refresh on demand.
+The header of a host terminal notes the host's name after the title (along with **Host folder** when the shell isn't in the synced folder, and the current remote path once you `cd` out of its starting folder). On the Mac, hover over the title for the shell's current folder and running command, or right-click the header or inside the terminal for **Copy Remote Path**. If the connection drops, a bar above the terminal says why and offers **Retry**; it goes away once you're reconnected. Saved files sync to the synced folder automatically while the host is connected (on the Mac, saving connects to the workspace's host if needed); choose **Synced Copy on** the host → **Update Host Copy** in the location button’s menu to refresh on demand.
 
 - **The shell belongs to the host.** Closing the window, quitting Pre, sleep and a lost connection only detach. Pre reconnects and continues after the last output you saw. Nothing typed while disconnected is sent later. If the connection drops while you type, Pre says your last input may not have arrived and doesn't repeat it.
 - **Long output.** The host keeps the last 2 MB for reattaching. A bar above the terminal says so when earlier output is missing.
@@ -98,16 +98,22 @@ In a task popup, **Run** and **Rerun** show output in place. **Edit Task** and *
 
 ## Where tasks and terminals run
 
-**Workspace → Run on** sets where this workspace's tasks and terminals run on this Mac:
+The location button in the title bar names where this workspace's tasks and terminals run. Click it to choose:
 
 - **This Mac** runs in your folder and works without Git.
-- **A host** from **Settings → Hosts** runs in the workspace’s [synced folder](10-execution-hosts.md#the-synced-folder) there. Tasks and terminals share it.
+- **A host** runs in the workspace’s [synced folder](10-execution-hosts.md#the-synced-folder) there. Tasks and terminals share it.
 
-While **Run on** is set to a host, the title bar shows a button with the host's name. It marks where work runs, not whether the host is reachable right now, and shows progress while files are sent. Click it to see when the synced folder was last updated, choose **Update Host Copy**, retrieve files changed on the host, allow files that weren't sent, open a terminal there, [remove the synced folder](10-execution-hosts.md#remove-the-synced-folder), switch **Run on**, or open **Settings → Hosts**.
+The same menu has:
 
-You can switch **Run on** back and forth. Running tasks and open terminals stay where they started, and the synced folder is kept. Files you save while on **This Mac** aren't sent. When you switch back to a host you already sync to, Pre updates its synced folder in the background, or once it reconnects.
+- **Retrieve Changed Files**, when the last sync found files changed on one of your hosts. The button shows a dot, even while you're on **This Mac**. Local tasks don't include those files until you retrieve them, and Pre doesn't check for newer changes until the next sync.
+- **Synced Copy on** the chosen host: when it was last updated, **Update Host Copy**, files that weren't sent, and moving or [removing the synced folder](10-execution-hosts.md#remove-the-synced-folder).
+- **Add Host…**, which adds a host and chooses it for this workspace, and **Manage Hosts…**, which opens **Settings → Hosts**.
 
-If files had changed on a host at the last sync, its button stays in the title bar, dimmed, while you're on **This Mac**. Click it to review or retrieve them; local tasks don't include them until you do. Pre doesn't check the host for newer changes until the next sync.
+The button marks where work runs, not whether the host is reachable right now, and shows progress while files are sent. In a narrow window it shows only its icon. To hide it, right-click the title bar and turn off **Execution Host**. The same choices are always under **Workspace → Run Tasks and Terminals On** and when you right-click **Terminal** in the sidebar.
+
+You can switch back and forth. Running tasks and open terminals stay where they started, and the synced folder is kept. Files you save while on **This Mac** aren't sent. When you switch back to a host you already sync to, Pre updates its synced folder in the background, or once it reconnects.
+
+To use another host just once, choose **Workspace → Tasks → Run Task with Options…** or **Workspace → New Terminal with Options…**.
 
 The choice is remembered per workspace on this Mac only. Local Mac tasks and terminals continue to work offline.
 

@@ -129,7 +129,7 @@ Use Git worktrees to work on a second branch without stashing or disturbing your
 3. Open the linked worktree in its own Pre window to edit, chat, and run tasks independently.
 4. Choose **Open Main Checkout** (from **Workspace** or **⌘L**) whenever you want to return.
 
-A new worktree starts with the main checkout's **Run on** host, then keeps its own choice. On a host it gets its own [synced folder](10-execution-hosts.md#the-synced-folder). When you remove a worktree, Pre offers to remove that folder too. Pre keeps it if something is running in it or files were changed there.
+A new worktree starts with the main checkout's choice of [where tasks and terminals run](04-terminal-and-tasks.md#where-tasks-and-terminals-run), then keeps its own choice. On a host it gets its own [synced folder](10-execution-hosts.md#the-synced-folder). When you remove a worktree, Pre offers to remove that folder too. Pre keeps it if something is running in it or files were changed there.
 
 ## Resolve a conflict
 
@@ -179,7 +179,7 @@ If a server's key later changes, Pre stops before sending anything. Tap **Forget
 
 ## Retrieve Changes
 
-Edits made in a host's [synced folder](10-execution-hosts.md#the-synced-folder) stay there until you bring them here. Choose **Retrieve Changes…** in the title bar's host menu (on iPad, the host button’s menu, or **Synced Copy on** the host there when no changes are known). When the last sync found changed files, the item shows how many, such as **Retrieve 3 Changed Files…**. The sheet can list fewer, because some kinds of file are omitted.
+Edits made in a host's [synced folder](10-execution-hosts.md#the-synced-folder) stay there until you bring them here. Click the location button in the title bar (on iPad, the host button in the toolbar) and choose **Retrieve Changes…**. When no changes are known, it's under **Synced Copy on** the host. When the last sync found changed files, the item shows how many, such as **Retrieve 3 Changed Files…**. The sheet can list fewer, because some kinds of file are omitted.
 
 Choose a finished run for its saved result, or **Current files** to include later edits. Review the text diffs, select files and choose **Apply Selected**. **Select All** leaves files that would discard your local edits for you to select individually. Cancel leaves your files alone. A rename appears as a deletion and an addition. Select both to move the file. A script can show **Make executable** or **Remove execute permission** even if its text hasn’t changed.
 
