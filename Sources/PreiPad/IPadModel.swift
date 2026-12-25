@@ -98,6 +98,7 @@ final class IPadModel: ObservableObject {
 
     // MARK: Tasks (implemented in IPadTasks.swift)
     @Published var tasksCatalog = TasksCatalog(workspace: .empty(source: .workspace), global: .empty(source: .global), detected: [])
+    @Published var selectedTaskLabel: String? { didSet { saveLayout() } }
     @Published var taskRuns = TaskRuns()
     @Published var problems = WindowProblems()
     @Published var taskPrompt: IPadTaskPrompt?
@@ -168,12 +169,12 @@ final class IPadModel: ObservableObject {
         session.connect()
     }
 
-    var showsRunLocationButton: Bool { !hiddenToolbarItems.contains(.host) }
+    func showsToolbarItem(_ item: TitlebarItem) -> Bool { !hiddenToolbarItems.contains(item) }
 
-    func setShowsRunLocationButton(_ shows: Bool) {
-        guard shows != showsRunLocationButton else { return }
+    func setToolbarItem(_ item: TitlebarItem, visible shows: Bool) {
+        guard shows != showsToolbarItem(item) else { return }
         set(SettingKey<[String]>.titlebarHiddenItems.rawValue,
-            to: .array(HiddenHeaderItems.toggled(TitlebarItem.host, in: hiddenToolbarItems).map(SettingValue.string)))
+            to: .array(HiddenHeaderItems.toggled(item, in: hiddenToolbarItems).map(SettingValue.string)))
     }
 
     private var hiddenToolbarItems: Set<TitlebarItem> {
@@ -978,6 +979,7 @@ final class IPadModel: ObservableObject {
         /// Recent entry IDs, most recent first.
         var recent: [String]
         var pinned: [String]
+        var selectedTask: String?
     }
 
     /// Reads this device's layout for the project, keeping only entries that still exist.
@@ -985,6 +987,7 @@ final class IPadModel: ObservableObject {
         isRestoring = true
         defer { isRestoring = false }
         previews.removeAll()
+        selectedTaskLabel = nil
         pins = SidebarPins()
         showingCommands = false
         dropTarget = nil
@@ -1000,6 +1003,7 @@ final class IPadModel: ObservableObject {
             recent = RecentFiles()
             return
         }
+        selectedTaskLabel = stored.selectedTask
         var restored = RecentFiles()
         for id in stored.recent.reversed() {
             if let entry = Self.entry(fromStoredID: id, root: workspace.root) {
@@ -1058,7 +1062,7 @@ final class IPadModel: ObservableObject {
     private func saveLayout() {
         guard !isRestoring, let id = selectedProject, folder != nil else { return }
         guard let root = workspace.map({ FileNode.canonical($0.root).path }) else { return }
-        let stored = StoredLayout(root: root, area: area, recent: recent.entries.map(\.id), pinned: pins.pinned)
+        let stored = StoredLayout(root: root, area: area, recent: recent.entries.map(\.id), pinned: pins.pinned, selectedTask: selectedTaskLabel)
         let encoder = JSONEncoder()
         encoder.outputFormatting = .withoutEscapingSlashes
         do {

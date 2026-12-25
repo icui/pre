@@ -178,10 +178,30 @@ extension IPadModel {
         SmartEntry.configuredTaskLabel(from: id).flatMap { label in tasksCatalog.workspace.tasks.first { $0.label == label } }
     }
 
+    var toolbarTask: TaskDefinition? {
+        let tasks = tasksCatalog.workspaceAndDetected
+        return tasks.first { $0.label == selectedTaskLabel } ?? tasks.first
+    }
+
+    func editWorkspaceTasks() {
+        guard let root = workspace?.root else { return }
+        let url = TasksFile.workspaceURL(mainFolder: root)
+        do {
+            try TasksFile.ensureExists(at: url, createPreFolder: root)
+            reloadTasks()
+            open(entry(for: url, isDirectory: false))
+        } catch {
+            message = "Couldn’t open workspace tasks: \(error.localizedDescription)"
+        }
+    }
+
     /// Resolves the task here (the host finds the program), then asks for approval when this
     /// project, host and task haven't been approved yet. Runs on this project's host unless `host` is given.
     func runTask(_ task: TaskDefinition, on host: TaskHost? = nil, reusing entryID: SmartEntry.ID? = nil) {
         guard let root = workspace?.root else { return }
+        if tasksCatalog.workspaceAndDetected.contains(where: { $0.label == task.label }) {
+            selectedTaskLabel = task.label
+        }
         guard let host = host ?? taskHost else {
             taskPrompt = .needsHost(task)
             return

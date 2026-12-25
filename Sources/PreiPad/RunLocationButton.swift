@@ -47,7 +47,7 @@ struct RunLocationButton: View {
                 IPadRunLocationMenu()
                 // Touch and hold opens the same menu as a tap: iPadOS gives a menu button no other.
                 Section {
-                    Button("Hide from Toolbar", systemImage: "eye.slash") { model.setShowsRunLocationButton(false) }
+                    Button("Hide from Toolbar", systemImage: "eye.slash") { model.setToolbarItem(.host, visible: false) }
                 }
             } label: {
                 HStack(spacing: 6) {

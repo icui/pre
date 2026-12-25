@@ -25,7 +25,7 @@ private struct IPadSettingsContent: View {
     @ObservedObject var hosts: HostsModel
     @ObservedObject var navigation: SettingsNavigation
 
-    private static let toolbarKeywords = ["toolbar", "host button", "execution"]
+    private static let toolbarKeywords = ["toolbar", "host button", "execution", "run task"]
     private static let hostsKeywords = ["host", "hosts", "ssh", "execution", "server", "remote", "run on", "public key", "fingerprint"]
     private static let gitKeywords = ["git", "author", "name", "email", "credentials", "token", "password", "ssh key"]
 
@@ -69,9 +69,13 @@ private struct IPadSettingsContent: View {
             PanesSettingsSection(context: context)
             if context.query.matches(keywords: Self.toolbarKeywords) {
                 Section("Toolbar") {
+                    Toggle("Show Run Task Button", isOn: Binding(
+                        get: { model.showsToolbarItem(.runTask) },
+                        set: { model.setToolbarItem(.runTask, visible: $0) }
+                    ))
                     Toggle("Show Execution Host Button", isOn: Binding(
-                        get: { model.showsRunLocationButton },
-                        set: { model.setShowsRunLocationButton($0) }
+                        get: { model.showsToolbarItem(.host) },
+                        set: { model.setToolbarItem(.host, visible: $0) }
                     ))
                 }
             }

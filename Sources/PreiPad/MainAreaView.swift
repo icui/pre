@@ -28,7 +28,10 @@ struct MainAreaView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) { WorkspaceCommandBar() }
-            if model.workspace != nil, model.showsRunLocationButton {
+            if model.workspace != nil, model.showsToolbarItem(.runTask) {
+                ToolbarItem(placement: .primaryAction) { TaskToolbarControl() }
+            }
+            if model.workspace != nil, model.showsToolbarItem(.host) {
                 ToolbarItem(placement: .primaryAction) { RunLocationButton() }
             }
             ToolbarItem(placement: .primaryAction) {
@@ -43,6 +46,7 @@ struct MainAreaView: View {
                             Button("Initialize Git Repository", systemImage: "arrow.triangle.branch") { model.initializeRepository() }
                         }
                         Button("Project Plan", systemImage: "list.bullet.clipboard") { showingPlan = true }
+                        Menu("Tasks", systemImage: "play.circle") { TaskMenuItems(selectOnly: false) }
                         Button("New Terminal…", systemImage: "terminal") { model.perform(.newTerminalWithOptions) }
                         Menu("Run Tasks and Terminals On", systemImage: "server.rack") { IPadRunLocationMenu(isHeaded: false) }
                     }

@@ -90,13 +90,19 @@ struct CommandPaletteOverlay: View {
                 && !($0 == .userGuide && seen.contains(SmartEntry.userGuide.id))
         }
         // Running a task by its label, as ⌘L does on the Mac.
-        let tasks = query.isEmpty ? [] : model.tasksCatalog.workspaceAndDetected.map(Result.task)
+        let tasks = model.tasksCatalog.workspaceAndDetected.map(Result.task)
         let projects = model.library.projects
             .filter { $0.id != model.selectedProject || model.workspace == nil }
             .map(Result.project)
-        let choices = tasks + entries.map(Result.entry) + projects + commands.map(Result.command)
-        return choices.compactMap { choice in
-            CommandRegistry.score(query, in: choice.title).map { ($0, choice) }
+        let choices = entries.map(Result.entry) + projects + commands.map(Result.command) + tasks
+        let explicitlyRunningTask = query.lowercased().hasPrefix("run task")
+        return choices.compactMap { choice -> (Int, Result)? in
+            let direct = CommandRegistry.score(query, in: choice.title)
+            if case .task = choice, !query.isEmpty {
+                let prefixed = explicitlyRunningTask ? CommandRegistry.score(query, in: "Run Task " + choice.title) : nil
+                return [direct, prefixed].compactMap { $0 }.max().map { ($0 + 5, choice) }
+            }
+            return direct.map { ($0, choice) }
         }.sorted { $0.0 > $1.0 }.map { $0.1 }
     }
 

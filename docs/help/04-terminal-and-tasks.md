@@ -153,7 +153,9 @@ To hide the button, touch and hold it and choose **Hide from Toolbar**. Turn it 
 
 ## Tasks on iPad
 
-The iPad reads the same tasks as the Mac: the project's `.pre/tasks.json` and tasks detected from its build files. Workspace tasks appear in the sidebar; type a task's label in the command palette to run any of them.
+The iPad reads the same tasks as the Mac: the project's `.pre/tasks.json` and tasks detected from its build files. Open **⋯ → Tasks** and tap a task to run it. Tasks found in build files appear under **Detected**. Workspace tasks also appear in the sidebar. Choose **Edit Workspace Tasks…** to open `.pre/tasks.json` or create it from an example. In the command palette (**⌘L**), search for **Run Task** or a task’s label.
+
+For one-tap access, turn on **Settings → General → Show Run Task Button**. Use the arrow to select a task, then tap ▶ to run it. The button changes to **Stop** during a run. Pre remembers your selection per project, including tasks run from elsewhere. With no tasks, **Configure Task** opens the workspace tasks file.
 
 Tasks run on the project’s host, never on the iPad itself. With no host chosen, the task’s pane shows **Choose Host**. The first run of a task shows its command, the host and the folder; tap **Run Task** to approve. The approval covers that task in this project on that host, and Pre asks again when the task changes or you pick another host.
 
