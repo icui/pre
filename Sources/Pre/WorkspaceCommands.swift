@@ -45,11 +45,6 @@ struct FolderCommands: Commands {
             windowCommandButton(.newFolder, window)
             Divider()
             windowCommandButton(.openItem, window)
-            Button("Clone Repository…") {
-                if let target = window?.window ?? NSApp.mainWindow {
-                    CloneRepository.present(on: target) { registry.open($0, from: window, openWindow: openWindow) }
-                }
-            }.disabled(window?.window == nil && NSApp.mainWindow == nil)
             Menu("Open Recent") {
                 ForEach(registry.recents.urls, id: \.self) { url in
                     Button(url.lastPathComponent) {

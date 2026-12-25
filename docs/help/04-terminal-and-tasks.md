@@ -109,7 +109,7 @@ You can switch **Run on** back and forth. Running tasks and open terminals stay 
 
 If files had changed on a host at the last sync, its button stays in the title bar, dimmed, while you're on **This Mac**. Click it to review or retrieve them; local tasks don't include them until you do. Pre doesn't check the host for newer changes until the next sync.
 
-The choice is remembered per workspace on this Mac only. When you copy a repository from a host with **Run tasks and terminals on this host** on, **Run on** starts on that host. Local Mac tasks and terminals continue to work offline.
+The choice is remembered per workspace on this Mac only. Local Mac tasks and terminals continue to work offline.
 
 To change it for one run, choose **Run Task with Options…**. Pick the task and where it runs, check the destination shown, then click **Run**. Your workspace choice stays as it was.
 

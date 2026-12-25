@@ -40,7 +40,7 @@ struct CloneRepositoryView: View {
                         try await Task.detached { try GitRepository.cloneBundle(bundle, into: folder, branch: branch) }.value
                     } opened: { cloned in
                         model.refreshProjects()
-                        if let project = model.library.projects.first(where: { $0.location == .appManaged(name: cloned.localURL.lastPathComponent) }) {
+                        if let project = model.library.projects.first(where: { $0.location == .appManaged(name: cloned.lastPathComponent) }) {
                             model.select(project.id)
                             opened(project.id)
                         }

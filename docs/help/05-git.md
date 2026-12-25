@@ -2,9 +2,9 @@
 
 Inspect diffs, stage individual hunks, commit changes, manage branches, and work in parallel checkouts from **Changes** and **Worktrees**.
 
-## Clone a repository
+## Clone a repository on iPad
 
-On Mac choose **File › Clone Repository…** and choose a parent folder. On iPad choose **Projects › + › Clone Repository…**. Enter an HTTPS URL, or choose **Copy from Host** for a repository that’s only on an execution host. Preview the branch, check the new folder name and destination, then choose **Clone** (**Copy** for a host). Use a new name even if an existing folder is empty.
+Choose **Projects › + › Clone Repository…**. Enter an HTTPS URL, or choose **Copy from Host** for a repository that’s only on an execution host. Preview the branch, check the new folder name and destination, then choose **Clone** (**Copy** for a host). Use a new name even if an existing folder is empty.
 
 For a host, first verify it in **Settings › Hosts**. Enter the full physical path to a checkout owned by your SSH account. The checkout needs its own `.git` directory and a checked-out local branch with commits.
 
