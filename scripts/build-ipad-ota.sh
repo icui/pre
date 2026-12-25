@@ -178,11 +178,22 @@ cp "$PROFILE_PATH" "$APP_DIR/embedded.mobileprovision"
 chmod +x "$APP_DIR/$EXECUTABLE_NAME"
 
 echo "Signing $APP_DIR ($BUNDLE_ID) with $SIGN_LABEL..."
+SIGN_APP="$APP_DIR"
+if [ "$SIGN_IN_GUI" = 1 ]; then
+    # The desktop job has no privacy access to folders such as ~/Documents, so sign a copy in the
+    # temporary folder and let this process, which has access, move it back.
+    SIGN_APP="$TMP_DIR/$EXECUTABLE_NAME.app"
+    cp -R "$APP_DIR" "$SIGN_APP"
+fi
 run_codesign --force \
     --sign "$SIGN_IDENTITY" \
     --entitlements "$ENTITLEMENTS_PLIST" \
     --identifier "$BUNDLE_ID" \
-    "$APP_DIR"
+    "$SIGN_APP"
+if [ "$SIGN_IN_GUI" = 1 ]; then
+    rm -rf "$APP_DIR"
+    mv "$SIGN_APP" "$APP_DIR"
+fi
 codesign --verify --strict "$APP_DIR"
 
 OTA_DIR="${PRE_IPAD_OTA_DIR:-$HOME/pre-ota}"
