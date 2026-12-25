@@ -174,15 +174,17 @@ private struct ExplorerRow: View {
         Button(EditorCommand.newFolder.descriptor.title, systemImage: "folder.badge.plus") {
             model.begin(.folder, at: targetFolder)
         }
-        Divider()
-        Button(EditorCommand.renameFile.descriptor.title, systemImage: "pencil") {
-            model.begin(.rename, at: node.url)
-        }
-        Button(EditorCommand.duplicateFile.descriptor.title, systemImage: "plus.square.on.square") {
-            model.begin(.duplicate, at: node.url)
-        }
-        Button(EditorCommand.moveToTrash.descriptor.title, systemImage: "trash", role: .destructive) {
-            model.begin(.trash, at: node.url)
+        if model.canMutateFileItem(node.url) {
+            Divider()
+            Button(EditorCommand.renameFile.descriptor.title, systemImage: "pencil") {
+                model.begin(.rename, at: node.url)
+            }
+            Button(EditorCommand.duplicateFile.descriptor.title, systemImage: "plus.square.on.square") {
+                model.begin(.duplicate, at: node.url)
+            }
+            Button(EditorCommand.moveToTrash.descriptor.title, systemImage: "trash", role: .destructive) {
+                model.begin(.trash, at: node.url)
+            }
         }
         if !node.isDirectory, targetFolder != FileNode.canonical(root) {
             Divider()

@@ -131,7 +131,7 @@ Right-click (or Control-click) on Mac—or touch and hold / secondary-click on i
 - **Copy**, **Paste** (while running), and **Select All**.
 - **Clear Screen** and **Clear Scrollback** (in terminals).
 - **Terminal only**: **Rerun** a finished local command (Mac), **New Terminal Here** / **New Terminal on <host>**, **Copy Remote Path** (for host terminals), and **Open Folder** / **Reveal in Finder** (Mac local terminals).
-- **Task and Problems**: **Stop Task** or **Rerun Task**, **Show Problems**, **Edit Task…** (Mac), and **Open** / **Open in Pane** / **Open Folder** on problem rows and file headers.
+- **Task and Problems**: **Stop Task** or **Rerun Task**, **Show Problems**, **Edit Task…** (Mac) / **Edit tasks.json** (iPad), and **Open** / **Open in Pane** / **Open Folder** on problem rows and file headers.
 - **New Chat with Output** or **Add to Chat** (Mac) to attach the output (or just the selected text) to a chat.
 
 ## Tasks on iPad

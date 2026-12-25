@@ -147,6 +147,13 @@ struct IPadTaskView: View {
                     .padding(.vertical, 6)
                     .background(PaneColors.inputBackground)
             }
+            let tasksFileURL: URL? = {
+                guard let task = model.configuredTask(for: run.id),
+                      task.source == .workspace,
+                      let root = model.workspace?.root else { return nil }
+                let url = TasksFile.workspaceURL(mainFolder: root)
+                return FileManager.default.fileExists(atPath: url.path) ? url : nil
+            }()
             TaskOutputText(
                 text: OutputLinkDetector.stripANSI(output?.text ?? ""),
                 detectLink: { line in
@@ -165,7 +172,8 @@ struct IPadTaskView: View {
                 hasProblems: run.problemCount > 0,
                 onStop: { model.stopTask(run.id) },
                 onRerun: { model.rerunTask(run.id) },
-                onShowProblems: { model.showProblems() }
+                onShowProblems: { model.showProblems() },
+                onEditTasks: tasksFileURL.map { url in { model.open(model.entry(for: url, isDirectory: false)) } }
             )
         }
     }
@@ -362,6 +370,7 @@ private struct TaskOutputText: UIViewRepresentable {
     let onStop: () -> Void
     let onRerun: () -> Void
     let onShowProblems: () -> Void
+    let onEditTasks: (() -> Void)?
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -391,6 +400,7 @@ private struct TaskOutputText: UIViewRepresentable {
         context.coordinator.onStop = onStop
         context.coordinator.onRerun = onRerun
         context.coordinator.onShowProblems = onShowProblems
+        context.coordinator.onEditTasks = onEditTasks
         guard view.text != text else { return }
         let atEnd = view.contentOffset.y + view.bounds.height >= view.contentSize.height - 24
         view.text = text
@@ -409,6 +419,7 @@ private struct TaskOutputText: UIViewRepresentable {
         var onStop: () -> Void = {}
         var onRerun: () -> Void = {}
         var onShowProblems: () -> Void = {}
+        var onEditTasks: (() -> Void)?
 
         @objc func tapped(_ gesture: UITapGestureRecognizer) {
             guard let view = gesture.view as? UITextView,
@@ -454,6 +465,11 @@ private struct TaskOutputText: UIViewRepresentable {
             if hasProblems {
                 taskActions.append(UIAction(title: "Show Problems", image: UIImage(systemName: "exclamationmark.triangle")) { [weak self] _ in
                     self?.onShowProblems()
+                })
+            }
+            if let onEditTasks {
+                taskActions.append(UIAction(title: "Edit tasks.json", image: UIImage(systemName: "doc.text")) { _ in
+                    onEditTasks()
                 })
             }
             children.append(UIMenu(options: .displayInline, children: taskActions))

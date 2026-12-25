@@ -1329,8 +1329,7 @@ private struct FindFileGroupHeader: View {
                 Button("Open in Pane") { onOpenFile(.pane) }
                 Button("Open in Background") { onOpenInBackground() }
                 Divider()
-                Button("Open to the Right") { onOpenFile(.split(.right)) }
-                Button("Open Below") { onOpenFile(.split(.bottom)) }
+                OpenInSplitMenuItems(edges: [.right, .bottom]) { edge in onOpenFile(.split(edge)) }
                 Divider()
                 Button(EditorCommand.openContainingFolder.descriptor.title) { onOpenFolder() }
                 Button("Reveal in Finder") { onRevealInFinder() }
@@ -1413,10 +1412,7 @@ private struct FindMatchRow: View {
             Button("Open") { onOpen(.popup) }
             Button("Open in Pane") { onOpen(.pane) }
             Divider()
-            Button("Open to the Right") { onOpen(.split(.right)) }
-            Button("Open to the Left") { onOpen(.split(.left)) }
-            Button("Open Above") { onOpen(.split(.top)) }
-            Button("Open Below") { onOpen(.split(.bottom)) }
+            OpenInSplitMenuItems { edge in onOpen(.split(edge)) }
             Divider()
             Button(EditorCommand.openContainingFolder.descriptor.title) { onOpenFolder() }
             Button("Reveal in Finder") { onRevealInFinder() }
