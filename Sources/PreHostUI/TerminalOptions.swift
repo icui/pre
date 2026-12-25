@@ -32,6 +32,8 @@ public final class TerminalOptionsModel: ObservableObject, Identifiable {
 
     public let hosts: [ExecutionHostProfile]
     let runsLocally: Bool
+    /// The workspace's host when it was removed, so another isn't taken for it.
+    let missingHost: String?
     private let backend: any HostBackend
     private let fallbackWorkspace: Identity<Workspace>
     private let project: () throws -> Identity<Workspace>
@@ -43,8 +45,8 @@ public final class TerminalOptionsModel: ObservableObject, Identifiable {
     private var isClosed = false
 
     /// `runsLocally` is false where shells run only on hosts (iPad). `shown` are the host
-    /// terminals already open here.
-    public init(hosts: HostsModel, hostID: UUID?, runsLocally: Bool, shown: Set<ProcessRunID>,
+    /// terminals already open here. With no `hostID` where only hosts run shells, the person chooses one.
+    public init(hosts: HostsModel, hostID: UUID?, missingHost: String? = nil, runsLocally: Bool, shown: Set<ProcessRunID>,
                 initialSize: (columns: Int, rows: Int) = (80, 24),
                 project: @escaping () throws -> Identity<Workspace>, choose: @escaping (Choice) -> Void) {
         self.hosts = hosts.list.hosts
@@ -53,9 +55,10 @@ public final class TerminalOptionsModel: ObservableObject, Identifiable {
         self.shown = shown
         self.initialSize = initialSize
         self.runsLocally = runsLocally
+        self.missingHost = missingHost
         self.project = project
         self.choose = choose
-        self.hostID = hostID ?? (runsLocally ? nil : hosts.list.hosts.first?.id)
+        self.hostID = hostID
         folder = .current
         load()
     }
@@ -168,21 +171,24 @@ public struct TerminalOptionsFields: View {
 
     public var body: some View {
         Group {
-            Picker("Open on", selection: $options.hostID) {
+            Picker("Run terminal on", selection: $options.hostID) {
                 if options.runsLocally { Text("This Mac").tag(UUID?.none) }
+                else if options.hostID == nil { Text("Choose Host").tag(UUID?.none) }
                 ForEach(options.hosts) { Text($0.name).tag(Optional($0.id)) }
             }
-            Picker("Folder", selection: $options.folder) {
-                if options.hostID == nil {
-                    Text("Current Workspace").tag(TerminalOptionsModel.Folder.current)
-                } else {
-                    Text("Synced Folder").tag(TerminalOptionsModel.Folder.syncedFolder)
-                    Text("Host Home").tag(TerminalOptionsModel.Folder.hostHome)
-                }
-                if !options.running.isEmpty { Divider() }
-                ForEach(options.running, id: \.run.id) { info in
-                    let place = options.isInSyncedFolder(info) ? "synced folder" : info.terminal?.directory ?? "host folder"
-                    Text("Reattach to \(info.terminal?.foreground ?? "shell") in \(place)").tag(TerminalOptionsModel.Folder.reattach(info.run.id))
+            if options.runsLocally || options.hostID != nil {
+                Picker("Folder", selection: $options.folder) {
+                    if options.hostID == nil {
+                        Text("Current Workspace").tag(TerminalOptionsModel.Folder.current)
+                    } else {
+                        Text("Synced Copy").tag(TerminalOptionsModel.Folder.syncedFolder)
+                        Text("Host Home").tag(TerminalOptionsModel.Folder.hostHome)
+                    }
+                    if !options.running.isEmpty { Divider() }
+                    ForEach(options.running, id: \.run.id) { info in
+                        let place = options.isInSyncedFolder(info) ? "synced copy" : info.terminal?.directory ?? "host folder"
+                        Text("Reattach to \(info.terminal?.foreground ?? "shell") in \(place)").tag(TerminalOptionsModel.Folder.reattach(info.run.id))
+                    }
                 }
             }
         }
@@ -205,8 +211,14 @@ public struct TerminalOptionsDetails: View {
                 }
                 .foregroundStyle(.secondary)
             }
+            if let missing = options.missingHost {
+                Label("\(missing) is no longer in Settings › Hosts. Choose where to run this terminal.", systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(.orange)
+            }
             if options.hosts.isEmpty, !options.runsLocally {
-                Text("Add and verify a host in Hosts first.").foregroundStyle(.secondary)
+                Text("Add and verify a host in Settings › Hosts first.").foregroundStyle(.secondary)
+            } else if options.hostID == nil, !options.runsLocally {
+                Text("Terminals need a host. Your files stay on this iPad.").foregroundStyle(.secondary)
             } else {
                 Text(explanation).foregroundStyle(.secondary)
                 if let path { Text(path).font(.callout.monospaced()).textSelection(.enabled) }

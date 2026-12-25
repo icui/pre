@@ -127,7 +127,7 @@ extension WorkspaceWindowModel {
         }
         let host = host ?? runDestinationPreference.host
         if let problem = runHostProblem(host) {
-            presentTaskError(title: "Couldn’t Run “\(task.label)”", message: problem + " Nothing was started.")
+            presentTaskError(title: "Couldn’t Run “\(task.label)”", message: problem + " Nothing was started. " + Self.chooseRunHostHint)
             return
         }
         let resolved: ResolvedTaskLaunch
@@ -455,7 +455,9 @@ extension WorkspaceWindowModel {
         }
         guard let mainFolder else { fail("No workspace is open."); return }
         guard let host = ExecutionHostsModel.shared.list.hosts.first(where: { $0.id == hostID }) else {
-            fail("The chosen host is no longer in Settings › Hosts.")
+            let name = reusingEntryID.flatMap { taskRuns.run($0)?.host.displayName } ?? "The chosen host"
+            presentTaskError(title: "Couldn’t Run “\(task.label)”", message: "\(name) is no longer in Settings › Hosts. Nothing was started. "
+                             + "To run it somewhere else, choose Workspace › Tasks › Run Task with Options….")
             return
         }
         if let reusingEntryID { startingRemoteReruns.insert(reusingEntryID) }
@@ -1232,7 +1234,7 @@ extension WorkspaceWindowModel {
 
         Pre remembers your approval for this task in this project on this host until its definition or the program it runs changes.
         """
-        alert.addButton(withTitle: "Run Task")
+        alert.addButton(withTitle: host.title("Run"))
         alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
         if let window {
             alert.beginSheetModal(for: window) { response in

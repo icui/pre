@@ -386,6 +386,13 @@ struct SidebarEntryRow: View {
         swipe.refreshHoverAfterLayout()
     }
 
+    /// A finished task reruns on the host it ran on.
+    private func buildActionTitle(isRunning: Bool) -> String {
+        if isRunning { return "Stop \(entry.title)" }
+        let host = window.taskRuns.run(entry.id)?.host ?? window.runDestinationPreference.host
+        return host.title("Run \(entry.title)")
+    }
+
     private func toggleConfiguredBuild() {
         swipe.cancelRevealedClose()
         buildActionInteraction.isHovered = false
@@ -526,8 +533,8 @@ struct SidebarEntryRow: View {
                         .overlay {
                             PinButtonHitRepresentable(
                                 entryID: entry.id,
-                                title: isBuildRunning ? "Stop \(entry.title)" : "Run \(entry.title)",
-                                tooltip: isBuildRunning ? "Stop \(entry.title)" : "Run \(entry.title)",
+                                title: buildActionTitle(isRunning: isBuildRunning),
+                                tooltip: buildActionTitle(isRunning: isBuildRunning),
                                 isInteractive: isBuildActionInteractive,
                                 swipe: swipe,
                                 interaction: buildActionInteraction,
@@ -603,13 +610,13 @@ struct SidebarEntryRow: View {
                             if run.isRunning {
                                 Button("Stop") { window.stopTaskRun(entry.id) }
                             } else {
-                                Button("Rerun") { window.rerunTaskRun(entry.id) }
+                                Button(run.host.title("Rerun")) { window.rerunTaskRun(entry.id) }
                             }
                             if run.problemCount > 0 {
                                 Button("Show Problems") { window.showProblems() }
                             }
                         } else if let task = configuredTask {
-                            Button("Run") { window.runTask(task) }
+                            Button(window.runDestinationPreference.host.title("Run")) { window.runTask(task) }
                         }
                         if let task = configuredTask {
                             Button("Edit Task…") {

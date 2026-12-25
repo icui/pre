@@ -232,7 +232,7 @@ extension GitBaselines {
             do { return try await body() } catch {
                 guard error.localizedDescription.contains(".lock") else { throw error }
                 guard attempt < 8 else {
-                    throw GitBaselineError.refused("Another Git command is running in the synced folder. Try again when it’s done.")
+                    throw GitBaselineError.refused("Another Git command is running in the synced copy. Try again when it’s done.")
                 }
                 try await Task.sleep(for: .milliseconds(250))
             }

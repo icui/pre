@@ -130,7 +130,7 @@ public final class HostSync: ObservableObject {
     public enum Purpose: Equatable {
         case task(String)
         case terminal
-        /// Update Host Copy.
+        /// Update Synced Copy.
         case manual
         /// Show what changed on the host, also when nothing needs an answer.
         case changes
@@ -386,7 +386,7 @@ public final class HostSync: ObservableObject {
                     let conflicts = folder.changes?.conflicts ?? 0
                     ready = Ready(connection: connection, worktree: folder.worktree, path: folder.path, baseline: baseline, root: root,
                                   hostFiles: folder.hostPaths,
-                                  notice: conflicts == 0 ? nil : "\(conflicts == 1 ? "1 file" : "\(conflicts) files") changed both here and on the host. This folder has the host’s version. Review it from the host menu.")
+                                  notice: conflicts == 0 ? nil : "\(conflicts == 1 ? "1 file" : "\(conflicts) files") changed both here and on the host. The synced copy has the host’s version. To review it, choose Retrieve Changed Files from \(host.name) in the location button’s menu.")
                 }
                 return ready
             } catch {
@@ -521,7 +521,7 @@ public final class HostSync: ObservableObject {
             return folder
         }
 
-        activity[host.id] = "Updating the synced folder…"
+        activity[host.id] = "Updating the synced copy…"
         let settled = store[project, host.id].replaceable
         var folder = try await sync(HostReplacement(files: settled))
         var shown: String?
@@ -563,7 +563,7 @@ public final class HostSync: ObservableObject {
             let project = try HostProjectIDs.identity(for: root, in: projectsURL)
             let source = HostWorktreeSource(host: host, backend: hosts.backend) { project }
             guard let folder = try await source.list().first(where: \.isSyncedFolder) else {
-                throw GitSnapshot.Failure.refused("There’s no synced folder on \(host.name).")
+                throw GitSnapshot.Failure.refused("There’s no synced copy on \(host.name).")
             }
             // The sheet this came from may still be closing.
             let wait = .milliseconds(600) - (ContinuousClock.now - lastAnswer)
@@ -584,7 +584,7 @@ public final class HostSync: ObservableObject {
 
     // MARK: Removing
 
-    /// Remove Synced Folder: look at it, then ask with what would be lost.
+    /// Remove Synced Copy: look at it, then ask with what would be lost.
     public func askToRemove(_ workspace: URL, from host: ExecutionHostProfile) async {
         do {
             let root = try await git.repositoryRoot(workspace)
@@ -608,7 +608,7 @@ public final class HostSync: ObservableObject {
         return folder
     }
 
-    /// Move Synced Folder: ask where, starting from the host's location for synced folders, and move
+    /// Move Synced Copy: ask where, starting from the host's location for synced folders, and move
     /// it there with everything in it. What goes wrong is shown with the question, asked again.
     public func move(_ workspace: URL, on host: ExecutionHostProfile) async {
         do {
@@ -635,7 +635,7 @@ public final class HostSync: ObservableObject {
                         continue
                     }
                     do {
-                        activity[host.id] = "Moving the synced folder…"
+                        activity[host.id] = "Moving the synced copy…"
                         let connection = try await hosts.backend.open(host, workspace: project) { _ in }
                         defer { connection.close() }
                         let check = try await connection.checkFolder(folder, moving: true)
@@ -727,7 +727,7 @@ public final class HostSync: ObservableObject {
     }
 
     /// Pause Syncing: saves stay here until it's turned off, which sends the files as they are then.
-    /// Tasks, new terminals and Update Host Copy still bring the synced folder up to date.
+    /// Tasks, new terminals and Update Synced Copy still bring the synced folder up to date.
     public func setPaused(_ paused: Bool, for workspace: URL, on host: ExecutionHostProfile) {
         guard let project = HostProjectIDs.known(for: workspace, in: projectsURL) else { return }
         try? update(project, host.id) { $0.pausesSaves = paused ? true : nil }
@@ -837,7 +837,7 @@ public final class HostSync: ObservableObject {
 
     // MARK: Host menu
 
-    /// Update Host Copy: bring the synced folder up to date for shells already open in it. Returns what
+    /// Update Synced Copy: bring the synced folder up to date for shells already open in it. Returns what
     /// went wrong, if anything did. `showingChanges` also lists what changed only on the host.
     public func syncNow(_ workspace: URL, on host: ExecutionHostProfile, showingChanges: Bool = false) async -> String? {
         do {

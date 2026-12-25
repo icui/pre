@@ -10,6 +10,12 @@ import SwiftUI
 struct ConfiguredTaskReadyView: View {
     let task: TaskDefinition
     @ObservedObject var window: WorkspaceWindowModel
+    @ObservedObject private var destinations = RunDestinations.shared
+
+    init(task: TaskDefinition, window: WorkspaceWindowModel) {
+        self.task = task
+        self.window = window
+    }
 
     private var sortedEnv: [(key: String, value: String)] {
         task.env.sorted { $0.key < $1.key }.map { (key: $0.key, value: $0.value) }
@@ -72,7 +78,7 @@ struct ConfiguredTaskReadyView: View {
                     Button {
                         window.runTask(task)
                     } label: {
-                        Label("Run", systemImage: "play.fill")
+                        Label(window.runDestinationPreference.host.title("Run"), systemImage: "play.fill")
                     }
                     .buttonStyle(.borderedProminent)
                     .keyboardShortcut(.return, modifiers: .command)

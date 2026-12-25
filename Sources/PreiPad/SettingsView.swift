@@ -25,8 +25,8 @@ private struct IPadSettingsContent: View {
     @ObservedObject var hosts: HostsModel
     @ObservedObject var navigation: SettingsNavigation
 
-    private static let toolbarKeywords = ["toolbar", "host button", "execution", "run task"]
-    private static let hostsKeywords = ["host", "hosts", "ssh", "execution", "server", "remote", "run on", "public key", "fingerprint"]
+    private static let toolbarKeywords = ["toolbar", "location button", "execution", "run task"]
+    private static let hostsKeywords = ["host", "hosts", "ssh", "execution", "server", "remote", "public key", "fingerprint"]
     private static let gitKeywords = ["git", "author", "name", "email", "credentials", "token", "password", "ssh key"]
 
     private var categories: [SettingsCategory] {
@@ -82,7 +82,7 @@ private struct IPadSettingsContent: View {
         case .editor:
             DiffSettingsSection(context: context)
         case .hosts:
-            HostsSections(model: hosts, explanation: "Choose a project’s host with the host button in its toolbar. Pre connects over SSH with this iPad’s key and installs Pre Server there if needed.")
+            HostsSections(model: hosts, explanation: "Pre connects over SSH with this iPad’s key when work needs a host, and installs Pre Server there if needed. Each project chooses where its tasks and terminals run with the location button in its toolbar.")
             Section {
                 Button("Add Host…", systemImage: "plus") { model.isAddingHost = true }
                     .accessibilityIdentifier("PreAddHostButton")

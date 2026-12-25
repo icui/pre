@@ -195,7 +195,7 @@ private struct SettingsContent: View {
     private static let skillsKeywords = ["skill", "skills", "instruction", "plan", ".agents", ".pre"]
     private static let profileKeywords = ["profile", "account", "work", "sign in", "config", "claude_config_dir", "codex_home", "environment"]
     private static let usageKeywords = ["usage", "rate", "limit", "quota", "5-hour", "weekly"]
-    private static let hostsKeywords = ["host", "hosts", "ssh", "execution", "server", "remote", "run on"]
+    private static let hostsKeywords = ["host", "hosts", "ssh", "execution", "server", "remote"]
 
     private var categories: [SettingsCategory] {
         let registered = Dictionary(grouping: settings.registry.descriptors.filter { !$0.isMenuOnly }) { SettingsCategoryID(for: $0) }

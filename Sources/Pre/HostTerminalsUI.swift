@@ -23,11 +23,13 @@ extension WorkspaceWindowModel {
 
     func showTerminalOptions() {
         guard let mainFolder else { NSSound.beep(); return }
-        let preferred: UUID? = if case .remote(let id, _) = runDestinationPreference.host { id } else { nil }
+        let preferred = runDestinationPreference.host
         let hosts = ExecutionHostsModel.shared
+        let isMissing = runHostProblem(preferred) != nil
         terminalOptions = TerminalOptionsModel(
             hosts: hosts,
-            hostID: preferred.flatMap { id in hosts.list.hosts.contains { $0.id == id } ? id : nil },
+            hostID: isMissing ? nil : preferred.hostID,
+            missingHost: isMissing ? preferred.displayName : nil,
             runsLocally: true,
             shown: Set(terminals.sessions.compactMap { $0.host?.run.id }),
             initialSize: estimatedTerminalSize(),
@@ -159,7 +161,7 @@ extension WorkspaceWindowModel {
         if area.activeEntry == session.id, window?.firstResponder === window { focusTerminal(session.id) }
     }
 
-    /// Open Local Terminal in a pane whose host terminal couldn't be opened: a shell here instead, in the same place.
+    /// Open on This Mac in a pane whose host terminal couldn't be opened: a shell here instead, in the same place.
     func openLocalTerminal(insteadOf id: SmartEntry.ID) {
         guard terminals.session(id) != nil, let session = addLocalTerminal() else { return }
         window?.makeFirstResponder(nil)
@@ -205,8 +207,8 @@ extension WorkspaceWindowModel {
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = "Couldn’t Open Terminal on \(hostName)"
-        alert.informativeText = "\(hostName) is no longer in Settings › Hosts."
-        alert.addButton(withTitle: "Open Local Terminal")
+        alert.informativeText = "\(hostName) is no longer in Settings › Hosts. \(Self.chooseRunHostHint)"
+        alert.addButton(withTitle: "Open on This Mac")
         alert.addButton(withTitle: "Options…")
         alert.addButton(withTitle: "Cancel")
         let handle = { [weak self] (response: NSApplication.ModalResponse) in

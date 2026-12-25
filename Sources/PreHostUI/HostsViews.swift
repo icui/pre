@@ -44,7 +44,7 @@ private struct SyncedFoldersField: View {
     private var isInvalid: Bool { !draft.text.trimmingCharacters(in: .whitespaces).isEmpty && ExecutionHostList.folder(draft.text) == nil }
 
     var body: some View {
-        TextField("Synced folders", text: $draft.text, prompt: Text("Asked the first time you sync"))
+        TextField("Synced copies", text: $draft.text, prompt: Text("Asked the first time you sync"))
             .autocorrectionDisabled()
             #if os(iOS)
             .textInputAutocapitalization(.never)
@@ -56,7 +56,7 @@ private struct SyncedFoldersField: View {
             .onDisappear(perform: apply)
             .accessibilityIdentifier("PreSyncedFoldersField_\(host.name)")
         if isInvalid { Text("Start with ~/ or /, such as ~/synced.").font(.caption).foregroundStyle(.red) }
-        Text("New projects each get a folder here, such as \(ExecutionHostList.folder(draft.text) ?? "~/synced")/app. To move one you already sync, choose Move Synced Folder… in its host menu.")
+        Text("New projects each get a folder here, such as \(ExecutionHostList.folder(draft.text) ?? "~/synced")/app. To move one you already sync, choose Synced Copy on \(host.name) › Move Synced Copy… in its location button’s menu.")
             .font(.caption)
             .foregroundStyle(.secondary)
     }

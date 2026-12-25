@@ -740,8 +740,8 @@ private struct TitlebarRunTaskControl: View {
                         .frame(width: 1, height: 14)
                         .allowsHitTesting(false)
                 }
-                .help(activeRun != nil ? "Stop \(activeRun!.task.label)" : "Run \(task.label)")
-                .accessibilityLabel(activeRun != nil ? "Stop \(activeRun!.task.label)" : "Run \(task.label)")
+                .help(activeRun != nil ? "Stop \(activeRun!.task.label)" : model.runDestinationPreference.host.title("Run \(task.label)"))
+                .accessibilityLabel(activeRun != nil ? "Stop \(activeRun!.task.label)" : model.runDestinationPreference.host.title("Run \(task.label)"))
                 .accessibilityIdentifier("PreTitlebarRunTaskButton")
 
                 Menu {

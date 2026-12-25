@@ -33,14 +33,14 @@ extension HostBackend {
     }
 }
 
-/// This device's execution hosts (Settings › Hosts) and the connection to each. App-wide, so a
-/// host can be chosen and checked with no folder open. Losing a connection never touches editing.
+/// This device's execution hosts (Settings › Hosts) and the connection to each. App-wide, so
+/// hosts can be set up with no folder open; each workspace chooses its own. Losing a connection never touches editing.
 @MainActor
 public final class HostsModel: ObservableObject {
     @Published public private(set) var list: ExecutionHostList
     @Published public private(set) var saveError: String?
     public let backend: any HostBackend
-    /// The choice that runs nowhere remote: "This Mac", or nil on iPad (no local execution).
+    /// A workspace's choice that runs nowhere remote: "This Mac", or nil on iPad (no local execution).
     public let localTarget: String?
     private let listURL: URL
     private var sessions: [UUID: HostSession] = [:]

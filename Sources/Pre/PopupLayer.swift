@@ -373,8 +373,8 @@ struct EntryCardContent: View {
                                     Image(systemName: "arrow.clockwise")
                                 }
                                 .buttonStyle(FlatToolbarButtonStyle())
-                                .help("Rerun Task")
-                                .accessibilityLabel("Rerun Task")
+                                .help(run.host.title("Rerun Task"))
+                                .accessibilityLabel(run.host.title("Rerun Task"))
                                 .accessibilityIdentifier("PreTaskRerunButton")
                             }
                             if run.problemCount > 0, window.showsPaneHeaderItem(.taskProblems) {
@@ -394,8 +394,8 @@ struct EntryCardContent: View {
                                 Image(systemName: "play.fill")
                             }
                             .buttonStyle(FlatToolbarButtonStyle())
-                            .help("Run \(task.label)")
-                            .accessibilityLabel("Run Task")
+                            .help(window.runDestinationPreference.host.title("Run \(task.label)"))
+                            .accessibilityLabel(window.runDestinationPreference.host.title("Run Task"))
                             .accessibilityIdentifier("PreTaskRunButton")
                         }
                         if let task = configuredTask, window.showsPaneHeaderItem(.taskEdit) {

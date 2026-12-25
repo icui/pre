@@ -264,14 +264,14 @@ private struct SidebarEntryRow: View {
                         if run.isRunning {
                             Button("Stop", systemImage: "stop.fill") { model.stopTask(entry.id) }
                         } else {
-                            Button("Rerun", systemImage: "arrow.clockwise") { model.rerunTask(entry.id) }
+                            Button(run.host.title("Rerun"), systemImage: "arrow.clockwise") { model.rerunTask(entry.id) }
                                 .disabled(model.startingRemoteReruns.contains(entry.id))
                         }
                         if run.problemCount > 0 {
                             Button("Show Problems", systemImage: "exclamationmark.triangle") { model.showProblems() }
                         }
                     } else if let task = configuredTask {
-                        Button("Run", systemImage: "play.fill") { model.runTask(task) }
+                        Button(model.taskHost?.title("Run") ?? "Run", systemImage: "play.fill") { model.runTask(task) }
                     }
                     if let task = configuredTask, task.source == .workspace, let root = model.workspace?.root {
                         let tasksURL = TasksFile.workspaceURL(mainFolder: root)

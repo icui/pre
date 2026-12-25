@@ -54,6 +54,9 @@ extension WorkspaceWindowModel {
         [.thisMac] + ExecutionHostsModel.shared.list.hosts.map { .remote(id: $0.id, name: $0.name) }
     }
 
+    /// How to replace a workspace's host that was removed, for alerts.
+    static let chooseRunHostHint = "Choose another place under Workspace › Run Tasks and Terminals On."
+
     /// Why `host` can't take a task from this window, if it can't.
     func runHostProblem(_ host: TaskHost) -> String? {
         guard case .remote(let id, _) = host else { return nil }
@@ -63,9 +66,9 @@ extension WorkspaceWindowModel {
         return nil
     }
 
-    /// "nuc · Synced folder": where runs on `host` work.
+    /// "nuc · Synced copy": where runs on `host` work.
     func runPlace(on host: TaskHost) -> String {
-        "\(host.displayName) · \(host == .thisMac ? mainFolder?.lastPathComponent ?? "This window" : "Synced folder")"
+        "\(host.displayName) · \(host == .thisMac ? mainFolder?.lastPathComponent ?? "This window" : "Synced copy")"
     }
 
     /// Unsaved text of files inside the repository, by repository-relative path, as it would be saved.
@@ -202,7 +205,7 @@ struct RunOptionsSheet: View {
                 Picker("Task", selection: $options.taskLabel) {
                     ForEach(options.tasks, id: \.label) { Text($0.label).tag($0.label) }
                 }
-                Picker("Run on", selection: $options.host) {
+                Picker("Run task on", selection: $options.host) {
                     ForEach(options.window?.runHosts ?? [.thisMac], id: \.self) { Text($0.displayName).tag($0) }
                 }
             }
@@ -213,7 +216,7 @@ struct RunOptionsSheet: View {
                     .font(.caption).foregroundStyle(.secondary)
                 Spacer()
                 Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Run") { options.run() }
+                Button(options.host.title("Run")) { options.run() }
                     .keyboardShortcut(.defaultAction)
                     .disabled(options.problem != nil)
             }

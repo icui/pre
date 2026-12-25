@@ -70,7 +70,7 @@ struct RetrieveSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Retrieve Changes").font(.title2.bold())
-            Text("Synced folder · \(source.place) → \(root.lastPathComponent)")
+            Text("Synced copy · \(source.place) → \(root.lastPathComponent)")
             Picker("Result", selection: $state.run) {
                 Text("Current files").tag(ProcessRunID?.none)
                 ForEach(worktree.uses.filter { worktree.savedResults.contains($0.run) }.reversed(), id: \.run) { use in

@@ -308,7 +308,7 @@ extension IPadModel {
         guard case .remote(let hostID, _) = approval.host,
               let hostsModel = hosts, let hostSync,
               let profile = hostsModel.list.hosts.first(where: { $0.id == hostID }) else {
-            message = "\(approval.host.displayName) is no longer in Hosts. Choose another host to run “\(approval.task.label)”."
+            message = "\(approval.host.displayName) is no longer in Settings › Hosts. To run “\(approval.task.label)” on another host, choose the host with the location button, then the task in ⋯ › Tasks."
             return
         }
         let workspaceRoot = approval.workspaceRoot

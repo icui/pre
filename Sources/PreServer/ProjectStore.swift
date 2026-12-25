@@ -118,7 +118,7 @@ final class ProjectStore {
         }
         guard access(parent, W_OK | X_OK) == 0 else { return refuse("Your account can’t write in \(parent).") }
         if moving, let current, !Self.shareDisk(parent, current.path) {
-            return refuse("\(requested) is on another disk. A synced folder can only move within its own disk. To put it there, remove it and sync again.")
+            return refuse("\(requested) is on another disk. A synced copy can only move within its own disk. To put it there, remove it and sync again.")
         }
         if parent == path, (try? FileManager.default.contentsOfDirectory(atPath: path))?.isEmpty != true {
             return refuse("\(requested) already has files in it. Choose a new folder that’s only for syncing.", freeFolder(like: requested))
@@ -422,7 +422,7 @@ final class ProjectStore {
     func moveSyncedFolder(to requested: String, host: Identity<ExecutionHost>, in workspace: Identity<Workspace>) async throws -> SyncedFolder {
         try await mapped {
             let manager = try manager(workspace)
-            guard let record = manager.syncedFolder else { throw ServerFailure.git(message: "The synced folder is no longer there.") }
+            guard let record = manager.syncedFolder else { throw ServerFailure.git(message: "The synced copy is no longer there.") }
             if let problem = try await check(folder: requested, moving: true, for: workspace).problem {
                 throw ServerFailure.folderUnavailable(message: problem)
             }
@@ -430,7 +430,7 @@ final class ProjectStore {
             if path != record.path {
                 try FileManager.default.createDirectory(atPath: (path as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
                 do { try await manager.move(record.id, to: path) } catch ManagedWorktreeError.inUse {
-                    throw ServerFailure.folderUnavailable(message: "The synced folder is in use. Stop its tasks and close its terminals first.")
+                    throw ServerFailure.folderUnavailable(message: "The synced copy is in use. Stop its tasks and close its terminals first.")
                 }
                 if var metadata = metadata(workspace) {
                     metadata.folder = path

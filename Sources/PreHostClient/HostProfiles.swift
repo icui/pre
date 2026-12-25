@@ -52,8 +52,8 @@ public struct ExecutionHostProfile: Codable, Equatable, Identifiable, Sendable {
     }
 }
 
-/// This device's execution hosts and the one it runs on (`nil` is This Mac, or none on iPad), kept
-/// in `execution-hosts.json` beside the device's settings. Hosts are per device, never per repository.
+/// This device's execution hosts, kept in `execution-hosts.json` beside the device's settings.
+/// Which one a workspace uses is kept with the workspace's own choices, not here.
 public struct ExecutionHostList: Codable, Equatable, Sendable {
     public var hosts: [ExecutionHostProfile] = []
     /// Identifies this device to Pre Server when no workspace is involved (connection checks).

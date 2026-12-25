@@ -12,8 +12,8 @@
   "order" : 79.734375,
   "priority" : "normal",
   "schemaVersion" : 1,
-  "status" : "todo",
+  "status" : "done",
   "title" : "Make Hosts setup only and unify the wording",
-  "updatedAt" : "2026-12-25T05:59:04.351Z",
-  "updatedBy" : "agent:claude"
+  "updatedAt" : "2026-12-25T19:02:35.044Z",
+  "updatedBy" : "human"
 }

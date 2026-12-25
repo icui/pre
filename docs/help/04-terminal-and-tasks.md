@@ -20,16 +20,16 @@ With the on-device model on, a finished command or a closed shell gets a short t
 
 ### Terminals on a host
 
-The location button in the title bar sets where this workspace’s tasks and terminals run: **This Mac** or a host. With a host chosen, the sidebar’s **Terminal** entry shows its name and opens in the workspace’s [synced folder](10-execution-hosts.md#the-synced-folder) there, brought up to date with your saved files first. Its pane or popup opens right away and shows what the host is doing until the shell is ready; close the pane or dismiss the popup to cancel the launch and stop the update at its next step (a step the host has already started finishes). If the host can’t be reached, the pane says why and offers **Retry** (on the Mac, also **Open Local Terminal** and **Options…**). If the folder can’t be updated, the terminal still opens and says why. Right-click **Terminal** to switch under **Run Tasks and Terminals On** or choose **New Terminal with Options…**.
+The location button in the title bar sets where this workspace’s tasks and terminals run: **This Mac** or a host. With a host chosen, the sidebar’s **Terminal** entry shows its name and opens in the workspace’s [synced copy](10-execution-hosts.md#the-synced-copy) there, brought up to date with your saved files first. Its pane or popup opens right away and shows what the host is doing until the shell is ready; close the pane or dismiss the popup to cancel the launch and stop the update at its next step (a step the host has already started finishes). If the host can’t be reached, the pane says why and offers **Retry** (on the Mac, also **Open on This Mac** and **Options…**). If the folder can’t be updated, the terminal still opens and says why. Right-click **Terminal** to switch under **Run Tasks and Terminals On** or choose **New Terminal with Options…**.
 
 Choose **Workspace → New Terminal with Options…** (on iPad, **Workspace (⋯) → New Terminal…**) to override the destination for one shell and pick:
 
-- **Open on**: this Mac, or a host from **Settings → Hosts**. The iPad has no local shell, so it lists hosts only.
-- **Folder**: the current workspace on this Mac, or on a host the **Synced Folder** that tasks there use too. **Host Home** opens your home folder on the host; `cd` from there to work in the host’s own files, which don’t include your local edits. You can also **Reattach** to a shell that's still running there.
+- **Run terminal on**: **This Mac**, or a host from **Settings → Hosts**. The iPad has no local shell, so it lists hosts only.
+- **Folder**: the current workspace on **This Mac**, or on a host the **Synced Copy** that tasks there use too. **Host Home** opens your home folder on the host; `cd` from there to work in the host’s own files, which don’t include your local edits. You can also **Reattach** to a shell that's still running there.
 
 The first time, Pre asks before sending anything to that host.
 
-The header of a host terminal notes the host's name after the title (along with **Host folder** when the shell isn't in the synced folder, and the current remote path once you `cd` out of its starting folder). On the Mac, hover over the title for the shell's current folder and running command, or right-click the header or inside the terminal for **Copy Remote Path**. If the connection drops, a bar above the terminal says why and offers **Retry**; it goes away once you're reconnected. Saved files sync to the synced folder automatically while the host is connected (on the Mac, saving connects to the workspace's host if needed); choose **Synced Copy on** the host → **Update Host Copy** in the location button’s menu to refresh on demand.
+The header of a host terminal notes the host's name after the title (along with **Host folder** when the shell isn't in the synced copy, and the current remote path once you `cd` out of its starting folder). On the Mac, hover over the title for the shell's current folder and running command, or right-click the header or inside the terminal for **Copy Remote Path**. If the connection drops, a bar above the terminal says why and offers **Retry**; it goes away once you're reconnected. Saved files sync to the synced copy automatically while the host is connected (on the Mac, saving connects to the workspace's host if needed); choose **Synced Copy on** the host → **Update Synced Copy** in the location button’s menu to refresh on demand.
 
 - **The shell belongs to the host.** Closing the window, quitting Pre, sleep and a lost connection only detach. Pre reconnects and continues after the last output you saw. Nothing typed while disconnected is sent later. If the connection drops while you type, Pre says your last input may not have arrived and doesn't repeat it.
 - **Long output.** The host keeps the last 2 MB for reattaching. A bar above the terminal says so when earlier output is missing.
@@ -94,40 +94,42 @@ To run a task with one click, turn on **Run Task** by right-clicking the title b
 
 Closing a task’s pane with **×** or **⌘W** stops the task if it is running (asking first) and clears its output and problems; the task stays in the sidebar, ready to run again.
 
-In a task popup, **Run** and **Rerun** show output in place. **Edit Task** and **Show Problems** open over the task. Press ⌘W to return.
+When a task won’t run on **This Mac**, its run buttons name the host, such as **Run on nuc**. In a task popup, **Run** and **Rerun** show output in place. **Edit Task** and **Show Problems** open over the task. Press ⌘W to return.
 
 ## Where tasks and terminals run
 
 The location button in the title bar names where this workspace's tasks and terminals run. Click it to choose:
 
 - **This Mac** runs in your folder and works without Git.
-- **A host** runs in the workspace’s [synced folder](10-execution-hosts.md#the-synced-folder) there. Tasks and terminals share it.
+- **A host** runs in the workspace’s [synced copy](10-execution-hosts.md#the-synced-copy) there. Tasks and terminals share it.
 
 The same menu has:
 
 - **Retrieve Changed Files**, when the last sync found files changed on one of your hosts. The button shows a dot, even while you're on **This Mac**. Local tasks don't include those files until you retrieve them, and Pre doesn't check for newer changes until the next sync.
-- **Synced Copy on** the chosen host: when it was last updated, **Update Host Copy**, files that weren't sent, and moving or [removing the synced folder](10-execution-hosts.md#remove-the-synced-folder).
+- **Synced Copy on** the chosen host: when it was last updated, **Update Synced Copy**, files that weren't sent, and moving or [removing the synced copy](10-execution-hosts.md#remove-the-synced-copy).
 - **Add Host…**, which adds a host and chooses it for this workspace, and **Manage Hosts…**, which opens **Settings → Hosts**.
 
 The button marks where work runs, not whether the host is reachable right now, and shows progress while files are sent. In a narrow window it shows only its icon. To hide it, right-click the title bar and turn off **Execution Host**. The same choices are always under **Workspace → Run Tasks and Terminals On** and when you right-click **Terminal** in the sidebar.
 
-You can switch back and forth. Running tasks and open terminals stay where they started, and the synced folder is kept. Files you save while on **This Mac** aren't sent. When you switch back to a host you already sync to, Pre updates its synced folder in the background, or once it reconnects.
+You can switch back and forth. Running tasks and open terminals stay where they started, and the synced copy is kept. Files you save while on **This Mac** aren't sent. When you switch back to a host you already sync to, Pre updates its synced copy in the background, or once it reconnects.
 
 To use another host just once, choose **Workspace → Tasks → Run Task with Options…** or **Workspace → New Terminal with Options…**.
 
-The choice is remembered per workspace on this Mac only. Local Mac tasks and terminals continue to work offline.
+The choice is remembered per workspace on this Mac only. Work on **This Mac** needs no connection. Pre connects to a host when the workspace needs it, so you don’t have to open **Settings → Hosts** first.
 
-To change it for one run, choose **Run Task with Options…**. Pick the task and where it runs, check the destination shown, then click **Run**. Your workspace choice stays as it was.
+If you remove the chosen host, the button shows a warning and nothing runs until you choose again. Pre never switches to another place by itself. **Rerun** also stays with the host a task ran on; to run that task elsewhere, use **Run Task with Options…**.
+
+To change it for one run, choose **Run Task with Options…**. Pick the task and where to run it, check the destination shown, then click **Run** (**Run on** the host for a host). Your workspace choice stays as it was.
 
 ### Remote builds on a host
 
 When you run a task on a remote host (macOS or Linux):
 
 - **Trust review**: Pre shows the host and command before the first run, and asks again if the task definition changes or you pick a different host.
-- **Up to date first**: Pre brings the synced folder up to date with your saved files, staged changes and commits, then starts the task. The task’s pane or popup opens right away and shows the progress; **Stop** cancels the start and stops the update at its next step (a step the host has already started finishes). If the task can’t start, its output says why. Only files that differ are written, and ignored files stay, so build caches keep working. If the update fails or stops for a question, the task doesn't start. If a file changed both here and on the host, Pre asks first (see [Files changed on the host](10-execution-hosts.md#files-changed-on-the-host)). Saving and running again while a build is going can change files under it, as it does locally.
+- **Up to date first**: Pre brings the synced copy up to date with your saved files, staged changes and commits, then starts the task. The task’s pane or popup opens right away and shows the progress; **Stop** cancels the start and stops the update at its next step (a step the host has already started finishes). If the task can’t start, its output says why. Only files that differ are written, and ignored files stay, so build caches keep working. If the update fails or stops for a question, the task doesn't start. If a file changed both here and on the host, Pre asks first (see [Files changed on the host](10-execution-hosts.md#files-changed-on-the-host)). Saving and running again while a build is going can change files under it, as it does locally.
 - **New files**: Pre asks about files Git doesn't track yet before the task starts. Allow the ones it needs or skip them; skipped files aren't asked about again (see [What is sent](10-execution-hosts.md#what-is-sent)).
-- **Diagnostics and changed revisions**: Compiler paths from the synced folder map back to your local workspace in **Problems** and task output. If you edit a file locally after a build starts (including while disconnected), or if a diagnostic came from the host's own version of a file, Pre flags it and asks before jumping to a potentially shifted line.
-- **Disconnect, window close, and recovery**: Builds belong to the host and keep running if SSH drops, you close the window, or you quit Pre. Reopening the workspace reattaches to running builds and replays missed output without duplicating the run. Closing a running build's entry or clicking **Stop** cancels the remote process group. If Pre can’t confirm cancellation, choose **Keep** to try again later or **Remove from Pre** to forget the run on this device. The build may still be running on the host. **Rerun** brings the synced folder up to date again first. Generated files stay remote.
+- **Diagnostics and changed revisions**: Compiler paths from the synced copy map back to your local workspace in **Problems** and task output. If you edit a file locally after a build starts (including while disconnected), or if a diagnostic came from the host's own version of a file, Pre flags it and asks before jumping to a potentially shifted line.
+- **Disconnect, window close, and recovery**: Builds belong to the host and keep running if SSH drops, you close the window, or you quit Pre. Reopening the workspace reattaches to running builds and replays missed output without duplicating the run. Closing a running build's entry or clicking **Stop** cancels the remote process group. If Pre can’t confirm cancellation, choose **Keep** to try again later or **Remove from Pre** to forget the run on this device. The build may still be running on the host. **Rerun** brings the synced copy up to date again first. Generated files stay remote.
 
 ## Context menu
 
@@ -142,10 +144,10 @@ Right-click (or Control-click) on Mac—or touch and hold / secondary-click on i
 
 ## Choose a host on iPad
 
-The host button in the toolbar names the host this project’s tasks and terminals run on, or says **Choose Host**. When space is tight it shows only its icon. Tap it, then tap a host. Each project remembers its own host on this iPad. Running tasks and open terminals stay where they started.
+The location button in the toolbar names the host this project’s tasks and terminals run on, or says **Choose Host**. When space is tight it shows only its icon. Tap it, then tap a host. Each project remembers its own host on this iPad. Running tasks and open terminals stay where they started. If you remove the chosen host, the button says **Choose Host** again, and nothing runs until you do.
 
 - **Retrieve Changed Files** appears, and the button shows a dot, when the last sync found files changed on one of your hosts, even one you haven’t chosen.
-- **Synced Copy on** the host has **Update Host Copy**, files not sent, and moving or removing the [synced folder](10-execution-hosts.md#the-synced-folder).
+- **Synced Copy on** the host has **Update Synced Copy**, files not sent, and moving or removing the [synced copy](10-execution-hosts.md#the-synced-copy).
 - **Pause Syncing** stops sending saves until you turn it off.
 - **Add Host…** adds a host, chooses it for this project and opens **Settings → Hosts**, where you trust its key. **Manage Hosts…** opens **Settings → Hosts** directly.
 
@@ -157,11 +159,11 @@ The iPad reads the same tasks as the Mac: the project's `.pre/tasks.json` and ta
 
 For one-tap access, turn on **Settings → General → Show Run Task Button**. Use the arrow to select a task, then tap ▶ to run it. The button changes to **Stop** during a run. Pre remembers your selection per project, including tasks run from elsewhere. With no tasks, **Configure Task** opens the workspace tasks file.
 
-Tasks run on the project’s host, never on the iPad itself. With no host chosen, the task’s pane shows **Choose Host**. The first run of a task shows its command, the host and the folder; tap **Run Task** to approve. The approval covers that task in this project on that host, and Pre asks again when the task changes or you pick another host.
+Tasks run on the project’s host, never on the iPad itself. With no host chosen, the task’s pane shows **Choose Host**. The first run of a task shows its command, the host and the folder; tap **Run on** the host to approve. The approval covers that task in this project on that host, and Pre asks again when the task changes or you pick another host.
 
-A task's pane shows its status, command, host and folder, **Stop** while it runs and **Rerun** after. **Rerun** uses the host the task last ran on, even if you have since chosen another, and stays dimmed while the new run is being sent. To remove a detected task’s run, touch and hold its sidebar row and choose **Close Build**; Pre asks first if it is still running. Tap a line with a `path:line` location, or a problem below the output, to open the file at that line. Remote compiler paths map back to your local project, and diagnostics for files edited after the build started are flagged as **Changed since run** and confirm before jumping. **Problems** lists every reported error and warning by file. The same 2 MB output and 1,000-problem limits apply.
+A task's pane shows its status, command, host and folder, **Stop** while it runs and **Rerun** after. **Rerun** uses the host the task last ran on, even if you have since chosen another. If that host was removed, choose another and start the task from **⋯ → Tasks**. The button stays dimmed while the new run is being sent. To remove a detected task’s run, touch and hold its sidebar row and choose **Close Build**; Pre asks first if it is still running. Tap a line with a `path:line` location, or a problem below the output, to open the file at that line. Remote compiler paths map back to your local project, and diagnostics for files edited after the build started are flagged as **Changed since run** and confirm before jumping. **Problems** lists every reported error and warning by file. The same 2 MB output and 1,000-problem limits apply.
 
-When a host is chosen, tasks run in the project's [synced folder](10-execution-hosts.md#the-synced-folder) there, updated first. Pre asks before it sends unsaved edits or new files. Generated files stay on the host. Without a host (or while offline), local editing and Git remain available.
+When a host is chosen, tasks run in the project's [synced copy](10-execution-hosts.md#the-synced-copy) there, updated first. Pre asks before it sends unsaved edits or new files. Generated files stay on the host. Without a host (or while offline), local editing and Git remain available.
 
 ## Review changes on Mac
 

@@ -641,7 +641,7 @@ final class PreTerminalView: LocalProcessTerminalView {
             if run.isRunning {
                 menu.addItem(ActionMenuItem("Stop Task") { model.stopTaskRun(id) })
             } else {
-                menu.addItem(ActionMenuItem("Rerun Task") { model.rerunTaskRun(id) })
+                menu.addItem(ActionMenuItem(run.host.title("Rerun Task")) { model.rerunTaskRun(id) })
             }
             if run.problemCount > 0 {
                 menu.addItem(ActionMenuItem("Show Problems") { model.showProblems() })

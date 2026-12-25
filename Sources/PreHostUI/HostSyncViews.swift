@@ -41,7 +41,7 @@ private struct HostSyncReviewPresenter: ViewModifier {
             }
             .background {
                 Color.clear
-                    .alert("Remove the Synced Folder on \(sync.removal?.host.name ?? "the Host")?",
+                    .alert("Remove the Synced Copy on \(sync.removal?.host.name ?? "the Host")?",
                            isPresented: Binding(get: { sync.removal != nil }, set: { if !$0 { sync.removal = nil } }), presenting: sync.removal) { removal in
                         Button(removal.folder.isDisposable ? "Remove" : "Remove Anyway", role: .destructive) { Task { await sync.confirm(removal) } }
                         Button("Cancel", role: .cancel) {}.keyboardShortcut(.defaultAction)
@@ -49,13 +49,13 @@ private struct HostSyncReviewPresenter: ViewModifier {
             }
             .background {
                 Color.clear
-                    .alert("Couldn’t Remove the Synced Folder", isPresented: Binding(get: { sync.removalProblem != nil }, set: { if !$0 { sync.removalProblem = nil } })) {
+                    .alert("Couldn’t Remove the Synced Copy", isPresented: Binding(get: { sync.removalProblem != nil }, set: { if !$0 { sync.removalProblem = nil } })) {
                         Button("OK") {}
                     } message: { Text(sync.removalProblem ?? "") }
             }
             .background {
                 Color.clear
-                    .alert("Couldn’t Move the Synced Folder", isPresented: Binding(get: { sync.moveProblem != nil }, set: { if !$0 { sync.moveProblem = nil } })) {
+                    .alert("Couldn’t Move the Synced Copy", isPresented: Binding(get: { sync.moveProblem != nil }, set: { if !$0 { sync.moveProblem = nil } })) {
                         Button("OK") {}
                     } message: { Text(sync.moveProblem ?? "") }
             }
@@ -110,7 +110,7 @@ struct HostSyncReviewSheet: View {
         case .approve(let preview, _): "Keep \(preview.root.lastPathComponent) Synced to \(review.host)?"
         case .files: "New Files Not Sent to \(review.host)"
         case .hostChanges: "Files Changed on \(review.host)"
-        case .move: "Move the Synced Folder on \(review.host)"
+        case .move: "Move the Synced Copy on \(review.host)"
         }
     }
 
@@ -131,7 +131,7 @@ struct HostSyncReviewSheet: View {
     }
 
     private func replaceTitle(_ changes: HostChanges) -> String {
-        if review.replacesEverything { return "Replace Host Copy with Local" }
+        if review.replacesEverything { return "Replace Synced Copy with Local" }
         return review.selected.count > 1 ? "Replace \(review.selected.count) Files with Local" : "Replace with Local"
     }
 
@@ -149,7 +149,7 @@ struct HostSyncReviewSheet: View {
         case .approve(let preview, let summary): approval(preview, summary)
         case .move(let path, _): move(from: path)
         case .files(let files):
-            text(review.task.map { "“\($0)” won’t see these files unless you allow them. Selected files keep syncing as they change. You can allow skipped files later from the host menu." }
+            text(review.task.map { "“\($0)” won’t see these files unless you allow them. Selected files keep syncing as they change. You can allow skipped files later under Synced Copy on \(review.host) in the location button’s menu." }
                  ?? "Allowed files are sent from now on, as they change.")
             FilePicks(review: review, files: files)
         case .hostChanges(let changes, let path, let isPaused):
@@ -162,7 +162,7 @@ struct HostSyncReviewSheet: View {
             }
             if changes.count > changes.files.count { text("And \(changes.count - changes.files.count) more. Selecting every file listed includes them.") }
             text(changes.needsWholeReplacement
-                 ? "Replacing makes the host’s copy match this device. The host’s edits, new files and any unbranched commits are lost. Ignored files stay, except where this device sends a file with the same path."
+                 ? "Replacing makes the synced copy match this device. The host’s edits, new files and any unbranched commits are lost. Ignored files stay, except where this device sends a file with the same path."
                  : "Retrieve Changes brings the host’s versions here. Replacing the selected files discards the host’s versions; files that aren’t on this device are deleted there.")
             Text(path).font(.caption.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
         }
@@ -178,7 +178,7 @@ struct HostSyncReviewSheet: View {
     }
 
     @ViewBuilder private func approval(_ preview: GitTransfer.Preview, _ summary: GitTransfer.Summary) -> some View {
-        text("Tasks and terminals on \(review.host) use a folder there that follows your saved files. Pre updates it as you save while connected, before each task and when you open a terminal, without asking again. "
+        text("Tasks and terminals on \(review.host) run in a synced copy: a folder there that follows your saved files. Pre updates it as you save while connected, before each task and when you open a terminal, without asking again. "
              + "Changes made on the host never come back by themselves.")
         folderChoice
         text(history(preview, summary) + " Tracked changes, staged files and future commits sync automatically, even if they contain secrets. Ignored untracked files and .pre stay private. Your branches, index and remotes stay as they are.")
@@ -191,15 +191,9 @@ struct HostSyncReviewSheet: View {
         }
     }
 
-    #if os(iOS)
-    private static let settingsPlace = "Hosts"
-    #else
-    private static let settingsPlace = "Settings › Hosts"
-    #endif
-
     private var folderTitle: String {
         if case .move = review.kind { return "Move to" }
-        return review.asksForLocation ? "Keep synced folders on \(review.host) in" : "Folder on \(review.host)"
+        return review.asksForLocation ? "Keep synced copies on \(review.host) in" : "Folder on \(review.host)"
     }
 
     private var folderChoice: some View {
@@ -207,7 +201,7 @@ struct HostSyncReviewSheet: View {
             Text(folderTitle).fontWeight(.medium)
             folderField("Folder", $review.folder, prompt: "~/synced", id: "PreSyncedFolderField")
             if review.asksForLocation {
-                text("Every project you sync to \(review.host) gets a folder here. You can change it in \(Self.settingsPlace).")
+                text("Every project you sync to \(review.host) gets a folder here. You can change it in Settings › Hosts.")
                 Text("Folder name").fontWeight(.medium).padding(.top, 6)
                 folderField("Folder name", $review.folderName, prompt: "", id: "PreSyncedFolderNameField")
                 if let folder = review.chosenFolder { text("Syncs to \(folder) on \(review.host).") }
@@ -357,7 +351,7 @@ private func listHeight(_ count: Int) -> CGFloat {
     #endif
 }
 
-/// The host menu's sync items: how the synced folder stands, Update Host Copy and files held back.
+/// The host menu's sync items: how the synced folder stands, Update Synced Copy and files held back.
 public struct HostSyncMenu: View {
     @ObservedObject var sync: HostSync
     let root: URL
@@ -387,7 +381,7 @@ public struct HostSyncMenu: View {
 
     @ViewBuilder private func items(_ record: HostSyncRecord, busy: String?) -> some View {
         Text(busy ?? Self.state(record))
-        Button(record.pending == nil ? "Update Host Copy" : "Review and Update Host Copy…", action: syncNow).disabled(busy != nil)
+        Button(record.pending == nil ? "Update Synced Copy" : "Review and Update Synced Copy…", action: syncNow).disabled(busy != nil)
         if record.synced != nil, !(omitsKnownChanges && record.changes != nil) {
             Button(Self.retrieveTitle(record)) { Task { await sync.retrieve(root, from: host, showChanges: showChanges) } }.disabled(busy != nil)
         }
@@ -395,8 +389,8 @@ public struct HostSyncMenu: View {
             Button(record.held.count == 1 ? "1 File Not Sent…" : "\(record.held.count) Files Not Sent…", action: reviewFiles).disabled(busy != nil)
         }
         if record.synced != nil {
-            Button("Move Synced Folder…") { Task { await sync.move(root, on: host) } }.disabled(busy != nil)
-            Button("Remove Synced Folder…", role: .destructive) { Task { await sync.askToRemove(root, from: host) } }.disabled(busy != nil)
+            Button("Move Synced Copy…") { Task { await sync.move(root, on: host) } }.disabled(busy != nil)
+            Button("Remove Synced Copy…", role: .destructive) { Task { await sync.askToRemove(root, from: host) } }.disabled(busy != nil)
         }
     }
 
@@ -412,9 +406,9 @@ public struct HostSyncMenu: View {
 
     public static func state(_ record: HostSyncRecord) -> String {
         if let pending = record.pending { return pending }
-        guard let synced = record.synced else { return "Synced folder: not synced yet" }
+        guard let synced = record.synced else { return "Synced copy: not synced yet" }
         let time = Calendar.current.isDateInToday(synced) ? synced.formatted(date: .omitted, time: .shortened)
             : synced.formatted(date: .abbreviated, time: .shortened)
-        return record.pausesSaves == true ? "Syncing paused, last updated \(time)" : "Synced folder: updated \(time)"
+        return record.pausesSaves == true ? "Syncing paused, last updated \(time)" : "Synced copy: updated \(time)"
     }
 }

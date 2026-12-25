@@ -1,0 +1,13 @@
+{
+  "archived" : false,
+  "body" : "This review found no issues that matter, so I changed nothing. It also confirmed from the code that the corrected conflict notice now points to the right menu on both Mac and iPad.\n\nStep 57 is ready for you to commit. Both reviews only read the code, so these checks are still open:\n\n- **iPad with a real host:**\n  - Connect, disconnect and remove it in Hosts.\n  - Relaunch with it chosen and check that it connects by itself.\n  - Remove it while it's chosen, then try New Terminal.\n- **Conflict notice:** edit the same file here and on the host, then open a terminal there. The notice should lead you to **Retrieve 1 Changed File from** the host. Rebuild the app first, because the current Pre Dev and iPad bundles were built before that fix.\n\nThe plan still shows step 57 as \"started\". I can commit it or propose marking it done if you'd like.",
+  "createdAt" : "2026-12-25T19:02:35.044Z",
+  "id" : "2026-12-25-5",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+    "57"
+  ],
+  "title" : "Make Hosts setup only and unify the wording",
+  "updatedAt" : "2026-12-25T19:02:35.044Z",
+  "updatedBy" : "human"
+}

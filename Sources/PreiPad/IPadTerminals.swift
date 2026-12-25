@@ -343,7 +343,7 @@ extension IPadModel {
 
     func newHostTerminal(like record: HostTerminalRecord, remotePath: String) {
         guard let host = hosts?.list.hosts.first(where: { $0.id == record.hostID }) else {
-            message = "\(record.hostName) is no longer in Hosts."
+            message = "\(record.hostName) is no longer in Settings › Hosts."
             return
         }
         newHostTerminal(on: host, directory: record.place == .hostFolder ? remotePath : nil)
@@ -379,7 +379,7 @@ extension IPadModel {
     private func connectStartingTerminal(_ id: SmartEntry.ID, undo: (before: MainAreaState, after: MainAreaState)? = nil) {
         guard let root = workspace?.root, let hosts, let hostSync, let start = terminals.session(id)?.starting else { return }
         guard let host = hosts.list.hosts.first(where: { $0.id == start.hostID }) else {
-            terminals.setFailure("\(start.hostName) is no longer in Hosts.", for: id)
+            terminals.setFailure("\(start.hostName) is no longer in Settings › Hosts.", for: id)
             return
         }
         Task {

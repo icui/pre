@@ -310,7 +310,7 @@ extension WorkspaceWindowModel {
     private func offerToRemoveSyncedFolders(of worktree: GitWorktree, project: Identity<Workspace>, on hosts: [ExecutionHostProfile]) {
         let names = hosts.map(\.name).joined(separator: ", ")
         confirmDestructive(
-            message: "Also remove the synced folder of “\(worktree.name)” on \(names)?",
+            message: "Also remove the synced copy of “\(worktree.name)” on \(names)?",
             information: "It was kept in step with the worktree you removed. It’s kept if something is running in it or files were changed there.",
             confirmTitle: "Remove"
         ) { [weak self] in
@@ -322,7 +322,7 @@ extension WorkspaceWindowModel {
                         kept.append("\(host.name): \(error.localizedDescription)")
                     }
                 }
-                if !kept.isEmpty { self.presentRunError(title: "The Synced Folder Was Kept", message: kept.joined(separator: "\n")) }
+                if !kept.isEmpty { self.presentRunError(title: "The Synced Copy Was Kept", message: kept.joined(separator: "\n")) }
             }
         }
     }

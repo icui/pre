@@ -136,7 +136,7 @@ struct MainArea: View {
             HostTerminalStartingView(start, sync: model.hostSync) {
                 Button("Retry") { model.retryStartingTerminal(entry.id) }
                     .buttonStyle(.borderedProminent)
-                Button("Open Local Terminal") { model.openLocalTerminal(insteadOf: entry.id) }
+                Button("Open on This Mac") { model.openLocalTerminal(insteadOf: entry.id) }
                 Button("Options…") { model.showTerminalOptions() }
             }
         } else if let entry, entry.id == SmartEntry.chatLauncherID {

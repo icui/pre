@@ -961,6 +961,11 @@ public enum TaskHost: Hashable, Codable, Sendable {
         }
     }
 
+    /// `verb`, naming the host when work runs on one: "Run", or "Run on nuc".
+    public func title(_ verb: String) -> String {
+        self == .thisMac ? verb : "\(verb) on \(displayName)"
+    }
+
     public var hostID: UUID? {
         if case .remote(let id, _) = self { id } else { nil }
     }

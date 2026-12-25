@@ -16,16 +16,16 @@ To find a setting in your own words, press **⌘L**, type something like “make
 - **Intelligence** (**Settings → General → Intelligence**): turn the **On-Device Model** on or off, choose whether it predicts intent while you type and auto-generates commit messages, and pick **Draft Pull Requests With** (the on-device model or an agent CLI).
 - **Agents, Profiles, Skills, and Voice**: configure default provider, permission level, and **Auto-Archive Minimized Chats** plus per-provider models, reasoning effort, advanced CLI options, and usage under **Settings → Agents**; manage folder-based account profiles under **Profiles**; inspect or open skill folders under **Skills**; and adjust Voice Mode under **Voice**. Click **Advanced** to show or hide the selected provider’s CLI options, including ones you’ve customized.
 - **Shell Command** (**Settings → Environment**): **Add to PATH** links the `pre` command into `/usr/local/bin` so a terminal can open files and folders in Pre; **Remove** deletes the link. See *Folders and panes › Open from a terminal*.
-- **Hosts** (**Settings → Hosts**): add SSH hosts, connect to them and check their keys. See *Execution hosts*.
+- **Hosts** (**Settings → Hosts**): add, connect to and remove SSH hosts, and check their keys. Each workspace chooses where it runs with the location button, not here. See *Execution hosts*.
 - **Diagnostics**: if a settings file contains an unknown key or invalid value, Pre ignores that entry and reports it in **Problems** and under **Settings → General → Settings Diagnostics**.
 
 ## On iPad
 
 Tap **Settings…** in **Workspace (⋯)**. The layout and category names match the Mac, with the categories the iPad uses. Changes apply to every project on this iPad.
 
-- **General**: where utilities and command bar items open, and whether the toolbar shows the host button.
+- **General**: where utilities and command bar items open, and whether the toolbar shows the location button.
 - **Editor**: **Diff Layout**.
-- **Hosts**: your execution hosts, then **This iPad's SSH Key**. **Hosts…** in **Home** and **Manage Hosts…** in the host button’s menu open it directly. See *Execution hosts › On iPad*.
+- **Hosts**: your execution hosts, then **This iPad's SSH Key**. **Hosts…** in **Home** and **Manage Hosts…** in the location button’s menu open it directly. See *Execution hosts › On iPad*.
 - **Git**: the author name and email for your commits, and saved credentials. **This iPad's SSH Key** jumps to the key in **Hosts**.
 
 ## Sidebar

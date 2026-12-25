@@ -1,6 +1,6 @@
 # Execution hosts
 
-An execution host is a Mac or Linux computer you reach over SSH where Pre can run work. Your files stay on this Mac; Pre never browses or edits the host's files. Manage hosts in **Settings → Hosts**. Hosts belong to this Mac, so they work with no folder open.
+An execution host is a Mac or Linux computer you reach over SSH where Pre can run work. Your files stay on this Mac; Pre never browses or edits the host's files. **Settings → Hosts** is where you add, connect, disconnect and remove hosts. Each workspace picks where its tasks and terminals run with the [location button](04-terminal-and-tasks.md#where-tasks-and-terminals-run) in its title bar. Hosts belong to this Mac, so they work with no folder open.
 
 ## Add a host
 
@@ -17,7 +17,9 @@ Pre connects when a workspace needs the host. To check a host yourself, click **
 - **Host key**: the fingerprints Pre checks the host against.
 - **Pre Server**: its version, platform, release and what it can run.
 
-Connecting doesn't change where anything runs. Chats still run on this Mac for now. To work on a host yourself, open a [terminal there](04-terminal-and-tasks.md#terminals-on-a-host). Each workspace picks where its tasks and terminals run with the [location button](04-terminal-and-tasks.md#where-tasks-and-terminals-run) in its title bar.
+Connecting doesn't change where anything runs. Chats still run on this Mac for now. To work on a host yourself, open a [terminal there](04-terminal-and-tasks.md#terminals-on-a-host).
+
+**Disconnect** closes the connection; tasks and terminals keep running on the host. **Remove** takes the host off this Mac’s list and leaves its files alone. A workspace that used it asks you to choose again and never switches by itself.
 
 ## Host keys
 
@@ -43,7 +45,7 @@ Losing a connection never affects editing.
 
 ## On iPad
 
-Tap **Hosts…** in **Home** or **Workspace (⋯)**, or **Manage Hosts…** in the host button’s menu, to open **Settings → Hosts**. You don’t need an open project. Execution hosts on iPad work the same way, with these differences from the Mac:
+Tap **Hosts…** in **Home** or **Workspace (⋯)**, or **Manage Hosts…** in the location button’s menu, to open **Settings → Hosts**. You don’t need an open project. Execution hosts on iPad work the same way, with these differences from the Mac:
 
 - **This iPad's SSH Key** is made on the iPad the first time you open **Settings → Hosts**, below the host list, and stays in its Keychain; it is never copied, synced or backed up to another device. Tap **Copy Public Key** and add the line to `~/.ssh/authorized_keys` on each host, for example from a Mac:
 
@@ -54,26 +56,26 @@ Tap **Hosts…** in **Home** or **Workspace (⋯)**, or **Manage Hosts…** in t
 - **Add Host…** asks for a host, user and port. The iPad has no SSH configuration, agent or jump hosts, so a Mac's SSH aliases don't carry over; enter the host name or address the alias points to (`ssh -G alias` on the Mac shows it). A host behind a jump host can't be reached from the iPad yet.
 - Host keys are checked only against the keys you trusted on the iPad. The first connection shows **Show Host Key…** and **Trust and Connect**, as on the Mac. If the host sends no key within 10 seconds, tap **Show Host Key…** to retry. Closing Settings cancels the lookup.
 - The host must offer an Ed25519 or ECDSA host key and AES-GCM encryption, which current OpenSSH servers do by default. RSA keys aren't supported on iPad.
-- Adding or connecting to a host doesn’t choose it. Each project has its own choice, made with the [host button](04-terminal-and-tasks.md#choose-a-host-on-ipad) in its toolbar. The iPad has no local execution.
+- Adding or connecting to a host doesn’t choose it. Each project has its own choice, made with the [location button](04-terminal-and-tasks.md#choose-a-host-on-ipad) in its toolbar. The iPad has no local execution.
 - Connections retry when Pre comes back to the foreground. Terminals detach while Pre is in the background and reattach when you return.
 
-## The synced folder
+## The synced copy
 
 Syncing goes one way, from this device to the host. Use [**Retrieve Changes…**](05-git.md#retrieve-changes) to bring host edits back.
 
-Each workspace gets one folder per host that follows your files. Tasks and terminals there share it. Pre brings it up to date as you save while connected (combining rapid saves, waiting quietly while offline and sending the current state once on reconnect; on the Mac, saving connects to the workspace's host if needed), before each task, when you open a terminal, and when you choose **Synced Copy on** the host → **Update Host Copy** in the location button’s menu. It updates files under shells that are already open, writes only what differs and leaves ignored files such as build caches alone. If another Git command holds a lock in the synced folder, Pre retries briefly and marks sync pending in the host menu if it is still busy.
+Each workspace gets a synced copy on each host it uses: one folder there that follows your files. Tasks and terminals there share it. Pre brings it up to date as you save while connected (combining rapid saves, waiting quietly while offline and sending the current state once on reconnect; on the Mac, saving connects to the workspace's host if needed), before each task, when you open a terminal, and when you choose **Synced Copy on** the host → **Update Synced Copy** in the location button’s menu. It updates files under shells that are already open, writes only what differs and leaves ignored files such as build caches alone. If another Git command holds a lock in the synced copy, Pre retries briefly and marks sync pending under **Synced Copy on** the host if it is still busy.
 
 The first time, Pre shows what goes to that host and asks. After that it doesn't ask again for this workspace and host.
 
 ### Pause syncing on iPad
 
-Turn on **Pause Syncing** in the host button’s menu to keep saves on the iPad, for example while a build is using the folder. It applies to this project on this host until you turn it off, and then Pre sends your files as they are. Tasks, new terminals and **Update Host Copy** still update the folder while syncing is paused.
+Turn on **Pause Syncing** in the location button’s menu to keep saves on the iPad, for example while a build is using the folder. It applies to this project on this host until you turn it off, and then Pre sends your files as they are. Tasks, new terminals and **Update Synced Copy** still update the folder while syncing is paused.
 
-### Choose where synced folders go
+### Choose where synced copies go
 
-The first time you sync to a host, Pre asks where to keep synced folders there, for example `~/synced`, where `~` is your home folder on that host. If another host already has a location, Pre fills it in as a suggestion. Each project gets its own folder inside: `~/synced/app`. A worktree's folder also starts with the project's name, such as `~/synced/app-topic`. You can change this project's **Folder name** in the same question.
+The first time you sync to a host, Pre asks where to keep synced copies there, for example `~/synced`, where `~` is your home folder on that host. If another host already has a location, Pre fills it in as a suggestion. Each project gets its own folder inside: `~/synced/app`. A worktree's folder also starts with the project's name, such as `~/synced/app-topic`. You can change this project's **Folder name** in the same question.
 
-To change a host's location, edit **Synced folders** under that host in **Settings → Hosts**. Projects you already sync stay where they are until you [move them](#move-the-synced-folder).
+To change a host's location, edit **Synced copies** under that host in **Settings → Hosts**. Projects you already sync stay where they are until you [move them](#move-the-synced-copy).
 
 For later projects on that host the question shows the folder Pre will use. Edit it to put that project somewhere else.
 
@@ -83,7 +85,7 @@ For later projects on that host the question shows the folder Pre will use. Edit
 
 Changes made on the host never come back by themselves, and Pre never writes over them without asking.
 
-- **Changed only on the host**: the file stays as it is there, staged or not, while your other files sync. The host menu shows how many the last sync found, as **Retrieve 3 Changed Files…**.
+- **Changed only on the host**: the file stays as it is there, staged or not, while your other files sync. The location button’s menu shows how many the last sync found, as **Retrieve 3 Changed Files…**.
 - **Changed here and on the host**: neither version is replaced. A terminal says so when it opens. A task asks first: run with the host's versions, or select files to replace. If you commit or switch branches here before you settle it, the whole folder waits.
 - **A commit, branch switch or unfinished merge on the host**: nothing syncs until you replace the host's copy.
 
@@ -91,18 +93,18 @@ To settle them:
 
 - **Retrieve Changes…** brings the host's versions here (see [Retrieve Changes](05-git.md#retrieve-changes)). Those files then count as synced.
 - **Replace with Local…** in the Retrieve Changes sheet lists the files changed on the host. **Replace with Local** there discards the host's version of the selected files. A file that isn't on this device is deleted there.
-- **Replace Host Copy with Local** discards all the host's edits, new files and unbranched commits. Ignored files stay, except where this device sends a file with the same path.
+- **Replace Synced Copy with Local** discards all the host's edits, new files and unbranched commits. Ignored files stay, except where this device sends a file with the same path.
 
 A terminal still opens while sync is paused, in the folder as it is.
 
 ### What is sent
 
-Approving sync for a workspace and host covers its synced folder.
+Approving sync for a workspace and host covers its synced copy.
 
 - **Git history** includes all commits reachable from HEAD, including unpushed commits and files deleted later. The host receives any secrets in that history without a separate prompt.
 - **Tracked changes and staged files** sync automatically. Staging a skipped file such as `.env` includes it in the next transfer.
-- **Unsaved edits**: only when you choose them for a run. Saving other files in the background leaves an uploaded unsaved buffer alone on the host, even after you reopen Pre. Saving that file, or the next **Update Host Copy** or run without unsaved edits, updates it to the saved version if the host still matches.
-- **Untracked files** wait for your choice. A task asks before it starts. **Select All** leaves likely secrets such as `.env` and `*.pem` for you to select individually. Allowed files keep syncing as they change. To allow a skipped file later, open **Files Not Sent…** in the host menu.
+- **Unsaved edits**: only when you choose them for a run. Saving other files in the background leaves an uploaded unsaved buffer alone on the host, even after you reopen Pre. Saving that file, or the next **Update Synced Copy** or run without unsaved edits, updates it to the saved version if the host still matches.
+- **Untracked files** wait for your choice. A task asks before it starts. **Select All** leaves likely secrets such as `.env` and `*.pem` for you to select individually. Allowed files keep syncing as they change. To allow a skipped file later, open **Files Not Sent…** under **Synced Copy on** the host in the location button’s menu.
 
 If an outgoing commit contains a `.pre` file, Pre blocks the transfer and shows the path and commit. Deleting the file in a later commit still leaves it in history.
 
@@ -114,19 +116,19 @@ Pre refuses, with the reason, a repository it can't send faithfully: unresolved 
 
 ### On the host
 
-- `~/synced/app/` is the synced folder, in the place you chose. It stays until you remove it.
+- `~/synced/app/` is the synced copy, in the place you chose. It stays until you remove it.
 - `~/.pre/projects/` holds the Git data behind them. Leave it alone. A version nothing uses is removed after a week.
 
-The folder is a detached, locked checkout, so your branch names stay free. If you delete the synced folder, the next sync makes it again.
+The folder is a detached, locked checkout, so your branch names stay free. If you delete the synced copy, the next sync makes it again.
 
-### Move the synced folder
+### Move the synced copy
 
-Choose **Synced Copy on** the host → **Move Synced Folder…** in the location button’s menu, enter the new folder and choose **Move**. Pre suggests a place in the host's current **Synced folders** location. Everything in the folder goes along, including edits made on the host and build caches, and nothing is sent again. Some build tools remember full paths and may need a clean build afterwards.
+Choose **Synced Copy on** the host → **Move Synced Copy…** in the location button’s menu, enter the new folder and choose **Move**. Pre suggests a place in the host's current **Synced copies** location. Everything in the folder goes along, including edits made on the host and build caches, and nothing is sent again. Some build tools remember full paths and may need a clean build afterwards.
 
-Stop the folder's tasks and close its terminals first. The new place must be on the same disk. To use another disk, [retrieve any changes](05-git.md#retrieve-changes) you want to keep, remove the synced folder and sync again.
+Stop the folder's tasks and close its terminals first. The new place must be on the same disk. To use another disk, [retrieve any changes](05-git.md#retrieve-changes) you want to keep, remove the synced copy and sync again.
 
-### Remove the synced folder
+### Remove the synced copy
 
-Choose **Synced Copy on** the host → **Remove Synced Folder…** in the location button’s menu. Pre deletes the folder on the host after you confirm, and warns you if files were changed there. Your files here don't change.
+Choose **Synced Copy on** the host → **Remove Synced Copy…** in the location button’s menu. Pre deletes the folder on the host after you confirm, and warns you if files were changed there. Your files here don't change.
 
 A folder in use can't be removed. Stop its tasks and close its terminals first. The next task or terminal asks where to put the folder and makes it again, without the build caches.

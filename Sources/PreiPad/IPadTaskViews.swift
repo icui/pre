@@ -57,7 +57,7 @@ struct TaskToolbarControl: View {
                         Text(active?.task.label ?? task.label).lineLimit(1).frame(maxWidth: 110)
                     }
                 }
-                .accessibilityLabel(active.map { "Stop " + $0.task.label } ?? "Run " + task.label)
+                .accessibilityLabel(active.map { "Stop " + $0.task.label } ?? (model.taskHost?.title("Run \(task.label)") ?? "Run \(task.label)"))
                 Menu {
                     TaskMenuItems(selectOnly: true)
                 } label: {
@@ -151,7 +151,7 @@ struct IPadTaskView: View {
             if model.startingRemoteRuns[run.id] != nil {
                 Label("Starting", systemImage: "circle.dotted").foregroundStyle(.paneSecondary)
             } else {
-                status(run.state)
+                status(run.state).fixedSize()
             }
             VStack(alignment: .leading, spacing: 2) {
                 Text(run.resolvedCommand)
@@ -171,9 +171,15 @@ struct IPadTaskView: View {
                 Button("Stop", systemImage: "stop.fill") { model.stopTask(run.id) }
                     .accessibilityIdentifier("PreTaskStop")
             } else {
-                Button("Rerun", systemImage: "arrow.clockwise") { model.rerunTask(run.id) }
-                    .disabled(model.startingRemoteReruns.contains(run.id))
-                    .accessibilityIdentifier("PreTaskRerun")
+                // A narrow pane has room only for the verb; the host is named beside it.
+                ViewThatFits(in: .horizontal) {
+                    ForEach([run.host.title("Rerun"), "Rerun"], id: \.self) { title in
+                        Button(title, systemImage: "arrow.clockwise") { model.rerunTask(run.id) }.fixedSize()
+                    }
+                }
+                .disabled(model.startingRemoteReruns.contains(run.id))
+                .accessibilityLabel(run.host.title("Rerun"))
+                .accessibilityIdentifier("PreTaskRerun")
             }
         }
         .buttonStyle(.bordered)
@@ -307,7 +313,7 @@ struct IPadTaskView: View {
                 .multilineTextAlignment(.center)
                 .textSelection(.enabled)
             if let host {
-                Button { model.runTask(task) } label: { Label("Run on \(host.displayName)", systemImage: "play.fill") }
+                Button { model.runTask(task) } label: { Label(host.title("Run"), systemImage: "play.fill") }
                     .buttonStyle(.borderedProminent)
                     .accessibilityIdentifier("PreTaskRun")
             } else {
@@ -562,7 +568,7 @@ struct IPadTaskPromptModifier: ViewModifier {
                       presenting: model.taskPrompt) { prompt in
             switch prompt {
             case .approve(let approval):
-                Button("Run Task") { model.approve(approval) }
+                Button(approval.host.title("Run")) { model.approve(approval) }
                 Button("Cancel", role: .cancel) {}
             case .includeDrafts(let approval, _):
                 Button("Include Unsaved Changes") { model.confirmDrafts(approval, include: true) }
