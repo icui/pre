@@ -5,7 +5,7 @@ Pre uses Apple’s Foundation Model (AFM) locally on your Mac to suggest actions
 | Feature | Where it appears | Example |
 | --- | --- | --- |
 | **Action preview** | `⌘L` + `Tab` | “run the test suite” → runs your test task |
-| **User Guide Q&A** | `⌘L` | “How do I use worktrees in Pre?” → short answer + topic link |
+| **Pre Help Q&A** | `⌘L` | “How do I use worktrees in Pre?” → short answer + topic link |
 | **Natural-language search** | `⇧⌘F` + sparkle button | “Where do we parse tasks.json?” → multi-filter search plan |
 | **Context suggestions** | Chat `+` Context picker | Ranks existing files, problems, or results matching your draft |
 | **Extra sidebar entries** | Limited sidebar groups | Surfaces one hidden entry tied to your current work |
@@ -24,7 +24,7 @@ Press **⌘L**, describe what you want, and press **Tab** to request or select a
 
 ## Ask about Pre
 
-Type a question about Pre in **⌘L**, such as “How do I use worktrees in Pre?” or “What does pinch in do?” Under **Answer from the User Guide**, AFM replies in a sentence or two grounded in the matching guide section. Press **Return** on the row below the answer to open that topic. If the guide doesn’t cover it, Pre offers a suggested action or **Ask in New Chat**.
+Type a question about Pre in **⌘L**, such as “How do I use worktrees in Pre?” or “What does pinch in do?” Under **Answer from Pre Help**, AFM replies in a sentence or two grounded in the matching section. Press **Return** on the row below the answer to open that topic. If Pre Help doesn’t cover it, Pre offers a suggested action or **Ask in New Chat**.
 
 ## Turn a question into a search
 

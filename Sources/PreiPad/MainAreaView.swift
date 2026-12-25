@@ -52,8 +52,7 @@ struct MainAreaView: View {
                         Button("Find in Files…", systemImage: "magnifyingglass") { model.perform(.findInFiles) }
                     }
                     Button("Settings…", systemImage: "gearshape") { model.perform(.settings) }
-                    Button("Pre User Guide", systemImage: "book") { model.perform(.userGuide) }
-                    Button("Quick Start", systemImage: "lightbulb") { model.perform(.quickStart) }
+                    Button("Pre Help", systemImage: "book") { model.perform(.userGuide) }
                 } label: {
                     Label("Workspace", systemImage: "ellipsis.circle")
                 }

@@ -2,7 +2,7 @@ import Foundation
 
 /// Stable descriptors shared by the menu bar, contextual actions and quick open.
 public enum EditorCommand: String, CaseIterable, Sendable {
-    case settings, userGuide, quickStart, openItem, openFolder, addReference, save, saveAll, closeWindow, expandPopup
+    case settings, userGuide, openItem, openFolder, addReference, save, saveAll, closeWindow, expandPopup
     case newFile, newFolder, renameFile, duplicateFile, moveToTrash, openContainingFolder, revealInFinder
     case compare, previousCursorPosition, nextCursorPosition, previousPrompt, nextPrompt, home, showHistory, nextUnread, unifiedInput, goToLine, restoreDefaultEntries, find, findAndReplace, findInFiles, findNext, findPrevious, findSelection
     case close, closeSplit, closeOtherPanes, reopenClosedPane, undo, redo, pasteAndMatchStyle, toggleComment, indent, outdent, toggleWordWrap, togglePreview
@@ -20,8 +20,7 @@ public enum EditorCommand: String, CaseIterable, Sendable {
 
     public var descriptor: (title: String, category: String, shortcut: String?) {
         switch self {
-        case .userGuide: ("Pre User Guide", "Help", "cmd+shift+/")
-        case .quickStart: ("Quick Start", "Help", nil)
+        case .userGuide: ("Pre Help", "Help", "cmd+shift+/")
         case .settings: ("Settings…", "Pre", "cmd+,")
         case .openItem: ("Open…", "File", "cmd+o")
         case .openFolder: ("Open Workspace Folder…", "Workspace", "cmd+shift+o")
@@ -155,7 +154,7 @@ public enum EditorCommand: String, CaseIterable, Sendable {
     /// True for commands that open or focus a pane and can optionally present it as a popup.
     public var supportsPopupBinding: Bool {
         switch self {
-        case .settings, .userGuide, .quickStart, .home, .showHistory, .nextUnread,
+        case .settings, .userGuide, .home, .showHistory, .nextUnread,
              .findInFiles, .newFile, .showWorktrees, .newWorktree, .showGitHub,
              .newTerminal, .showTerminal, .newChat, .showProblems, .configureTasks, .showPlan:
             true
@@ -167,7 +166,7 @@ public enum EditorCommand: String, CaseIterable, Sendable {
     /// True for utility commands whose default placement follows `Open Utilities as Popups`.
     public var isUtilityCommand: Bool {
         switch self {
-        case .settings, .userGuide, .quickStart, .findInFiles: true
+        case .settings, .userGuide, .findInFiles: true
         default: false
         }
     }

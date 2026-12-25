@@ -181,7 +181,7 @@ public struct FixtureChatAdapter: ChatAdapter {
         ]
         let reply: String
         if let help = request.help {
-            reply = "From the Pre User Guide (\(help.topicTitle) › \(help.heading)):\n\n\(help.text)"
+            reply = "From Pre Help (\(help.topicTitle) › \(help.heading)):\n\n\(help.text)"
         } else {
             let context = request.message.attachments.map(\.title)
             let seen = context.isEmpty ? "no attached context" : "the attached " + context.joined(separator: ", ")

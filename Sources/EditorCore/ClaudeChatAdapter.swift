@@ -273,7 +273,7 @@ public enum AgentPromptBuilder {
             parts.append("Attached images (open these files to see them):\n" + images.joined(separator: "\n"))
         }
         if let help = request.help {
-            parts.append("For this question about the Pre editor, use its User Guide topic “\(help.topicTitle) › \(help.heading)”:\n"
+            parts.append("For this question about the Pre editor, use its Pre Help topic “\(help.topicTitle) › \(help.heading)”:\n"
                 + help.text)
         }
         return parts.joined(separator: "\n\n")

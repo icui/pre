@@ -142,7 +142,7 @@ extension WorkspaceWindowModel {
                 let utilityEntry: SmartEntry? = switch command {
                 case .settings: self.entry(id: SmartEntry.settingsID) ?? .settings()
                 case .findInFiles: self.entry(id: SmartEntry.findID) ?? .find()
-                case .userGuide, .quickStart: .userGuide
+                case .userGuide: .userGuide
                 default: nil
                 }
                 let defaultPopup = utilityEntry.map { self.opensAsPopup($0) } ?? false

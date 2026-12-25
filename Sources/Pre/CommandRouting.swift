@@ -72,7 +72,7 @@ extension WorkspaceWindowModel {
         case .togglePreview: return canTogglePreview
         case .zoomIn, .zoomOut, .resetZoom: return activePreviewZoomTarget != nil
         case .nextUnread: return nextUnreadEntry != nil
-        case .openItem, .settings, .userGuide, .quickStart, .save, .saveAll, .closeWindow, .home, .unifiedInput,
+        case .openItem, .settings, .userGuide, .save, .saveAll, .closeWindow, .home, .unifiedInput,
              .undo, .redo, .newChat, .showProblems, .configureTasks, .editGlobalTasks: return true
         case .stageAll, .unstageAll, .fetch, .pull, .push, .newBranch, .showWorktrees, .newWorktree, .openMainCheckout, .showGitHub:
             guard let git else { return false }
@@ -204,7 +204,6 @@ extension WorkspaceWindowModel {
         let buffer = activeEditorBuffer
         switch command {
         case .userGuide: showGuide(asPopup: asPopup)
-        case .quickStart: showQuickStart(asPopup: asPopup)
         case .settings: showSettings(asPopup: asPopup)
         case .addReference: WorkspaceRegistry.shared.chooseReferences(for: self)
         case .newTerminal: newTerminal(asPopup: asPopup)

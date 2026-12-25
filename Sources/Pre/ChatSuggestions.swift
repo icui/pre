@@ -247,7 +247,7 @@ extension WorkspaceWindowModel {
 
         case .help:
             let topic = guideLibrary.topics.first { $0.id == guideLibrary.selection } ?? guideLibrary.topics.first
-            let title = topic.map { "Guide · \($0.title)" } ?? "Pre User Guide"
+            let title = topic.map { "Help · \($0.title)" } ?? "Pre Help"
             let label = ChatAttachment(kind: .helpTopic, title: title, text: "")
             return ChatSuggestion(id: entry.id, label: label) {
                 self.helpGuideChatContext()

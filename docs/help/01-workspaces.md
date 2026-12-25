@@ -91,7 +91,7 @@ Reopening a utility already in the popup stack brings its card to the front.
 
 Links and rows inside a view—Find matches, History, Changes, Problems, and file links in chats and terminals—open as popups. If the item is already in another pane, Pre goes there instead. In lists, **⌥-click** opens a pane and **⌘-click** opens a split to the right. In Changes, Branch Changes, and History, the context menu also offers **Open to the Right**.
 
-**× (Close / ⌘W)** ends what the pane shows—a terminal exits, an active chat finishes, a running task stops and clears its output, and utilities (Projects, Changes, Find, Settings, Guide) start fresh next time. Unsaved files and running work ask first. **− (Minimize)** puts the pane away without stopping or resetting anything. Closing a popup only dismisses it.
+**× (Close / ⌘W)** ends what the pane shows—a terminal exits, an active chat finishes, a running task stops and clears its output, and utilities (Projects, Changes, Find, Settings, Help) start fresh next time. Unsaved files and running work ask first. **− (Minimize)** puts the pane away without stopping or resetting anything. Closing a popup only dismisses it.
 
 In a file, chat, or terminal popup, **⌘N** replaces the top popup with a new entry of the same type. The panes underneath stay in place. Use **Expand Popup to Pane** (⌘Return) to move the popup into a pane.
 
@@ -124,9 +124,9 @@ With no project open, **Home** is pinned in the sidebar and open in the main are
 
 Swipe left on a sidebar entry to **Pin** or **Unpin** it above the divider, save an edited file, or close an unpinned entry. Touch and hold a sidebar entry to show its menu. Lift your finger to choose an action, or keep holding and drag the entry to a pane edge to split it. A small label with the entry’s icon and name follows your finger. To open a popup with a right swipe, start moving without pausing.
 
-Tap the centered project title in the toolbar or press **⌘L** to open the floating command palette and search recent entries, projects, files and folders in the project root or folders already browsed, and available commands. Use ↑ and ↓ to select a match and Return to open it; press Escape or tap outside to dismiss it. The **⋯** workspace menu opens **Home** (**⇧⌘H**), **Hosts…**, **Settings** (**⌘,**), **Quick Start** and the **Pre User Guide**. In Settings, choose whether utilities and command bar entries open as popups. These switches apply across projects on this iPad.
+Tap the centered project title in the toolbar or press **⌘L** to open the floating command palette and search recent entries, projects, files and folders in the project root or folders already browsed, and available commands. Use ↑ and ↓ to select a match and Return to open it; press Escape or tap outside to dismiss it. The **⋯** workspace menu opens **Home** (**⇧⌘H**), **Hosts…**, **Settings** (**⌘,**) and **Pre Help**. In Settings, choose whether utilities and command bar entries open as popups. These switches apply across projects on this iPad.
 
-Entries open where they would on the Mac by default. A file or folder opens in a pane, and the **Pre User Guide** opens as a popup over the panes. Tap **Expand to Pane** to dock it, or tap outside it to dismiss it.
+Entries open where they would on the Mac by default. A file or folder opens in a pane, and **Pre Help** opens as a popup over the panes. Tap **Expand to Pane** to dock it, or tap outside it to dismiss it.
 
 If the item is already open in a pane, the popup grows from that pane. Otherwise, it grows from the sidebar row you tapped or opens in place when you use the command palette or the **⋯** menu. When you dismiss it, it shrinks back to its sidebar row. If the row is out of view or another popup is underneath, the popup closes in place.
 

@@ -15,13 +15,13 @@ A file, folder, or sidebar entry you pick opens in a pane. Press **⌥Return** (
 | `:42:5` (or `42` with a file open) | Jump to line 42, column 5 in the active file |
 | `find in files TODO` | Start a workspace-wide search for `TODO` |
 | `$ git status` | Run a shell command in a new terminal |
-| `help worktrees` | Jump straight to the matching User Guide topic |
+| `help worktrees` | Jump straight to the matching Pre Help topic |
 | `New Chat with Claude` | Start a chat with a specific agent or model |
 
-## Search the User Guide
+## Search topics
 
-Type `help` followed by any topic or keyword—such as `help gestures`, `help tasks`, or `help worktrees`—to open that article directly. Help matches topic titles, section headings, and article text. Inside **Help → Pre User Guide**, use **Filter help…** to narrow topics, and press **⌘Return** to expand the guide popup into a side-by-side pane.
+Type `help` followed by any topic or keyword—such as `help gestures`, `help tasks`, or `help worktrees`—to open that article directly. Help matches topic titles, section headings, and article text. Inside **Help → Pre Help**, use **Filter help…** to narrow topics, and press **⌘Return** to expand the popup into a side-by-side pane.
 
 ## On-device suggestions
 
-With Apple Intelligence enabled, you can also type a plain-English request (such as “run the tests” or “how do I revert an agent run?”) to get a suggested action or a short answer from this guide. It appears as you type; press **Tab** to request it right away, or whenever **Auto-Predict Intent While Typing** is off. See **On-device intelligence (AFM)** for details.
+With Apple Intelligence enabled, you can also type a plain-English request (such as “run the tests” or “how do I revert an agent run?”) to get a suggested action or a short answer from Pre Help. It appears as you type; press **Tab** to request it right away, or whenever **Auto-Predict Intent While Typing** is off. See **On-device intelligence (AFM)** for details.

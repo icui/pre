@@ -1578,7 +1578,7 @@ public protocol InterfaceIntelligenceProvider: Sendable {
     /// Returns `nil` when off, unavailable, or generation fails.
     func generateCommitMessage(_ request: CommitMessageRequest) async -> String?
 
-    /// Answers a question about Pre from the one User Guide section `HelpContextSelector` chose.
+    /// Answers a question about Pre from the one Pre Help section `HelpContextSelector` chose.
     /// Returns `nil` when off, unavailable, or the section doesn't answer it.
     func answerHelpQuestion(_ request: HelpAnswerRequest) async -> HelpAnswer?
 

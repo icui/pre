@@ -431,7 +431,7 @@ private struct InputTextField: NSViewRepresentable {
         private func startIntentInference(for query: String) {
             let provider = parent.model.intelligenceProvider
             let intentRequest = parent.model.makeIntentPreviewRequest(query: query, menus: menus)
-            // A question the User Guide covers gets an answer; anything else, a suggested action.
+            // A question Pre Help covers gets an answer; anything else, a suggested action.
             let helpPassages = parent.model.helpSelector.passages(for: query, limit: 2, minimumDistinctWords: 1)
             let helpRequest = HelpAnswerRequest(question: query, passages: helpPassages)
             intentInferenceTask?.cancel()

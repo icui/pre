@@ -75,7 +75,6 @@ struct IPadCommands: Commands {
             button(.expandPopup)
         }
         CommandGroup(replacing: .help) {
-            button(.quickStart)
             button(.userGuide)
         }
     }

@@ -169,7 +169,7 @@ xcrun actool "$ROOT_DIR/Resources/iPad/Assets.xcassets" \
     --errors >/dev/null
 /usr/libexec/PlistBuddy -c "Merge \"$ICON_PARTIAL_PLIST\"" "$APP_DIR/Info.plist"
 
-# The same user guide and packaged servers as the Mac and simulator apps.
+# The same help topics and packaged servers as the Mac and simulator apps.
 cp -R "$ROOT_DIR/docs/help" "$APP_DIR/Help"
 env -u DEVELOPER_DIR "$ROOT_DIR/scripts/package-server.sh"
 cp -R "$ROOT_DIR/build/server" "$APP_DIR/Server"

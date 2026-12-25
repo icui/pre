@@ -63,7 +63,7 @@ xcrun actool "$ROOT_DIR/Resources/iPad/Assets.xcassets" \
     --output-partial-info-plist "$ICON_PARTIAL_PLIST" \
     --errors >/dev/null
 /usr/libexec/PlistBuddy -c "Merge \"$ICON_PARTIAL_PLIST\"" "$APP_DIR/Info.plist"
-# The same user guide as the Mac app (Help › Pre User Guide).
+# The same help topics as the Mac app (Help › Pre Help).
 cp -R "$ROOT_DIR/docs/help" "$APP_DIR/Help"
 # The same packaged servers as the Mac app, for installing on a host over SSH. Packaging builds
 # for macOS with the Command Line Tools, so it runs outside this script's Xcode selection.

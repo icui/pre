@@ -74,7 +74,7 @@ public struct SmartEntry: Identifiable, Hashable, Sendable {
 
 public extension SmartEntry {
     static let homeID = "home"
-    static let userGuide = SmartEntry(id: "user-guide", kind: .help, title: "Pre User Guide")
+    static let userGuide = SmartEntry(id: "user-guide", kind: .help, title: "Pre Help")
     static let settingsID = "settings"
     static let findID = "find"
     static let problemsID = "problems"

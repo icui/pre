@@ -121,7 +121,7 @@ final class CommandResultsPopover: NSObject, NSTableViewDataSource, NSTableViewD
             let text = Self.answerText(helpAnswer.answer.text)
             let height = Self.answerHeight(text, width: width)
             let insertAt = min(nextRows.count, 4)
-            nextRows.insert(contentsOf: [.intentHeader("Answer from the User Guide"), .helpAnswer(text, height: height)]
+            nextRows.insert(contentsOf: [.intentHeader("Answer from Pre Help"), .helpAnswer(text, height: height)]
                 + helpAnswer.actions.map(Row.intentPreview), at: insertAt)
         } else if let intentPreview {
             let insertAt = min(nextRows.count, 4)

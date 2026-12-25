@@ -846,13 +846,13 @@ final class IPadModel: ObservableObject {
     /// Window commands the iPad offers, with the Mac's titles and shortcuts.
     static let menuCommands: [EditorCommand] = [
         .home, .save, .togglePreview, .close, .closeSplit, .expandPopup, .splitRight, .splitLeft, .splitAbove, .splitBelow,
-        .resetSplitSizes, .newTerminalWithOptions, .findInFiles, .settings, .userGuide, .quickStart
+        .resetSplitSizes, .newTerminalWithOptions, .findInFiles, .settings, .userGuide
     ]
 
     func available(_ command: EditorCommand) -> Bool {
         let layout = area.layout
         switch command {
-        case .home, .settings, .unifiedInput, .userGuide, .quickStart: return true
+        case .home, .settings, .unifiedInput, .userGuide: return true
         case .togglePreview: return activeURL.map { canPreview($0) } ?? false
         case .save:
             guard let id = area.activeEntry, let url = entry(id: id)?.url else { return false }
@@ -890,8 +890,8 @@ final class IPadModel: ObservableObject {
         case .newTerminalWithOptions: showTerminalOptions()
         case .findInFiles: open(.find())
         case .settings: open(.settings())
-        case .userGuide, .quickStart:
-            guide.selectQuickStart(command == .quickStart)
+        case .userGuide:
+            guide.filter = ""
             open(.userGuide)
         default: break
         }

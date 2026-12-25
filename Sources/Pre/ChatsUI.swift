@@ -3102,7 +3102,7 @@ private struct ChatMessageView: View {
                                     .contextMenu { Button("Use Again") { reuse(attachment) } }
                             }
                             if let topic = message.helpTopic {
-                                ChatAttachmentPill(attachment: ChatAttachment(kind: .helpTopic, title: "Guide: " + topic, text: ""))
+                                ChatAttachmentPill(attachment: ChatAttachment(kind: .helpTopic, title: "Help: " + topic, text: ""))
                             }
                         }
                         .foregroundStyle(.paneSecondary)

@@ -277,7 +277,7 @@ final class ReadOnlyTextFindController: ObservableObject, FindBarController {
 
 // MARK: - Segmented SwiftUI Content Find Controller
 
-/// Drives `EditorFindBar` for SwiftUI multi-block panes (hunk-based file diffs, User Guide,
+/// Drives `EditorFindBar` for SwiftUI multi-block panes (hunk-based file diffs, Pre Help,
 /// Markdown Preview) with passive + active match highlighting and `ScrollViewReader` scrolling.
 @MainActor
 final class SegmentedFindController: ObservableObject, FindBarController {

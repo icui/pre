@@ -2356,13 +2356,6 @@ final class WorkspaceWindowModel: ObservableObject {
         open(entry(id: SmartEntry.homeID) ?? .home(pinned: folders.main == nil), asPopup: asPopup)
     }
 
-    func showQuickStart(asPopup: Bool? = nil) {
-        let topic = guideLibrary.topics.first {
-            $0.id.deletingPathExtension().lastPathComponent == "00-quick-start"
-        } ?? guideLibrary.topics.first
-        showGuide(topic: topic, asPopup: asPopup)
-    }
-
     func showGuide(topic: GuideTopic? = nil, asPopup: Bool? = nil) {
         if let topic {
             guideLibrary.filter = ""

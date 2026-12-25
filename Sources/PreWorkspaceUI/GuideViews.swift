@@ -34,7 +34,7 @@ public final class GuideLibrary: ObservableObject {
             let urls = bundle.urls(forResourcesWithExtension: "md", subdirectory: "Help") ?? []
             topics = try urls.sorted { $0.lastPathComponent < $1.lastPathComponent }.map(GuideTopic.init)
             selection = topics.first?.id
-            error = topics.isEmpty ? "The bundled guide is missing." : nil
+            error = topics.isEmpty ? "Pre Help is missing from the app." : nil
         } catch {
             topics = []
             self.error = error.localizedDescription
@@ -48,14 +48,6 @@ public final class GuideLibrary: ObservableObject {
     public var selected: GuideTopic? {
         let topics = filteredTopics
         return topics.first { $0.id == selection } ?? topics.first
-    }
-
-    /// Selects the Quick Start topic, or the first one.
-    public func selectQuickStart(_ quickStart: Bool) {
-        filter = ""
-        selection = quickStart
-            ? topics.first { $0.id.lastPathComponent.hasPrefix("00-") }?.id ?? topics.first?.id
-            : selection ?? topics.first?.id
     }
 }
 
@@ -98,7 +90,7 @@ public struct GuideTopicList: View {
     }
 }
 
-/// Scroll and highlight target inside Markdown Preview and User Guide articles.
+/// Scroll and highlight target inside Markdown Preview and Pre Help articles.
 public enum MarkdownFindTarget: Hashable, Sendable {
     case block(Int)
     case codeChunk(block: Int, chunk: Int)

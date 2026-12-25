@@ -4,7 +4,7 @@ Pre gives each workspace folder one window for editing files, chatting with loca
 
 ## Smart entries and single-location placement
 
-Everything in the left sidebar is a **smart entry**: folders, files, chats, terminals, build tasks, **Changes**, **Plan**, **Find**, **Settings**, and this guide. Pinned entries stay above the divider; dynamic recent entries sit below it and update as you work.
+Everything in the left sidebar is a **smart entry**: folders, files, chats, terminals, build tasks, **Changes**, **Plan**, **Find**, **Settings**, and **Pre Help**. Pinned entries stay above the divider; dynamic recent entries sit below it and update as you work.
 
 Pre has no tab bar. Instead, each entry lives in **one place at a time**:
 
@@ -18,7 +18,7 @@ Clicking an entry that is already visible focuses it rather than opening a dupli
 
 **Panes** tile the main area in a fixed layout that only changes when you drag to a pane edge or use **View → Layout** split commands. By default, **Utilities** (Find in Files, Settings, Help) open as a **Popup**, and everything else opens in a **Pane**—filling a blank slot or replacing the least recently used pane (to open utilities in panes too, turn off **Settings → General → Panes → Open Utilities as Popups**).
 
-**Popups** float over your panes for a quick look—Settings (**⌘,**), History (**⌘Y**), the User Guide, or any entry you peek at—without disturbing your splits. Opening a link from inside a popup stacks a new popup in front of it; earlier popups scale down and step upward behind it. Press **Esc** (or click the backdrop) to dismiss the top popup, click a peeking card behind it to jump back, or press **⌘Return** to expand the top popup into a pane.
+**Popups** float over your panes for a quick look—Settings (**⌘,**), History (**⌘Y**), Pre Help, or any entry you peek at—without disturbing your splits. Opening a link from inside a popup stacks a new popup in front of it; earlier popups scale down and step upward behind it. Press **Esc** (or click the backdrop) to dismiss the top popup, click a peeking card behind it to jump back, or press **⌘Return** to expand the top popup into a pane.
 
 | Action | Shortcut |
 | --- | --- |
@@ -50,7 +50,7 @@ A pane header has two buttons that do different things:
 
 | Control | What happens |
 | --- | --- |
-| **×** (Close / **⌘W**) | Ends what the pane shows. A terminal exits, an active chat finishes and moves to past chats, a running task stops and clears its output, and utilities (Projects, Changes, Find, Settings, Guide) start fresh next time. Pre asks first if there are unsaved edits or running work. Press **⇧⌘T** to reopen the last closed pane. |
+| **×** (Close / **⌘W**) | Ends what the pane shows. A terminal exits, an active chat finishes and moves to past chats, a running task stops and clears its output, and utilities (Projects, Changes, Find, Settings, Help) start fresh next time. Pre asks first if there are unsaved edits or running work. Press **⇧⌘T** to reopen the last closed pane. |
 | **−** (Minimize to Sidebar) | Puts the pane away without stopping or resetting anything. A live shell, running chat, or scroll position stays active in its sidebar row. |
 
 Closing a **popup** with **Esc** or **×** only dismisses the popup; it does not end a live chat or terminal.
@@ -65,8 +65,8 @@ Press **⌘L**—or simply start typing when no editor or text field has focus�
 | `/add reference` | Search commands available in this window |
 | `:42:5` | Jump to line 42, column 5 in the active file |
 | `$ git status` | Run a command in a new terminal |
-| `help worktrees` | Jump straight to a User Guide topic |
-| `Tab` | Request an on-device suggested action or User Guide answer (when Apple Intelligence is on) |
+| `help worktrees` | Jump straight to a Pre Help topic |
+| `Tab` | Request an on-device suggested action or Pre Help answer (when Apple Intelligence is on) |
 
 **⌘N** adapts to what has focus:
 

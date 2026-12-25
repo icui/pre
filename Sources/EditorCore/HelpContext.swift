@@ -1,6 +1,6 @@
 import Foundation
 
-/// A section of the bundled Pre User Guide passed to a chat when the question is about Pre.
+/// A section of the bundled Pre Help passed to a chat when the question is about Pre.
 public struct HelpPassage: Equatable, Sendable {
     /// The topic's file name without extension (`04-terminal-and-tasks`).
     public var topicID: String
@@ -117,7 +117,7 @@ public struct HelpContextSelector: Sendable {
         }
     }
 
-    /// Imperative action verbs that indicate a command/setting/task request rather than a User Guide question.
+    /// Imperative action verbs that indicate a command/setting/task request rather than a Pre Help question.
     private static let actionVerbPrefixes: Set<String> = [
         "build", "run", "open", "set", "make", "turn", "commit", "toggle",
         "find", "search", "create", "new", "close", "delete", "start", "stop", "switch", "change"
@@ -165,7 +165,7 @@ public struct HelpContextSelector: Sendable {
 /// A question about Pre and the top Guide section(s) chosen for it by `HelpContextSelector`.
 public struct HelpAnswerRequest: Equatable, Hashable, Sendable {
     public var question: String
-    /// One or two ranked User Guide sections (non-empty).
+    /// One or two ranked Pre Help sections (non-empty).
     public var passages: [HelpPassage]
     /// Primary (highest-ranked) Guide section.
     public var passage: HelpPassage { passages[0] }
@@ -189,7 +189,7 @@ public struct HelpAnswerRequest: Equatable, Hashable, Sendable {
 
 extension HelpPassage: Hashable {}
 
-/// A short answer to a question about Pre, grounded in one User Guide section.
+/// A short answer to a question about Pre, grounded in one Pre Help section.
 public struct HelpAnswer: Equatable, Hashable, Sendable {
     public var question: String
     /// Inline Markdown, a few sentences at most.

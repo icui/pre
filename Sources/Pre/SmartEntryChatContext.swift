@@ -425,14 +425,14 @@ extension WorkspaceWindowModel {
         return ChatAttachment(kind: .pane, title: "Tasks Configuration", text: ChatAttachment.bounded(lines.joined(separator: "\n")))
     }
 
-    /// Currently viewed User Guide topic for `.help`.
+    /// Currently viewed Pre Help topic for `.help`.
     func helpGuideChatContext() -> ChatAttachment {
         let selected = guideLibrary.topics.first { $0.id == guideLibrary.selection } ?? guideLibrary.topics.first
         guard let topic = selected else {
-            return ChatAttachment(kind: .helpTopic, title: "Pre User Guide", text: "Pre User Guide is unavailable.")
+            return ChatAttachment(kind: .helpTopic, title: "Pre Help", text: "Pre Help is unavailable.")
         }
         let content = (try? String(contentsOf: topic.id, encoding: .utf8)) ?? topic.headings.joined(separator: "\n")
-        return ChatAttachment(kind: .helpTopic, title: "Guide · \(topic.title)", text: ChatAttachment.bounded(content))
+        return ChatAttachment(kind: .helpTopic, title: "Help · \(topic.title)", text: ChatAttachment.bounded(content))
     }
 
     /// Summary of finished chats and closed terminals for `.history`.

@@ -507,7 +507,7 @@ extension WorkspaceWindowModel {
             actions.append(IntentPreview(
                 action: .command(commandID: topic.commandID, title: topic.title),
                 title: "Open “\(topic.title)”",
-                subtitle: answer.passage.heading == topic.title ? "Pre User Guide" : "Pre User Guide · \(answer.passage.heading)",
+                subtitle: answer.passage.heading == topic.title ? "Pre Help" : "Pre Help · \(answer.passage.heading)",
                 reason: "", confirmLabel: "Open"))
         }
         return actions

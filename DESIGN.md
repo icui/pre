@@ -11,7 +11,7 @@ In agentic work, a developer spends less time typing and more time **directing**
 - What does the code say?
 - What should happen next, and which tool should do it?
 
-Everything the user can look at is a smart entry in one sidebar. A deterministic curated algorithm decides what shows up and in what order. An on-device model helps with bounded interface decisions only: interpreting free-form intent in the unified input box's popover sheet (its intent preview), answering short questions about Pre there from the User Guide, turning a question into a proposed search in find in files, suggesting chat context, drafting commit messages and pull requests, naming chats and past terminals, and optionally surfacing one related hidden entry per limited sidebar group.
+Everything the user can look at is a smart entry in one sidebar. A deterministic curated algorithm decides what shows up and in what order. An on-device model helps with bounded interface decisions only: interpreting free-form intent in the unified input box's popover sheet (its intent preview), answering short questions about Pre there from Pre Help, turning a question into a proposed search in find in files, suggesting chat context, drafting commit messages and pull requests, naming chats and past terminals, and optionally surfacing one related hidden entry per limited sidebar group.
 
 **Native macOS conventions.** When a new UI element has a familiar macOS counterpart, use it as the starting point for placement, appearance, and interaction. For example, the explorer follows Finder by showing the current view’s icon in a toolbar menu and marking the selected view in that menu.
 
@@ -193,7 +193,7 @@ When adding a new way to view a file, prefer adding a segment to the existing fi
 
 **Settings.** Settings is a dynamic smart entry opened inside the workspace window as a popup by default via `⌘,` (`Pre › Settings…`, opening a Home window with the Settings popup when no window is open), and can be expanded into a pane, minimized to the sidebar, or pinned. Keeping Settings inside the window lets a growing two-column searchable form (with a compact header capsule for `Global | Workspace` matching the file view-mode chooser plus standalone `Open JSON` and `Reveal in Finder` header buttons, category list and filter on the left, and grouped controls on the right) sit directly over or beside live code, and gives the on-device model (AFM3) a visible popup card where natural-language setting changes can be focused, highlighted and confirmed in place.
 
-**User Guide.** Help opens a workspace popup that can expand into a pane. Each window keeps its selected Markdown topic and filter. Wide panes have a topic column; narrow panes use a topic menu. Unified input searches topic titles, headings and article text. Confirming a Help intent opens the selected topic in the same window.
+**Pre Help.** The Help menu opens a workspace popup that can expand into a pane. Each window keeps its selected Markdown topic and filter. Wide panes have a topic column; narrow panes use a topic menu. Unified input searches topic titles, headings and article text. Confirming a Help intent opens the selected topic in the same window.
 
 - **Panes and splits.** Panes tile the main area. Dragging an entry onto a pane's drop zones replaces or splits it (see Smart entry interactions).
 - **Popups** share a container with the tiled panes and float above them as a stack. The same card moves between its popup frame and pane frame. Opening another popup while one is open stacks the new popup in front of it, scaling earlier popups down and stepping them upward behind it (reopening an entry already in the stack pops back to it). Dismissing pops the top popup (returning a stacked popup's entry to the pane it left if the layout hasn't changed); clicking a peeking card behind it jumps back to that card; expanding turns the top popup into a pane and dismisses the rest of the stack.
@@ -211,7 +211,7 @@ Running terminals appear as terminal-session entries. A shell the user ends leav
 | Non-persistent entries: which turn up, in what order | Curated algorithm | Optional extra hidden entry per limited group | Curated algorithm alone |
 | Unified input box matches | Curated algorithm | None | Same |
 | Input box intent preview | AFM3, then user confirmation | Classifies intent and target | Intent preview section is omitted |
-| Input box answer about Pre | Curated pick of one User Guide section | Answers from that section only, or declines | Help topics still match by name |
+| Input box answer about Pre | Curated pick of one Pre Help section | Answers from that section only, or declines | Help topics still match by name |
 | Find in files | Plain search, run by the user | Proposes a search from a question (user edits and runs it) | Plain search only |
 | Where an entry opens | Fixed layout and per-group setting (Pane or Popup) | None | Same |
 

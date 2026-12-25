@@ -6,7 +6,7 @@ import SwiftUI
 struct UserGuide: View {
     @ObservedObject var library: GuideLibrary
     @ObservedObject var window: WorkspaceWindowModel
-    @StateObject private var findController = SegmentedFindController(displayName: "Pre User Guide")
+    @StateObject private var findController = SegmentedFindController(displayName: "Pre Help")
 
     private var topics: [GuideTopic] { library.filteredTopics }
 
@@ -75,7 +75,7 @@ private struct UserGuideArticleView: View {
         let _ = findController.highlightRevision
         VStack(spacing: 0) {
             if findState.isPresented {
-                EditorFindBar(buffer: findController, state: findState, title: "Find in User Guide")
+                EditorFindBar(buffer: findController, state: findState, title: "Find in Pre Help")
                 Divider()
             }
             ScrollViewReader { proxy in
@@ -128,24 +128,20 @@ struct GuideCommands: Commands {
 
     var body: some Commands {
         CommandGroup(replacing: .help) {
-            Button(EditorCommand.quickStart.descriptor.title) {
-                openGuide(quickStart: true)
-            }
-            .commandShortcut(.quickStart, window?.commands ?? CommandRegistry())
             Button(EditorCommand.userGuide.descriptor.title) {
-                openGuide(quickStart: false)
+                openGuide()
             }
             .commandShortcut(.userGuide, window?.commands ?? CommandRegistry())
         }
     }
 
-    private func openGuide(quickStart: Bool) {
+    private func openGuide() {
         let registry = WorkspaceRegistry.shared
         if let target = window ?? registry.activeWindow ?? registry.windows.first {
             target.window?.makeKeyAndOrderFront(nil)
-            if quickStart { target.showQuickStart() } else { target.showGuide() }
+            target.showGuide()
         } else {
-            registry.pendingUtility = quickStart ? .quickStart : .userGuide
+            registry.pendingUtility = .userGuide
             openWindow(id: WorkspaceWindow.sceneID)
         }
     }

@@ -26,7 +26,7 @@ Git and workspace panes also contribute structured snapshots when attached:
 
 - **Changes**, **Commits**, and **Diffs** (staged, unstaged, untracked, conflicts, and branch diffs) contribute metadata, changed files or stats, and a shortened Git diff. **Changes** captures saved uncommitted changes when you attach it (remove and attach it again to refresh); omitted paths and diff limits are noted in the attachment, untracked files are listed without their contents, and before the first commit only staged changes have a diff. A commit gives its author, date and message, up to 30 changed files with their status (A, M, D, or R with the old name for a rename), and a shortened diff against its first parent. An individual untracked file diff includes its text (up to the diff limit); binary files have no text diff.
 - **Folders** (main, reference, and opened folders) contribute their path and top-level directory listing.
-- **GitHub**, **Worktrees**, **Chats**, **Tasks Configuration**, **User Guide**, **History**, **Settings**, and **Home** contribute a bounded snapshot of their current state (such as repository/PR/checks/comments, worktree branches, recent messages, configured tasks, active guide topic, recent history, non-default settings, or workspace folders).
+- **GitHub**, **Worktrees**, **Chats**, **Tasks Configuration**, **Pre Help**, **History**, **Settings**, and **Home** contribute a bounded snapshot of their current state (such as repository/PR/checks/comments, worktree branches, recent messages, configured tasks, active help topic, recent history, non-default settings, or workspace folders).
 
 When you press ⌘K with text selected in an editor, terminal, or build—or while Find or Problems is focused—that selection or list starts included (solid) for your first message. Manually added context starts pinned (solid with a pin icon), including items chosen through **+**, **New Chat with File**, **New Chat with Selection**, **Add to Context**, **Add to Chat**, and **Use Again**. Click a pinned manual item to keep it for the next message only.
 
@@ -164,11 +164,11 @@ A new chat starts with **Settings → Agents → Claude Model** and **Claude Rea
 
 If Claude Code isn't signed in, the chat shows **Sign In…**. It runs `claude auth login` in a terminal; send your message again when that finishes. If Pre can't find `claude`, install Claude Code or set **Settings → Agents → Claude Binary**.
 
-When you ask how Pre works (for example "How do I configure a build task?"), the matching section of this guide is passed along, and the message shows a **Guide** pill naming it. Requests about your own project, such as "Plan a notes app with editing and search", get no guide text.
+When you ask how Pre works (for example "How do I configure a build task?"), the matching section of Pre Help is passed along, and the message shows a **Help** pill naming it. Requests about your own project, such as "Plan a notes app with editing and search", get no help text.
 
 ## Plan your project
 
-Open **Plan** from the sidebar (or **Workspace → Plan → Show Plan**) to manage your workspace’s goal, steps, blockers, linked Markdown docs, decisions, open questions, and handoff log (see **Plan** in this guide).
+Open **Plan** from the sidebar (or **Workspace → Plan → Show Plan**) to manage your workspace’s goal, steps, blockers, linked Markdown docs, decisions, open questions, and handoff log (see **Plan** in Pre Help).
 
 Claude Code, Codex and Antigravity chats can read the plan and propose changes, which you accept or reject one at a time (see **Changes proposed by agents** under **Plan**). Chats connect to your plan in three ways:
 
