@@ -82,7 +82,7 @@ private struct IPadSettingsContent: View {
         case .editor:
             DiffSettingsSection(context: context)
         case .hosts:
-            HostsSections(model: hosts, explanation: "Pre connects over SSH with this iPad’s key when work needs a host, and installs Pre Server there if needed. Each project chooses where its tasks and terminals run with the location button in its toolbar.")
+            HostsSections(model: hosts, explanation: "Pre connects over SSH with this iPad’s key when work needs a host, and installs Pre Server there if needed. Each project chooses where its tasks, terminals and new chats run with the location button in its toolbar.")
             Section {
                 Button("Add Host…", systemImage: "plus") { model.isAddingHost = true }
                     .accessibilityIdentifier("PreAddHostButton")

@@ -454,7 +454,7 @@ struct ChatPlaceLabel: View {
                 .foregroundStyle(.paneSecondary)
                 .lineLimit(1)
                 .fixedSize()
-                .help(session.place == nil ? "This chat will run on \(host.displayName), as chosen under Run on. It stays there once you send a message."
+                .help(session.place == nil ? "This chat will run on \(host.displayName), as chosen under Run On. It stays there once you send a message."
                       : "This chat runs on \(host.displayName).")
                 .accessibilityLabel("Runs on \(host.displayName)")
         }

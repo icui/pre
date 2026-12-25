@@ -1,3 +1,4 @@
+import PreWorkspaceUI
 import AppKit
 import EditorCore
 import SwiftUI
@@ -247,48 +248,6 @@ struct ChatFindText: View {
     }
 }
 
-/// A run of tool calls and edits, collapsed to a count. While it's the newest output of a
-/// running turn, the collapsed line also shows the latest call.
-struct ChatActivityGroup: View {
-    let lines: [ChatMessage]
-    let isLive: Bool
-    @Binding var isExpanded: Bool
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Button {
-                isExpanded.toggle()
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "chevron.right")
-                        .font(.caption.weight(.semibold))
-                        .rotationEffect(.degrees(isExpanded ? 90 : 0))
-                    Text(ChatTranscript.summary(lines))
-                    if !isExpanded, isLive, let last = lines.last {
-                        Text("· " + last.text)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                    }
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(ChatTranscript.summary(lines))
-            .accessibilityValue(isExpanded ? "Expanded" : "Collapsed")
-            .help(isExpanded ? "Hide tool calls" : "Show tool calls")
-            if isExpanded {
-                ForEach(lines) { line in
-                    ChatFindText(text: line.text)
-                        .textSelection(.enabled)
-                        .padding(.leading, 18)
-                        .id(line.id)
-                }
-            }
-        }
-        .font(.callout)
-        .foregroundStyle(.paneSecondary)
-    }
-}
 
 /// Header toolbar button shown while Claude runs background commands or agents: their count, and
 /// a popover listing them.
@@ -440,7 +399,7 @@ private struct ChatOutlinePopover: View {
                         ChatOutlineAttentionRow(
                             symbol: "hand.raised",
                             tint: .orange,
-                            title: ChatView.approvalTitle(request),
+                            title: ChatApprovalCard.approvalTitle(request),
                             subtitle: request.summary
                         ) {
                             navigator.jumpToApproval(id: request.id)

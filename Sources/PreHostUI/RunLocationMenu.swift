@@ -50,7 +50,7 @@ public struct RunLocationMenu: View {
 
     @ViewBuilder private var content: some View {
         if isHeaded {
-            Section("Run on") { locations }
+            Section("Run On") { locations }
         } else {
             Section { locations }
         }
@@ -106,7 +106,7 @@ public struct RunLocationMenu: View {
             }
         }
         if hosts.localTarget == nil, chosen == nil {
-            Text("Tasks and terminals need a host. Your files stay on this iPad.")
+            Text("Tasks, terminals and chats need a host. Your files stay on this iPad.")
         }
     }
 }

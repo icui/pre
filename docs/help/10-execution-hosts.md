@@ -17,7 +17,7 @@ Pre connects when a workspace needs the host. To check a host yourself, click **
 - **Host key**: the fingerprints Pre checks the host against.
 - **Pre Server**: its version, platform, release and what it can run.
 
-Connecting doesn't change where anything runs. To run work on the host, choose it under [**Run on**](04-terminal-and-tasks.md#choose-where-work-runs). [Chats there](08-chats.md#chat-on-a-host) use the agent CLIs installed on the host and their sign-ins. To work on a host yourself, open a [terminal there](04-terminal-and-tasks.md#terminals-on-a-host).
+Connecting doesn't change where anything runs. To run work on the host, choose it under [**Run On**](04-terminal-and-tasks.md#choose-where-work-runs). [Chats there](08-chats.md#chat-on-a-host) use the agent CLIs installed on the host and their sign-ins. To work on a host yourself, open a [terminal there](04-terminal-and-tasks.md#terminals-on-a-host).
 
 **Disconnect** closes the connection; tasks, terminals and chat replies keep running on the host. **Remove** takes the host off this Mac’s list and leaves its files alone. A workspace that used it asks you to choose again and never switches by itself.
 

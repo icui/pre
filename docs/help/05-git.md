@@ -129,7 +129,7 @@ Use Git worktrees to work on a second branch without stashing or disturbing your
 3. Open the linked worktree in its own Pre window to edit, chat, and run tasks independently.
 4. Choose **Open Main Checkout** (from **Workspace** or **⌘L**) whenever you want to return.
 
-A new worktree starts with the main checkout's choice under [**Run on**](04-terminal-and-tasks.md#choose-where-work-runs), then keeps its own choice. On a host it gets its own [synced copy](10-execution-hosts.md#the-synced-copy). When you remove a worktree, Pre offers to remove that folder too. Pre keeps it if something is running in it or files were changed there.
+A new worktree starts with the main checkout's choice under [**Run On**](04-terminal-and-tasks.md#choose-where-work-runs), then keeps its own choice. On a host it gets its own [synced copy](10-execution-hosts.md#the-synced-copy). When you remove a worktree, Pre offers to remove that folder too. Pre keeps it if something is running in it or files were changed there.
 
 ## Resolve a conflict
 

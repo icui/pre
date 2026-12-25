@@ -124,13 +124,27 @@ final class IPadModel: ObservableObject {
             #if canImport(PreGit)
             hostSync = hosts.map { HostSync(hosts: $0, git: .embedded, folder: .applicationSupportDirectory) }
             #endif
-            if let selectedProject, folder != nil { restoreRemoteTasks(selectedProject) }
+            if let selectedProject, folder != nil {
+                restoreRemoteTasks(selectedProject)
+                resumeChats()
+            }
         }
     }
     /// Keeps projects' synced folders on hosts up to date.
     private(set) var hostSync: HostSync?
     /// Nil until remote builds: runs end with an explanation (`PendingHostRunner`).
     var taskRunner: IPadTaskRunner? = FixtureTaskRunner.requested()
+
+    // MARK: Host chats (IPadChats.swift)
+    @Published var chats = ChatSessions()
+    @Published var chatText: [String: String] = [:]
+    @Published var chatBindings = HostAgentProfileBindings.load()
+    @Published var chatProfiles: [UUID: [HostAgentProfile]] = [:]
+    var pendingChatSave: Task<Void, Never>?
+    var savedChats: [String: ChatSession] = [:]
+    var chatStarts: [String: Task<Void, Never>] = [:]
+    var remoteChats: [String: RemoteChat] = [:]
+    var chatControls: [String: ChatTurnControl] = [:]
 
     // MARK: Host terminals (implemented in IPadTerminals.swift)
     @Published var terminals = TerminalSessions()
@@ -142,13 +156,13 @@ final class IPadModel: ObservableObject {
 
     // MARK: Run location
 
-    /// The host this project's tasks and terminals run on, if one is chosen and still in Hosts.
+    /// The host this project's tasks, terminals and new chats run on, if one is chosen and still in Hosts.
     var runHost: ExecutionHostProfile? {
         guard let id = selectedProject.flatMap({ library.project($0)?.runHost }) else { return nil }
         return hosts?.list.hosts.first { $0.id == id }
     }
 
-    /// Run this project's tasks and terminals on `id` from now on. Work already running, other
+    /// Run this project's tasks, terminals and new chats on `id` from now on. Work already running, other
     /// projects and the connection to the host before stay as they are.
     func chooseRunHost(_ id: UUID) {
         guard let project = selectedProject, let root = workspace?.root else { return }
@@ -373,6 +387,7 @@ final class IPadModel: ObservableObject {
 
     func select(_ id: Identity<Workspace>?) {
         guard id != selectedProject || folder == nil else { return }
+        detachChats()
         query = SearchQuery()
         searchTarget = nil
         conflict = nil
@@ -409,6 +424,7 @@ final class IPadModel: ObservableObject {
         library.lastOpened = OpenedPlace(project: id, file: nil)
         persist()
         if folder != nil {
+            restoreChats()
             restoreHostTerminals(id)
             restoreLayout(id)
             refreshGit()
@@ -452,6 +468,7 @@ final class IPadModel: ObservableObject {
 
     func remove(_ id: Identity<Workspace>) {
         if id == selectedProject { select(nil) }
+        try? FileManager.default.removeItem(at: chatDraftsURL(id))
         library.remove(id)
         try? FileManager.default.removeItem(at: layoutURL(id))
         persist()
@@ -600,12 +617,13 @@ final class IPadModel: ObservableObject {
         } else if gitRepositoryError != nil {
             base.append(.changes(count: 0))
         }
-        return SidebarList(entries: pins.apply(to: base + terminals.entries + taskSidebarEntries + recent.entries))
+        return SidebarList(entries: pins.apply(to: base + chats.entries + terminals.entries + taskSidebarEntries + recent.entries))
     }
 
     func entry(id: SmartEntry.ID) -> SmartEntry? {
         if id == SmartEntry.homeID { return .home(pinned: workspace == nil) }
         if id == mainEntry?.id { return mainEntry }
+        if let chat = chats.session(id) { return chat.entry }
         if let session = terminals.session(id) { return session.entry }
         if let task = taskEntry(id: id) { return task }
         if id == "persistent.changes" { return git?.changes ?? .changes(count: 0) }
@@ -855,6 +873,18 @@ final class IPadModel: ObservableObject {
     /// Takes an entry out of the sidebar and the main area (a row's Close).
     /// A running task or busy terminal asks first.
     func closeEntry(_ id: SmartEntry.ID, confirmed: Bool = false) {
+        if let chat = chats.session(id) {
+            guard !chat.isRunning, chat.queue.isEmpty else { message = "Stop the chat before closing it."; return }
+            removeFromLayout(id)
+            if chat.isEmptyForFinish && (chatText[id] ?? "").isEmpty {
+                chats.remove(id)
+                chatText[id] = nil
+            } else {
+                chats.finish(id)
+            }
+            saveChats()
+            return
+        }
         if terminals.session(id) != nil { return closeHostTerminal(id) }
         if !confirmed, let run = taskRuns.run(id), run.isRunning {
             taskPrompt = .closeRunning(id, label: run.title)
@@ -900,7 +930,7 @@ final class IPadModel: ObservableObject {
     private func record(_ entry: SmartEntry) {
         guard entry.id != mainEntry?.id, entry.id != "persistent.changes",
               !(entry.id == SmartEntry.homeID && workspace == nil),
-              entry.kind != .build, entry.kind != .problems, entry.kind != .terminal else { return }
+              entry.kind != .build, entry.kind != .problems, entry.kind != .chat, entry.kind != .terminal else { return }
         // Store the raw entry. Only the sidebar applies pin overrides and live badges.
         var raw = entry
         raw.isPersistent = false
@@ -914,7 +944,7 @@ final class IPadModel: ObservableObject {
     /// Window commands the iPad offers, with the Mac's titles and shortcuts.
     static let menuCommands: [EditorCommand] = [
         .home, .save, .togglePreview, .close, .closeSplit, .expandPopup, .splitRight, .splitLeft, .splitAbove, .splitBelow,
-        .resetSplitSizes, .newTerminalWithOptions, .findInFiles, .settings, .userGuide
+        .resetSplitSizes, .newChat, .newTerminalWithOptions, .findInFiles, .settings, .userGuide
     ]
 
     func available(_ command: EditorCommand) -> Bool {
@@ -930,7 +960,7 @@ final class IPadModel: ObservableObject {
         case .expandPopup: return area.popup != nil
         case .splitRight, .splitLeft, .splitAbove, .splitBelow: return workspace != nil
         case .resetSplitSizes: return !layout.splitFractions.isEmpty
-        case .newTerminalWithOptions, .findInFiles: return workspace != nil
+        case .newChat, .newTerminalWithOptions, .findInFiles: return workspace != nil
         default: return false
         }
     }
@@ -955,6 +985,7 @@ final class IPadModel: ObservableObject {
         case .resetSplitSizes:
             withAnimation(reduceMotion ? nil : Motion.spring) { area.resetAllSplitFractions() }
         case .unifiedInput: setShowingCommands(true)
+        case .newChat: newChat()
         case .newTerminalWithOptions: showTerminalOptions()
         case .findInFiles: open(.find())
         case .settings: open(.settings())
@@ -966,6 +997,10 @@ final class IPadModel: ObservableObject {
     }
 
     // MARK: Layout (per device)
+
+    func chatDraftsURL(_ id: Identity<Workspace>) -> URL {
+        layoutsFolder.appending(path: "\(id.value.uuidString).drafts.json")
+    }
 
     private func layoutURL(_ id: Identity<Workspace>) -> URL {
         layoutsFolder.appending(path: "\(id.value.uuidString).json")
@@ -1010,11 +1045,11 @@ final class IPadModel: ObservableObject {
                 restored.record(entry, preserving: stored.area.shownEntries.union(stored.pinned))
             }
         }
-        pins = SidebarPins(pinned: stored.pinned.filter { restored.index(of: $0) != nil })
+        pins = SidebarPins(pinned: stored.pinned.filter { restored.index(of: $0) != nil || chats.session($0) != nil })
         recent = restored
         var area = stored.area
         area.prune { id in
-            id == mainEntry?.id || terminals.session(id) != nil || id == "persistent.changes" || restored.entries.contains { $0.id == id }
+            id == mainEntry?.id || chats.session(id) != nil || terminals.session(id) != nil || id == "persistent.changes" || restored.entries.contains { $0.id == id }
         }
         self.area = area
         for entry in recent.entries where area.shownEntries.contains(entry.id) {

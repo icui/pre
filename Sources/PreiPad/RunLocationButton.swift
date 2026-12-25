@@ -21,7 +21,7 @@ struct IPadRunLocationMenu: View {
     }
 }
 
-/// The toolbar button naming the host this project's tasks and terminals run on. A dot marks
+/// The toolbar button naming the host this project's tasks, terminals and new chats run on. A dot marks
 /// files changed on any of its hosts. Its icon stays when the main area is narrow.
 struct RunLocationButton: View {
     @EnvironmentObject private var model: IPadModel
@@ -64,7 +64,7 @@ struct RunLocationButton: View {
                     }
                 }
             }
-            .accessibilityLabel(name.map { "Run on \($0)" } ?? "Choose Host")
+            .accessibilityLabel(name.map { "Run On \($0)" } ?? "Run On, Choose Host")
             .accessibilityValue(hasChanges ? "Changed files to retrieve" : "")
             .accessibilityIdentifier("PreRunLocationButton")
         }

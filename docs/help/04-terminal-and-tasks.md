@@ -98,7 +98,7 @@ When a task won’t run on **This Mac**, its run buttons name the host, such as 
 
 ## Choose where work runs
 
-The location button in the title bar names where this workspace's tasks, terminals and new chats run. Click it and choose under **Run on**:
+The location button in the title bar names where this workspace's tasks, terminals and new chats run. Click it and choose under **Run On**:
 
 - **This Mac** runs in your folder and works without Git.
 - **A host** runs in the workspace’s [synced copy](10-execution-hosts.md#the-synced-copy) there. Tasks, terminals and chats share it. See [Chat on a host](08-chats.md#chat-on-a-host).
@@ -144,7 +144,7 @@ Right-click (or Control-click) on Mac—or touch and hold / secondary-click on i
 
 ## Choose a host on iPad
 
-The location button in the toolbar names the host this project’s tasks and terminals run on, or says **Choose Host**. When space is tight it shows only its icon. Tap it, then tap a host. Each project remembers its own host on this iPad. Running tasks and open terminals stay where they started. If you remove the chosen host, the button says **Choose Host** again, and nothing runs until you do.
+The location button in the toolbar names the host this project’s tasks, terminals and new chats run on, or says **Choose Host**. When space is tight it shows only its icon. Tap it, then tap a host. Each project remembers its own host on this iPad. Running tasks and open terminals stay where they started. If you remove the chosen host, the button says **Choose Host** again, and nothing runs until you do.
 
 - **Retrieve Changed Files** appears, and the button shows a dot, when the last sync found files changed on one of your hosts, even one you haven’t chosen.
 - **Synced Copy on** the host has **Update Synced Copy**, files not sent, and moving or removing the [synced copy](10-execution-hosts.md#the-synced-copy).

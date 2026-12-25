@@ -47,6 +47,7 @@ struct MainAreaView: View {
                         }
                         Button("Project Plan", systemImage: "list.bullet.clipboard") { showingPlan = true }
                         Menu("Tasks", systemImage: "play.circle") { TaskMenuItems(selectOnly: false) }
+                        Button("New Chat", systemImage: "bubble.left") { model.newChat() }
                         Button("New Terminal…", systemImage: "terminal") { model.perform(.newTerminalWithOptions) }
                         Menu("Run On", systemImage: "server.rack") { IPadRunLocationMenu(isHeaded: false) }
                     }
@@ -1529,6 +1530,8 @@ private struct EntryContent: View {
                 IPadTaskView(entryID: entry.id, inPopup: inPopup)
             case .problems:
                 IPadProblemsView(inPopup: inPopup)
+            case .chat:
+                IPadChat(id: entry.id).id(entry.id)
             case .terminal:
                 IPadTerminalPane(entryID: entry.id)
             default:

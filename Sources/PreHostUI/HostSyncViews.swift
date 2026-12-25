@@ -193,11 +193,7 @@ struct HostSyncReviewSheet: View {
     }
 
     private static func syncedCopyExplanation(on host: String) -> String {
-        #if os(macOS)
         "Tasks, terminals and chats on \(host) run in a synced copy: a folder there that follows your saved files. Pre updates it as you save while connected, before each task or chat message and when you open a terminal, without asking again."
-        #else
-        "Tasks and terminals on \(host) run in a synced copy: a folder there that follows your saved files. Pre updates it as you save while connected, before each task and when you open a terminal, without asking again."
-        #endif
     }
 
     private var folderTitle: String {

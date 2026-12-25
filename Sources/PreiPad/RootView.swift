@@ -96,6 +96,8 @@ struct RootView: View {
             // Back in the foreground: retry a host connection now instead of after its backoff.
             if phase == .active { hosts.noteWake() }
             if phase == .active { model.resumeHostTerminals() }
+            // Another window can take focus while this scene remains visible on iPad.
+            if phase != .active { model.saveChats(includeDrafts: true) }
             if phase == .background { model.suspendHostTerminals() }
         }
     }
@@ -224,6 +226,10 @@ private struct SidebarEntryRow: View {
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             if let url = entry.url, model.buffers[url]?.isEdited == true {
                 Button("Save", systemImage: "square.and.arrow.down") { model.save(url) }
+            } else if let chat = model.chats.session(entry.id) {
+                if !chat.isFinished {
+                    Button("Finish Chat", systemImage: "checkmark") { model.closeEntry(entry.id) }
+                }
             } else if !decorated.isPersistent || entry.kind == .terminal {
                 Button("Close", systemImage: "xmark") { model.closeEntry(entry.id) }
             }
@@ -335,7 +341,12 @@ private struct SidebarEntryRow: View {
                 }
             }
 
-            if !decorated.isPersistent || entry.kind == .terminal
+            if let chat = model.chats.session(entry.id) {
+                if !chat.isFinished {
+                    Divider()
+                    Button("Finish Chat", systemImage: "checkmark") { model.closeEntry(entry.id) }
+                }
+            } else if !decorated.isPersistent || entry.kind == .terminal
                 || (entry.kind == .build && !SmartEntry.isConfiguredTaskID(entry.id)) {
                 Divider()
                 Button(ContextMenuLabels.sidebarCloseTitle(for: decorated), systemImage: "xmark", role: .destructive) {

@@ -11,8 +11,8 @@
   "order" : 81,
   "priority" : "normal",
   "schemaVersion" : 1,
-  "status" : "todo",
+  "status" : "started",
   "title" : "[Deep] Share the chat UI and bring remote chats to iPad",
-  "updatedAt" : "2026-12-25T19:23:47.939Z",
-  "updatedBy" : "agent:claude"
+  "updatedAt" : "2026-12-25T21:03:09.623Z",
+  "updatedBy" : "human"
 }

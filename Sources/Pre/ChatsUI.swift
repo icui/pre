@@ -1858,19 +1858,32 @@ struct ChatView: View {
         if session.messages.isEmpty {
             emptyState(session)
         }
-        let items = transcriptItems(session)
-        ForEach(items) { item in
-            switch item {
-            case .message(let message):
-                ChatMessageView(message: message) { window.addChatContext($0, to: chatID) }
-                    .id(message.id)
-            case .activity(let lines):
-                ChatActivityGroup(lines: lines, isLive: session.isRunning && item.id == items.last?.id,
-                                  isExpanded: Binding(
-                                    get: { navigator.expandedGroups.contains(item.id) },
-                                    set: { if $0 { navigator.expandedGroups.insert(item.id) } else { navigator.expandedGroups.remove(item.id) } }))
-                    .id(item.id)
+        chatTranscript(session, expanded: $navigator.expandedGroups) { message in
+            ChatFindText(text: message)
+        } reply: { text in
+            ChatReplyView(text: text).environment(\.chatReplyMarkdown, text)
+        } images: { message in
+            ChatMessageImages(attachments: message.attachments.filter { $0.kind == .image })
+        } attachments: { message in
+            if !message.skills.isEmpty || !message.attachments.isEmpty || message.helpTopic != nil {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(message.skills, id: \.self) { skill in
+                            ChatSkillPill(name: skill)
+                        }
+                        ForEach(message.attachments) { attachment in
+                            ChatAttachmentPill(attachment: attachment)
+                                .contextMenu { Button("Use Again") { window.addChatContext(attachment, to: chatID) } }
+                        }
+                        if let topic = message.helpTopic {
+                            ChatAttachmentPill(attachment: ChatAttachment(kind: .helpTopic, title: "Help: " + topic, text: ""))
+                        }
+                    }
+                    .foregroundStyle(.paneSecondary)
+                }
+                .defaultScrollAnchor(.trailing)
             }
+        } after: { item in
             ForEach(session.reviews.filter { review in item.messageIDs.contains { $0 == review.afterMessageID } }) { review in
                 RunReviewCard(review: review, chatID: chatID, isLatest: review.id == session.reviews.last?.id, window: window)
                     .id("review:\(review.id.uuidString)")
@@ -1887,29 +1900,7 @@ struct ChatView: View {
         }
         pendingCards(session)
         failureActions(session)
-        if let wait = session.writeWait {
-            HStack(spacing: 8) {
-                Label(wait.reason, systemImage: "hourglass")
-                    .font(.callout)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                Button("Send Now") { window.startHeldWrite(chatID) }
-                    .help("Start this run now, while “\(wait.holderTitle)” is still editing")
-                Button("Cancel") { window.stopChat(chatID) }
-                    .help("Stop waiting and put the message back in the composer")
-            }
-            .padding(10)
-            .paneCardSurface(cornerRadius: 8)
-            let held = "“\(ChatSession.title(for: session.queue.first?.visibleText ?? "", limit: 60))”"
-            Text(session.queue.count == 1 ? "\(held) sends when it finishes."
-                                          : "\(held) and \(session.queue.count - 1) more send when it finishes.")
-                .font(.callout)
-                .foregroundStyle(.paneSecondary)
-        } else if !session.queue.isEmpty {
-            Label(session.queue.count == 1 ? "1 follow-up queued" : "\(session.queue.count) follow-ups queued",
-                  systemImage: "text.badge.plus")
-                .font(.callout)
-                .foregroundStyle(.paneSecondary)
-        }
+        chatQueue(session, sendNow: { window.startHeldWrite(chatID) }, cancel: { window.stopChat(chatID) })
         if session.run.badge == .review, session.reviews.allSatisfy(\.isReviewed) {
             HStack {
                 Label("Edited \(session.run.touchedFiles.joined(separator: ", "))", systemImage: "plus.forwardslash.minus")
@@ -1980,16 +1971,8 @@ struct ChatView: View {
 
     @ViewBuilder
     private func pendingCards(_ session: ChatSession) -> some View {
-        ForEach(session.run.pendingApprovals, id: \.id) { request in
-            approvalCard(request)
-                .id("approval:\(request.id)")
-        }
-        ForEach(session.run.pendingUserInputs) { request in
-            UserInputCard(request: request) { response in
-                window.answerChatUserInput(chatID, request: request, response: response)
-            }
-            .id("userInput:\(request.id)")
-        }
+        chatPrompts(session, approve: { window.answerChatApproval(chatID, request: $0, decision: $1) },
+                    respond: { window.answerChatUserInput(chatID, request: $0, response: $1) })
         // Proposals without an anchor in this transcript (it arrived before the first message).
         ForEach(chatProposals.filter { proposal in !session.messages.contains { $0.id == proposal.afterMessageID } }) { proposal in
             PlanProposalCard(window: window, proposal: proposal)
@@ -1998,45 +1981,6 @@ struct ChatView: View {
     }
 
     /// A question from the agent: what it wants to do, and Allow / Deny.
-    private func approvalCard(_ request: AgentApprovalRequest) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Label(Self.approvalTitle(request), systemImage: "hand.raised")
-                .font(.callout.weight(.semibold))
-            Text(request.summary)
-                .font(.system(.callout, design: .monospaced))
-                .textSelection(.enabled)
-                .lineLimit(6)
-            if let detail = request.detail, !detail.isEmpty {
-                Text(detail).font(.caption).foregroundStyle(.paneSecondary)
-            }
-            HStack {
-                Spacer()
-                Button("Deny") { window.answerChatApproval(chatID, request: request, decision: .deny) }
-                Button("Allow for Session") { window.answerChatApproval(chatID, request: request, decision: .approveForSession) }
-                    .help(Self.sessionGrantHelp(request))
-                Button("Allow") { window.answerChatApproval(chatID, request: request, decision: .approveOnce) }
-            }
-        }
-        .padding(10)
-        .paneCardSurface(cornerRadius: 8)
-    }
-
-    static func sessionGrantHelp(_ request: AgentApprovalRequest) -> String {
-        if request.kind == .command {
-            return "Allow this, and every command in this chat until you change permissions or Pre quits."
-        }
-        if request.allowsSessionGrant { return "Allow this and let the agent's session skip asking again." }
-        return "Allow this, and every \(request.toolName) request in this chat until you change permissions or Pre quits."
-    }
-
-    static func approvalTitle(_ request: AgentApprovalRequest) -> String {
-        switch request.kind {
-        case .command: "Run this command?"
-        case .fileEdit: "Edit this file?"
-        case .tool: "Use \(request.toolName)?"
-        }
-    }
-
     /// Under a failed Claude turn: sign in from a terminal, or where to install the CLI.
     @ViewBuilder
     private func failureActions(_ session: ChatSession) -> some View {
@@ -3136,87 +3080,6 @@ private struct ChatSkillPill: View {
     }
 }
 
-private struct ChatMessageView: View {
-    let message: ChatMessage
-    let reuse: (ChatAttachment) -> Void
-    @StateObject private var state = MessageViewState()
-
-    private final class MessageViewState: ObservableObject {
-        @Published var showOriginalPrompt = false
-    }
-
-    var body: some View {
-        switch message.role {
-        case .user:
-            VStack(alignment: .trailing, spacing: 6) {
-                ChatMessageImages(attachments: message.attachments.filter { $0.kind == .image })
-                if let displayText = message.displayText, !displayText.isEmpty {
-                    ChatFindText(text: displayText)
-                        .font(.callout)
-                        .foregroundStyle(.paneSecondary)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 7)
-                        .background(RoundedRectangle(cornerRadius: 12).fill(Color.primary.opacity(0.06)))
-                        .contentShape(RoundedRectangle(cornerRadius: 12))
-                        .contextMenu {
-                            Button("Show Original Prompt") { state.showOriginalPrompt = true }
-                        }
-                        .popover(isPresented: $state.showOriginalPrompt, arrowEdge: .bottom) {
-                            VStack(alignment: .leading, spacing: 8) {
-                                Text("Original Prompt")
-                                    .font(.callout.weight(.medium))
-                                ScrollView {
-                                    Text(message.text)
-                                        .font(.callout)
-                                        .textSelection(.enabled)
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                }
-                                .frame(maxHeight: 220)
-                            }
-                            .padding(12)
-                            .frame(width: 360)
-                        }
-                } else if !message.text.isEmpty {
-                    ChatFindText(text: message.text)
-                        .textSelection(.enabled)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 8)
-                        .background(RoundedRectangle(cornerRadius: 12).fill(Color.accentColor.opacity(0.15)))
-                }
-                if !message.skills.isEmpty || !message.attachments.isEmpty || message.helpTopic != nil {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 6) {
-                            ForEach(message.skills, id: \.self) { skill in
-                                ChatSkillPill(name: skill)
-                            }
-                            ForEach(message.attachments) { attachment in
-                                ChatAttachmentPill(attachment: attachment)
-                                    .contextMenu { Button("Use Again") { reuse(attachment) } }
-                            }
-                            if let topic = message.helpTopic {
-                                ChatAttachmentPill(attachment: ChatAttachment(kind: .helpTopic, title: "Help: " + topic, text: ""))
-                            }
-                        }
-                        .foregroundStyle(.paneSecondary)
-                    }
-                    .defaultScrollAnchor(.trailing)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .trailing)
-        case .assistant:
-            let visible = VoiceReplyExtraction.extract(from: message.text).visible
-            ChatReplyView(text: visible)
-            .environment(\.chatReplyMarkdown, visible)
-            .frame(maxWidth: .infinity, alignment: .leading)
-        case .notice, .activity:
-            ChatFindText(text: message.text)
-                .font(.callout)
-                .foregroundStyle(.paneSecondary)
-                .textSelection(.enabled)
-        }
-    }
-}
-
 /// An assistant reply: block Markdown, code and display equations. Runs of paragraphs,
 /// headings, list items and display equations share one text view so a selection can span
 /// them; tables, code and rules sit between those runs.
@@ -3590,59 +3453,6 @@ final class AgentModelStore: ObservableObject {
 /// Responsive SwiftUI `Layout` for the chat composer: places `[+]`, the message field,
 /// model/permission pickers, and stop/send buttons on one row when wide enough, or stacks the
 /// full-width message field above the controls when narrow — preserving view identity and focus.
-private struct ChatComposerLayout: Layout {
-    var geometry = ChatComposerGeometry()
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        guard subviews.count == 4 else { return .zero }
-        let addSize = subviews[0].sizeThatFits(.unspecified)
-        let pickersIdeal = subviews[2].sizeThatFits(.unspecified)
-        let sendSize = subviews[3].sizeThatFits(.unspecified)
-        let width: CGFloat
-        if let proposedWidth = proposal.width, proposedWidth.isFinite {
-            width = proposedWidth
-        } else {
-            let fieldIdeal = subviews[1].sizeThatFits(.unspecified)
-            width = addSize.width + fieldIdeal.width + pickersIdeal.width + sendSize.width + geometry.spacing * 3
-        }
-        return compute(width: width, subviews: subviews, addSize: addSize, pickersIdeal: pickersIdeal, sendSize: sendSize).totalSize
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        guard subviews.count == 4 else { return }
-        let addSize = subviews[0].sizeThatFits(.unspecified)
-        let pickersIdeal = subviews[2].sizeThatFits(.unspecified)
-        let sendSize = subviews[3].sizeThatFits(.unspecified)
-        let layout = compute(width: bounds.width, subviews: subviews, addSize: addSize, pickersIdeal: pickersIdeal, sendSize: sendSize)
-
-        let frames = [layout.addFrame, layout.fieldFrame, layout.pickersFrame, layout.sendFrame]
-        for (subview, frame) in zip(subviews, frames) {
-            subview.place(
-                at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
-                anchor: .topLeading,
-                proposal: ProposedViewSize(width: frame.width, height: frame.height)
-            )
-        }
-    }
-
-    private func compute(
-        width: CGFloat,
-        subviews: Subviews,
-        addSize: CGSize,
-        pickersIdeal: CGSize,
-        sendSize: CGSize
-    ) -> ChatComposerGeometry.Layout {
-        geometry.layout(
-            containerWidth: width,
-            addSize: addSize,
-            pickersIdealSize: pickersIdeal,
-            sendSize: sendSize,
-            measureField: { subviews[1].sizeThatFits(ProposedViewSize(width: $0, height: nil)) },
-            measurePickers: { subviews[2].sizeThatFits(ProposedViewSize(width: $0, height: nil)) }
-        )
-    }
-}
-
 /// The composer's model button ("Opus 5.5 · High"): a popover with the CLI's models and a
 /// thinking-effort slider. The choice applies from the next message on, also mid-chat.
 private struct ChatModelPicker: View {
@@ -3869,161 +3679,6 @@ private struct ChatModelPopover: View {
 
 /// Interactive prompt card shown when an agent asks the user one or more questions
 /// (Claude `AskUserQuestion`, Codex `item/tool/requestUserInput`, Antigravity `elicitation/create`).
-private struct UserInputCard: View {
-    final class DraftState: ObservableObject {
-        @Published var selectedByQuestion: [String: Set<String>] = [:]
-        @Published var otherTextByQuestion: [String: String] = [:]
-    }
-
-    let request: AgentUserInputRequest
-    let onRespond: (AgentUserInputResponse) -> Void
-
-    @StateObject private var state = DraftState()
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Label(request.title ?? "Agent has a question", systemImage: "questionmark.bubble")
-                .font(.callout.weight(.semibold))
-
-            ForEach(Array(request.questions.enumerated()), id: \.element.id) { index, question in
-                if index > 0 {
-                    Divider()
-                }
-                questionView(question)
-            }
-
-            HStack {
-                Spacer()
-                Button("Cancel") { onRespond(.cancelled) }
-                Button("Submit") { submit() }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(!canSubmit)
-            }
-        }
-        .padding(12)
-        .paneCardSurface(cornerRadius: 8)
-    }
-
-    @ViewBuilder
-    private func questionView(_ question: AgentUserInputQuestion) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if let header = question.header, !header.isEmpty {
-                Text(header)
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.paneSecondary)
-            }
-            Text(question.question)
-                .font(.callout)
-                .fixedSize(horizontal: false, vertical: true)
-
-            if !question.options.isEmpty {
-                VStack(alignment: .leading, spacing: 4) {
-                    ForEach(question.options, id: \.value) { option in
-                        optionRow(option, for: question)
-                    }
-                }
-            }
-
-            if question.allowsOther || question.options.isEmpty {
-                let binding = Binding<String>(
-                    get: { state.otherTextByQuestion[question.id] ?? "" },
-                    set: { newValue in
-                        state.otherTextByQuestion[question.id] = newValue
-                        if !question.allowsMultiple, !newValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                            state.selectedByQuestion[question.id] = []
-                        }
-                    }
-                )
-                let placeholder = question.options.isEmpty ? "Type your answer…" : "Other (optional)…"
-                if question.isSecret {
-                    SecureField(placeholder, text: binding)
-                        .textFieldStyle(.roundedBorder)
-                        .onSubmit { if canSubmit { submit() } }
-                } else {
-                    TextField(placeholder, text: binding)
-                        .textFieldStyle(.roundedBorder)
-                        .onSubmit { if canSubmit { submit() } }
-                }
-            }
-        }
-    }
-
-    private func optionRow(_ option: AgentUserInputOption, for question: AgentUserInputQuestion) -> some View {
-        let isSelected = state.selectedByQuestion[question.id]?.contains(option.value) == true
-        let iconName = question.allowsMultiple
-            ? (isSelected ? "checkmark.square.fill" : "square")
-            : (isSelected ? "checkmark.circle.fill" : "circle")
-        return Button {
-            var current = state.selectedByQuestion[question.id] ?? []
-            if question.allowsMultiple {
-                if current.contains(option.value) {
-                    current.remove(option.value)
-                } else {
-                    current.insert(option.value)
-                }
-                state.selectedByQuestion[question.id] = current
-            } else {
-                state.selectedByQuestion[question.id] = [option.value]
-                state.otherTextByQuestion[question.id] = ""
-            }
-        } label: {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Image(systemName: iconName)
-                    .foregroundStyle(isSelected ? Color.accentColor : Color.secondary)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(option.label)
-                        .font(.callout)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if let description = option.description, !description.isEmpty {
-                        Text(description)
-                            .font(.caption)
-                            .foregroundStyle(.paneSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 5)
-            .background(
-                RoundedRectangle(cornerRadius: 6)
-                    .fill(isSelected ? Color.accentColor.opacity(0.12) : Color.primary.opacity(0.04))
-            )
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-    }
-
-    private func answers(for question: AgentUserInputQuestion) -> [String] {
-        let chosenSet = state.selectedByQuestion[question.id] ?? []
-        var values = question.options.map(\.value).filter { chosenSet.contains($0) }
-        let other = (state.otherTextByQuestion[question.id] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        if !other.isEmpty, !values.contains(other) {
-            values.append(other)
-        }
-        return values
-    }
-
-    private var canSubmit: Bool {
-        let requiredSatisfied = request.questions
-            .filter(\.isRequired)
-            .allSatisfy { !answers(for: $0).isEmpty }
-        guard requiredSatisfied else { return false }
-        return request.questions.contains { !answers(for: $0).isEmpty }
-    }
-
-    private func submit() {
-        var collected: [String: [String]] = [:]
-        for question in request.questions {
-            let values = answers(for: question)
-            if !values.isEmpty {
-                collected[question.id] = values
-            }
-        }
-        onRespond(.submitted(collected))
-    }
-}
-
 /// Where the bundled `pre-mcp` lives: `Pre.app/Contents/Helpers/`, or beside the executable in a
 /// `swift build` tree.
 enum PlanMCPExecutable {

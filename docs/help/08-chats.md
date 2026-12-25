@@ -2,7 +2,19 @@
 
 Ask a question about your code, or about how Pre works, without leaving the window. Each chat is an entry in the sidebar.
 
-## Start a chat
+## Chat on iPad
+
+In a project, tap **⋯ → New Chat** or press **⌘K**. If the project has no host, tap **Choose Host**. This sets **Run On** for tasks, terminals and new chats. After its first message, a chat stays on that host.
+
+Tap the agent and mode beside the message field to choose an agent, model or permission mode. To switch accounts, tap the profile name, choose **Load Host Profiles**, then open the menu again and choose a profile. This choice applies to the project on that host. Changing accounts starts a new session with recent chat history.
+
+Open a file, return to the chat and tap the paperclip to pin a copy of its text. Tap the pin to remove it. Send another message during a reply to queue it. Use **Allow** or **Deny** when asked, or **Stop** to interrupt the reply. A second editing chat waits for the first unless you choose **Send Now**.
+
+Pre saves unsent text on this iPad when you switch projects or move Pre to the background. If you reopen the project or iPadOS relaunches Pre, messages still connecting and queued follow-ups appear before any text you were typing. Review the draft and tap **Send** when ready.
+
+Tap a chat in the sidebar to reopen it, drag it into a pane or touch and hold to peek. Choose **Finish Chat** from the sidebar menu to keep a past conversation. Saved messages remain readable offline. Pre reconnects to a running reply when you return.
+
+## Start a chat on Mac
 
 In a chat popup, **New Chat** replaces the current chat in place. Starting a chat from another kind of popup opens it on top. Press ⌘W to return to the source.
 
@@ -56,7 +68,7 @@ Press Return to send. While a reply is streaming, anything you send is queued an
 
 ## Chat on a host
 
-A new chat runs where **Run on** points in the [location button's menu](04-terminal-and-tasks.md#choose-where-work-runs): this Mac or a host. Its header names the host. Until you send the first message, the chat follows changes to that choice. After that it stays where it started, and changing the choice affects only new chats.
+A new chat runs where **Run On** points in the [location button's menu](04-terminal-and-tasks.md#choose-where-work-runs): this Mac or a host. Its header names the host. Until you send the first message, the chat follows changes to that choice. After that it stays where it started, and changing the choice affects only new chats.
 
 On a host, the agent works in the workspace's [synced copy](10-execution-hosts.md#the-synced-copy). It uses the CLI installed there and that CLI's own sign-in, or the [host profile](#remote-host-profiles) you chose for the project. Pre brings the folder up to date before every message and asks to approve syncing the first time.
 
@@ -221,7 +233,7 @@ Only one chat at a time edits a folder without asking (Accept Edits, Auto or Ful
 - **Cancel** stops waiting and puts the message back in the message field.
 - If you finish or close a chat while it’s waiting, it moves to past chats with the queued messages back in the message field. Send them before quitting Pre or removing the past chat from the sidebar.
 
-Chats on this Mac and chats on a host use different folders, so they don't wait for each other. Plan and Ask chats never wait, because they ask before each edit. While the first message waits, its provider is locked. Cancel it to choose another provider. In a step-linked chat, Mark Step Done becomes available after queued work finishes. A waiting message isn't kept if Pre quits.
+Chats on this Mac and chats on a host use different folders, so they don't wait for each other. Plan and Ask chats never wait, because they ask before each edit. While the first message waits, its provider is locked. Cancel it to choose another provider. In a step-linked chat, Mark Step Done becomes available after queued work finishes. On Mac, a waiting message isn’t kept if Pre quits.
 
 ## Revert a run's changes
 

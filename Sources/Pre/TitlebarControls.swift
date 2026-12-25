@@ -178,7 +178,7 @@ private struct TitlebarRunLocationControl: View {
         .fixedSize()
         .help(problem ?? "Tasks, terminals and new chats run on \(name)."
               + (changed.isEmpty ? "" : " Files changed on \(changed.map(\.name).formatted(.list(type: .and)))."))
-        .accessibilityLabel("Run on \(name)")
+        .accessibilityLabel("Run On \(name)")
         .accessibilityValue(changed.isEmpty ? "" : "Changed files to retrieve")
         .accessibilityIdentifier("PreRunLocationButton")
     }

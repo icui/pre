@@ -614,7 +614,7 @@ struct IPadTaskPromptModifier: ViewModifier {
             case .closeRunning:
                 Text("Closing it ends the running command.")
             case .needsHost(let task):
-                Text("“\(task.label)” needs a host. Your files stay on this iPad. This project’s tasks and terminals run on the host you choose from now on.")
+                Text("“\(task.label)” needs a host. Your files stay on this iPad. This project’s tasks, terminals and new chats run on the host you choose from now on.")
             }
         }
         .alert("File Changed Since Build Ran",
