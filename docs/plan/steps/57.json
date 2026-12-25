@@ -1,0 +1,18 @@
+{
+  "archived" : false,
+  "blockerNote" : "",
+  "blockerStepIDs" : [
+    "56"
+  ],
+  "completionCheck" : "Hosts on both clients has no workspace choice, and each host can be connected, disconnected and removed there. After a relaunch, a workspace set to a host connects when it needs to without opening Hosts. Removing a chosen host leaves a clear way to choose another and never switches silently. A search of the UI text and help finds no leftover Run on picker or instructions to choose a host in Hosts.",
+  "id" : "57",
+  "instruction" : "Remove the Run on picker from Hosts on Mac and iPad, along with the app-wide selected host and its obsolete code. Keep adding, connecting, disconnecting, trusting, synced folder locations and removing, with connection controls on each host. Connect when a workspace needs its host. Use Run tasks and terminals on, This Mac, and synced copy consistently in menus, options sheets, run buttons, empty states and messages. Name the host on run buttons when work won't run on This Mac. Rewrite the related help topics around the location button, and update DESIGN.md where it differs.",
+  "notes" : "",
+  "order" : 79.734375,
+  "priority" : "normal",
+  "schemaVersion" : 1,
+  "status" : "todo",
+  "title" : "Make Hosts setup only and unify the wording",
+  "updatedAt" : "2026-12-25T05:52:45.904Z",
+  "updatedBy" : "agent:claude"
+}

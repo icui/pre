@@ -1,0 +1,18 @@
+{
+  "archived" : false,
+  "blockerNote" : "",
+  "blockerStepIDs" : [
+    "55"
+  ],
+  "completionCheck" : "In Pre Dev, a new workspace with no hosts shows This Mac with Add Host in its menu. Choosing a host changes the button, the Terminal entry and the Workspace menu together, for this workspace only. On This Mac, a host with known changes shows one button with a dot and a working Retrieve item. The button shrinks to an icon in a narrow window and can be hidden and shown by right-clicking the title bar. Compared side by side, Mac and iPad use the same order, labels and symbols apart from This Mac and Pause Syncing.",
+  "id" : "56",
+  "instruction" : "Show the location button in the Mac title bar by default, including on This Mac and before any host is added. Use the shared menu from step 55, with This Mac (In your folder) listed first and hosts described as a synced copy. Replace the separate dimmed buttons for hosts with changes with one button, a dot and Retrieve items in its menu. Keep right-click › Execution Host for hiding it and the icon-only form in narrow windows. Rename Workspace › Run on to Run Tasks and Terminals On and use the same choices in the Terminal entry's menu. Keep Run Task with Options and New Terminal with Options as one-time overrides. Remove the replaced menu code and update the help.",
+  "notes" : "",
+  "order" : 79.71875,
+  "priority" : "normal",
+  "schemaVersion" : 1,
+  "status" : "todo",
+  "title" : "Use the same run location button on Mac",
+  "updatedAt" : "2026-12-25T05:52:45.764Z",
+  "updatedBy" : "agent:claude"
+}

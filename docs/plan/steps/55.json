@@ -1,0 +1,18 @@
+{
+  "archived" : false,
+  "blockerNote" : "",
+  "blockerStepIDs" : [
+
+  ],
+  "completionCheck" : "In the iPad simulator, two projects keep different hosts after a relaunch. From an open project, two taps switch its host; running tasks and open terminals stay where they started, and the other project's choice doesn't change. With no host, the button and a task's pane both lead to adding or choosing one. Pause Syncing stops saves from being sent until it is turned off. The button can be hidden and shown again, and the ⋯ menu still works while it is hidden. A host with known changes shows the dot and Retrieve.",
+  "id" : "55",
+  "instruction" : "Remember the iPad's execution host per workspace, as DESIGN.md requires, instead of one choice for every project. Separate connecting to a host from choosing it, so switching a workspace's host doesn't disconnect work in use on another. Add a toolbar button, shown by default, that names the workspace's host, or Choose Host when none is set. It shrinks to an icon when space is tight.\n\nIts menu is headed Run tasks and terminals on. It lists the hosts with a short line saying work uses a synced copy, offers Retrieve Changed Files when the last sync found any (with a dot on the button, also for hosts not chosen), groups update, move, remove and files not sent under Synced Copy on <host>, adds Pause Syncing to stop sending saves, and ends with Add Host and Manage Hosts. With no local entry, it says: Tasks and terminals need a host. Your files stay on this iPad.\n\nTouch and hold the button for Hide from Toolbar, with a switch in Settings to show it again. Keep the same choices under Workspace (⋯) › Run Tasks and Terminals On. A task with no host offers Choose Host in place. Put the menu in shared code so step 56 can use it. Update the help.",
+  "notes" : "",
+  "order" : 79.6875,
+  "priority" : "normal",
+  "schemaVersion" : 1,
+  "status" : "todo",
+  "title" : "Add a run location button and per-workspace host choice on iPad",
+  "updatedAt" : "2026-12-25T05:52:45.342Z",
+  "updatedBy" : "agent:claude"
+}
