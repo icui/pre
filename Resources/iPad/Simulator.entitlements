@@ -3,10 +3,10 @@
 <plist version="1.0">
 <dict>
     <key>application-identifier</key>
-    <string>PRESIMULAT.dev.ccui.pre.ipad.dev</string>
+    <string>PRESIMULAT.dev.ccui.pre.dev</string>
     <key>keychain-access-groups</key>
     <array>
-        <string>PRESIMULAT.dev.ccui.pre.ipad.dev</string>
+        <string>PRESIMULAT.dev.ccui.pre.dev</string>
     </array>
 </dict>
 </plist>
