@@ -11,8 +11,8 @@
   "order" : 79.7265625,
   "priority" : "normal",
   "schemaVersion" : 1,
-  "status" : "started",
+  "status" : "done",
   "title" : "[Deep] Share the Settings layout and move iPad Hosts into it",
-  "updatedAt" : "2026-12-25T17:09:27.809Z",
-  "updatedBy" : "human"
+  "updatedAt" : "2026-12-25T17:55:10.962Z",
+  "updatedBy" : "agent:claude"
 }

@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "**Changed**\n- Mac and iPad use one Settings frame and one set of setting rows in `PreWorkspaceUI` (`SettingsFrame`, `SettingRows`, `SettingsSections`). Each app passes its own categories; iPad shows General, Editor, Hosts and Git and edits global settings only.\n- The old Mac frame, iPad form and iPad Hosts sheet are gone. Hosts… and Manage Hosts… open Settings › Hosts, also with no project open. On iPad, Add Host… in the location menu shows only the sheet, then opens Settings › Hosts once the host is added.\n- A plain-language request offers Open Setting and highlights the row. The proposal banner, `SettingsAgentBridge` and per-setting agent policy are removed.\n- Review fix: text settings save a waiting edit when the field goes away, and quickly undone text is no longer saved.\n- Help, `DESIGN.md` and skills updated.\n\n**Verified**\n- Mac and iPad simulator builds pass. `scripts/test.sh --filter 'SettingsTests|InterfaceIntelligenceTests'`: 30 tests passed, run before the review fix and not rerun after it. The live on-device benchmark passed.\n- Pre Dev: search counts, compact picker, Global/Workspace, reset, Open JSON, diagnostics, malformed-file warning, and Open Setting leaving the value unchanged. After the review fix: PATH Override saved when switching category or closing Settings right after an edit.\n- iPad simulator: all routes to Hosts, adding and trusting a host, copying the SSH key, Git author, saving and removing a credential, search, compact picker, a switch and reset.\n- Test hosts used accounts that can't sign in, so a full connection from the new page wasn't checked.\n\n**Needs a person**\n- Touch sizes and scrolling on a real iPad.\n- With several hosts, a newly added one can land below the visible part of the list; decide whether Settings should scroll to it.\n\nNot committed.",
+  "createdAt" : "2026-12-25T17:55:11.243Z",
+  "date" : "2026-12-25",
+  "id" : "2026-12-25-4",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+    "58"
+  ],
+  "title" : "Shared Settings layout, with iPad Hosts inside it",
+  "updatedAt" : "2026-12-25T17:55:11.243Z",
+  "updatedBy" : "agent:claude"
+}
