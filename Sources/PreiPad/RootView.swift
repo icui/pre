@@ -140,7 +140,7 @@ private struct SidebarEntryRow: View {
                 // lifted surface opaque so its shadow stays outside the rounded edge.
                 .background {
                     shape.fill(PaneColors.canvasBackground)
-                    shape.fill(Color.secondary.opacity(configuration.isPressed ? 0.22 : selected ? 0.16 : 0))
+                    shape.fill(Color.secondary.opacity(selected ? 0.16 : 0))
                 }
                 .contentShape([.contextMenuPreview, .dragPreview], shape)
         }
