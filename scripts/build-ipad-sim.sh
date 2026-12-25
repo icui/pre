@@ -51,6 +51,18 @@ rm -rf "$APP_DIR"
 mkdir -p "$APP_DIR"
 cp "$BIN_DIR/$EXECUTABLE_NAME" "$APP_DIR/$EXECUTABLE_NAME"
 cp "$INFO_PLIST" "$APP_DIR/Info.plist"
+ICON_TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/pre-ipad-icon.XXXXXX")"
+trap 'rm -rf "$ICON_TMP_DIR"' EXIT
+ICON_PARTIAL_PLIST="$ICON_TMP_DIR/icon-partial.plist"
+xcrun actool "$ROOT_DIR/Resources/iPad/Assets.xcassets" \
+    --compile "$APP_DIR" \
+    --platform iphonesimulator \
+    --minimum-deployment-target "$MINIMUM_IOS" \
+    --target-device ipad \
+    --app-icon AppIcon \
+    --output-partial-info-plist "$ICON_PARTIAL_PLIST" \
+    --errors >/dev/null
+/usr/libexec/PlistBuddy -c "Merge \"$ICON_PARTIAL_PLIST\"" "$APP_DIR/Info.plist"
 # The same user guide as the Mac app (Help › Pre User Guide).
 cp -R "$ROOT_DIR/docs/help" "$APP_DIR/Help"
 # The same packaged servers as the Mac app, for installing on a host over SSH. Packaging builds

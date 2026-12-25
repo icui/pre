@@ -108,6 +108,16 @@ cp "$BIN_DIR/$EXECUTABLE_NAME" "$APP_DIR/$EXECUTABLE_NAME"
 cp "$INFO_PLIST" "$APP_DIR/Info.plist"
 plutil -replace CFBundleIdentifier -string "$BUNDLE_ID" "$APP_DIR/Info.plist"
 plutil -replace CFBundleSupportedPlatforms -json '["iPhoneOS"]' "$APP_DIR/Info.plist"
+ICON_PARTIAL_PLIST="$TMP_DIR/icon-partial.plist"
+xcrun actool "$ROOT_DIR/Resources/iPad/Assets.xcassets" \
+    --compile "$APP_DIR" \
+    --platform iphoneos \
+    --minimum-deployment-target "$MINIMUM_IOS" \
+    --target-device ipad \
+    --app-icon AppIcon \
+    --output-partial-info-plist "$ICON_PARTIAL_PLIST" \
+    --errors >/dev/null
+/usr/libexec/PlistBuddy -c "Merge \"$ICON_PARTIAL_PLIST\"" "$APP_DIR/Info.plist"
 
 # The same user guide and packaged servers as the Mac and simulator apps.
 cp -R "$ROOT_DIR/docs/help" "$APP_DIR/Help"
