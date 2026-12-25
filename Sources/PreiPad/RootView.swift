@@ -226,7 +226,7 @@ private struct EntrySidebar: View {
         }
         .navigationTitle(model.selectedProject.flatMap { model.library.project($0)?.name } ?? "Project")
         .navigationBarTitleDisplayMode(.inline)
-        .background(DisableSidebarInteractivePop())
+        .background(SidebarNavigationHost())
     }
 
     private func row(_ entry: SmartEntry) -> some View {
@@ -452,39 +452,103 @@ private struct SidebarEntryRow: View {
     }
 }
 
-/// Disables `UINavigationController`'s edge and full-content interactive pop gestures on the
-/// sidebar `NavigationStack` so swiping right on sidebar entries peeks them as popups instead
-/// of popping back to the Projects list. The ‹ Back button remains available.
-private struct DisableSidebarInteractivePop: UIViewRepresentable {
-    func makeUIView(context: Context) -> ProbeView { ProbeView() }
-    func updateUIView(_ uiView: ProbeView, context: Context) { uiView.disablePop() }
+/// Configures the sidebar's `UINavigationController` and list clipping:
+/// 1. Disables `UINavigationController`'s edge and full-content interactive pop gestures so
+///    swiping right on sidebar entries peeks them as popups instead of popping to Projects.
+/// 2. Unclips the sidebar `UICollectionView`, hosting view, and navigation container while
+///    settled so a long-pressed row's context-menu lift shadow isn't cropped at the sidebar
+///    boundary during the lift animation, while re-enabling clipping during push/pop transitions.
+private struct SidebarNavigationHost: UIViewControllerRepresentable {
+    func makeUIViewController(context: Context) -> Controller { Controller() }
+    func updateUIViewController(_ controller: Controller, context: Context) {
+        controller.configure(allowOverflow: controller.isSettled)
+    }
 
-    final class ProbeView: UIView {
-        override init(frame: CGRect) {
-            super.init(frame: frame)
-            isUserInteractionEnabled = false
-            backgroundColor = .clear
+    final class Controller: UIViewController {
+        private(set) var isSettled = false
+        private weak var lastNavigationController: UINavigationController?
+
+        override func loadView() {
+            let v = UIView()
+            v.isUserInteractionEnabled = false
+            v.backgroundColor = .clear
+            view = v
         }
 
-        @available(*, unavailable)
-        required init?(coder: NSCoder) { fatalError() }
-
-        override func didMoveToWindow() {
-            super.didMoveToWindow()
-            disablePop()
-            DispatchQueue.main.async { [weak self] in self?.disablePop() }
-        }
-
-        func disablePop() {
-            var responder: UIResponder? = next
-            while let current = responder {
-                if let nav = current as? UINavigationController {
-                    nav.interactivePopGestureRecognizer?.isEnabled = false
-                    nav.interactiveContentPopGestureRecognizer?.isEnabled = false
-                    return
+        override func viewWillAppear(_ animated: Bool) {
+            super.viewWillAppear(animated)
+            disableInteractivePop()
+            if let coordinator = transitionCoordinator {
+                isSettled = false
+                configure(allowOverflow: false)
+                coordinator.animate(alongsideTransition: nil) { [weak self] context in
+                    guard let self, !context.isCancelled else { return }
+                    self.isSettled = true
+                    self.configure(allowOverflow: true)
                 }
-                responder = current.next
             }
+        }
+
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            isSettled = true
+            configure(allowOverflow: true)
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.isSettled else { return }
+                self.configure(allowOverflow: true)
+            }
+        }
+
+        override func viewWillDisappear(_ animated: Bool) {
+            super.viewWillDisappear(animated)
+            isSettled = false
+            configure(allowOverflow: false)
+            if let coordinator = transitionCoordinator {
+                coordinator.animate(alongsideTransition: nil) { [weak self] context in
+                    guard let self, context.isCancelled else { return }
+                    self.isSettled = true
+                    self.configure(allowOverflow: true)
+                }
+            }
+        }
+
+        override func viewDidDisappear(_ animated: Bool) {
+            super.viewDidDisappear(animated)
+            isSettled = false
+            configure(allowOverflow: false)
+        }
+
+        func configure(allowOverflow: Bool) {
+            disableInteractivePop()
+            let clips = !allowOverflow
+            let nav = navigationController ?? lastNavigationController
+            nav?.view.clipsToBounds = clips
+            if let host = hostingView {
+                host.clipsToBounds = clips
+                if let collectionView = findCollectionView(in: host) {
+                    collectionView.clipsToBounds = clips
+                }
+            }
+        }
+
+        private func disableInteractivePop() {
+            guard let nav = navigationController else { return }
+            lastNavigationController = nav
+            nav.interactivePopGestureRecognizer?.isEnabled = false
+            nav.interactiveContentPopGestureRecognizer?.isEnabled = false
+        }
+
+        private var hostingView: UIView? {
+            if let parentView = parent?.view { return parentView }
+            return view.superview?.superview
+        }
+
+        private func findCollectionView(in root: UIView) -> UICollectionView? {
+            if let cv = root as? UICollectionView { return cv }
+            for sub in root.subviews {
+                if let cv = findCollectionView(in: sub) { return cv }
+            }
+            return nil
         }
     }
 }
