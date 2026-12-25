@@ -497,13 +497,41 @@ private struct IPadCardChromeDecorator: CardChromeDecorator {
                         if model.area.layout.entry(in: pane) == entryID { model.minimizePane(pane) }
                     }
                 })
-                .simultaneousGesture(
-                    TapGesture().onEnded {
-                        if isInteractivePane, let pane { model.focus(pane) }
-                    },
-                    isEnabled: isInteractivePane
-                )
+                .gesture(PaneFocusTap(isEnabled: isInteractivePane) {
+                    if let pane { model.focus(pane) }
+                })
         }
+    }
+}
+
+/// Focuses a pane on tap without taking the touch from its content. A SwiftUI `TapGesture`
+/// here, even a simultaneous one, stops `List` rows inside the pane from receiving taps.
+private struct PaneFocusTap: UIGestureRecognizerRepresentable {
+    let isEnabled: Bool
+    let action: () -> Void
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+
+    func makeUIGestureRecognizer(context: Context) -> UITapGestureRecognizer {
+        let recognizer = UITapGestureRecognizer()
+        recognizer.cancelsTouchesInView = false
+        recognizer.delaysTouchesEnded = false
+        recognizer.delegate = context.coordinator
+        recognizer.isEnabled = isEnabled
+        return recognizer
+    }
+
+    func updateUIGestureRecognizer(_ recognizer: UITapGestureRecognizer, context: Context) {
+        recognizer.isEnabled = isEnabled
+    }
+
+    func handleUIGestureRecognizerAction(_ recognizer: UITapGestureRecognizer, context: Context) {
+        if recognizer.state == .ended { action() }
+    }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                               shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
     }
 }
 
