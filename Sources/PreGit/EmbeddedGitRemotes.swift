@@ -7,7 +7,7 @@ import Foundation
 // Changes), and `push` / `push --set-upstream <remote> HEAD` / `push --force-with-lease`.
 
 /// Which remote URLs embedded Git connects to. HTTPS verifies the server with the system
-/// trust store; plain HTTP is allowed only to this device (test servers); local paths need no network.
+/// trust store, SSH with the keys trusted in Pre (EmbeddedGitSSH.swift); plain HTTP is allowed only to this device (test servers); local paths need no network.
 public enum GitRemoteURL {
     /// Why Pre won't connect to `url`, or nil when it will.
     public static func problem(_ url: String) -> String? {
@@ -17,8 +17,9 @@ public enum GitRemoteURL {
             return isLoopback(url) ? nil
                 : "Pre doesn’t send credentials or code over unencrypted HTTP. Use the repository’s https:// URL."
         }
-        if lower.hasPrefix("ssh://") || lower.hasPrefix("git+ssh://") || isSCPLike(url) {
-            return "SSH remotes aren’t supported on iPad yet. Use the repository’s https:// URL."
+        if isSSH(url) {
+            return GitSSHAddress(url) == nil
+                ? "Pre can’t use this SSH address. Write it as git@host:owner/repository.git or ssh://user@host/path." : nil
         }
         if lower.hasPrefix("git://") {
             return "The git:// protocol can’t verify the server. Use the repository’s https:// URL."
@@ -35,7 +36,13 @@ public enum GitRemoteURL {
 
     /// The host shown in messages and prompts, such as `github.com`.
     public static func displayHost(_ url: String) -> String {
-        URLComponents(string: url)?.host ?? url
+        GitSSHAddress(url)?.host ?? URLComponents(string: url)?.host ?? url
+    }
+
+    /// Whether `url` names an SSH server, in either form, even if Pre can't use it as written.
+    public static func isSSH(_ url: String) -> Bool {
+        let lower = url.lowercased()
+        return lower.hasPrefix("ssh://") || lower.hasPrefix("git+ssh://") || isSCPLike(url)
     }
 
     private static func isLoopback(_ url: String) -> Bool {
@@ -68,7 +75,13 @@ public enum GitRemoteError: LocalizedError, Equatable {
     case authentication(key: String, url: String)
     /// The server's certificate failed the system trust evaluation; nothing was sent.
     case untrustedServer(host: String)
-    /// A URL Pre won't connect to (SSH, git://, plain HTTP to another machine).
+    /// The SSH server's key isn't trusted in Pre yet; nothing was sent.
+    case unknownServerKey(GitSSHAddress)
+    /// The SSH server offered another key than the one trusted for it; nothing was sent.
+    case changedServerKey(GitSSHAddress)
+    /// The SSH server doesn't accept this device's key for the user in the URL.
+    case keyRefused(GitSSHAddress)
+    /// A URL Pre won't connect to (git://, plain HTTP to another machine).
     case unsupportedURL(String)
 
     public var errorDescription: String? {
@@ -77,6 +90,12 @@ public enum GitRemoteError: LocalizedError, Equatable {
             "Authentication failed for \(GitRemoteURL.displayHost(url)). Enter a user name and access token."
         case .untrustedServer(let host):
             "Pre couldn’t verify the identity of \(host): its certificate isn’t trusted. Nothing was sent."
+        case .unknownServerKey(let address):
+            "Pre hasn’t connected to \(address.host) before, so its identity can’t be verified yet. Nothing was sent."
+        case .changedServerKey(let address):
+            "\(address.host) offered another key than the one you trusted. Nothing was sent."
+        case .keyRefused(let address):
+            "\(address.host) doesn’t accept this device’s SSH key."
         case .unsupportedURL(let message):
             message
         }
@@ -136,8 +155,7 @@ extension GitRepository {
         return Self.hex(oid)
     }
 
-    private func checkURL(_ url: String, _ transport: GitTransportCallbacks) throws {
-        if transport.ssh != nil, GitSSHAddress(url) != nil { return }
+    private func checkURL(_ url: String) throws {
         if let problem = GitRemoteURL.problem(url) { throw GitRemoteError.unsupportedURL(problem) }
     }
 
@@ -149,7 +167,7 @@ extension GitRepository {
     }
 
     func fetch(_ remote: String, prune: Bool, transport: GitTransportCallbacks) throws {
-        try checkURL(try remoteURL(remote), transport)
+        try checkURL(try remoteURL(remote))
         var handle: OpaquePointer?
         try GitError.check(git_remote_lookup(&handle, pointer, remote))
         defer { git_remote_free(handle) }
@@ -250,7 +268,9 @@ extension GitRepository {
     /// `transport_anonymize_url`), a trailing slash or `.git`.
     static func mergeMessageURL(_ raw: String) -> String {
         var anonymized = raw
-        if var components = URLComponents(string: raw), components.user != nil || components.password != nil {
+        if !raw.contains("://"), GitSSHAddress(raw) != nil, let at = raw.firstIndex(of: "@") {
+            anonymized = String(raw[raw.index(after: at)...])
+        } else if var components = URLComponents(string: raw), components.user != nil || components.password != nil {
             components.user = nil
             components.password = nil
             anonymized = components.string ?? raw
@@ -299,7 +319,7 @@ extension GitRepository {
     public func push(force: Bool, transport: GitTransportCallbacks) throws -> GitPushOutcome {
         let destination = try pushDestination()
         let url = try remoteURL(destination.remote, push: true)
-        try checkURL(url, transport)
+        try checkURL(url)
         let tracking = "refs/remotes/\(destination.remote)/\(Self.branchName(destination.ref))"
         if force { transport.lease = [destination.ref: try refTarget(tracking)] }
 

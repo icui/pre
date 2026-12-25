@@ -13,10 +13,13 @@ MARK="pre-git-ssh-probe-$$"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/pre-git-ssh.XXXXXX")"
 REMOTE="${1:-}"
 OWNED=""
-on() { ssh -o BatchMode=yes -o ConnectTimeout=10 -- "$ALIAS" bash -s -- "$@"; }
+KEY=""
+# ssh joins its arguments into one line for the host's shell, so quote each.
+on() { ssh -o BatchMode=yes -o ConnectTimeout=10 -- "$ALIAS" "bash -s -- $(printf '%q ' "$@")"; }
 cleanup() {
-    on "$MARK" "$REMOTE" "$OWNED" <<'SH' || echo "warning: couldn't clean up on the host" >&2
+    on "$MARK" "$REMOTE" "$OWNED" "$KEY" <<'SH' || echo "warning: couldn't clean up on the host" >&2
 sed -i "/ $1\$/d" ~/.ssh/authorized_keys
+[ -n "$4" ] && grep -qF "$4" ~/.ssh/authorized_keys && echo "warning: the run's key is still in authorized_keys" >&2
 [ -n "$2" ] && rm -rf "$2/push.git" "$2/baseline.git" "$2/it's odd.git" "$2/drop.git" "$2/stall.git" "$2/cancel.git"
 [ -n "$3" ] && rm -rf "$3"
 exit 0
@@ -35,6 +38,7 @@ if [ -z "$REMOTE" ]; then
     on "$REMOTE" <<<'git clone -q --bare https://github.com/git/git "$1/large.git"'
 fi
 PUB="$("$PROBE" key "$WORK/key")"
+KEY="${PUB#* }"
 "$PROBE" key "$WORK/stranger" >/dev/null
 on "$REMOTE" "$PUB" "$MARK" >"$WORK/host-keys" <<'SH'
 set -e

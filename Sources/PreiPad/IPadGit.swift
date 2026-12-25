@@ -5,6 +5,7 @@ import PreWorkspaceUI
 import SwiftUI
 #if canImport(PreGit)
 import PreGit
+import PreSSH
 #endif
 
 /// Confirmation prompts for destructive Git actions on iPad. Cancel is always the default.
@@ -156,7 +157,7 @@ extension IPadModel: GitChangesModel {
                 throw GitServiceError.failed("Set your Git name and email in Settings before committing.")
             }
             return GitSignature(name: name, email: email)
-        }, credentials: gitCredentials)
+        }, credentials: gitCredentials, ssh: Self.gitSSH)
         #else
         return nil
         #endif
@@ -538,6 +539,8 @@ extension IPadModel: GitChangesModel {
             try await body(service)
             saveEnteredCredentials()
         } catch {
+            // Reads the server's key first, so what follows still checks the project in front.
+            let serverRequest = await GitServerRequest.make(for: error, retry: retry)
             // Another project or branch opened meanwhile: Pull, Force Push and a retry would act
             // on it, not on what this command ran in, so only report the failure.
             guard git?.root == root, git?.status.branch == branch else {
@@ -547,6 +550,9 @@ extension IPadModel: GitChangesModel {
             }
             if case GitServiceError.pushRejected = error {
                 pushRejectedBranch = branch
+            } else if let serverRequest {
+                pendingGitCredentials = [:]
+                gitServerRequest = serverRequest
             } else {
                 handleRemoteFailure(error, retry: retry)
             }
@@ -606,6 +612,11 @@ extension IPadModel: GitChangesModel {
             return GitCredentialStore().credential(for: url)
         }
     }
+
+    /// SSH remotes sign in with this iPad's own key, to servers trusted in Pre.
+    nonisolated static let gitSSH: EmbeddedGitService.SSH = {
+        GitSSHAccess(key: try? DeviceSSHKey.loadOrCreate(), trustedKeys: .trusted)
+    }
     #endif
 
     enum CloneOutcome {
@@ -614,6 +625,8 @@ extension IPadModel: GitChangesModel {
         case failed(String)
         /// The server wants credentials (`refused`: the ones offered didn't work).
         case needsCredentials(host: String, refused: Bool)
+        /// An SSH server's key or this iPad's needs attention first.
+        case server(GitServerRequest)
     }
 
     /// Clones `url` into a new project in On My iPad › Pre, offering `credential` (typed in
@@ -636,9 +649,9 @@ extension IPadModel: GitChangesModel {
         do {
             if preview {
                 defer { pendingGitCredentials = [:] }
-                return .preview(try await Task.detached { try EmbeddedGitService.previewBranch(url, credentials: credentials) }.value)
+                return .preview(try await Task.detached { try EmbeddedGitService.previewBranch(url, credentials: credentials, ssh: Self.gitSSH) }.value)
             }
-            try await Task.detached { try await EmbeddedGitService.clone(url, into: staging, credentials: credentials) }.value
+            try await Task.detached { try await EmbeddedGitService.clone(url, into: staging, credentials: credentials, ssh: Self.gitSSH) }.value
             try FileManager.default.moveItem(at: staging, to: destination)
         } catch {
             if case GitRemoteError.authentication(let key, let url) = error {
@@ -646,6 +659,7 @@ extension IPadModel: GitChangesModel {
                 return .needsCredentials(host: GitRemoteURL.displayHost(url), refused: offered)
             }
             pendingGitCredentials = [:]
+            if let request = await GitServerRequest.make(for: error, retry: {}) { return .server(request) }
             return .failed(error.localizedDescription)
         }
         saveEnteredCredentials()

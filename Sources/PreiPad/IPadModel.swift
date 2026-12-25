@@ -179,6 +179,8 @@ final class IPadModel: ObservableObject {
     @Published var remoteAction: String?
     /// A server that refused or asked for credentials, waiting for the user to enter them.
     @Published var gitCredentialRequest: GitCredentialRequest?
+    /// An SSH server whose key, or this iPad's, needs the person's attention.
+    @Published var gitServerRequest: GitServerRequest?
     /// The branch whose push the remote rejected because it has commits this one lacks.
     @Published var pushRejectedBranch: String?
     /// Credentials typed for a server, offered on the next attempt and saved in the Keychain

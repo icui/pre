@@ -7,7 +7,7 @@ import SwiftUI
 import PreGit
 #endif
 
-/// Clones an HTTPS repository into a new project in On My iPad › Pre with embedded Git.
+/// Clones an HTTPS or SSH repository into a new project in On My iPad › Pre with embedded Git.
 struct CloneRepositoryView: View {
     @EnvironmentObject private var model: IPadModel
     @Environment(\.dismiss) private var dismiss
@@ -15,7 +15,7 @@ struct CloneRepositoryView: View {
 
     @EnvironmentObject private var hosts: HostsModel
     @State private var fromHost = false
-    @State private var url = ""
+    @State private var url = UserDefaults.standard.string(forKey: "PreiPadCloneURL") ?? ""
     @State private var branch: String?
     @State private var name = ""
     @State private var nameEdited = false
@@ -24,6 +24,7 @@ struct CloneRepositoryView: View {
     @State private var isCloning = false
     @State private var error: String?
     @State private var signInNote: String?
+    @State private var serverRequest: GitServerRequest?
 
     var body: some View {
         NavigationStack {
@@ -63,21 +64,26 @@ struct CloneRepositoryView: View {
                     } header: {
                         Text("Repository")
                     } footer: {
-                        Text("HTTPS repositories. The project appears in On My iPad › Pre.")
+                        Text(verbatim: "An HTTPS or SSH address, such as git@github.com:owner/repository.git. The project appears in On My iPad › Pre.")
                     }
                     .listRowBackground(PaneColors.cardBackground)
-                    Section {
-                        TextField("User name", text: $user)
-                            .textContentType(.username)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                        SecureField("Password or access token", text: $secret)
-                    } header: {
-                        Text("Sign In")
-                    } footer: {
-                        Text(signInNote ?? "Only for private repositories. Leave empty to use credentials saved for this server. Pre saves new ones in this iPad’s Keychain once the clone works.")
+                    if isSSH {
+                        DeviceKeySection(footer: "SSH repositories sign in with this key. Add it to your account on the server (on GitHub, Settings › SSH and GPG keys). The private key stays in this iPad’s Keychain.")
+                            .listRowBackground(PaneColors.cardBackground)
+                    } else {
+                        Section {
+                            TextField("User name", text: $user)
+                                .textContentType(.username)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                            SecureField("Password or access token", text: $secret)
+                        } header: {
+                            Text("Sign In")
+                        } footer: {
+                            Text(signInNote ?? "Only for private repositories. Leave empty to use credentials saved for this server. Pre saves new ones in this iPad’s Keychain once the clone works.")
+                        }
+                        .listRowBackground(PaneColors.cardBackground)
                     }
-                    .listRowBackground(PaneColors.cardBackground)
                     if let branch {
                         Section {
                             LabeledContent("Branch", value: branch)
@@ -110,7 +116,16 @@ struct CloneRepositoryView: View {
                 }
             }
             .interactiveDismissDisabled(isCloning)
+            .gitServerAlert($serverRequest)
         }
+    }
+
+    private var isSSH: Bool {
+        #if canImport(PreGit)
+        GitRemoteURL.isSSH(url.trimmingCharacters(in: .whitespacesAndNewlines))
+        #else
+        false
+        #endif
     }
 
     private func clone() {
@@ -130,6 +145,9 @@ struct CloneRepositoryView: View {
                 dismiss()
             case .failed(let message):
                 error = message
+            case .server(var request):
+                request.retry = { clone() }
+                serverRequest = request
             case .needsCredentials(let host, let refused):
                 secret = ""
                 error = refused ? "\(host) refused these credentials." : "\(host) needs a user name and access token."
@@ -138,10 +156,11 @@ struct CloneRepositoryView: View {
         }
     }
 
-    /// `https://host/owner/repo.git` → `repo`.
+    /// `https://host/owner/repo.git` or `git@host:repo.git` → `repo`.
     static func folderName(_ url: String) -> String {
         var last = url.trimmingCharacters(in: .whitespacesAndNewlines).split(separator: "/").last.map(String.init) ?? ""
         if last.hasSuffix(".git") { last.removeLast(4) }
+        if !url.contains("://"), let colon = last.lastIndex(of: ":") { last = String(last[last.index(after: colon)...]) }
         return last.contains(":") ? "" : last
     }
 }

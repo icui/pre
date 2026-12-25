@@ -11,12 +11,17 @@ public struct EmbeddedGitService: GitService {
     /// once per URL and operation, so refused credentials fail at once instead of looping.
     public typealias Credentials = @Sendable (_ url: String) -> GitCredential?
 
+    /// Keys for SSH remotes, asked for anew for each operation; without it they fail.
+    public typealias SSH = @Sendable () -> GitSSHAccess?
+
     public let root: URL
     private let signature: Signature
     private let credentials: Credentials
+    private let ssh: SSH
 
     public init(root: URL, signature: @escaping Signature = EmbeddedGitService.configuredSignature,
-                credentials: @escaping Credentials = { _ in nil }) {
+                credentials: @escaping Credentials = { _ in nil }, ssh: @escaping SSH = { nil }) {
+        self.ssh = ssh
         self.root = root
         self.signature = signature
         self.credentials = credentials
@@ -200,9 +205,9 @@ public struct EmbeddedGitService: GitService {
         }
     }
 
-    public static func previewBranch(_ url: String, credentials: @escaping Credentials) throws -> String {
+    public static func previewBranch(_ url: String, credentials: @escaping Credentials, ssh: SSH = { nil }) throws -> String {
         if let problem = GitRemoteURL.problem(url) { throw GitRemoteError.unsupportedURL(problem) }
-        let transport = transport(credentials)
+        let transport = transport(credentials, ssh)
         do {
             return try GitRepository.defaultBranch(url, transport: transport)
         } catch let error as GitError {
@@ -212,9 +217,9 @@ public struct EmbeddedGitService: GitService {
 
     /// Clones `url` into `folder` (which may exist only if empty) and checks out the default branch.
     /// A failed clone leaves no repository behind.
-    public static func clone(_ url: String, into folder: URL, credentials: @escaping Credentials) async throws {
+    public static func clone(_ url: String, into folder: URL, credentials: @escaping Credentials, ssh: SSH = { nil }) async throws {
         if let problem = GitRemoteURL.problem(url) { throw GitRemoteError.unsupportedURL(problem) }
-        let transport = transport(credentials)
+        let transport = transport(credentials, ssh)
         do {
             _ = try GitRepository.clone(url, to: folder, transport: transport)
         } catch let error as GitError {
@@ -251,16 +256,18 @@ public struct EmbeddedGitService: GitService {
 
     // MARK: Helpers
 
-    private static func transport(_ credentials: @escaping Credentials) -> GitTransportCallbacks {
+    private static func transport(_ credentials: @escaping Credentials, _ ssh: SSH) -> GitTransportCallbacks {
         let transport = GitTransportCallbacks()
+        transport.ssh = ssh()
         transport.credentials = { url, attempt in
             attempt == 1 ? credentials(url).map { ($0.user, $0.secret) } : nil
         }
         return transport
     }
 
-    /// Authentication and certificate failures as `GitRemoteError`, others with libgit2's message.
+    /// Authentication, SSH key and certificate failures as `GitRemoteError`, others with libgit2's message.
     private static func remoteError(_ error: GitError, url: String?, transport: GitTransportCallbacks) -> Error {
+        if let keyError = transport.ssh?.keyError { return keyError }
         if let host = transport.untrustedHost ?? (error.isCertificate ? url.map(GitRemoteURL.displayHost) : nil) {
             return GitRemoteError.untrustedServer(host: host)
         }
@@ -272,7 +279,7 @@ public struct EmbeddedGitService: GitService {
 
     /// A network operation, refused first when a limitation blocks `kind`.
     private func network(_ kind: GitWriteKind? = nil, _ body: (GitRepository, GitTransportCallbacks) throws -> Void) throws {
-        let transport = Self.transport(credentials)
+        let transport = Self.transport(credentials, ssh)
         let repository: GitRepository
         do { repository = try GitRepository.open(at: root) } catch let error as GitError {
             throw GitServiceError.refused(GitLimitation.unsupportedRepository(error.message).description)

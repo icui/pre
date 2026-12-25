@@ -11,7 +11,7 @@ import UIKit
 /// Pre's own file. No SSH configuration, agent or jump hosts.
 @MainActor
 final class IPadHostBackend: HostBackend {
-    let trusted = KnownHostsFile(url: ExecutionHostList.trustedKeysURL(in: .applicationSupportDirectory))
+    let trusted = KnownHostsFile.trusted
 
     private func parts(_ profile: ExecutionHostProfile) throws -> (user: String, host: String, port: Int) {
         guard case .device(let user, let host, let port) = profile.address else {
@@ -63,8 +63,6 @@ final class IPadHostBackend: HostBackend {
 struct HostsView: View {
     @ObservedObject var model: HostsModel
     @Environment(\.dismiss) private var dismiss
-    @State private var key: SSHClientKey?
-    @State private var keyError: String?
     @State private var isAdding = false
 
     var body: some View {
@@ -79,7 +77,7 @@ struct HostsView: View {
                     Text("Enter the host's address, user and port. The iPad reads no SSH configuration, so SSH aliases and jump hosts from a Mac don't apply; it signs in with this iPad's key only.")
                 }
                 .listRowBackground(PaneColors.cardBackground)
-                keySection
+                DeviceKeySection(footer: "Add this line to ~/.ssh/authorized_keys on each host. The private key was made on this iPad and stays in its Keychain; it is never copied or synced.")
                     .listRowBackground(PaneColors.cardBackground)
             }
             .scrollContentBackground(.hidden)
@@ -91,21 +89,27 @@ struct HostsView: View {
             .sheet(isPresented: $isAdding) {
                 AddHostSheet { model.add($0) }
             }
-            .task { loadKey() }
         }
     }
+}
 
-    @ViewBuilder private var keySection: some View {
+/// This iPad's public key with a copy button, made first when there is none.
+struct DeviceKeySection: View {
+    let footer: String
+    @State private var key: SSHClientKey?
+    @State private var keyError: String?
+
+    var body: some View {
         Section {
             if let key {
                 LabeledContent("Fingerprint") {
                     Text(key.fingerprint).font(.caption.monospaced()).textSelection(.enabled)
                 }
-                Text(key.publicKeyLine + " pre-ipad")
+                Text(key.authorizedLine)
                     .font(.caption.monospaced())
                     .textSelection(.enabled)
                 Button("Copy Public Key", systemImage: "doc.on.doc") {
-                    UIPasteboard.general.string = key.publicKeyLine + " pre-ipad"
+                    UIPasteboard.general.string = key.authorizedLine
                 }
             } else if let keyError {
                 Text(keyError).foregroundStyle(.red)
@@ -115,17 +119,22 @@ struct HostsView: View {
         } header: {
             Text("This iPad's SSH Key")
         } footer: {
-            Text("Add this line to ~/.ssh/authorized_keys on each host. The private key was made on this iPad and stays in its Keychain; it is never copied or synced.")
+            Text(footer)
+        }
+        .task {
+            do { key = try DeviceSSHKey.loadOrCreate() } catch { keyError = error.localizedDescription }
         }
     }
+}
 
-    private func loadKey() {
-        do {
-            key = try DeviceSSHKey.loadOrCreate()
-        } catch {
-            keyError = error.localizedDescription
-        }
-    }
+extension SSHClientKey {
+    /// The public key as a server's `authorized_keys` or account settings take it.
+    var authorizedLine: String { publicKeyLine + " pre-ipad" }
+}
+
+extension KnownHostsFile {
+    /// Server keys trusted on this iPad, for hosts and Git remotes alike.
+    static let trusted = KnownHostsFile(url: ExecutionHostList.trustedKeysURL(in: .applicationSupportDirectory))
 }
 
 private struct AddHostSheet: View {

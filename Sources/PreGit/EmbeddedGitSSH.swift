@@ -10,13 +10,13 @@ import PreSSH
 // scp-style URLs to the transport registered here.
 
 /// An SSH remote: `ssh://user@host[:port]/path` or `user@host:path`.
-struct GitSSHAddress: Equatable {
-    var user: String
-    var host: String
-    var port = 22
+public struct GitSSHAddress: Equatable, Sendable {
+    public private(set) var user: String
+    public private(set) var host: String
+    public private(set) var port = 22
     var path: String
 
-    init?(_ url: String) {
+    public init?(_ url: String) {
         if url.lowercased().hasPrefix("ssh://") {
             guard let parts = URLComponents(string: url), let user = parts.user, let host = parts.host,
                   parts.password == nil, parts.query == nil, parts.fragment == nil else { return nil }
@@ -50,6 +50,7 @@ public final class GitSSHAccess: @unchecked Sendable {
     private var stream: SSHCommandStream?
     private var cancelled = false
     private var received = 0
+    private var address: GitSSHAddress?
     private var _failure: ServerConnectError?
 
     public init(key: SSHClientKey?, trustedKeys: KnownHostsFile, timeout: Duration = .seconds(60)) {
@@ -65,6 +66,19 @@ public final class GitSSHAccess: @unchecked Sendable {
     /// Why the first failed connection failed, for the UI to tell a host key question from a refused key.
     public var failure: ServerConnectError? { lock.withLock { _failure } }
 
+    /// The first failure as one the UI can act on, when it is about the server's or this device's key.
+    var keyError: GitRemoteError? {
+        lock.withLock {
+            guard let address else { return nil }
+            switch _failure {
+            case .unknownHostKey: return .unknownServerKey(address)
+            case .hostIdentity: return .changedServerKey(address)
+            case .authentication: return .keyRefused(address)
+            default: return nil
+            }
+        }
+    }
+
     /// Stops the operation from any thread, waking a blocked read or write.
     public func cancel() {
         let open = lock.withLock { cancelled = true; return stream }
@@ -78,6 +92,7 @@ public final class GitSSHAccess: @unchecked Sendable {
         try lock.withLock {
             if cancelled { throw ServerConnectError.closed("cancelled") }
             stream = opened
+            if _failure == nil { self.address = address }
         }
         try opened.open()
         return opened

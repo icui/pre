@@ -4,7 +4,7 @@ Inspect diffs, stage individual hunks, commit changes, manage branches, and work
 
 ## Clone a repository on iPad
 
-Choose **Projects › + › Clone Repository…**. Enter an HTTPS URL, or choose **Copy from Host** for a repository that’s only on an execution host. Preview the branch, check the new folder name and destination, then choose **Clone** (**Copy** for a host). Use a new name even if an existing folder is empty.
+Choose **Projects › + › Clone Repository…**. Enter an HTTPS or SSH address, or choose **Copy from Host** for a repository that’s only on an execution host. Preview the branch, check the new folder name and destination, then choose **Clone** (**Copy** for a host). Use a new name even if an existing folder is empty.
 
 For a host, first verify it in **Settings › Hosts**. Enter the full physical path to a checkout owned by your SSH account. The checkout needs its own `.git` directory and a checked-out local branch with commits.
 
@@ -157,7 +157,7 @@ Local iPad projects use embedded Git without needing a Git CLI or a server:
 
 Local iPad projects clone, fetch, pull and push with embedded Git, without Pre Server, a Mac or the GitHub CLI.
 
-**Clone a repository**: in Projects, tap **+ › Clone Repository…**, enter the repository's `https://` URL and a project name, and tap **Preview**, then **Clone**. For a private repository, also enter your user name and a password or access token (for GitHub, a personal access token). The project appears under **On This iPad** only once the whole clone has arrived, so an interrupted clone leaves nothing behind.
+**Clone a repository**: in Projects, tap **+ › Clone Repository…**, enter the repository's `https://` or SSH address and a project name, and tap **Preview**, then **Clone**. For a private `https://` repository, also enter your user name and a password or access token (for GitHub, a personal access token). The project appears under **On This iPad** only once the whole clone has arrived, so an interrupted clone leaves nothing behind.
 
 **Fetch, Pull and Push** work from the branch controls in **Changes**, as on the Mac:
 
@@ -167,7 +167,15 @@ Local iPad projects clone, fetch, pull and push with embedded Git, without Pre S
 
 **Sign-in**: when a server asks for credentials, or refuses the saved ones, Pre asks for a user name and access token and tries again. Pre saves them in this iPad's Keychain only after they work, and **Settings › Git Credentials** lists them; swipe left to remove one. These are separate from the sign-ins of execution hosts.
 
-**Supported remotes**: `https://` URLs, with the server's certificate checked against the trusted certificates on the iPad. Pre won't connect to a server whose certificate isn't trusted, and sends nothing to it. SSH remotes (`git@host:…`, `ssh://`), `git://` and plain `http://` to another machine aren't supported; use the repository's `https://` URL instead.
+**SSH remotes** (`git@github.com:owner/repository.git` or `ssh://user@host/path`) sign in with this iPad's own SSH key instead of a token:
+
+1. Enter the SSH address in **Clone Repository…**, then tap **Copy Public Key**.
+2. Add the key to your account on the server (on GitHub, **Settings › SSH and GPG keys**), or to `~/.ssh/authorized_keys` on your own server.
+3. Tap **Preview**. The first time, Pre shows the server's key. Compare it with the fingerprint the server's owner publishes, then tap **Trust**.
+
+If a server's key later changes, Pre stops before sending anything. Tap **Forget Old Key** only if you know why it changed; Pre then shows the new one. Trusted keys are shared with [execution hosts](10-execution-hosts.md). Keys from other devices, passwords and jump hosts aren't supported, and the server must offer an Ed25519 or ECDSA key.
+
+**Supported remotes**: SSH, and `https://` URLs with the server's certificate checked against the trusted certificates on the iPad. Pre won't connect to a server whose certificate isn't trusted, and sends nothing to it. `git://` and plain `http://` to another machine aren't supported.
 
 ## Retrieve Changes
 

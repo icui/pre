@@ -129,6 +129,7 @@ struct MainAreaView: View {
             Text(request.refused ? "\(request.host) refused the saved credentials. They’re replaced in the Keychain once the new ones work."
                  : "\(request.host) needs a user name and access token. Pre saves them in this iPad’s Keychain once they work.")
         }
+        .gitServerAlert($model.gitServerRequest)
         .confirmationDialog(model.pushRejectedBranch.map { "The remote has commits that “\($0)” doesn’t have." } ?? "",
                             isPresented: Binding(get: { model.pushRejectedBranch != nil },
                                                  set: { if !$0 { model.pushRejectedBranch = nil } }),

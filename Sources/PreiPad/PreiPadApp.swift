@@ -25,6 +25,9 @@ struct PreiPadApp: App {
         let hosts = HostsModel(listURL: ExecutionHostList.url(in: .applicationSupportDirectory), backend: IPadHostBackend(), localTarget: nil)
         if !TextKitLab.enabled { hosts.connectSelected() }
         model.hosts = hosts
+        #if canImport(PreGit)
+        GitSSHProbe.runIfRequested(model)
+        #endif
         TaskProbe.runIfRequested(model)
         RemoteBuildProbe.runIfRequested(model, hosts)
         TerminalProbe.runIfRequested(model, hosts)
