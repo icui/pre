@@ -165,12 +165,8 @@ public final class HostSync: ObservableObject {
         public var errorDescription: String? { reason }
     }
 
-    /// What runs in synced folders from this device. Chats on the iPad come with step 59.
-    #if os(macOS)
+    /// What runs in synced folders.
     static let workKinds = "task, terminal or chat"
-    #else
-    static let workKinds = "task or terminal"
-    #endif
 
     /// Shown wherever a synced folder's place is chosen.
     public static let folderWarning = "Pre keeps this folder matching your files. Use a folder that’s only for syncing, not one that holds an existing workspace."
