@@ -38,67 +38,32 @@ struct RootView: View {
     @EnvironmentObject private var model: IPadModel
     @EnvironmentObject private var hosts: HostsModel
     @Environment(\.scenePhase) private var scenePhase
-    /// `-PreiPadHosts YES` (simulator checks only, see docs/TEMPORARY.md) opens Hosts at launch.
-    @State private var isShowingHosts = UserDefaults.standard.bool(forKey: "PreiPadHosts")
-    @State private var isNaming = false
-    @State private var newName = ""
-    @State private var isPicking = false
-    /// `-PreiPadClone YES` (simulator checks only, see docs/TEMPORARY.md) opens Clone Repository at launch.
-    @State private var isCloning = UserDefaults.standard.bool(forKey: "PreiPadClone")
-    /// The project being pointed at a newly chosen folder, nil when adding a new one.
-    @State private var reconnecting: Identity<Workspace>?
-    /// The sidebar shows the open project's entries; Back returns to the project list.
-    @State private var sidebarPath: [Identity<Workspace>] = []
 
     var body: some View {
         NavigationSplitView {
-            NavigationStack(path: $sidebarPath) {
-                ProjectList(chooseFolder: chooseFolder, open: openProject)
-                    .toolbar {
-                        Menu {
-                            Button("New Project…", systemImage: "folder.badge.plus") {
-                                newName = ""
-                                isNaming = true
-                            }
-                            Button("Open Folder from Files…", systemImage: "folder") { chooseFolder(nil) }
-                            Button("Clone Repository…", systemImage: "arrow.down.doc") { isCloning = true }
-                        } label: {
-                            Label("Add", systemImage: "plus")
-                        }
-                        Button("Hosts", systemImage: "server.rack") { isShowingHosts = true }
-                            .accessibilityIdentifier("PreHostsButton")
-                    }
-                    .navigationDestination(for: Identity<Workspace>.self) { _ in
-                        EntrySidebar(chooseFolder: chooseFolder)
-                    }
-            }
+            EntrySidebar()
         } detail: {
             MainAreaView()
         }
         .overlay { SidebarPopupMotion(popupMotion: model.popupMotion) }
-        .onAppear {
-            if let id = model.selectedProject, sidebarPath.isEmpty { sidebarPath = [id] }
-        }
-        .onChange(of: sidebarPath) { _, path in
-            if path.isEmpty { model.select(nil) }
-        }
-        .alert("New Project", isPresented: $isNaming) {
-            TextField("Name", text: $newName)
+        .alert("New Project", isPresented: $model.isNamingNewProject) {
+            TextField("Name", text: $model.newProjectName)
                 .textInputAutocapitalization(.never)
             Button("Cancel", role: .cancel) {}
             Button("Create") {
-                model.createProject(named: newName)
-                if let id = model.selectedProject { sidebarPath = [id] }
+                model.createProject(named: model.newProjectName)
             }
         } message: {
             Text("Creates a folder in On My iPad › Pre.")
         }
-        .fileImporter(isPresented: $isPicking, allowedContentTypes: [.folder]) { result in
+        .fileImporter(isPresented: $model.isPickingFolder, allowedContentTypes: [.folder]) { result in
             switch result {
             case .success(let url):
-                model.addFolder(url, reconnecting: reconnecting)
-                if let id = model.selectedProject { sidebarPath = [id] }
-            case .failure(let error): model.message = error.localizedDescription
+                model.addFolder(url, reconnecting: model.reconnectingProject)
+                model.reconnectingProject = nil
+            case .failure(let error):
+                model.reconnectingProject = nil
+                model.message = error.localizedDescription
             }
         }
         .alert("Pre", isPresented: Binding(get: { model.message != nil }, set: { if !$0 { model.message = nil } })) {
@@ -107,10 +72,10 @@ struct RootView: View {
             Text(model.message ?? "")
         }
         .modifier(IPadTaskPromptModifier())
-        .sheet(isPresented: $isCloning) {
-            CloneRepositoryView { id in sidebarPath = [id] }
+        .sheet(isPresented: $model.isCloning) {
+            CloneRepositoryView { _ in }
         }
-        .sheet(isPresented: $isShowingHosts) {
+        .sheet(isPresented: $model.isShowingHosts) {
             HostsView(model: hosts)
                 .presentationSizing(.page)
         }
@@ -123,110 +88,35 @@ struct RootView: View {
             if phase == .background { model.suspendHostTerminals() }
         }
     }
-
-    private func openProject(_ id: Identity<Workspace>) {
-        model.select(id)
-        sidebarPath = [id]
-    }
-
-    private func chooseFolder(_ project: Identity<Workspace>?) {
-        reconnecting = project
-        isPicking = true
-    }
 }
 
-private struct ProjectList: View {
-    @EnvironmentObject private var model: IPadModel
-    let chooseFolder: (Identity<Workspace>?) -> Void
-    let open: (Identity<Workspace>) -> Void
-
-    var body: some View {
-        let local = model.library.projects.filter(\.isAppManaged)
-        let external = model.library.projects.filter { !$0.isAppManaged }
-        List {
-            Section("On This iPad") {
-                ForEach(local) { project in
-                    Button { open(project.id) } label: {
-                        Label(project.name, systemImage: "folder")
-                    }
-                    .foregroundStyle(.primary)
-                    .listRowBackground(PaneColors.cardBackground)
-                }
-                if local.isEmpty {
-                    Text("Use + to create a project.").foregroundStyle(.paneSecondary)
-                        .listRowBackground(PaneColors.cardBackground)
-                }
-            }
-            if !external.isEmpty {
-                Section("From Files") {
-                    ForEach(external) { project in
-                        Button { open(project.id) } label: {
-                            Label(project.name, systemImage: "folder.badge.person.crop")
-                        }
-                        .foregroundStyle(.primary)
-                        .listRowBackground(PaneColors.cardBackground)
-                        .contextMenu {
-                            Button("Choose Folder Again…", systemImage: "folder") { chooseFolder(project.id) }
-                            Button("Remove from List", systemImage: "minus.circle", role: .destructive) {
-                                model.remove(project.id)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        .scrollContentBackground(.hidden)
-        .background(PaneColors.canvasBackground)
-        .navigationTitle("Projects")
-    }
-}
-
-/// The open project's smart entries: its folder pinned on top, then what was opened here,
-/// most recent first. Rows use the same label as the Mac sidebar.
+/// The sidebar holds only smart entries, identical to the Mac: Home when no project is open,
+/// otherwise the project's folder and persistent entries above the divider, and recent entries
+/// below.
 private struct EntrySidebar: View {
     @EnvironmentObject private var model: IPadModel
-    let chooseFolder: (Identity<Workspace>?) -> Void
 
     var body: some View {
-        Group {
-            if let error = model.projectError, let id = model.selectedProject {
-                ContentUnavailableView {
-                    Label(model.library.project(id)?.name ?? "Project", systemImage: "folder.badge.questionmark")
-                } description: {
-                    Text(error.localizedDescription)
-                } actions: {
-                    if case .accessLost = error {
-                        Button("Choose Folder Again…") { chooseFolder(id) }
-                            .buttonStyle(.borderedProminent)
-                    }
-                    Button("Try Again") { model.select(id) }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(PaneColors.canvasBackground)
-            } else {
-                let list = model.sidebar
-                List {
-                    ForEach(list.visiblePersistent) { row($0) }
-                    if !list.recent.isEmpty {
-                        Rectangle()
-                            .fill(.separator)
-                            .frame(height: 1)
-                            .listRowInsets(EdgeInsets(top: 0, leading: 12, bottom: 0, trailing: 12))
-                            .listRowSeparator(.hidden)
-                            .listRowBackground(Color.clear)
-                            .accessibilityHidden(true)
-                        ForEach(list.recent) { row($0) }
-                    }
-                }
-                .listStyle(.sidebar)
-                .scrollContentBackground(.hidden)
-                .background(PaneColors.canvasBackground)
-                .environment(\.defaultMinListRowHeight, 8)
+        let list = model.sidebar
+        List {
+            ForEach(list.visiblePersistent) { row($0) }
+            if !list.recent.isEmpty {
+                Rectangle()
+                    .fill(.separator)
+                    .frame(height: 1)
+                    .listRowInsets(EdgeInsets(top: 0, leading: 12, bottom: 0, trailing: 12))
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
+                    .accessibilityHidden(true)
+                ForEach(list.recent) { row($0) }
             }
         }
-        .navigationTitle(model.selectedProject.flatMap { model.library.project($0)?.name } ?? "Project")
+        .listStyle(.sidebar)
+        .scrollContentBackground(.hidden)
+        .background(PaneColors.canvasBackground)
+        .environment(\.defaultMinListRowHeight, 8)
         .navigationBarTitleDisplayMode(.inline)
-        .background(SidebarNavigationHost())
+        .background(SidebarOverflowHost())
     }
 
     private func row(_ entry: SmartEntry) -> some View {
@@ -326,7 +216,7 @@ private struct SidebarEntryRow: View {
             } else if !decorated.isPersistent || entry.kind == .terminal {
                 Button("Close", systemImage: "xmark") { model.closeEntry(entry.id) }
             }
-            if entry.kind != .mainFolder && entry.kind != .changes && entry.kind != .terminal {
+            if model.canTogglePin(decorated) {
                 pinAction(decorated).tint(.orange)
             }
         }
@@ -452,22 +342,15 @@ private struct SidebarEntryRow: View {
     }
 }
 
-/// Configures the sidebar's `UINavigationController` and list clipping:
-/// 1. Disables `UINavigationController`'s edge and full-content interactive pop gestures so
-///    swiping right on sidebar entries peeks them as popups instead of popping to Projects.
-/// 2. Unclips the sidebar `UICollectionView`, hosting view, and navigation container while
-///    settled so a long-pressed row's context-menu lift shadow isn't cropped at the sidebar
-///    boundary during the lift animation, while re-enabling clipping during push/pop transitions.
-private struct SidebarNavigationHost: UIViewControllerRepresentable {
+/// Unclips the sidebar `UICollectionView` and its hosting container so a long-pressed row's
+/// context-menu lift shadow isn't cropped at the sidebar boundary during the lift animation.
+private struct SidebarOverflowHost: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> Controller { Controller() }
     func updateUIViewController(_ controller: Controller, context: Context) {
-        controller.configure(allowOverflow: controller.isSettled)
+        controller.configure()
     }
 
     final class Controller: UIViewController {
-        private(set) var isSettled = false
-        private weak var lastNavigationController: UINavigationController?
-
         override func loadView() {
             let v = UIView()
             v.isUserInteractionEnabled = false
@@ -475,67 +358,22 @@ private struct SidebarNavigationHost: UIViewControllerRepresentable {
             view = v
         }
 
-        override func viewWillAppear(_ animated: Bool) {
-            super.viewWillAppear(animated)
-            disableInteractivePop()
-            if let coordinator = transitionCoordinator {
-                isSettled = false
-                configure(allowOverflow: false)
-                coordinator.animate(alongsideTransition: nil) { [weak self] context in
-                    guard let self, !context.isCancelled else { return }
-                    self.isSettled = true
-                    self.configure(allowOverflow: true)
-                }
-            }
-        }
-
         override func viewDidAppear(_ animated: Bool) {
             super.viewDidAppear(animated)
-            isSettled = true
-            configure(allowOverflow: true)
+            configure()
             DispatchQueue.main.async { [weak self] in
-                guard let self, self.isSettled else { return }
-                self.configure(allowOverflow: true)
+                self?.configure()
             }
         }
 
-        override func viewWillDisappear(_ animated: Bool) {
-            super.viewWillDisappear(animated)
-            isSettled = false
-            configure(allowOverflow: false)
-            if let coordinator = transitionCoordinator {
-                coordinator.animate(alongsideTransition: nil) { [weak self] context in
-                    guard let self, context.isCancelled else { return }
-                    self.isSettled = true
-                    self.configure(allowOverflow: true)
-                }
-            }
-        }
-
-        override func viewDidDisappear(_ animated: Bool) {
-            super.viewDidDisappear(animated)
-            isSettled = false
-            configure(allowOverflow: false)
-        }
-
-        func configure(allowOverflow: Bool) {
-            disableInteractivePop()
-            let clips = !allowOverflow
-            let nav = navigationController ?? lastNavigationController
-            nav?.view.clipsToBounds = clips
+        func configure() {
+            navigationController?.view.clipsToBounds = false
             if let host = hostingView {
-                host.clipsToBounds = clips
+                host.clipsToBounds = false
                 if let collectionView = findCollectionView(in: host) {
-                    collectionView.clipsToBounds = clips
+                    collectionView.clipsToBounds = false
                 }
             }
-        }
-
-        private func disableInteractivePop() {
-            guard let nav = navigationController else { return }
-            lastNavigationController = nav
-            nav.interactivePopGestureRecognizer?.isEnabled = false
-            nav.interactiveContentPopGestureRecognizer?.isEnabled = false
         }
 
         private var hostingView: UIView? {

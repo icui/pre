@@ -57,6 +57,15 @@ final class IPadModel: ObservableObject {
     @Published private(set) var recent = RecentFiles() { didSet { saveLayout() } }
     @Published private(set) var settings: ResolvedSettings
     @Published var showingCommands = false
+    /// `-PreiPadHosts YES` (simulator checks only, see docs/TEMPORARY.md) opens Hosts at launch.
+    @Published var isShowingHosts = UserDefaults.standard.bool(forKey: "PreiPadHosts")
+    @Published var isNamingNewProject = false
+    @Published var newProjectName = ""
+    @Published var isPickingFolder = false
+    /// `-PreiPadClone YES` (simulator checks only, see docs/TEMPORARY.md) opens Clone Repository at launch.
+    @Published var isCloning = UserDefaults.standard.bool(forKey: "PreiPadClone")
+    /// The project being pointed at a newly chosen folder, nil when adding a new one.
+    var reconnectingProject: Identity<Workspace>?
     @Published var previews: Set<URL> = []
 
     struct DropTarget: Equatable {
@@ -237,7 +246,27 @@ final class IPadModel: ObservableObject {
         settings = ResolvedSettings(global: SettingsFile.load(url: SettingsFile.globalURL(), kind: .global))
         if let place = library.lastOpened, library.project(place.project) != nil {
             select(place.project)
+        } else {
+            area.open(.home(pinned: true), provisional: false)
         }
+    }
+
+    func beginNewProject() {
+        newProjectName = ""
+        isNamingNewProject = true
+    }
+
+    func beginChoosingFolder(reconnecting project: Identity<Workspace>? = nil) {
+        reconnectingProject = project
+        isPickingFolder = true
+    }
+
+    func beginCloneRepository() {
+        isCloning = true
+    }
+
+    func showHosts() {
+        isShowingHosts = true
     }
 
     var workspace: LocalWorkspace? { folder?.workspace }
@@ -298,7 +327,11 @@ final class IPadModel: ObservableObject {
         folder = nil
         projectError = nil
         restoreLayout(nil)
-        guard let id else { return }
+        guard let id else {
+            reloadTasks()
+            area.open(.home(pinned: true), provisional: false)
+            return
+        }
         do {
             folder = try library.open(id)
         } catch let error as ProjectAccessError {
@@ -312,6 +345,8 @@ final class IPadModel: ObservableObject {
             restoreHostTerminals(id)
             restoreLayout(id)
             refreshGit()
+        } else {
+            area.open(.home(pinned: true), provisional: false)
         }
         reloadTasks()
         if folder != nil {
@@ -367,6 +402,7 @@ final class IPadModel: ObservableObject {
 
     func canTogglePin(_ entry: SmartEntry) -> Bool {
         entry.kind != .mainFolder && entry.kind != .changes && entry.kind != .terminal
+            && !(entry.kind == .home && workspace == nil)
     }
 
     func togglePin(_ entry: SmartEntry) {
@@ -485,7 +521,12 @@ final class IPadModel: ObservableObject {
     }
 
     var sidebar: SidebarList {
-        var base: [SmartEntry] = [mainEntry].compactMap { $0 }
+        var base: [SmartEntry] = []
+        if let mainEntry {
+            base.append(mainEntry)
+        } else {
+            base.append(.home(pinned: true))
+        }
         if let git {
             base.append(git.changes)
         } else if gitRepositoryError != nil {
@@ -495,6 +536,7 @@ final class IPadModel: ObservableObject {
     }
 
     func entry(id: SmartEntry.ID) -> SmartEntry? {
+        if id == SmartEntry.homeID { return .home(pinned: workspace == nil) }
         if id == mainEntry?.id { return mainEntry }
         if let session = terminals.session(id) { return session.entry }
         if let task = taskEntry(id: id) { return task }
@@ -789,6 +831,7 @@ final class IPadModel: ObservableObject {
 
     private func record(_ entry: SmartEntry) {
         guard entry.id != mainEntry?.id, entry.id != "persistent.changes",
+              !(entry.id == SmartEntry.homeID && workspace == nil),
               entry.kind != .build, entry.kind != .problems, entry.kind != .terminal else { return }
         // Store the raw entry. Only the sidebar applies pin overrides and live badges.
         var raw = entry
@@ -802,13 +845,14 @@ final class IPadModel: ObservableObject {
 
     /// Window commands the iPad offers, with the Mac's titles and shortcuts.
     static let menuCommands: [EditorCommand] = [
-        .save, .togglePreview, .close, .closeSplit, .expandPopup, .splitRight, .splitLeft, .splitAbove, .splitBelow,
+        .home, .save, .togglePreview, .close, .closeSplit, .expandPopup, .splitRight, .splitLeft, .splitAbove, .splitBelow,
         .resetSplitSizes, .newTerminalWithOptions, .findInFiles, .settings, .userGuide, .quickStart
     ]
 
     func available(_ command: EditorCommand) -> Bool {
         let layout = area.layout
         switch command {
+        case .home, .settings, .unifiedInput, .userGuide, .quickStart: return true
         case .togglePreview: return activeURL.map { canPreview($0) } ?? false
         case .save:
             guard let id = area.activeEntry, let url = entry(id: id)?.url else { return false }
@@ -818,7 +862,7 @@ final class IPadModel: ObservableObject {
         case .expandPopup: return area.popup != nil
         case .splitRight, .splitLeft, .splitAbove, .splitBelow: return workspace != nil
         case .resetSplitSizes: return !layout.splitFractions.isEmpty
-        case .newTerminalWithOptions, .findInFiles, .settings, .unifiedInput, .userGuide, .quickStart: return workspace != nil
+        case .newTerminalWithOptions, .findInFiles: return workspace != nil
         default: return false
         }
     }
@@ -826,6 +870,7 @@ final class IPadModel: ObservableObject {
     func perform(_ command: EditorCommand) {
         guard available(command) else { return }
         switch command {
+        case .home: open(.home(pinned: workspace == nil))
         case .togglePreview:
             if let activeURL { previews.formSymmetricDifference([activeURL]) }
         case .save:
@@ -920,6 +965,7 @@ final class IPadModel: ObservableObject {
     }
 
     private static func entry(fromStoredID id: String, root: URL) -> SmartEntry? {
+        if id == SmartEntry.homeID { return .home(pinned: false) }
         if id == "persistent.changes" { return .changes(count: 0) }
         if id == SmartEntry.findID { return .find() }
         if id == SmartEntry.settingsID { return .settings() }

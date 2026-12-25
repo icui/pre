@@ -1,5 +1,6 @@
 #if os(iOS)
 import EditorCore
+import PreFiles
 import PreWorkspaceUI
 import SwiftUI
 
@@ -49,12 +50,14 @@ struct CommandPaletteOverlay: View {
         case entry(SmartEntry)
         case command(EditorCommand)
         case task(TaskDefinition)
+        case project(Project)
 
         var id: String {
             switch self {
             case .entry(let entry): entry.id
             case .command(let command): "command:" + command.rawValue
             case .task(let task): "run-task:" + task.label
+            case .project(let project): "project:" + project.id.value.uuidString
             }
         }
 
@@ -63,6 +66,7 @@ struct CommandPaletteOverlay: View {
             case .entry(let entry): entry.title
             case .command(let command): command.descriptor.title
             case .task(let task): task.label
+            case .project(let project): project.name
             }
         }
     }
@@ -80,12 +84,17 @@ struct CommandPaletteOverlay: View {
             }
         }
         let commands = IPadModel.menuCommands.filter {
-            model.available($0) && !($0 == .settings && seen.contains(SmartEntry.settingsID))
+            model.available($0)
+                && !($0 == .home && seen.contains(SmartEntry.homeID))
+                && !($0 == .settings && seen.contains(SmartEntry.settingsID))
                 && !($0 == .userGuide && seen.contains(SmartEntry.userGuide.id))
         }
         // Running a task by its label, as ⌘L does on the Mac.
         let tasks = query.isEmpty ? [] : model.tasksCatalog.workspaceAndDetected.map(Result.task)
-        let choices = tasks + entries.map(Result.entry) + commands.map(Result.command)
+        let projects = model.library.projects
+            .filter { $0.id != model.selectedProject || model.workspace == nil }
+            .map(Result.project)
+        let choices = tasks + entries.map(Result.entry) + projects + commands.map(Result.command)
         return choices.compactMap { choice in
             CommandRegistry.score(query, in: choice.title).map { ($0, choice) }
         }.sorted { $0.0 > $1.0 }.map { $0.1 }
@@ -244,6 +253,19 @@ struct CommandPaletteOverlay: View {
                     .font(.caption)
                     .foregroundStyle(.paneSecondary)
             }
+        case .project(let project):
+            HStack(spacing: 8) {
+                Image(systemName: project.isAppManaged ? "folder" : "folder.badge.person.crop")
+                    .font(.system(size: 13))
+                    .foregroundStyle(.paneSecondary)
+                    .frame(width: 20, alignment: .center)
+                Text(project.name)
+                    .lineLimit(1)
+                Spacer(minLength: 8)
+                Text("Project")
+                    .font(.caption)
+                    .foregroundStyle(.paneSecondary)
+            }
         }
     }
 
@@ -253,6 +275,7 @@ struct CommandPaletteOverlay: View {
         case .entry(let entry): model.open(entry, fromCommandBar: true)
         case .command(let command): model.perform(command)
         case .task(let task): model.runTask(task)
+        case .project(let project): model.select(project.id)
         }
     }
 

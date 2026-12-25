@@ -60,6 +60,7 @@ struct IPadCommands: Commands {
         }
         CommandGroup(after: .sidebar) {
             Divider()
+            button(.home)
             button(.newTerminalWithOptions)
             button(.unifiedInput)
             button(.findInFiles)

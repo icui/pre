@@ -16,26 +16,24 @@ struct MainAreaView: View {
     @State private var showingPlan = false
 
     var body: some View {
-        if model.workspace == nil {
-            ContentUnavailableView("No Project Open", systemImage: "folder",
-                                   description: Text("Choose a project, or use + to add one."))
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        ZStack(alignment: .top) {
+            MainAreaCanvas(popupMotion: model.popupMotion)
                 .background(PaneColors.canvasBackground)
-        } else {
-            ZStack(alignment: .top) {
-                MainAreaCanvas(popupMotion: model.popupMotion)
-                    .background(PaneColors.canvasBackground)
 
-                if model.showingCommands {
-                    CommandPaletteOverlay()
-                        .zIndex(10)
-                }
+            if model.showingCommands {
+                CommandPaletteOverlay()
+                    .zIndex(10)
             }
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .principal) { WorkspaceCommandBar() }
-                ToolbarItem(placement: .primaryAction) {
-                    Menu {
+        }
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .principal) { WorkspaceCommandBar() }
+            ToolbarItem(placement: .primaryAction) {
+                Menu {
+                    Button("Home", systemImage: SmartEntry.Kind.home.symbolName) { model.perform(.home) }
+                    Button("Hosts…", systemImage: "server.rack") { model.showHosts() }
+                    if model.workspace != nil {
+                        Divider()
                         if model.git != nil || model.gitRepositoryError != nil {
                             Button("Changes", systemImage: "arrow.triangle.branch") { model.open(model.git?.changes ?? .changes(count: 0)) }
                         } else if !model.hasGitDirectory {
@@ -48,97 +46,99 @@ struct MainAreaView: View {
                                          showChanges: { model.syncNow(on: host, showingChanges: true) },
                                          reviewFiles: { model.reviewFilesNotSent(to: host) })
                         }
-                        Divider()
-                        Button("Find in Files…", systemImage: "magnifyingglass") { model.perform(.findInFiles) }
-                        Button("Settings…", systemImage: "gearshape") { model.perform(.settings) }
-                        Button("Pre User Guide", systemImage: "book") { model.perform(.userGuide) }
-                        Button("Quick Start", systemImage: "lightbulb") { model.perform(.quickStart) }
-                    } label: {
-                        Label("Workspace", systemImage: "ellipsis.circle")
                     }
+                    Divider()
+                    if model.workspace != nil {
+                        Button("Find in Files…", systemImage: "magnifyingglass") { model.perform(.findInFiles) }
+                    }
+                    Button("Settings…", systemImage: "gearshape") { model.perform(.settings) }
+                    Button("Pre User Guide", systemImage: "book") { model.perform(.userGuide) }
+                    Button("Quick Start", systemImage: "lightbulb") { model.perform(.quickStart) }
+                } label: {
+                    Label("Workspace", systemImage: "ellipsis.circle")
                 }
             }
-            .sheet(isPresented: $showingPlan) {
-                if let root = model.workspace?.root { IPadPlan(root: root).id(root) }
-            }
-            .hostSyncReview(model.hostSync, drafts: { model.unsavedDrafts(in: $0) }, onApply: { model.refreshContents() })
-            .sheet(item: $model.terminalOptions) { IPadTerminalOptionsSheet(options: $0) }
-            .alert(model.terminalAlert?.title ?? "",
-                   isPresented: Binding(get: { model.terminalAlert != nil }, set: { if !$0 { model.terminalAlert = nil } }),
-                   presenting: model.terminalAlert) { alert in
-                switch alert {
-                case .busy(let id, _, _):
-                    Button("End", role: .destructive) { model.closeHostTerminal(id, confirmed: true) }
-                    Button("Cancel", role: .cancel) {}
-                case .unreachable(let id, _):
-                    Button("Remove from Pre", role: .destructive) { model.forgetHostTerminal(id) }
-                    Button("Keep", role: .cancel) {}
-                }
-            } message: { Text($0.message) }
-            .alert(model.fileAction?.rawValue ?? "",
-                   isPresented: Binding(get: { model.fileAction != nil }, set: { if !$0 { model.fileAction = nil } }),
-                   presenting: model.fileAction) { action in
-                if action != .trash { TextField("Name", text: $model.actionName) }
-                Button(action.rawValue, role: action == .trash ? .destructive : nil) { model.apply(action) }
+        }
+        .sheet(isPresented: $showingPlan) {
+            if let root = model.workspace?.root { IPadPlan(root: root).id(root) }
+        }
+        .hostSyncReview(model.hostSync, drafts: { model.unsavedDrafts(in: $0) }, onApply: { model.refreshContents() })
+        .sheet(item: $model.terminalOptions) { IPadTerminalOptionsSheet(options: $0) }
+        .alert(model.terminalAlert?.title ?? "",
+               isPresented: Binding(get: { model.terminalAlert != nil }, set: { if !$0 { model.terminalAlert = nil } }),
+               presenting: model.terminalAlert) { alert in
+            switch alert {
+            case .busy(let id, _, _):
+                Button("End", role: .destructive) { model.closeHostTerminal(id, confirmed: true) }
                 Button("Cancel", role: .cancel) {}
-            } message: { action in
-                if action == .trash { Text(model.actionURL?.lastPathComponent ?? "") }
+            case .unreachable(let id, _):
+                Button("Remove from Pre", role: .destructive) { model.forgetHostTerminal(id) }
+                Button("Keep", role: .cancel) {}
             }
-            .confirmationDialog(model.conflict.map { "“\($0.lastPathComponent)” changed since you opened it." } ?? "",
-                                isPresented: Binding(get: { model.conflict != nil }, set: { if !$0 { model.conflict = nil } }),
-                                titleVisibility: .visible) {
-                if let url = model.conflict {
-                    Button("Replace with My Version", role: .destructive) { model.save(url, force: true) }
-                    Button("Discard My Changes and Reload") { model.reload(url) }
-                }
-                Button("Cancel", role: .cancel) {}
+        } message: { Text($0.message) }
+        .alert(model.fileAction?.rawValue ?? "",
+               isPresented: Binding(get: { model.fileAction != nil }, set: { if !$0 { model.fileAction = nil } }),
+               presenting: model.fileAction) { action in
+            if action != .trash { TextField("Name", text: $model.actionName) }
+            Button(action.rawValue, role: action == .trash ? .destructive : nil) { model.apply(action) }
+            Button("Cancel", role: .cancel) {}
+        } message: { action in
+            if action == .trash { Text(model.actionURL?.lastPathComponent ?? "") }
+        }
+        .confirmationDialog(model.conflict.map { "“\($0.lastPathComponent)” changed since you opened it." } ?? "",
+                            isPresented: Binding(get: { model.conflict != nil }, set: { if !$0 { model.conflict = nil } }),
+                            titleVisibility: .visible) {
+            if let url = model.conflict {
+                Button("Replace with My Version", role: .destructive) { model.save(url, force: true) }
+                Button("Discard My Changes and Reload") { model.reload(url) }
             }
-            .alert("New Branch", isPresented: $model.isCreatingBranch) {
-                TextField("Branch name", text: $model.newBranchName)
-                    .autocorrectionDisabled()
-                    .textInputAutocapitalization(.never)
-                Button("Cancel", role: .cancel) {}
-                Button("Create") { model.confirmCreateBranch() }
-            } message: {
-                Text("Creates a new local branch at HEAD and switches to it.")
-            }
-            .confirmationDialog(model.gitConfirmation?.title ?? "",
-                                isPresented: Binding(get: { model.gitConfirmation != nil },
-                                                     set: { if !$0 { model.gitConfirmation = nil } }),
-                                titleVisibility: .visible,
-                                presenting: model.gitConfirmation) { confirmation in
-                Button(confirmation.actionTitle, role: .destructive) { model.confirmGitAction(confirmation) }
-                Button("Cancel", role: .cancel) {}
-            } message: { confirmation in
-                Text(confirmation.message)
-            }
-            .alert(model.gitCredentialRequest.map { "Sign in to \($0.host)" } ?? "",
-                   isPresented: Binding(get: { model.gitCredentialRequest != nil },
-                                        set: { if !$0 { model.gitCredentialRequest = nil } }),
-                   presenting: model.gitCredentialRequest) { request in
-                TextField("User name", text: Binding(get: { model.gitCredentialRequest?.user ?? request.user },
-                                                     set: { model.gitCredentialRequest?.user = $0 }))
-                    .textContentType(.username)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                SecureField("Password or access token", text: Binding(get: { model.gitCredentialRequest?.secret ?? "" },
-                                                                      set: { model.gitCredentialRequest?.secret = $0 }))
-                Button("Cancel", role: .cancel) {}
-                Button("Sign In") { if let current = model.gitCredentialRequest { model.submitCredentials(current) } }
-            } message: { request in
-                Text(request.refused ? "\(request.host) refused the saved credentials. They’re replaced in the Keychain once the new ones work."
-                     : "\(request.host) needs a user name and access token. Pre saves them in this iPad’s Keychain once they work.")
-            }
-            .confirmationDialog(model.pushRejectedBranch.map { "The remote has commits that “\($0)” doesn’t have." } ?? "",
-                                isPresented: Binding(get: { model.pushRejectedBranch != nil },
-                                                     set: { if !$0 { model.pushRejectedBranch = nil } }),
-                                titleVisibility: .visible) {
-                Button("Pull") { model.pull() }
-                Button("Force Push", role: .destructive) { model.forcePush() }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text("Pull to bring them in, then push again. Force pushing replaces them with your branch, and they are lost from \(model.git?.status.upstream ?? "the remote").")
-            }
+            Button("Cancel", role: .cancel) {}
+        }
+        .alert("New Branch", isPresented: $model.isCreatingBranch) {
+            TextField("Branch name", text: $model.newBranchName)
+                .autocorrectionDisabled()
+                .textInputAutocapitalization(.never)
+            Button("Cancel", role: .cancel) {}
+            Button("Create") { model.confirmCreateBranch() }
+        } message: {
+            Text("Creates a new local branch at HEAD and switches to it.")
+        }
+        .confirmationDialog(model.gitConfirmation?.title ?? "",
+                            isPresented: Binding(get: { model.gitConfirmation != nil },
+                                                 set: { if !$0 { model.gitConfirmation = nil } }),
+                            titleVisibility: .visible,
+                            presenting: model.gitConfirmation) { confirmation in
+            Button(confirmation.actionTitle, role: .destructive) { model.confirmGitAction(confirmation) }
+            Button("Cancel", role: .cancel) {}
+        } message: { confirmation in
+            Text(confirmation.message)
+        }
+        .alert(model.gitCredentialRequest.map { "Sign in to \($0.host)" } ?? "",
+               isPresented: Binding(get: { model.gitCredentialRequest != nil },
+                                    set: { if !$0 { model.gitCredentialRequest = nil } }),
+               presenting: model.gitCredentialRequest) { request in
+            TextField("User name", text: Binding(get: { model.gitCredentialRequest?.user ?? request.user },
+                                                 set: { model.gitCredentialRequest?.user = $0 }))
+                .textContentType(.username)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+            SecureField("Password or access token", text: Binding(get: { model.gitCredentialRequest?.secret ?? "" },
+                                                                  set: { model.gitCredentialRequest?.secret = $0 }))
+            Button("Cancel", role: .cancel) {}
+            Button("Sign In") { if let current = model.gitCredentialRequest { model.submitCredentials(current) } }
+        } message: { request in
+            Text(request.refused ? "\(request.host) refused the saved credentials. They’re replaced in the Keychain once the new ones work."
+                 : "\(request.host) needs a user name and access token. Pre saves them in this iPad’s Keychain once they work.")
+        }
+        .confirmationDialog(model.pushRejectedBranch.map { "The remote has commits that “\($0)” doesn’t have." } ?? "",
+                            isPresented: Binding(get: { model.pushRejectedBranch != nil },
+                                                 set: { if !$0 { model.pushRejectedBranch = nil } }),
+                            titleVisibility: .visible) {
+            Button("Pull") { model.pull() }
+            Button("Force Push", role: .destructive) { model.forcePush() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Pull to bring them in, then push again. Force pushing replaces them with your branch, and they are lost from \(model.git?.status.upstream ?? "the remote").")
         }
     }
 
@@ -1255,10 +1255,12 @@ private struct BlankPane: View {
                 model.openInBlankSlot(model.git?.changes ?? .changes(count: 0), pane: pane)
             })
         }
-        items.append(LauncherAction(id: "find", title: "Find", symbol: SmartEntry.Kind.find.symbolName) {
-            if let pane { model.focus(pane) }
-            model.perform(.findInFiles)
-        })
+        if model.available(.findInFiles) {
+            items.append(LauncherAction(id: "find", title: "Find", symbol: SmartEntry.Kind.find.symbolName) {
+                if let pane { model.focus(pane) }
+                model.perform(.findInFiles)
+            })
+        }
         items.append(LauncherAction(id: "settings", title: "Settings", symbol: SmartEntry.Kind.settings.symbolName) {
             if let pane { model.focus(pane) }
             model.perform(.settings)
@@ -1465,6 +1467,8 @@ private struct EntryContent: View {
     var body: some View {
         if let entry = model.entry(id: entryID) {
             switch entry.kind {
+            case .home:
+                IPadHomeView(inPopup: inPopup)
             case .mainFolder, .folder:
                 if let url = entry.url { ExplorerView(root: url, inPopup: inPopup).id(url) }
             case .file:

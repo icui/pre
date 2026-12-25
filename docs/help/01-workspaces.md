@@ -115,16 +115,16 @@ You can also right-click any past chat or closed terminal in the sidebar and cho
 
 ## Projects on iPad
 
-On iPad, the **Projects** list has two kinds of folders:
+On iPad, **Home** lists your projects in two groups—matching the Mac sidebar and Home pane:
 
-- **On This iPad**: folders in Pre's own folder (**On My iPad › Pre** in Files). Tap **+ › New Project…** to create one, or **+ › Clone Repository…** to clone a Git repository (see [Remotes on iPad](05-git.md#remotes-on-ipad)). Folders you add, rename or delete there in Files show up in Pre the next time you switch back to it.
-- **From Files**: any folder you pick with **+ › Open Folder from Files…**, such as iCloud Drive or another provider. Pre remembers it, so it reopens after a relaunch without picking it again. Touch and hold it to choose the folder again or remove it from the list. Removing it leaves its files alone.
+- **On This iPad**: folders in Pre's own folder (**On My iPad › Pre** in Files). Tap **New Project…** to create one, or **Clone Repository…** to clone a Git repository (see [Remotes on iPad](05-git.md#remotes-on-ipad)). Folders you add, rename or delete there in Files show up in Pre the next time you switch back to it.
+- **From Files**: any folder you pick with **Open Folder from Files…**, such as iCloud Drive or another provider. Pre remembers it, so it reopens after a relaunch without picking it again. Touch and hold it to choose the folder again or remove it from the list. Removing it leaves its files alone.
 
-Tap a project to open it. The sidebar then lists its entries, as on the Mac: the project's folder at the top, then the files, folders and guide you opened, most recent first. Tap **‹** to go back to Projects. A file with unsaved edits shows a dot.
+With no project open, **Home** is pinned in the sidebar and open in the main area. Tap a project to open it. The sidebar then lists its entries, as on the Mac: the project's folder at the top, then the files, folders and guide you opened, most recent first. Open **Home** again from **⋯ › Home**, **⇧⌘H**, or the command palette (**⌘L**) to switch projects or manage **Hosts** without leaving your current workspace; pin **Home** in the sidebar if you switch projects often. A file with unsaved edits shows a dot.
 
 Swipe left on a sidebar entry to **Pin** or **Unpin** it above the divider, save an edited file, or close an unpinned entry. Touch and hold a sidebar entry to show its menu. Lift your finger to choose an action, or keep holding and drag the entry to a pane edge to split it. A small label with the entry’s icon and name follows your finger. To open a popup with a right swipe, start moving without pausing.
 
-Tap the centered project title in the toolbar or press **⌘L** to open the floating command palette and search recent entries, files and folders in the project root or folders already browsed, and available commands. Use ↑ and ↓ to select a match and Return to open it; press Escape or tap outside to dismiss it. The **⋯** workspace menu opens **Settings** (**⌘,**), **Quick Start** and the **Pre User Guide**. In Settings, choose whether utilities and command bar entries open as popups. These switches apply across projects on this iPad.
+Tap the centered project title in the toolbar or press **⌘L** to open the floating command palette and search recent entries, projects, files and folders in the project root or folders already browsed, and available commands. Use ↑ and ↓ to select a match and Return to open it; press Escape or tap outside to dismiss it. The **⋯** workspace menu opens **Home** (**⇧⌘H**), **Hosts…**, **Settings** (**⌘,**), **Quick Start** and the **Pre User Guide**. In Settings, choose whether utilities and command bar entries open as popups. These switches apply across projects on this iPad.
 
 Entries open where they would on the Mac by default. A file or folder opens in a pane, and the **Pre User Guide** opens as a popup over the panes. Tap **Expand to Pane** to dock it, or tap outside it to dismiss it.
 
