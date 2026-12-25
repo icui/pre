@@ -1,0 +1,16 @@
+{
+  "archived" : false,
+  "body" : "The workspace's Run on option (called Run tasks and terminals on until step 8) also decides where new chats run: This Mac or a host. There is no separate picker in the chat. Until its first message is sent, a new chat follows changes to the option. After that it stays where it started, even if its host is unavailable or removed, and changing the option affects only new chats.\n\nA chat on an execution host works in the workspace's synced folder, the same one its tasks and terminals use. Pre makes no separate copies for chats. Editing chats in one synced folder queue; Ask and Plan chats don't.\n\nPre syncs before every turn. An editing turn also holds further updates to that folder until it ends; an Ask or Plan turn doesn't. A turn that starts while updates are held uses the folder as it is and says so. The first turn asks to approve syncing if that hasn't happened yet.\n\nIf an agent's commit or branch switch on the host has paused syncing, the chat continues in the folder as it is and says that newer local edits aren't included. If a file changed on both sides, Pre asks before the turn, as it does for tasks.\n\nHost changes stay on the host until someone chooses Retrieve Changes. Revert is only for local chats. Every chat stores its own host and folder, so worktrees can be added later.\n\nWhy: syncing already keeps files changed on the host, and Retrieve Changes already brings them back. This gives working remote chats on both clients without building isolation, review and cleanup for another kind of copy. One option for all three keeps it clear where work runs.\n\nTradeoff: agents, tasks and terminals see each other's edits, and editing chats in one workspace can't run in parallel. A worktree opened as its own workspace has its own synced folder, so parallel work is still possible that way. Starting a local chat in a workspace set to a host means switching the option to This Mac first, which also applies to new tasks and terminals.",
+  "id" : "dec-26",
+  "schemaVersion" : 1,
+  "status" : "decided",
+  "stepIDs" : [
+    "8",
+    "29",
+    "33",
+    "59"
+  ],
+  "title" : "Run remote chats in the synced folder",
+  "updatedAt" : "2026-12-25T19:23:47.492Z",
+  "updatedBy" : "agent:claude"
+}

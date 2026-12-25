@@ -1,0 +1,18 @@
+{
+  "archived" : false,
+  "blockerNote" : "",
+  "blockerStepIDs" : [
+    "8"
+  ],
+  "completionCheck" : "With fixture agents in the iPad simulator and a Linux host: start a chat, pin a file, approve and deny a command, stop, follow up, queue a second editing chat, then relaunch and resume. Suspend during an approval and recover one valid prompt without resending. Read a transcript offline. With no host chosen, the chat explains what's needed, and choosing one there sets Run on for the project. Change the host after sending: the chat stays where it started and the next new chat uses the new host. No text in either app calls the option Run tasks and terminals on. Choose a different host profile and confirm a new session starts. On Mac, check that local and remote chats look and behave as before.",
+  "id" : "59",
+  "instruction" : "Give iPad working chats on an execution host, using the same chat UI as Mac.\n\nMove the transcript, approval cards, queue state and composer structure out of the Mac-only target into the shared UI, and use them on both. Keep text selection, text input, menus and system presentation native where needed. Remove the Mac versions they replace.\n\nOn iPad, support starting and reopening chats, choosing the agent, model, mode and host profile, pinned context, approvals, Stop, follow-ups and queued messages. Chats open as entries, panes and popups like other content. Keep past transcripts readable offline.\n\nNew chats run on the host chosen under the project's Run on option, with the same rules as Mac (step 8). iPad chats always need a host: without one, explain that and offer to choose it, which sets the option for the project. Rename the option to Run On in the project menu and accessibility labels, and name tasks, terminals and chats where iPad and shared text explain it, including Settings › Hosts and the messages about needing a host. Update the iPad help.\n\nReconnect after suspension with the same recovery as Mac.",
+  "notes" : "Split from step 8. iPad has no chat UI and no screen for choosing a host profile yet. ChatsUI.swift is about 4,000 lines in the Mac target. Physical iPad checks stay in step 45.",
+  "order" : 81,
+  "priority" : "normal",
+  "schemaVersion" : 1,
+  "status" : "todo",
+  "title" : "[Deep] Share the chat UI and bring remote chats to iPad",
+  "updatedAt" : "2026-12-25T19:23:47.939Z",
+  "updatedBy" : "agent:claude"
+}

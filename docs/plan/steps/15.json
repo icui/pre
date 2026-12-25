@@ -10,10 +10,10 @@
   "instruction" : "Extend the shared handlers behind local pre-mcp and remote pre-server mcp with get_task_status and get_diagnostics for explicitly shared runs. Connect the helper to the run owner on the same host through a private, session-scoped channel. Bind access to the authenticated chat, profile, workspace and allowed run. Recheck access on every call, including after reconnect. Limit discovery and reject unauthorized direct calls. Return bounded structured results with run identity, freshness and omissions. Honor pinned snapshot semantics. Keep raw logs, selections, unsaved buffers and unshared runs private. Preserve existing plan tools and proposal review. Document what sharing discloses and how to revoke it.",
   "notes" : "A separate helper cannot infer live task state from plan files. Reuse the task service rather than scraping views or running a second build. Start with information that shell tools lack. Broader tools need a concrete use case and permission review. This step works independently of step 14.",
   "order" : 85,
-  "priority" : "normal",
+  "priority" : "future",
   "schemaVersion" : 1,
-  "status" : "todo",
+  "status" : "deferred",
   "title" : "Expose selected read-only workspace tools to existing CLI chats",
-  "updatedAt" : "2026-12-18T17:56:35.942Z",
-  "updatedBy" : "agent:codex"
+  "updatedAt" : "2026-12-25T19:08:07.209Z",
+  "updatedBy" : "agent:claude"
 }

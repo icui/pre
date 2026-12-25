@@ -4,17 +4,18 @@
   "blockerStepIDs" : [
     "8",
     "7",
-    "36"
+    "36",
+    "59"
   ],
-  "completionCheck" : "With fixtures test local Mac folders with and without Git and Git-backed runs from both clients. Detach before completion. Verify earlier edits excluded, unreported shell or manual edits marked observed and concurrent chats attributed correctly. Check stopped and failed turns, diff navigation, search, attachments and Review with the final reply. Verify reopening a retained worktree and retrieving later edits preserves the original Changed Files card.",
+  "completionCheck" : "With fixtures test local Mac folders with and without Git, and synced folders on a host from both clients. Disconnect before completion. Verify earlier and synced edits are excluded, shell, task or manual edits are marked observed, and other chats are attributed correctly. Check stopped and failed turns, diff navigation, search, attachments and Review with the final reply. Retrieving changes or later edits on the host leaves the original Changed Files card as it was.",
   "id" : "29",
-  "instruction" : "Reuse the change sets and review operations from step 36 for direct and isolated agent turns. Keep final turn results immutable.\n\nCapture before each writable turn and after completion, cancellation or failure on the machine doing the work. Retain the exact before and after state for review. Preserve file counts, additions, deletions, per-chat attribution and observed changes. Distinguish the initial transfer baseline from the baseline for later turns. Capture on the executing machine even while detached. Treat edits by other tools in a shared directory as observed unless attributed to another chat.",
-  "notes" : "A remote card describes the execution copy. Opening a diff must not apply it locally. Edits on the host after the turn belong to a later retrieval.",
+  "instruction" : "Reuse the change sets and review operations from step 36 for agent turns, both in local folders and in synced folders on a host. Keep final turn results immutable.\n\nCapture before each writable turn and after completion, cancellation or failure on the machine doing the work, even while the client is disconnected. Retain the exact before and after state for review. Preserve file counts, additions, deletions, per-chat attribution and observed changes. Take the starting state after the sync that precedes the turn, so synced edits aren't shown as the agent's. Treat edits by tasks, terminals and other tools in the same folder as observed unless attributed to another chat.",
+  "notes" : "A remote card describes the synced folder on the host. Opening a diff must not apply it locally. Remote cards have no Revert, which is only for local chats; step 33 adds Retrieve Changes to them. Edits on the host after the turn belong to a later retrieval.",
   "order" : 82,
   "priority" : "normal",
   "schemaVersion" : 1,
   "status" : "todo",
   "title" : "[Deep] Connect shared change sets to per-turn Changed Files review",
-  "updatedAt" : "2026-12-23T14:55:50.534Z",
-  "updatedBy" : "agent:codex"
+  "updatedAt" : "2026-12-25T19:17:18.840Z",
+  "updatedBy" : "agent:claude"
 }

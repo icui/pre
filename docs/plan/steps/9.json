@@ -3,21 +3,20 @@
   "blockerNote" : "",
   "blockerStepIDs" : [
     "4",
-    "15",
     "24",
     "32",
     "33",
     "35"
   ],
-  "completionCheck" : "Check non-Git folders, Git history and offline commits. On all four SSH routes verify clone, consent, snapshot fidelity, host access, builds, terminals, fixture agents, scoped MCP, retention and merge review. Test repeated outages, upgrade refusal, lost replies and recovery without duplicate jobs or local overwrites. No general remote editor. Check available touch Mac hardware. Use the simulator for iPad rows. Step 45 requires physical iPad evidence for release. Verify user branches, host edits and pending reviews survive restart and cleanup. Within the local Mac row verify tasks and terminals in the workspace folder, and chats both there and in an ordinary worktree. On all execution routes verify that tasks and terminals share the synced folder, remote chats keep separate files, removing the synced folder is refused while it is in use, and the destination never changes silently.",
+  "completionCheck" : "Check non-Git folders, Git history and offline commits. On all four SSH routes verify clone, consent, snapshot fidelity, host access, builds, terminals, fixture agents, plan tools over MCP, and retrieving changes. Test repeated outages, upgrade refusal, lost replies and recovery without duplicate jobs or local overwrites. No general remote editor. Check available touch Mac hardware. Use the simulator for iPad rows. Step 45 requires physical iPad evidence for release. Verify user branches, host edits and pending reviews survive restart. Within the local Mac row verify tasks, terminals and chats in the workspace folder. On all execution routes verify that tasks, terminals and chats share the synced folder, updates wait while an agent is editing, removing the synced folder is refused while it is in use, and the destination never changes silently.",
   "id" : "9",
-  "instruction" : "Verification only. Test Mac and iPad offline, then each client against macOS and Linux execution hosts. Record pass, fail, unavailable or inapplicable with evidence. Route failures to their owning steps.\n\nIn all four remote execution cases include the synced folder (updates, host edits, Retrieve Changes and Remove Synced Folder) and the separate copies made for remote chats (access, review and cleanup).",
+  "instruction" : "Verification only. Test Mac and iPad offline, then each client against macOS and Linux execution hosts. Record pass, fail, unavailable or inapplicable with evidence. Route failures to their owning steps.\n\nIn all four remote execution cases include the synced folder: updates, host edits, chats, Retrieve Changes and Remove Synced Folder.",
   "notes" : "Separate simulated evidence from real-device checks. Local and remote runs must preserve the same client workspace identity.\n\n[Light] Suitable for a lower-cost model. Run the prescribed verification matrix and record evidence. Route failures to the owning step. Leave physical checks to the human.\nUse existing evidence for unchanged coverage, including non-chat checks completed before step 8. Run remaining and affected checks together once the agent routes are ready. Avoid a second six-configuration pass.",
   "order" : 90,
   "priority" : "normal",
   "schemaVersion" : 1,
   "status" : "todo",
   "title" : "[Light] Verify six local and hybrid combinations",
-  "updatedAt" : "2026-12-24T13:29:13.894Z",
+  "updatedAt" : "2026-12-25T19:08:06.009Z",
   "updatedBy" : "agent:claude"
 }

@@ -5,15 +5,15 @@
     "29",
     "36"
   ],
-  "completionCheck" : "Use fixtures on both hosts. Disconnect the client, edit overlapping and unrelated lines, then reconnect. Verify accurate changes, safe merge previews, conflict handling for edits, renames and deletions, and no writes on rejection. Apply once, preserve unrelated edits and the index, and confirm review survives reconnect without duplicate runs. With fixtures inspect an unpushed commit and PR, verify gh targets the intended repository, and confirm Git still works without gh. Test concurrent runs and denial of unauthorized pushes and PR writes.",
+  "completionCheck" : "Use fixtures on both hosts, from Mac and iPad. Disconnect, edit overlapping and unrelated lines locally, then reconnect and retrieve. Verify accurate changes, conflicts for edits, renames and deletions, no writes when declined, and that unrelated edits, unsaved edits and the index are kept. Draft a pull request read-only, verify gh targets the intended repository, and confirm Git works without gh. Unapproved pushes and pull request writes are denied. Then, with the human's confirmation for each provider call, run one short real chat per available CLI on a host.",
   "id" : "33",
-  "instruction" : "Run the official host CLI with its own profile in an isolated snapshot. Preserve permission modes and approvals. Return changes after finish, stop or failure and reuse the Changed Files card. Compare the exact sent baseline, current local contents including dirty buffers and the remote result. Preview a three-way merge and require explicit application. Surface conflicts and recheck revisions before writing. Leave staging, commits and pushes to the user locally. Use independent agent worktrees by default. Reuse step 36 for application and step 29 for immutable turn review. Support history, blame and branch comparisons against authorized refs. Allow gh to target the confirmed GitHub repository using the host’s authenticated account and existing permissions. Keep private transfer refs separate from GitHub. Never forward local credentials. Require explicit authorization for GitHub mutations and prevent publication of private snapshots.",
-  "notes" : "Run the review checks from both Mac and iPad against each server platform. Verify remote changes cannot overwrite a newer unsaved revision. Use approved snapshots without waiting for the independent native iPad agent experiment.",
+  "instruction" : "Run the official Claude, Codex and Antigravity CLIs on a host with their own profiles, in the synced folder. Preserve permission modes and approvals.\n\nFrom the Changed Files card of a remote turn, offer Retrieve Changes for those files. Offer it too when a file link in a remote chat points to a file that is missing here or differs on the host. Reuse the merge preview and conflict handling from step 36, including unsaved edits, and recheck revisions before writing. Nothing is applied without an explicit choice. Leave staging, commits and pushes to the user locally.\n\nDraft pull request text with the chat's profile on the host: Claude without tools, Codex read-only, Antigravity in Plan mode. Drafting never submits a pull request.\n\nLet gh on the host target the confirmed GitHub repository with the host's own account. Require explicit approval for GitHub changes, keep private transfer refs away from GitHub, and never forward local credentials.",
+  "notes" : "Retrieve Changes already does the merge, so this step connects it to chat turns rather than building another review. Real CLI runs need the human's confirmation under CLAUDE.md.",
   "order" : 83,
   "priority" : "normal",
   "schemaVersion" : 1,
   "status" : "todo",
-  "title" : "Run subscription CLI agents remotely and review changes locally",
-  "updatedAt" : "2026-12-18T19:47:39.106Z",
-  "updatedBy" : "agent:codex"
+  "title" : "Run subscription CLI agents remotely and bring changes back",
+  "updatedAt" : "2026-12-25T19:17:19.019Z",
+  "updatedBy" : "agent:claude"
 }

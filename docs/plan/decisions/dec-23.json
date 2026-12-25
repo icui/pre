@@ -1,6 +1,6 @@
 {
   "archived" : false,
-  "body" : "Tasks and terminals run in the workspace's folder, or in its synced folder on a host. Pre makes no separate copies for them, locally or remotely. For isolation, people create an ordinary worktree and open it as its own workspace. Separate managed copies are only for agent chats on a host.\n\nWhy: the automatic copies for tasks and terminals (New Worktree, Join, Keep, Promote and the Execution Worktrees list) cost thousands of lines and a second set of concepts. They started without build caches, needed an extra retrieval step, and mostly repeated what an ordinary worktree already does.\n\nTradeoff: a fixed snapshot of uncommitted edits is no longer one click away. Tasks sharing a folder can affect each other, as in any local folder.\n\nThe part of the engine that remote chats are expected to need is kept, marked STEP 8 (remote chats) in the source and listed in docs/TEMPORARY.md. Use it in step 8 or remove it.",
+  "body" : "Tasks and terminals run in the workspace's folder, or in its synced folder on a host. Pre makes no separate copies for them, locally or remotely. For isolation, people create an ordinary worktree and open it as its own workspace. Chats on a host use the synced folder too (see Run remote chats in the synced folder).\n\nWhy: the automatic copies for tasks and terminals (New Worktree, Join, Keep, Promote and the Execution Worktrees list) cost thousands of lines and a second set of concepts. They started without build caches, needed an extra retrieval step, and mostly repeated what an ordinary worktree already does.\n\nTradeoff: a fixed snapshot of uncommitted edits is no longer one click away. Tasks sharing a folder can affect each other, as in any local folder.\n\nThe code kept for separate copies, marked STEP 8 (remote chats) in the source and listed in docs/TEMPORARY.md, is no longer needed. Step 8 deletes it.",
   "id" : "dec-23",
   "schemaVersion" : 1,
   "status" : "decided",
@@ -8,6 +8,6 @@
     "50"
   ],
   "title" : "Never make worktrees automatically for tasks and terminals",
-  "updatedAt" : "2026-12-24T13:29:12.875Z",
+  "updatedAt" : "2026-12-25T19:17:18.282Z",
   "updatedBy" : "agent:claude"
 }

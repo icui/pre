@@ -2,17 +2,18 @@
   "archived" : false,
   "blockerNote" : "",
   "blockerStepIDs" : [
-    "7"
+    "7",
+    "8"
   ],
   "completionCheck" : "In Pre Dev with fixture agents and a scratch repository: run one chat in the folder and two in worktrees at once. None waits for another, each changes only its own files and index, and the main checkout's branch, index and files are unchanged by the worktree chats. Two editing chats in one folder still queue, and Run in New Worktree starts the waiting message once. Check that Changed Files, Revert and file links use the chat's folder. Relaunch and continue a worktree chat in the same folder. Remove a worktree and confirm the transcript remains. Check that uncommitted edits are reported as left out, and that a non-Git folder offers no worktree. Run targeted tests for approval paths and the per-folder queue.",
   "id" : "51",
   "instruction" : "Let a local chat work in an ordinary Git worktree on its own branch, in the same window, without a host or Pre Server.\n\nGive each chat its own working folder instead of always using the window's main folder. Use it for launching and sharing agent connections, resume, approvals, context paths, Changed Files, Revert, opening files from the transcript and drafting pull requests. Keep the transcript in the workspace the chat was started from, so removing the worktree never deletes it. Plan tools keep using the main checkout's plan.\n\nIn a new chat, offer Work in: This Folder (default) or New Worktree. Fix the choice once the first message is sent. When a first message would wait for another editing chat, offer Run in New Worktree beside Send Now. Apply the edit queue per folder, so chats in different worktrees don't wait for each other.\n\nReuse the existing worktree creation, with a suggested branch name that can be changed. Start from the last commit and say when uncommitted edits are being left out. Show the branch on the chat and offer Open in New Window. Pre creates the worktree for all three agents. Don't use the CLIs' own worktree flags. Warn before removing a worktree that a chat uses. If the folder is gone, keep the transcript readable and explain why the chat can't continue there.\n\nFolders without Git keep This Folder and the queue.",
-  "notes" : "Split from step 8. Works offline from any host. Local replies still stop when Pre quits. Surviving a disconnect belongs to step 8.\n\nA new worktree has no build caches, so its first build is slow. Including uncommitted edits is left out because it would mix them into the agent's branch.",
+  "notes" : "Deferred until remote chats work on Mac and iPad. Not a prerequisite for them. Step 8 gives each chat its own stored folder, which this step builds on. Works offline from any host. Local replies still stop when Pre quits.\n\nA new worktree has no build caches, so its first build is slow. Including uncommitted edits is left out because it would mix them into the agent's branch.",
   "order" : 79.75,
-  "priority" : "normal",
+  "priority" : "future",
   "schemaVersion" : 1,
-  "status" : "todo",
+  "status" : "deferred",
   "title" : "[Deep] Run local Mac chats in their own worktree",
-  "updatedAt" : "2026-12-24T12:32:47.031Z",
+  "updatedAt" : "2026-12-25T19:08:06.528Z",
   "updatedBy" : "agent:claude"
 }
