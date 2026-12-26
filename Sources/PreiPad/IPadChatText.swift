@@ -1,0 +1,285 @@
+#if os(iOS)
+import EditorCore
+import PreWorkspaceUI
+import SwiftUI
+
+/// An assistant reply. Neighboring paragraphs, headings and list items share one text view, so a
+/// selection can run across them.
+struct IPadChatReply: View {
+    let text: String
+
+    var body: some View {
+        let parts = Self.parts(text)
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(parts.indices, id: \.self) { index in
+                switch parts[index] {
+                case let .prose(blocks, quoteDepth):
+                    HStack(alignment: .top, spacing: 8) {
+                        if quoteDepth > 0 {
+                            RoundedRectangle(cornerRadius: 1.5).fill(.separator).frame(width: 3)
+                        }
+                        IPadChatText(content: .prose(blocks))
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.leading, CGFloat(max(quoteDepth - 1, 0)) * 12)
+                case .block(.code(let code)):
+                    ScrollView(.horizontal) { IPadChatText(content: .code(code)).padding(10) }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(.quaternary, in: RoundedRectangle(cornerRadius: 6))
+                case .block(let block):
+                    MarkdownBlockView(block: block, index: index).popupSafeTextSelection()
+                }
+            }
+        }
+    }
+
+    private enum Part {
+        case prose([ChatMarkdownBlock], quoteDepth: Int)
+        case block(ChatMarkdownBlock)
+    }
+
+    private static func parts(_ text: String) -> [Part] {
+        var parts: [Part] = []
+        for block in ChatMarkdownBlock.parse(text) {
+            let depth: Int
+            switch block {
+            case .paragraph(_, let quoteDepth): depth = quoteDepth
+            case .listItem(_, _, _, _, let quoteDepth): depth = quoteDepth
+            case .heading: depth = 0
+            case .table, .code, .rule:
+                parts.append(.block(block))
+                continue
+            }
+            if case let .prose(run, quoteDepth) = parts.last, quoteDepth == depth {
+                parts[parts.count - 1] = .prose(run + [block], quoteDepth: depth)
+            } else {
+                parts.append(.prose([block], quoteDepth: depth))
+            }
+        }
+        return parts
+    }
+}
+
+/// Read-only chat text with selection handles. SwiftUI's `.textSelection` on iOS only offers to
+/// copy a whole `Text`, not part of it.
+struct IPadChatText: UIViewRepresentable {
+    enum Content: Equatable {
+        case plain(String)
+        case code(String)
+        case prose([ChatMarkdownBlock])
+    }
+
+    let content: Content
+
+    struct Shown: Equatable {
+        let content: Content
+        let isCallout: Bool
+        let size: DynamicTypeSize
+    }
+
+    final class Coordinator { var shown: Shown? }
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeUIView(context: Context) -> UITextView {
+        let view = UITextView()
+        view.isEditable = false
+        view.isScrollEnabled = false
+        view.backgroundColor = .clear
+        view.textContainerInset = .zero
+        view.textContainer.lineFragmentPadding = 0
+        view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        return view
+    }
+
+    func updateUIView(_ view: UITextView, context: Context) {
+        view.isSelectable = !context.environment.isOccludedByPopup
+        // The shared transcript shows notices and tool calls as secondary callouts.
+        let shown = Shown(content: content, isCallout: context.environment.font == .callout,
+                          size: context.environment.dynamicTypeSize)
+        guard context.coordinator.shown != shown else { return }
+        context.coordinator.shown = shown
+        // A streaming reply grows at the end, so what's selected stays where it was.
+        let selection = view.selectedRange
+        view.attributedText = Self.string(shown)
+        if selection.length > 0, NSMaxRange(selection) <= view.textStorage.length { view.selectedRange = selection }
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView view: UITextView, context: Context) -> CGSize? {
+        let proposed = proposal.width.flatMap { $0.isFinite ? $0 : nil }
+        let used = view.sizeThatFits(CGSize(width: proposed ?? 100_000, height: .greatestFiniteMagnitude))
+        return CGSize(width: min(ceil(used.width), proposed ?? .infinity), height: ceil(used.height))
+    }
+
+    // MARK: - Attributed text
+
+    private static func string(_ shown: Shown) -> NSAttributedString {
+        let body = UIFont.preferredFont(forTextStyle: .body)
+        switch shown.content {
+        case .plain(let text):
+            return NSAttributedString(string: text, attributes: [
+                .font: shown.isCallout ? UIFont.preferredFont(forTextStyle: .callout) : body,
+                .foregroundColor: shown.isCallout ? UIColor.paneSecondaryLabel : .paneLabel,
+            ])
+        case .code(let text):
+            return NSAttributedString(string: text, attributes: [
+                .font: UIFont.monospacedSystemFont(ofSize: body.pointSize, weight: .regular),
+                .foregroundColor: UIColor.paneLabel,
+            ])
+        case .prose(let blocks):
+            return prose(blocks, body: body)
+        }
+    }
+
+    private static func prose(_ blocks: [ChatMarkdownBlock], body: UIFont) -> NSAttributedString {
+        let result = NSMutableAttributedString()
+        for (index, block) in blocks.enumerated() {
+            let paragraph = NSMutableParagraphStyle()
+            if index < blocks.count - 1 { paragraph.paragraphSpacing = 8 }
+            let piece = NSMutableAttributedString()
+            switch block {
+            case let .paragraph(text, quoteDepth):
+                piece.append(inline(text, base: body, color: quoteDepth > 0 ? .paneSecondaryLabel : .paneLabel))
+            case let .heading(text, level):
+                if index > 0 { paragraph.paragraphSpacingBefore = 6 }
+                let style: UIFont.TextStyle = level == 1 ? .title1 : level == 2 ? .title3 : .headline
+                let font = UIFont.preferredFont(forTextStyle: style)
+                piece.append(inline(text, base: level == 2 ? Self.font(font, bold: true, italic: false) : font, color: .paneLabel))
+            case let .listItem(text, marker, checked, depth, quoteDepth):
+                let start = CGFloat(max(depth - 1, 0)) * 16
+                var label = marker ?? ""
+                if let checked {
+                    label = (marker.map { $0 == "•" ? "" : $0 + " " } ?? "") + (checked ? "☑" : "☐")
+                }
+                let markerFont = UIFont.monospacedDigitSystemFont(ofSize: body.pointSize, weight: .regular)
+                let labelWidth = ceil((label as NSString).size(withAttributes: [.font: markerFont]).width)
+                let indent = start + max(labelWidth + 6, 20)
+                paragraph.headIndent = indent
+                paragraph.tabStops = [NSTextTab(textAlignment: .left, location: indent)]
+                if label.isEmpty {
+                    paragraph.firstLineHeadIndent = indent
+                } else {
+                    paragraph.firstLineHeadIndent = start
+                    piece.append(NSAttributedString(string: label + "\t", attributes: [
+                        .font: markerFont, .foregroundColor: UIColor.paneSecondaryLabel,
+                    ]))
+                }
+                piece.append(inline(text, base: body, color: quoteDepth > 0 ? .paneSecondaryLabel : .paneLabel))
+            case .table, .code, .rule:
+                continue
+            }
+            // The newline that ends a paragraph carries its style too.
+            if index < blocks.count - 1 { piece.append(NSAttributedString(string: "\n", attributes: [.font: body])) }
+            piece.addAttribute(.paragraphStyle, value: paragraph, range: NSRange(location: 0, length: piece.length))
+            result.append(piece)
+        }
+        return result
+    }
+
+    /// Inline Markdown (emphasis, code, links, strikethrough) and converted math on top of `base`.
+    private static func inline(_ text: AttributedString, base: UIFont, color: UIColor) -> NSAttributedString {
+        let result = NSMutableAttributedString()
+        for run in text.runs {
+            let intent = run.inlinePresentationIntent ?? []
+            var bold = intent.contains(.stronglyEmphasized)
+            var italic = intent.contains(.emphasized)
+            var mono = intent.contains(.code)
+            var size = base.pointSize
+            var offset: CGFloat = 0
+            if let math = run[MathStyleAttribute.self] {
+                bold = bold || math.bold
+                italic = italic || math.italic
+                mono = mono || math.raw
+                for script in math.scripts {
+                    offset += script == .superscript ? size * 0.38 : -size * 0.22
+                    size = max(size * 0.72, base.pointSize * 0.5)
+                }
+            }
+            var attributes: [NSAttributedString.Key: Any] = [
+                .font: mono ? UIFont.monospacedSystemFont(ofSize: size, weight: bold ? .bold : .regular)
+                    : font(base.withSize(size), bold: bold, italic: italic),
+                .foregroundColor: color,
+            ]
+            if offset != 0 { attributes[.baselineOffset] = offset }
+            if intent.contains(.strikethrough) { attributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
+            if let link = run.link { attributes[.link] = link }
+            result.append(NSAttributedString(string: String(text[run.range].characters), attributes: attributes))
+        }
+        return result
+    }
+
+    private static func font(_ font: UIFont, bold: Bool, italic: Bool) -> UIFont {
+        var traits = font.fontDescriptor.symbolicTraits
+        if bold { traits.insert(.traitBold) }
+        if italic { traits.insert(.traitItalic) }
+        return font.fontDescriptor.withSymbolicTraits(traits).map { UIFont(descriptor: $0, size: font.pointSize) } ?? font
+    }
+}
+
+/// The message field: Return sends and Shift-Return starts a new line. A vertical SwiftUI
+/// `TextField` always takes Return as a new line. Return that commits an input method's marked
+/// text stays with the input method.
+struct IPadChatField: UIViewRepresentable {
+    @Binding var text: String
+    let send: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeUIView(context: Context) -> Field {
+        let view = Field()
+        view.delegate = context.coordinator
+        view.font = .preferredFont(forTextStyle: .body)
+        view.adjustsFontForContentSizeCategory = true
+        view.textColor = .paneLabel
+        view.backgroundColor = .clear
+        view.textContainerInset = .zero
+        view.textContainer.lineFragmentPadding = 0
+        view.isScrollEnabled = false
+        view.returnKeyType = .send
+        view.accessibilityLabel = "Chat message"
+        view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        return view
+    }
+
+    func updateUIView(_ view: Field, context: Context) {
+        context.coordinator.parent = self
+        if view.text != text { view.text = text }
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView view: Field, context: Context) -> CGSize? {
+        let width = proposal.width.flatMap { $0.isFinite ? $0 : nil } ?? 200
+        let height = ceil(view.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height)
+        let limit = ceil((view.font?.lineHeight ?? 20) * 8)
+        view.isScrollEnabled = height > limit
+        return CGSize(width: width, height: min(height, limit))
+    }
+
+    final class Field: UITextView {
+        fileprivate var insertsNewline = false
+
+        override var keyCommands: [UIKeyCommand]? {
+            let newline = UIKeyCommand(input: "\r", modifierFlags: .shift, action: #selector(insertNewline))
+            newline.wantsPriorityOverSystemBehavior = true
+            return (super.keyCommands ?? []) + [newline]
+        }
+
+        @objc private func insertNewline() {
+            insertsNewline = true
+            insertText("\n")
+            insertsNewline = false
+        }
+    }
+
+    final class Coordinator: NSObject, UITextViewDelegate {
+        var parent: IPadChatField
+        init(_ parent: IPadChatField) { self.parent = parent }
+
+        func textViewDidChange(_ view: UITextView) { parent.text = view.text }
+
+        func textView(_ view: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
+            guard text == "\n", view.markedTextRange == nil, (view as? Field)?.insertsNewline != true else { return true }
+            parent.send()
+            return false
+        }
+    }
+}
+#endif

@@ -8,6 +8,8 @@ In a project, tap **⋯ → New Chat** or press **⌘K**. If the project has no 
 
 Tap the agent and mode beside the message field to choose an agent, model or permission mode. To switch accounts, tap the profile name. Pre loads profiles from the host and marks the current choice. Tap a profile to use it. This choice applies to the project on that host. Changing accounts starts a new session with recent chat history.
 
+Press Return to send your message, or Shift-Return on a hardware keyboard to start a new line. Touch and hold a message or reply to select part of its text and copy it. In a table, touch and hold a cell to copy the whole cell.
+
 Open a file, return to the chat and tap the paperclip to pin a copy of its text. Tap the pin to remove it. Send another message during a reply to queue it. Use **Allow** or **Deny** when asked, or **Stop** to interrupt the reply. A second editing chat waits for the first unless you choose **Send Now**.
 
 Pre saves unsent text on this iPad when you switch projects or move Pre to the background. If you reopen the project or iPadOS relaunches Pre, messages still connecting and queued follow-ups appear before any text you were typing. Review the draft and tap **Send** when ready.

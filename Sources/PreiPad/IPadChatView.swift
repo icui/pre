@@ -21,13 +21,8 @@ struct IPadChat: View {
                                 Text(session.permission.summary(on: session.provider, codexSandbox: .workspaceWrite))
                                     .foregroundStyle(.secondary)
                             }
-                            chatTranscript(session, expanded: $expanded) { Text($0) } reply: { text in
-                                let blocks = ChatMarkdownBlock.parse(text)
-                                VStack(alignment: .leading, spacing: 8) {
-                                    ForEach(blocks.indices, id: \.self) { index in
-                                        MarkdownBlockView(block: blocks[index], index: index)
-                                    }
-                                }.popupSafeTextSelection()
+                            chatTranscript(session, expanded: $expanded) { IPadChatText(content: .plain($0)) } reply: {
+                                IPadChatReply(text: $0)
                             } images: { _ in EmptyView() } attachments: { message in
                                 ForEach(message.attachments) { Label($0.title, systemImage: "paperclip").font(.caption) }
                             } after: { _ in EmptyView() }
@@ -119,9 +114,15 @@ struct IPadChat: View {
                     }
                 } label: { Image(systemName: "paperclip") }
                 .accessibilityLabel("Pin Context")
-                TextField(session.isRunning ? "Queue a follow-up" : "Message",
-                          text: Binding(get: { model.chatText[id] ?? "" }, set: { model.chatText[id] = $0 }), axis: .vertical)
-                    .lineLimit(1...8).accessibilityLabel("Chat message")
+                IPadChatField(text: Binding(get: { model.chatText[id] ?? "" }, set: { model.chatText[id] = $0 })) {
+                    model.sendChat(id)
+                }
+                .overlay(alignment: .topLeading) {
+                    if (model.chatText[id] ?? "").isEmpty {
+                        Text(session.isRunning ? "Queue a follow-up" : "Message")
+                            .foregroundStyle(.tertiary).allowsHitTesting(false).accessibilityHidden(true)
+                    }
+                }
                 options(session)
                 HStack {
                     if session.isRunning { Button("Stop", systemImage: "stop.fill") { model.stopChat(id) } }
