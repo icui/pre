@@ -333,11 +333,17 @@ extension IPadModel {
 
     /// A shell in the synced folder (brought up to date first), or directly in `directory`
     /// on `host` without syncing. Its pane or popup shows right away; the shell takes it over once it runs.
-    func newHostTerminal(on host: ExecutionHostProfile, directory: String? = nil) {
+    func newHostTerminal(on host: ExecutionHostProfile, directory: String? = nil,
+                         splitting edge: MainAreaLayout.Edge? = nil, asPopup: Bool = false,
+                         fromSidebar: Bool = false, sourceEntryID: SmartEntry.ID? = nil) {
         guard let root = workspace?.root else { return }
         let before = area
         let session = terminals.add(startingOn: host.id, hostName: host.name, directory: directory, workingDirectory: root)
-        open(session.entry)
+        if asPopup {
+            showPopup(session.entry, fromSidebar: fromSidebar, sourceEntryID: sourceEntryID)
+        } else {
+            open(session.entry, splitting: edge, fromSidebar: fromSidebar)
+        }
         connectStartingTerminal(session.id, undo: (before, area))
     }
 
@@ -376,7 +382,7 @@ extension IPadModel {
 
     /// `undo` is the main area before and after the terminal was shown, to go back to when the
     /// person declines a question.
-    private func connectStartingTerminal(_ id: SmartEntry.ID, undo: (before: MainAreaState, after: MainAreaState)? = nil) {
+    func connectStartingTerminal(_ id: SmartEntry.ID, undo: (before: MainAreaState, after: MainAreaState)? = nil) {
         guard let root = workspace?.root, let hosts, let hostSync, let start = terminals.session(id)?.starting else { return }
         guard let host = hosts.list.hosts.first(where: { $0.id == start.hostID }) else {
             terminals.setFailure("\(start.hostName) is no longer in Settings › Hosts.", for: id)

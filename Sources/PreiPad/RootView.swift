@@ -108,6 +108,8 @@ struct RootView: View {
 /// below.
 private struct EntrySidebar: View {
     @EnvironmentObject private var model: IPadModel
+    /// Observed for the names of its hosts (shown on the Terminal launcher row).
+    @EnvironmentObject private var hosts: HostsModel
 
     var body: some View {
         let list = model.sidebar
@@ -230,7 +232,7 @@ private struct SidebarEntryRow: View {
                 if !chat.isFinished {
                     Button("Finish Chat", systemImage: "checkmark") { model.closeEntry(entry.id) }
                 }
-            } else if !decorated.isPersistent || entry.kind == .terminal {
+            } else if !decorated.isPersistent || (entry.kind == .terminal && entry.id != SmartEntry.terminalLauncherID) {
                 Button("Close", systemImage: "xmark") { model.closeEntry(entry.id) }
             }
             if model.canTogglePin(decorated) {
@@ -290,6 +292,16 @@ private struct SidebarEntryRow: View {
                 }
             }
 
+            if entry.id == SmartEntry.terminalLauncherID {
+                Divider()
+                Menu("Run On", systemImage: "server.rack") {
+                    IPadRunLocationMenu(isHeaded: false)
+                }
+                Button("New Terminal…", systemImage: "terminal") {
+                    model.showTerminalOptions()
+                }
+            }
+
             if entry.kind == .terminal, let remote = model.hostTerminal(entry.id)?.remote {
                 Divider()
                 let remotePath = remote.terminal?.directory ?? remote.record.path
@@ -346,7 +358,7 @@ private struct SidebarEntryRow: View {
                     Divider()
                     Button("Finish Chat", systemImage: "checkmark") { model.closeEntry(entry.id) }
                 }
-            } else if !decorated.isPersistent || entry.kind == .terminal
+            } else if !decorated.isPersistent || (entry.kind == .terminal && entry.id != SmartEntry.terminalLauncherID)
                 || (entry.kind == .build && !SmartEntry.isConfiguredTaskID(entry.id)) {
                 Divider()
                 Button(ContextMenuLabels.sidebarCloseTitle(for: decorated), systemImage: "xmark", role: .destructive) {

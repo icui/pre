@@ -605,6 +605,16 @@ final class IPadModel: ObservableObject {
         showPopup(entry(for: url, isDirectory: false))
     }
 
+    var terminalSidebarEntries: [SmartEntry] {
+        guard workspace != nil else { return [] }
+        return terminals.sidebarEntries.map { entry in
+            guard entry.id == SmartEntry.terminalLauncherID, let host = runHost else { return entry }
+            var copy = entry
+            copy.detail = host.name
+            return copy
+        }
+    }
+
     var sidebar: SidebarList {
         var base: [SmartEntry] = []
         if let mainEntry {
@@ -617,13 +627,18 @@ final class IPadModel: ObservableObject {
         } else if gitRepositoryError != nil {
             base.append(.changes(count: 0))
         }
-        return SidebarList(entries: pins.apply(to: base + chats.entries + terminals.entries + taskSidebarEntries + recent.entries))
+        return SidebarList(entries: pins.apply(to: base + chats.entries + terminalSidebarEntries + taskSidebarEntries + recent.entries))
     }
 
     func entry(id: SmartEntry.ID) -> SmartEntry? {
         if id == SmartEntry.homeID { return .home(pinned: workspace == nil) }
         if id == mainEntry?.id { return mainEntry }
         if let chat = chats.session(id) { return chat.entry }
+        if id == SmartEntry.terminalLauncherID, workspace != nil {
+            var entry = SmartEntry.terminalLauncher
+            entry.detail = runHost?.name
+            return entry
+        }
         if let session = terminals.session(id) { return session.entry }
         if let task = taskEntry(id: id) { return task }
         if id == "persistent.changes" { return git?.changes ?? .changes(count: 0) }
@@ -679,6 +694,13 @@ final class IPadModel: ObservableObject {
     /// A sidebar row or a menu command: utilities open as popups when Settings say so,
     /// everything else in a pane, by the same rule as the Mac.
     func open(_ entry: SmartEntry, splitting edge: MainAreaLayout.Edge? = nil, fromCommandBar: Bool = false, fromSidebar: Bool = false) {
+        if entry.id == SmartEntry.terminalLauncherID {
+            guard let host = runHost else { showTerminalOptions(); return }
+            let asPopup = edge == nil && EntryPlacement.opensAsPopup(entry, in: area.layout, settings: settings, fromCommandBar: fromCommandBar)
+            newHostTerminal(on: host, splitting: edge, asPopup: asPopup, fromSidebar: fromSidebar,
+                            sourceEntryID: SmartEntry.terminalLauncherID)
+            return
+        }
         if edge == nil, EntryPlacement.opensAsPopup(entry, in: area.layout, settings: settings, fromCommandBar: fromCommandBar) {
             showPopup(entry, fromSidebar: fromSidebar)
             return
@@ -707,8 +729,14 @@ final class IPadModel: ObservableObject {
         popupMotion.present(entry, reduceMotion: reduceMotion)
     }
 
-    func showPopup(_ entry: SmartEntry, fromSidebar: Bool = false) {
-        let row = fromSidebar ? sidebarFrame(entry.id) : nil
+    func showPopup(_ entry: SmartEntry, fromSidebar: Bool = false, sourceEntryID: SmartEntry.ID? = nil) {
+        if entry.id == SmartEntry.terminalLauncherID {
+            guard let host = runHost else { showTerminalOptions(); return }
+            newHostTerminal(on: host, asPopup: true, fromSidebar: fromSidebar,
+                            sourceEntryID: SmartEntry.terminalLauncherID)
+            return
+        }
+        let row = fromSidebar ? sidebarFrame(sourceEntryID ?? entry.id) : nil
         record(entry)
         area.openPopup(entry)
         popupMotion.present(entry, reduceMotion: reduceMotion, rowFrame: row)
@@ -728,6 +756,17 @@ final class IPadModel: ObservableObject {
     @discardableResult
     func drop(_ id: String, on pane: MainAreaLayout.PaneID?, zone: DropZone) -> Bool {
         defer { endDrag() }
+        if id == SmartEntry.terminalLauncherID {
+            guard let host = runHost else { showTerminalOptions(); return false }
+            guard let root = workspace?.root else { return false }
+            let before = area
+            let session = terminals.add(startingOn: host.id, hostName: host.name, directory: nil, workingDirectory: root)
+            if case .replace = zone, let pane { dismissedSlots.removeValue(forKey: pane) }
+            area.drop(session.entry, on: pane, zone: zone)
+            popupMotion.clearAll()
+            connectStartingTerminal(session.id, undo: (before, area))
+            return true
+        }
         guard let entry = entry(id: id) else { return false }
         if case .replace = zone, let pane { dismissedSlots.removeValue(forKey: pane) }
         record(entry)
