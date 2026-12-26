@@ -1987,10 +1987,10 @@ struct ChatView: View {
         if case .remote(let hostID, let host) = session.place?.host {
             if session.run.lastFailure?.kind == .missingLogin, !session.isRunning, window.chatPlaceProblem(session) == nil {
                 HStack(spacing: 8) {
-                    Label("Not signed in to \(session.provider.displayName) on \(host)", systemImage: "person.crop.circle.badge.exclamationmark")
+                    Label("\(session.provider.displayName) can’t sign in on \(host)", systemImage: "person.crop.circle.badge.exclamationmark")
                     Spacer()
                     Button("Open Terminal") { window.newRemoteTerminal(on: hostID, hostName: host) }
-                        .help("Sign in there, then send your message again.")
+                        .help("Opens a terminal on \(host). Follow the steps above there, then send your message again.")
                 }
                 .font(.callout)
                 .padding(10)

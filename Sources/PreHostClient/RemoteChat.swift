@@ -231,7 +231,8 @@ public final class RemoteChat {
 
 public extension AgentEvent {
     /// This event with advice that fits a CLI on `host`, run as `command` there under `profile`.
-    func advising(_ provider: AgentProvider, on host: String, command: String, profile: HostAgentProfile?) -> AgentEvent {
+    func advising(_ provider: AgentProvider, on host: String, platform: ServerPlatform?, command: String,
+                  profile: HostAgentProfile?) -> AgentEvent {
         guard case .failed(let kind, _) = self else { return self }
         let name = provider.descriptor.displayName
         switch kind {
@@ -243,6 +244,19 @@ public extension AgentEvent {
             var signIn = provider.signInCommand
             signIn.insert(contentsOf: profile?.arguments(for: provider.rawValue, home: "~") ?? [], at: min(2, signIn.count))
             let line = (folder.map { "\($0.key)=\($0.value)" } + signIn).joined(separator: " ")
+            // On a Mac, Claude Code and Antigravity keep it in the login keychain, locked for anything
+            // started over SSH. Codex keeps it in a file.
+            // Terminals Pre opens there share Pre Server's session, so unlocking in one works for chats.
+            if provider != .codex, platform?.os == "Darwin" {
+                return .failed(kind: kind, message: """
+                \(name) couldn’t use its sign-in on \(host). On a Mac it’s kept in the Keychain, which is locked for remote connections.
+
+                1. Open a terminal on \(host) in Pre. Unlocking from another SSH app doesn’t help.
+                2. Run `security unlock-keychain ~/Library/Keychains/login.keychain-db` and enter that Mac’s login password.
+                3. If you’ve never signed in there, or it still fails, also run `\(line)`.
+                4. Send your message again.
+                """)
+            }
             return .failed(kind: kind, message: "\(name) isn’t signed in on \(host). Run `\(line)` in a terminal there, then send your message again.")
         default: return self
         }

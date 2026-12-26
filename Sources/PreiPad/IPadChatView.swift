@@ -34,6 +34,14 @@ struct IPadChat: View {
                                 ForEach(message.attachments) { Label($0.title, systemImage: "paperclip").font(.caption) }
                             } after: { _ in EmptyView() }
                             if session.isRunning { status }
+                            if session.run.lastFailure?.kind == .missingLogin, !session.isRunning, let host = model.chatHost(session) {
+                                HStack {
+                                    Label("\(session.provider.displayName) can’t sign in on \(host.name)",
+                                          systemImage: "person.crop.circle.badge.exclamationmark")
+                                    Spacer()
+                                    Button("Open Terminal") { model.newHostTerminal(on: host) }
+                                }.font(.callout)
+                            }
                             chatPrompts(session, approve: { model.answer(id, $0, $1) }) { request, response in
                                 guard model.remoteChats[id]?.run.connection != nil,
                                       model.chatControls[id]?.answerUserInput(request.id, response) == true else { return }

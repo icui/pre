@@ -78,6 +78,24 @@ On a host, the agent works in the workspace's [synced copy](10-execution-hosts.m
 - **The agent's edits** stay in the synced copy. [Retrieve them](05-git.md#retrieve-changes) to bring them here. **Changed files** cards and **Revert** are for chats on this Mac.
 - **File links** open this Mac's copy of the file. If the file isn't here, or is different on the host, Pre says so.
 
+### Claude Code and Antigravity on a Mac host
+
+Claude Code and Antigravity keep their sign-in in that Mac's Keychain, which is locked for remote connections. A chat can fail to sign in there even though the CLI works at that Mac. Codex keeps its sign-in in a file, so it isn't affected.
+
+1. Click **Open Terminal** in the chat, or open any terminal on that host in Pre. Unlocking from another SSH app doesn't help.
+2. Run this and enter that Mac's login password:
+
+   ```sh
+   security unlock-keychain ~/Library/Keychains/login.keychain-db
+   ```
+
+3. If you've never signed in there, or it still fails, also run `claude auth login` or `agy acp --login`.
+4. Send your message again.
+
+You may need to unlock it again after that Mac or Pre Server restarts, or when the Keychain locks itself.
+
+### If the host is gone
+
 If you remove the host, or it's no longer available, the chat stays readable and says why it can't continue. Start a new chat to go on.
 
 ## Voice mode

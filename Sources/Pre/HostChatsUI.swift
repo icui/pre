@@ -267,7 +267,8 @@ extension WorkspaceWindowModel {
     func hostFailure(_ event: AgentEvent, in id: SmartEntry.ID) -> AgentEvent {
         guard case .failed = event, let session = chats.session(id), let provider = session.provider.agentProvider,
               case .remote(let hostID, let host) = session.place?.host else { return event }
-        return event.advising(provider, on: host, command: (try? hostExecutable(session.provider)) ?? provider.rawValue,
+        return event.advising(provider, on: host, platform: remoteChats[id]?.run.platform,
+                              command: (try? hostExecutable(session.provider)) ?? provider.rawValue,
                               profile: HostAgentProfileStore.shared.profilesByHost[hostID]?.first { $0.name == session.accountBinding?.profileName })
     }
 

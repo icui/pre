@@ -109,6 +109,8 @@ public final class RemoteTask: ObservableObject {
     public private(set) var cursor: Int
     /// Connected, or connected again, with everything before it replayed.
     public var onConnect: ((HostConnection, RunInfo) -> Void)?
+    /// The host's platform, known since the first connection.
+    public private(set) var platform: ServerPlatform?
     /// The open connection, while attached.
     public var connection: HostConnection? { state == .attached ? controller?.connection.flatMap { $0.isOpen ? $0 : nil } : nil }
     /// The host was taken off Settings › Hosts, so retrying can't help.
@@ -250,6 +252,7 @@ public final class RemoteTask: ObservableObject {
             throw error
         }
         initial = nil
+        platform = connection.artifact?.platform ?? platform
         guard connection.info?.instance == record.instance else {
             connection.close()
             lostReason = "Pre Server restarted on \(record.hostName), which ended this run."

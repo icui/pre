@@ -244,7 +244,8 @@ extension IPadModel {
                 }
                 var delivered = event
                 if let provider = session.provider.agentProvider {
-                    delivered = event.advising(provider, on: saved.record.hostName, command: Self.hostExecutable(provider),
+                    delivered = event.advising(provider, on: saved.record.hostName, platform: remote.run.platform,
+                                               command: Self.hostExecutable(provider),
                                                profile: chatProfiles[saved.record.hostID]?.first { $0.name == account.profileName })
                 }
                 if case .approvalRequested(var request) = event {
