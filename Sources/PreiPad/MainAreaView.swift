@@ -13,8 +13,6 @@ import UniformTypeIdentifiers
 struct MainAreaView: View {
     @EnvironmentObject private var model: IPadModel
 
-    @State private var showingPlan = false
-
     var body: some View {
         ZStack(alignment: .top) {
             MainAreaCanvas(popupMotion: model.popupMotion)
@@ -45,7 +43,7 @@ struct MainAreaView: View {
                         } else if !model.hasGitDirectory {
                             Button("Initialize Git Repository", systemImage: "arrow.triangle.branch") { model.initializeRepository() }
                         }
-                        Button("Project Plan", systemImage: "list.bullet.clipboard") { showingPlan = true }
+                        Button("Project Plan", systemImage: "list.bullet.clipboard") { model.showingPlan = true }
                         Menu("Tasks", systemImage: "play.circle") { TaskMenuItems(selectOnly: false) }
                         Button("New Chat", systemImage: "bubble.left") { model.newChat() }
                         Button("New Terminal…", systemImage: "terminal") { model.perform(.newTerminalWithOptions) }
@@ -62,7 +60,7 @@ struct MainAreaView: View {
                 }
             }
         }
-        .sheet(isPresented: $showingPlan) {
+        .sheet(isPresented: $model.showingPlan) {
             if let root = model.workspace?.root { IPadPlan(root: root).id(root) }
         }
         .hostSyncReview(model.hostSync, drafts: { model.unsavedDrafts(in: $0) }, onApply: { model.refreshContents() })
@@ -1219,12 +1217,15 @@ private enum IPadPaneHeaderContextMenu {
         let togglePinAction: (@MainActor () -> Void)? = canPin ? { @MainActor in model.togglePin(decorated) } : nil
         let closeSplitAction: (@MainActor () -> Void)? = (!isPopup && pane != nil) ? { @MainActor in if let pane { model.close(pane, collapseSlot: true) } } : nil
 
+        let emptyPanePinURL = entry.kind.showsExplorer && model.workspace != nil ? entry.url : nil
         result.append(contentsOf: ContextMenuItem.paneControls(
             isPopup: isPopup,
             minimize: minimizeAction,
             expand: expandAction,
             isPinnedInSidebar: canPin ? decorated.isPersistent : nil,
             toggleSidebarPin: togglePinAction,
+            isPinnedToEmptyPane: emptyPanePinURL.map { model.isFolderPinnedToEmptyPane($0) },
+            toggleEmptyPanePin: emptyPanePinURL.map { url in { @MainActor in model.toggleEmptyPanePinnedFolder(url) } },
             close: {
                 if isPopup { model.closePopup() }
                 else if let pane { model.close(pane) }
@@ -1278,56 +1279,63 @@ private struct LayoutMenu: View {
 }
 
 /// Structured empty slot matching Mac's `BlankSlotLeaf`: top utility bar (Restore last closed,
-/// Layout menu, Close Split) plus centered launcher tile grid and Recent entries list.
+/// layout menu, Remove Empty Pane) plus centered launcher tile grid and Recent entries list.
 private struct BlankPane: View {
     @EnvironmentObject private var model: IPadModel
+    @Environment(\.iconPack) private var iconPack
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let pane: MainAreaLayout.PaneID?
     var isFocused: Bool = false
 
-    private struct LauncherAction: Identifiable {
-        let id: String
-        let title: String
-        let symbol: String
-        let action: () -> Void
+    private func shortcutItem() -> ContextMenuItem {
+        .emptyPaneShortcuts(
+            available: IPadModel.emptyPaneShortcutChoices,
+            chosen: model.chosenEmptyPaneShortcuts,
+            columns: model.emptyPaneShortcutColumns,
+            onToggle: { model.toggleEmptyPaneShortcut($0) },
+            onSetColumns: { model.setEmptyPaneShortcutColumns($0) }
+        )
     }
 
-    private var launcherActions: [LauncherAction] {
-        var items: [LauncherAction] = []
-        if let root = model.workspace?.root {
-            items.append(LauncherAction(id: "new-file", title: "New File", symbol: "doc.badge.plus") {
-                if let pane { model.focus(pane) }
-                model.begin(.file, at: root)
-            })
+    /// The ⋯ menu: the context menu without Restore, which has its own button beside it.
+    private func layoutMenu(_ pane: MainAreaLayout.PaneID, canRemove: Bool) -> some View {
+        Menu {
+            EmptyPaneContextMenuItems(
+                restoreTitle: nil,
+                onRestore: {},
+                onSplit: { split($0, from: pane) },
+                canResetSplits: !model.area.layout.splitFractions.isEmpty,
+                onResetSplits: { model.perform(.resetSplitSizes) },
+                canRemove: canRemove,
+                onRemove: { model.close(pane, collapseSlot: true) }
+            ) {
+                Divider()
+                EmptyPaneShortcutsMenu(
+                    available: IPadModel.emptyPaneShortcutChoices,
+                    chosen: model.chosenEmptyPaneShortcuts,
+                    columns: model.emptyPaneShortcutColumns,
+                    onToggle: { model.toggleEmptyPaneShortcut($0) },
+                    onSetColumns: { model.setEmptyPaneShortcutColumns($0) }
+                )
+            }
+        } label: {
+            Label("Layout Options", systemImage: "ellipsis")
         }
-        if let main = model.mainEntry {
-            items.append(LauncherAction(id: "projects", title: "Files", symbol: main.kind.symbolName) {
-                model.openInBlankSlot(main, pane: pane)
-            })
-        }
-        if model.git != nil || model.gitRepositoryError != nil {
-            items.append(LauncherAction(id: "changes", title: "Changes", symbol: SmartEntry.Kind.changes.symbolName) {
-                model.openInBlankSlot(model.git?.changes ?? .changes(count: 0), pane: pane)
-            })
-        }
-        if model.available(.findInFiles) {
-            items.append(LauncherAction(id: "find", title: "Find", symbol: SmartEntry.Kind.find.symbolName) {
-                if let pane { model.focus(pane) }
-                model.perform(.findInFiles)
-            })
-        }
-        items.append(LauncherAction(id: "settings", title: "Settings", symbol: SmartEntry.Kind.settings.symbolName) {
-            if let pane { model.focus(pane) }
-            model.perform(.settings)
-        })
-        return items
+    }
+
+    private func split(_ edge: MainAreaLayout.Edge, from pane: MainAreaLayout.PaneID) {
+        model.focus(pane)
+        model.split(edge)
     }
 
     var body: some View {
         let restore = pane.flatMap { model.restorableEntry(for: $0) }
         let recent = model.blankSlotRecentEntries(restorableID: restore?.entry.id, limit: 8)
         let canRemove = pane != nil && model.area.layout.slots.count > 1
-        let actions = launcherActions
+        let shortcuts = model.emptyPaneShortcuts
+        let pinnedFolders = model.emptyPanePinnedFolders
+        let totalTiles = shortcuts.count + pinnedFolders.count
+        let activeColumns = min(model.emptyPaneShortcutColumns, max(1, totalTiles))
 
         GeometryReader { proxy in
             let size = proxy.size
@@ -1336,10 +1344,10 @@ private struct BlankPane: View {
             let compactTiles = size.width < 240
             let tileSpacing: CGFloat = 8
             let minTileWidth: CGFloat = compactTiles ? 44 : 74
-            let maxLauncherWidth: CGFloat = 420
+            let maxLauncherWidth = max(420, CGFloat(activeColumns) * 99 + CGFloat(activeColumns - 1) * tileSpacing)
             let availableWidth = min(maxLauncherWidth, max(0, size.width - 40))
             let maxFittingColumns = max(1, Int((availableWidth + tileSpacing) / (minTileWidth + tileSpacing)))
-            let gridColumns = min(max(1, actions.count), min(4, maxFittingColumns))
+            let gridColumns = min(activeColumns, maxFittingColumns)
 
             ZStack {
                 RoundedRectangle(cornerRadius: PopupMetrics.cornerRadius, style: .continuous)
@@ -1388,12 +1396,12 @@ private struct BlankPane: View {
                                 .accessibilityLabel("Restore \(restore.entry.title)")
                             }
                             Spacer(minLength: 4)
-                            LayoutMenu(pane: pane)
+                            layoutMenu(pane, canRemove: canRemove)
                                 .labelStyle(.iconOnly)
                                 .buttonStyle(.borderless)
                                 .foregroundStyle(.paneSecondary)
                             if canRemove {
-                                Button("Close Split", systemImage: "xmark") {
+                                Button("Remove Empty Pane", systemImage: "xmark") {
                                     model.close(pane, collapseSlot: true)
                                 }
                                 .labelStyle(.iconOnly)
@@ -1408,40 +1416,34 @@ private struct BlankPane: View {
                     // Zone B: Centered launcher tile grid + Recent entries
                     Spacer(minLength: 8)
                     VStack(spacing: 16) {
-                        if showLauncher, !actions.isEmpty {
+                        if showLauncher, totalTiles > 0 {
                             let columns = Array(
                                 repeating: GridItem(.flexible(minimum: minTileWidth), spacing: tileSpacing),
                                 count: gridColumns
                             )
                             LazyVGrid(columns: columns, alignment: .leading, spacing: tileSpacing) {
-                                ForEach(actions) { item in
-                                    Button(action: item.action) {
-                                        VStack(spacing: 5) {
-                                            Image(systemName: item.symbol)
-                                                .font(.system(size: compactTiles ? 16 : 18))
-                                                .foregroundStyle(.paneSecondary)
-                                            if !compactTiles {
-                                                Text(item.title)
-                                                    .font(.system(size: 12, weight: .medium))
-                                                    .foregroundStyle(.primary)
-                                                    .lineLimit(1)
+                                ForEach(shortcuts, id: \.self) { shortcut in
+                                    EmptyPaneTile(title: shortcut.buttonTitle, tooltip: shortcut.title,
+                                                  glyph: shortcut.glyph(in: iconPack), compact: compactTiles) {
+                                        model.runEmptyPaneShortcut(shortcut, pane: pane)
+                                    }
+                                }
+                                ForEach(pinnedFolders) { folder in
+                                    EmptyPaneTile(title: folder.title,
+                                                  tooltip: folder.url.flatMap { model.relativePath(for: $0) } ?? folder.title,
+                                                  glyph: .sfSymbol(folder.kind.symbolName), compact: compactTiles) {
+                                        model.openInBlankSlot(folder, pane: pane)
+                                    }
+                                    .compactContextMenu(highlight: .rounded) {
+                                        ContextMenuItem.button("Open", systemImage: "arrow.up.forward.square") {
+                                            model.openInBlankSlot(folder, pane: pane)
+                                        }
+                                        if let url = folder.url {
+                                            ContextMenuItem.emptyPanePin(isPinned: true) {
+                                                model.toggleEmptyPanePinnedFolder(url)
                                             }
                                         }
-                                        .padding(.horizontal, 6)
-                                        .frame(maxWidth: .infinity)
-                                        .frame(height: compactTiles ? 44 : 60)
-                                        .background(
-                                            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                                .fill(PaneColors.cardBackground.opacity(0.85))
-                                        )
-                                        .overlay(
-                                            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                                .strokeBorder(PaneColors.separator.opacity(0.6), lineWidth: 0.5)
-                                        )
-                                        .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                                     }
-                                    .buttonStyle(.plain)
-                                    .accessibilityLabel(item.title)
                                 }
                             }
                         }
@@ -1494,15 +1496,15 @@ private struct BlankPane: View {
                 ContextMenuItem.emptyPane(
                     restoreTitle: restore?.entry.title,
                     onRestore: { model.restoreBlankSlot(pane) },
-                    onSplit: { edge in
-                        model.focus(pane)
-                        model.split(edge)
-                    },
+                    onSplit: { split($0, from: pane) },
                     canResetSplits: !model.area.layout.splitFractions.isEmpty,
                     onResetSplits: { model.perform(.resetSplitSizes) },
                     canRemove: canRemove,
-                    onRemove: { model.close(pane, collapseSlot: true) }
+                    onRemove: { model.close(pane, collapseSlot: true) },
+                    shortcuts: shortcutItem()
                 )
+            } else {
+                shortcutItem()
             }
         }
         .accessibilityElement(children: .contain)

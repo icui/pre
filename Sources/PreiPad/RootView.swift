@@ -335,6 +335,11 @@ private struct SidebarEntryRow: View {
                 .disabled(!model.canOpenContainingFolder(url))
             } else if entry.kind.showsExplorer, let url = entry.url {
                 Divider()
+                let isPinned = model.isFolderPinnedToEmptyPane(url)
+                Button(ContextMenuLabels.emptyPanePinTitle(isPinned: isPinned),
+                       systemImage: ContextMenuLabels.sidebarPinSymbol(isPersistent: isPinned)) {
+                    model.toggleEmptyPanePinnedFolder(url)
+                }
                 Button("New File…", systemImage: "doc.badge.plus") {
                     model.begin(.file, at: url)
                 }

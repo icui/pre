@@ -24,6 +24,10 @@ public enum ContextMenuLabels {
         isPersistent ? "pin.slash" : "pin"
     }
 
+    public static func emptyPanePinTitle(isPinned: Bool) -> String {
+        isPinned ? "Unpin from Empty Pane" : "Pin to Empty Pane"
+    }
+
     public static func enclosingFolderDisplayName(for url: URL) -> String {
         let name = FileManager.default.displayName(atPath: url.path)
         return name.isEmpty ? url.lastPathComponent : name
@@ -164,7 +168,7 @@ public struct PaneControlMenuItems: View {
         }
         if let isPinnedToEmptyPane, let toggleEmptyPanePin {
             Button(
-                isPinnedToEmptyPane ? "Unpin from Empty Pane" : "Pin to Empty Pane",
+                ContextMenuLabels.emptyPanePinTitle(isPinned: isPinnedToEmptyPane),
                 systemImage: isPinnedToEmptyPane ? "pin.slash" : "pin",
                 action: toggleEmptyPanePin
             )
@@ -250,6 +254,12 @@ public enum ContextMenuItem {
         title: String,
         systemImage: String?,
         items: [ContextMenuItem]
+    )
+    /// Shows a checkmark while `isOn`.
+    case toggle(
+        title: String,
+        isOn: Bool,
+        action: @MainActor () -> Void
     )
     case divider
 
@@ -339,11 +349,7 @@ public enum ContextMenuItem {
             ))
         }
         if let isPinnedToEmptyPane, let toggleEmptyPanePin {
-            items.append(.button(
-                isPinnedToEmptyPane ? "Unpin from Empty Pane" : "Pin to Empty Pane",
-                systemImage: isPinnedToEmptyPane ? "pin.slash" : "pin",
-                action: toggleEmptyPanePin
-            ))
+            items.append(.emptyPanePin(isPinned: isPinnedToEmptyPane, toggle: toggleEmptyPanePin))
         }
         items.append(.button(isPopup ? "Close Popup" : "Close Pane", systemImage: "xmark", action: close))
         if !isPopup, let closeSplit {
@@ -364,7 +370,8 @@ public enum ContextMenuItem {
         canResetSplits: Bool,
         onResetSplits: @escaping @MainActor () -> Void,
         canRemove: Bool,
-        onRemove: @escaping @MainActor () -> Void
+        onRemove: @escaping @MainActor () -> Void,
+        shortcuts: ContextMenuItem
     ) -> [ContextMenuItem] {
         var items: [ContextMenuItem] = []
         if let restoreTitle {
@@ -377,6 +384,8 @@ public enum ContextMenuItem {
         items.append(.button("Split Below", systemImage: "rectangle.bottomhalf.inset.filled") { onSplit(.bottom) })
         items.append(.divider)
         items.append(.button("Reset Split Sizes", systemImage: "equal.square", disabled: !canResetSplits, action: onResetSplits))
+        items.append(.divider)
+        items.append(shortcuts)
         if canRemove {
             items.append(.divider)
             items.append(.button("Remove Empty Pane", systemImage: "xmark.rectangle", role: .destructive, action: onRemove))
@@ -433,6 +442,10 @@ public enum CompactMenuPresenter {
                     MainActor.assumeIsolated { action() }
                 }
                 sections[sections.count - 1].append(uiAction)
+            case .toggle(let title, let isOn, let action):
+                sections[sections.count - 1].append(UIAction(title: title, state: isOn ? .on : .off) { _ in
+                    MainActor.assumeIsolated { action() }
+                })
             case .submenu(let title, let symbol, let subitems):
                 let sub = makeUIMenu(from: subitems)
                 guard !sub.children.isEmpty else { continue }
@@ -828,7 +841,8 @@ private struct CompactContextMenuAccessibilityActions: View {
         func collect(_ list: [ContextMenuItem]) {
             for item in list {
                 switch item {
-                case .divider:
+                // Checkable options stay in the pane's own menu, so they don't crowd the actions.
+                case .divider, .toggle:
                     break
                 case .button(let title, _, _, let disabled, let action):
                     if !disabled {

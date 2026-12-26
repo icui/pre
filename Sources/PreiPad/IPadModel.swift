@@ -65,6 +65,7 @@ final class IPadModel: ObservableObject {
     @Published private(set) var recent = RecentFiles() { didSet { saveLayout() } }
     @Published private(set) var settings: ResolvedSettings
     @Published var showingCommands = false
+    @Published var showingPlan = false
     let settingsNavigation = SettingsNavigation()
     @Published var isAddingHost = false
     /// Add Host was opened from the run location menu, so this project then runs on the new host.
@@ -291,6 +292,97 @@ final class IPadModel: ObservableObject {
         }
     }
 
+    // MARK: Empty pane shortcuts
+
+    /// Shortcuts the iPad can offer; it has no Worktrees view.
+    static let emptyPaneShortcutChoices = EmptyPaneShortcut.allCases.filter { $0 != .worktrees }
+
+    /// The project's pinned folders from its `.pre/settings.json`, shared with the Mac.
+    @Published private var emptyPanePins: [String] = []
+
+    var chosenEmptyPaneShortcuts: [EmptyPaneShortcut] {
+        EmptyPaneShortcut.resolved(settings.stringArray(for: .emptyPaneShortcuts))
+    }
+
+    /// The chosen shortcuts, minus those this project can't run.
+    var emptyPaneShortcuts: [EmptyPaneShortcut] {
+        chosenEmptyPaneShortcuts.filter { shortcut in
+            switch shortcut {
+            case .home: true
+            case .changes: workspace != nil && (git != nil || gitRepositoryError != nil)
+            case .history: workspace != nil && git != nil
+            case .worktrees: false
+            default: workspace != nil
+            }
+        }
+    }
+
+    func toggleEmptyPaneShortcut(_ shortcut: EmptyPaneShortcut) {
+        set(SettingKey<[String]>.emptyPaneShortcuts.rawValue,
+            to: .array(EmptyPaneShortcut.toggled(shortcut, in: chosenEmptyPaneShortcuts).map(SettingValue.string)))
+    }
+
+    var emptyPaneShortcutColumns: Int {
+        EmptyPaneShortcut.clampedColumns(settings.int(for: .emptyPaneShortcutColumns))
+    }
+
+    func setEmptyPaneShortcutColumns(_ columns: Int) {
+        set(SettingKey<Int>.emptyPaneShortcutColumns.rawValue, to: .int(EmptyPaneShortcut.clampedColumns(columns)))
+    }
+
+    func runEmptyPaneShortcut(_ shortcut: EmptyPaneShortcut, pane: MainAreaLayout.PaneID?) {
+        if let pane { focus(pane) }
+        switch shortcut {
+        case .newFile: if let root = workspace?.root { begin(.file, at: root) }
+        case .newChat: newChat()
+        case .newClaudeChat, .newCodexChat, .newAntigravityChat:
+            if let provider = shortcut.chatProvider { newChat(provider: provider) }
+        case .newTerminal: open(.terminalLauncher)
+        case .changes: open(git?.changes ?? .changes(count: 0))
+        case .plan: showingPlan = true
+        case .home: perform(.home)
+        case .find: perform(.findInFiles)
+        case .history: showCommitHistory()
+        case .worktrees: break
+        }
+    }
+
+    /// Pinned folders that exist on this iPad.
+    var emptyPanePinnedFolders: [SmartEntry] {
+        guard let root = workspace?.root else { return [] }
+        return EmptyPanePinnedFolders.resolve(emptyPanePins, mainFolder: root).compactMap { url in
+            var isDirectory: ObjCBool = false
+            guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory), isDirectory.boolValue else { return nil }
+            return entry(for: url, isDirectory: true)
+        }
+    }
+
+    func isFolderPinnedToEmptyPane(_ url: URL) -> Bool {
+        guard let root = workspace?.root else { return false }
+        return EmptyPanePinnedFolders.isPinned(url, in: emptyPanePins, mainFolder: root)
+    }
+
+    func toggleEmptyPanePinnedFolder(_ url: URL) {
+        guard let root = workspace?.root else { return }
+        // The Mac may have changed the file since this project opened.
+        reloadEmptyPanePins()
+        let pins = EmptyPanePinnedFolders.toggled(url, in: emptyPanePins, mainFolder: root)
+        do {
+            try SettingsFile.update(key: SettingKey<[String]>.emptyPanePinnedFolders.rawValue,
+                                    value: pins.isEmpty ? nil : .array(pins.map(SettingValue.string)),
+                                    in: SettingsFile.workspaceURL(mainFolder: root), kind: .workspace, createPreFolder: root)
+            emptyPanePins = pins
+        } catch {
+            message = error.localizedDescription
+        }
+    }
+
+    private func reloadEmptyPanePins() {
+        guard let root = workspace?.root else { return emptyPanePins = [] }
+        let layer = SettingsFile.load(url: SettingsFile.workspaceURL(mainFolder: root), kind: .workspace)
+        emptyPanePins = ResolvedSettings(workspace: layer).stringArray(for: .emptyPanePinnedFolders)
+    }
+
     let commands = CommandRegistry()
     let guide = GuideLibrary()
     let popupMotion = PopupMotionCoordinator()
@@ -386,6 +478,7 @@ final class IPadModel: ObservableObject {
         for url in fileStates.keys { load(url, force: true) }
         refreshGit()
         reloadTasks()
+        reloadEmptyPanePins()
     }
 
     func refreshProjects() {
@@ -421,6 +514,7 @@ final class IPadModel: ObservableObject {
         restoreLayout(nil)
         guard let id else {
             reloadTasks()
+            reloadEmptyPanePins()
             area.open(.home(pinned: true), provisional: false)
             return
         }
@@ -442,6 +536,7 @@ final class IPadModel: ObservableObject {
             area.open(.home(pinned: true), provisional: false)
         }
         reloadTasks()
+        reloadEmptyPanePins()
         if folder != nil {
             restoreRemoteTasks(id)
             connectRunHost()
@@ -886,13 +981,14 @@ final class IPadModel: ObservableObject {
         var result: [SmartEntry] = []
         var seen: Set<SmartEntry.ID> = []
         if let restorableID { seen.insert(restorableID) }
+        seen.formUnion([SmartEntry.terminalLauncherID, SmartEntry.homeID])
         for entry in recent.entries where !area.shownEntries.contains(entry.id) {
             if seen.insert(entry.id).inserted {
                 result.append(entry)
                 if result.count >= limit { return result }
             }
         }
-        for entry in sidebar.visibleEntries where !area.shownEntries.contains(entry.id) {
+        for entry in sidebar.recent where !area.shownEntries.contains(entry.id) {
             if seen.insert(entry.id).inserted {
                 result.append(entry)
                 if result.count >= limit { return result }

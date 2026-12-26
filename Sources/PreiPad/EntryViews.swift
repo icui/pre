@@ -48,6 +48,10 @@ struct ExplorerView: View {
         ContextMenuItem.button(EditorCommand.newFolder.descriptor.title, systemImage: "folder.badge.plus") {
             model.begin(.folder, at: root)
         }
+        ContextMenuItem.divider
+        ContextMenuItem.emptyPanePin(isPinned: model.isFolderPinnedToEmptyPane(root)) {
+            model.toggleEmptyPanePinnedFolder(root)
+        }
         if root == model.workspace?.root, !model.hasGitDirectory {
             ContextMenuItem.divider
             ContextMenuItem.button("Initialize Git Repository", systemImage: "arrow.triangle.branch") {
@@ -78,6 +82,10 @@ private struct FolderChildren: View {
                     }
                     ContextMenuItem.button(EditorCommand.newFolder.descriptor.title, systemImage: "folder.badge.plus") {
                         model.begin(.folder, at: url)
+                    }
+                    ContextMenuItem.divider
+                    ContextMenuItem.emptyPanePin(isPinned: model.isFolderPinnedToEmptyPane(url)) {
+                        model.toggleEmptyPanePinnedFolder(url)
                     }
                 }
                 .listRowBackground(Color.clear)
@@ -155,7 +163,11 @@ private struct ExplorerRow: View {
                 model.open(entry, splitting: edge)
             }
         }
-        if !node.isDirectory {
+        if node.isDirectory {
+            ContextMenuItem.emptyPanePin(isPinned: model.isFolderPinnedToEmptyPane(node.url)) {
+                model.toggleEmptyPanePinnedFolder(node.url)
+            }
+        } else {
             if let repo = model.git, let path = FileNode.relativePath(of: node.url, from: repo.root) {
                 ContextMenuItem.button("View File History", systemImage: "clock") {
                     model.showCommitHistory(filePath: path)

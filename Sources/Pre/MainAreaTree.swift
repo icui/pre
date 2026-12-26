@@ -381,6 +381,7 @@ private enum PaneLeaf {
 }
 
 private struct BlankSlotLeaf: View {
+    @Environment(\.iconPack) private var iconPack
     let pane: MainAreaLayout.PaneID
     let canRemove: Bool
     @ObservedObject var model: WorkspaceWindowModel
@@ -505,12 +506,13 @@ private struct BlankSlotLeaf: View {
                             )
                             LazyVGrid(columns: columns, alignment: .leading, spacing: tileSpacing) {
                                 ForEach(shortcuts, id: \.self) { shortcut in
-                                    BlankSlotQuickButton(shortcut: shortcut, compact: compactTiles) {
+                                    EmptyPaneTile(title: shortcut.buttonTitle, tooltip: shortcut.title,
+                                                  glyph: shortcut.glyph(in: iconPack), compact: compactTiles) {
                                         model.runBlankSlotAction(shortcut, pane: pane)
                                     }
                                 }
                                 ForEach(pinnedFolders) { folder in
-                                    BlankSlotTileButton(
+                                    EmptyPaneTile(
                                         title: folder.title,
                                         tooltip: model.emptyPanePinnedFolderTooltip(folder),
                                         glyph: .sfSymbol(folder.kind.symbolName),
@@ -581,27 +583,14 @@ private struct BlankSlotLeaf: View {
         .accessibilityHint("Restore the previous pane, choose a recent entry, or adjust the layout.")
     }
 
-    /// Checkable list of the quick-create buttons and column count, saved to Settings › General › Empty Pane.
+    /// Which tiles the pane shows and in how many columns, saved to the global settings.
     private var shortcutsMenu: some View {
-        let chosen = Set(EmptyPaneShortcut.resolved(model.settings.stringArray(for: .emptyPaneShortcuts)))
-        let currentColumns = model.emptyPaneShortcutColumns
-        return Menu("Shortcuts") {
-            ForEach(EmptyPaneShortcut.allCases, id: \.self) { shortcut in
-                Toggle(shortcut.title, isOn: Binding(
-                    get: { chosen.contains(shortcut) },
-                    set: { _ in model.toggleEmptyPaneShortcut(shortcut) }
-                ))
-            }
-            Divider()
-            Menu("Columns") {
-                ForEach(Array(EmptyPaneShortcut.columnRange), id: \.self) { count in
-                    Toggle("\(count) Columns", isOn: Binding(
-                        get: { currentColumns == count },
-                        set: { isOn in if isOn { model.setEmptyPaneShortcutColumns(count) } }
-                    ))
-                }
-            }
-        }
+        EmptyPaneShortcutsMenu(
+            chosen: EmptyPaneShortcut.resolved(model.settings.stringArray(for: .emptyPaneShortcuts)),
+            columns: model.emptyPaneShortcutColumns,
+            onToggle: { model.toggleEmptyPaneShortcut($0) },
+            onSetColumns: { model.setEmptyPaneShortcutColumns($0) }
+        )
     }
 
     private func restoreTooltip(_ restore: WorkspaceWindowModel.BlankSlotRestoreTarget) -> String {
@@ -628,81 +617,6 @@ private struct BlankSlotSection<Content: View>: View {
             content()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
-
-private struct BlankSlotTileButton: View {
-    let title: String
-    let tooltip: String
-    let glyph: IconGlyph
-    let compact: Bool
-    let action: () -> Void
-    @StateObject private var hover = HoverState()
-
-    var body: some View {
-        Button(action: action) {
-            VStack(spacing: 5) {
-                IconGlyphView(glyph: glyph, size: compact ? 15 : 17)
-                    .foregroundStyle(hover.isHovering ? .primary : .secondary)
-                if !compact {
-                    Text(title)
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                }
-            }
-            .padding(.horizontal, 6)
-            .frame(maxWidth: .infinity)
-            .frame(height: compact ? 42 : 58)
-            .background {
-                RoundedRectangle(cornerRadius: 9)
-                    .fill(hover.isHovering ? AnyShapeStyle(.fill.tertiary) : AnyShapeStyle(.fill.quaternary))
-            }
-            .overlay {
-                RoundedRectangle(cornerRadius: 9)
-                    .strokeBorder(Color(nsColor: .separatorColor).opacity(hover.isHovering ? 0.55 : 0.3), lineWidth: 0.5)
-            }
-            .contentShape(RoundedRectangle(cornerRadius: 9))
-        }
-        .buttonStyle(.plain)
-        .onHover { hover.isHovering = $0 }
-        .help(tooltip)
-        .accessibilityLabel(tooltip)
-    }
-}
-
-private struct BlankSlotQuickButton: View {
-    @Environment(\.iconPack) private var iconPack
-    let shortcut: EmptyPaneShortcut
-    let compact: Bool
-    let action: () -> Void
-
-    var body: some View {
-        BlankSlotTileButton(
-            title: shortcut.buttonTitle,
-            tooltip: shortcut.title,
-            glyph: glyph,
-            compact: compact,
-            action: action
-        )
-    }
-
-    private var glyph: IconGlyph {
-        if let provider = shortcut.chatProvider { return iconPack.chatProviderIcon(for: provider) }
-        let symbol: String = switch shortcut {
-        case .newFile: "doc.badge.plus"
-        case .newChat: SmartEntry.Kind.chat.symbolName
-        case .newTerminal: SmartEntry.Kind.terminal.symbolName
-        case .changes: SmartEntry.Kind.changes.symbolName
-        case .worktrees: SmartEntry.Kind.worktrees.symbolName
-        case .plan: SmartEntry.Kind.plan.symbolName
-        case .home: SmartEntry.Kind.home.symbolName
-        case .find: SmartEntry.Kind.find.symbolName
-        case .history: SmartEntry.Kind.history.symbolName
-        case .newClaudeChat, .newCodexChat, .newAntigravityChat: SmartEntry.Kind.chat.symbolName
-        }
-        return .sfSymbol(symbol)
     }
 }
 

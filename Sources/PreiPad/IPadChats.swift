@@ -6,8 +6,8 @@ import PreWorkspaceUI
 import SwiftUI
 
 extension IPadModel {
-    func newChat() {
-        let chat = chats.add(provider: .claude)
+    func newChat(provider: ChatProvider = .claude) {
+        let chat = chats.add(provider: provider)
         open(chat.entry)
     }
 
