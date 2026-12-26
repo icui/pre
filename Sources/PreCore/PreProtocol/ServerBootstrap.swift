@@ -253,7 +253,7 @@ public enum ServerConnectError: Error, Equatable, Sendable, CustomStringConverti
         case .busy(let owner, _):
             "Another version of Pre Server (\(owner.release)) is still busy on this host with \(Self.work(owner)). "
                 + (owner.canStopAll ? "Finish that work from the Pre that started it and Retry, or stop everything from this host's settings in Pre."
-                                    : "Finish that work or disconnect the other copy of Pre, then Retry.")
+                                    : "Wait for it to finish, then Retry.")
         case .uncertain(let detail): "Couldn't tell whether Pre Server on this host is still working (\(detail)). Nothing was stopped; Retry later."
         case .network(let detail): "Couldn't reach the host. \(detail)"
         case .stalled(let detail): "The connection stopped responding (\(detail))."

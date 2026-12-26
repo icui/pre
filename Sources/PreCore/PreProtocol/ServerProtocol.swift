@@ -61,9 +61,9 @@ public struct ServerRequest: Codable, Equatable, Sendable {
         case status
         /// Bootstrap, before `hello` only: exit if idle (reply `retiring`), else reply `status`.
         case retire
-        /// Bootstrap, before `hello` only: end every run on this account's owner and drop their
-        /// results (reply `ok`), if no client is connected, no work is pending and the counts are still what the person
-        /// confirmed. Otherwise nothing stops (reply `status`).
+        /// Bootstrap, before `hello` only: end every run and chat process on this account's owner, drop
+        /// their results and disconnect every other client (reply `ok`), if no work is pending and the job counts are
+        /// still what the person confirmed. Otherwise nothing stops (reply `status`).
         case stopAll(confirmed: OwnerStatus)
         case hello(protocolVersion: Int, workspace: Identity<Workspace>)
         /// After `hello`, every `heartbeatInterval`: keeps the session counted as busy (reply `ok`).
@@ -190,7 +190,8 @@ public struct OwnerStatus: Codable, Equatable, Sendable {
     /// Other open connections (MCP helpers, and client sessions heard from within
     /// `ServerProtocol.sessionTimeout`), not counting the one asking.
     public let sessions: Int
-    /// Git operations in flight (snapshot import, checkout, result capture).
+    /// Git operations in flight (snapshot import, checkout, result capture), and clients in the
+    /// middle of an upload or clone.
     public let pendingWork: Int
     /// Finished runs whose outcome no client has seen yet. The owner keeps output and exit status
     /// only in memory, so retiring would lose them.
@@ -210,9 +211,10 @@ public struct OwnerStatus: Codable, Equatable, Sendable {
 
     public var isBusy: Bool { activeRuns > 0 || sessions > 0 || pendingWork > 0 || unfetchedResults > 0 }
 
-    /// Only leftover jobs keep this owner, so `stopAll` can clear the way for another release.
-    /// Not while work is pending: a finished task still being captured is in neither count yet.
-    public var canStopAll: Bool { sessions == 0 && pendingWork == 0 && (activeRuns > 0 || unfetchedResults > 0) }
+    /// `stopAll` can clear the way for another release, once the person confirms. Not while
+    /// work is pending: a transfer would be cut off, and a finished task still being captured is in
+    /// neither count yet.
+    public var canStopAll: Bool { isBusy && pendingWork == 0 }
 }
 
 /// The first line `pre-server bridge` (and `mcp`) writes, before any `ServerMessage`. Frozen

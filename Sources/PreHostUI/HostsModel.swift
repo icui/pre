@@ -326,7 +326,7 @@ public final class HostSession: ObservableObject {
         text.hasSuffix(".") || text.hasSuffix(")") ? text : text + "."
     }
 
-    /// The owner left with jobs this Pre can't reach, which `connect(stopping:)` can end.
+    /// The busy owner this Pre can't use, which `connect(stopping:)` can clear.
     public var stoppableOwner: OwnerStatus? {
         guard case .busy(let owner, _) = stoppedError, owner.canStopAll else { return nil }
         return owner

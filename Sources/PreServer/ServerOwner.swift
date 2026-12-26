@@ -96,6 +96,9 @@ public final class ServerOwner {
         var pending = 0
         /// When the client last sent anything; greeted sessions ping every `heartbeatInterval`.
         var lastHeard = ContinuousClock.now
+        /// When the last piece of an unfinished upload or clone moved. An abandoned one stops
+        /// counting as pending work after `sessionTimeout`.
+        var lastTransfer: ContinuousClock.Instant?
 
         init(id: Int, channel: DispatchIO) {
             self.id = id
@@ -167,9 +170,10 @@ public final class ServerOwner {
         let sessions = connections.values.filter { connection in
             connection.id != asking && (connection.workspace == nil || now - connection.lastHeard < sessionTimeout)
         }.count
+        let transfers = connections.values.filter { $0.lastTransfer.map { now - $0 < sessionTimeout } ?? false }.count
         return OwnerStatus(release: release, version: ServerProtocol.serverVersion, protocolVersion: ServerProtocol.version,
                            pid: getpid(), activeRuns: active, sessions: sessions,
-                           pendingWork: pendingWork, unfetchedResults: unseen.count)
+                           pendingWork: pendingWork + transfers, unfetchedResults: unseen.count)
     }
 
     private func listen() {
@@ -275,6 +279,12 @@ public final class ServerOwner {
                     }
                     receipts[request.operationID] = Receipt(workspace: workspace)
                 }
+            }
+            switch request.op {
+            case .beginClone, .readClone, .upload: connection.lastTransfer = .now
+            // These use what was uploaded.
+            case .importSnapshot, .startChat, .chatInput: connection.lastTransfer = nil
+            default: break
             }
             if let workspace = connection.workspace, request.op.isGitOperation {
                 // Git work suspends; replies to later requests may arrive first.
@@ -430,7 +440,10 @@ public final class ServerOwner {
         case .readClone:
             guard let file = connection.clone else { throw ServerFailure.invalidRequest(message: "No clone in progress") }
             let data = try file.read(upToCount: ServerProtocol.maxChunk) ?? Data()
-            if data.isEmpty { connection.clone = nil }
+            if data.isEmpty {
+                connection.clone = nil
+                connection.lastTransfer = nil
+            }
             return .cloneChunk(data: data)
         case .upload(let transfer, let chunk):
             try store.append(chunk, to: transfer, in: workspace)
@@ -874,8 +887,8 @@ public final class ServerOwner {
         connection.channel.close(flags: discardingOutput ? .stop : [])
     }
 
-    /// End every run and drop their results, unless a client is connected, work is pending or the runs differ
-    /// from what the person confirmed. Runs end and are captured asynchronously; `status` shows when.
+    /// End every run and chat process, drop their results and disconnect every other client, unless work is
+    /// pending or the runs differ from what the person confirmed. Runs end and are captured asynchronously; `status` shows when.
     private func stopAll(_ confirmed: OwnerStatus, asking: Int) -> ServerMessage.Reply {
         let current = status(asking: asking)
         guard current.pid == confirmed.pid, current.canStopAll, current.activeRuns == confirmed.activeRuns,
@@ -884,6 +897,9 @@ public final class ServerOwner {
         acknowledged.formUnion(runs.keys)
         unseen.removeAll()
         for id in runs.keys where (try? service.result(id)) == nil { try? service.stop(id) }
+        // Agent processes outlive their turns, and their MCP helpers hold connections.
+        chats.shutdown()
+        for connection in connections.values where connection.id != asking { disconnect(connection, discardingOutput: true) }
         return .ok
     }
 

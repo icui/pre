@@ -414,8 +414,8 @@ extension PreServerTests {
         #expect(try await restarted.call(.ping) == .ok)
     }
 
-    /// Leftover jobs of an owner with another protocol version end only as confirmed: not while a
-    /// client is connected, and not when the work has changed since.
+    /// Leftover jobs of an owner with another protocol version end only as confirmed, not when
+    /// the work has changed since. Connected clients don't prevent it; they're disconnected.
     @Test func stopAllEndsOnlyConfirmedWork() async throws {
         let home = try scratch()
         defer { try? FileManager.default.removeItem(atPath: home) }
@@ -444,21 +444,50 @@ extension PreServerTests {
             OwnerStatus(release: "rel-a", version: ServerProtocol.serverVersion, protocolVersion: ServerProtocol.version,
                         pid: getpid(), activeRuns: runs, sessions: 0, pendingWork: 0, unfetchedResults: 0)
         }
-        guard case .busy(let connected, _) = await activate(stopping: confirmed(runs: 2)) else { Issue.record("expected busy"); return }
-        #expect(connected.activeRuns == 2 && connected.sessions == 2 && !connected.canStopAll)
-
-        clients.forEach { $0.close() }
-        for _ in 0..<100 where owner.status(asking: nil).sessions > 0 { try await Task.sleep(for: .milliseconds(10)) }
+        // An idle chat's MCP helper: connected, never greets.
+        let helper = try Client(runtime)
+        guard case .status? = try await helper.call(.status) else { Issue.record("no status"); return }
         guard case .busy(let changed, _) = await activate(stopping: confirmed(runs: 1)) else { Issue.record("expected busy"); return }
-        #expect(changed == confirmed(runs: 2) && changed.canStopAll)
+        #expect(changed.activeRuns == 2 && changed.sessions == 3 && changed.canStopAll)
         // A task still being captured isn't counted as running or unread, so nothing may stop yet.
         #expect(!OwnerStatus(release: "rel-a", version: "", protocolVersion: 0, pid: 1, activeRuns: 1,
                              sessions: 0, pendingWork: 1, unfetchedResults: 0).canStopAll)
+        // Only connections left, no jobs: still stoppable.
+        #expect(OwnerStatus(release: "rel-a", version: "", protocolVersion: 0, pid: 1, activeRuns: 0,
+                            sessions: 1, pendingWork: 0, unfetchedResults: 0).canStopAll)
         guard case .busy(let untouched, _) = await activate(stopping: nil) else { Issue.record("expected busy"); return }
-        #expect(untouched.activeRuns == 2 && !retired)
+        #expect(untouched.activeRuns == 2 && untouched.sessions == 3 && !retired)
 
         #expect(await activate(stopping: changed) == .uncertain(reason: "the new server did not start listening"))
         #expect(retired)
+        withExtendedLifetime((clients, helper)) {}
+    }
+
+    /// An upload between two chunks counts as pending work, so Stop Everything waits for it. An
+    /// abandoned one doesn't hold it back for good.
+    @Test func unfinishedUploadsPreventStopAll() async throws {
+        let home = try scratch()
+        defer { try? FileManager.default.removeItem(atPath: home) }
+        let runtime = try RuntimeDirectory.prepare(home: home)
+        let owner = try #require(try ServerOwner.start(runtime: runtime, home: home, release: "rel-a",
+                                                       sessionTimeout: .seconds(1)))
+        defer { owner.shutdown() }
+        let client = try Client(runtime)
+        _ = try await client.call(.hello(protocolVersion: ServerProtocol.version, workspace: .init()))
+        #expect(owner.status(asking: nil).canStopAll)
+        #expect(try await client.call(.upload(transfer: UUID(), chunk: Data("part".utf8))) == .ok)
+        let uploading = owner.status(asking: nil)
+        #expect(uploading.pendingWork == 1 && !uploading.canStopAll)
+        let asking = try Client(runtime)
+        guard case .status(let refused)? = try await asking.call(.stopAll(confirmed: uploading)) else {
+            Issue.record("stop not refused"); return
+        }
+        #expect(refused.pendingWork == 1)
+
+        try await Task.sleep(for: .milliseconds(1200))
+        #expect(try await client.call(.ping) == .ok)
+        let abandoned = owner.status(asking: nil)
+        #expect(abandoned.pendingWork == 0 && abandoned.canStopAll)
     }
 
     /// A greeted session that stops pinging no longer holds back an upgrade; pinging again
