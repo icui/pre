@@ -6,7 +6,7 @@ Ask a question about your code, or about how Pre works, without leaving the wind
 
 In a project, tap **⋯ → New Chat** or press **⌘K**. If the project has no host, tap **Choose Host**. This sets **Run On** for tasks, terminals and new chats. After its first message, a chat stays on that host.
 
-Tap the agent and mode beside the message field to choose an agent, model or permission mode. To switch accounts, tap the profile name, choose **Load Host Profiles**, then open the menu again and choose a profile. This choice applies to the project on that host. Changing accounts starts a new session with recent chat history.
+Tap the agent and mode beside the message field to choose an agent, model or permission mode. To switch accounts, tap the profile name. Pre loads profiles from the host and marks the current choice. Tap a profile to use it. This choice applies to the project on that host. Changing accounts starts a new session with recent chat history.
 
 Open a file, return to the chat and tap the paperclip to pin a copy of its text. Tap the pin to remove it. Send another message during a reply to queue it. Use **Allow** or **Deny** when asked, or **Stop** to interrupt the reply. A second editing chat waits for the first unless you choose **Send Now**.
 

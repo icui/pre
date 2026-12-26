@@ -6,11 +6,9 @@ import SwiftUI
 
 struct IPadChat: View {
     @EnvironmentObject private var model: IPadModel
-    @EnvironmentObject private var hosts: HostsModel
     let id: String
     @State private var expanded: Set<UUID> = []
-    @State private var profileError: String?
-    @State private var loading = false
+    @State private var choosingProfile = false
 
     var body: some View {
         if let session = model.chats.session(id) {
@@ -91,7 +89,6 @@ struct IPadChat: View {
                 Spacer()
                 profileMenu(host)
             }.font(.callout)
-            if let profileError { Text(profileError).font(.caption).foregroundStyle(.orange) }
             if !session.pinnedContext.isEmpty {
                 ScrollView(.horizontal) {
                     HStack {
@@ -167,35 +164,81 @@ struct IPadChat: View {
 
     private func profileMenu(_ host: ExecutionHostProfile) -> some View {
         let name = model.chatBindings.profileName(for: model.workspace?.root, hostID: host.id)
-        return Menu {
-            Button("Default") { choose(nil, host) }
-            ForEach(model.chatProfiles[host.id] ?? []) { profile in
-                Button(profile.name) { choose(profile.name, host) }
-            }
-            Button("Load Host Profiles") {
-                Task {
-                    guard let root = model.workspace?.root else { return }
-                    loading = true
-                    defer { loading = false }
-                    do {
-                        let workspace = try HostProjectIDs.identity(for: model.git?.root ?? root)
-                        let connection = try await hosts.backend.open(host, workspace: workspace) { _ in }
-                        defer { connection.close() }
-                        model.chatProfiles[host.id] = try await connection.agentProfiles()
-                        profileError = nil
-                    } catch { profileError = error.localizedDescription }
+        return Button(name ?? "Default Profile", systemImage: "person.crop.circle") {
+            choosingProfile = true
+        }
+        .sheet(isPresented: $choosingProfile) {
+            HostProfilePicker(host: host)
+                .presentationDetents([.medium, .large])
+        }
+    }
+}
+
+private struct HostProfilePicker: View {
+    @EnvironmentObject private var model: IPadModel
+    @EnvironmentObject private var hosts: HostsModel
+    @Environment(\.dismiss) private var dismiss
+    let host: ExecutionHostProfile
+    @State private var profiles: [HostAgentProfile]?
+    @State private var problem: String?
+    @State private var attempt = 0
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    choice(nil)
+                    if let profiles {
+                        ForEach(profiles) { profile in choice(profile.name) }
+                        if profiles.isEmpty { Text("No other profiles on this host.").foregroundStyle(.secondary) }
+                    } else if problem == nil {
+                        ProgressView("Loading profiles…")
+                    }
+                } header: {
+                    Text(host.name)
+                } footer: {
+                    Text("This choice applies to chats in this project on this host. Changing accounts starts a new session with recent chat history on the next message.")
+                }
+                if let problem {
+                    Text(problem)
+                    if profiles == nil { Button("Retry") { attempt += 1 } }
                 }
             }
-        } label: {
-            Label(loading ? "Loading…" : name ?? "Default Profile", systemImage: "person.crop.circle")
-        }.disabled(loading)
+            .navigationTitle("Host Profile")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { Button("Cancel") { dismiss() } }
+            .task(id: attempt) {
+                guard let root = model.workspace?.root else { return }
+                problem = nil
+                do {
+                    let workspace = try HostProjectIDs.identity(for: model.git?.root ?? root)
+                    let connection = try await hosts.backend.open(host, workspace: workspace) { _ in }
+                    defer { connection.close() }
+                    profiles = try await connection.agentProfiles()
+                } catch { problem = error.localizedDescription }
+            }
+        }
     }
 
-    private func choose(_ name: String?, _ host: ExecutionHostProfile) {
-        guard let root = model.workspace?.root else { return }
-        model.chatBindings.setProfileName(name, for: root, hostID: host.id)
-        do { try model.chatBindings.save(); profileError = nil }
-        catch { profileError = error.localizedDescription }
+    private func choice(_ name: String?) -> some View {
+        let selected = name == model.chatBindings.profileName(for: model.workspace?.root, hostID: host.id)
+        return Button {
+            guard let root = model.workspace?.root else { return }
+            var bindings = model.chatBindings
+            bindings.setProfileName(name, for: root, hostID: host.id)
+            do {
+                try bindings.save()
+                model.chatBindings = bindings
+                dismiss()
+            } catch { problem = error.localizedDescription }
+        } label: {
+            HStack {
+                Text(name ?? "Default Profile")
+                Spacer()
+                if selected { Image(systemName: "checkmark") }
+            }
+        }
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 #endif
