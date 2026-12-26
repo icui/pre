@@ -42,7 +42,7 @@ struct RunLocationButton: View {
         let showsName: Bool
 
         var body: some View {
-            let hasChanges = !sync.hostsWithChanges(root: root).isEmpty
+            let notice = sync.toolbarNotice(root: root)
             Menu {
                 IPadRunLocationMenu()
                 // Touch and hold opens the same menu as a tap: iPadOS gives a menu button no other.
@@ -53,7 +53,7 @@ struct RunLocationButton: View {
                 HStack(spacing: 6) {
                     Image(systemName: "server.rack")
                         .overlay(alignment: .topTrailing) {
-                            if hasChanges { Circle().fill(.orange).frame(width: 8, height: 8).offset(x: 4, y: -4) }
+                            if notice != nil { Circle().fill(.orange).frame(width: 8, height: 8).offset(x: 4, y: -4) }
                         }
                     if showsName {
                         Text(name ?? "Choose Host")
@@ -65,7 +65,7 @@ struct RunLocationButton: View {
                 }
             }
             .accessibilityLabel(name.map { "Run On \($0)" } ?? "Run On, Choose Host")
-            .accessibilityValue(hasChanges ? "Changed files to retrieve" : "")
+            .accessibilityValue(notice ?? "")
             .accessibilityIdentifier("PreRunLocationButton")
         }
     }

@@ -54,6 +54,8 @@ public struct HostChanges: Codable, Equatable, Hashable, Sendable {
     /// The first `listed`, those also changed here first.
     public var files: [HostFile]
     public var count: Int
+    /// Files eligible for the text preview, before truncating the replacement list.
+    public var retrievableCount = 0
     /// How many also changed here.
     public var conflicts: Int
     /// A commit or branch switch ("Now on branch fix at 1a2b3c4d5"), or nil when HEAD is as Pre left it.

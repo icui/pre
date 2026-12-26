@@ -196,6 +196,23 @@ import Testing
 
     private func keepingHostChanges(_ s: Setup) { s.answer { if case .hostChanges = $0 { nil } else { [] } } }
 
+    @Test func omittedHostFilesStayProtectedWithoutMarkingTheToolbar() async throws {
+        let s = try await Setup(files: ["a.txt": "a\n"])
+        defer { s.end() }
+        s.answer { _ in [] }
+        let path = try await s.run().path
+        try s.write("binary\0data", "image.bin", at: path)
+        try s.write("private", ".env", at: path)
+        _ = try await s.run()
+        #expect(s.record.changes?.count == 2)
+        #expect(s.record.changes?.retrievableCount == 0)
+        #expect(s.sync.toolbarNotice(root: s.repo) == nil)
+        try s.write("host\n", "a.txt", at: path)
+        _ = try await s.run()
+        #expect(s.record.changes?.retrievableCount == 1)
+        #expect(s.sync.toolbarNotice(root: s.repo) == "Files to retrieve from Scratch.")
+    }
+
     @Test func filesChangedOnlyOnTheHostStay() async throws {
         let s = try await Setup(files: ["a.txt": "a\n", "b.txt": "b\n", "gone.txt": "g\n"])
         defer { s.end() }
@@ -521,6 +538,8 @@ import Testing
 
         try await s.git("switch", "--quiet", "-c", "fix", at: path)
         #expect(try await s.isPaused())
+        #expect(s.record.changes?.retrievableCount == 0)
+        #expect(s.sync.toolbarNotice(root: s.repo) == "Sync paused on Scratch.")
         try s.write("committed\n", "a.txt", at: path)
         try await s.git("commit", "--quiet", "-am", "on the host", at: path)
         #expect(try await s.isPaused())

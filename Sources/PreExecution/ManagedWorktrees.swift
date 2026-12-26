@@ -479,27 +479,79 @@ extension GitBaselines {
         return pairs
     }
 
-    public static func changes(from base: String, to tree: String, in checkout: String, git: GitRunner) async throws -> WorktreeChanges {
+    public static func changes(from base: String, to tree: String, in checkout: String, git: GitRunner, limitingTo paths: Set<String>? = nil) async throws -> WorktreeChanges {
         var result = WorktreeChanges(baseline: base, revision: tree)
         var remaining = 1_500_000
-        for pair in try await filePairs(from: base, to: tree, in: checkout, git: git) {
+        let pairs = try await filePairs(from: base, to: tree, in: checkout, git: git)
+            .filter { paths?.contains($0.path) ?? true }
+        let candidates = pairs.filter { $0.regular && WorktreeChanges.allowed($0.path) }
+        let hashes = Set(candidates.flatMap(\.hashes).filter { !$0.allSatisfy { $0 == "0" } })
+        let sizes = try await blobSizes(hashes, in: checkout, git: git)
+        var blobs: [String: Data] = [:]
+        for (index, pair) in pairs.enumerated() {
             guard pair.regular, WorktreeChanges.allowed(pair.path),
-                  result.files.count < 500 else { result.skipped += 1; continue }
+                  result.files.count < 500 else { result.omittedPaths.append(pair.path); continue }
             var versions = [Data?]()
             for hash in pair.hashes {
                 if hash.allSatisfy({ $0 == "0" }) { versions.append(nil); continue }
-                let size = try await git.text(["cat-file", "-s", String(hash)], in: checkout)
-                guard let count = Int(size), count <= min(remaining, 512 * 1024) else { break }
-                let data = try await git.data(["cat-file", "blob", String(hash)], in: checkout)
+                guard let count = sizes[hash], count <= remaining else { break }
+                if blobs[hash] == nil {
+                    blobs = try await readBlobs(pairs[index...], sizes: sizes, remaining: remaining, in: checkout, git: git)
+                }
+                guard let data = blobs[hash] else { break }
                 guard !isLFSPointer(data), !data.contains(0), let text = String(data: data, encoding: .utf8),
                       !text.contains("PRIVATE KEY-----") else { break }
                 remaining -= data.count
                 versions.append(data)
             }
-            guard versions.count == 2 else { result.skipped += 1; continue }
+            guard versions.count == 2 else { result.omittedPaths.append(pair.path); continue }
             result.files[pair.path] = .init(before: versions[0], after: versions[1],
                                             beforeExecutable: pair.modes[0] == "100755", afterExecutable: pair.modes[1] == "100755")
         }
         return result
+    }
+
+    /// Check sizes before asking Git for contents so oversized blobs never enter the batch.
+    private static func blobSizes(_ hashes: Set<String>, in checkout: String, git: GitRunner) async throws -> [String: Int] {
+        guard !hashes.isEmpty else { return [:] }
+        let query = Data((hashes.joined(separator: "\n") + "\n").utf8)
+        let info = try await git.text(["cat-file", "--batch-check"], in: checkout, stdin: query)
+        var sizes: [String: Int] = [:]
+        for line in info.split(separator: "\n") {
+            let fields = line.split(separator: " ")
+            guard fields.count == 3, fields[1] == "blob", let size = Int(fields[2]), size >= 0 else {
+                throw GitBaselineError.refused("Couldn’t check Git blob sizes.")
+            }
+            if size <= 512 * 1024 { sizes[String(fields[0])] = size }
+        }
+        return sizes
+    }
+
+    /// Bound each read even when many binary files are rejected after inspection.
+    private static func readBlobs(_ pairs: ArraySlice<FilePair>, sizes: [String: Int], remaining: Int,
+                                  in checkout: String, git: GitRunner) async throws -> [String: Data] {
+        var hashes = Set<String>()
+        var bytes = 0
+        for pair in pairs {
+            for hash in pair.hashes {
+                if let size = sizes[hash], size <= remaining, hashes.insert(hash).inserted { bytes += size }
+            }
+            if bytes >= 1_500_000 || hashes.count >= 1000 { break }
+        }
+        let query = Data((hashes.joined(separator: "\n") + "\n").utf8)
+        let output = try await git.data(["cat-file", "--batch"], in: checkout, stdin: query)
+        var offset = output.startIndex
+        var blobs: [String: Data] = [:]
+        let invalid = GitBaselineError.refused("Incomplete Git batch response.")
+        for hash in hashes {
+            guard let count = sizes[hash] else { throw invalid }
+            let header = "\(hash) blob \(count)\n".utf8
+            guard output[offset...].starts(with: header) else { throw invalid }
+            offset += header.count
+            guard count < output.endIndex - offset, output[offset + count] == 10 else { throw invalid }
+            blobs[hash] = output.subdata(in: offset..<(offset + count))
+            offset += count + 1
+        }
+        return blobs
     }
 }

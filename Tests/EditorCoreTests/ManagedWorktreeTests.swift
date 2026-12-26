@@ -426,6 +426,32 @@ extension ManagedWorktreeTests {
         #expect(chat.run.badge == .review)
     }
 
+    @Test func retrievalBatchesHostEdits() async throws {
+        defer { try? FileManager.default.removeItem(at: scratch) }
+        try await git("init", "-q", "-b", "main")
+        for i in 0..<100 { try write("before \(i)\n", "\(i).txt") }
+        try await git("add", ".")
+        let base = try await git("write-tree").trimmingCharacters(in: .whitespacesAndNewlines)
+        for i in 0..<100 { try write("after \(i)\n", "\(i).txt") }
+        try write(String(repeating: "x", count: 524_289), "large")
+        try await git("add", ".")
+        let tree = try await git("write-tree").trimmingCharacters(in: .whitespacesAndNewlines)
+        actor Calls {
+            var count = 0
+            func record() { count += 1 }
+        }
+        let calls = Calls()
+        let runner = GitRunner { directory, arguments, environment, stdin in
+            if arguments.first == "cat-file" { await calls.record() }
+            return try await GitSnapshot.runner.data(arguments, in: directory, environment: environment, stdin: stdin)
+        }
+        let result = try await GitBaselines.changes(from: base, to: tree, in: repo.path, git: runner)
+        #expect(await calls.count == 2)
+        #expect(result.files.count == 100)
+        #expect(result.files["42.txt"]?.after == Data("after 42\n".utf8))
+        #expect(result.omittedPaths == ["large"])
+    }
+
     @Test func lfsPointersNeverRestoredOrRetrieved() async throws {
         defer { try? FileManager.default.removeItem(at: scratch) }
         try await makeRepository()
@@ -440,7 +466,7 @@ extension ManagedWorktreeTests {
         let record = try await prepare()
         try write(pointer, "logo.png", in: record.folder)
         let result = try await manager.changes(record.id, run: nil)
-        #expect(result.skipped == 1 && result.files["logo.png"] == nil)
+        #expect(result.omittedPaths == ["logo.png"] && result.files["logo.png"] == nil)
     }
 
     @Test func directBatchManyFiles() async throws {

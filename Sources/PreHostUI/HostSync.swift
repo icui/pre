@@ -257,6 +257,20 @@ public final class HostSync: ObservableObject {
         return hosts.list.hosts.filter { store[project, $0.id].changes != nil }
     }
 
+    public func toolbarNotice(root: URL) -> String? {
+        guard !hosts.list.hosts.isEmpty, let project = HostProjectIDs.known(for: root, in: projectsURL) else { return nil }
+        var notices: [String] = []
+        for host in hosts.list.hosts {
+            guard let changes = store[project, host.id].changes else { continue }
+            if changes.needsWholeReplacement {
+                notices.append("Sync paused on \(host.name).")
+            } else if changes.retrievableCount > 0 {
+                notices.append("Files to retrieve from \(host.name).")
+            }
+        }
+        return notices.isEmpty ? nil : notices.joined(separator: " ")
+    }
+
     private func update(_ project: Identity<Workspace>, _ host: UUID, _ change: (inout HostSyncRecord) -> Void) throws {
         // Read again: another window keeps its own workspace's records in the same file.
         var fresh = HostSyncStore.load(from: storeURL)

@@ -119,9 +119,13 @@ extension GitBaselines {
         if moved != nil { described.append("HEAD \(state.head?.value ?? "") \(state.ref ?? "")") }
         if !problems.isEmpty { described += ["index " + state.index] + problems }
         let revision = try await git.text(["hash-object", "--stdin"], in: path, stdin: Data(described.joined(separator: "\0").utf8))
-        return HostEdits(changes: HostChanges(files: files, head: moved, problem: problems.isEmpty ? nil : problems.prefix(3).joined(separator: " "),
-                                              revision: revision),
-                         paths: paths, conflicts: Set(files.filter(\.isConflict).map(\.path)))
+        var summary = HostChanges(files: files, head: moved, problem: problems.isEmpty ? nil : problems.prefix(3).joined(separator: " "),
+                                  revision: revision)
+        if !paths.isEmpty {
+            summary.retrievableCount = try await changes(from: agreed.snapshot.value, to: state.working, in: path,
+                                                         git: git, limitingTo: paths).files.count
+        }
+        return HostEdits(changes: summary, paths: paths, conflicts: Set(files.filter(\.isConflict).map(\.path)))
     }
 
     /// `target`, except that `conflicts` keep the version both sides last had in common. The next

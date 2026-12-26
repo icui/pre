@@ -90,9 +90,6 @@ struct RetrieveSheet: View {
             }
             if let problem = state.problem { Text(problem).foregroundStyle(.red) }
             if let review = state.review {
-                if review.result.skipped > 0 {
-                    Text("\(review.result.skipped) private, unsupported or oversized changes omitted.").foregroundStyle(.secondary)
-                }
                 if review.items.isEmpty { Text("No new text changes.") }
                 // Files whose local edits would be discarded are chosen one by one.
                 let clean = Set(review.items.filter { $0.warning == nil && $0.caution == nil }.map(\.id))
@@ -103,21 +100,34 @@ struct RetrieveSheet: View {
                     }
                     .buttonStyle(.borderless)
                 }
-                List(review.items) { item in
-                    VStack(alignment: .leading) {
-                        Toggle("\(item.change.kind.code)   \(item.id)", isOn: Binding(
-                            get: { state.selected.contains(item.id) },
-                            set: { if $0 { state.selected.insert(item.id) } else { state.selected.remove(item.id) } }
-                        )).disabled(item.warning != nil)
-                        if let mode = item.modeChange { Text(mode).font(.caption) }
-                        if let warning = item.warning { Text(warning).foregroundStyle(.orange) }
-                        if let caution = item.caution { Text(caution + " Applying takes the host’s version and discards yours.").foregroundStyle(.orange) }
-                        Text(item.change.hunks.map(\.text).joined(separator: "\n"))
-                            .font(.system(.caption, design: .monospaced)).textSelection(.enabled)
+                List {
+                    ForEach(review.items) { item in
+                        VStack(alignment: .leading) {
+                            Toggle("\(item.change.kind.code)   \(item.id)", isOn: Binding(
+                                get: { state.selected.contains(item.id) },
+                                set: { if $0 { state.selected.insert(item.id) } else { state.selected.remove(item.id) } }
+                            )).disabled(item.warning != nil)
+                            if let mode = item.modeChange { Text(mode).font(.caption) }
+                            if let warning = item.warning { Text(warning).foregroundStyle(.orange) }
+                            if let caution = item.caution { Text(caution + " Applying takes the host’s version and discards yours.").foregroundStyle(.orange) }
+                            Text(item.change.hunks.map(\.text).joined(separator: "\n"))
+                                .font(.system(.caption, design: .monospaced)).textSelection(.enabled)
+                        }
+                        #if os(iOS)
+                        .listRowBackground(PaneColors.cardBackground)
+                        #endif
                     }
-                    #if os(iOS)
-                    .listRowBackground(PaneColors.cardBackground)
-                    #endif
+                    if !review.result.omittedPaths.isEmpty {
+                        Section {
+                            ForEach(review.result.omittedPaths, id: \.self) { path in
+                                Text(verbatim: path).textSelection(.enabled)
+                            }
+                        } header: {
+                            Text("Omitted files (\(review.result.skipped))")
+                        } footer: {
+                            Text("Private, unsupported or oversized changes can’t be retrieved.")
+                        }
+                    }
                 }
                 #if os(iOS)
                 .scrollContentBackground(.hidden)

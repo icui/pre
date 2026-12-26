@@ -179,7 +179,7 @@ If a server's key later changes, Pre stops before sending anything. Tap **Forget
 
 ## Retrieve Changes
 
-Edits made in a host's [synced copy](10-execution-hosts.md#the-synced-copy) stay there until you bring them here. Click the location button in the title bar (on iPad, in the toolbar) and choose **Retrieve Changes…**. When no changes are known, it's under **Synced Copy on** the host. When the last sync found changed files, the item shows how many, such as **Retrieve 3 Changed Files…**. The sheet can list fewer, because some kinds of file are omitted.
+Edits made in a host's [synced copy](10-execution-hosts.md#the-synced-copy) stay there until you bring them here. Click the location button in the title bar (on iPad, in the toolbar) and choose **Retrieve Changes…**. When no changes are known, it's under **Synced Copy on** the host. The menu counts only files eligible for retrieval at the last sync. An orange dot appears when there are files to retrieve or a host change such as a branch switch has paused syncing. Open **Retrieve Changes…** to see omitted paths under **Omitted files**, even when there’s no dot.
 
 Choose a finished run for its saved result, or **Current files** to include later edits. Review the text diffs, select files and choose **Apply Selected**. **Select All** leaves files that would discard your local edits for you to select individually. Cancel leaves your files alone. A rename appears as a deletion and an addition. Select both to move the file. A script can show **Make executable** or **Remove execute permission** even if its text hasn’t changed.
 

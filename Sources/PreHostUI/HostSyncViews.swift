@@ -402,7 +402,7 @@ public struct HostSyncMenu: View {
     /// Counts what the last sync found. There may be more since, so it's offered without any too.
     static func retrieveTitle(_ record: HostSyncRecord, from host: String? = nil) -> String {
         let source = host.map { " from \($0)" } ?? ""
-        return switch record.changes?.count ?? 0 {
+        return switch record.changes?.retrievableCount ?? 0 {
         case 0: "Retrieve Changes\(source)…"
         case 1: "Retrieve 1 Changed File\(source)…"
         case let count: "Retrieve \(count) Changed Files\(source)…"

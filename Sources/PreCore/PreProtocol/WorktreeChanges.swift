@@ -17,7 +17,8 @@ public struct WorktreeChanges: Codable, Equatable, Sendable {
     public let baseline: String
     public let revision: String
     public var files: [String: File] = [:]
-    public var skipped = 0
+    public var omittedPaths: [String] = []
+    public var skipped: Int { omittedPaths.count }
 
     public init(baseline: String, revision: String) {
         self.baseline = baseline

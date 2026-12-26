@@ -147,7 +147,7 @@ private struct TitlebarRunLocationControl: View {
         let host = model.runDestinationPreference.host
         let name = hosts.list.hosts.first { $0.id == host.hostID }?.name ?? host.displayName
         let problem = model.runHostProblem(host)
-        let changed = sync.hostsWithChanges(root: root)
+        let notice = sync.toolbarNotice(root: root)
         Menu {
             MacRunLocationMenu(window: model)
         } label: {
@@ -158,7 +158,7 @@ private struct TitlebarRunLocationControl: View {
                     Image(systemName: problem != nil ? "exclamationmark.triangle" : host == .thisMac ? "desktopcomputer" : "server.rack")
                         .font(.system(size: 11, weight: .medium))
                         .overlay(alignment: .topTrailing) {
-                            if !changed.isEmpty { Circle().fill(.orange).frame(width: 6, height: 6).offset(x: 3, y: -3) }
+                            if notice != nil { Circle().fill(.orange).frame(width: 6, height: 6).offset(x: 3, y: -3) }
                         }
                 }
                 if showsName {
@@ -177,9 +177,9 @@ private struct TitlebarRunLocationControl: View {
         .buttonStyle(FlatToolbarButtonStyle(flexibleWidth: true, elevatesWhenPressed: true))
         .fixedSize()
         .help(problem ?? "Tasks, terminals and new chats run on \(name)."
-              + (changed.isEmpty ? "" : " Files changed on \(changed.map(\.name).formatted(.list(type: .and)))."))
+              + (notice.map { " " + $0 } ?? ""))
         .accessibilityLabel("Run On \(name)")
-        .accessibilityValue(changed.isEmpty ? "" : "Changed files to retrieve")
+        .accessibilityValue(notice ?? "")
         .accessibilityIdentifier("PreRunLocationButton")
     }
 }
