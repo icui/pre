@@ -575,8 +575,9 @@ final class ProjectStore {
         return decoder
     }()
 
-    func changes(_ id: String, run: ProcessRunID?, after cursor: WorktreeChanges.Cursor?, in workspace: Identity<Workspace>) async throws -> WorktreeChanges {
-        try await mapped { try await manager(workspace).changesBatch(id, run: run, after: cursor) }
+    func changes(_ id: String, run: ProcessRunID?, after cursor: WorktreeChanges.Cursor?, approved: Set<String>,
+                 in workspace: Identity<Workspace>) async throws -> WorktreeChanges {
+        try await mapped { try await manager(workspace).changesBatch(id, run: run, after: cursor, approved: approved) }
     }
 
     func runChanges(_ run: ProcessRunID, in id: String, after cursor: WorktreeChanges.Cursor?, _ workspace: Identity<Workspace>) async throws -> WorktreeChanges {

@@ -38,6 +38,8 @@ public struct ChangeRetrieval {
     private let root: URL
     private let ledger: URL
     private let position: Int
+    /// Files that may hold secrets, which the person chose to copy anyway.
+    private let approved: Set<String>
     private var receipts: [String: Receipt]
 
     private static func load(_ url: URL) throws -> [String: Receipt] {
@@ -51,8 +53,12 @@ public struct ChangeRetrieval {
         var executable: Bool { permissions & 0o100 != 0 }
     }
 
-    private static func read(_ path: String, root: URL) throws -> LocalFile? {
-        guard WorktreeChanges.allowed(path) else { throw GitSnapshot.Failure.refused("Unsafe path.") }
+    private static func isAllowed(_ path: String, _ approved: Set<String>) -> Bool {
+        WorktreeChanges.isSafe(path) && (approved.contains(path) || !WorktreeChanges.looksSecret(path))
+    }
+
+    private static func read(_ path: String, root: URL, approved: Set<String>) throws -> LocalFile? {
+        guard isAllowed(path, approved) else { throw GitSnapshot.Failure.refused("Unsafe path.") }
         var url = root
         let components = path.components(separatedBy: "/")
         for (i, name) in components.enumerated() {
@@ -76,10 +82,12 @@ public struct ChangeRetrieval {
 
     /// With `offersTheirs`, a file that can't be merged may be applied as it is there, with a caution.
     public init(result: WorktreeChanges, root: URL, drafts: [String: Data], key: String, position: Int, offersTheirs: Bool = false,
+                approved: Set<String> = [],
                 storage: URL = HostProjectIDs.defaultURL().deletingLastPathComponent().appendingPathComponent("Retrieval")) throws {
         self.result = result
         self.root = root
         self.position = position
+        self.approved = approved
         let digest = SHA256.hash(data: Data((key + "/" + result.baseline).utf8))
         ledger = storage.appendingPathComponent(digest.map { String(format: "%02x", $0) }.joined())
         receipts = try Self.load(ledger)
@@ -92,7 +100,7 @@ public struct ChangeRetrieval {
             }
         }
         for path in files.keys.sorted() {
-            guard let file = files[path], WorktreeChanges.allowed(path) else { continue }
+            guard let file = files[path], Self.isAllowed(path, approved) else { continue }
             let prior = receipts[path]
             if let prior, prior.position > position || prior.revision == result.revision { continue }
             let base = prior == nil ? file.before : prior?.version.after
@@ -100,7 +108,7 @@ public struct ChangeRetrieval {
             guard base != file.after || baseExecutable != file.afterExecutable else { continue }
             var blocked: String?, conflict: String?
             var local: LocalFile?
-            do { local = try Self.read(path, root: root) }
+            do { local = try Self.read(path, root: root, approved: approved) }
             catch { blocked = error.localizedDescription }
             var current = local?.data
             let localExecutable = local?.executable ?? false
@@ -147,7 +155,7 @@ public struct ChangeRetrieval {
         guard latest == result, try Self.load(ledger) == receipts,
               Set(choices.map { $0.id.lowercased() }).count == selected.count else { throw stale }
         func check(_ item: Item) throws {
-            let local = try Self.read(item.id, root: root)
+            let local = try Self.read(item.id, root: root, approved: approved)
             guard item.warning == nil, drafts[item.id] == nil, local?.data == item.current,
                   local?.permissions == item.permissions else { throw stale }
         }

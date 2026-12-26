@@ -430,15 +430,16 @@ extension ManagedWorktrees {
         return try await GitBaselines.changesBatch(from: base, to: tree, after: cursor, in: checkout, git: git)
     }
 
-    public func changes(_ id: String, run: ProcessRunID?) async throws -> WorktreeChanges {
-        guard let all = try await WorktreeChanges.collect({ try await changesBatch(id, run: run, after: $0) }) else {
+    public func changes(_ id: String, run: ProcessRunID?, approved: Set<String> = []) async throws -> WorktreeChanges {
+        guard let all = try await WorktreeChanges.collect({ try await changesBatch(id, run: run, after: $0, approved: approved) }) else {
             throw GitBaselineError.refused("The synced copy changed. Try again.")
         }
         return all
     }
 
     /// Later batches read the tree the first one captured, whatever was edited since.
-    public func changesBatch(_ id: String, run: ProcessRunID?, after cursor: WorktreeChanges.Cursor?) async throws -> WorktreeChanges {
+    public func changesBatch(_ id: String, run: ProcessRunID?, after cursor: WorktreeChanges.Cursor?,
+                             approved: Set<String> = []) async throws -> WorktreeChanges {
         guard let record = record(id), let lease = WorktreeLease.take(on: record.state) else {
             throw ManagedWorktreeError.unknown(id)
         }
@@ -457,7 +458,7 @@ extension ManagedWorktrees {
         } else {
             tree = try await GitBaselines.workingTree(at: record.path, head: await head(of: record), untracked: .all, git: git)
         }
-        return try await GitBaselines.changesBatch(from: base, to: tree, after: cursor, in: checkout, git: git)
+        return try await GitBaselines.changesBatch(from: base, to: tree, after: cursor, in: checkout, git: git, approved: approved)
     }
 }
 
@@ -466,6 +467,14 @@ extension GitBaselines {
     public static func isLFSPointer(_ data: Data) -> Bool {
         data.starts(with: "version https://git-lfs.github.com/spec/v1".utf8)
             || data.starts(with: "version https://hawser.github.com/spec/v1".utf8)
+    }
+
+    /// Whether a PEM private key is in the text, also inside JSON or a string literal. Code that only
+    /// names the header, such as this, has no key data after it.
+    public static func holdsPrivateKey(_ text: String) -> Bool {
+        text.contains("PRIVATE KEY-----") && text.range(
+            of: #"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----(?:\\[rn]|[^A-Za-z0-9])*(?:Proc-Type|[A-Za-z0-9+/]{16})"#,
+            options: .regularExpression) != nil
     }
 
     public struct FilePair: Sendable {
@@ -498,13 +507,14 @@ extension GitBaselines {
 
     /// The changed files from `cursor` on, up to one reply's worth of contents.
     public static func changesBatch(from base: String, to tree: String, after cursor: WorktreeChanges.Cursor?, in checkout: String,
-                                    git: GitRunner, limitingTo paths: Set<String>? = nil) async throws -> WorktreeChanges {
+                                    git: GitRunner, limitingTo paths: Set<String>? = nil,
+                                    approved: Set<String> = []) async throws -> WorktreeChanges {
         var result = WorktreeChanges(baseline: base, revision: tree)
         let pairs = try await filePairs(from: base, to: tree, in: checkout, git: git)
             .filter { paths?.contains($0.path) ?? true }
         let start = cursor?.index ?? 0
         guard (0...pairs.count).contains(start) else { throw GitBaselineError.refused("The synced copy changed. Try again.") }
-        let candidates = pairs[start...].filter { $0.regular && WorktreeChanges.allowed($0.path) }
+        let candidates = pairs[start...].filter { $0.regular && WorktreeChanges.isSafe($0.path) }
         let hashes = Set(candidates.flatMap(\.hashes).filter { !$0.allSatisfy { $0 == "0" } })
         let sizes = try await blobSizes(hashes, in: checkout, git: git)
         var fileCount = cursor?.files ?? 0
@@ -514,7 +524,9 @@ extension GitBaselines {
         for index in start..<pairs.count {
             let pair = pairs[index]
             func omit(_ reason: WorktreeChanges.Omission.Reason) { result.omitted.append(.init(path: pair.path, reason: reason)) }
-            guard WorktreeChanges.allowed(pair.path) else { omit(.path); continue }
+            guard WorktreeChanges.isSafe(pair.path) else { omit(.path); continue }
+            let isApproved = approved.contains(pair.path)
+            guard isApproved || !WorktreeChanges.looksSecret(pair.path) else { omit(.secretName); continue }
             guard pair.regular else { omit(.link); continue }
             let counts = pair.hashes.map { sizes[$0] ?? 0 }
             let bytes = counts.reduce(0, +)
@@ -534,7 +546,7 @@ extension GitBaselines {
                 guard let data = blobs[hash] else { throw GitBaselineError.refused("Incomplete Git batch response.") }
                 if isLFSPointer(data) { problem = .lfs; break }
                 guard !data.contains(0), let text = String(data: data, encoding: .utf8) else { problem = .binary; break }
-                if text.contains("PRIVATE KEY-----") { problem = .privateKey; break }
+                if !isApproved, holdsPrivateKey(text) { problem = .privateKey; break }
                 versions.append(data)
             }
             if let problem { omit(problem); continue }

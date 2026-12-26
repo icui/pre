@@ -475,6 +475,35 @@ extension ManagedWorktreeTests {
         #expect(all.files.count + all.omitted.count == 22)
     }
 
+    @Test func privateKeysAreCopiedOnlyWhenApproved() async throws {
+        defer { try? FileManager.default.removeItem(at: scratch) }
+        try await makeRepository()
+        let record = try await prepare()
+        // Split so this file never reads as a key itself.
+        let begin = "-----BEGIN PRIVATE " + "KEY-----", data = String(repeating: "MIIEvQIBADANBgkq", count: 4)
+        let key = "\(begin)\n\(data)\n"
+        try write(key, "notes.txt", in: record.folder)
+        try write("{\"private_key\": \"\(begin)\\n\(data)\\n\"}", "service.json", in: record.folder)
+        try write(key, "server.pem", in: record.folder)
+        try write("if text.contains(\"\(begin)\") { return true }\n", "check.swift", in: record.folder)
+        try FileManager.default.createDirectory(at: URL(fileURLWithPath: record.path + "/.ssh"), withIntermediateDirectories: true)
+        try write(key, ".ssh/other", in: record.folder)
+
+        let held = try await manager.changes(record.id, run: nil)
+        #expect(Set(held.files.keys) == ["check.swift"])
+        #expect(Dictionary(uniqueKeysWithValues: held.omitted.map { ($0.path, $0.reason) })
+            == [".ssh/other": .path, "notes.txt": .privateKey, "server.pem": .secretName, "service.json": .privateKey])
+
+        let approved: Set = ["notes.txt", "server.pem", ".ssh/other"]
+        let result = try await manager.changes(record.id, run: nil, approved: approved)
+        #expect(Set(result.files.keys) == ["check.swift", "notes.txt", "server.pem"])
+        #expect(Set(result.omitted.map(\.path)) == [".ssh/other", "service.json"])
+        let review = try ChangeRetrieval(result: result, root: repo, drafts: [:], key: record.id, position: 0, approved: approved, storage: scratch)
+        try review.apply(["notes.txt", "server.pem"], latest: result, drafts: [:])
+        #expect(try Data(contentsOf: repo.appending(path: "notes.txt")) == Data(key.utf8))
+        #expect(try Data(contentsOf: repo.appending(path: "server.pem")) == Data(key.utf8))
+    }
+
     @Test func lfsPointersNeverRestoredOrRetrieved() async throws {
         defer { try? FileManager.default.removeItem(at: scratch) }
         try await makeRepository()
