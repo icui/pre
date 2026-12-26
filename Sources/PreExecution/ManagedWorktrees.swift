@@ -422,15 +422,23 @@ extension ManagedWorktrees {
     }
 
     /// What one chat turn changed: its saved result against the state captured before it, its parent.
-    public func runChanges(_ run: ProcessRunID, in id: String) async throws -> WorktreeChanges {
+    public func runChanges(_ run: ProcessRunID, in id: String, after cursor: WorktreeChanges.Cursor? = nil) async throws -> WorktreeChanges {
         guard let record = record(id), record.uses.contains(where: { $0.run == run }) else { throw ManagedWorktreeError.unknown(id) }
         let result = "refs/pre/results/\(run)"
         let base = try await git.text(["rev-parse", "--verify", result + "^"], in: checkout)
         let tree = try await git.text(["rev-parse", "--verify", result + "^{tree}"], in: checkout)
-        return try await GitBaselines.changes(from: base, to: tree, in: checkout, git: git)
+        return try await GitBaselines.changesBatch(from: base, to: tree, after: cursor, in: checkout, git: git)
     }
 
     public func changes(_ id: String, run: ProcessRunID?) async throws -> WorktreeChanges {
+        guard let all = try await WorktreeChanges.collect({ try await changesBatch(id, run: run, after: $0) }) else {
+            throw GitBaselineError.refused("The synced copy changed. Try again.")
+        }
+        return all
+    }
+
+    /// Later batches read the tree the first one captured, whatever was edited since.
+    public func changesBatch(_ id: String, run: ProcessRunID?, after cursor: WorktreeChanges.Cursor?) async throws -> WorktreeChanges {
         guard let record = record(id), let lease = WorktreeLease.take(on: record.state) else {
             throw ManagedWorktreeError.unknown(id)
         }
@@ -444,10 +452,12 @@ extension ManagedWorktrees {
             }
             base = approved.value
             tree = try await git.text(["rev-parse", "--verify", "refs/pre/results/\(run)^{tree}"], in: checkout)
+        } else if let cursor {
+            tree = cursor.revision.value
         } else {
             tree = try await GitBaselines.workingTree(at: record.path, head: await head(of: record), untracked: .all, git: git)
         }
-        return try await GitBaselines.changes(from: base, to: tree, in: checkout, git: git)
+        return try await GitBaselines.changesBatch(from: base, to: tree, after: cursor, in: checkout, git: git)
     }
 }
 
@@ -480,31 +490,57 @@ extension GitBaselines {
     }
 
     public static func changes(from base: String, to tree: String, in checkout: String, git: GitRunner, limitingTo paths: Set<String>? = nil) async throws -> WorktreeChanges {
+        guard let all = try await WorktreeChanges.collect({
+            try await changesBatch(from: base, to: tree, after: $0, in: checkout, git: git, limitingTo: paths)
+        }) else { throw GitBaselineError.refused("The synced copy changed. Try again.") }
+        return all
+    }
+
+    /// The changed files from `cursor` on, up to one reply's worth of contents.
+    public static func changesBatch(from base: String, to tree: String, after cursor: WorktreeChanges.Cursor?, in checkout: String,
+                                    git: GitRunner, limitingTo paths: Set<String>? = nil) async throws -> WorktreeChanges {
         var result = WorktreeChanges(baseline: base, revision: tree)
-        var remaining = 1_500_000
         let pairs = try await filePairs(from: base, to: tree, in: checkout, git: git)
             .filter { paths?.contains($0.path) ?? true }
-        let candidates = pairs.filter { $0.regular && WorktreeChanges.allowed($0.path) }
+        let start = cursor?.index ?? 0
+        guard (0...pairs.count).contains(start) else { throw GitBaselineError.refused("The synced copy changed. Try again.") }
+        let candidates = pairs[start...].filter { $0.regular && WorktreeChanges.allowed($0.path) }
         let hashes = Set(candidates.flatMap(\.hashes).filter { !$0.allSatisfy { $0 == "0" } })
         let sizes = try await blobSizes(hashes, in: checkout, git: git)
+        var fileCount = cursor?.files ?? 0
+        var total = cursor?.bytes ?? 0
+        var batch = 0
         var blobs: [String: Data] = [:]
-        for (index, pair) in pairs.enumerated() {
-            guard pair.regular, WorktreeChanges.allowed(pair.path),
-                  result.files.count < 500 else { result.omittedPaths.append(pair.path); continue }
-            var versions = [Data?]()
+        for index in start..<pairs.count {
+            let pair = pairs[index]
+            func omit(_ reason: WorktreeChanges.Omission.Reason) { result.omitted.append(.init(path: pair.path, reason: reason)) }
+            guard WorktreeChanges.allowed(pair.path) else { omit(.path); continue }
+            guard pair.regular else { omit(.link); continue }
+            let counts = pair.hashes.map { sizes[$0] ?? 0 }
+            let bytes = counts.reduce(0, +)
+            guard counts.allSatisfy({ $0 <= WorktreeChanges.maxFileBytes }) else { omit(.tooLarge); continue }
+            guard fileCount < WorktreeChanges.maxFiles, total + bytes <= WorktreeChanges.maxTotalBytes else { omit(.overLimit); continue }
+            if batch > 0, batch + bytes > WorktreeChanges.maxBatchBytes {
+                result.next = .init(revision: try CommitID(tree), index: index, files: fileCount, bytes: total)
+                break
+            }
+            var versions: [Data?] = []
+            var problem: WorktreeChanges.Omission.Reason?
             for hash in pair.hashes {
                 if hash.allSatisfy({ $0 == "0" }) { versions.append(nil); continue }
-                guard let count = sizes[hash], count <= remaining else { break }
                 if blobs[hash] == nil {
-                    blobs = try await readBlobs(pairs[index...], sizes: sizes, remaining: remaining, in: checkout, git: git)
+                    blobs = try await readBlobs(pairs[index...], sizes: sizes, in: checkout, git: git)
                 }
-                guard let data = blobs[hash] else { break }
-                guard !isLFSPointer(data), !data.contains(0), let text = String(data: data, encoding: .utf8),
-                      !text.contains("PRIVATE KEY-----") else { break }
-                remaining -= data.count
+                guard let data = blobs[hash] else { throw GitBaselineError.refused("Incomplete Git batch response.") }
+                if isLFSPointer(data) { problem = .lfs; break }
+                guard !data.contains(0), let text = String(data: data, encoding: .utf8) else { problem = .binary; break }
+                if text.contains("PRIVATE KEY-----") { problem = .privateKey; break }
                 versions.append(data)
             }
-            guard versions.count == 2 else { result.omittedPaths.append(pair.path); continue }
+            if let problem { omit(problem); continue }
+            fileCount += 1
+            total += bytes
+            batch += bytes
             result.files[pair.path] = .init(before: versions[0], after: versions[1],
                                             beforeExecutable: pair.modes[0] == "100755", afterExecutable: pair.modes[1] == "100755")
         }
@@ -522,21 +558,21 @@ extension GitBaselines {
             guard fields.count == 3, fields[1] == "blob", let size = Int(fields[2]), size >= 0 else {
                 throw GitBaselineError.refused("Couldn’t check Git blob sizes.")
             }
-            if size <= 512 * 1024 { sizes[String(fields[0])] = size }
+            sizes[String(fields[0])] = size
         }
         return sizes
     }
 
     /// Bound each read even when many binary files are rejected after inspection.
-    private static func readBlobs(_ pairs: ArraySlice<FilePair>, sizes: [String: Int], remaining: Int,
+    private static func readBlobs(_ pairs: ArraySlice<FilePair>, sizes: [String: Int],
                                   in checkout: String, git: GitRunner) async throws -> [String: Data] {
         var hashes = Set<String>()
         var bytes = 0
         for pair in pairs {
             for hash in pair.hashes {
-                if let size = sizes[hash], size <= remaining, hashes.insert(hash).inserted { bytes += size }
+                if let size = sizes[hash], size <= WorktreeChanges.maxFileBytes, hashes.insert(hash).inserted { bytes += size }
             }
-            if bytes >= 1_500_000 || hashes.count >= 1000 { break }
+            if bytes >= WorktreeChanges.maxBatchBytes || hashes.count >= 1000 { break }
         }
         let query = Data((hashes.joined(separator: "\n") + "\n").utf8)
         let output = try await git.data(["cat-file", "--batch"], in: checkout, stdin: query)
