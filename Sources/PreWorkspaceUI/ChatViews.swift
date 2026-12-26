@@ -322,9 +322,9 @@ public struct ChatComposerLayout: Layout {
 }
 
 
-private extension View {
-    func chatCardSurface() -> some View {
-        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+public extension View {
+    func chatCardSurface(cornerRadius: CGFloat = 8) -> some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         return background(shape.fill(.fill.quaternary))
             .overlay(shape.strokeBorder(.separator.opacity(0.7), lineWidth: 0.5))
     }

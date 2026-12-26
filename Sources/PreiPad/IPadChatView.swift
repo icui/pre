@@ -6,38 +6,42 @@ import SwiftUI
 
 struct IPadChat: View {
     @EnvironmentObject private var model: IPadModel
+    @ObservedObject private var modelStore = AgentModelStore.shared
     let id: String
     @State private var expanded: Set<UUID> = []
+    @State private var choosingModel = false
     @State private var choosingProfile = false
+
+    private static let rowHeight: CGFloat = 34
 
     var body: some View {
         if let session = model.chats.session(id) {
+            let host = model.chatHost(session)
             VStack(spacing: 0) {
                 ScrollViewReader { proxy in
                     ScrollView {
                         VStack(alignment: .leading, spacing: 14) {
                             if session.messages.isEmpty {
-                                Text(session.provider.displayName).font(.headline)
-                                Text(session.permission.summary(on: session.provider, codexSandbox: .workspaceWrite))
-                                    .foregroundStyle(.secondary)
+                                emptyState(session, host: host)
                             }
                             chatTranscript(session, expanded: $expanded) { IPadChatText(content: .plain($0)) } reply: {
                                 IPadChatReply(text: $0)
                             } images: { _ in EmptyView() } attachments: { message in
-                                ForEach(message.attachments) { Label($0.title, systemImage: "paperclip").font(.caption) }
+                                messageAttachments(message)
                             } after: { item in
-                                ForEach(session.reviews.filter { review in item.messageIDs.contains { $0 == review.afterMessageID } }) {
-                                    IPadRunReviewCard(review: $0, session: session)
-                                }
+                                itemReviews(item, in: session)
                             }
-                            if session.isRunning { status }
-                            if session.run.lastFailure?.kind == .missingLogin, !session.isRunning, let host = model.chatHost(session) {
-                                HStack {
+                            if session.isRunning { status(hostName: host?.name ?? session.place?.host.displayName ?? "the host", session: session) }
+                            if session.run.lastFailure?.kind == .missingLogin, !session.isRunning, let host {
+                                HStack(spacing: 8) {
                                     Label("\(session.provider.displayName) can’t sign in on \(host.name)",
                                           systemImage: "person.crop.circle.badge.exclamationmark")
                                     Spacer()
                                     Button("Open Terminal") { model.newHostTerminal(on: host) }
-                                }.font(.callout)
+                                }
+                                .font(.callout)
+                                .padding(10)
+                                .chatCardSurface()
                             }
                             chatPrompts(session, approve: { model.answer(id, $0, $1) }) { request, response in
                                 guard model.remoteChats[id]?.run.connection != nil,
@@ -47,10 +51,13 @@ struct IPadChat: View {
                             }
                             .disabled(model.remoteChats[id]?.run.connection == nil)
                             chatQueue(session, sendNow: { model.advanceChat(id, force: true) }, cancel: { model.stopChat(id) })
+                            if model.loadingHostChanges.contains(id) {
+                                ChatWorkingLabel(text: "Loading changed files…")
+                            }
                             Color.clear.frame(height: 1).id("bottom")
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding()
+                        .padding(16)
                     }
                     .onChange(of: session.messages.last?.text.count, initial: true) { proxy.scrollTo("bottom", anchor: .bottom) }
                     .onChange(of: session.run.pendingApprovals.count + session.run.pendingUserInputs.count + session.queue.count + session.reviews.count) {
@@ -58,124 +65,265 @@ struct IPadChat: View {
                     }
                 }
                 Divider()
-                if let host = model.chatHost(session) {
+                if let host {
                     composer(session, host)
                 } else if session.place == nil {
-                    Text("Tasks, terminals and chats need a host. Choose one for this project.").padding()
-                    Menu("Choose Host") { IPadRunLocationMenu(isHeaded: false) }.padding(.bottom)
+                    VStack(spacing: 8) {
+                        Text("Tasks, terminals and chats need a host. Choose one for this project.")
+                            .foregroundStyle(.paneSecondary)
+                        Menu("Choose Host") { IPadRunLocationMenu(isHeaded: false) }
+                            .buttonStyle(.bordered)
+                    }
+                    .padding(16)
                 } else {
-                    Text("This chat stays on \(session.place?.host.displayName ?? "its original host"). Start a new chat to use another host.").padding()
+                    Text("This chat stays on \(session.place?.host.displayName ?? "its original host"). Start a new chat to use another host.")
+                        .foregroundStyle(.paneSecondary)
+                        .padding(16)
                 }
             }
             .onAppear { model.chats.markRead([id]) }
         }
     }
 
-    @ViewBuilder private var status: some View {
+    @ViewBuilder
+    private func messageAttachments(_ message: ChatMessage) -> some View {
+        if !message.attachments.isEmpty {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(message.attachments) {
+                        ChatCompactAttachmentPill(attachment: $0)
+                    }
+                }
+            }
+            .defaultScrollAnchor(.trailing)
+        }
+    }
+
+    @ViewBuilder
+    private func itemReviews(_ item: ChatTranscriptItem, in session: ChatSession) -> some View {
+        let matching = session.reviews.filter { review in
+            item.messageIDs.contains { $0 == review.afterMessageID }
+        }
+        ForEach(matching) { review in
+            IPadRunReviewCard(review: review, session: session)
+        }
+    }
+
+    private func emptyState(_ session: ChatSession, host: ExecutionHostProfile?) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ChatEmptyStateHeader(
+                provider: session.provider,
+                permission: session.permission,
+                interactiveApprovals: true,
+                codexSandbox: .workspaceWrite,
+                hostName: host?.name ?? session.place?.host.displayName
+            )
+            if let hostName = host?.name ?? session.place?.host.displayName {
+                Text("It uses the CLI and account set up on \(hostName). Your saved files are sent before each message.")
+                    .foregroundStyle(.paneSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func status(hostName: String, session: ChatSession) -> some View {
         switch model.remoteChats[id]?.run.state {
-        case .waiting(let problem), .stopped(let problem):
-            Text(problem)
-            Button("Retry") { model.remoteChats[id]?.run.retry() }
-        case .attached: Text("Working…").foregroundStyle(.secondary)
-        default: ProgressView("Connecting…")
+        case nil where model.remoteChats[id] == nil:
+            ChatWorkingLabel(text: "Sending to \(hostName)…")
+        case .connecting, .waiting:
+            ChatWorkingLabel(text: "Reconnecting to \(hostName)… The reply goes on there.")
+        case .stopped(let problem):
+            HStack(spacing: 8) {
+                Label("Can’t follow the reply on \(hostName). \(problem)", systemImage: "exclamationmark.triangle")
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer()
+                Button("Retry") { model.remoteChats[id]?.run.retry() }
+            }
+            .font(.callout)
+            .padding(10)
+            .chatCardSurface()
+        default:
+            if session.streamingMessageID == nil {
+                ChatWorkingLabel(text: "Working…")
+            }
         }
     }
 
     private func composer(_ session: ChatSession, _ host: ExecutionHostProfile) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Label(host.name, systemImage: "server.rack")
-                Spacer()
-                profileMenu(host)
-            }.font(.callout)
+        let profileName = model.chatProfileName(for: host)
+        let refreshKey = "\(choosingModel)|\(host.id.uuidString)|\(profileName ?? "")|\(session.provider.rawValue)"
+        return VStack(alignment: .leading, spacing: 8) {
             if !session.pinnedContext.isEmpty {
-                ScrollView(.horizontal) {
-                    HStack {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
                         ForEach(session.pinnedContext) { pin in
-                            Button(pin.attachment.title, systemImage: "xmark.circle") {
+                            ChatCompactAttachmentPill(attachment: pin.attachment) {
                                 update { $0.pinnedContext.removeAll { $0.id == pin.id } }
                             }
                         }
                     }
                 }
             }
-            ChatComposerLayout(geometry: ChatComposerGeometry(rowHeight: 38)) {
-                Menu {
-                    Section("Pin an open file") {
-                        ForEach(model.buffers.keys.sorted(by: { $0.path < $1.path }), id: \.self) { url in
-                            if let path = model.relativePath(for: url), let buffer = model.buffers[url] {
-                                Button(path) {
-                                    let file = ChatAttachment(kind: .file, title: url.lastPathComponent,
-                                        text: ChatAttachment.bounded(buffer.text), path: path)
-                                    update {
-                                        $0.pinnedContext.removeAll { $0.attachment.path == path }
-                                        $0.pinnedContext.append(PinnedChatContext(attachment: file, source: nil))
-                                    }
-                                }
-                            }
-                        }
-                        if !model.buffers.keys.contains(where: { model.relativePath(for: $0) != nil }) { Text("Open a project file to pin it here.") }
-                    }
-                } label: { Image(systemName: "paperclip") }
-                .accessibilityLabel("Pin Context")
+            ChatComposerLayout(geometry: ChatComposerGeometry(rowHeight: Self.rowHeight)) {
+                addContextButton
                 IPadChatField(text: Binding(get: { model.chatText[id] ?? "" }, set: { model.chatText[id] = $0 })) {
                     model.sendChat(id)
                 }
                 .overlay(alignment: .topLeading) {
                     if (model.chatText[id] ?? "").isEmpty {
                         Text(session.isRunning ? "Queue a follow-up" : "Message")
-                            .foregroundStyle(.tertiary).allowsHitTesting(false).accessibilityHidden(true)
+                            .foregroundStyle(.paneTertiary).allowsHitTesting(false).accessibilityHidden(true)
                     }
                 }
-                options(session)
-                HStack {
-                    if session.isRunning { Button("Stop", systemImage: "stop.fill") { model.stopChat(id) } }
-                    Button("Send", systemImage: "arrow.up.circle.fill") { model.sendChat(id) }
-                        .disabled((model.chatText[id] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                }.labelStyle(.iconOnly).font(.title2)
+                composerPickers(session, host: host, profileName: profileName)
+                composerSendActions(session)
             }
-        }.padding(12)
+        }
+        .padding(12)
+        .task(id: refreshKey) {
+            model.refreshHostModels(for: session, allProviders: choosingModel && session.canChangeProvider)
+        }
+        .sheet(isPresented: $choosingProfile) {
+            HostProfilePicker(host: host)
+                .presentationDetents([.medium, .large])
+        }
     }
 
-    private func options(_ session: ChatSession) -> some View {
+    private var addContextButton: some View {
         Menu {
-            Menu("Agent") {
-                ForEach(ChatProvider.allCases.filter { $0.agentProvider != nil }, id: \.self) { provider in
-                    Button(provider.displayName) { update { _ = $0.select(provider: provider) } }
-                }
-            }.disabled(!session.canChangeProvider)
-            Menu("Model") {
-                Button("Default") { update { $0.model = nil } }
-                ForEach(session.provider.descriptor.builtInModels.filter { !$0.isDefault }) { option in
-                    Button(option.displayName) { update { $0.model = option.value } }
-                }
-            }
-            Section("Mode") {
-                ForEach(AgentPermissionLevel.allCases) { mode in
-                    Button(mode.displayName, systemImage: mode.symbolName) {
-                        update { $0.permission = mode; $0.sessionGrants.removeAll() }
+            Section("Pin an open file") {
+                ForEach(model.buffers.keys.sorted(by: { $0.path < $1.path }), id: \.self) { url in
+                    if let path = model.relativePath(for: url), let buffer = model.buffers[url] {
+                        Button(path) {
+                            let file = ChatAttachment(kind: .file, title: url.lastPathComponent,
+                                text: ChatAttachment.bounded(buffer.text), path: path)
+                            update {
+                                $0.pinnedContext.removeAll { $0.attachment.path == path }
+                                $0.pinnedContext.append(PinnedChatContext(attachment: file, source: nil))
+                            }
+                        }
                     }
+                }
+                if !model.buffers.keys.contains(where: { model.relativePath(for: $0) != nil }) {
+                    Text("Open a project file to pin it here.")
                 }
             }
         } label: {
-            Text("\(session.model ?? session.provider.shortName) · \(session.permission.displayName)").lineLimit(1)
+            Image(systemName: "plus.circle")
+                .font(.title3)
+        }
+        .foregroundStyle(.secondary)
+        .accessibilityLabel("Add Context")
+    }
+
+    private func composerPickers(_ session: ChatSession, host: ExecutionHostProfile, profileName: String?) -> some View {
+        let resolved = model.chatModel(session)
+        let scope = model.chatModelScope(session)
+        return HStack(alignment: .center, spacing: 8) {
+            Button {
+                choosingModel.toggle()
+            } label: {
+                ZStack(alignment: .trailing) {
+                    ForEach(ChatModelLabel.labels(resolved.option, session.provider), id: \.self) {
+                        Text($0).lineLimit(1).hidden()
+                    }
+                    Text(ChatModelLabel.label(resolved.option, resolved.effort, session.provider))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+            }
+            .buttonStyle(.plain)
+            .fixedSize(horizontal: false, vertical: true)
+            .layoutPriority(-1)
+            .accessibilityLabel("Model: \(resolved.option.displayName), effort \(AgentModelOption.effortLabel(resolved.effort))")
+            .popover(isPresented: $choosingModel, arrowEdge: .top) {
+                ChatModelPopover(
+                    session: session,
+                    scope: scope,
+                    current: resolved.option,
+                    effort: resolved.effort,
+                    store: modelStore,
+                    onSelectModel: { provider, chosen in
+                        update { s in
+                            _ = s.select(provider: provider)
+                            s.model = provider.agentProvider == nil ? nil : chosen.value
+                            if let effort = model.chatModel(s).effort, !chosen.effortLevels.contains(effort) {
+                                s.effort = AgentModelOption.defaultValue
+                            }
+                        }
+                    },
+                    onSelectEffort: { level in
+                        update { $0.effort = level ?? AgentModelOption.defaultValue }
+                    }
+                )
+            }
+            Label(host.name, systemImage: "server.rack")
+                .font(.caption)
+                .foregroundStyle(.paneSecondary)
+                .lineLimit(1)
+                .fixedSize()
+                .accessibilityLabel("Runs on \(host.name)")
+            Button {
+                choosingProfile = true
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "person.crop.circle")
+                    if let profileName {
+                        Text(profileName).lineLimit(1)
+                    }
+                }
+                .font(.caption)
+                .foregroundStyle(.paneSecondary)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 3)
+                .background(.quaternary, in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .fixedSize()
+            .accessibilityLabel("Host Profile: \(profileName ?? "Default Profile")")
+            ChatPermissionMenu(
+                permission: session.permission,
+                provider: session.provider,
+                codexSandbox: .workspaceWrite,
+                onSelect: { level in
+                    update {
+                        if $0.permission != level {
+                            $0.permission = level
+                            $0.sessionGrants.removeAll()
+                        }
+                    }
+                }
+            )
+        }
+    }
+
+    private func composerSendActions(_ session: ChatSession) -> some View {
+        HStack(alignment: .center, spacing: 8) {
+            if session.isRunning {
+                Button {
+                    model.stopChat(id)
+                } label: {
+                    Image(systemName: "stop.circle.fill").font(.title2)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Stop")
+            }
+            Button {
+                model.sendChat(id)
+            } label: {
+                Image(systemName: "arrow.up.circle.fill").font(.title2)
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.tint)
+            .disabled((model.chatText[id] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            .accessibilityLabel(session.isRunning ? "Queue follow-up" : "Send")
         }
     }
 
     private func update(_ change: (inout ChatSession) -> Void) {
         model.chats.update(id, change)
         model.saveChats()
-    }
-
-    private func profileMenu(_ host: ExecutionHostProfile) -> some View {
-        let name = model.chatBindings.profileName(for: model.workspace?.root, hostID: host.id)
-        return Button(name ?? "Default Profile", systemImage: "person.crop.circle") {
-            choosingProfile = true
-        }
-        .sheet(isPresented: $choosingProfile) {
-            HostProfilePicker(host: host)
-                .presentationDetents([.medium, .large])
-        }
     }
 }
 

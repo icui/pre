@@ -286,12 +286,12 @@ public final class ServerOwner {
             case .importSnapshot, .startChat, .chatInput: connection.lastTransfer = nil
             default: break
             }
-            if let workspace = connection.workspace, request.op.isGitOperation {
-                // Git work suspends; replies to later requests may arrive first.
+            if let workspace = connection.workspace, request.op.isAsyncOperation {
+                // Async work suspends; replies to later requests may arrive first.
                 pendingWork += 1
                 Task { [weak self] in
                     guard let self else { return }
-                    let reply = await Self.reply { try await self.handleGit(request.op, in: workspace, on: connection) }
+                    let reply = await Self.reply { try await self.handleAsync(request.op, in: workspace, on: connection) }
                     self.pendingWork -= 1
                     self.respond(request, reply, to: connection)
                 }
@@ -319,7 +319,7 @@ public final class ServerOwner {
         catch { return .failure(reason: .invalidRequest(message: String(describing: error))) }
     }
 
-    private func handleGit(_ op: ServerRequest.Operation, in workspace: Identity<Workspace>, on connection: Connection) async throws -> ServerMessage.Reply {
+    private func handleAsync(_ op: ServerRequest.Operation, in workspace: Identity<Workspace>, on connection: Connection) async throws -> ServerMessage.Reply {
         switch op {
         case .beginClone(let source):
             connection.clone = try await Task.detached { try HostClone().export(source) }.value
@@ -371,6 +371,14 @@ public final class ServerOwner {
             return .worktreeChanges(try await store.runChanges(run, in: id, after: cursor, workspace))
         case .worktrees:
             return .worktrees(list: try await store.worktrees(workspace))
+        case .agentModels(let rawProvider, let executable, let profile):
+            guard let provider = AgentProvider(rawValue: rawProvider) else {
+                throw ServerFailure.invalidRequest(message: "Unknown agent provider: \(rawProvider)")
+            }
+            let environment = await resolvedHostEnvironment()
+            let models = try await chats.agentModels(provider: provider, executable: executable,
+                                                     profileName: profile, environment: environment)
+            return .agentModels(data: try models.map { try JSONEncoder().encode($0) })
         case .removeWorktree(let id, let discardingChanges):
             try await store.remove(id, discardingChanges: discardingChanges, in: workspace)
             forgetCheckout(id)
@@ -464,7 +472,7 @@ public final class ServerOwner {
             chats.close(session: session, in: workspace)
             return .ok
         case .beginClone, .haves, .checkFolder, .importSnapshot, .syncedFolder, .syncFolder, .moveSyncedFolder, .start,
-             .startTerminal, .startChat, .worktrees, .reviewWorktree, .chatChanges, .removeWorktree:
+             .startTerminal, .startChat, .agentModels, .worktrees, .reviewWorktree, .chatChanges, .removeWorktree:
             throw ServerFailure.invalidRequest(message: "not a synchronous operation")
         case .runs:
             return .runs(list: runs.values.filter { $0.worktree.workspace == workspace }
@@ -950,11 +958,11 @@ extension ServerRequest.Operation {
         }
     }
 
-    /// Operations that run Git and reply asynchronously.
-    var isGitOperation: Bool {
+    /// Operations that run asynchronously (Git, process starts, and CLI probes).
+    var isAsyncOperation: Bool {
         switch self {
         case .beginClone, .haves, .checkFolder, .importSnapshot, .syncedFolder, .syncFolder, .moveSyncedFolder, .start, .startChat, .startTerminal,
-             .worktrees, .reviewWorktree, .chatChanges, .removeWorktree: true
+             .agentModels, .worktrees, .reviewWorktree, .chatChanges, .removeWorktree: true
         default: false
         }
     }

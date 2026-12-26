@@ -345,13 +345,15 @@ extension WorkspaceWindowModel {
     /// The model and effort the next message in a chat uses, as the picker shows them:
     /// the chat's choice, else the workspace setting, else the CLI default.
     func chatModel(_ session: ChatSession) -> (option: AgentModelOption, effort: String?) {
+        let scope = chatModelScope(session)
         guard session.provider.agentProvider != nil else {
-            return (AgentModelStore.shared.models(for: session.provider).first ?? AgentModelOption(value: AgentModelOption.defaultValue,
-                                                                                                    displayName: session.provider.shortName), nil)
+            return (AgentModelStore.shared.models(for: session.provider, scope: scope).first
+                    ?? AgentModelOption(value: AgentModelOption.defaultValue,
+                                        displayName: session.provider.shortName), nil)
         }
         let model = AgentModelChoice.resolve(chat: session.model, setting: modelSetting(session.provider))
         let effort = AgentModelChoice.resolve(chat: session.effort, setting: effortSetting(session.provider))
-        return (AgentModelChoice.option(for: model, in: AgentModelStore.shared.models(for: session.provider)), effort)
+        return (AgentModelChoice.option(for: model, in: AgentModelStore.shared.models(for: session.provider, scope: scope)), effort)
     }
 
     /// Launched with `-PreAgentFixturesOnly YES` (scripts/open-fixture-app.sh), chats may run only
@@ -892,8 +894,15 @@ extension WorkspaceWindowModel {
                 if remote == nil { break }
                 continue
             }
-            // Another computer's CLI may offer other models than the one here.
-            if remote == nil, case let .modelsReported(models) = event { AgentModelStore.shared.update(models, for: provider) }
+            // Record reported models under this Mac's catalog or the remote host/profile's catalog.
+            if case let .modelsReported(models) = event {
+                if let remote {
+                    AgentModelStore.shared.update(models, for: provider,
+                                                  scope: .host(remote.run.record.hostID, profile: account.profileName))
+                } else {
+                    AgentModelStore.shared.update(models, for: provider)
+                }
+            }
             if case let .rateLimitsReported(snapshot) = event { AgentUsageStore.shared.record(snapshot, account: account) }
             if case let .fileEdited(edits) = event { runStarts[id]?.reported.formUnion(edits.map(\.path)) }
             var deliveredEvent = remote == nil ? event : hostFailure(event, in: id)
@@ -1933,14 +1942,13 @@ struct ChatView: View {
 
     private func emptyState(_ session: ChatSession) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("\(session.provider.displayName) · \(session.permission.displayName)").font(.headline)
-            Text(Self.providerDescription(session.provider,
-                                          permission: session.permission,
-                                          interactiveApprovals: window.settings.bool(for: .agentClaudeInteractiveApprovals),
-                                          codexSandbox: window.configuredCodexSandbox,
-                                          host: window.chatPlace(session).host == .thisMac ? nil : window.chatPlace(session).host.displayName))
-                .foregroundStyle(.paneSecondary)
-                .fixedSize(horizontal: false, vertical: true)
+            ChatEmptyStateHeader(
+                provider: session.provider,
+                permission: session.permission,
+                interactiveApprovals: window.settings.bool(for: .agentClaudeInteractiveApprovals),
+                codexSandbox: window.configuredCodexSandbox,
+                hostName: window.chatPlace(session).host == .thisMac ? nil : window.chatPlace(session).host.displayName
+            )
             if window.mainFolder == nil, let prompt = session.provider.descriptor.openFolderPrompt {
                 Text(prompt).foregroundStyle(.paneSecondary)
             } else if case .remote(_, let host) = window.chatPlace(session).host {
@@ -2165,7 +2173,27 @@ struct ChatView: View {
                        height: max(1, modelAnchor.frozen.size.height))
                 .popover(isPresented: $composer.choosingModel, arrowEdge: .top) {
                     if let session {
-                        ChatModelPopover(window: window, chatID: chatID, session: session, store: AgentModelStore.shared)
+                        let resolved = window.chatModel(session)
+                        ChatModelPopover(
+                            session: session,
+                            scope: window.chatModelScope(session),
+                            current: resolved.option,
+                            effort: resolved.effort,
+                            store: AgentModelStore.shared,
+                            onSelectModel: { provider, model in
+                                window.chats.update(chatID) { s in
+                                    s.select(provider: provider)
+                                    s.model = provider.agentProvider == nil ? nil : model.value
+                                    // Keep the effort only if the new model supports it.
+                                    if let effort = window.chatModel(s).effort, !model.effortLevels.contains(effort) {
+                                        s.effort = AgentModelOption.defaultValue
+                                    }
+                                }
+                            },
+                            onSelectEffort: { level in
+                                window.chats.update(chatID) { $0.effort = level ?? AgentModelOption.defaultValue }
+                            }
+                        )
                     }
                 }
                 .padding(.trailing, modelAnchor.frozen.trailingInset)
@@ -2261,41 +2289,26 @@ struct ChatView: View {
     }
 
     /// The permission level for the next message.
+    @ViewBuilder
     private var permissionMenu: some View {
-        Menu {
-            if let session {
-                ForEach(AgentPermissionLevel.allCases) { level in
-                    Button {
-                        window.chats.update(chatID) {
-                            if $0.permission != level {
-                                $0.permission = level
-                                $0.sessionGrants.removeAll()
-                            }
+        if let session {
+            ChatPermissionMenu(
+                permission: session.permission,
+                provider: session.provider,
+                codexSandbox: window.configuredCodexSandbox,
+                onSelect: { level in
+                    window.chats.update(chatID) {
+                        if $0.permission != level {
+                            $0.permission = level
+                            $0.sessionGrants.removeAll()
                         }
-                    } label: {
-                        if session.permission == level {
-                            Label(level.displayName, systemImage: "checkmark")
-                        } else {
-                            Text(level.displayName)
-                        }
-                        Text(level.summary(on: session.provider, codexSandbox: window.configuredCodexSandbox))
                     }
+                },
+                onOpenSettings: {
+                    window.showSettings(focusKey: SettingKey.agentPermissionLevel.rawValue)
                 }
-                Divider()
-                Button("Permission Settings…") { window.showSettings(focusKey: SettingKey.agentPermissionLevel.rawValue) }
-            }
-        } label: {
-            HStack(spacing: 4) {
-                if let symbol = session?.permission.symbolName {
-                    Image(systemName: symbol)
-                }
-                Text(session?.permission.shortName ?? "")
-            }
+            )
         }
-        .menuStyle(.borderlessButton)
-        .fixedSize()
-        .help("Permission: \(session.map { "\($0.permission.displayName) — \($0.permission.summary(on: $0.provider, codexSandbox: window.configuredCodexSandbox))" } ?? "")")
-        .accessibilityLabel("Permission")
     }
 }
 
@@ -2466,7 +2479,7 @@ private struct RunReviewCard: View {
 
     private func reviewButtonLabel(_ selection: (provider: ChatProvider, model: AgentModelOption)?) -> String {
         guard let selection else { return "Review" }
-        let modelLabel = ChatModelPicker.label(selection.model, nil, selection.provider)
+        let modelLabel = ChatModelLabel.label(selection.model, nil, selection.provider)
         return "Review · \(modelLabel)"
     }
 
@@ -3296,144 +3309,23 @@ struct UnavailableChatAdapter: ChatAdapter {
     }
 }
 
-/// Remembers the models each agent CLI last reported, so the picker lists what the installed
-/// tool offers. Until a first run reports them, Claude's aliases stand in.
-@MainActor
-final class AgentModelStore: ObservableObject {
-    static let shared = AgentModelStore()
-    @Published private var catalogs: [ChatProvider: [AgentModelOption]] = [:]
-
-    @Published private var hidden: [ChatProvider: Set<String>] = [:]
-    /// Sticky toggle in the Review split button's menu: when on, runs the review inline and sends
-    /// findings back to the origin chat instead of opening a separate Plan chat.
-    @Published var reviewInAutoSendBack: Bool {
-        didSet { UserDefaults.standard.set(reviewInAutoSendBack, forKey: Self.reviewInAutoKey) }
-    }
-    /// Sticky toggle in the Review split button's menu: when on, an inline auto-review's command
-    /// approval requests are allowed automatically; edits and other tools still wait on the card.
-    @Published var reviewInAutoApproveCommands: Bool {
-        didSet { UserDefaults.standard.set(reviewInAutoApproveCommands, forKey: Self.reviewInAutoApproveCommandsKey) }
-    }
-    struct ReviewModelChoice: Codable, Equatable, Sendable {
-        var provider: ChatProvider
-        var model: String
-    }
-
-    /// Up to the two most recently used selections for the Review split button, most recent first.
-    @Published var reviewInRecent: [ReviewModelChoice] {
-        didSet {
-            if let data = try? JSONEncoder().encode(reviewInRecent) {
-                UserDefaults.standard.set(data, forKey: Self.reviewInRecentKey)
-            }
-        }
-    }
-
-    private static let reviewInAutoKey = "PreReviewInAutoSendBack"
-    private static let reviewInAutoApproveCommandsKey = "PreReviewInAutoApproveCommands"
-    private static let reviewInRecentKey = "PreReviewInRecentModels"
-
-    func setReviewInSelection(provider: ChatProvider, model: String) {
-        let choice = ReviewModelChoice(provider: provider, model: model)
-        let updated = Array(([choice] + reviewInRecent.filter { $0 != choice }).prefix(2))
-        guard updated != reviewInRecent else { return }
-        reviewInRecent = updated
-    }
-
-    /// Resolves the Review button's provider/model against visible catalog entries.
-    /// Respects an explicit card override; otherwise returns the most recent of the last two
-    /// saved review models that differs from `avoiding`, or `nil` until the user picks one.
-    func reviewInSelection(avoiding: ReviewModelChoice? = nil,
-                           explicit: ReviewModelChoice? = nil) -> (provider: ChatProvider, model: AgentModelOption)? {
-        let providers: [ChatProvider] = [.claude, .codex, .antigravity]
-
-        func visibleMatch(for choice: ReviewModelChoice) -> (provider: ChatProvider, model: AgentModelOption)? {
-            guard providers.contains(choice.provider) else { return nil }
-            let visible = models(for: choice.provider).filter { shows($0, for: choice.provider) }
-            guard let match = visible.first(where: { $0.value == choice.model }) else { return nil }
-            return (choice.provider, match)
-        }
-
-        if let explicit, let match = visibleMatch(for: explicit) {
-            return match
-        }
-
-        for saved in reviewInRecent where saved != avoiding {
-            if let match = visibleMatch(for: saved) {
-                return match
-            }
-        }
-
-        return nil
-    }
-
-    private func saveHidden(_ values: Set<String>, for provider: ChatProvider) {
-        guard hidden[provider] != values else { return }
-        hidden[provider] = values
-        UserDefaults.standard.set(values.sorted(), forKey: "PreHiddenModels." + provider.rawValue)
-    }
-
-    func shows(_ model: AgentModelOption, for provider: ChatProvider) -> Bool {
-        hidden[provider]?.contains(model.value) != true
-    }
-
-    func setShown(_ shown: Bool, model: AgentModelOption, provider: ChatProvider) {
-        var values = hidden[provider] ?? []
-        if shown { values.remove(model.value) } else { values.insert(model.value) }
-        saveHidden(values, for: provider)
-    }
-
-    private func reconcile(_ options: [AgentModelOption], for provider: ChatProvider) {
-        if let values = hidden[provider] {
-            saveHidden(values.intersection(options.map(\.value)), for: provider)
-        }
-    }
-
-    private static func key(_ provider: ChatProvider) -> String { "PreAgentModels.\(provider.rawValue)" }
-
-    private init() {
-        reviewInAutoSendBack = UserDefaults.standard.bool(forKey: Self.reviewInAutoKey)
-        reviewInAutoApproveCommands = UserDefaults.standard.bool(forKey: Self.reviewInAutoApproveCommandsKey)
-        if let data = UserDefaults.standard.data(forKey: Self.reviewInRecentKey),
-           let decoded = try? JSONDecoder().decode([ReviewModelChoice].self, from: data) {
-            reviewInRecent = Array(decoded.prefix(2))
-        } else {
-            reviewInRecent = []
-        }
-        for provider in ChatProvider.allCases {
-            hidden[provider] = Set(UserDefaults.standard.stringArray(forKey: "PreHiddenModels." + provider.rawValue) ?? [])
-            if let data = UserDefaults.standard.data(forKey: Self.key(provider)),
-               let models = try? JSONDecoder().decode([AgentModelOption].self, from: data) {
-                catalogs[provider] = models
-            }
-        }
-    }
-
-    func models(for provider: ChatProvider) -> [AgentModelOption] {
-        catalogs[provider] ?? AgentModelOption.builtInModels(for: provider)
-    }
-
+/// Local Mac catalog refreshes on top of the shared `AgentModelStore` in `PreWorkspaceUI`.
+extension AgentModelStore {
     /// Reads `models_cache.json` from `codexHome` (the window's profile), else `CODEX_HOME`, else `~/.codex`.
     func refreshCodexCatalog(codexHome: String? = nil) async {
         let environment = await AppEnvironmentStore.shared.environment()
-        let home = (codexHome ?? environment["CODEX_HOME"]).flatMap { $0.isEmpty ? nil : $0 }
-            .map { URL(filePath: ($0 as NSString).expandingTildeInPath) }
-            ?? FileManager.default.homeDirectoryForCurrentUser.appending(path: ".codex")
-        let cache = home.appending(path: "models_cache.json")
-        let models = await Task.detached(priority: .utility) { () -> [AgentModelOption]? in
-            guard let data = try? Data(contentsOf: cache) else { return nil }
-            return AgentModelOption.decodedCodexCatalog(from: data)
-        }.value
+        let result = await AgentModelCatalogFetcher.fetchCodex(codexHome: codexHome, environment: environment)
         guard !Task.isCancelled else { return }
-        if models == nil, !FileManager.default.fileExists(atPath: cache.path) {
+        switch result {
+        case .models(let options):
+            update(options, for: .codex)
+        case .empty:
             // This account (profile) has no catalog yet: don't keep offering another account's
             // models. Hidden choices stay as they are.
-            catalogs[.codex] = nil
-            UserDefaults.standard.removeObject(forKey: Self.key(.codex))
-            return
+            clear(for: .codex)
+        case .unavailable:
+            break
         }
-        guard let models else { return }
-        let options = AgentModelOption.builtInModels(for: .codex) + models
-        update(options, for: .codex)
     }
 
     private static func binaryKey(_ provider: AgentProvider) -> String { "PreModelsBinary.\(provider.rawValue)" }
@@ -3449,11 +3341,11 @@ final class AgentModelStore: ObservableObject {
         if provider == .antigravity, profile?.arguments(for: provider).isEmpty == false { return }
         let environment = await window.agentEnvironment(for: provider, profile: profile)()
         guard !Task.isCancelled,
-              let binary = ShellEnvironment.resolveExecutable(named: window.agentExecutable(chatProvider), in: environment)?
-                .resolvingSymlinksInPath(),
-              let modified = try? FileManager.default.attributesOfItem(atPath: binary.path)[.modificationDate] as? Date
+              let stamp = AgentModelCatalogFetcher.binaryStamp(
+                  executable: window.agentExecutable(chatProvider),
+                  environment: environment
+              )
         else { return }
-        let stamp = "\(binary.path)@\(modified.timeIntervalSince1970)"
         guard UserDefaults.standard.string(forKey: Self.binaryKey(provider)) != stamp else { return }
         switch provider {
         case .claude:
@@ -3461,36 +3353,27 @@ final class AgentModelStore: ObservableObject {
             UserDefaults.standard.set(stamp, forKey: Self.binaryKey(provider))
             window.refreshAgentUsage(for: .claude, trigger: .manual)
         case .antigravity:
-            let request = ProcessRequest(executable: binary.path, arguments: ["models"],
-                                         workingDirectory: window.mainFolder ?? FileManager.default.homeDirectoryForCurrentUser,
-                                         environment: environment)
+            let executable = window.agentExecutable(chatProvider)
+            let folder = window.mainFolder ?? FileManager.default.homeDirectoryForCurrentUser
             // Not tied to the view that asked: closing the picker shouldn't drop the answer.
             Task {
-                let result = await ProcessRunner.shared.run(request, timeout: 15)
-                let models = AgentModelOption.antigravityModels(fromList: String(decoding: result.stdout, as: UTF8.self))
-                // Offline or signed out: keep the old stamp, so the next look asks again.
-                guard result.outcome.isSuccess, !models.isEmpty else { return }
-                update(models, for: .antigravity)
-                UserDefaults.standard.set(stamp, forKey: Self.binaryKey(provider))
+                if case .models(let models) = await AgentModelCatalogFetcher.fetchAntigravity(
+                    executable: executable,
+                    workingDirectory: folder,
+                    environment: environment
+                ) {
+                    update(models, for: .antigravity)
+                    UserDefaults.standard.set(stamp, forKey: Self.binaryKey(provider))
+                }
             }
         case .codex:
             break
         }
     }
-
-    func update(_ models: [AgentModelOption], for provider: ChatProvider) {
-        guard !models.isEmpty, catalogs[provider] != models else { return }
-        reconcile(models, for: provider)
-        catalogs[provider] = models
-        UserDefaults.standard.set(try? JSONEncoder().encode(models), forKey: Self.key(provider))
-    }
 }
 
-/// Responsive SwiftUI `Layout` for the chat composer: places `[+]`, the message field,
-/// model/permission pickers, and stop/send buttons on one row when wide enough, or stacks the
-/// full-width message field above the controls when narrow — preserving view identity and focus.
-/// The composer's model button ("Opus 5.5 · High"): a popover with the CLI's models and a
-/// thinking-effort slider. The choice applies from the next message on, also mid-chat.
+/// The composer's model button ("Opus 5.5 · High"): opens the shared `ChatModelPopover` with the
+/// CLI's models and a thinking-effort slider. The choice applies from the next message on, also mid-chat.
 private struct ChatModelPicker: View {
     @ObservedObject var window: WorkspaceWindowModel
     @ObservedObject var composer: ChatComposer
@@ -3502,14 +3385,15 @@ private struct ChatModelPicker: View {
 
     var body: some View {
         let current = window.chatModel(session)
+        let refreshKey = "\(composer.choosingModel)|\(window.chatPlace(session).host)|\(window.chatProfileName(session) ?? "")"
         Button(action: onToggle) {
             // Sized for the widest effort of this model, so dragging the slider changes only the
             // text and doesn't jitter the message field.
             ZStack(alignment: .trailing) {
-                ForEach(Self.labels(current.option, session.provider), id: \.self) {
+                ForEach(ChatModelLabel.labels(current.option, session.provider), id: \.self) {
                     Text($0).lineLimit(1).hidden()
                 }
-                Text(Self.label(current.option, current.effort, session.provider))
+                Text(ChatModelLabel.label(current.option, current.effort, session.provider))
                     .lineLimit(1)
                     .truncationMode(.tail)
             }
@@ -3520,7 +3404,11 @@ private struct ChatModelPicker: View {
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(composerSpace)) } action: { onFrameChange($0) }
         .help("Provider, model and thinking effort for the next message")
         .accessibilityLabel("Model: \(current.option.displayName), effort \(AgentModelOption.effortLabel(current.effort))")
-        .task(id: composer.choosingModel) {
+        .task(id: refreshKey) {
+            if window.chatPlace(session).host != .thisMac {
+                window.refreshHostModels(for: session, allProviders: composer.choosingModel && session.canChangeProvider)
+                return
+            }
             if session.provider == .codex || (composer.choosingModel && session.canChangeProvider) {
                 await store.refreshCodexCatalog(codexHome: window.agentProfile?.configFolder(for: .codex))
             }
@@ -3529,187 +3417,6 @@ private struct ChatModelPicker: View {
                 await store.refreshCatalogAfterUpdate(of: provider, using: window)
             }
         }
-    }
-}
-
-extension ChatModelPicker {
-    /// "Opus 5.5 · High"; a CLI's default model shows the provider ("Claude").
-    static func label(_ model: AgentModelOption, _ effort: String?, _ provider: ChatProvider) -> String {
-        let name = model.isDefault && provider.agentProvider != nil ? provider.shortName : model.displayName
-        return effort.map { "\(name) · \(AgentModelOption.effortLabel($0))" } ?? name
-    }
-
-    /// Every label the button can show for this model.
-    static func labels(_ model: AgentModelOption, _ provider: ChatProvider) -> [String] {
-        [label(model, nil, provider)] + model.effortLevels.map { label(model, $0, provider) }
-    }
-}
-
-private struct ChatModelPopover: View {
-    @ObservedObject var window: WorkspaceWindowModel
-    let chatID: SmartEntry.ID
-    let session: ChatSession
-    @ObservedObject var store: AgentModelStore
-
-    private final class PickerState: ObservableObject {
-        @Published var configuring = false
-        @Published var listHeight: CGFloat = 0
-        @Published var topBarHeight: CGFloat = 32
-        @Published var baseBottomBarHeight: CGFloat = 42
-        @Published var effortHeight: CGFloat = 54
-    }
-
-    @StateObject private var state = PickerState()
-
-    private static let maxPopoverHeight: CGFloat = 354
-    private static let topScrollMargin: CGFloat = 10
-
-    private var activeSession: ChatSession { window.chats.session(chatID) ?? session }
-
-    /// Every provider before the first message; afterwards only the chat's own (it keeps its session).
-    private func providers(for session: ChatSession) -> [ChatProvider] {
-        if state.configuring { return [.claude, .codex, .antigravity] }
-        guard session.canChangeProvider else { return [session.provider] }
-        return [.claude, .codex, .antigravity]
-    }
-
-    private func models(for provider: ChatProvider, session: ChatSession, current: AgentModelOption) -> [AgentModelOption] {
-        let models = store.models(for: provider)
-        if state.configuring { return models }
-        var choices = models.filter { store.shows($0, for: provider) }
-        if provider == session.provider && !choices.contains(where: { $0.id == current.id }) {
-            choices.insert(current, at: 0)
-        }
-        return choices
-    }
-
-    private func isCurrent(_ model: AgentModelOption, _ provider: ChatProvider,
-                           session: ChatSession, current: AgentModelOption) -> Bool {
-        provider == session.provider && model.value == current.value
-    }
-
-    var body: some View {
-        let session = activeSession
-        let resolved = window.chatModel(session)
-        let current = resolved.option
-        let effort = resolved.effort
-        let stops: [String?] = [nil] + current.effortLevels.map(Optional.some)
-        let visibleProviders = providers(for: session)
-        let anyModelHasEffort = visibleProviders.contains { provider in
-            models(for: provider, session: session, current: current).contains { !$0.effortLevels.isEmpty }
-        }
-        let showEffort = !state.configuring && !current.effortLevels.isEmpty
-        // Keep the popover's total height steady when switching between models with and without effort:
-        // applying maxHeight outside the safeAreaBars caps long lists to one height, and minHeight
-        // reserves the effort controls' room on short lists that mix effort and non-effort models.
-        let minPopoverHeight: CGFloat? = !state.configuring && anyModelHasEffort && !showEffort && state.listHeight > 0
-            ? min(Self.maxPopoverHeight, state.topBarHeight + Self.topScrollMargin + state.listHeight
-                  + state.baseBottomBarHeight + state.effortHeight)
-            : nil
-
-        ScrollView {
-            VStack(alignment: .leading, spacing: 2) {
-                ForEach(visibleProviders.filter { !models(for: $0, session: session, current: current).isEmpty }, id: \.self) { provider in
-                    Text(provider.displayName)
-                        .font(.headline)
-                        .padding(.top, provider == visibleProviders.first ? 0 : 8)
-                    ForEach(models(for: provider, session: session, current: current)) { model in
-                        if state.configuring {
-                            Toggle(isOn: Binding(
-                                get: { store.shows(model, for: provider) },
-                                set: { store.setShown($0, model: model, provider: provider) })) {
-                                Text(model.displayName)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                            }
-                            .toggleStyle(.switch)
-                            .controlSize(.small)
-                            .padding(.vertical, 3)
-                        } else {
-                            modelButton(model, provider: provider, session: session, current: current)
-                        }
-                    }
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 14)
-            .padding(.bottom, 10)
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { if state.listHeight != $0 { state.listHeight = $0 } }
-        }
-        .contentMargins(.top, Self.topScrollMargin, for: .scrollContent)
-        .scrollEdgeEffectStyle(.soft, for: .vertical)
-        .safeAreaBar(edge: .top, spacing: 0) {
-            Text(state.configuring ? "Model visibility" : "Choose a model")
-                .font(.headline)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 8)
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { if state.topBarHeight != $0 { state.topBarHeight = $0 } }
-        }
-        .safeAreaBar(edge: .bottom, spacing: 0) {
-            VStack(alignment: .leading, spacing: 10) {
-                if showEffort {
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack {
-                            Text("Thinking effort").font(.headline)
-                            Spacer()
-                            Text(AgentModelOption.effortLabel(effort)).foregroundStyle(.paneSecondary)
-                        }
-                        Slider(value: Binding(
-                            get: { Double(stops.firstIndex(of: effort) ?? 0) },
-                            set: { value in
-                                let level = stops[min(stops.count - 1, max(0, Int(value.rounded())))]
-                                window.chats.update(chatID) { $0.effort = level ?? AgentModelOption.defaultValue }
-                            }), in: 0...Double(stops.count - 1), step: 1) {
-                            Text("Thinking effort")
-                        } minimumValueLabel: {
-                            Text("Default").font(.caption)
-                        } maximumValueLabel: {
-                            Text(AgentModelOption.effortLabel(stops.last ?? nil)).font(.caption)
-                        }
-                        .labelsHidden()
-                    }
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height + 10 } action: { if state.effortHeight != $0 { state.effortHeight = $0 } }
-                }
-                Button(state.configuring ? "Done" : "Configure Models…") { state.configuring.toggle() }
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height + 18 } action: {
-                        if state.baseBottomBarHeight != $0 { state.baseBottomBarHeight = $0 }
-                    }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 9)
-        }
-        .frame(width: 300)
-        .frame(minHeight: minPopoverHeight, maxHeight: Self.maxPopoverHeight)
-    }
-
-    private func modelButton(_ model: AgentModelOption, provider: ChatProvider,
-                             session: ChatSession, current: AgentModelOption) -> some View {
-        Button {
-            window.chats.update(chatID) { session in
-                session.select(provider: provider)
-                session.model = provider.agentProvider == nil ? nil : model.value
-                // Keep the effort only if the new model supports it.
-                if let effort = window.chatModel(session).effort, !model.effortLevels.contains(effort) {
-                    session.effort = AgentModelOption.defaultValue
-                }
-            }
-        } label: {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Image(systemName: "checkmark").opacity(isCurrent(model, provider, session: session, current: current) ? 1 : 0)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(model.displayName)
-                    if !model.description.isEmpty {
-                        Text(model.description).font(.caption).foregroundStyle(.paneSecondary)
-                    }
-                }
-                Spacer(minLength: 0)
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(model.displayName)
-        .padding(.vertical, 3)
     }
 }
 

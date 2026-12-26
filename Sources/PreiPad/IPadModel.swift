@@ -140,6 +140,7 @@ final class IPadModel: ObservableObject {
     @Published var chatText: [String: String] = [:]
     @Published var chatBindings = HostAgentProfileBindings.load()
     @Published var chatProfiles: [UUID: [HostAgentProfile]] = [:]
+    @Published var loadingHostChanges: Set<String> = []
     var pendingChatSave: Task<Void, Never>?
     var savedChats: [String: ChatSession] = [:]
     var chatStarts: [String: Task<Void, Never>] = [:]

@@ -6,11 +6,11 @@ Ask a question about your code, or about how Pre works, without leaving the wind
 
 In a project, tap **⋯ → New Chat** or press **⌘K**. If the project has no host, tap **Choose Host**. This sets **Run On** for tasks, terminals and new chats. After its first message, a chat stays on that host.
 
-Tap the agent and mode beside the message field to choose an agent, model or permission mode. To switch accounts, tap the profile name. Pre loads profiles from the host and marks the current choice. Tap a profile to use it. This choice applies to the project on that host. Changing accounts starts a new session with recent chat history.
+Tap the model button beside the message field to choose an agent, a model from the host’s installed CLI, or a thinking effort level, or tap **Configure Models…** to show or hide models. Tap the permission menu beside it to choose the permission level for the next message. To switch accounts, tap the profile button beside the host name; Pre loads profiles from the host and marks the current choice. This choice applies to the project on that host, and changing accounts starts a new session with recent chat history.
 
 Press Return to send your message, or Shift-Return on a hardware keyboard to start a new line. Touch and hold a message or reply to select part of its text and copy it. In a table, touch and hold a cell to copy the whole cell.
 
-Open a file, return to the chat and tap the paperclip to pin a copy of its text. Tap the pin to remove it. Send another message during a reply to queue it. Use **Allow** or **Deny** when asked, or **Stop** to interrupt the reply. A second editing chat waits for the first unless you choose **Send Now**.
+Open a file, return to the chat and tap **+** beside the message field to pin a copy of its text. Tap **×** on the pill to remove it. Send another message during a reply to queue it. Use **Allow** or **Deny** when asked, or **Stop** to interrupt the reply. A second editing chat waits for the first unless you choose **Send Now**.
 
 When a reply changes files, a **Changed N files** card appears below it. Tap a file to see its diff. The edits are in the synced copy on the host: tap **Retrieve Changes…** to [bring them to this iPad](05-git.md#retrieve-changes). **Mark as Reviewed** clears the review badge in the sidebar.
 
@@ -155,7 +155,7 @@ When the agent asks for approval, the chat shows **Allow**, **Deny** and **Allow
 
 When an agent asks you a question (multiple choice, checkboxes, or free text), the chat shows a question card and the sidebar row shows a needs-you badge. Choose one or more options or type your own answer and click **Submit**, or click **Cancel** to dismiss it without answering. This works across Claude Code, Codex, and Antigravity, including at the **Plan** permission level.
 
-In the model picker, choose **Configure Models…**. Scroll through **Model visibility** and use the switch beside each Claude Code or Codex model to show or hide it across chats. **Done** stays available below the list and returns you to the picker. Hiding a model preserves the choice in chats already using it. When a vendor catalog refreshes, new models appear automatically and Pre drops visibility preferences for retired models.
+In the model picker, choose **Configure Models…**. Scroll through **Model visibility** and use the switch beside each Claude Code or Codex model to show or hide it across chats. **Done** stays available below the list and returns you to the picker. Hiding a model preserves the choice in chats already using it. When a vendor catalog refreshes, new models appear automatically.
 
 Permissions are enforced per provider:
 

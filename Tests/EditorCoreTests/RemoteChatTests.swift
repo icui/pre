@@ -243,4 +243,63 @@ import Testing
         }
         #expect(s.launches.isEmpty)
     }
+
+    @Test func agentModelsRPCReadsCodexCacheAndProbesClaudeWithoutLaunchingTwice() async throws {
+        let s = try await Setup()
+        defer { s.end() }
+        let scripts = try #require(Bundle.module.resourceURL).appending(path: "Fixtures/AgentSpike").path
+        _ = try await s.connection.saveAgentProfiles([HostAgentProfile(
+            name: "Work",
+            claudeConfigDir: "~/.claude-work",
+            codexHome: "~/.codex-work",
+            environment: ["PATH": scripts + ":/usr/bin:/bin", "FAKE_CLAUDE_LAUNCH_LOG": s.home + "/launches",
+                          "FAKE_CLAUDE_STDIN_LOG": s.home + "/stdin"]
+        )], replacing: try await s.connection.agentProfiles())
+
+        // Missing Codex models_cache.json returns an explicit empty array.
+        let emptyCodex = try await s.connection.agentModels(for: .codex, profile: "Work")
+        #expect(emptyCodex == [])
+
+        // Present Codex models_cache.json returns built-in default + parsed catalog models.
+        let codexDir = URL(fileURLWithPath: s.home + "/.codex-work", isDirectory: true)
+        try FileManager.default.createDirectory(at: codexDir, withIntermediateDirectories: true)
+        let cacheJSON = """
+        {"models":[{"slug":"gpt-6.2-sol","display_name":"GPT-6.2-Sol","description":"Fast reasoning","visibility":"list","supported_reasoning_levels":[{"effort":"low"},{"effort":"high"}]}]}
+        """
+        try Data(cacheJSON.utf8).write(to: codexDir.appending(path: "models_cache.json"))
+        let codexModels = try #require(try await s.connection.agentModels(for: .codex, profile: "Work"))
+        #expect(codexModels.map(\.value) == [AgentModelOption.defaultValue, "gpt-6.2-sol"])
+        #expect(codexModels[1].effortLevels == ["low", "high"])
+
+        // Claude zero-turn probe runs `initialize`, parses reported models, and caches by binary mtime.
+        let claudeModels = try #require(try await s.connection.agentModels(for: .claude, executable: "fake-claude-server.sh", profile: "Work"))
+        #expect(!claudeModels.isEmpty)
+        let launchesAfterFirst = s.launches.split(separator: "\n").filter { $0.hasPrefix("launch ") }.count
+        #expect(launchesAfterFirst == 1)
+
+        let claudeModelsAgain = try #require(try await s.connection.agentModels(for: .claude, executable: "fake-claude-server.sh", profile: "Work"))
+        #expect(claudeModelsAgain == claudeModels)
+        let launchesAfterSecond = s.launches.split(separator: "\n").filter { $0.hasPrefix("launch ") }.count
+        #expect(launchesAfterSecond == 1)
+
+        // Changing a profile's config folder while keeping its name invalidates the server cache.
+        _ = try await s.connection.saveAgentProfiles([HostAgentProfile(
+            name: "Work",
+            claudeConfigDir: "~/.claude-other",
+            codexHome: "~/.codex-work",
+            environment: ["PATH": scripts + ":/usr/bin:/bin", "FAKE_CLAUDE_LAUNCH_LOG": s.home + "/launches",
+                          "FAKE_CLAUDE_STDIN_LOG": s.home + "/stdin"]
+        )], replacing: try await s.connection.agentProfiles())
+        _ = try #require(try await s.connection.agentModels(for: .claude, executable: "fake-claude-server.sh", profile: "Work"))
+        let launchesAfterFolderChange = s.launches.split(separator: "\n").filter { $0.hasPrefix("launch ") }.count
+        #expect(launchesAfterFolderChange == 2)
+
+        // Executable paths with `/` and unknown profiles are refused.
+        await #expect(throws: HostConnectionError.self) {
+            _ = try await s.connection.agentModels(for: .claude, executable: "/usr/bin/claude", profile: "Work")
+        }
+        await #expect(throws: HostConnectionError.self) {
+            _ = try await s.connection.agentModels(for: .codex, profile: "Missing")
+        }
+    }
 }

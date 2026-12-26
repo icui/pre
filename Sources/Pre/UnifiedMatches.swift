@@ -1,5 +1,6 @@
 import AppKit
 import EditorCore
+import PreWorkspaceUI
 
 @MainActor
 struct UnifiedMatch: Identifiable {

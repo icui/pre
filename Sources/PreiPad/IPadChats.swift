@@ -106,6 +106,38 @@ extension IPadModel {
         return hosts?.list.hosts.first { $0.id == place.host.hostID }
     }
 
+    func chatProfileName(for host: ExecutionHostProfile) -> String? {
+        chatBindings.profileName(for: workspace?.root, hostID: host.id)
+    }
+
+    func chatModelScope(_ session: ChatSession) -> AgentModelCatalogScope {
+        guard let host = chatHost(session) else { return .local }
+        return .host(host.id, profile: chatProfileName(for: host))
+    }
+
+    func chatModel(_ session: ChatSession) -> (option: AgentModelOption, effort: String?) {
+        let scope = chatModelScope(session)
+        let model = AgentModelChoice.resolve(chat: session.model, setting: nil)
+        let effort = AgentModelChoice.resolve(chat: session.effort, setting: nil)
+        return (AgentModelChoice.option(for: model, in: AgentModelStore.shared.models(for: session.provider, scope: scope)), effort)
+    }
+
+    func refreshHostModels(for session: ChatSession, allProviders: Bool) {
+        guard let host = chatHost(session), let hosts else { return }
+        let providers: [ChatProvider] = allProviders ? [.claude, .codex, .antigravity] : [session.provider]
+        let profile = chatProfileName(for: host)
+        let workspaceID = workspace.flatMap { try? HostProjectIDs.identity(for: git?.root ?? $0.root) } ?? hosts.list.device
+        AgentModelStore.shared.refreshHostCatalogs(
+            providers: providers,
+            hostID: host.id,
+            profile: profile,
+            openConnection: {
+                try await hosts.backend.open(host, workspace: workspaceID, progress: { _ in })
+            },
+            executable: { Self.hostExecutable($0) }
+        )
+    }
+
     func sendChat(_ id: String) {
         guard let session = chats.session(id), let host = chatHost(session),
               let text = chatText[id], !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
@@ -169,7 +201,8 @@ extension IPadModel {
                 let request = ChatTurnRequest(
                     history: history, message: draft.forHost(folder: ready.root, workspace: root),
                     help: nil, resumeSessionID: chats.session(id)?.agentSessionID,
-                    model: AgentModelChoice.resolve(chat: session.model, setting: nil), effort: session.effort)
+                    model: AgentModelChoice.resolve(chat: session.model, setting: nil),
+                    effort: AgentModelChoice.resolve(chat: session.effort, setting: nil))
                 let turn = HostChatTurn(provider: provider, executable: Self.hostExecutable(provider), request: request, images: [],
                     skills: [], codexSandbox: .workspaceWrite, claudeInteractiveApprovals: true, planSession: nil)
                 let record = try await RemoteChat.start(turn, in: ready.worktree, path: ready.path,
@@ -248,6 +281,10 @@ extension IPadModel {
                                                command: Self.hostExecutable(provider),
                                                profile: chatProfiles[saved.record.hostID]?.first { $0.name == account.profileName })
                 }
+                if case .modelsReported(let models) = event {
+                    AgentModelStore.shared.update(models, for: session.provider,
+                                                  scope: .host(saved.record.hostID, profile: account.profileName))
+                }
                 if case .approvalRequested(var request) = event {
                     request.account = account
                     request.sessionID = chats.session(id)?.agentSessionID
@@ -305,9 +342,12 @@ extension IPadModel {
         let source = HostWorktreeSource(host: host, backend: hosts.backend) { project }
         let sessions = chats.sessions
         let ended = Date()
+        loadingHostChanges.insert(id)
         Task { [weak self] in
             let card = await source.review(of: record, in: session, among: sessions, ended: ended)
-            guard let self, workspace?.root == root else { return }
+            guard let self else { return }
+            loadingHostChanges.remove(id)
+            guard workspace?.root == root else { return }
             chats.update(id) { $0.addHostReview(card) }
             saveChats()
         }

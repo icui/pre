@@ -1,6 +1,7 @@
 import AppKit
 import EditorCore
 import PreHostUI
+import PreWorkspaceUI
 import SwiftUI
 
 /// Chats whose agent runs on an execution host, in the workspace's synced folder there (step 8).
@@ -31,6 +32,33 @@ extension WorkspaceWindowModel {
 
     func chatProfileName(_ session: ChatSession) -> String? {
         chatPlace(session).host == .thisMac ? agentProfile?.name : chatAccount(session).profileName
+    }
+
+    /// Which model catalog (`local` vs. a remote host & profile) applies to `session`.
+    func chatModelScope(_ session: ChatSession) -> AgentModelCatalogScope {
+        guard case .remote(let hostID, _) = chatPlace(session).host else { return .local }
+        return .host(hostID, profile: chatProfileName(session))
+    }
+
+    /// Queries the chat's execution host for installed CLI model catalogs.
+    func refreshHostModels(for session: ChatSession, allProviders: Bool) {
+        guard case .remote(let hostID, _) = chatPlace(session).host,
+              let host = ExecutionHostsModel.shared.list.hosts.first(where: { $0.id == hostID }) else { return }
+        let providers: [ChatProvider] = allProviders ? [.claude, .codex, .antigravity] : [session.provider]
+        let profile = chatProfileName(session)
+        let workspace = mainFolder.flatMap { try? HostProjectIDs.identity(for: syncedRoot ?? $0) }
+            ?? ExecutionHostsModel.shared.list.device
+        AgentModelStore.shared.refreshHostCatalogs(
+            providers: providers,
+            hostID: host.id,
+            profile: profile,
+            openConnection: {
+                try await ExecutionHostsModel.shared.backend.open(host, workspace: workspace, progress: { _ in })
+            },
+            executable: { [self] agent in
+                try? self.hostExecutable(agent.descriptor.provider)
+            }
+        )
     }
 
     /// The local folder a synced folder follows.
@@ -145,7 +173,7 @@ extension WorkspaceWindowModel {
     }
 
     /// The command the host looks up on its own PATH. A path set here names a file on this Mac.
-    private func hostExecutable(_ provider: ChatProvider) throws -> String {
+    func hostExecutable(_ provider: ChatProvider) throws -> String {
         let configured = (agentExecutable(provider) as NSString).lastPathComponent
         // Test switch, as in `fixtureGuarded`: never a real CLI, here or on a host.
         if UserDefaults.standard.bool(forKey: "PreAgentFixturesOnly") {
@@ -419,17 +447,6 @@ extension WorkspaceWindowModel {
 }
 
 // MARK: - Views
-
-struct ChatWorkingLabel: View {
-    let text: String
-
-    var body: some View {
-        HStack(spacing: 6) {
-            ProgressView().controlSize(.small)
-            Text(text).foregroundStyle(.paneSecondary)
-        }
-    }
-}
 
 /// Under a reply running on a host: what it's doing, or why Pre can't follow it now.
 struct HostChatStatus: View {

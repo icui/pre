@@ -11,7 +11,7 @@ import Foundation
 /// Raise `version` with every other change to the wire or its meaning, optional fields included:
 /// a client works through a busy owner from another release when the versions match.
 public enum ServerProtocol {
-    public static let version = 27
+    public static let version = 28
     public static let serverVersion = "0.5.0-dev"
     /// Largest `upload` chunk, so every line stays under the owner's 4 MB limit.
     public static let maxChunk = 1024 * 1024
@@ -125,6 +125,8 @@ public struct ServerRequest: Codable, Equatable, Sendable {
         case runs
         /// Trusted CLI profiles configured on this execution host (`~/.pre/agent-profiles.json`).
         case agentProfiles
+        /// Available models reported by the host's installed CLI for `provider` (and optional `profile`).
+        case agentModels(provider: String, executable: String? = nil, profile: String? = nil)
         /// Replace the trusted CLI profiles configured on this execution host. Refused with
         /// `agentProfilesChanged` when the host's list is no longer `replacing`, the list the edit started from.
         case saveAgentProfiles(profiles: [HostAgentProfile], replacing: [HostAgentProfile])
@@ -386,6 +388,7 @@ public enum ServerMessage: Codable, Equatable, Sendable {
         case run(info: RunInfo)
         case runs(list: [RunInfo])
         case agentProfiles(list: [HostAgentProfile])
+        case agentModels(data: Data?)
         case commits(list: [CommitID])
         case project(HostProject)
         case syncedFolder(SyncedFolder?)

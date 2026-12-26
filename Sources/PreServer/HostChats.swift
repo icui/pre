@@ -10,6 +10,8 @@ final class HostChats {
     /// A turn that may edit without asking holds updates to its folder until it ends.
     private struct Running {
         let workspace: Identity<Workspace>
+        let provider: AgentProvider
+        let executable: String
         let account: AgentAccountBinding
         let control: ChatTurnControl
         let connection: ObjectIdentifier
@@ -18,6 +20,18 @@ final class HostChats {
         var session: String?
         var approvals: [RunApproval] = []
         var questions: Set<String> = []
+    }
+
+    private struct CatalogKey: Hashable {
+        let provider: AgentProvider
+        let executable: String
+        let profile: String?
+        let configFolder: String?
+    }
+
+    private struct CachedCatalog {
+        let stamp: String?
+        let models: [AgentModelOption]
     }
 
     private struct Process {
@@ -34,6 +48,8 @@ final class HostChats {
     private var processes: [String: Process] = [:]
     /// The plan access each session was opened with; another one means opening it again.
     private var planSessions: [String: UUID] = [:]
+    private var modelCatalogs: [CatalogKey: CachedCatalog] = [:]
+    private var modelProbes: [CatalogKey: Task<[AgentModelOption]?, Never>] = [:]
 
     init(home: String) {
         self.home = home
@@ -43,6 +59,98 @@ final class HostChats {
 
     func isEditing(_ workspace: Identity<Workspace>) -> Bool {
         running.values.contains { $0.editing && $0.workspace == workspace }
+    }
+
+    // MARK: Model catalogs
+
+    /// Reads or probes the host's installed CLI for `provider`'s available models.
+    /// Returns `nil` when probing fails or is unsupported for the profile, or `[]` when the account
+    /// explicitly has no catalog yet (missing Codex `models_cache.json`).
+    func agentModels(
+        provider: AgentProvider,
+        executable: String?,
+        profileName: String?,
+        environment: [String: String]
+    ) async throws -> [AgentModelOption]? {
+        let requested = executable?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let resolvedExecutable = requested.isEmpty ? provider.defaultExecutableName : requested
+        guard !resolvedExecutable.isEmpty, !resolvedExecutable.contains("/") else {
+            throw ServerFailure.invalidRequest(message: "The agent is looked up on the host’s PATH.")
+        }
+        let profile = try HostAgentProfiles.resolve(name: profileName, home: home)
+        let mergedEnv = environment.merging(profile?.environment(for: provider.rawValue, home: home) ?? [:]) { $1 }
+        let key = CatalogKey(provider: provider, executable: resolvedExecutable, profile: profile?.name,
+                             configFolder: profile?.rawConfigFolder(for: provider.rawValue))
+
+        switch provider {
+        case .codex:
+            let codexHome = profile?.configFolder(for: "codex", home: home)
+            switch await AgentModelCatalogFetcher.fetchCodex(codexHome: codexHome, environment: mergedEnv, homeDirectory: home) {
+            case .models(let models):
+                modelCatalogs[key] = CachedCatalog(stamp: nil, models: models)
+                return models
+            case .empty:
+                modelCatalogs[key] = nil
+                return []
+            case .unavailable:
+                return modelCatalogs[key]?.models
+            }
+        case .antigravity:
+            // `agy models` takes no config folder, so non-default profiles rely on `.modelsReported` during runs.
+            if profile?.arguments(for: "antigravity", home: home).isEmpty == false {
+                return modelCatalogs[key]?.models
+            }
+            let stamp = AgentModelCatalogFetcher.binaryStamp(executable: resolvedExecutable, environment: mergedEnv)
+            if let stamp, let cached = modelCatalogs[key], cached.stamp == stamp {
+                return cached.models
+            }
+            return await runModelProbe(for: key, stamp: stamp) { [home] in
+                await AgentModelCatalogFetcher.fetchAntigravity(
+                    executable: resolvedExecutable,
+                    workingDirectory: URL(fileURLWithPath: home, isDirectory: true),
+                    environment: mergedEnv
+                )
+            }
+        case .claude:
+            let stamp = AgentModelCatalogFetcher.binaryStamp(executable: resolvedExecutable, environment: mergedEnv)
+            if let stamp, let cached = modelCatalogs[key], cached.stamp == stamp {
+                return cached.models
+            }
+            return await runModelProbe(for: key, stamp: stamp) { [home] in
+                await AgentModelCatalogFetcher.fetchClaude(
+                    executable: resolvedExecutable,
+                    workingDirectory: URL(fileURLWithPath: home, isDirectory: true),
+                    environment: { mergedEnv }
+                )
+            }
+        }
+    }
+
+    private func runModelProbe(
+        for key: CatalogKey,
+        stamp: String?,
+        probe: @escaping @Sendable () async -> AgentModelCatalogResult
+    ) async -> [AgentModelOption]? {
+        if let existing = modelProbes[key] {
+            return await existing.value
+        }
+        let task = Task<[AgentModelOption]?, Never> { [weak self] in
+            let result = await probe()
+            guard let self else { return nil }
+            self.modelProbes[key] = nil
+            switch result {
+            case .models(let models):
+                self.modelCatalogs[key] = CachedCatalog(stamp: stamp, models: models)
+                return models
+            case .empty:
+                self.modelCatalogs[key] = nil
+                return []
+            case .unavailable:
+                return self.modelCatalogs[key]?.models
+            }
+        }
+        modelProbes[key] = task
+        return await task.value
     }
 
     // MARK: Starting
@@ -150,7 +258,8 @@ final class HostChats {
     func start(_ id: ProcessRunID, _ prepared: Prepared, in worktree: Worktree, account: AgentAccountBinding,
                emit: @escaping @MainActor @Sendable (AgentEvent) -> Void, approvals: @escaping @MainActor @Sendable ([RunApproval]) -> Void,
                finish: @escaping @MainActor @Sendable (ProcessOutcome) -> Void) -> ExecutionService.Stop {
-        running[id] = Running(workspace: worktree.workspace, account: account, control: prepared.control,
+        running[id] = Running(workspace: worktree.workspace, provider: prepared.turn.provider,
+                              executable: prepared.turn.executable, account: account, control: prepared.control,
                               connection: ObjectIdentifier(prepared.connection), editing: prepared.turn.message.permission.writesWithoutAsking,
                               images: prepared.images)
         if let codex = prepared.connection as? CodexAgentConnection {
@@ -188,6 +297,13 @@ final class HostChats {
         case .sessionStarted(let session, _, _):
             running[id]?.session = session
             planSessions[session] = plan
+        case .modelsReported(let models) where !models.isEmpty:
+            if let run = running[id] {
+                let key = CatalogKey(provider: run.provider, executable: run.executable,
+                                     profile: run.account.profileName, configFolder: run.account.configFolder)
+                let existingStamp = modelCatalogs[key]?.stamp
+                modelCatalogs[key] = CachedCatalog(stamp: existingStamp, models: models)
+            }
         case .approvalRequested(var request):
             request.account = running[id]?.account
             request.sessionID = running[id]?.session

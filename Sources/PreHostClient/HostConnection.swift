@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import PreAgents
 import PreCore
 
 /// What one transfer did, for the person and for timing records.
@@ -321,6 +322,22 @@ public final class HostConnection {
             throw HostConnectionError.unexpected("agentProfiles")
         }
         return list
+    }
+
+    /// Lists models offered by `provider`'s installed CLI on this execution host, or `nil` when unavailable.
+    /// An empty array means the host explicitly has no model catalog yet (e.g. missing Codex cache).
+    public func agentModels(
+        for provider: AgentProvider,
+        executable: String? = nil,
+        profile: String? = nil
+    ) async throws -> [AgentModelOption]? {
+        guard case .agentModels(let data) = try await call(
+            .agentModels(provider: provider.rawValue, executable: executable, profile: profile)
+        ) else {
+            throw HostConnectionError.unexpected("agentModels")
+        }
+        guard let data else { return nil }
+        return try JSONDecoder().decode([AgentModelOption].self, from: data)
     }
 
     private func reconnectForLookup() async throws -> HostConnection {
