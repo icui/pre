@@ -433,7 +433,7 @@ extension ManagedWorktreeTests {
         try await git("add", ".")
         let base = try await git("write-tree").trimmingCharacters(in: .whitespacesAndNewlines)
         for i in 0..<100 { try write("after \(i)\n", "\(i).txt") }
-        try write(String(repeating: "x", count: 524_289), "large")
+        try write(String(repeating: "x", count: 1_048_577), "large")
         try await git("add", ".")
         let tree = try await git("write-tree").trimmingCharacters(in: .whitespacesAndNewlines)
         actor Calls {
@@ -449,7 +449,30 @@ extension ManagedWorktreeTests {
         #expect(await calls.count == 2)
         #expect(result.files.count == 100)
         #expect(result.files["42.txt"]?.after == Data("after 42\n".utf8))
-        #expect(result.omittedPaths == ["large"])
+        #expect(result.omitted == [.init(path: "large", reason: .tooLarge)])
+    }
+
+    @Test func largeRetrievalsArriveInBatches() async throws {
+        defer { try? FileManager.default.removeItem(at: scratch) }
+        try await makeRepository()
+        let record = try await prepare()
+        // Four 700 KB files need several batches; 17 more go past the total.
+        for i in 10..<14 { try write(String(repeating: "\(i)", count: 350_000), "big-\(i)", in: record.folder) }
+        try write("small\n", "z-last", in: record.folder)
+        let first = try await manager.changesBatch(record.id, run: nil, after: nil)
+        let cursor = try #require(first.next)
+        #expect(first.files.count == 2)
+        // An edit after the first batch doesn't reach the later ones.
+        try write("edited\n", "z-last", in: record.folder)
+        let second = try await manager.changesBatch(record.id, run: nil, after: cursor)
+        #expect(second.revision == first.revision && second.files["z-last"]?.after == Data("small\n".utf8) && second.next == nil)
+
+        for i in 14..<31 { try write(String(repeating: "\(i)", count: 500_000), "big-\(i)", in: record.folder) }
+        let all = try await manager.changes(record.id, run: nil)
+        #expect(all.next == nil && all.files["z-last"]?.after == Data("edited\n".utf8))
+        #expect(all.files.values.reduce(0) { $0 + ($1.before?.count ?? 0) + ($1.after?.count ?? 0) } <= WorktreeChanges.maxTotalBytes)
+        #expect(!all.omitted.isEmpty && all.omitted.allSatisfy { $0.reason == .overLimit })
+        #expect(all.files.count + all.omitted.count == 22)
     }
 
     @Test func lfsPointersNeverRestoredOrRetrieved() async throws {
@@ -466,7 +489,7 @@ extension ManagedWorktreeTests {
         let record = try await prepare()
         try write(pointer, "logo.png", in: record.folder)
         let result = try await manager.changes(record.id, run: nil)
-        #expect(result.omittedPaths == ["logo.png"] && result.files["logo.png"] == nil)
+        #expect(result.omitted == [.init(path: "logo.png", reason: .lfs)] && result.files["logo.png"] == nil)
     }
 
     @Test func directBatchManyFiles() async throws {

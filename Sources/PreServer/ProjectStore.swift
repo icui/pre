@@ -575,12 +575,12 @@ final class ProjectStore {
         return decoder
     }()
 
-    func changes(_ id: String, run: ProcessRunID?, in workspace: Identity<Workspace>) async throws -> WorktreeChanges {
-        try await mapped { try await manager(workspace).changes(id, run: run) }
+    func changes(_ id: String, run: ProcessRunID?, after cursor: WorktreeChanges.Cursor?, in workspace: Identity<Workspace>) async throws -> WorktreeChanges {
+        try await mapped { try await manager(workspace).changesBatch(id, run: run, after: cursor) }
     }
 
-    func runChanges(_ run: ProcessRunID, in id: String, _ workspace: Identity<Workspace>) async throws -> WorktreeChanges {
-        try await mapped { try await manager(workspace).runChanges(run, in: id) }
+    func runChanges(_ run: ProcessRunID, in id: String, after cursor: WorktreeChanges.Cursor?, _ workspace: Identity<Workspace>) async throws -> WorktreeChanges {
+        try await mapped { try await manager(workspace).runChanges(run, in: id, after: cursor) }
     }
 
     /// Git and baseline failures as replies the client can show.

@@ -26,22 +26,25 @@ public final class HostWorktreeSource {
     }
 
     public func changes(_ id: String, run: ProcessRunID?) async throws -> WorktreeChanges {
-        try await connected { connection in
-            guard case .worktreeChanges(let result) = try await connection.call(.reviewWorktree(worktree: id, run: run)) else {
-                throw HostConnectionError.unexpected("reviewWorktree")
-            }
-            return result
-        }
+        try await collect { .reviewWorktree(worktree: id, run: run, after: $0) }
     }
 
     /// What one finished chat turn changed.
     public func chatChanges(_ run: ExecutionRun) async throws -> WorktreeChanges {
+        try await collect { .chatChanges(worktree: run.worktree.id.value.uuidString.lowercased(), run: run.id, after: $0) }
+    }
+
+    /// Every batch, over one connection.
+    private func collect(_ request: (WorktreeChanges.Cursor?) -> ServerRequest.Operation) async throws -> WorktreeChanges {
         try await connected { connection in
-            guard case .worktreeChanges(let result) = try await connection.call(
-                .chatChanges(worktree: run.worktree.id.value.uuidString.lowercased(), run: run.id)) else {
-                throw HostConnectionError.unexpected("chatChanges")
+            let all = try await WorktreeChanges.collect { cursor in
+                guard case .worktreeChanges(let result) = try await connection.call(request(cursor)) else {
+                    throw HostConnectionError.unexpected("worktreeChanges")
+                }
+                return result
             }
-            return result
+            guard let all else { throw GitSnapshot.Failure.refused("Files changed. Retrieve again.") }
+            return all
         }
     }
 
@@ -49,6 +52,20 @@ public final class HostWorktreeSource {
 
     public func remove(_ id: String, discardingChanges: Bool) async throws {
         try await connected { _ = try await $0.call(.removeWorktree(worktree: id, discardingChanges: discardingChanges)) }
+    }
+}
+
+private extension WorktreeChanges.Omission.Reason {
+    var label: String {
+        switch self {
+        case .path: "Private or unsupported path"
+        case .privateKey: "Contains a private key"
+        case .link: "Link or submodule"
+        case .lfs: "Git LFS pointer"
+        case .binary: "Not UTF-8 text"
+        case .tooLarge: "Larger than 1 MB"
+        case .overLimit: "Over the limit for one retrieval"
+        }
     }
 }
 
@@ -117,15 +134,20 @@ struct RetrieveSheet: View {
                         .listRowBackground(PaneColors.cardBackground)
                         #endif
                     }
-                    if !review.result.omittedPaths.isEmpty {
+                    if !review.result.omitted.isEmpty {
                         Section {
-                            ForEach(review.result.omittedPaths, id: \.self) { path in
-                                Text(verbatim: path).textSelection(.enabled)
+                            ForEach(review.result.omitted, id: \.path) { file in
+                                VStack(alignment: .leading) {
+                                    Text(verbatim: file.path).textSelection(.enabled)
+                                    Text(file.reason.label).font(.caption).foregroundStyle(.secondary)
+                                }
                             }
                         } header: {
                             Text("Omitted files (\(review.result.skipped))")
                         } footer: {
-                            Text("Private, unsupported or oversized changes can’t be retrieved.")
+                            if state.run == nil, review.result.omitted.contains(where: { $0.reason == .overLimit }) {
+                                Text("For files over the retrieval limit, apply the changes above, sync, then retrieve again.")
+                            }
                         }
                     }
                 }

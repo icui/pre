@@ -14,15 +14,63 @@ public struct WorktreeChanges: Codable, Equatable, Sendable {
             self.after = after
         }
     }
+    public struct Omission: Codable, Equatable, Sendable {
+        public enum Reason: String, Codable, Sendable { case path, privateKey, link, lfs, binary, tooLarge, overLimit }
+        public let path: String
+        public let reason: Reason
+        public init(path: String, reason: Reason) {
+            self.path = path
+            self.reason = reason
+        }
+    }
+
+    /// Where the next batch starts, in the same tree, and what the earlier ones used of the limits.
+    public struct Cursor: Codable, Equatable, Sendable {
+        public let revision: CommitID
+        public let index: Int
+        public let files: Int
+        public let bytes: Int
+        public init(revision: CommitID, index: Int, files: Int, bytes: Int) {
+            self.revision = revision
+            self.index = index
+            self.files = files
+            self.bytes = bytes
+        }
+    }
+
+    /// Largest version of a file that's sent.
+    public static let maxFileBytes = 1 << 20
+    /// Contents in one reply. A larger file is sent alone.
+    public static let maxBatchBytes = 1_500_000
+    /// Contents and files in all batches together.
+    public static let maxTotalBytes = 16 << 20
+    public static let maxFiles = 500
+
     public let baseline: String
     public let revision: String
     public var files: [String: File] = [:]
-    public var omittedPaths: [String] = []
-    public var skipped: Int { omittedPaths.count }
+    public var omitted: [Omission] = []
+    /// Set while there are more batches.
+    public var next: Cursor?
+    public var skipped: Int { omitted.count }
 
     public init(baseline: String, revision: String) {
         self.baseline = baseline
         self.revision = revision
+    }
+
+    /// Ask for every batch and join them. Nil when the baseline moved in between.
+    public static func collect(isolation: isolated (any Actor)? = #isolation,
+                               _ batch: (Cursor?) async throws -> WorktreeChanges) async throws -> WorktreeChanges? {
+        var all = try await batch(nil)
+        while let cursor = all.next {
+            let more = try await batch(cursor)
+            guard more.baseline == all.baseline, more.revision == all.revision else { return nil }
+            all.files.merge(more.files) { $1 }
+            all.omitted += more.omitted
+            all.next = more.next
+        }
+        return all
     }
 
     public static func allowed(_ path: String) -> Bool {

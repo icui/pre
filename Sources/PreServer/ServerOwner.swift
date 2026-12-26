@@ -354,11 +354,11 @@ public final class ServerOwner {
             checkouts[worktree.id] = nil
             let info = try startTerminal(worktree, path: path, columns: columns, rows: rows)
             return .run(info: info)
-        case .reviewWorktree(let id, let run):
-            return .worktreeChanges(try await store.changes(id, run: run, in: workspace))
-        case .chatChanges(let id, let run):
+        case .reviewWorktree(let id, let run, let cursor):
+            return .worktreeChanges(try await store.changes(id, run: run, after: cursor, in: workspace))
+        case .chatChanges(let id, let run, let cursor):
             await savingChats[run]?.task.value
-            return .worktreeChanges(try await store.runChanges(run, in: id, workspace))
+            return .worktreeChanges(try await store.runChanges(run, in: id, after: cursor, workspace))
         case .worktrees:
             return .worktrees(list: try await store.worktrees(workspace))
         case .removeWorktree(let id, let discardingChanges):

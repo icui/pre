@@ -185,4 +185,6 @@ Choose a finished run for its saved result, or **Current files** to include late
 
 Pre merges independent edits and leaves conflicts and unsaved files alone. Save or resolve them locally and retrieve again. You can also select a conflicting file to take the host's version and discard yours. Files you retrieve count as synced. If the preview goes stale, reopen it. Pre remembers accepted versions on this device, so you can return for other files and newer edits. To discard edits on the host instead, choose **Replace with Local…**. Staging, commits and pushes stay local.
 
-Private paths, links, Git LFS pointers, binary files and oversized changes are omitted. Check generated files before selecting them.
+Private paths, links, Git LFS pointers, binary files and files larger than 1 MB are omitted. One retrieval holds up to 500 files and 16 MB, counting each file before and after its change. **Omitted files** gives the reason for each. If some are over the limit for one retrieval, apply the others, sync, then retrieve again.
+
+Check generated files before selecting them.
