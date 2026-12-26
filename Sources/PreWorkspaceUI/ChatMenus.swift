@@ -480,14 +480,9 @@ public struct ChatPermissionMenu: View {
     public var body: some View {
         Menu {
             ForEach(AgentPermissionLevel.allCases) { level in
-                Button {
-                    onSelect(level)
-                } label: {
-                    if permission == level {
-                        Label(level.displayName, systemImage: "checkmark")
-                    } else {
-                        Text(level.displayName)
-                    }
+                // A toggle gets the menu's own checkmark column, so every row stays aligned.
+                Toggle(isOn: Binding(get: { permission == level }, set: { _ in onSelect(level) })) {
+                    Text(level.displayName)
                     Text(level.summary(on: provider, codexSandbox: codexSandbox))
                 }
             }

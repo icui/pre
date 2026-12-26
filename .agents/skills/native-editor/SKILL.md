@@ -15,6 +15,8 @@ On the iPad simulator, opening Settings with `xcrun simctl launch booted com.app
 
 On iPad, SwiftUI's `.textSelection(.enabled)` only copies a whole `Text`, and a `TextField` with `axis: .vertical` always takes Return as a new line. Chat uses `UITextView`s for both (`IPadChatText`, `IPadChatField`).
 
+On iPad, `.popover(arrowEdge:)` names the popover's own arrow edge, the reverse of macOS: use `.bottom` to open above the control and `.top` to open below. In a SwiftUI `Menu`, mark the current choice with a `Toggle`, not a `checkmark` label image, which indents only that row.
+
 On iPad, never put a SwiftUI `TapGesture` (even with `simultaneousGesture`) around content that can hold a `List`: rows with default-style buttons stop receiving taps. Pane focus uses `PaneFocusTap`, a `UITapGestureRecognizer` with `cancelsTouchesInView = false` that recognizes simultaneously. To tap in the simulator, bring the `DeviceHub` process forward with System Events, then run `PRE_POINTER_APP="Device Hub" swift scripts/pointer.swift click x y` (Xcode 27 shows simulators in Device Hub, not Simulator). Wait until Device Hub is frontmost and owns the element at that point before clicking: a click sent too early lands in whatever app is there, such as the human’s Pre.
 
 Just type: a printable keystroke (no ⌘ or ⌃) that no focused pane handled focuses the unified input box and is delivered to its field editor as the original event, so dead keys and input-method composition survive. Handle it as the last responder, not a key monitor, so the editor, terminal and views with single-key shortcuts keep their keys; read-only text views must pass typed characters on instead of beeping. Esc returns focus to where it was. See DESIGN.md §5 and plan step 10.

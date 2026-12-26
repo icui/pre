@@ -237,7 +237,8 @@ struct IPadChat: View {
             .fixedSize(horizontal: false, vertical: true)
             .layoutPriority(-1)
             .accessibilityLabel("Model: \(resolved.option.displayName), effort \(AgentModelOption.effortLabel(resolved.effort))")
-            .popover(isPresented: $choosingModel, arrowEdge: .top) {
+            // On iOS this is the popover's own edge, so a bottom arrow opens it above the composer.
+            .popover(isPresented: $choosingModel, arrowEdge: .bottom) {
                 ChatModelPopover(
                     session: session,
                     scope: scope,
