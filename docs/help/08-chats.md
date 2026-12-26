@@ -4,9 +4,9 @@ Ask a question about your code, or about how Pre works, without leaving the wind
 
 ## Chat on iPad
 
-In a project, tap **⋯ → New Chat** or press **⌘K**. If the project has no host, tap **Choose Host**. This sets **Run On** for tasks, terminals and new chats. After its first message, a chat stays on that host.
+In a project, tap **⋯ → New Chat** or press **⌘K**. If the project has no host, tap **Choose Host**. This sets **Run On** for tasks, terminals and new chats. After its first message, a chat stays on that host. The empty message field names the host.
 
-Tap the model button beside the message field to choose an agent, a model from the host’s installed CLI, or a thinking effort level, or tap **Configure Models…** to show or hide models. Tap the permission menu beside it to choose the permission level for the next message. To switch accounts, tap the profile button beside the host name; Pre loads profiles from the host and marks the current choice. This choice applies to the project on that host, and changing accounts starts a new session with recent chat history.
+Tap the model button beside the message field to choose an agent, a model from the host’s installed CLI, or a thinking effort level, or tap **Configure Models…** to show or hide models. Tap the permission menu beside it to choose the permission level for the next message. To switch accounts, tap the profile button beside the model button; Pre loads profiles from the host and marks the current choice. This choice applies to the project on that host, and changing accounts starts a new session with recent chat history.
 
 Press Return to send your message, or Shift-Return on a hardware keyboard to start a new line. Touch and hold a message or reply to select part of its text and copy it. In a table, touch and hold a cell to copy the whole cell.
 

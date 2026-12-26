@@ -220,6 +220,7 @@ struct IPadChatText: UIViewRepresentable {
 /// text stays with the input method.
 struct IPadChatField: UIViewRepresentable {
     @Binding var text: String
+    let hostName: String
     let send: () -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
@@ -235,7 +236,6 @@ struct IPadChatField: UIViewRepresentable {
         view.textContainer.lineFragmentPadding = 0
         view.isScrollEnabled = false
         view.returnKeyType = .send
-        view.accessibilityLabel = "Chat message"
         view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         return view
     }
@@ -243,6 +243,7 @@ struct IPadChatField: UIViewRepresentable {
     func updateUIView(_ view: Field, context: Context) {
         context.coordinator.parent = self
         if view.text != text { view.text = text }
+        view.accessibilityLabel = "Chat message, runs on \(hostName)"
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, uiView view: Field, context: Context) -> CGSize? {

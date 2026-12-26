@@ -167,12 +167,14 @@ struct IPadChat: View {
             }
             ChatComposerLayout(geometry: ChatComposerGeometry(rowHeight: Self.rowHeight)) {
                 addContextButton
-                IPadChatField(text: Binding(get: { model.chatText[id] ?? "" }, set: { model.chatText[id] = $0 })) {
+                IPadChatField(text: Binding(get: { model.chatText[id] ?? "" }, set: { model.chatText[id] = $0 }), hostName: host.name) {
                     model.sendChat(id)
                 }
                 .overlay(alignment: .topLeading) {
                     if (model.chatText[id] ?? "").isEmpty {
-                        Text(session.isRunning ? "Queue a follow-up" : "Message")
+                        Text(session.isRunning ? "Queue a follow-up on \(host.name)"
+                             : "Message on \(host.name)")
+                            .lineLimit(1)
                             .foregroundStyle(.paneTertiary).allowsHitTesting(false).accessibilityHidden(true)
                     }
                 }
@@ -259,12 +261,6 @@ struct IPadChat: View {
                     }
                 )
             }
-            Label(host.name, systemImage: "server.rack")
-                .font(.caption)
-                .foregroundStyle(.paneSecondary)
-                .lineLimit(1)
-                .fixedSize()
-                .accessibilityLabel("Runs on \(host.name)")
             Button {
                 choosingProfile = true
             } label: {
