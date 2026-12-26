@@ -1,5 +1,6 @@
 import AppKit
 import EditorCore
+import PreWorkspaceUI
 import SwiftUI
 
 /// A GitHub Actions job's failed-step log in the checks popover.
@@ -73,10 +74,7 @@ struct GitHubListsState: Equatable {
 
 extension WorkspaceWindowModel {
     /// Trimmed `workspace.defaultBranch` setting, or nil when empty (auto-detect).
-    var configuredDefaultBranch: String? {
-        let trimmed = settings.string(for: .workspaceDefaultBranch).trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty ? nil : trimmed
-    }
+    var configuredDefaultBranch: String? { settings.configuredDefaultBranch }
 
     /// Default base branch for new pull requests: `workspace.defaultBranch` when set and different
     /// from the current branch, else the remote's default branch.

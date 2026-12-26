@@ -151,9 +151,7 @@ public struct EmbeddedGitService: GitService {
     }
 
     public func commit(_ message: String, _ request: GitCommitRequest) async throws -> String {
-        if request.amend { throw GitServiceError.unsupported("Amending isn’t available in embedded Git yet.") }
-        if request.signOff { throw GitServiceError.unsupported("Sign-off isn’t available in embedded Git yet.") }
-        return try write(.commit) { repository in
+        try write(.commit, skippingHooks: request.skipHooks) { repository in
             let author = try signature(repository)
             if request.scope == .tracked || request.scope == .all {
                 let changes = try repository.status().entries.filter { entry in
@@ -161,19 +159,27 @@ public struct EmbeddedGitService: GitService {
                 }
                 try repository.stage(changes.map(\.path))
             }
-            return try repository.commit(message: message, author: author)
+            if request.amend { return try repository.amend(message: message, committer: author, signOff: request.signOff) }
+            return try repository.commit(message: message, author: author, signOff: request.signOff)
         }
     }
 
     public func undoCommit(previous: String?) async throws {
         try write(.branch) { try $0.undoCommit(previous: previous) }
     }
-    public func revertTo(_ commit: String) async throws { throw Self.later("Reverting to a commit") }
+
+    public func revertTo(_ commit: String) async throws {
+        let commit = try GitName.checked(commit, "commit")
+        try write(.checkout) { try $0.revertTo(commit) }
+    }
 
     public func createBranch(_ name: String, at startPoint: String?) async throws {
         let name = try GitName.checked(name, "branch name")
-        if startPoint != nil { throw Self.later("Branching from another commit") }
-        try write(.branch) { try $0.createBranch(name) }
+        if let startPoint = try startPoint.map({ try GitName.checked($0, "commit") }) {
+            try write(.checkout) { try $0.createBranch(name, at: startPoint) }
+        } else {
+            try write(.branch) { try $0.createBranch(name) }
+        }
     }
 
     public func deleteBranch(_ name: String, force: Bool) async throws {
@@ -182,8 +188,16 @@ public struct EmbeddedGitService: GitService {
             throw GitServiceError.unmerged("The branch ‘\(name)’ is not fully merged.")
         }
     }
-    public func merge(_ branch: String) async throws { throw Self.later("Merging") }
-    public func cherryPick(_ ref: String) async throws { throw Self.later("Cherry-picking") }
+
+    public func merge(_ branch: String) async throws {
+        let branch = try GitName.checked(branch, "branch name")
+        try write(.commit) { repository in try repository.merge(branch, committer: { try signature(repository) }) }
+    }
+
+    public func cherryPick(_ ref: String) async throws {
+        let ref = try GitName.checked(ref, "commit or branch")
+        try write(.commit) { repository in try repository.cherryPick(ref, committer: { try signature(repository) }) }
+    }
 
     // MARK: Remotes
 
@@ -294,11 +308,6 @@ public struct EmbeddedGitService: GitService {
         }
     }
 
-    /// An operation embedded Git gains in a later plan step.
-    private static func later(_ what: String) -> GitServiceError {
-        .unsupported("\(what) isn’t available in embedded Git yet.")
-    }
-
     private func withRepository<T>(_ body: (GitRepository) throws -> T) throws -> T {
         let repository: GitRepository
         do { repository = try GitRepository.open(at: root) } catch let error as GitError {
@@ -310,9 +319,9 @@ public struct EmbeddedGitService: GitService {
     }
 
     /// Refuses before writing when a limitation (hooks for commits, filters, submodules) applies.
-    private func write<T>(_ kind: GitWriteKind, _ body: (GitRepository) throws -> T) throws -> T {
+    private func write<T>(_ kind: GitWriteKind, skippingHooks: Bool = false, _ body: (GitRepository) throws -> T) throws -> T {
         try withRepository { repository in
-            if let limitation = try repository.blockingLimitation(for: kind) {
+            if let limitation = try repository.blockingLimitation(for: kind, skippingHooks: skippingHooks) {
                 throw GitServiceError.refused(limitation.description)
             }
             return try body(repository)

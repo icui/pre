@@ -211,37 +211,16 @@ extension GitRepository {
                                                                Self.mergeMessageURL(try remoteURL(upstream.remote)), &theirOID))
         defer { git_annotated_commit_free(annotated) }
 
-        var analysis = git_merge_analysis_t(0)
-        var preference = git_merge_preference_t(0)
-        var heads: [OpaquePointer?] = [annotated]
-        try heads.withUnsafeMutableBufferPointer { buffer in
-            try GitError.check(git_merge_analysis(&analysis, &preference, pointer, buffer.baseAddress, 1))
-        }
-        if analysis.rawValue & GIT_MERGE_ANALYSIS_UP_TO_DATE.rawValue != 0 { return }
-        if analysis.rawValue & (GIT_MERGE_ANALYSIS_FASTFORWARD.rawValue | GIT_MERGE_ANALYSIS_UNBORN.rawValue) != 0 {
+        let analysis = try mergeAnalysis(annotated)
+        if analysis & GIT_MERGE_ANALYSIS_UP_TO_DATE.rawValue != 0 { return }
+        if analysis & (GIT_MERGE_ANALYSIS_FASTFORWARD.rawValue | GIT_MERGE_ANALYSIS_UNBORN.rawValue) != 0 {
             try fastForward("refs/heads/\(branch)", to: theirOID, message: "pull: Fast-forward")
             return
         }
         if ffOnly { throw GitError(code: -1, message: "Not possible to fast-forward, aborting.") }
 
-        var mergeOptions = git_merge_options()
-        try GitError.check(git_merge_options_init(&mergeOptions, UInt32(GIT_MERGE_OPTIONS_VERSION)))
-        var checkout = git_checkout_options()
-        try GitError.check(git_checkout_options_init(&checkout, UInt32(GIT_CHECKOUT_OPTIONS_VERSION)))
-        checkout.checkout_strategy = GIT_CHECKOUT_SAFE.rawValue | GIT_CHECKOUT_ALLOW_CONFLICTS.rawValue
-            | GIT_CHECKOUT_CONFLICT_STYLE_MERGE.rawValue
         // Git labels the incoming side of a pull's conflict markers with its commit ID.
-        try theirs.withCString { label in
-            checkout.their_label = label
-            try heads.withUnsafeMutableBufferPointer { buffer in
-                try GitError.check(git_merge(pointer, buffer.baseAddress, 1, &mergeOptions, &checkout))
-            }
-        }
-        let index = try self.index()
-        defer { git_index_free(index) }
-        if git_index_has_conflicts(index) != 0 {
-            throw GitError(code: GIT_EMERGECONFLICT.rawValue, message: "Automatic merge failed; fix conflicts and then commit the result.")
-        }
+        try startMerge(annotated, theirLabel: theirs)
         let messageFile = gitDirectory.appending(path: "MERGE_MSG")
         let message = (try? String(contentsOf: messageFile, encoding: .utf8))
             .map(GitOperation.mergeMessage) ?? "Merge branch '\(Self.branchName(upstream.merge))'"
@@ -283,7 +262,7 @@ extension GitRepository {
     }
 
     /// Checks out `target`'s tree (refusing over local changes it would overwrite), then moves `ref` there.
-    private func fastForward(_ ref: String, to target: git_oid, message: String) throws {
+    func fastForward(_ ref: String, to target: git_oid, message: String) throws {
         var target = target
         var commit: OpaquePointer?
         try GitError.check(git_object_lookup(&commit, pointer, &target, GIT_OBJECT_COMMIT))

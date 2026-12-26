@@ -14,6 +14,12 @@ public enum GitDiscard {
         public let message: String
         public let information: String
         public let confirmTitle: String
+
+        public init(message: String, information: String, confirmTitle: String) {
+            self.message = message
+            self.information = information
+            self.confirmTitle = confirmTitle
+        }
     }
 
     /// The confirmation text for discarding these changes, or nil when there is nothing to discard.
@@ -46,5 +52,48 @@ public enum GitDiscard {
         Prompt(message: "Discard this change to “\((file as NSString).lastPathComponent)”?",
                information: "The hunk’s unstaged edits will be removed from the file. Staged changes are kept.",
                confirmTitle: "Discard")
+    }
+}
+
+/// Confirmation text both apps show before other Git actions that can lose work.
+public enum GitPrompts {
+    public static func abort(_ operation: GitOperation) -> GitDiscard.Prompt {
+        let name = switch operation {
+        case .merge: "merge"
+        case .rebase: "rebase"
+        case .cherryPick: "cherry-pick"
+        }
+        return .init(message: "Abort the \(name)?",
+                     information: "The branch goes back to where it was before, and conflict resolutions are lost.",
+                     confirmTitle: "Abort")
+    }
+
+    /// `unmerged` is the second question, after Git refused because commits would be lost.
+    public static func deleteBranch(_ name: String, unmerged: Bool) -> GitDiscard.Prompt {
+        unmerged
+            ? .init(message: "“\(name)” has commits that aren’t merged.",
+                    information: "Deleting it anyway can lose those commits.", confirmTitle: "Delete Anyway")
+            : .init(message: "Delete branch “\(name)”?",
+                    information: "Git deletes it only if its commits are merged into the current branch or its upstream.",
+                    confirmTitle: "Delete")
+    }
+
+    public static func takeConflictSide(_ change: GitChange, _ choice: GitConflictChoice) -> GitDiscard.Prompt {
+        let name = choice == .ours ? "Ours" : "Theirs"
+        let deleted = (choice == .ours ? change.index : change.worktree) == "D"
+        return .init(message: deleted ? "Resolve by deleting this file?" : "Replace the working file with \(name)?",
+                     information: change.path, confirmTitle: "Take \(name)")
+    }
+
+    /// Conflicted files about to be staged with marker lines still in them.
+    public static func markResolved(_ paths: [String]) -> GitDiscard.Prompt {
+        .init(message: "Stage files with remaining conflict markers?",
+              information: paths.joined(separator: "\n"), confirmTitle: "Mark Resolved")
+    }
+
+    public static func revertTo(_ hash: String) -> GitDiscard.Prompt {
+        .init(message: "Revert to \(hash.prefix(7))?",
+              information: "Every file this commit has is restored to its version there, replacing uncommitted changes and any untracked or ignored file at the same path. Other untracked and ignored files stay.",
+              confirmTitle: "Revert")
     }
 }

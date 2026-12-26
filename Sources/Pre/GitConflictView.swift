@@ -145,13 +145,14 @@ struct GitConflictView: View {
     private func wholeSide(_ name: String, deleted: Bool) -> some View {
         Button("Take " + name + (deleted ? " (Delete File)…" : "…")) {
             let alert = NSAlert()
-            alert.messageText = deleted ? "Resolve by deleting this file?" : "Replace the working file with " + name + "?"
-            alert.informativeText = change.path
+            let choice: GitConflictChoice = name == "Ours" ? .ours : .theirs
+            let prompt = GitPrompts.takeConflictSide(change, choice)
+            alert.messageText = prompt.message
+            alert.informativeText = prompt.information
             alert.addButton(withTitle: "Cancel")
-            alert.addButton(withTitle: "Take " + name)
+            alert.addButton(withTitle: prompt.confirmTitle)
             guard alert.runModal() == .alertSecondButtonReturn else { return }
             Task {
-                let choice: GitConflictChoice = name == "Ours" ? .ours : .theirs
                 if await model.runGitWrite({ try await $0.takeConflictSide(change, choice) }) != nil, !deleted {
                     buffer.reloadFromDisk(actionName: "Take " + name)
                     refresh()

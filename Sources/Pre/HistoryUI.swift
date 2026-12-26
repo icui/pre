@@ -38,7 +38,7 @@ extension WorkspaceWindowModel {
     func showCommitHistory(filePath: String? = nil) {
         commitHistoryState.filePath = filePath
         guard let changes = git?.changes else { return }
-        UserDefaults.standard.set(true, forKey: "changes.showCommitHistory")
+        UserDefaults.standard.set(true, forKey: ChangesLayoutKeys.showsHistory)
         sidebarClose.unhide(changes.id)
         if let pane = area.layout.pane(containing: changes.id) {
             focusPane(pane)

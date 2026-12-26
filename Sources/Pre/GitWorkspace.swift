@@ -535,15 +535,7 @@ extension WorkspaceWindowModel {
 
     func abortOperation() {
         guard let operation = git?.operation else { return }
-        let title: String
-        switch operation {
-        case .merge: title = "Abort the merge?"
-        case .rebase: title = "Abort the rebase?"
-        case .cherryPick: title = "Abort the cherry-pick?"
-        }
-        confirmDestructive(message: title,
-                           information: "The branch goes back to where it was before, and conflict resolutions are lost.",
-                           confirmTitle: "Abort") { [weak self] in
+        confirmDestructive(GitPrompts.abort(operation)) { [weak self] in
             Task {
                 guard let self, await self.runGitWrite({ try await $0.abortOperation() }) != nil else { return }
                 if self.commitMessage == self.mergePrefill { self.commitMessage = "" }
@@ -615,10 +607,11 @@ extension WorkspaceWindowModel {
         }
         if !marked.isEmpty {
             let alert = NSAlert()
-            alert.messageText = "Stage files with remaining conflict markers?"
-            alert.informativeText = marked.joined(separator: "\n")
+            let prompt = GitPrompts.markResolved(marked)
+            alert.messageText = prompt.message
+            alert.informativeText = prompt.information
             alert.addButton(withTitle: "Cancel")
-            alert.addButton(withTitle: "Mark Resolved")
+            alert.addButton(withTitle: prompt.confirmTitle)
             guard alert.runModal() == .alertSecondButtonReturn else { return }
         }
         Task { await runGitWrite { try await $0.stage(changes) } }
@@ -670,9 +663,7 @@ extension WorkspaceWindowModel {
     /// branch has unmerged commits, asks again before forcing with `-D`.
     func deleteBranch(_ name: String) {
         guard name != git?.status.branch else { return }
-        confirmDestructive(message: "Delete branch “\(name)”?",
-                           information: "Git deletes it only if its commits are merged into the current branch or its upstream.",
-                           confirmTitle: "Delete") { [weak self] in
+        confirmDestructive(GitPrompts.deleteBranch(name, unmerged: false)) { [weak self] in
             Task {
                 guard let self else { return }
                 var unmerged = false
@@ -681,9 +672,7 @@ extension WorkspaceWindowModel {
                     return unmerged
                 }) { try await $0.deleteBranch(name, force: false) }
                 guard unmerged else { return }
-                self.confirmDestructive(message: "“\(name)” has commits that aren’t merged.",
-                                        information: "Deleting it anyway can lose those commits.",
-                                        confirmTitle: "Delete Anyway") { [weak self] in
+                self.confirmDestructive(GitPrompts.deleteBranch(name, unmerged: true)) { [weak self] in
                     Task { await self?.runGitWrite { try await $0.deleteBranch(name, force: true) } }
                 }
             }
@@ -725,9 +714,7 @@ extension WorkspaceWindowModel {
             }
         }
         // Always ask: Git status can't show ignored files, which the restore also overwrites.
-        confirmDestructive(message: "Revert to \(hash.prefix(7))?",
-                           information: "Every file this commit has is restored to its version there, replacing uncommitted changes and any untracked or ignored file at the same path. Other untracked and ignored files stay.",
-                           confirmTitle: "Revert", confirmed: run)
+        confirmDestructive(GitPrompts.revertTo(hash), confirmed: run)
     }
 
     /// Asks for a branch name, then creates it at `hash`, either switching this checkout to it
@@ -966,10 +953,7 @@ extension WorkspaceWindowModel {
             guard [40, 64].contains(hash.count), hash.allSatisfy(\.isHexDigit) else { return nil }
             return git.commits.first { $0.id == id } ?? commitHistoryState.commitEntry(id) ?? SmartEntry(id: id, kind: .commit, title: String(id.dropFirst(11).prefix(8)))
         }
-        if id.hasPrefix(SmartEntry.branchDiffPrefix) {
-            let path = id.dropFirst(SmartEntry.branchDiffPrefix.count)
-            return path.isEmpty ? nil : .branchDiff(path: String(path))
-        }
+        if let entry = SmartEntry.branchDiff(id: id) { return entry }
         let parts = id.split(separator: "/", maxSplits: 2)
         guard parts.count == 3, parts[0] == "git-diff", GitWorkspace.groups.contains(String(parts[1])) else { return nil }
         return SmartEntry(id: id, kind: .diff, title: String(parts[2]), detail: String(parts[1]))
@@ -1547,109 +1531,44 @@ struct GitContent: View {
     }
 
     @StateObject private var historyFilter = ChangesHistoryFilter()
-    @AppStorage("changes.showCommitHistory") private var showsHistory = true
-    @AppStorage("changes.showsBranchChanges") private var showsBranchChanges = false
-
-    @AppStorage("changes.sideBySideFraction") private var sideBySideFraction = 0.6
-    @AppStorage("changes.stackedFraction") private var stackedFraction = 0.6
-
     private func changesLayout(_ repo: GitWorkspace) -> some View {
-        GeometryReader { geometry in
-            let sideBySide = geometry.size.width >= 720 && geometry.size.width > geometry.size.height
-            VStack(spacing: 0) {
-                HStack {
-                    CardHeaderCapsule(accessibilityLabel: "Changes") {
-                        ToolbarTextSegment(
-                            title: "Working Changes",
-                            isSelected: !showsBranchChanges,
-                            helpText: "Uncommitted edits in the working tree"
-                        ) {
-                            showsBranchChanges = false
-                        }
-                        ToolbarTextSegment(
-                            title: "Branch Changes",
-                            isSelected: showsBranchChanges,
-                            helpText: "What this branch’s commits change against a base branch"
-                        ) {
-                            showsBranchChanges = true
-                        }
-                    }
-                    Spacer()
-                    let historyAction = showsHistory ? "Hide Commit History" : "Show Commit History"
-                    Button {
-                        showsHistory.toggle()
-                    } label: {
-                        Label(historyAction, systemImage: "clock.arrow.circlepath")
-                            .labelStyle(.iconOnly)
-                    }
-                    .buttonStyle(FlatToolbarButtonStyle())
-                    .help(historyAction)
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                Divider()
-                if !showsHistory {
-                    changesList(repo)
-                } else {
-                    historySplit(repo, sideBySide: sideBySide)
-                }
+        GitChangesLayout {
+            workingChanges(repo)
+        } branchChanges: {
+            BranchChangesList(state: model.branchChangesState, repo: repo, context: model.branchChangesContext) {
+                model.openLink($0, placement: .forClick)
+            } rowMenu: { entry, file in
+                branchRowMenu(repo, entry: entry, file: file)
             }
+        } history: {
+            commitHistory
         }
     }
 
-    private func historySplit(_ repo: GitWorkspace, sideBySide: Bool) -> some View {
-        GeometryReader { geometry in
-            let handle: CGFloat = 8
-            let extent = sideBySide ? geometry.size.width : geometry.size.height
-            let available = max(0, extent - handle)
-            let fraction = sideBySide ? $sideBySideFraction : $stackedFraction
-            let minimum = min(sideBySide ? 350.0 : 60.0, available / 2)
-            let maximum = available - min(sideBySide ? 220.0 : 60.0, available / 2)
-            let length = min(max(available * fraction.wrappedValue, minimum), maximum)
-            let resize: (CGFloat) -> Void = { position in
-                guard available > 0 else { return }
-                fraction.wrappedValue = min(max(position, minimum), maximum) / available
-            }
-            let layout = sideBySide ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
-            layout {
-                changesList(repo)
-                    .frame(width: sideBySide ? length : nil, height: sideBySide ? nil : length)
-                Color.clear
-                    .overlay {
-                        Rectangle().fill(.separator)
-                            .frame(width: sideBySide ? 1 : nil, height: sideBySide ? nil : 1)
-                    }
-                    .frame(width: sideBySide ? handle : nil, height: sideBySide ? nil : handle)
-                    .contentShape(Rectangle())
-                    .pointerStyle(sideBySide ? .columnResize : .rowResize)
-                    .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .named("changesSplit"))
-                        .onChanged { drag in
-                            resize((sideBySide ? drag.location.x : drag.location.y) - handle / 2)
-                        })
-                    .accessibilityElement()
-                    .accessibilityLabel("Commit history divider")
-                    .accessibilityValue(Text(length / max(available, 1), format: .percent))
-                    .accessibilityAdjustableAction { direction in
-                        resize(length + (direction == .increment ? 0.05 : -0.05) * available)
-                    }
-                commitHistory.frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-            .coordinateSpace(name: "changesSplit")
+    @ViewBuilder
+    private func branchRowMenu(_ repo: GitWorkspace, entry: SmartEntry, file: GitBranchDiff.File) -> some View {
+        Button("Open") { model.openLink(entry) }
+        Button("Open in Pane") { model.openLink(entry, placement: .pane) }
+        Button("Open to the Right") { model.openLink(entry, placement: .split(.right)) }
+        Divider()
+        AddToChatAction(window: model, title: "Add to Context") { await model.sidebarChatContext(entry) }
+        if file.status != "D" {
+            Divider()
+            let fileURL = repo.root.appending(path: file.path)
+            Button(EditorCommand.openContainingFolder.descriptor.title) { model.openContainingFolder(fileURL) }
+                .disabled(!model.canOpenContainingFolder(fileURL))
         }
     }
 
     private var commitHistory: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text("Commit History").font(.headline).padding(.horizontal, 12).padding(.top, 6)
-            CommitHistoryView(state: model.commitHistoryState, git: model.git, service: model.gitService,
-                              query: $historyFilter.query) { entry in
-                model.openLink(entry, placement: .forClick)
-            } rowMenu: { commit in
-                commitRowMenu(commit)
-            }
-            .forwardReadOnlyTyping()
-            .onExitCommand { model.escape() }
+        CommitHistoryView(state: model.commitHistoryState, git: model.git, service: model.gitService,
+                          query: $historyFilter.query) { entry in
+            model.openLink(entry, placement: .forClick)
+        } rowMenu: { commit in
+            commitRowMenu(commit)
         }
+        .forwardReadOnlyTyping()
+        .onExitCommand { model.escape() }
     }
 
     @ViewBuilder
@@ -1676,15 +1595,6 @@ struct GitContent: View {
         Button("Revert to This Commit") { model.revertToCommit(hash, subject: entry.title) }
             .disabled(hash == model.git?.status.oid || model.git?.operation != nil)
         Button("New Branch from Commit…") { model.newBranchFromCommit(hash) }
-    }
-
-    @ViewBuilder
-    private func changesList(_ repo: GitWorkspace) -> some View {
-        if showsBranchChanges {
-            BranchChangesList(model: model, state: model.branchChangesState, repo: repo)
-        } else {
-            workingChanges(repo)
-        }
     }
 
     private func workingChanges(_ repo: GitWorkspace) -> some View {
@@ -1788,19 +1698,6 @@ enum GitColors {
             if offset < lines.count - 1 { result += AttributedString("\n") }
         }
         return result
-    }
-}
-
-extension CommitOptions {
-    private static let scopeKey = "PreCommitScope"
-
-    /// Fresh options with the Include scope last chosen in any window.
-    static var remembered: CommitOptions {
-        CommitOptions(scope: UserDefaults.standard.string(forKey: scopeKey).flatMap(CommitScope.init(rawValue:)) ?? .automatic)
-    }
-
-    func remember() {
-        UserDefaults.standard.set(scope.rawValue, forKey: Self.scopeKey)
     }
 }
 

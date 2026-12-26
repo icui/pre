@@ -1,5 +1,6 @@
 import AppKit
 import EditorCore
+import PreWorkspaceUI
 import SwiftUI
 
 /// Per-buffer state for the in-page Find & Replace bar (`⌘F` / `⌥⌘F`), owned by `FileBuffer`

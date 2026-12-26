@@ -1,5 +1,27 @@
 {
   "cases" : {
+    "branch-diff.cherry-pick" : {
+      "detail" : "",
+      "state" : [
+        "HEAD -> refs/heads/feature",
+        "ref refs/heads/feature 8d67d47ee4f56c7f5b0748bf0dd79d73a197a881",
+        "ref refs/heads/main 7c6cb4057ec795f710b58433f12a6d4b8b526965",
+        "index 100644 d5f7fc3f74f7dec08280f370a975b112e8f60818 0 added file.txt",
+        "index 100644 3129231595febf7fb78c306a235a19bbb065779d 0 main.txt",
+        "index 100644 9347beeaeb18ec94a606cea7a5532643c9bad8fb 0 new-name.txt",
+        "index 100644 dd36b8f015239f6da1e4b373920da261bede7d51 0 shared.txt",
+        "file added file.txt file 3428719b7688c78a",
+        "file main.txt file 595da24f8a8c200f",
+        "file new-name.txt file a495d11642517cdb",
+        "file shared.txt file dccbe75369429797",
+        "operation none",
+        "fsck ok"
+      ],
+      "status" : "pass",
+      "value" : [
+
+      ]
+    },
     "branch-diff.compare" : {
       "detail" : "",
       "status" : "pass",
@@ -66,12 +88,180 @@
         ""
       ]
     },
+    "branch-diff.merge" : {
+      "detail" : "",
+      "state" : [
+        "HEAD -> refs/heads/feature",
+        "ref refs/heads/feature 5341f2839ebc5a2eb038e3eeecde315dab469c43",
+        "ref refs/heads/main 7c6cb4057ec795f710b58433f12a6d4b8b526965",
+        "index 100644 d5f7fc3f74f7dec08280f370a975b112e8f60818 0 added file.txt",
+        "index 100644 3129231595febf7fb78c306a235a19bbb065779d 0 main.txt",
+        "index 100644 9347beeaeb18ec94a606cea7a5532643c9bad8fb 0 new-name.txt",
+        "index 100644 dd36b8f015239f6da1e4b373920da261bede7d51 0 shared.txt",
+        "file added file.txt file 3428719b7688c78a",
+        "file main.txt file 595da24f8a8c200f",
+        "file new-name.txt file a495d11642517cdb",
+        "file shared.txt file dccbe75369429797",
+        "operation none",
+        "fsck ok"
+      ],
+      "status" : "pass",
+      "value" : [
+
+      ]
+    },
+    "branch-diff.merge-into-main" : {
+      "detail" : "",
+      "state" : [
+        "HEAD -> refs/heads/main",
+        "ref refs/heads/feature 50a9aac9d13ffa45abfb11bd7c6131e4ef6343c4",
+        "ref refs/heads/main 9f2cd4366dff9109490e00554abd0c5182556841",
+        "index 100644 d5f7fc3f74f7dec08280f370a975b112e8f60818 0 added file.txt",
+        "index 100644 3129231595febf7fb78c306a235a19bbb065779d 0 main.txt",
+        "index 100644 9347beeaeb18ec94a606cea7a5532643c9bad8fb 0 new-name.txt",
+        "index 100644 dd36b8f015239f6da1e4b373920da261bede7d51 0 shared.txt",
+        "file added file.txt file 3428719b7688c78a",
+        "file main.txt file 595da24f8a8c200f",
+        "file new-name.txt file a495d11642517cdb",
+        "file shared.txt file dccbe75369429797",
+        "operation none",
+        "fsck ok"
+      ],
+      "status" : "pass",
+      "value" : [
+
+      ]
+    },
+    "branch-diff.merge-keeps-edits" : {
+      "detail" : "",
+      "state" : [
+        "HEAD -> refs/heads/feature",
+        "ref refs/heads/feature 5341f2839ebc5a2eb038e3eeecde315dab469c43",
+        "ref refs/heads/main 7c6cb4057ec795f710b58433f12a6d4b8b526965",
+        "index 100644 d5f7fc3f74f7dec08280f370a975b112e8f60818 0 added file.txt",
+        "index 100644 3129231595febf7fb78c306a235a19bbb065779d 0 main.txt",
+        "index 100644 9347beeaeb18ec94a606cea7a5532643c9bad8fb 0 new-name.txt",
+        "index 100644 dd36b8f015239f6da1e4b373920da261bede7d51 0 shared.txt",
+        "file added file.txt file 3428719b7688c78a",
+        "file main.txt file 595da24f8a8c200f",
+        "file new-name.txt file 68f01b289aedcf28",
+        "file shared.txt file dccbe75369429797",
+        "operation none",
+        "fsck ok"
+      ],
+      "status" : "pass",
+      "value" : [
+
+      ]
+    },
+    "branch-diff.merge-up-to-date" : {
+      "detail" : "",
+      "state" : [
+        "HEAD -> refs/heads/feature",
+        "ref refs/heads/feature 5341f2839ebc5a2eb038e3eeecde315dab469c43",
+        "ref refs/heads/main 7c6cb4057ec795f710b58433f12a6d4b8b526965",
+        "index 100644 d5f7fc3f74f7dec08280f370a975b112e8f60818 0 added file.txt",
+        "index 100644 3129231595febf7fb78c306a235a19bbb065779d 0 main.txt",
+        "index 100644 9347beeaeb18ec94a606cea7a5532643c9bad8fb 0 new-name.txt",
+        "index 100644 dd36b8f015239f6da1e4b373920da261bede7d51 0 shared.txt",
+        "file added file.txt file 3428719b7688c78a",
+        "file main.txt file 595da24f8a8c200f",
+        "file new-name.txt file a495d11642517cdb",
+        "file shared.txt file dccbe75369429797",
+        "operation none",
+        "fsck ok"
+      ],
+      "status" : "pass",
+      "value" : [
+
+      ]
+    },
+    "branch-diff.revert-to" : {
+      "detail" : "",
+      "state" : [
+        "HEAD -> refs/heads/feature",
+        "ref refs/heads/feature 50a9aac9d13ffa45abfb11bd7c6131e4ef6343c4",
+        "ref refs/heads/main 7c6cb4057ec795f710b58433f12a6d4b8b526965",
+        "index 100644 286c5f5776916d7d7d5849988ca9d83e722cf9c2 0 gone.txt",
+        "index 100644 fa2da6e55caa540725b55c04d13f1e42b4c725ce 0 old-name.txt",
+        "index 100644 f98585722413e2775399bf49fd987a837d5aad5a 0 shared.txt",
+        "file gone.txt file 4b9f2c32577beb1e",
+        "file old-name.txt file e71d970d34a50031",
+        "file shared.txt file dcf65cfff29e5a15",
+        "operation none",
+        "fsck ok"
+      ],
+      "status" : "pass",
+      "value" : [
+
+      ]
+    },
+    "branches.amend-reword" : {
+      "detail" : "",
+      "state" : [
+        "HEAD -> refs/heads/main",
+        "ref refs/heads/feature/one 0586cbdb8528777587bbd19049b1572cb7999567",
+        "ref refs/heads/main c66045f11b9cdb56a07d370a66c418b959440a20",
+        "ref refs/heads/two bc47320649c7144b3af9d2b71990b9f022ed8204",
+        "ref refs/tags/two 0586cbdb8528777587bbd19049b1572cb7999567",
+        "index 100644 ba2906d0666cf726c7eaadd2cd3db615dedfdf3a 0 main.txt",
+        "index 100644 df967b96a579e45a18b8251732d16804b2e56a55 0 shared.txt",
+        "file main.txt file 6403203dd5a0867e",
+        "file shared.txt file c217e2622e47f719",
+        "operation none",
+        "fsck ok"
+      ],
+      "status" : "pass",
+      "value" : [
+
+      ]
+    },
     "branches.create" : {
       "detail" : "",
       "state" : [
         "HEAD -> refs/heads/feature/two",
         "ref refs/heads/feature/one 0586cbdb8528777587bbd19049b1572cb7999567",
         "ref refs/heads/feature/two 65acb76a3cd782b884c53e2fa4ba1052d7739125",
+        "ref refs/heads/main 65acb76a3cd782b884c53e2fa4ba1052d7739125",
+        "ref refs/heads/two bc47320649c7144b3af9d2b71990b9f022ed8204",
+        "ref refs/tags/two 0586cbdb8528777587bbd19049b1572cb7999567",
+        "index 100644 ba2906d0666cf726c7eaadd2cd3db615dedfdf3a 0 main.txt",
+        "index 100644 df967b96a579e45a18b8251732d16804b2e56a55 0 shared.txt",
+        "file main.txt file 6403203dd5a0867e",
+        "file shared.txt file c217e2622e47f719",
+        "operation none",
+        "fsck ok"
+      ],
+      "status" : "pass",
+      "value" : [
+
+      ]
+    },
+    "branches.create-at-existing" : {
+      "detail" : "failed as expected: fatal: a branch named 'two' already exists",
+      "state" : [
+        "HEAD -> refs/heads/main",
+        "ref refs/heads/feature/one 0586cbdb8528777587bbd19049b1572cb7999567",
+        "ref refs/heads/main 65acb76a3cd782b884c53e2fa4ba1052d7739125",
+        "ref refs/heads/two bc47320649c7144b3af9d2b71990b9f022ed8204",
+        "ref refs/tags/two 0586cbdb8528777587bbd19049b1572cb7999567",
+        "index 100644 ba2906d0666cf726c7eaadd2cd3db615dedfdf3a 0 main.txt",
+        "index 100644 df967b96a579e45a18b8251732d16804b2e56a55 0 shared.txt",
+        "file main.txt file 6403203dd5a0867e",
+        "file shared.txt file c217e2622e47f719",
+        "operation none",
+        "fsck ok"
+      ],
+      "status" : "pass",
+      "value" : [
+
+      ]
+    },
+    "branches.create-at-refuses-overwrite" : {
+      "detail" : "failed as expected: error: Your local changes to the following files would be overwritten by checkout:\n\tshared.txt\nPlease commit your changes or stash them before you switch branches.\nAborting",
+      "state" : [
+        "HEAD -> refs/heads/main",
+        "ref refs/heads/feature/one 0586cbdb8528777587bbd19049b1572cb7999567",
         "ref refs/heads/main 65acb76a3cd782b884c53e2fa4ba1052d7739125",
         "ref refs/heads/two bc47320649c7144b3af9d2b71990b9f022ed8204",
         "ref refs/tags/two 0586cbdb8528777587bbd19049b1572cb7999567",
@@ -144,6 +334,23 @@
 
       ]
     },
+    "detached.amend" : {
+      "detail" : "",
+      "state" : [
+        "HEAD detached 1087e8bfebf2541d08f042057cb4ea744f6bbfcb",
+        "ref refs/heads/main 49744b470af574d5a3c4b9e727a91425a7b228fc",
+        "index 100644 6365d63bf2aa31497414c6d5afa8f06837e85202 0 file1.txt",
+        "index 100644 0cfbf08886fca9a91cb753ec8734c84fcbe52c9f 0 file2.txt",
+        "file file1.txt file c7cb42c516c2ee9f",
+        "file file2.txt file 53c234e5e8472b6a",
+        "operation none",
+        "fsck ok"
+      ],
+      "status" : "pass",
+      "value" : [
+
+      ]
+    },
     "detached.commit" : {
       "detail" : "",
       "state" : [
@@ -179,6 +386,22 @@
         "index 100644 0cfbf08886fca9a91cb753ec8734c84fcbe52c9f 0 file2.txt",
         "file file1.txt file c7cb42c516c2ee9f",
         "file file2.txt file 53c234e5e8472b6a",
+        "operation none",
+        "fsck ok"
+      ],
+      "status" : "pass",
+      "value" : [
+
+      ]
+    },
+    "detached.create-branch-at" : {
+      "detail" : "",
+      "state" : [
+        "HEAD -> refs/heads/earlier",
+        "ref refs/heads/earlier 0e622fbbf434611804598946d76d82c6469ffa2d",
+        "ref refs/heads/main 49744b470af574d5a3c4b9e727a91425a7b228fc",
+        "index 100644 d00491fd7e5bb6fa28c517a0bb32b8b506539d4d 0 file1.txt",
+        "file file1.txt file c7cb42c516c2ee9f",
         "operation none",
         "fsck ok"
       ],
@@ -238,6 +461,40 @@
         "0e622fbbf434611804598946d76d82c6469ffa2d [] Pre Fixture 1767225660 Commit 1"
       ]
     },
+    "detached.merge-fast-forward" : {
+      "detail" : "",
+      "state" : [
+        "HEAD detached 49744b470af574d5a3c4b9e727a91425a7b228fc",
+        "ref refs/heads/main 49744b470af574d5a3c4b9e727a91425a7b228fc",
+        "index 100644 d00491fd7e5bb6fa28c517a0bb32b8b506539d4d 0 file1.txt",
+        "index 100644 0cfbf08886fca9a91cb753ec8734c84fcbe52c9f 0 file2.txt",
+        "index 100644 00750edc07d6415dcc07ae0351e9397b0222b7ba 0 file3.txt",
+        "file file1.txt file c7cb42c516c2ee9f",
+        "file file2.txt file 53c234e5e8472b6a",
+        "file file3.txt file 1121cfccd5913f0a",
+        "operation none",
+        "fsck ok"
+      ],
+      "status" : "pass",
+      "value" : [
+
+      ]
+    },
+    "detached.revert-to" : {
+      "detail" : "",
+      "state" : [
+        "HEAD detached 59648d4e8136288888f838bee897ef55eb750c2f",
+        "ref refs/heads/main 49744b470af574d5a3c4b9e727a91425a7b228fc",
+        "index 100644 d00491fd7e5bb6fa28c517a0bb32b8b506539d4d 0 file1.txt",
+        "file file1.txt file 4355a46b19d348dc",
+        "operation none",
+        "fsck ok"
+      ],
+      "status" : "pass",
+      "value" : [
+
+      ]
+    },
     "detached.status" : {
       "detail" : "",
       "status" : "pass",
@@ -279,6 +536,21 @@
       "state" : [
         "HEAD -> refs/heads/main",
         "ref refs/heads/main 6828ad468b710a72502673c0f84fe5c88f70e893",
+        "index 100644 0835e4f9714005ed591f68d306eea0d6d2ae8fd7 0 file.txt",
+        "file file.txt file 8eefdfa35348df2e",
+        "operation none",
+        "fsck ok"
+      ],
+      "status" : "pass",
+      "value" : [
+
+      ]
+    },
+    "hooks.commit-skip-hooks" : {
+      "detail" : "",
+      "state" : [
+        "HEAD -> refs/heads/main",
+        "ref refs/heads/main 0b2e865b86b6e0496b47573dc8db3fe3c779b48a",
         "index 100644 0835e4f9714005ed591f68d306eea0d6d2ae8fd7 0 file.txt",
         "file file.txt file 8eefdfa35348df2e",
         "operation none",
@@ -372,6 +644,66 @@
 
       ]
     },
+    "merge-conflict.amend" : {
+      "detail" : "failed as expected: fatal: You are in the middle of a merge -- cannot amend.",
+      "state" : [
+        "HEAD -> refs/heads/main",
+        "ref refs/heads/feature 28cc1641133e7d73a48ecaef356838ff56420a18",
+        "ref refs/heads/main 3c785ab7f49e0813812699e36f99f4a94b68c302",
+        "index 100644 ba2906d0666cf726c7eaadd2cd3db615dedfdf3a 2 added-both.txt",
+        "index 100644 a7453f07505c42ea8d6fdda75fa91710c81c53d6 3 added-both.txt",
+        "index 100644 f98585722413e2775399bf49fd987a837d5aad5a 1 both.txt",
+        "index 100644 65362552078580ab2abf1350e245dfd7f61de63a 2 both.txt",
+        "index 100644 5700514e12adfde48dd85b29024da5d9f545f91b 3 both.txt",
+        "index 100644 b2a9486c8f7109e96a64ba5b692bdadf2a77d75b 0 clean.txt",
+        "index 100644 df967b96a579e45a18b8251732d16804b2e56a55 1 delete-modify.txt",
+        "index 100644 a7453f07505c42ea8d6fdda75fa91710c81c53d6 3 delete-modify.txt",
+        "index 100644 82022cdde5ee19fc648b738994b23844def2e0d9 0 feature-only.txt",
+        "index 100644 df967b96a579e45a18b8251732d16804b2e56a55 1 modify-delete.txt",
+        "index 100644 ba2906d0666cf726c7eaadd2cd3db615dedfdf3a 2 modify-delete.txt",
+        "file added-both.txt file 85629c82ec29143c",
+        "file both.txt file df1a61dbff5a2d71",
+        "file clean.txt file 4c2f6334e0efdcad",
+        "file delete-modify.txt file 53f85fa2b099699e",
+        "file feature-only.txt file 8ce22fb02882d219",
+        "file modify-delete.txt file 6403203dd5a0867e",
+        "operation merge",
+        "fsck ok"
+      ],
+      "status" : "pass",
+      "value" : [
+
+      ]
+    },
+    "merge-conflict.branch-refused" : {
+      "detail" : "",
+      "state" : [
+        "HEAD -> refs/heads/main",
+        "ref refs/heads/feature 28cc1641133e7d73a48ecaef356838ff56420a18",
+        "ref refs/heads/main 3c785ab7f49e0813812699e36f99f4a94b68c302",
+        "ref refs/heads/same 3c785ab7f49e0813812699e36f99f4a94b68c302",
+        "index 100644 ca60dec30dc9c9fa7a8ab28e8b6a387fb75925bf 0 added-both.txt",
+        "index 100644 fe8782c31c2e749eb8ba0d7dcef87c88407fc23f 0 both.txt",
+        "index 100644 b2a9486c8f7109e96a64ba5b692bdadf2a77d75b 0 clean.txt",
+        "index 100644 a7453f07505c42ea8d6fdda75fa91710c81c53d6 0 delete-modify.txt",
+        "index 100644 82022cdde5ee19fc648b738994b23844def2e0d9 0 feature-only.txt",
+        "index 100644 ba2906d0666cf726c7eaadd2cd3db615dedfdf3a 0 modify-delete.txt",
+        "file added-both.txt file 85629c82ec29143c",
+        "file both.txt file df1a61dbff5a2d71",
+        "file clean.txt file 4c2f6334e0efdcad",
+        "file delete-modify.txt file 53f85fa2b099699e",
+        "file feature-only.txt file 8ce22fb02882d219",
+        "file modify-delete.txt file 6403203dd5a0867e",
+        "operation merge",
+        "fsck ok"
+      ],
+      "status" : "pass",
+      "value" : [
+        "refused",
+        "refused",
+        "refused"
+      ]
+    },
     "merge-conflict.commit-unresolved" : {
       "detail" : "failed as expected: error: Committing is not possible because you have unmerged files.\nhint: Fix them up in the work tree, and then use 'git add/rm <file>'\nhint: as appropriate to mark resolution and make a commit.\nfatal: Exiting because of an unresolved conflict.",
       "state" : [
@@ -425,6 +757,38 @@
       "detail" : "",
       "status" : "pass",
       "value" : [
+        "Merge branch 'feature'"
+      ]
+    },
+    "merge-conflict.merge-stops" : {
+      "detail" : "",
+      "state" : [
+        "HEAD -> refs/heads/main",
+        "ref refs/heads/feature 28cc1641133e7d73a48ecaef356838ff56420a18",
+        "ref refs/heads/main 3c785ab7f49e0813812699e36f99f4a94b68c302",
+        "index 100644 ba2906d0666cf726c7eaadd2cd3db615dedfdf3a 2 added-both.txt",
+        "index 100644 a7453f07505c42ea8d6fdda75fa91710c81c53d6 3 added-both.txt",
+        "index 100644 f98585722413e2775399bf49fd987a837d5aad5a 1 both.txt",
+        "index 100644 65362552078580ab2abf1350e245dfd7f61de63a 2 both.txt",
+        "index 100644 5700514e12adfde48dd85b29024da5d9f545f91b 3 both.txt",
+        "index 100644 b2a9486c8f7109e96a64ba5b692bdadf2a77d75b 0 clean.txt",
+        "index 100644 df967b96a579e45a18b8251732d16804b2e56a55 1 delete-modify.txt",
+        "index 100644 a7453f07505c42ea8d6fdda75fa91710c81c53d6 3 delete-modify.txt",
+        "index 100644 82022cdde5ee19fc648b738994b23844def2e0d9 0 feature-only.txt",
+        "index 100644 df967b96a579e45a18b8251732d16804b2e56a55 1 modify-delete.txt",
+        "index 100644 ba2906d0666cf726c7eaadd2cd3db615dedfdf3a 2 modify-delete.txt",
+        "file added-both.txt file 85629c82ec29143c",
+        "file both.txt file df1a61dbff5a2d71",
+        "file clean.txt file 4c2f6334e0efdcad",
+        "file delete-modify.txt file 53f85fa2b099699e",
+        "file feature-only.txt file 8ce22fb02882d219",
+        "file modify-delete.txt file 6403203dd5a0867e",
+        "operation merge",
+        "fsck ok"
+      ],
+      "status" : "pass",
+      "value" : [
+        "merge message",
         "Merge branch 'feature'"
       ]
     },
@@ -484,6 +848,25 @@
         "file clean.txt file 4c2f6334e0efdcad",
         "file feature-only.txt file 8ce22fb02882d219",
         "operation merge",
+        "fsck ok"
+      ],
+      "status" : "pass",
+      "value" : [
+
+      ]
+    },
+    "partial.amend-first" : {
+      "detail" : "",
+      "state" : [
+        "HEAD -> refs/heads/main",
+        "ref refs/heads/main d7caca817e6f409393ca1b9929c858b7df8d2b60",
+        "index 100644 c5974eae084898e0876272a057e80e569160a7ce 0 file.txt",
+        "index 100644 e45c9c2666d44e0327c1f9c239a74c508336053e 0 other.txt",
+        "index 100644 07d44e579bbd9318d1fd6c91d387248d8ab8b120 0 staged.txt",
+        "file file.txt file 2fa6fd4c5f6171cb",
+        "file other.txt file 7a6c30c915d2d0c6",
+        "file staged.txt file a971c227f83f21fb",
+        "operation none",
         "fsck ok"
       ],
       "status" : "pass",
@@ -636,6 +1019,44 @@
       "status" : "pass",
       "value" : [
         "(none)"
+      ]
+    },
+    "partial.sign-off" : {
+      "detail" : "",
+      "state" : [
+        "HEAD -> refs/heads/main",
+        "ref refs/heads/main da69565157c0c4d0bbaaeaa2f8f56d833575f813",
+        "index 100644 c5974eae084898e0876272a057e80e569160a7ce 0 file.txt",
+        "index 100644 e45c9c2666d44e0327c1f9c239a74c508336053e 0 other.txt",
+        "index 100644 07d44e579bbd9318d1fd6c91d387248d8ab8b120 0 staged.txt",
+        "file file.txt file 2fa6fd4c5f6171cb",
+        "file other.txt file 7a6c30c915d2d0c6",
+        "file staged.txt file a971c227f83f21fb",
+        "operation none",
+        "fsck ok"
+      ],
+      "status" : "pass",
+      "value" : [
+
+      ]
+    },
+    "partial.sign-off-trailers" : {
+      "detail" : "",
+      "state" : [
+        "HEAD -> refs/heads/main",
+        "ref refs/heads/main f3d9c44ad8f35f3f8c144c4e7537283a6a8d0e46",
+        "index 100644 b768bc4294f4948f4e36a8307491a520fc94933c 0 file.txt",
+        "index 100644 c23f0689b742f625465f099c47cd674ed69e60ee 0 other.txt",
+        "index 100644 07d44e579bbd9318d1fd6c91d387248d8ab8b120 0 staged.txt",
+        "file file.txt file 2fa6fd4c5f6171cb",
+        "file other.txt file 7a6c30c915d2d0c6",
+        "file staged.txt file a971c227f83f21fb",
+        "operation none",
+        "fsck ok"
+      ],
+      "status" : "pass",
+      "value" : [
+
       ]
     },
     "partial.snapshot" : {
@@ -1882,6 +2303,99 @@
 
       ]
     },
+    "rebase-conflict.branch-refused" : {
+      "detail" : "",
+      "state" : [
+        "HEAD detached 89218cda41e137f038ebf01d1f4da0d0646606b6",
+        "ref refs/heads/main 89218cda41e137f038ebf01d1f4da0d0646606b6",
+        "ref refs/heads/same 89218cda41e137f038ebf01d1f4da0d0646606b6",
+        "ref refs/heads/topic 547d5005900d6f5a740f7f0061612d133b43f546",
+        "index 100644 bb49dc3e086df127a7f7e6493c2d1355ee126f68 0 shared.txt",
+        "file shared.txt file a63edc5c2666a3bd",
+        "operation rebase",
+        "fsck ok"
+      ],
+      "status" : "pass",
+      "value" : [
+        "refused",
+        "refused",
+        "refused"
+      ]
+    },
+    "rebase-conflict.cherry-pick-abort" : {
+      "detail" : "",
+      "state" : [
+        "HEAD -> refs/heads/topic",
+        "ref refs/heads/main 89218cda41e137f038ebf01d1f4da0d0646606b6",
+        "ref refs/heads/topic 547d5005900d6f5a740f7f0061612d133b43f546",
+        "index 100644 34f2bd607cd009da451ea81a443b966885879c63 0 shared.txt",
+        "index 100644 0f62d67e76ce1255a098942495a846df0f8a2c11 0 topic.txt",
+        "file shared.txt file 781fb762051934ad",
+        "file topic.txt file d5d6462af0bebaa4",
+        "operation none",
+        "fsck ok"
+      ],
+      "status" : "pass",
+      "value" : [
+        "cherry-pick stopped"
+      ]
+    },
+    "rebase-conflict.cherry-pick-continue" : {
+      "detail" : "",
+      "state" : [
+        "HEAD -> refs/heads/topic",
+        "ref refs/heads/main 89218cda41e137f038ebf01d1f4da0d0646606b6",
+        "ref refs/heads/topic f6804c7980a19d210ab8722b71f474c75d6b6ffe",
+        "index 100644 e8cacc1b586ba16b82425da12c849f081e1a1bff 0 shared.txt",
+        "index 100644 0f62d67e76ce1255a098942495a846df0f8a2c11 0 topic.txt",
+        "file shared.txt file 743d1effac48705a",
+        "file topic.txt file d5d6462af0bebaa4",
+        "operation none",
+        "fsck ok"
+      ],
+      "status" : "pass",
+      "value" : [
+        "cherry-pick stopped"
+      ]
+    },
+    "rebase-conflict.cherry-pick-continue-hash" : {
+      "detail" : "",
+      "state" : [
+        "HEAD -> refs/heads/topic",
+        "ref refs/heads/main 9ec2f3962c0c5bdc5e82e9316d62b745a7a2d1a3",
+        "ref refs/heads/topic 1c7239a999d15ffcb9c1e35dfcf0c2a0baea4546",
+        "index 100644 e8cacc1b586ba16b82425da12c849f081e1a1bff 0 shared.txt",
+        "index 100644 0f62d67e76ce1255a098942495a846df0f8a2c11 0 topic.txt",
+        "file shared.txt file 743d1effac48705a",
+        "file topic.txt file d5d6462af0bebaa4",
+        "operation none",
+        "fsck ok"
+      ],
+      "status" : "pass",
+      "value" : [
+        "cherry-pick stopped"
+      ]
+    },
+    "rebase-conflict.cherry-pick-stops" : {
+      "detail" : "",
+      "state" : [
+        "HEAD -> refs/heads/topic",
+        "ref refs/heads/main 89218cda41e137f038ebf01d1f4da0d0646606b6",
+        "ref refs/heads/topic 547d5005900d6f5a740f7f0061612d133b43f546",
+        "index 100644 f98585722413e2775399bf49fd987a837d5aad5a 1 shared.txt",
+        "index 100644 34f2bd607cd009da451ea81a443b966885879c63 2 shared.txt",
+        "index 100644 5f20170e248dd888797f3b532b4506e82777231d 3 shared.txt",
+        "index 100644 0f62d67e76ce1255a098942495a846df0f8a2c11 0 topic.txt",
+        "file shared.txt file 5bb4b00283e2d577",
+        "file topic.txt file d5d6462af0bebaa4",
+        "operation cherry-pick",
+        "fsck ok"
+      ],
+      "status" : "pass",
+      "value" : [
+        "cherry-pick stopped"
+      ]
+    },
     "rebase-conflict.conflicts" : {
       "detail" : "",
       "status" : "pass",
@@ -1900,6 +2414,24 @@
         "file shared.txt file 743d1effac48705a",
         "file topic.txt file d5d6462af0bebaa4",
         "operation none",
+        "fsck ok"
+      ],
+      "status" : "pass",
+      "value" : [
+
+      ]
+    },
+    "rebase-conflict.merge-during-rebase" : {
+      "detail" : "failed as expected: error: Merging is not possible because you have unmerged files.\nhint: Fix them up in the work tree, and then use 'git add/rm <file>'\nhint: as appropriate to mark resolution and make a commit.\nfatal: Exiting because of an unresolved conflict.",
+      "state" : [
+        "HEAD detached 89218cda41e137f038ebf01d1f4da0d0646606b6",
+        "ref refs/heads/main 89218cda41e137f038ebf01d1f4da0d0646606b6",
+        "ref refs/heads/topic 547d5005900d6f5a740f7f0061612d133b43f546",
+        "index 100644 f98585722413e2775399bf49fd987a837d5aad5a 1 shared.txt",
+        "index 100644 5f20170e248dd888797f3b532b4506e82777231d 2 shared.txt",
+        "index 100644 34f2bd607cd009da451ea81a443b966885879c63 3 shared.txt",
+        "file shared.txt file a63edc5c2666a3bd",
+        "operation rebase",
         "fsck ok"
       ],
       "status" : "pass",
@@ -2090,6 +2622,32 @@
       "value" : [
         "d0deb6f8fb0213e4a7cc27082e604d0c2fe4fb9f [5200ce3358f43cf3116bf0114698d9397caebab6] Pre Fixture 1767225840 Unpushed 1",
         "5200ce3358f43cf3116bf0114698d9397caebab6 [81e47286fd811cecdc38d53709aae2c290bb40d4] Pre Fixture 1767225720 Upstream 2"
+      ]
+    },
+    "remote.merge-fast-forward" : {
+      "detail" : "",
+      "state" : [
+        "HEAD -> refs/heads/main",
+        "ref refs/heads/feature 9cc90acbf211d02810aebf0b5f0de9fc90a7aaf5",
+        "ref refs/heads/main 9cc90acbf211d02810aebf0b5f0de9fc90a7aaf5",
+        "ref refs/remotes/origin/HEAD 181843a2491a392d60e998456e5c34ca647d508c",
+        "ref refs/remotes/origin/main 181843a2491a392d60e998456e5c34ca647d508c",
+        "index 100644 a7453f07505c42ea8d6fdda75fa91710c81c53d6 0 feature.txt",
+        "index 100644 814f4a422927b82f5f8a43f8fab6d3839e3983f2 0 file.txt",
+        "index 100644 ecebf015fac53e7c416397649d75dd283bfa44c2 0 local.txt",
+        "file feature.txt file 53f85fa2b099699e",
+        "file file.txt file c3f9c8c283a2b1f2",
+        "file local.txt file a75598f5f09512c3",
+        "operation none",
+        "config branch.main.merge=refs/heads/main",
+        "config branch.main.remote=origin",
+        "config remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*",
+        "config remote.origin.url=<work>/current/remote-origin.git",
+        "fsck ok"
+      ],
+      "status" : "pass",
+      "value" : [
+
       ]
     },
     "remote.pull-conflict" : {
@@ -2473,6 +3031,30 @@
         "unstaged kept-deleted.txt +0 -1",
         "unstaged mode.sh +0 -0",
         "unstaged moved/renamed.txt +1 -0"
+      ]
+    },
+    "renames.revert-to" : {
+      "detail" : "",
+      "state" : [
+        "HEAD -> refs/heads/main",
+        "ref refs/heads/main dd5231e6ec94debdbaec0d9adc5eab30dd36fe33",
+        "index 100644 286c5f5776916d7d7d5849988ca9d83e722cf9c2 0 gone.txt",
+        "index 100644 71779d2cab258b810b2f567c9a619f6e0105f44e 0 kept-deleted.txt",
+        "index 100644 88c824225438fa160fbc56641714f2a7f468e4b1 0 mode.sh",
+        "index 100644 624b469cb073d1245cfe818f6622ed2fa7b74606 0 moved.txt",
+        "index 100644 fa2da6e55caa540725b55c04d13f1e42b4c725ce 0 old-name.txt",
+        "file gone.txt file 4b9f2c32577beb1e",
+        "file kept-deleted.txt file ee31ef2274429368",
+        "file mode.sh file 223c61395ac7b499",
+        "file moved.txt file 1538fe25978bc398",
+        "file old-name.txt file e71d970d34a50031",
+        "file untracked.txt file 528eee7ba2c0adea",
+        "operation none",
+        "fsck ok"
+      ],
+      "status" : "pass",
+      "value" : [
+
       ]
     },
     "renames.snapshot" : {

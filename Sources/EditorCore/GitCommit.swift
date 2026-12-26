@@ -57,6 +57,19 @@ public struct CommitOptions: Equatable, Sendable {
     }
 }
 
+extension CommitOptions {
+    private static let scopeKey = "PreCommitScope"
+
+    /// Fresh options with the Include scope last chosen in any window or project.
+    public static var remembered: CommitOptions {
+        CommitOptions(scope: UserDefaults.standard.string(forKey: scopeKey).flatMap(CommitScope.init(rawValue:)) ?? .automatic)
+    }
+
+    public func remember() {
+        UserDefaults.standard.set(scope.rawValue, forKey: Self.scopeKey)
+    }
+}
+
 /// The last commit, for amending and for the already-pushed warning.
 public struct CommitHead: Equatable, Sendable {
     public let shortHash: String

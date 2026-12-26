@@ -1,4 +1,5 @@
 import EditorCore
+import PreWorkspaceUI
 import SwiftUI
 
 /// Files about to be reverted from a run's review card, planned against the folder now.

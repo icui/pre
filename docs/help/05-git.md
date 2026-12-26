@@ -17,7 +17,7 @@ This is a one-time copy of that branch’s committed history. Uncommitted change
 3. Stage the whole file or individual hunks (use **Unstage** to move staged changes back to the working tree).
 4. Enter a message in the commit box below the branch controls and click **Commit**.
 
-Choose what **Commit** includes from the menu beside the commit field (Pre remembers your choice across windows and launches):
+Choose what **Commit** includes from the menu beside the commit field (Pre remembers your choice across windows, projects and launches, on Mac and iPad):
 
 | Commit scope | What is committed |
 | --- | --- |
@@ -73,11 +73,13 @@ Right-click a commit in commit history:
 
 Click **Branch Changes** (beside **Working Changes**) at the top of **Changes** to see everything your branch's commits change, the way a pull request shows it. Each file lists its status (added, modified, deleted, or renamed with its old name) and its added and removed line counts; the header shows how many commits and files the branch has. Click a file to see its combined diff with old and new line numbers. This view is read-only and includes committed work only; uncommitted edits stay under **Working Changes**.
 
-**Compared with** shows the base. Pre compares from the point where your branch left the base (its merge base), so new commits on the base don't show up as yours. By default the base is your pull request's base branch when the branch has one, otherwise **Settings → General → Workspace → Default Branch** (`workspace.defaultBranch`) if set, otherwise the remote's default branch (such as `origin/main`), or a local `main` or `master`. Pick any other local or remote branch from the menu; Pre remembers the choice for each branch until you close the window. This works without the GitHub CLI.
+**Compared with** shows the base. Pre compares from the point where your branch left the base (its merge base), so new commits on the base don't show up as yours. By default the base is your pull request's base branch when the branch has one, otherwise **Settings → General → Workspace → Default Branch** (`workspace.defaultBranch`) if set, otherwise the remote's default branch (such as `origin/main`), or a local `main` or `master`. Pick any other local or remote branch from the menu; Pre remembers the choice for each branch until you close the window or, on iPad, leave the project. This works without the GitHub CLI.
+
+Branch Changes works the same on iPad, except that Pre doesn't read pull requests there, so the default base starts from **Settings → General → Workspace → Default Branch**.
 
 ## Drafted commit messages
 
-When On-Device Intelligence is available and **Auto-Generate Commit Message** is enabled in Settings, Pre drafts a commit message from the included changes and shows it as gray placeholder text. Click **Commit** with an empty field to use that suggestion, or click the sparkle button beside the commit options menu to insert it as editable text (or draft one on demand when auto-generation is off). Checking **Amend** fills the field with the last commit's message instead and doesn't draft a new one; unchecking it brings the earlier suggestion back. Pre never commits automatically.
+When On-Device Intelligence is available and **Auto-Generate Commit Message** is enabled in Settings, Pre drafts a commit message from the included changes and shows it as gray placeholder text. Click **Commit** with an empty field to use that suggestion, or click the sparkle button beside the commit options menu to insert it as editable text (or draft one on demand when auto-generation is off). Checking **Amend** fills the field with the last commit's message instead and doesn't draft a new one; unchecking it brings the earlier suggestion back. Switching branches, or anything else that changes the latest commit, turns **Amend** off; a message you edited stays. Pre never commits automatically.
 
 ## Branches and remotes
 
@@ -146,12 +148,13 @@ Use **Next Conflict** (⌃⌘↓) or **Previous Conflict** (⌃⌘↑) from the 
 Local iPad projects use embedded Git without needing a Git CLI or a server:
 
 - **Initialize a repository** from the workspace `…` menu or the project folder's **New** menu.
-- **Changes & History** appears in the sidebar once a project is a Git repository, showing staged, unstaged, untracked, and conflicted files along with Commit History. Touch and hold (or secondary-click) any change or commit row for **Open**, **Open in Pane**, **Open to the Right**, staging/discarding, **Open File**, **Open File in Background**, **Open Folder**, **Copy Commit Hash**, and **Undo Commit** (on the latest commit). Leaving a project clears its draft commit message and commit options, including **Amend**.
+- **Changes** appears in the sidebar once a project is a Git repository, with the same layout as on the Mac: **Working Changes** or **Branch Changes**, and Commit History beside or below them. Drag the divider to resize, or tap the clock button to hide history. Touch and hold (or secondary-click) any change or commit row for **Open**, **Open in Pane**, **Open to the Right**, staging/discarding, **Open File**, **Open File in Background**, **Open Folder**, **Copy Commit Hash**, **Undo Commit** (on the latest commit), **Revert to This Commit**, and **New Branch from Commit…**. Leaving a project clears its draft commit message, **Amend**, **Sign Off** and **Skip Hooks**; the commit scope stays.
+- **Amend, Sign Off, Merge Branch and Cherry-Pick** work as on the Mac. Merging or cherry-picking asks you to commit or unstage staged changes first. If it stops on a conflict, resolve the files in Changes, then **Commit Merge** or **Continue**. Until then you can't create or switch branches.
 - **Stage or discard hunks** directly from each hunk header in a file's diff; discarding files or hunks, aborting an operation, and taking an entire conflict side always confirm first with Cancel as the default.
-- **Mark Resolved** and **Mark All Resolved** save edits to the selected conflicted files before staging. If a save fails, staging stops. If **Continue** reaches another rebase conflict, open files refresh to show it. If Git on a computer set aside uncommitted edits when it started the rebase (`rebase.autoStash`), **Continue** and **Abort** refuse; finish the rebase there so the edits are restored.
+- **Mark Resolved** and **Mark All Resolved** save edits to the selected conflicted files before staging, and ask first if conflict markers remain. If a save fails, staging stops. If **Continue** reaches another rebase conflict, open files refresh to show it. If Git on a computer set aside uncommitted edits when it started the rebase (`rebase.autoStash`), **Continue** and **Abort** refuse; finish the rebase there so the edits are restored.
 - **Undo** after a commit keeps the changes staged. Creating or switching branches clears this option.
 - **Author identity** can be set under **Settings › Git** (used when the repository has no local `user.name` and `user.email`).
-- **Limitations and recovery**: repositories using features embedded Git cannot honor (hooks, clean/smudge filters such as Git LFS, submodules, reftable, or SHA-256) show a banner in Changes and refuse unsafe writes before touching anything. Commented-out filter rules in Git attributes files don’t block writes. If a prior interruption leaves a stale `.lock` file, Changes offers a confirmed **Remove Lock…** action.
+- **Limitations and recovery**: repositories using features embedded Git cannot honor (hooks, clean/smudge filters such as Git LFS, submodules, reftable, or SHA-256) show a banner in Changes and refuse unsafe writes before touching anything. **Skip Hooks** lets you commit when the only hooks are ones it skips (`pre-commit`, `commit-msg`, `pre-merge-commit`). Commented-out filter rules in Git attributes files don’t block writes. If a prior interruption leaves a stale `.lock` file, Changes offers a confirmed **Remove Lock…** action.
 
 ## Remotes on iPad
 

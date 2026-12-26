@@ -15,6 +15,9 @@ enum IPadGitConfirmation: Identifiable {
     case abort(GitOperation)
     case deleteBranch(name: String, force: Bool)
     case takeConflictSide(change: GitChange, choice: GitConflictChoice)
+    /// Conflicted files to stage, and those that still hold conflict markers.
+    case markResolved([GitChange], marked: [String])
+    case revertTo(hash: String, subject: String)
     case removeStaleLocks([String])
 
     var id: String {
@@ -24,67 +27,34 @@ enum IPadGitConfirmation: Identifiable {
         case .abort(let op): "abort:\(op)"
         case .deleteBranch(let name, let force): "deleteBranch:\(name):\(force)"
         case .takeConflictSide(let change, let choice): "takeSide:\(change.path):\(choice == .ours)"
+        case .markResolved(_, let marked): "markResolved:\(marked.joined(separator: ","))"
+        case .revertTo(let hash, _): "revertTo:\(hash)"
         case .removeStaleLocks(let locks): "staleLocks:\(locks.joined(separator: ","))"
         }
     }
 
-    var title: String {
+    /// The same wording as the Mac's confirmation sheets.
+    private var prompt: GitDiscard.Prompt {
         switch self {
         case .discard(let changes):
-            return changes.count == 1 ? "Discard changes to “\(changes[0].path)”?" : "Discard changes to \(changes.count) files?"
-        case .discardHunk(let path, _):
-            return "Discard this hunk in “\(path)”?"
-        case .abort(let op):
-            switch op {
-            case .merge: return "Abort this merge?"
-            case .rebase: return "Abort this rebase?"
-            case .cherryPick: return "Abort this cherry-pick?"
-            }
-        case .deleteBranch(let name, let force):
-            return force ? "Force delete unmerged branch “\(name)”?" : "Delete branch “\(name)”?"
+            GitDiscard.prompt(for: changes) ?? .init(message: "There is nothing to discard.", information: "", confirmTitle: "OK")
+        case .discardHunk(let path, _): GitDiscard.hunkPrompt(file: path)
+        case .abort(let operation): GitPrompts.abort(operation)
+        case .deleteBranch(let name, let force): GitPrompts.deleteBranch(name, unmerged: force)
         case .takeConflictSide(let change, let choice):
-            let deleted = (choice == .ours ? change.index : change.worktree) == "D"
-            return deleted ? "Resolve by deleting “\(change.path)”?"
-                : "Replace “\(change.path)” with \(choice == .ours ? "Ours" : "Theirs")?"
-        case .removeStaleLocks:
-            return "Remove stale Git lock files?"
-        }
-    }
-
-    var message: String {
-        switch self {
-        case .discard(let changes):
-            let hasUntracked = changes.contains { $0.worktree == "?" }
-            let hasTracked = changes.contains { $0.worktree != "?" }
-            if hasUntracked && hasTracked {
-                return "Tracked files return to their staged content; staged changes survive. Untracked files move to the Trash."
-            } else if hasUntracked {
-                return "Untracked files will be moved to the Trash."
-            }
-            return "Worktree edits return to their staged content. Staged changes survive."
-        case .discardHunk:
-            return "Reverses only this hunk in the working file. Staged changes survive."
-        case .abort:
-            return "Returns the repository to its state before the operation started."
-        case .deleteBranch(_, let force):
-            return force ? "Commits unique to this branch may become unreachable." : "Deletes the local branch."
-        case .takeConflictSide(let change, _):
-            return change.path
+            GitPrompts.takeConflictSide(change, choice)
+        case .markResolved(_, let marked): GitPrompts.markResolved(marked)
+        case .revertTo(let hash, _): GitPrompts.revertTo(hash)
         case .removeStaleLocks(let locks):
-            return "Only remove lock files if no other Git operation is running:\n\(locks.joined(separator: ", "))"
+            .init(message: "Remove stale Git lock files?",
+                  information: "Only remove lock files if no other Git operation is running:\n\(locks.joined(separator: ", "))",
+                  confirmTitle: "Remove Lock Files")
         }
     }
 
-    var actionTitle: String {
-        switch self {
-        case .discard: "Discard"
-        case .discardHunk: "Discard Hunk"
-        case .abort: "Abort"
-        case .deleteBranch(_, let force): force ? "Force Delete" : "Delete"
-        case .takeConflictSide(_, let choice): choice == .ours ? "Take Ours" : "Take Theirs"
-        case .removeStaleLocks: "Remove Lock Files"
-        }
-    }
+    var title: String { prompt.message }
+    var message: String { prompt.information }
+    var actionTitle: String { prompt.confirmTitle }
 }
 
 /// Servers that asked for the typed credentials, recorded from libgit2's callback thread.
@@ -261,6 +231,11 @@ extension IPadModel: GitChangesModel {
                 gitLimitations = limitations
                 gitStaleLocks = staleLocks
                 let previousOperation = git?.operation
+                // Amend was meant for the commit that was HEAD.
+                if commitOptions.amend, let old = git, old.root == gitWorkspace.root,
+                   old.status.oid != status.oid || old.status.branch != status.branch {
+                    setAmend(false)
+                }
                 // Creating a branch keeps the same tip, but Undo would now move a different ref.
                 if git?.status.branch != status.branch { lastCommit = nil }
                 git = gitWorkspace
@@ -268,6 +243,7 @@ extension IPadModel: GitChangesModel {
                 if gitWorkspace.operation == .merge, previousOperation != .merge,
                    GitCommit.isBlank(commitMessage), let mergeMessage, !mergeMessage.isEmpty {
                     commitMessage = mergeMessage
+                    mergePrefill = mergeMessage
                 }
                 if let last = lastCommit, last.hash != gitWorkspace.status.oid {
                     lastCommit = nil
@@ -323,9 +299,11 @@ extension IPadModel: GitChangesModel {
         gitActionError = nil
         lastCommit = nil
         commitMessage = ""
-        commitOptions = CommitOptions()
+        amendPrefill = nil
+        mergePrefill = nil
+        commitOptions = .remembered
         commitHistory.filePath = nil
-        changesTab = 0
+        branchChanges.reset()
         gitRevision += 1
     }
 
@@ -345,6 +323,10 @@ extension IPadModel: GitChangesModel {
             stagedLineStats: git.stagedLineStats, unstagedLineStats: git.unstagedLineStats,
             untrackedLineStats: git.untrackedLineStats, scope: options.scope, operation: git.operation
         )
+    }
+
+    var branchChangesContext: BranchChangesContext {
+        BranchChangesContext(git: git, service: gitService, revision: gitRevision, defaultBranch: settings.configuredDefaultBranch)
     }
 
     func scheduleAutoCommitMessageIfNeeded() {}
@@ -374,6 +356,21 @@ extension IPadModel: GitChangesModel {
 
     func stage(_ changes: [GitChange]) {
         guard !changes.isEmpty, let root = git?.root else { return }
+        // Conflict markers left in a file are probably a mistake, so ask before staging them.
+        let marked = changes.filter(\.conflicted).filter { change in
+            let url = root.appending(path: change.path)
+            guard let text = buffers[url]?.text ?? (try? String(contentsOf: url, encoding: .utf8)) else { return false }
+            return GitConflictMarkers(text).hasMarkers
+        }
+        guard marked.isEmpty else {
+            gitConfirmation = .markResolved(changes, marked: marked.map(\.path))
+            return
+        }
+        stageNow(changes)
+    }
+
+    private func stageNow(_ changes: [GitChange]) {
+        guard let root = git?.root else { return }
         Task {
             // Both the resolver and Changes (including Mark All Resolved) stage from disk.
             for change in changes where change.conflicted {
@@ -418,15 +415,31 @@ extension IPadModel: GitChangesModel {
         Task {
             defer { isCommitting = false }
             guard let newHash = await runGitWrite({ try await $0.commit(messageText, request) }) else { return }
-            commitMessage = ""
+            if commitMessage == messageText { commitMessage = "" }
             commitOptions.amend = false
+            amendPrefill = nil
+            mergePrefill = nil
             lastCommit = MadeCommit(hash: newHash, previous: previous, message: messageText, amended: request.amend)
             if thenPush { push() }
         }
     }
 
+    /// Turning on Amend fills an empty field with the last commit's message; turning it off
+    /// takes it back out if it wasn't edited.
     func setAmend(_ on: Bool) {
         commitOptions.amend = on
+        if on {
+            guard let service = gitService, let root = git?.root, GitCommit.isBlank(commitMessage) else { return }
+            Task {
+                guard let text = try? await service.commitDetail("HEAD").message, git?.root == root,
+                      commitOptions.amend, GitCommit.isBlank(commitMessage) else { return }
+                commitMessage = text
+                amendPrefill = text
+            }
+        } else {
+            if commitMessage == amendPrefill { commitMessage = "" }
+            amendPrefill = nil
+        }
     }
 
     func undoLastCommit() {
@@ -443,7 +456,7 @@ extension IPadModel: GitChangesModel {
                 return try await service.undoCommit(previous: previous)
             }) != nil else { return }
             lastCommit = nil
-            if GitCommit.isBlank(commitMessage) { commitMessage = restoredMessage }
+            if !made.amended, GitCommit.isBlank(commitMessage) { commitMessage = restoredMessage }
         }
     }
 
@@ -469,26 +482,48 @@ extension IPadModel: GitChangesModel {
 
     func newBranch() {
         newBranchName = ""
+        newBranchStart = nil
+        isCreatingBranch = true
+    }
+
+    /// Asks for a name, then creates the branch at `hash` and switches to it.
+    func newBranchFromCommit(_ hash: String) {
+        newBranchName = ""
+        newBranchStart = hash
         isCreatingBranch = true
     }
 
     func confirmCreateBranch() {
         let name = newBranchName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let start = newBranchStart
         guard !name.isEmpty else { return }
         isCreatingBranch = false
-        Task { await runGitWrite { try await $0.createBranch(name) } }
+        Task { await runGitWrite({ try await $0.createBranch(name, at: start) }, reloadFiles: start != nil) }
     }
 
+    /// Merges `name` into the current branch. Conflicts leave the merge in progress, which Changes shows.
     func mergeBranch(_ name: String) {
-        gitActionError = "Merging branches isn’t available in embedded Git yet."
+        guard name != git?.status.branch, git?.operation == nil else { return }
+        Task { await runGitWrite({ try await $0.merge(name) }, reloadFiles: true) }
     }
 
+    /// Cherry-picks a commit or branch tip onto the current branch.
     func cherryPick(_ ref: String) {
-        gitActionError = "Cherry-picking isn’t available in embedded Git yet."
+        let ref = ref.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !ref.isEmpty, git?.operation == nil else { return }
+        Task { await runGitWrite({ try await $0.cherryPick(ref) }, reloadFiles: true) }
     }
 
     func promptCherryPick() {
-        gitActionError = "Cherry-picking isn’t available in embedded Git yet."
+        cherryPickRevision = ""
+        isChoosingCherryPick = true
+    }
+
+    /// Asks, then stages the files exactly as they were at `hash` and prefills a commit message,
+    /// so committing undoes every later change without rewriting history.
+    func revertToCommit(_ hash: String, subject: String) {
+        guard let git, git.operation == nil, hash != git.status.oid else { return }
+        gitConfirmation = .revertTo(hash: hash, subject: subject)
     }
 
     func deleteBranch(_ name: String) {
@@ -721,7 +756,18 @@ extension IPadModel: GitChangesModel {
         case .discardHunk(_, let patch):
             Task { await runGitWrite({ try await $0.discardHunk(patch) }, reloadFiles: true) }
         case .abort:
-            Task { await runGitWrite({ try await $0.abortOperation() }, reloadFiles: true) }
+            Task {
+                guard await runGitWrite({ try await $0.abortOperation() }, reloadFiles: true) != nil else { return }
+                if commitMessage == mergePrefill { commitMessage = "" }
+                mergePrefill = nil
+            }
+        case .markResolved(let changes, _):
+            stageNow(changes)
+        case .revertTo(let hash, let subject):
+            Task {
+                guard await runGitWrite({ try await $0.revertTo(hash) }, reloadFiles: true) != nil else { return }
+                if GitCommit.isBlank(commitMessage) { commitMessage = GitCommit.revertToMessage(hash: hash, subject: subject) }
+            }
         case .deleteBranch(let name, let force):
             Task {
                 guard let service = gitService else { return }

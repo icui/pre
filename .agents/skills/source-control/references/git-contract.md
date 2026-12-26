@@ -42,10 +42,12 @@ Both backends must do all of this on supported repositories:
 - **Display patches**: what diff and commit panes show, as `git diff -M` and `git show --pretty=medium` print them, for staged and unstaged files (with a rename's source), untracked files, everything since HEAD, and a commit. Byte-exact except the rename similarity percentage, which libgit2 scores differently; the harness masks it. A merge commit shows its header and message only on embedded Git, while host Git adds its combined diff (no fixture has a merge commit yet).
 - **Diffs**: staged (HEAD or the empty tree to the index) and unstaged (index to worktree). Hunks are `-a,b +c,d` with context 3 and lines with their origin. Binary files are flagged without hunks, and mode-only changes have no hunks.
 - **Staging**: whole files, including deletions, untracked files, and conflicted files (staging resolves them). Unstaging restores the HEAD entry, or removes the entry before the first commit. Unstaging a rename restores both paths. Hunks stage and unstage by applying a one-file patch to the index only (`git apply --cached [-R]`), and the worktree bytes never change.
-- **Commits**: the index on HEAD, including the first commit and a commit on detached HEAD. The message gets `--cleanup=whitespace` (`#` lines kept). During a merge the merged commits become further parents and the merge state ends. A commit with unresolved conflicts is refused.
+- **Commits**: the index on HEAD, including the first commit and a commit on detached HEAD. The message gets `--cleanup=whitespace` (`#` lines kept). During a merge the merged commits become further parents and the merge state ends. A commit with unresolved conflicts is refused. Amend keeps the author, date and parents and refuses during a merge. Sign-off goes after the body or joins its trailers, above trailing `#` lines (Git takes them for comments), and isn't repeated when it's already last. Embedded Git differs on purpose for a message that is only `#` lines: Git would make the sign-off its subject, embedded signs at the end.
 - **Discard**: tracked files go back to their index content, and staged work survives. Untracked files go to the Trash, which Pre does itself, not Git.
 - **Branch Changes**: local and remote-tracking refs as full refnames without `<remote>/HEAD`, and what `<remote>/HEAD` points to. Against a base ref: files and line counts from the merge base to HEAD with renames (`base...HEAD`), the commits in `base..HEAD`, the base's commit, and one file's patch as `git diff -M base...HEAD` prints it (`branch-diff` fixture: a rename, deletion, addition and edit after the base moved on).
-- **Branches**: list local branches with upstream and current. Create at HEAD and switch, keeping local changes. Switch refuses when local changes would be overwritten and leaves everything as it was. A branch name wins over a same-named tag.
+- **Branches**: list local branches with upstream and current. Create at HEAD and switch, keeping local changes. Switch refuses when local changes would be overwritten and leaves everything as it was. A branch name wins over a same-named tag. Create at a commit and switch, which refuses and creates nothing when local changes would be overwritten. Creating and switching refuse during a merge, rebase or cherry-pick, even a resolved one at the same tip (`*.branch-refused`).
+- **Merge and cherry-pick**: fast-forward, up to date, or a merge commit titled `Merge branch 'x' into y` (no `into` on `main` and `master`). Unrelated unstaged edits stay. Conflicts leave the operation in progress, to conclude with Commit, Continue or Abort. Embedded Git cleans up after a cherry-pick that changes nothing, where host Git leaves it in progress. Continuing a cherry-pick on embedded Git drops only the conflict list from `MERGE_MSG` and keeps the message's own `#` lines; host Git strips them all, and refuses when nothing is left. `rebase-conflict.cherry-pick-continue-hash` compares them with another `core.commentChar`.
+- **Revert to a commit**: index and tracked files as in that commit; HEAD and untracked files stay.
 - **Conflicts**: list unmerged paths with stage mode and object per side. Resolve by writing and staging, then commit the merge. Abort a merge or rebase. Continue a rebase.
 - **Snapshots** (steps 31 and 37): build the tracked worktree tree and the staged tree without writing the live index. Keep the worktree tree as a commit on HEAD, or as a root commit on an unborn branch, under `refs/pre/snapshots/<commit>`. HEAD, branches and remotes stay unchanged.
 - **Locks**: a foreign `index.lock` or ref lock makes a write fail at once without waiting, and the lock is left alone.
@@ -57,7 +59,7 @@ Host Git keeps every extra it has. A backend that lacks a feature must detect it
 
 | Feature | Host Git | Embedded Git | Embedded policy |
 |---|---|---|---|
-| Hooks | runs them | never runs them | refuse commit (`GitLimitation.hooks`) |
+| Hooks | runs them | never runs them | refuse commit, merge and cherry-pick (`GitLimitation.hooks`), except a Skip Hooks commit when the only hooks are ones `--no-verify` skips |
 | Clean/smudge filters (LFS) | only with the filter program installed | not supported | refuse every write when any attribute names a filter, configured or not (`filters`) |
 | Submodules | yes | not supported | refuse every write (`submodules`) |
 | Reftable, SHA-256, unknown extensions | yes | refused at open | everything reports `unsupportedRepository` |
@@ -67,16 +69,15 @@ Embedded Git goes by the attribute alone because a clone of an LFS repository on
 
 Host Git also lacks a feature when the filter program is missing. With `filter.lfs.required` and no `git-lfs`, even `git status` fails (`git-lfs filter-process: command not found`). `HostGitService` reports this as a limitation and refuses every write before running Git, as embedded does; Pre on Mac shows the message in Changes.
 
-## Results (2026-12-21)
+## Results (2026-12-26)
 
-Git 2.54.0 (Apple Git-157), libgit2 1.9.8 macOS slice, 107 cases, run through the `GitService` adapters (step 13 replaced the three deferred transport cases with eleven remote cases; step 7 added `partial.commit-tracked`, `renames.commit-all`, `partial.discard-hunk`, `merge-conflict.take-sides`, two merge-message reads, three line-count reads, three history pages, six display-patch reads, four branch comparisons and five change-set summaries).
+Git 2.54.0 (Apple Git-157), libgit2 1.9.8 macOS slice, 137 cases, run through the `GitService` adapters (step 13 replaced the three deferred transport cases with eleven remote cases; step 7 added `partial.commit-tracked`, `renames.commit-all`, `partial.discard-hunk`, `merge-conflict.take-sides`, two merge-message reads, three line-count reads, three history pages, six display-patch reads, four branch comparisons and five change-set summaries).
 
 | | pass | missing required | unsupported optional | deferred | fail or differs |
 |---|---|---|---|---|---|
-| Host | 104 | 1 | 2 | 0 | 0 |
-| Embedded | 99 | 0 | 8 | 0 | 0 |
+| Host | 135 | 0 | 2 | 0 | 0 |
+| Embedded | 129 | 0 | 8 | 0 | 0 |
 
-- **Host, missing required:** `unborn.snapshot`. The snapshot preview needed a commit, and step 31 must add empty history.
 - **Host, unsupported optional:** `lfs.status` and `lfs.stage-commit`, because git-lfs isn't installed here.
 - **Embedded, missing required:** none (step 12 completed `merge-conflict.abort`, `rebase-conflict.continue`, `rebase-conflict.abort`, and `merge-conflict.take-sides`, including host Git's `rebase-merge` state with `interactive` marker).
 - **Embedded, unsupported optional:** hooks commit, LFS commit (configured and clone-style), submodule commit, and reftable and SHA-256 status and commit, all reported before writing.

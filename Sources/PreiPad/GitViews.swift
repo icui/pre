@@ -20,32 +20,12 @@ struct IPadChangesView: View {
                 Button("Retry") { model.refreshGit() }
             }
         } else if let repo = model.git {
-            GeometryReader { proxy in
-                let sideBySide = proxy.size.width >= 720 && proxy.size.width > proxy.size.height
-                if sideBySide {
-                    HStack(spacing: 0) {
-                        workingChanges(repo)
-                            .frame(width: proxy.size.width * 0.58)
-                        Divider()
-                        commitHistory(repo)
-                    }
-                } else {
-                    VStack(spacing: 0) {
-                        Picker("Section", selection: $model.changesTab) {
-                            Text("Changes").tag(0)
-                            Text("History").tag(1)
-                        }
-                        .pickerStyle(.segmented)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 8)
-                        Divider()
-                        if model.changesTab == 0 {
-                            workingChanges(repo)
-                        } else {
-                            commitHistory(repo)
-                        }
-                    }
-                }
+            GitChangesLayout {
+                workingChanges(repo)
+            } branchChanges: {
+                branchChanges(repo)
+            } history: {
+                commitHistory(repo)
             }
         } else {
             ContentUnavailableView {
@@ -119,6 +99,34 @@ struct IPadChangesView: View {
         .refreshable { model.refreshGit() }
     }
 
+    private func branchChanges(_ repo: GitWorkspace) -> some View {
+        BranchChangesList(state: model.branchChanges, repo: repo, context: model.branchChangesContext) { entry in
+            model.openFromView(entry, inPopup: inPopup)
+        } compactRowMenu: { entry, file in
+            ContextMenuItem.button("Open", systemImage: "plusminus") {
+                model.openFromView(entry, inPopup: inPopup)
+            }
+            ContextMenuItem.button("Open in Pane", systemImage: "rectangle.inset.filled") {
+                model.open(entry)
+            }
+            ContextMenuItem.button(EditorCommand.openRight.descriptor.title, systemImage: "rectangle.righthalf.inset.filled") {
+                model.open(entry, splitting: .right)
+            }
+            if file.status != "D" {
+                ContextMenuItem.divider
+                let url = repo.root.appending(path: file.path)
+                ContextMenuItem.button(
+                    EditorCommand.openContainingFolder.descriptor.title,
+                    systemImage: "folder",
+                    disabled: !model.canOpenContainingFolder(url)
+                ) {
+                    model.openContainingFolder(url)
+                }
+            }
+        }
+        .refreshable { model.refreshGit() }
+    }
+
     private func commitHistory(_ repo: GitWorkspace) -> some View {
         CommitHistoryView(state: model.commitHistory, git: repo, service: model.gitService,
                           query: $historyQuery) { entry in
@@ -137,11 +145,19 @@ struct IPadChangesView: View {
             ContextMenuItem.button("Copy Commit Hash", systemImage: "doc.on.doc") {
                 model.copyToPasteboard(commit.hash)
             }
+            ContextMenuItem.divider
             if commit.hash == repo.status.oid {
-                ContextMenuItem.divider
                 ContextMenuItem.button("Undo Commit", systemImage: "arrow.uturn.backward", disabled: repo.operation != nil) {
                     model.undoHeadCommit(commit.hash)
                 }
+            }
+            ContextMenuItem.button("Revert to This Commit", systemImage: "clock.arrow.circlepath",
+                                   disabled: commit.hash == repo.status.oid || repo.operation != nil) {
+                model.revertToCommit(commit.hash, subject: commit.entry.title)
+            }
+            ContextMenuItem.button("New Branch from Commit…", systemImage: "arrow.triangle.branch",
+                                   disabled: repo.operation != nil) {
+                model.newBranchFromCommit(commit.hash)
             }
         }
     }
@@ -224,6 +240,38 @@ struct IPadGitDiffView: View {
             })
         }
         return nil
+    }
+}
+
+/// One file's combined diff over the branch's commits, read-only.
+struct IPadBranchDiffView: View {
+    @EnvironmentObject private var model: IPadModel
+    let entry: SmartEntry
+    @ObservedObject var state: BranchChangesState
+    @State private var document: SplitDiffDocument?
+    @State private var loadedKey: String?
+
+    var body: some View {
+        VStack(spacing: 0) {
+            BranchDiffCaption(base: model.git.flatMap { state.base(for: $0.status.branch) })
+            Divider()
+            if let document {
+                DiffDocumentView(document: document, prefersSplit: model.settings.string(for: .editorDiffLayout) != "unified")
+            } else {
+                ProgressView()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .task(id: state.patchKey(model.branchChangesContext)) {
+            // A restored pane shows before the project's first Git refresh.
+            guard model.git != nil || model.gitRepositoryError != nil,
+                  loadedKey != state.patchKey(model.branchChangesContext),
+                  let patch = await state.patchText(for: entry.title, model.branchChangesContext) else { return }
+            let parsed = await Task.detached { SplitDiffDocument.parse(patch) }.value
+            guard !Task.isCancelled else { return }
+            loadedKey = state.patchKey(model.branchChangesContext)
+            document = parsed
+        }
     }
 }
 

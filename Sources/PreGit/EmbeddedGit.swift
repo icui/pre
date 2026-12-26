@@ -187,7 +187,7 @@ public final class GitRepository {
     /// `--cleanup=whitespace`. During a merge the merged commits become further parents and the
     /// merge state is cleared, as `git commit` concludes a merge.
     @discardableResult
-    public func commit(message: String, author: GitSignature, committer: GitSignature? = nil) throws -> String {
+    public func commit(message: String, author: GitSignature, committer: GitSignature? = nil, signOff: Bool = false) throws -> String {
         let index = try self.index()
         defer { git_index_free(index) }
         guard git_index_has_conflicts(index) == 0 else {
@@ -217,11 +217,9 @@ public final class GitRepository {
             }
         }
 
-        var cleaned = git_buf()
-        defer { git_buf_dispose(&cleaned) }
-        try GitError.check(git_message_prettify(&cleaned, message, 0, 0))
+        let text = try Self.cleaned(message, signOff: signOff ? committer ?? author : nil)
         let commitID = try createCommit(updating: "HEAD", author: author, committer: committer ?? author,
-                                        message: String(cString: cleaned.ptr), tree: tree, parents: parents)
+                                        message: text, tree: tree, parents: parents)
         if merging { try GitError.check(git_repository_state_cleanup(pointer)) }
         return Self.hex(commitID)
     }

@@ -224,7 +224,7 @@ extension GitRepository {
     }
 
     /// The commit a revision names; the caller frees it.
-    private func commitObject(_ revision: String) throws -> OpaquePointer? {
+    func commitObject(_ revision: String) throws -> OpaquePointer? {
         var object: OpaquePointer?
         try GitError.check(git_revparse_single(&object, pointer, try GitName.checked(revision, "commit")))
         defer { git_object_free(object) }

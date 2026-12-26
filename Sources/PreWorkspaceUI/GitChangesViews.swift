@@ -174,9 +174,17 @@ public struct GitWorkingChangesList<Model: GitChangesModel, BranchAccessory: Vie
                 }
             }
         } label: {
-            Label([repo.status.branch, repo.status.branch == "(detached)" ? String(repo.status.oid.prefix(8)) : ""]
-                    .filter { !$0.isEmpty }.joined(separator: " "),
-                  systemImage: "arrow.triangle.branch")
+            let name = [repo.status.branch, repo.status.branch == "(detached)" ? String(repo.status.oid.prefix(8)) : ""]
+                .filter { !$0.isEmpty }.joined(separator: " ")
+            #if os(iOS)
+            // In a List, a menu's Label loses its title on iPad and stretches the row.
+            HStack(spacing: 6) {
+                Image(systemName: "arrow.triangle.branch")
+                Text(name).lineLimit(1)
+            }
+            #else
+            Label(name, systemImage: "arrow.triangle.branch")
+            #endif
         }
         .borderlessMenu()
         .fixedSize()

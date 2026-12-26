@@ -75,7 +75,7 @@ extension WorkspaceWindowModel {
 
         if isBranchDiff {
             if branchChangesState.base(for: git.status.branch) == nil {
-                await branchChangesState.refresh(in: self)
+                await branchChangesState.refresh(branchChangesContext)
             }
             guard let base = branchChangesState.base(for: git.status.branch) else {
                 return ChatAttachment(kind: .changes, title: title,

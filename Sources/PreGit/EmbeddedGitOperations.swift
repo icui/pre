@@ -123,10 +123,12 @@ extension GitRepository {
 
     /// The limitation that makes `kind` unsafe here, if any. Lock files aren't preempted: libgit2
     /// fails at once with `GIT_ELOCKED` and leaves foreign locks alone.
-    public func blockingLimitation(for kind: GitWriteKind) throws -> GitLimitation? {
+    /// `skippingHooks` is `git commit --no-verify`, which leaves out only the checking hooks.
+    public func blockingLimitation(for kind: GitWriteKind, skippingHooks: Bool = false) throws -> GitLimitation? {
         try limitations().first { limitation in
             switch limitation {
-            case .hooks: kind == .commit
+            case .hooks(let names):
+                kind == .commit && !(skippingHooks && Set(names).isSubset(of: ["pre-commit", "commit-msg", "pre-merge-commit"]))
             case .filters, .submodules: true
             case .staleLocks, .unsupportedRepository: false
             }
@@ -401,6 +403,7 @@ extension GitRepository {
 
     /// Creates `name` at HEAD and makes it current, keeping the index and worktree.
     public func createBranch(_ name: String) throws {
+        try requireNoOperation("creating a branch")
         guard let head = try headCommit() else { throw GitError(code: -1, message: "HEAD has no commit to branch from.") }
         var oid = git_oid()
         try GitError.check(git_oid_fromstr(&oid, head.id))
@@ -413,8 +416,21 @@ extension GitRepository {
         try GitError.check(git_repository_set_head(pointer, git_reference_name(ref)))
     }
 
+    /// A stopped cherry-pick's `MERGE_MSG` without the conflict list Git adds at its end; the
+    /// commit's own `#` lines stay.
+    private static func withoutConflictList(_ text: String) -> String {
+        var lines = text.split(separator: "\n", omittingEmptySubsequences: false)
+        // libgit2 writes "#Conflicts:", Git "# Conflicts:".
+        if let start = lines.lastIndex(where: { $0 == "#Conflicts:" || $0 == "# Conflicts:" }),
+           lines[(start + 1)...].allSatisfy({ $0.isEmpty || $0.hasPrefix("#\t") }) {
+            lines.removeSubrange(start...)
+        }
+        return lines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     /// Switches to local branch `name`, refusing (`GIT_ECONFLICT`) when local changes would be overwritten.
     public func switchBranch(_ name: String) throws {
+        try requireNoOperation("switching branches")
         var ref: OpaquePointer?
         try GitError.check(git_branch_lookup(&ref, pointer, name, GIT_BRANCH_LOCAL))
         defer { git_reference_free(ref) }
@@ -584,7 +600,8 @@ extension GitRepository {
                 try continueGitRebaseMerge(committer: committer)
             }
         case "cherry-pick":
-            let message = (try? String(contentsOf: gitDirectory.appending(path: "MERGE_MSG"), encoding: .utf8)) ?? ""
+            let message = (try? String(contentsOf: gitDirectory.appending(path: "MERGE_MSG"), encoding: .utf8))
+                .map(Self.withoutConflictList) ?? ""
             let pickedAuthor: GitSignature
             if let hex = try? String(contentsOf: gitDirectory.appending(path: "CHERRY_PICK_HEAD"), encoding: .utf8)
                 .trimmingCharacters(in: .whitespacesAndNewlines),

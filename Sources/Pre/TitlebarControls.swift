@@ -1,6 +1,7 @@
 import AppKit
 import EditorCore
 import PreHostUI
+import PreWorkspaceUI
 import SwiftUI
 
 /// View-local popover state for title bar controls (SwiftUI `@State` is unavailable with CLT).

@@ -35,6 +35,11 @@ final class WorkspaceWindowModel: ObservableObject {
             gitRevision += 1
             intelligence.scheduleSidebarExtrasIfNeeded(in: self)
             guard oldValue?.root != git?.root else {
+                // Amend was meant for the commit that was HEAD.
+                if commitOptions.amend, oldValue?.status.oid != git?.status.oid
+                    || oldValue?.status.branch != git?.status.branch {
+                    setAmend(false)
+                }
                 reconcileAutoCommitMessage()
                 return
             }

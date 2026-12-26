@@ -106,6 +106,29 @@ struct ServiceBackend: GitContractBackend {
                 try await git.discardHunk(try await hunk(path, index, staged: false, git))
             case .commit(let message, let scope):
                 _ = try await git.commit(message, GitCommitRequest(scope: scope))
+            case .commitRequest(let message, let request):
+                _ = try await git.commit(message, request)
+            case .createBranchAt(let name, let start):
+                try await git.createBranch(name, at: start)
+            case .merge(let branch):
+                try await git.merge(branch)
+            case .cherryPick(let ref):
+                try await git.cherryPick(ref)
+            case .revertTo(let commit):
+                try await git.revertTo(commit)
+            case .mergeConflict(let branch):
+                do { try await git.merge(branch) } catch {
+                    guard try await git.operation() == .merge else { throw error }
+                    return ["merge message"] + (try await git.mergeMessage() ?? "(none)")
+                        .split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+                }
+                throw ContractError.failed("merge finished without stopping on a conflict")
+            case .cherryPickConflict(let ref):
+                do { try await git.cherryPick(ref) } catch {
+                    guard try await git.operation() == .cherryPick else { throw error }
+                    return ["cherry-pick stopped"]
+                }
+                throw ContractError.failed("cherry-pick finished without stopping on a conflict")
             case .takeSide(let path, let ours):
                 try await git.takeConflictSide(try await changes([path], git)[0], ours ? .ours : .theirs)
             case .createBranch(let name):
@@ -154,6 +177,9 @@ struct ServiceBackend: GitContractBackend {
             case .pullRefused:
                 do { try await git.pull() } catch { return ["pull refused"] }
                 throw ContractError.failed("pull merged although the upstream is gone")
+            case .mustFail(let op):
+                do { _ = try await perform(op, repo) } catch { return ["refused"] }
+                throw ContractError.failed("\(op) succeeded but must be refused")
             case .writeFile, .removeFile, .repoGit, .originGit, .originCommit, .originRefs, .sequence:
                 preconditionFailure("The runner performs \(op) itself")
             }

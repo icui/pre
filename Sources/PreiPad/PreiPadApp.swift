@@ -144,7 +144,7 @@ enum LayoutFixture {
     @MainActor
     static func applyIfRequested(to model: IPadModel) {
         let fixture = UserDefaults.standard.string(forKey: "PreiPadLayout")
-        guard ["split", "diff", "diff-narrow", "blank", "palette"].contains(fixture ?? ""),
+        guard ["split", "diff", "diff-narrow", "blank", "palette", "changes", "branch-diff"].contains(fixture ?? ""),
               let root = model.workspace?.root, let main = model.mainEntry else { return }
         for pane in model.area.layout.slots.map(\.pane) { model.close(pane, collapseSlot: true) }
         if let pane = model.area.layout.slots.first?.pane { model.close(pane) }
@@ -154,6 +154,11 @@ enum LayoutFixture {
             model.previews.insert(patch)
             if fixture == "diff-narrow" { model.open(main, splitting: .right) }
             return
+        }
+        if fixture == "changes" { return model.open(.changes(count: 0)) }
+        if fixture == "branch-diff" {
+            let path = UserDefaults.standard.string(forKey: "PreiPadBranchFile") ?? "README.md"
+            return model.open(.branchDiff(path: path))
         }
         model.open(model.entry(for: root.appending(path: "README.md"), isDirectory: false))
         model.open(main, splitting: .right)

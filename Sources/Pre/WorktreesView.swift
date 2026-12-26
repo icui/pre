@@ -1,6 +1,7 @@
 import AppKit
 import EditorCore
 import PreHostUI
+import PreWorkspaceUI
 import SwiftUI
 
 /// Per-window UI state for creating a Git worktree (owned by `WorkspaceWindowModel`; no `@State` for CLT builds).

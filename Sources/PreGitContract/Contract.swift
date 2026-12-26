@@ -29,7 +29,18 @@ indirect enum WriteOp: Sendable {
     /// Takes one side of a conflicted file (true for ours).
     case takeSide(String, Bool)
     case commit(String, CommitScope)
+    /// A commit with the commit box's Amend, Sign Off and Skip Hooks.
+    case commitRequest(String, GitCommitRequest)
     case createBranch(String)
+    /// Creates a branch at a revision and switches to it.
+    case createBranchAt(String, String)
+    case merge(String)
+    case cherryPick(String)
+    /// A merge or cherry-pick that must stop on a conflict, in progress; a merge gives its message.
+    case mergeConflict(String)
+    case cherryPickConflict(String)
+    /// The index and tracked files as they were at a revision.
+    case revertTo(String)
     case switchBranch(String)
     case discard([String])
     /// The tracked worktree as a private-ref commit, plus the staged tree; the live index stays as it was.
@@ -47,6 +58,8 @@ indirect enum WriteOp: Sendable {
     case pullConflict
     /// A pull that must fail without merging anything (an upstream deleted on the server).
     case pullRefused
+    /// A write that must be refused; the state comparison shows it changed nothing.
+    case mustFail(WriteOp)
     /// Done by the harness itself, identically for every backend.
     case writeFile(String, String)
     case removeFile(String)
@@ -261,6 +274,21 @@ let contractCases: [ContractCase] = [
     .init("reftable.stage-commit", "reftable", feature: "reftable", .write(.sequence([.stage(["file.txt"]), .commit(Fixed.message, .staged)]))),
     .init("sha256.stage-commit", "sha256", feature: "sha256", .write(.sequence([.stage(["file.txt"]), .commit(Fixed.message, .staged)]))),
 
+    // Amend keeps the author and parents; sign-off joins trailers already there and isn't repeated.
+    .init("partial.amend-first", "partial", .write(.commitRequest(Fixed.message, GitCommitRequest(amend: true)))),
+    .init("detached.amend", "detached", .write(.commitRequest(Fixed.message, GitCommitRequest(scope: .tracked, amend: true)))),
+    .init("branches.amend-reword", "branches", .write(.commitRequest(Fixed.message, GitCommitRequest(amend: true)))),
+    .init("merge-conflict.amend", "merge-conflict", expect: .fails, .write(.commitRequest(Fixed.message, GitCommitRequest(amend: true)))),
+    .init("partial.sign-off", "partial", .write(.commitRequest(Fixed.message, GitCommitRequest(signOff: true)))),
+    .init("partial.sign-off-trailers", "partial", .write(.sequence([
+        .commitRequest("Subject\n\nBody\n\nReviewed-by: Someone <s@pre.invalid>\n", GitCommitRequest(signOff: true)),
+        .commitRequest("Subject\n\nSigned-off-by: \(Fixed.name) <\(Fixed.email)>\n", GitCommitRequest(scope: .tracked, signOff: true)),
+        .commitRequest("Amended: subject", GitCommitRequest(amend: true, signOff: true)),
+        .commitRequest("Subject only", GitCommitRequest(amend: true, signOff: true)),
+        .commitRequest("Subject\n\nBody\n\n# one\n\n# two\n", GitCommitRequest(amend: true, signOff: true))
+    ]))),
+    .init("hooks.commit-skip-hooks", "hooks", .write(.commitRequest(Fixed.message, GitCommitRequest(skipHooks: true)))),
+
     // Discard (worktree back to the index; staged work survives).
     .init("partial.discard", "partial", .write(.discard(["other.txt", "file.txt"]))),
     .init("partial.discard-hunk", "partial", .write(.discardHunk("file.txt", 0))),
@@ -271,6 +299,49 @@ let contractCases: [ContractCase] = [
     .init("detached.create-branch", "detached", .write(.createBranch("rescue"))),
     .init("branches.switch-refuses-overwrite", "branches", expect: .fails, .write(.switchBranch("two"))),
     .init("branches.switch", "branches", .write(.sequence([.discard(["shared.txt"]), .switchBranch("two")]))),
+
+    .init("detached.create-branch-at", "detached", .write(.createBranchAt("earlier", "HEAD~1"))),
+    .init("branches.create-at-refuses-overwrite", "branches", expect: .fails, .write(.createBranchAt("copy", "refs/heads/two"))),
+    .init("branches.create-at-existing", "branches", expect: .fails, .write(.createBranchAt("two", "HEAD~1"))),
+
+    // A resolved merge or rebase stays on its branch, even when the other branch has the same tip.
+    .init("merge-conflict.branch-refused", "merge-conflict", .write(.sequence([
+        .repoGit(["add", "-A"]), .repoGit(["branch", "same"]),
+        .mustFail(.createBranchAt("copy", "HEAD")), .mustFail(.createBranch("copy")), .mustFail(.switchBranch("same"))
+    ]))),
+    .init("rebase-conflict.branch-refused", "rebase-conflict", .write(.sequence([
+        .repoGit(["add", "-A"]), .repoGit(["branch", "same"]),
+        .mustFail(.createBranchAt("copy", "HEAD")), .mustFail(.createBranch("copy")), .mustFail(.switchBranch("same"))
+    ]))),
+
+    // Merging and cherry-picking local branches.
+    .init("branch-diff.merge", "branch-diff", .write(.merge("main"))),
+    .init("branch-diff.merge-into-main", "branch-diff", .write(.sequence([.switchBranch("main"), .merge("feature")]))),
+    .init("branch-diff.merge-up-to-date", "branch-diff", .write(.sequence([.merge("main"), .merge("main")]))),
+    .init("branch-diff.merge-keeps-edits", "branch-diff", .write(.sequence([.writeFile("new-name.txt", "edited\n"), .merge("main")]))),
+    .init("remote.merge-fast-forward", "remote", .write(.merge("feature"))),
+    .init("detached.merge-fast-forward", "detached", .write(.merge("main"))),
+    .init("merge-conflict.merge-stops", "merge-conflict", .write(.sequence([.abort, .mergeConflict("feature")]))),
+    .init("rebase-conflict.merge-during-rebase", "rebase-conflict", expect: .fails, .write(.merge("main"))),
+    .init("branch-diff.cherry-pick", "branch-diff", .write(.cherryPick("main"))),
+    .init("rebase-conflict.cherry-pick-stops", "rebase-conflict", .write(.sequence([.abort, .cherryPickConflict("main")]))),
+    .init("rebase-conflict.cherry-pick-continue", "rebase-conflict", .write(.sequence([
+        .abort, .cherryPickConflict("main"),
+        .writeFile("shared.txt", lines(6, replacing: [4: "line 4 resolved"])), .stage(["shared.txt"]), .continueOperation
+    ]))),
+    // With another comment character host Git keeps the picked message's `#` lines, as embedded always does.
+    .init("rebase-conflict.cherry-pick-continue-hash", "rebase-conflict", .write(.sequence([
+        .abort, .switchBranch("main"), .repoGit(["config", "core.commentChar", ";"]),
+        .commitRequest("#123 Fix login\n\n#hash body", GitCommitRequest(amend: true)), .switchBranch("topic"),
+        .cherryPickConflict("main"),
+        .writeFile("shared.txt", lines(6, replacing: [4: "line 4 resolved"])), .stage(["shared.txt"]), .continueOperation
+    ]))),
+    .init("rebase-conflict.cherry-pick-abort", "rebase-conflict", .write(.sequence([.abort, .cherryPickConflict("main"), .abort]))),
+
+    // Going back to a commit: the index and tracked files change, HEAD and untracked files don't.
+    .init("branch-diff.revert-to", "branch-diff", .write(.revertTo("HEAD~2"))),
+    .init("renames.revert-to", "renames", .write(.revertTo("HEAD"))),
+    .init("detached.revert-to", "detached", .write(.revertTo("HEAD~1"))),
 
     // Conflicts.
     .init("merge-conflict.resolve-commit", "merge-conflict", .write(.sequence([

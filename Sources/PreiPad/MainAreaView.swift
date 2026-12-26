@@ -97,14 +97,24 @@ struct MainAreaView: View {
             }
             Button("Cancel", role: .cancel) {}
         }
-        .alert("New Branch", isPresented: $model.isCreatingBranch) {
+        .alert(model.newBranchStart.map { "New Branch from \($0.prefix(7))" } ?? "New Branch", isPresented: $model.isCreatingBranch) {
             TextField("Branch name", text: $model.newBranchName)
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)
             Button("Cancel", role: .cancel) {}
             Button("Create") { model.confirmCreateBranch() }
         } message: {
-            Text("Creates a new local branch at HEAD and switches to it.")
+            Text(model.newBranchStart == nil ? "The branch starts at the current commit. Your changes come along."
+                 : "Your uncommitted changes come along when they don’t conflict.")
+        }
+        .alert("Cherry-Pick Commit", isPresented: $model.isChoosingCherryPick) {
+            TextField("Commit hash or branch", text: $model.cherryPickRevision)
+                .autocorrectionDisabled()
+                .textInputAutocapitalization(.never)
+            Button("Cancel", role: .cancel) {}
+            Button("Cherry-Pick") { model.cherryPick(model.cherryPickRevision) }
+        } message: {
+            Text("Enter a commit hash or branch name to apply its commit onto the current branch.")
         }
         .confirmationDialog(model.gitConfirmation?.title ?? "",
                             isPresented: Binding(get: { model.gitConfirmation != nil },
@@ -1521,7 +1531,11 @@ private struct EntryContent: View {
             case .changes:
                 IPadChangesView(inPopup: inPopup)
             case .diff, .commit:
-                IPadGitDiffView(entry: entry)
+                if entry.detail == SmartEntry.branchDiffDetail {
+                    IPadBranchDiffView(entry: entry, state: model.branchChanges).id(entry.id)
+                } else {
+                    IPadGitDiffView(entry: entry)
+                }
             case .settings:
                 IPadSettingsView()
             case .help:

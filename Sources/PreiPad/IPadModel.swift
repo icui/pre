@@ -233,15 +233,22 @@ final class IPadModel: ObservableObject {
     @Published var gitLimitations: [String] = []
     @Published var gitStaleLocks: [String] = []
     @Published var gitRevision = 0
-    @Published var changesTab = 0
     @Published var commitMessage = ""
-    @Published var commitOptions = CommitOptions()
+    /// The Include scope is remembered across projects and launches; the rest lasts for the project.
+    @Published var commitOptions = CommitOptions.remembered { didSet { commitOptions.remember() } }
+    /// The message Amend filled in, and the one Git prepared for a merge, to take back out if unedited.
+    var amendPrefill: String?
+    var mergePrefill: String?
     @Published var gitActionError: String?
     @Published var isCommitting = false
     @Published var lastCommit: MadeCommit?
     @Published var gitConfirmation: IPadGitConfirmation?
     @Published var isCreatingBranch = false
     @Published var newBranchName = ""
+    /// The commit the new branch starts at; nil for the current one.
+    @Published var newBranchStart: String?
+    @Published var isChoosingCherryPick = false
+    @Published var cherryPickRevision = ""
     /// The remote command running (“Pushing…”); one at a time.
     @Published var remoteAction: String?
     /// A server that refused or asked for credentials, waiting for the user to enter them.
@@ -255,6 +262,7 @@ final class IPadModel: ObservableObject {
     var pendingGitCredentials: [String: GitCredentialRequest.Entered] = [:]
     let requestedGitCredentialKeys = GitCredentialKeys()
     let commitHistory = CommitHistoryState()
+    let branchChanges = BranchChangesState()
     var gitRefreshToken: UUID?
 
     func canPreview(_ url: URL) -> Bool {
@@ -581,7 +589,7 @@ final class IPadModel: ObservableObject {
 
     func showCommitHistory(filePath: String? = nil) {
         commitHistory.filePath = filePath
-        changesTab = 1
+        UserDefaults.standard.set(true, forKey: ChangesLayoutKeys.showsHistory)
         open(git?.changes ?? .changes(count: 0))
     }
 
@@ -660,6 +668,7 @@ final class IPadModel: ObservableObject {
             let hash = String(id.dropFirst("git-commit/".count))
             return SmartEntry(id: id, kind: .commit, title: String(hash.prefix(7)), detail: hash)
         }
+        if let entry = SmartEntry.branchDiff(id: id) { return entry }
         if let entry = recent.entries.first(where: { $0.id == id }) { return entry }
         // Closed from the sidebar but still in a pane's history.
         return workspace.flatMap { Self.entry(fromStoredID: id, root: $0.root) }
@@ -1126,6 +1135,7 @@ final class IPadModel: ObservableObject {
             let hash = String(id.dropFirst("git-commit/".count))
             return SmartEntry(id: id, kind: .commit, title: String(hash.prefix(7)), detail: hash)
         }
+        if let entry = SmartEntry.branchDiff(id: id) { return entry }
         let isFolder = id.hasPrefix("folder:")
         guard isFolder || id.hasPrefix("file:") else { return nil }
         let url = URL(filePath: String(id.drop { $0 != ":" }.dropFirst()))

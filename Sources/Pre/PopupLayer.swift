@@ -18,40 +18,6 @@ extension FileViewMode {
     }
 }
 
-private enum CardHeaderCapsuleStyle {
-    /// Recessed segmented-control track so the elevated selected thumb stands out in both modes.
-    static let fill = NSColor(name: nil) { appearance in
-        appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-            ? NSColor(white: 0, alpha: 0.22) : NSColor(white: 0, alpha: 0.06)
-    }
-
-    static let border = NSColor(name: nil) { appearance in
-        appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-            ? NSColor(white: 1, alpha: 0.08) : NSColor(white: 0, alpha: 0.08)
-    }
-}
-
-/// Shared segmented-control capsule: a recessed track holding `ToolbarTextSegment` or
-/// `FileModeSegment` items whose active segment renders as an elevated thumb.
-struct CardHeaderCapsule<Content: View>: View {
-    let accessibilityLabel: String
-    @ViewBuilder let content: () -> Content
-
-    var body: some View {
-        HStack(spacing: 2) {
-            content()
-        }
-        .padding(2)
-        .background {
-            Capsule()
-                .fill(Color(nsColor: CardHeaderCapsuleStyle.fill))
-        }
-        .overlay { Capsule().strokeBorder(Color(nsColor: CardHeaderCapsuleStyle.border), lineWidth: 0.5) }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(accessibilityLabel)
-    }
-}
-
 private struct CardHeaderCapsuleDivider: View {
     var body: some View {
         Rectangle().fill(Color(nsColor: .separatorColor)).frame(width: 1, height: 16).padding(.horizontal, 2)
@@ -141,32 +107,6 @@ private struct SettingsHeaderControls: View {
                 .accessibilityIdentifier("PreSettingsScopePicker")
             }
         }
-    }
-}
-
-struct ToolbarTextSegment: View {
-    let title: String
-    let isSelected: Bool
-    let helpText: String
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            // Size to the medium-weight title so selection doesn't change the segment width.
-            Text(title)
-                .font(.system(size: 12, weight: .medium))
-                .hidden()
-                .overlay {
-                    Text(title)
-                        .font(.system(size: 12, weight: isSelected ? .medium : .regular))
-                }
-                .padding(.horizontal, 10)
-                .frame(height: 24)
-        }
-        .buttonStyle(FlatToolbarButtonStyle(isSelected: isSelected, isSegment: true))
-        .help(helpText)
-        .accessibilityLabel(title)
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
 

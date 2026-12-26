@@ -140,3 +140,27 @@ public enum GitBranchDiff {
         return files
     }
 }
+
+extension SmartEntry {
+    public static let branchDiffPrefix = "git-branch-diff/"
+    public static let branchDiffDetail = "Branch Changes"
+
+    /// One file's committed changes on the current branch against the Branch Changes base.
+    public static func branchDiff(path: String) -> SmartEntry {
+        SmartEntry(id: branchDiffPrefix + path, kind: .diff, title: path, detail: branchDiffDetail)
+    }
+
+    /// The entry a `branchDiff` ID names, or nil for any other ID.
+    public static func branchDiff(id: SmartEntry.ID) -> SmartEntry? {
+        guard id.hasPrefix(branchDiffPrefix), id.count > branchDiffPrefix.count else { return nil }
+        return branchDiff(path: String(id.dropFirst(branchDiffPrefix.count)))
+    }
+}
+
+extension ResolvedSettings {
+    /// `workspace.defaultBranch`, or nil when it's empty.
+    public var configuredDefaultBranch: String? {
+        let trimmed = string(for: .workspaceDefaultBranch).trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+}
