@@ -25,7 +25,11 @@ struct IPadChat: View {
                                 IPadChatReply(text: $0)
                             } images: { _ in EmptyView() } attachments: { message in
                                 ForEach(message.attachments) { Label($0.title, systemImage: "paperclip").font(.caption) }
-                            } after: { _ in EmptyView() }
+                            } after: { item in
+                                ForEach(session.reviews.filter { review in item.messageIDs.contains { $0 == review.afterMessageID } }) {
+                                    IPadRunReviewCard(review: $0, session: session)
+                                }
+                            }
                             if session.isRunning { status }
                             if session.run.lastFailure?.kind == .missingLogin, !session.isRunning, let host = model.chatHost(session) {
                                 HStack {
@@ -49,7 +53,7 @@ struct IPadChat: View {
                         .padding()
                     }
                     .onChange(of: session.messages.last?.text.count, initial: true) { proxy.scrollTo("bottom", anchor: .bottom) }
-                    .onChange(of: session.run.pendingApprovals.count + session.run.pendingUserInputs.count + session.queue.count) {
+                    .onChange(of: session.run.pendingApprovals.count + session.run.pendingUserInputs.count + session.queue.count + session.reviews.count) {
                         proxy.scrollTo("bottom", anchor: .bottom)
                     }
                 }

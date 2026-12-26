@@ -34,6 +34,23 @@ public final class HostWorktreeSource {
         try await collect { .chatChanges(worktree: run.worktree.id.value.uuidString.lowercased(), run: run.id, after: $0) }
     }
 
+    /// The Changed files card for `session`'s turn `record`, which ended at `ended`. `sessions` are the
+    /// project's chats: a file only another one's agent reported editing stays off the card.
+    public func review(of record: HostTaskRecord, in session: ChatSession, among sessions: [ChatSession], ended: Date) async -> RunReview {
+        let messageID = session.messages.last?.id
+        // Agents report edits while they run, so one since this turn began is this turn's.
+        let reported = Set(session.hostEdits.filter { $0.value >= record.startedAt }.keys)
+        let elsewhere = Set(sessions.filter { other in other.id != session.id && session.place.map { other.place?.sharesFiles(with: $0) == true } == true }
+            .flatMap { $0.hostEdits.filter { $0.value >= record.startedAt }.keys })
+        let changes = try? await chatChanges(record.run)
+        let review = await Task.detached(priority: .userInitiated) {
+            changes.map { RunReview(host: $0, afterMessageID: messageID, reported: reported, elsewhere: elsewhere) }
+        }.value
+        var card = review ?? RunReview(afterMessageID: messageID, changes: [], changesUnavailable: true)
+        card.hostTurnEnded = ended.timeIntervalSince1970
+        return card
+    }
+
     /// Every batch, over one connection.
     private func collect(_ request: (WorktreeChanges.Cursor?) -> ServerRequest.Operation) async throws -> WorktreeChanges {
         try await connected { connection in

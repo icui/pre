@@ -12,6 +12,8 @@ Press Return to send your message, or Shift-Return on a hardware keyboard to sta
 
 Open a file, return to the chat and tap the paperclip to pin a copy of its text. Tap the pin to remove it. Send another message during a reply to queue it. Use **Allow** or **Deny** when asked, or **Stop** to interrupt the reply. A second editing chat waits for the first unless you choose **Send Now**.
 
+When a reply changes files, a **Changed N files** card appears below it. Tap a file to see its diff. The edits are in the synced copy on the host: tap **Retrieve Changes…** to [bring them to this iPad](05-git.md#retrieve-changes). **Mark as Reviewed** clears the review badge in the sidebar.
+
 Pre saves unsent text on this iPad when you switch projects or move Pre to the background. If you reopen the project or iPadOS relaunches Pre, messages still connecting and queued follow-ups appear before any text you were typing. Review the draft and tap **Send** when ready.
 
 Tap a chat in the sidebar to reopen it, drag it into a pane or touch and hold to peek. Choose **Finish Chat** from the sidebar menu to keep a past conversation. Saved messages remain readable offline. Pre reconnects to a running reply when you return.

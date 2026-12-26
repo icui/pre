@@ -216,28 +216,19 @@ extension WorkspaceWindowModel {
     /// Adds the Changed files card for a turn that ended on a host, from the versions saved there.
     /// The next message doesn't wait for it.
     private func loadHostChanges(of record: HostTaskRecord, in id: SmartEntry.ID) {
-        guard let session = chats.session(id), let place = session.place, let mainFolder,
+        guard let session = chats.session(id), session.place != nil, let mainFolder,
               let host = ExecutionHostsModel.shared.list.hosts.first(where: { $0.id == record.hostID }) else { return }
         let workspace = record.run.worktree.workspace
         let source = HostWorktreeSource(host: host, backend: ExecutionHostsModel.shared.backend) { workspace }
-        let messageID = session.messages.last?.id
-        // Agents report edits while they run, so one since this turn began is this turn's.
-        let reported = Set(session.hostEdits.filter { $0.value >= record.startedAt }.keys)
-        let elsewhere = Set(chats.sessions.filter { $0.id != id && $0.place?.sharesFiles(with: place) == true }
-            .flatMap { $0.hostEdits.filter { $0.value >= record.startedAt }.keys })
+        let sessions = chats.sessions
         let ended = Date()
         loadingHostChanges.insert(id)
         Task { [weak self] in
-            let changes = try? await source.chatChanges(record.run)
-            let review = await Task.detached(priority: .userInitiated) {
-                changes.map { RunReview(host: $0, afterMessageID: messageID, reported: reported, elsewhere: elsewhere) }
-            }.value
+            let card = await source.review(of: record, in: session, among: sessions, ended: ended)
             guard let self else { return }
             loadingHostChanges.remove(id)
             guard self.mainFolder == mainFolder else { return }
-            var card = review ?? RunReview(afterMessageID: messageID, changes: [], changesUnavailable: true)
-            card.hostTurnEnded = ended.timeIntervalSince1970
-            chats.update(id) { [card] in $0.addHostReview(card) }
+            chats.update(id) { $0.addHostReview(card) }
         }
     }
 

@@ -256,6 +256,7 @@ extension IPadModel {
                 chats.update(id) {
                     $0.hostRun?.cursor = remote.takeCursor()
                     $0.apply(delivered, isShown: area.shownEntries.contains(id))
+                    if case .fileEdited(let edits) = delivered { for edit in edits { $0.hostEdits[edit.path] = Date() } }
                 }
                 if case .approvalRequested(let request) = delivered,
                    chats.session(id)?.sessionGrants.contains(request.sessionGrantKey) == true {
@@ -284,6 +285,7 @@ extension IPadModel {
                           history: Array(session.messages[..<index]), session: session)
                 return
             }
+            loadChanges(of: saved.record, in: id)
             if let root = workspace?.root, let host = chatHost(session) {
                 hostSync?.noteSaved(in: root, root: git?.root ?? root, savedPaths: [], on: host)
             }
@@ -292,6 +294,34 @@ extension IPadModel {
             releaseChats()
             advanceChat(id)
         }
+    }
+
+    /// Adds the Changed files card for a finished turn, from the versions saved on its host. The next
+    /// message doesn't wait for it.
+    private func loadChanges(of record: HostTaskRecord, in id: String) {
+        guard let hosts, let session = chats.session(id), let root = workspace?.root,
+              let host = hosts.list.hosts.first(where: { $0.id == record.hostID }) else { return }
+        let project = record.run.worktree.workspace
+        let source = HostWorktreeSource(host: host, backend: hosts.backend) { project }
+        let sessions = chats.sessions
+        let ended = Date()
+        Task { [weak self] in
+            let card = await source.review(of: record, in: session, among: sessions, ended: ended)
+            guard let self, workspace?.root == root else { return }
+            chats.update(id) { $0.addHostReview(card) }
+            saveChats()
+        }
+    }
+
+    /// Retrieve Changes for the host a chat runs on.
+    func retrieveChanges(of session: ChatSession) {
+        guard let root = workspace?.root, let hostSync, let host = chatHost(session) else { return }
+        Task { await hostSync.retrieve(root, from: host) }
+    }
+
+    func markReviewed(_ review: UUID, in id: String) {
+        chats.update(id) { $0.markReviewed(review) }
+        saveChats()
     }
 
     func answer(_ id: String, _ request: AgentApprovalRequest, _ decision: AgentApprovalDecision) {
