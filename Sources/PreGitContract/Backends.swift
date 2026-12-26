@@ -76,6 +76,8 @@ struct ServiceBackend: GitContractBackend {
                         "\(staged ? "staged" : "unstaged") \(escaped(path)) +\(stat.added) -\(stat.removed)"
                     }
                 }
+            case .ignored(let paths):
+                return try await git.ignored(Set(paths)).sorted(by: byteOrder)
             case .mergeMessage:
                 return try await git.mergeMessage().map { $0.split(separator: "\n", omittingEmptySubsequences: false).map(String.init) } ?? ["(none)"]
             case .conflicts:

@@ -571,6 +571,16 @@
         "M. file.txt"
       ]
     },
+    "ignored.paths" : {
+      "detail" : "",
+      "status" : "pass",
+      "value" : [
+        "dir/[a].txt",
+        "dir/deep.txt",
+        "local.txt",
+        "new.log"
+      ]
+    },
     "lfs-clone.stage-commit" : {
       "detail" : "",
       "state" : [

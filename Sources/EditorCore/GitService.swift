@@ -291,6 +291,8 @@ public protocol GitService: Sendable {
     func conflicts() async throws -> [GitConflict]
     /// Added and removed lines per path for staged or unstaged changes; binary files are left out.
     func lineStats(staged: Bool) async throws -> [String: GitLineStat]
+    /// The files among `paths` that aren't tracked because an ignore rule covers them.
+    func ignored(_ paths: Set<String>) async throws -> Set<String>
     /// The message Git prepared for a merge in progress (`MERGE_MSG` without `#` lines), if any.
     func mergeMessage() async throws -> String?
 
@@ -361,6 +363,21 @@ public protocol GitWorktrees: Sendable {
 extension GitService {
     public func history(limit: Int = 100) async throws -> [GitHistoryEntry] { try await history(limit: limit, skip: 0, path: nil) }
     public func createBranch(_ name: String) async throws { try await createBranch(name, at: nil) }
+
+    /// Stages `paths` whole and commits them, with anything staged already. Refuses, staging nothing,
+    /// when one of them is ignored, since status leaves it out.
+    public func commit(paths: Set<String>, message: String, signOff: Bool, skipHooks: Bool) async throws -> String {
+        let ignored = try await ignored(paths).sorted()
+        guard ignored.isEmpty else {
+            throw GitServiceError.refused("Git ignores \(ignored.prefix(5).joined(separator: ", "))\(ignored.count > 5 ? " and \(ignored.count - 5) more" : "") on this device.")
+        }
+        let changes = try await status().changes.filter { paths.contains($0.path) }
+        try await stage(changes.filter { $0.worktree != "." })
+        guard try await status().changes.contains(where: { $0.index != "." && $0.index != "?" }) else {
+            throw GitServiceError.failed("There’s nothing to commit. The files match the last commit.")
+        }
+        return try await commit(message, GitCommitRequest(scope: .staged, signOff: signOff, skipHooks: skipHooks))
+    }
 }
 
 /// Names and revisions Git would read as options are refused before any backend sees them.

@@ -20,6 +20,13 @@ extension HostGit {
                 return data
             }
         },
+        blobs: { hashes, root in try await work { try EmbeddedGitTransfer.blobs(hashes, root: root) } },
+        ignored: { paths, root in
+            try await work {
+                let repository = try GitRepository.open(at: root)
+                return try paths.filter { try repository.isIgnored($0) }
+            }
+        },
         bundle: { baseline, haves, root in try await work { try EmbeddedGitTransfer.bundle(baseline, excluding: haves, root: root) } },
         release: { baseline, root in try? await work { EmbeddedGitTransfer.release(baseline, root: root) } })
 

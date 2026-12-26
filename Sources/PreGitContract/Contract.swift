@@ -9,6 +9,8 @@ import Foundation
 
 enum ReadKind: Equatable, Sendable {
     case status, history, stagedDiff, unstagedDiff, branches, conflicts, lineStats, mergeMessage
+    /// Which of these paths are untracked because of an ignore rule.
+    case ignored([String])
     /// Commits from HEAD after skipping some, optionally only those changing one path.
     case historyPage(skip: Int, limit: Int, path: String?)
     /// What diff and commit panes show, one patch after another.
@@ -357,6 +359,9 @@ let contractCases: [ContractCase] = [
     ]))),
     .init("merge-conflict.merge-message", "merge-conflict", .read(.mergeMessage)),
     .init("partial.merge-message", "partial", .read(.mergeMessage)),
+
+    // Ignore rules from .gitignore and .git/info/exclude; tracked, visible and missing files aren't ignored.
+    .init("ignored.paths", "ignored", .read(.ignored(["tracked.log", "new.log", "local.txt", "dir/deep.txt", "dir/[a].txt", "visible.txt", "missing.log"]))),
 
     // Per-file line counts for the Changes list.
     .init("partial.line-stats", "partial", .read(.lineStats)),

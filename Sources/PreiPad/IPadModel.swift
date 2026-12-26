@@ -263,6 +263,7 @@ final class IPadModel: ObservableObject {
     let requestedGitCredentialKeys = GitCredentialKeys()
     let commitHistory = CommitHistoryState()
     let branchChanges = BranchChangesState()
+    let remoteChanges = RemoteChangesState()
     var gitRefreshToken: UUID?
 
     func canPreview(_ url: URL) -> Bool {

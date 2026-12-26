@@ -10,8 +10,12 @@ public final class HostWorktreeSource {
     private let host: ExecutionHostProfile
     private let backend: any HostBackend
     private let project: () throws -> Identity<Workspace>
+    /// Reads blobs from the repository here. With it, the host leaves out versions this side already has.
+    private let localBlobs: ((Set<String>) async throws -> [String: Data])?
 
-    public init(host: ExecutionHostProfile, backend: any HostBackend, project: @escaping () throws -> Identity<Workspace>) {
+    public init(host: ExecutionHostProfile, backend: any HostBackend, localBlobs: ((Set<String>) async throws -> [String: Data])? = nil,
+                project: @escaping () throws -> Identity<Workspace>) {
+        self.localBlobs = localBlobs
         self.host = host
         self.backend = backend
         self.project = project
@@ -26,12 +30,62 @@ public final class HostWorktreeSource {
     }
 
     public func changes(_ id: String, run: ProcessRunID?, approved: Set<String> = []) async throws -> WorktreeChanges {
-        try await collect { .reviewWorktree(worktree: id, run: run, after: $0, approved: approved) }
+        try await connected { try await review(id, run: run, approved: approved, over: $0) }
+    }
+
+    /// The synced folder and what it changed, without contents.
+    func changeList() async throws -> (folder: ManagedWorktreeStatus, list: HostChangeList) {
+        try await connected { connection in
+            guard let folder = try await connection.worktrees().first(where: \.isSyncedFolder) else {
+                throw GitSnapshot.Failure.refused("There’s no synced copy on \(host.name).")
+            }
+            guard case .changeList(let list) = try await connection.call(.listChanges(worktree: folder.id)) else {
+                throw HostConnectionError.unexpected("changeList")
+            }
+            return (folder, list)
+        }
+    }
+
+    /// The contents of `paths` as `list` described them.
+    func contents(of paths: Set<String>, in list: HostChangeList, folder id: String, approved: Set<String>) async throws -> WorktreeChanges {
+        let result = try await connected {
+            try await review(id, run: nil, approved: approved, paths: paths, start: .init(startOf: list.revision), over: $0)
+        }
+        guard result.baseline == list.baseline else { throw Self.moved }
+        return result
+    }
+
+    private static let moved = GitSnapshot.Failure.refused("Files changed. Retrieve again.")
+
+    /// Versions from before the change come from the repository here. The host sends the ones it lacks.
+    private func review(_ id: String, run: ProcessRunID?, approved: Set<String>, paths: Set<String>? = nil,
+                        start: WorktreeChanges.Cursor? = nil, over connection: HostConnection) async throws -> WorktreeChanges {
+        var all = try await collect(over: connection) {
+            .reviewWorktree(worktree: id, run: run, after: $0 ?? start, approved: approved, paths: paths, omitsBefore: self.localBlobs != nil)
+        }
+        let wanted = Set(all.files.values.compactMap(\.beforeHash))
+        guard let localBlobs, !wanted.isEmpty else { return all }
+        let found = (try? await localBlobs(wanted)) ?? [:]
+        var missing = Set<String>()
+        for (path, file) in all.files {
+            guard let hash = file.beforeHash else { continue }
+            if let data = found[hash] { all.files[path]?.fill(before: data) } else { missing.insert(path) }
+        }
+        guard !missing.isEmpty else { return all }
+        let again = WorktreeChanges.Cursor(startOf: try CommitID(all.revision))
+        let sent = try await collect(over: connection) {
+            .reviewWorktree(worktree: id, run: run, after: $0 ?? again, approved: approved, paths: missing)
+        }
+        guard sent.baseline == all.baseline, sent.revision == all.revision, missing.isSubset(of: sent.files.keys) else { throw Self.moved }
+        all.files.merge(sent.files) { $1 }
+        return all
     }
 
     /// What one finished chat turn changed.
     public func chatChanges(_ run: ExecutionRun) async throws -> WorktreeChanges {
-        try await collect { .chatChanges(worktree: run.worktree.id.value.uuidString.lowercased(), run: run.id, after: $0) }
+        try await connected {
+            try await collect(over: $0) { .chatChanges(worktree: run.worktree.id.value.uuidString.lowercased(), run: run.id, after: $0) }
+        }
     }
 
     /// The Changed files card for `session`'s turn `record`, which ended at `ended`. `sessions` are the
@@ -51,18 +105,17 @@ public final class HostWorktreeSource {
         return card
     }
 
-    /// Every batch, over one connection.
-    private func collect(_ request: (WorktreeChanges.Cursor?) -> ServerRequest.Operation) async throws -> WorktreeChanges {
-        try await connected { connection in
-            let all = try await WorktreeChanges.collect { cursor in
-                guard case .worktreeChanges(let result) = try await connection.call(request(cursor)) else {
-                    throw HostConnectionError.unexpected("worktreeChanges")
-                }
-                return result
+    /// Every batch.
+    private func collect(over connection: HostConnection,
+                         _ request: (WorktreeChanges.Cursor?) -> ServerRequest.Operation) async throws -> WorktreeChanges {
+        let all = try await WorktreeChanges.collect { cursor in
+            guard case .worktreeChanges(let result) = try await connection.call(request(cursor)) else {
+                throw HostConnectionError.unexpected("worktreeChanges")
             }
-            guard let all else { throw GitSnapshot.Failure.refused("Files changed. Retrieve again.") }
-            return all
+            return result
         }
+        guard let all else { throw Self.moved }
+        return all
     }
 
     public func list() async throws -> [ManagedWorktreeStatus] { try await connected { try await $0.worktrees() } }
@@ -72,7 +125,7 @@ public final class HostWorktreeSource {
     }
 }
 
-private extension WorktreeChanges.Omission.Reason {
+extension WorktreeChanges.Omission.Reason {
     var label: String {
         switch self {
         case .path: "Private or unsupported path"

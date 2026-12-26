@@ -1,4 +1,5 @@
 import EditorCore
+import PreHostUI
 import PreWorkspaceUI
 import AppKit
 import SwiftUI
@@ -433,6 +434,37 @@ extension WorkspaceWindowModel {
             await markCommittedChatReviews(in: git.root, amendedFrom: options.amend ? previous : nil)
             if thenPush { await pushNow() }
         }
+    }
+
+    /// Commits files Remote Changes just wrote, always in the repository they're in. The window's own state changes
+    /// only while that project is still open. After a failure the files stay under Working Changes, with the message.
+    func commitRetrieved(_ paths: Set<String>, message: String, options: CommitOptions, service: any GitService) async -> RemoteChangesContext.CommitResult {
+        var isOpen: Bool { git?.root == service.root }
+        guard !isOpen || !isCommitting else { return .failed("Another commit is running.") }
+        let previous = git?.status.oid
+        // Cleared even if the window has another project open by then, or Commit would stay disabled there.
+        let marksCommitting = isOpen
+        if marksCommitting { isCommitting = true }
+        defer {
+            if marksCommitting { isCommitting = false }
+            if isOpen { refreshGit() }
+        }
+        let made: String
+        do {
+            made = try await service.commit(paths: paths, message: message, signOff: options.signOff, skipHooks: options.skipHooks)
+        } catch {
+            if isOpen {
+                gitActionError = error.localizedDescription
+                if GitCommit.isBlank(commitMessage) { commitMessage = message }
+            }
+            return .failed(error.localizedDescription)
+        }
+        if isOpen {
+            gitActionError = nil
+            lastCommit = MadeCommit(hash: made, previous: previous == "(initial)" ? nil : previous, message: message, amended: false)
+        }
+        if isOpen { await markCommittedChatReviews(in: service.root, amendedFrom: nil) }
+        return .made(made)
     }
 
     /// Marks unreviewed agent runs as reviewed when their non-reverted files were included in
@@ -1532,7 +1564,12 @@ struct GitContent: View {
 
     @StateObject private var historyFilter = ChangesHistoryFilter()
     private func changesLayout(_ repo: GitWorkspace) -> some View {
-        GitChangesLayout {
+        HostChangesLayout(sync: model.hostSync, remote: RemoteChangesContext(
+            root: repo.root, chosenHost: model.runDestinationPreference.host.hostID, localRevision: model.gitRevision,
+            state: model.remoteChangesState, service: model.gitService,
+            drafts: { model.unsavedDrafts(in: repo.root) }, onApply: { model.refreshGit(immediate: true) },
+            commit: { [options = model.commitOptions] in await model.commitRetrieved($1, message: $2, options: options, service: $0) }
+        )) {
             workingChanges(repo)
         } branchChanges: {
             BranchChangesList(state: model.branchChangesState, repo: repo, context: model.branchChangesContext) {

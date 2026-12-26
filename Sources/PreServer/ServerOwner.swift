@@ -364,8 +364,11 @@ public final class ServerOwner {
             checkouts[worktree.id] = nil
             let info = try startTerminal(worktree, path: path, columns: columns, rows: rows)
             return .run(info: info)
-        case .reviewWorktree(let id, let run, let cursor, let approved):
-            return .worktreeChanges(try await store.changes(id, run: run, after: cursor, approved: approved, in: workspace))
+        case .reviewWorktree(let id, let run, let cursor, let approved, let paths, let omitsBefore):
+            return .worktreeChanges(try await store.changes(id, run: run, after: cursor, approved: approved, paths: paths,
+                                                            omitsBefore: omitsBefore, in: workspace))
+        case .listChanges(let id):
+            return .changeList(try await store.changeList(id, in: workspace))
         case .chatChanges(let id, let run, let cursor):
             await savingChats[run]?.task.value
             return .worktreeChanges(try await store.runChanges(run, in: id, after: cursor, workspace))
@@ -472,7 +475,7 @@ public final class ServerOwner {
             chats.close(session: session, in: workspace)
             return .ok
         case .beginClone, .haves, .checkFolder, .importSnapshot, .syncedFolder, .syncFolder, .moveSyncedFolder, .start,
-             .startTerminal, .startChat, .agentModels, .worktrees, .reviewWorktree, .chatChanges, .removeWorktree:
+             .startTerminal, .startChat, .agentModels, .worktrees, .reviewWorktree, .listChanges, .chatChanges, .removeWorktree:
             throw ServerFailure.invalidRequest(message: "not a synchronous operation")
         case .runs:
             return .runs(list: runs.values.filter { $0.worktree.workspace == workspace }
@@ -962,7 +965,7 @@ extension ServerRequest.Operation {
     var isAsyncOperation: Bool {
         switch self {
         case .beginClone, .haves, .checkFolder, .importSnapshot, .syncedFolder, .syncFolder, .moveSyncedFolder, .start, .startChat, .startTerminal,
-             .agentModels, .worktrees, .reviewWorktree, .chatChanges, .removeWorktree: true
+             .agentModels, .worktrees, .reviewWorktree, .listChanges, .chatChanges, .removeWorktree: true
         default: false
         }
     }

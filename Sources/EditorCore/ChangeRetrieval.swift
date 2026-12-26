@@ -5,13 +5,13 @@ import CryptoKit
 
 /// A cumulative review advances each selected path independently. A run's original
 /// comparison stays immutable, even when the retained copy changes again.
-public struct ChangeRetrieval {
-    struct Receipt: Codable, Equatable {
+public struct ChangeRetrieval: Sendable {
+    struct Receipt: Codable, Equatable, Sendable {
         let version: WorktreeChanges.File
         let revision: String
         let position: Int
     }
-    public struct Item: Identifiable {
+    public struct Item: Identifiable, Sendable {
         public var id: String { change.path }
         public let change: RunFileChange
         /// Why it can't be applied.
@@ -26,11 +26,17 @@ public struct ChangeRetrieval {
         let version: WorktreeChanges.File
 
         /// The retrieved version as `HostFile.version` names it.
-        var hostVersion: String {
-            guard let after = version.after else { return "000000 " + String(repeating: "0", count: 40) }
-            let blob = Insecure.SHA1.hash(data: Data("blob \(after.count)\0".utf8) + after).map { String(format: "%02x", $0) }.joined()
-            return (version.afterExecutable ? "100755 " : "100644 ") + blob
-        }
+        var hostVersion: String { ChangeRetrieval.hostVersion(version) }
+    }
+
+    private static func hostVersion(_ version: WorktreeChanges.File) -> String {
+        hostVersion(version.after, executable: version.afterExecutable)
+    }
+
+    private static func hostVersion(_ after: Data?, executable: Bool) -> String {
+        guard let after else { return "000000 " + String(repeating: "0", count: 40) }
+        let blob = Insecure.SHA1.hash(data: Data("blob \(after.count)\0".utf8) + after).map { String(format: "%02x", $0) }.joined()
+        return (executable ? "100755 " : "100644 ") + blob
     }
 
     public let result: WorktreeChanges
@@ -80,20 +86,38 @@ public struct ChangeRetrieval {
         return nil
     }
 
+    /// The listed files that still have something to retrieve: neither the same here nor accepted before.
+    public static func remaining(_ list: HostChangeList, root: URL, key: String, storage: URL) -> [HostChangeList.Entry] {
+        let receipts = (try? load(ledger(key, list.baseline, in: storage))) ?? [:]
+        return list.entries.filter { entry in
+            if let receipt = receipts[entry.path], hostVersion(receipt.version) == entry.after { return false }
+            guard let local = try? read(entry.path, root: root, approved: [entry.path]) else {
+                // Missing here, or something `read` refuses, which stays listed.
+                return !entry.after.hasPrefix("000000") || WorktreeFiles.exists(root.appendingPathComponent(entry.path).path)
+            }
+            return hostVersion(local.data, executable: local.executable) != entry.after
+        }
+    }
+
+    private static func ledger(_ key: String, _ baseline: String, in storage: URL) -> URL {
+        let digest = SHA256.hash(data: Data((key + "/" + baseline).utf8))
+        return storage.appendingPathComponent(digest.map { String(format: "%02x", $0) }.joined())
+    }
+
+    /// `isPartial`: `result` holds only some of the changed files, so a missing one says nothing.
     /// With `offersTheirs`, a file that can't be merged may be applied as it is there, with a caution.
     public init(result: WorktreeChanges, root: URL, drafts: [String: Data], key: String, position: Int, offersTheirs: Bool = false,
-                approved: Set<String> = [],
+                approved: Set<String> = [], isPartial: Bool = false,
                 storage: URL = HostProjectIDs.defaultURL().deletingLastPathComponent().appendingPathComponent("Retrieval")) throws {
         self.result = result
         self.root = root
         self.position = position
         self.approved = approved
-        let digest = SHA256.hash(data: Data((key + "/" + result.baseline).utf8))
-        ledger = storage.appendingPathComponent(digest.map { String(format: "%02x", $0) }.joined())
+        ledger = Self.ledger(key, result.baseline, in: storage)
         receipts = try Self.load(ledger)
         var files = result.files
         // Only a complete diff proves that an absent path returned to baseline.
-        if result.skipped == 0 {
+        if result.skipped == 0, !isPartial {
             for (path, receipt) in receipts where files[path] == nil {
                 files[path] = .init(before: receipt.version.before, after: receipt.version.before,
                                     beforeExecutable: receipt.version.beforeExecutable, afterExecutable: receipt.version.beforeExecutable)

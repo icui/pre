@@ -3,15 +3,24 @@ import Foundation
 /// Only regular UTF-8 files cross the review boundary. Absence is distinct from empty text.
 public struct WorktreeChanges: Codable, Equatable, Sendable {
     public struct File: Codable, Equatable, Sendable {
-        public let before: Data?
+        public private(set) var before: Data?
         public let after: Data?
         public let beforeExecutable: Bool
         public let afterExecutable: Bool
-        public init(before: Data?, after: Data?, beforeExecutable: Bool = false, afterExecutable: Bool = false) {
+        /// The blob `before` holds, when the sender left it out for the receiver to find in its own repository.
+        public private(set) var beforeHash: String?
+        public init(before: Data?, after: Data?, beforeExecutable: Bool = false, afterExecutable: Bool = false, beforeHash: String? = nil) {
+            self.beforeHash = beforeHash
             self.beforeExecutable = beforeExecutable
             self.afterExecutable = afterExecutable
             self.before = before
             self.after = after
+        }
+
+        /// The same as if `before` had been sent.
+        public mutating func fill(before data: Data) {
+            before = data
+            beforeHash = nil
         }
     }
     public struct Omission: Codable, Equatable, Sendable {
@@ -40,6 +49,9 @@ public struct WorktreeChanges: Codable, Equatable, Sendable {
             self.files = files
             self.bytes = bytes
         }
+
+        /// The first batch of a tree captured earlier.
+        public init(startOf revision: CommitID) { self.init(revision: revision, index: 0, files: 0, bytes: 0) }
     }
 
     /// Largest version of a file that's sent.

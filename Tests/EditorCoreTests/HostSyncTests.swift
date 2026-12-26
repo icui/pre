@@ -93,6 +93,19 @@ import Testing
             return output.stdoutText.trimmingCharacters(in: .whitespacesAndNewlines)
         }
 
+        /// Remote Changes in a window on `repo`. `before` runs once the files are written, before the commit.
+        func context(_ state: RemoteChangesState, before: @escaping () async -> Void = {}) -> RemoteChangesContext {
+            let identity = ["GIT_AUTHOR_NAME": "T", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "T", "GIT_COMMITTER_EMAIL": "t@t"]
+            let service = HostGitService(root: repo) { [repo] arguments, stdin, environment in
+                await ProcessRunner.shared.run(ProcessRequest(executable: "/usr/bin/git", arguments: arguments, workingDirectory: repo,
+                                                              environmentAdditions: environment.merging(identity) { $1 }, stdin: stdin))
+            }
+            return RemoteChangesContext(root: repo, chosenHost: nil, localRevision: 0, state: state, service: service, drafts: { [:] }, onApply: {}) {
+                await before()
+                do { return .made(try await $0.commit(paths: $1, message: $2, signOff: false, skipHooks: false)) } catch { return .failed(error.localizedDescription) }
+            }
+        }
+
         func write(_ text: String, _ path: String, at folder: String? = nil) throws {
             let url = (folder.map { URL(fileURLWithPath: $0) } ?? repo).appending(path: path)
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -388,6 +401,202 @@ import Testing
         try s.write("edited here\n", "new.txt")
         _ = try await s.run()
         #expect(read(path + "/new.txt") == "edited here\n" && s.asked.count == 1)
+    }
+
+    @Test func theHostSendsOnlyEarlierVersionsMissingHere() async throws {
+        let s = try await Setup(files: ["a.txt": "a\n", "gone.txt": "g\n", "run.sh": "x\n"])
+        defer { s.end() }
+        s.answer { _ in [] }
+        let path = try await s.run().path
+        try s.write("host\n", "a.txt", at: path)
+        try s.write("new\n", "new.txt", at: path)
+        try s.write("bin\0", "data.bin", at: path)
+        try s.write("KEY=1\n", ".env", at: path)
+        try FileManager.default.removeItem(atPath: path + "/gone.txt")
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: path + "/run.sh")
+
+        let source = try s.sync.changesSource(root: s.repo, host: s.host).source
+        let (folder, list) = try await source.changeList()
+        #expect(list.count == 6 && list.entries.map { "\($0.code) \($0.path) +\($0.added) -\($0.removed) \($0.omission?.rawValue ?? "")" } == [
+            "A .env +1 -0 secretName", "M a.txt +1 -1 ", "A data.bin +0 -0 binary", "D gone.txt +0 -1 ", "A new.txt +1 -0 ", "M run.sh +0 -0 "])
+
+        // On the wire: a hash in place of the earlier version.
+        let connection = try await s.backend.line.open(try s.sync.changesSource(root: s.repo, host: s.host).project)
+        defer { connection.close() }
+        guard case .worktreeChanges(let raw) = try await connection.call(.reviewWorktree(worktree: folder.id, run: nil, paths: ["a.txt"], omitsBefore: true)) else {
+            throw HostConnectionError.unexpected("reviewWorktree")
+        }
+        #expect(Array(raw.files.keys) == ["a.txt"] && raw.files["a.txt"]?.before == nil && raw.files["a.txt"]?.beforeHash != nil)
+
+        // The same result whether this side has the blobs, lacks them, or gets everything.
+        let project = try s.sync.changesSource(root: s.repo, host: s.host).project
+        let paths: Set = ["a.txt", "gone.txt", "new.txt", "run.sh"]
+        let whole = try await HostWorktreeSource(host: s.host, backend: s.backend) { project }.changes(folder.id, run: nil)
+        let found = try await source.changes(folder.id, run: nil)
+        let lacking = try await HostWorktreeSource(host: s.host, backend: s.backend, localBlobs: { _ in [:] }) { project }.changes(folder.id, run: nil)
+        #expect(whole == found && whole == lacking && Set(whole.files.keys) == paths && whole.files["a.txt"]?.before == Data("a\n".utf8))
+
+        // A file edited after the list still reads as listed.
+        try s.write("later\n", "a.txt", at: path)
+        let listed = try await source.contents(of: ["a.txt"], in: list, folder: folder.id, approved: [])
+        #expect(listed.files["a.txt"]?.after == Data("host\n".utf8))
+    }
+
+    @Test func remoteChangesAppliesWhatWasShown() async throws {
+        let s = try await Setup(files: ["a.txt": "1\n2\n3\n", "b.txt": "b\n", "c.txt": "c\n"])
+        defer { s.end() }
+        s.answer { _ in [] }
+        let path = try await s.run().path
+        try s.write("host\n2\n3\n", "a.txt", at: path)
+        try s.write("host\n", "b.txt", at: path)
+        try s.write("host\n", "c.txt", at: path)
+        try s.write("KEY=1\n", ".env", at: path)
+        try s.write("1\n2\nmine\n", "a.txt")
+        try s.write("mine\n", "b.txt")
+        try s.write("host\n", "c.txt")
+        let state = RemoteChangesState()
+        func refresh() async { await state.refresh(s.sync, root: s.repo, host: s.host) { [:] } }
+        await refresh()
+        // Already the same here, so it isn't offered. Nothing is read until it's opened.
+        #expect(state.entries.map(\.path) == ["a.txt", "b.txt"] && state.omitted.map(\.path) == [".env"] && state.items.isEmpty)
+
+        // Discarding an edit here takes a second, deliberate click.
+        await state.toggleAll { [:] }
+        #expect(state.selected == ["a.txt"] && state.items["b.txt"]?.caution != nil && state.expanded == ["b.txt"])
+        await state.setSelected("b.txt", true) { [:] }
+        await state.copyAnyway(".env") { [:] }
+        #expect(state.selected == ["a.txt", "b.txt", ".env"] && state.omitted.isEmpty)
+        await state.setSelected("b.txt", false) { [:] }
+
+        // Changed there since it was shown: nothing is written.
+        try s.write("again\n2\n3\n", "a.txt", at: path)
+        await state.apply(drafts: { [:] }, onApply: {})
+        #expect(state.failure?.contains("Files changed on") == true && read(s.repo.path + "/a.txt") == "1\n2\nmine\n" && state.selected == [".env"])
+
+        await state.setSelected("a.txt", true) { [:] }
+        var applied = 0
+        await state.apply(drafts: { [:] }, onApply: { applied += 1 })
+        #expect(state.problem == nil && state.failure == nil && applied == 1 && read(s.repo.path + "/a.txt") == "again\n2\nmine\n")
+        #expect(read(s.repo.path + "/.env") == "KEY=1\n" && read(s.repo.path + "/b.txt") == "mine\n")
+        #expect(state.entries.map(\.path) == ["b.txt"] && state.selected.isEmpty)
+    }
+
+    @Test func remoteChangesCommitsHereAndSyncsBack() async throws {
+        let s = try await Setup(files: ["a.txt": "1\n2\n3\n", "gone.txt": "g\n", "other.txt": "o\n", "left.txt": "l\n"])
+        defer { s.end() }
+        s.answer { _ in [] }
+        try await s.git("config", "user.name", "T")
+        try await s.git("config", "user.email", "t@t")
+        let path = try await s.run().path
+        try s.write("host\n2\n3\n", "a.txt", at: path)
+        try s.write("new\n", "dir/new.txt", at: path)
+        try s.write("host\n", "left.txt", at: path)
+        try FileManager.default.removeItem(atPath: path + "/gone.txt")
+        try s.write("1\n2\nmine\n", "a.txt")
+        try s.write("staged\n", "other.txt")
+        try await s.git("add", "other.txt")
+
+        let service = HostGitService(root: s.repo) { [repo = s.repo] arguments, stdin, environment in
+            await ProcessRunner.shared.run(ProcessRequest(executable: "/usr/bin/git", arguments: arguments, workingDirectory: repo,
+                                                          environmentAdditions: environment, stdin: stdin))
+        }
+        var fails = true
+        let state = RemoteChangesState()
+        let context = RemoteChangesContext(root: s.repo, chosenHost: nil, localRevision: 0, state: state, service: service, drafts: { [:] }, onApply: {}) { service, paths, message in
+            if fails { return .failed("hook") }
+            do { return .made(try await service.commit(paths: paths, message: message, signOff: false, skipHooks: false)) } catch { return .failed("\(error)") }
+        }
+        await state.refresh(s.sync, root: s.repo, host: s.host) { [:] }
+        for file in ["a.txt", "dir/new.txt", "gone.txt"] { await state.setSelected(file, true) { [:] } }
+        state.message = "From host"
+
+        // Asks before it takes in anything of this side's, and writes nothing until then.
+        await state.commit(context)
+        #expect(state.commitQuestion?.contains("a.txt") == true && state.commitQuestion?.contains("other.txt") == true)
+        #expect(read(s.repo.path + "/a.txt") == "1\n2\nmine\n")
+        try await s.git("reset", "--quiet")
+        try await s.git("checkout", "--quiet", "other.txt", "a.txt")
+        await state.compare([:])
+        fails = false
+        await state.commit(context)
+        #expect(state.commitQuestion == nil && state.problem == nil && state.failure == nil && state.message.isEmpty)
+        #expect(state.committed == (try await s.git("rev-parse", "HEAD")))
+        #expect(try await s.git("show", "--name-status", "--format=%s", "HEAD") == "From host\n\nM\ta.txt\nA\tdir/new.txt\nD\tgone.txt")
+        #expect(try await s.git("status", "--porcelain").isEmpty)
+
+        // The host follows to the same commit, and the file that wasn't chosen keeps its version there.
+        for _ in 0..<200 where try await s.git("rev-parse", "HEAD", at: path) != state.committed { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(try await s.git("rev-parse", "HEAD", at: path) == state.committed)
+        #expect(try await s.git("status", "--porcelain", at: path) == "M left.txt" && read(path + "/left.txt") == "host\n")
+
+        // A commit that fails leaves the files applied.
+        fails = true
+        await state.refresh(s.sync, root: s.repo, host: s.host) { [:] }
+        await state.setSelected("left.txt", true) { [:] }
+        state.message = "Again"
+        await state.commit(context)
+        #expect(state.failure?.contains("not committed") == true && read(s.repo.path + "/left.txt") == "host\n")
+        // The sync that follows refreshes the list, and the reason still shows.
+        await state.refresh(s.sync, root: s.repo, host: s.host) { [:] }
+        #expect(state.problem == nil && state.entries.isEmpty && state.failure?.contains("not committed") == true)
+    }
+
+    @Test func remoteChangesCommitsNothingWhenAFileIsIgnoredHere() async throws {
+        let s = try await Setup(files: ["a.txt": "a\n"])
+        defer { s.end() }
+        s.answer { _ in [] }
+        let path = try await s.run().path
+        try s.write("made\n", "ignored.txt", at: path)
+        try s.write("made\n", "visible.txt", at: path)
+        try s.write("ignored.txt\n", ".git/info/exclude")
+        let head = try await s.git("rev-parse", "HEAD")
+        let state = RemoteChangesState()
+        await state.refresh(s.sync, root: s.repo, host: s.host) { [:] }
+        await state.toggleAll { [:] }
+        state.message = "Both"
+        await state.commit(s.context(state))
+        #expect(state.committed == nil && state.failure?.contains("Git ignores ignored.txt") == true)
+        #expect(try await s.git("rev-parse", "HEAD") == head)
+        #expect(try await s.git("status", "--porcelain") == "?? visible.txt")
+        #expect(read(s.repo.path + "/ignored.txt") == "made\n")
+        // Accepting it here doesn't delete it there, though it isn't sent back.
+        _ = try await s.run()
+        #expect(read(path + "/ignored.txt") == "made\n" && read(path + "/visible.txt") == "made\n")
+    }
+
+    @Test func remoteChangesShowsTheProjectOpenedWhileCommitting() async throws {
+        let s = try await Setup(files: ["a.txt": "a\n"])
+        defer { s.end() }
+        s.answer { _ in [] }
+        let path = try await s.run().path
+        try s.write("host\n", "a.txt", at: path)
+        let state = RemoteChangesState()
+        await state.refresh(s.sync, root: s.repo, host: s.host) { [:] }
+        await state.setSelected("a.txt", true) { [:] }
+        state.message = "Mine"
+        let other = URL(fileURLWithPath: s.home + "/other")
+        // The window switches projects before Git commits.
+        await state.commit(s.context(state) { await state.refresh(s.sync, root: other, host: s.host) { [:] } })
+        #expect(try await s.git("log", "-1", "--format=%s") == "Mine" && state.message.isEmpty)
+        // The other project has no synced copy, so none of the first one's files show.
+        #expect(state.entries.isEmpty && state.committed == nil && state.problem?.contains("no synced copy") == true)
+    }
+
+    @Test func remoteChangesOverTheLimitCanBeSelectedNext() async throws {
+        let s = try await Setup(files: ["a.txt": "a\n"])
+        defer { s.end() }
+        s.answer { _ in [] }
+        let path = try await s.run().path
+        let count = WorktreeChanges.maxFiles + 5
+        for index in 0..<count { try s.write("x\n", "f\(index).txt", at: path) }
+        let state = RemoteChangesState()
+        await state.refresh(s.sync, root: s.repo, host: s.host) { [:] }
+        await state.toggleAll { [:] }
+        #expect(state.selected.count == count - 5 && state.omitted.isEmpty && !state.selectsAll && state.problem?.hasPrefix("5 more files") == true)
+        await state.apply(drafts: { [:] }, onApply: {})
+        #expect(state.problem == nil && state.entries.count == 5)
+        await state.toggleAll { [:] }
+        #expect(state.selected.count == 5 && state.selectsAll)
     }
 
     @Test func aRetrievedSecretIsNotDeletedOnTheHost() async throws {

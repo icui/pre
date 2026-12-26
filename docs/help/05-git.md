@@ -148,7 +148,7 @@ Use **Next Conflict** (⌃⌘↓) or **Previous Conflict** (⌃⌘↑) from the 
 Local iPad projects use embedded Git without needing a Git CLI or a server:
 
 - **Initialize a repository** from the workspace `…` menu or the project folder's **New** menu.
-- **Changes** appears in the sidebar once a project is a Git repository, with the same layout as on the Mac: **Working Changes** or **Branch Changes**, and Commit History beside or below them. Drag the divider to resize, or tap the clock button to hide history. Touch and hold (or secondary-click) any change or commit row for **Open**, **Open in Pane**, **Open to the Right**, staging/discarding, **Open File**, **Open File in Background**, **Open Folder**, **Copy Commit Hash**, **Undo Commit** (on the latest commit), **Revert to This Commit**, and **New Branch from Commit…**. Leaving a project clears its draft commit message, **Amend**, **Sign Off** and **Skip Hooks**; the commit scope stays.
+- **Changes** appears in the sidebar once a project is a Git repository, with the same layout as on the Mac: **Working Changes**, **Branch Changes** or [**Remote Changes**](#remote-changes), and Commit History beside or below them. Drag the divider to resize, or tap the clock button to hide history. Touch and hold (or secondary-click) any change or commit row for **Open**, **Open in Pane**, **Open to the Right**, staging/discarding, **Open File**, **Open File in Background**, **Open Folder**, **Copy Commit Hash**, **Undo Commit** (on the latest commit), **Revert to This Commit**, and **New Branch from Commit…**. Leaving a project clears its draft commit message, **Amend**, **Sign Off** and **Skip Hooks**; the commit scope stays.
 - **Amend, Sign Off, Merge Branch and Cherry-Pick** work as on the Mac. Merging or cherry-picking asks you to commit or unstage staged changes first. If it stops on a conflict, resolve the files in Changes, then **Commit Merge** or **Continue**. Until then you can't create or switch branches.
 - **Stage or discard hunks** directly from each hunk header in a file's diff; discarding files or hunks, aborting an operation, and taking an entire conflict side always confirm first with Cancel as the default.
 - **Mark Resolved** and **Mark All Resolved** save edits to the selected conflicted files before staging, and ask first if conflict markers remain. If a save fails, staging stops. If **Continue** reaches another rebase conflict, open files refresh to show it. If Git on a computer set aside uncommitted edits when it started the rebase (`rebase.autoStash`), **Continue** and **Abort** refuse; finish the rebase there so the edits are restored.
@@ -179,6 +179,20 @@ Local iPad projects clone, fetch, pull and push with embedded Git, without Pre S
 If a server's key later changes, Pre stops before sending anything. Tap **Forget Old Key** only if you know why it changed; Pre then shows the new one. Trusted keys are shared with [execution hosts](10-execution-hosts.md). Keys from other devices, passwords and jump hosts aren't supported, and the server must offer an Ed25519 or ECDSA key.
 
 **Supported remotes**: SSH, and `https://` URLs with the server's certificate checked against the trusted certificates on the iPad. Pre won't connect to a server whose certificate isn't trusted, and sends nothing to it. `git://` and plain `http://` to another machine aren't supported.
+
+## Remote Changes
+
+Once a project has a [synced copy](10-execution-hosts.md#the-synced-copy) on a host, **Changes** has a **Remote Changes** tab beside **Branch Changes**, on Mac and iPad. It lists the text files changed there, with line counts. With several hosts, pick one from the menu beside **Synced copy on**.
+
+1. Click a file to see its diff. Pre fetches a file's contents only when you open or select it.
+2. Select files, or choose **Select All**. If a file would discard your local edits, Pre opens it with a warning and leaves it unselected. Select it again to take the host's version. One retrieval holds up to 500 files and 16 MB. For more, choose **Select All** again, or apply those first.
+3. Choose **Apply Selected**. Pre writes the files here and merges them with your local edits. Then stage and commit them under **Working Changes**.
+
+To commit in one step, enter a message and choose **Commit** (**⌘Return**) instead. Pre applies the selected files, commits them on this device and syncs the commit to the host. It uses your Git name, email, signing and hooks, and the **Sign Off** and **Skip Hooks** choices from **Working Changes**. Pre asks first if the commit would include your own edits to those files, changes you already staged, or files that may hold secrets. If the commit fails, the files and message wait under **Working Changes**. If Git ignores a selected file on this device, Pre applies the files, names the ignored one and commits nothing. If you switch projects while Pre is committing, the commit still goes to the project you started it in.
+
+If a selected file changed on the host after you looked at it, Pre applies nothing and refreshes the list. The list also refreshes after a sync, a chat reply or a task. Use the refresh button after editing in a terminal there.
+
+The rules for conflicts, omitted files and **Copy Anyway** are the same as in **Retrieve Changes…**, which also shows results saved from earlier runs.
 
 ## Retrieve Changes
 

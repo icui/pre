@@ -183,6 +183,18 @@ public final class GitRepository {
         try GitError.check(git_index_write(index))
     }
 
+    /// Whether an ignore rule keeps the file at `path` untracked.
+    func isIgnored(_ path: String) throws -> Bool {
+        var info = stat()
+        guard let workingDirectory, lstat(workingDirectory.appending(path: path).path, &info) == 0 else { return false }
+        let index = try self.index()
+        defer { git_index_free(index) }
+        if git_index_get_bypath(index, path, 0) != nil { return false }
+        var ignored: Int32 = 0
+        try GitError.check(git_ignore_path_is_ignored(&ignored, pointer, path))
+        return ignored != 0
+    }
+
     /// Commits the index on HEAD's branch and returns the new commit ID. The message gets Git's
     /// `--cleanup=whitespace`. During a merge the merged commits become further parents and the
     /// merge state is cleared, as `git commit` concludes a merge.

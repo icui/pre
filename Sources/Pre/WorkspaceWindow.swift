@@ -327,6 +327,7 @@ final class WorkspaceWindowModel: ObservableObject {
     let commitHistoryState = CommitHistoryState()
     /// Branch Changes in the Changes pane: chosen bases and the branch's committed files.
     let branchChangesState = BranchChangesState()
+    let remoteChangesState = RemoteChangesState()
     /// Per-window UI state for the GUI `tasks.json` editor (`Configure Build`).
     let tasksEditorState = TasksEditorState()
     /// Per-window interface intelligence state (PLAN step 16: curated reasons & deferred AFM3 extra entries).

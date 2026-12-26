@@ -505,6 +505,7 @@ extension IPadModel {
             }
         }
         remote.onEvent = { [weak self] event in
+            if case .finished = event { self?.hostSync?.noteWorkEnded(on: record.hostID) }
             self?.receiveTaskEvent(event, runID: runID)
         }
         remote.attach()

@@ -75,6 +75,12 @@ public enum EmbeddedGitTransfer {
         guard let repo = try? GitRepository.open(at: root) else { return nil }
         return repo.blob(at: relativePath, in: snapshot)
     }
+
+    /// The contents of `hashes` this repository has. Others are left out.
+    public static func blobs(_ hashes: Set<String>, root: URL) throws -> [String: Data] {
+        let repo = try GitRepository.open(at: root)
+        return hashes.reduce(into: [:]) { $0[$1] = repo.blob($1) }
+    }
 }
 
 extension GitRepository {
@@ -124,8 +130,18 @@ extension GitRepository {
         guard git_tree_entry_bypath(&entry, tree, relativePath) == 0, let entry else { return nil }
         defer { git_tree_entry_free(entry) }
         guard git_tree_entry_type(entry) == GIT_OBJECT_BLOB, let entryOID = git_tree_entry_id(entry) else { return nil }
+        return blob(entryOID)
+    }
+
+    func blob(_ hash: String) -> Data? {
+        var oid = git_oid()
+        guard git_oid_fromstr(&oid, hash) == 0 else { return nil }
+        return blob(&oid)
+    }
+
+    private func blob(_ oid: UnsafePointer<git_oid>) -> Data? {
         var blob: OpaquePointer?
-        guard git_blob_lookup(&blob, pointer, entryOID) == 0, let blob else { return nil }
+        guard git_blob_lookup(&blob, pointer, oid) == 0, let blob else { return nil }
         defer { git_blob_free(blob) }
         let size = Int(git_blob_rawsize(blob))
         guard size >= 0 else { return nil }

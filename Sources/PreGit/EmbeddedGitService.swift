@@ -119,6 +119,10 @@ public struct EmbeddedGitService: GitService {
         try withRepository { try $0.lineStats(staged: staged).mapValues { GitLineStat(added: $0.added, removed: $0.removed) } }
     }
 
+    public func ignored(_ paths: Set<String>) async throws -> Set<String> {
+        try withRepository { repository in try paths.filter { try repository.isIgnored($0) } }
+    }
+
     public func mergeMessage() async throws -> String? {
         try withRepository { repository in
             (try? String(contentsOf: repository.gitDirectory.appending(path: "MERGE_MSG"), encoding: .utf8))

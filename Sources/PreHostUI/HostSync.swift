@@ -186,6 +186,8 @@ public final class HostSync: ObservableObject {
     /// What's happening now, by host.
     @Published public private(set) var activity: [UUID: String] = [:]
     @Published private var store: HostSyncStore
+    /// Tasks finished on each host while this window watched.
+    @Published private(set) var workEnded: [UUID: Int] = [:]
     /// Every window has its own `HostSync`, and two can show the same repository.
     private static let saves = PassthroughSubject<(url: URL, store: HostSyncStore), Never>()
     private var otherSaves: AnyCancellable?
@@ -591,7 +593,7 @@ public final class HostSync: ObservableObject {
         do {
             let root = try await git.repositoryRoot(workspace)
             let project = try HostProjectIDs.identity(for: root, in: projectsURL)
-            let source = HostWorktreeSource(host: host, backend: hosts.backend) { project }
+            let source = source(for: project, at: root, on: host)
             guard let folder = try await source.list().first(where: \.isSyncedFolder) else {
                 throw GitSnapshot.Failure.refused("There’s no synced copy on \(host.name).")
             }
@@ -603,12 +605,37 @@ public final class HostSync: ObservableObject {
         } catch { retrievalProblem = error.localizedDescription }
     }
 
+    private func source(for project: Identity<Workspace>, at root: URL, on host: ExecutionHostProfile) -> HostWorktreeSource {
+        let git = git
+        return HostWorktreeSource(host: host, backend: hosts.backend, localBlobs: { try await git.blobs($0, root) }) { project }
+    }
+
+    /// Reads what the synced folder of the repository at `root` changed, for Remote Changes.
+    func changesSource(root: URL, host: ExecutionHostProfile) throws -> (source: HostWorktreeSource, project: Identity<Workspace>) {
+        let project = try HostProjectIDs.identity(for: root, in: projectsURL)
+        return (source(for: project, at: root, on: host), project)
+    }
+
+    /// Where accepted host versions are remembered.
+    var retrievalFolder: URL { projectsURL.deletingLastPathComponent().appendingPathComponent("Retrieval") }
+
+    /// Hosts that have a synced folder of the repository at `root`, for Remote Changes.
+    public func hostsWithSyncedFolder(root: URL) -> [ExecutionHostProfile] {
+        guard !hosts.list.hosts.isEmpty, let project = HostProjectIDs.known(for: root, in: projectsURL) else { return [] }
+        return hosts.list.hosts.filter { store[project, $0.id].synced != nil }
+    }
+
+    /// A task on `host` finished, so its files may have changed.
+    public func noteWorkEnded(on host: UUID) { workEnded[host, default: 0] += 1 }
+
     /// Files were retrieved from the synced folder on `host`. They count as synced from here on, so
     /// send them back as they are now. If that can't happen yet, the next sync does it.
     public func noteRetrieved(_ files: [String: String], for workspace: URL, from host: ExecutionHostProfile) async {
         guard !files.isEmpty, let root = try? await git.repositoryRoot(workspace),
               let project = HostProjectIDs.known(for: root, in: projectsURL) else { return }
-        try? update(project, host.id) { $0.noteRetrieved(files) }
+        // A file ignored here is never sent, so counting it as synced would delete it there.
+        guard let ignored = try? await git.ignored(Set(files.keys), root) else { return }
+        try? update(project, host.id) { $0.noteRetrieved(files.filter { !ignored.contains($0.key) }) }
         try? await ready(for: workspace, on: host, purpose: .background).connection.close()
     }
 

@@ -1,4 +1,5 @@
 import Foundation
+import PreExecution
 
 /// What someone agreed to send from one workspace to one host, and how its synced folder stood.
 public struct HostSyncRecord: Codable, Equatable, Sendable {
@@ -110,6 +111,10 @@ public struct HostGit: Sendable {
     public let summary: @Sendable (_ preview: GitTransfer.Preview) async throws -> GitTransfer.Summary
     public let capture: @Sendable (_ preview: GitTransfer.Preview, _ untracked: [String], _ drafts: [String: Data]) async throws -> GitBaseline
     public let blob: @Sendable (String, CommitID, URL) async throws -> Data
+    /// The contents of blobs this repository has, by hash.
+    public let blobs: @Sendable (_ hashes: Set<String>, _ root: URL) async throws -> [String: Data]
+    /// The files among `paths` that aren't tracked because an ignore rule covers them. They're never sent.
+    public let ignored: @Sendable (_ paths: Set<String>, _ root: URL) async throws -> Set<String>
     public let bundle: @Sendable (_ baseline: GitBaseline, _ haves: [CommitID], _ root: URL) async throws -> Data?
     public let release: @Sendable (_ baseline: GitBaseline, _ root: URL) async -> Void
 
@@ -119,6 +124,8 @@ public struct HostGit: Sendable {
                 summary: @escaping @Sendable (GitTransfer.Preview) async throws -> GitTransfer.Summary,
                 capture: @escaping @Sendable (GitTransfer.Preview, [String], [String: Data]) async throws -> GitBaseline,
                 blob: @escaping @Sendable (String, CommitID, URL) async throws -> Data,
+                blobs: @escaping @Sendable (Set<String>, URL) async throws -> [String: Data],
+                ignored: @escaping @Sendable (Set<String>, URL) async throws -> Set<String>,
                 bundle: @escaping @Sendable (GitBaseline, [CommitID], URL) async throws -> Data?,
                 release: @escaping @Sendable (GitBaseline, URL) async -> Void) {
         self.repositoryRoot = repositoryRoot
@@ -127,6 +134,8 @@ public struct HostGit: Sendable {
         self.summary = summary
         self.capture = capture
         self.blob = blob
+        self.blobs = blobs
+        self.ignored = ignored
         self.bundle = bundle
         self.release = release
     }
@@ -140,6 +149,12 @@ public struct HostGit: Sendable {
         capture: { try await GitTransfer.capture($0, untracked: $1, drafts: $2) },
         blob: { path, snapshot, root in
             try await GitSnapshot.runner.data(["cat-file", "blob", "\(snapshot.value):\(path)"], in: root.path)
+        },
+        blobs: { try await GitBaselines.blobs($0, in: $1.path, git: GitSnapshot.runner) },
+        ignored: { paths, root in
+            guard !paths.isEmpty else { return [] }
+            let output = try await GitSnapshot.runner.data(["ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--"] + paths.sorted(), in: root.path)
+            return Set(output.split(separator: 0).map { String(decoding: $0, as: UTF8.self) })
         },
         bundle: { try await GitTransfer.bundle($0, excluding: $1, root: $2) },
         release: { await GitTransfer.release($0, root: $1) })

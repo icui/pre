@@ -61,7 +61,7 @@ Tap **Hosts…** in **Home** or **Workspace (⋯)**, or **Manage Hosts…** in t
 
 ## The synced copy
 
-Syncing goes one way, from this device to the host. Use [**Retrieve Changes…**](05-git.md#retrieve-changes) to bring host edits back.
+Syncing goes one way, from this device to the host. Use [**Remote Changes**](05-git.md#remote-changes) in **Changes** or [**Retrieve Changes…**](05-git.md#retrieve-changes) to bring host edits back.
 
 Each workspace gets a synced copy on each host it uses: one folder there that follows your files. Tasks, terminals and chats there share it. Pre brings it up to date as you save while connected (combining rapid saves, waiting quietly while offline and sending the current state once on reconnect; on the Mac, saving connects to the workspace's host if needed), before each task and each chat message, when you open a terminal, and when you choose **Synced Copy on** the host → **Update Synced Copy** in the location button’s menu. It updates files under shells that are already open, writes only what differs and leaves ignored files such as build caches alone. If another Git command holds a lock in the synced copy, Pre retries briefly and marks sync pending under **Synced Copy on** the host if it is still busy.
 

@@ -678,8 +678,7 @@ extension WorkspaceWindowModel {
             case .output(_, let data), .pty(let data):
                 self.taskControllers[run.id]?.feedPipeOutput(data)
             case .agent: break
-            case .finished:
-                break
+            case .finished: self.hostSync.noteWorkEnded(on: record.hostID)
             }
             self.receiveTaskEvent(event, runID: runID)
         }

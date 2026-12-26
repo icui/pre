@@ -437,9 +437,20 @@ extension ManagedWorktrees {
         return all
     }
 
+    /// What changed since the baseline, without contents.
+    public func changeList(_ id: String) async throws -> HostChangeList {
+        guard let record = record(id), let lease = WorktreeLease.take(on: record.state) else {
+            throw ManagedWorktreeError.unknown(id)
+        }
+        defer { withExtendedLifetime(lease) {} }
+        try await verify(record)
+        let tree = try await GitBaselines.workingTree(at: record.path, head: await head(of: record), untracked: .all, git: git)
+        return try await GitBaselines.changeList(from: record.baseline.snapshot.value, to: tree, in: checkout, git: git)
+    }
+
     /// Later batches read the tree the first one captured, whatever was edited since.
-    public func changesBatch(_ id: String, run: ProcessRunID?, after cursor: WorktreeChanges.Cursor?,
-                             approved: Set<String> = []) async throws -> WorktreeChanges {
+    public func changesBatch(_ id: String, run: ProcessRunID?, after cursor: WorktreeChanges.Cursor?, approved: Set<String> = [],
+                             limitingTo paths: Set<String>? = nil, omitsBefore: Bool = false) async throws -> WorktreeChanges {
         guard let record = record(id), let lease = WorktreeLease.take(on: record.state) else {
             throw ManagedWorktreeError.unknown(id)
         }
@@ -458,7 +469,8 @@ extension ManagedWorktrees {
         } else {
             tree = try await GitBaselines.workingTree(at: record.path, head: await head(of: record), untracked: .all, git: git)
         }
-        return try await GitBaselines.changesBatch(from: base, to: tree, after: cursor, in: checkout, git: git, approved: approved)
+        return try await GitBaselines.changesBatch(from: base, to: tree, after: cursor, in: checkout, git: git, limitingTo: paths,
+                                                   approved: approved, omitsBefore: omitsBefore)
     }
 }
 
@@ -505,10 +517,57 @@ extension GitBaselines {
         return all
     }
 
-    /// The changed files from `cursor` on, up to one reply's worth of contents.
+    /// The changed files with line counts, for choosing which contents to read.
+    public static func changeList(from base: String, to tree: String, in checkout: String, git: GitRunner) async throws -> HostChangeList {
+        let pairs = try await filePairs(from: base, to: tree, in: checkout, git: git)
+        let listed = pairs.prefix(HostChangeList.listed)
+        let raw = try await git.data(["diff-tree", "--numstat", "--no-renames", "-r", "-z", base, tree], in: checkout)
+        // "added TAB removed TAB path", with "-" for both counts of a binary file.
+        var lines: [String: (added: Int?, removed: Int?)] = [:]
+        for record in raw.split(separator: 0) {
+            let fields = String(decoding: record, as: UTF8.self).split(separator: "\t", maxSplits: 2)
+            if fields.count == 3 { lines[String(fields[2])] = (Int(fields[0]), Int(fields[1])) }
+        }
+        let regular = listed.filter(\.regular)
+        let sizes = try await blobSizes(Set(regular.flatMap(\.hashes).filter { !$0.allSatisfy { $0 == "0" } }), in: checkout, git: git)
+        return HostChangeList(baseline: base, revision: try CommitID(tree), entries: listed.map { pair in
+            let counts = lines[pair.path]
+            let omission: WorktreeChanges.Omission.Reason? =
+                !WorktreeChanges.isSafe(pair.path) ? .path
+                : WorktreeChanges.looksSecret(pair.path) ? .secretName
+                : !pair.regular ? .link
+                : pair.hashes.contains { sizes[$0] ?? 0 > WorktreeChanges.maxFileBytes } ? .tooLarge
+                : counts != nil && counts?.added == nil ? .binary : nil
+            return .init(path: pair.path, before: "\(pair.modes[0]) \(pair.hashes[0])", after: "\(pair.modes[1]) \(pair.hashes[1])",
+                         added: counts?.added ?? 0, removed: counts?.removed ?? 0, omission: omission)
+        }, count: pairs.count)
+    }
+
+    /// The contents of `hashes` this repository has. Others are left out.
+    public static func blobs(_ hashes: Set<String>, in checkout: String, git: GitRunner) async throws -> [String: Data] {
+        guard !hashes.isEmpty else { return [:] }
+        let query = Data((hashes.joined(separator: "\n") + "\n").utf8)
+        let output = try await git.data(["cat-file", "--batch"], in: checkout, stdin: query)
+        var blobs: [String: Data] = [:]
+        var rest = output[...]
+        while let end = rest.firstIndex(of: 10) {
+            let header = String(decoding: rest[..<end], as: UTF8.self).split(separator: " ")
+            rest = rest[(end + 1)...]
+            if header.last == "missing" { continue }
+            guard header.count == 3, let size = Int(header[2]), size >= 0, size < rest.count else {
+                throw GitBaselineError.refused("Incomplete Git batch response.")
+            }
+            if header[1] == "blob" { blobs[String(header[0])] = Data(rest.prefix(size)) }
+            rest = rest.dropFirst(size + 1)
+        }
+        return blobs
+    }
+
+    /// The changed files from `cursor` on, up to one reply's worth of contents. With `omitsBefore`, earlier
+    /// versions are named by hash only; they still count toward the limits.
     public static func changesBatch(from base: String, to tree: String, after cursor: WorktreeChanges.Cursor?, in checkout: String,
                                     git: GitRunner, limitingTo paths: Set<String>? = nil,
-                                    approved: Set<String> = []) async throws -> WorktreeChanges {
+                                    approved: Set<String> = [], omitsBefore: Bool = false) async throws -> WorktreeChanges {
         var result = WorktreeChanges(baseline: base, revision: tree)
         let pairs = try await filePairs(from: base, to: tree, in: checkout, git: git)
             .filter { paths?.contains($0.path) ?? true }
@@ -532,7 +591,8 @@ extension GitBaselines {
             let bytes = counts.reduce(0, +)
             guard counts.allSatisfy({ $0 <= WorktreeChanges.maxFileBytes }) else { omit(.tooLarge); continue }
             guard fileCount < WorktreeChanges.maxFiles, total + bytes <= WorktreeChanges.maxTotalBytes else { omit(.overLimit); continue }
-            if batch > 0, batch + bytes > WorktreeChanges.maxBatchBytes {
+            let sent = omitsBefore ? counts[1] : bytes
+            if batch > 0, batch + sent > WorktreeChanges.maxBatchBytes {
                 result.next = .init(revision: try CommitID(tree), index: index, files: fileCount, bytes: total)
                 break
             }
@@ -552,9 +612,10 @@ extension GitBaselines {
             if let problem { omit(problem); continue }
             fileCount += 1
             total += bytes
-            batch += bytes
-            result.files[pair.path] = .init(before: versions[0], after: versions[1],
-                                            beforeExecutable: pair.modes[0] == "100755", afterExecutable: pair.modes[1] == "100755")
+            batch += sent
+            result.files[pair.path] = .init(before: omitsBefore ? nil : versions[0], after: versions[1],
+                                            beforeExecutable: pair.modes[0] == "100755", afterExecutable: pair.modes[1] == "100755",
+                                            beforeHash: omitsBefore && versions[0] != nil ? pair.hashes[0] : nil)
         }
         return result
     }

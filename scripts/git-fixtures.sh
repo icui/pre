@@ -8,7 +8,7 @@
 # The contract and the cases are in .agents/skills/source-control/references/git-contract.md.
 set -euo pipefail
 
-ALL=(unborn partial renames paths merge-conflict rebase-conflict detached remote remote-dirty branches branch-diff
+ALL=(unborn ignored partial renames paths merge-conflict rebase-conflict detached remote remote-dirty branches branch-diff
      lfs lfs-clone submodule hooks locked reftable sha256)
 
 [ $# -ge 1 ] || { echo "usage: $0 <destination> [scenario ...]" >&2; echo "scenarios: ${ALL[*]}" >&2; exit 2; }
@@ -43,6 +43,16 @@ scenario_unborn() {
     git add a.txt
     echo "untracked" >untracked.txt
     mkdir dir && echo "nested" >dir/nested.txt
+}
+
+# A tracked file that a rule covers, and untracked ones covered by .gitignore and .git/info/exclude.
+scenario_ignored() {
+    new_repo ignored
+    echo "tracked" >tracked.log && git add . && commit "Initial"
+    echo "*.log" >.gitignore && git add . && commit "Ignore logs"
+    mkdir -p .git/info && printf 'local.txt\ndir/\n' >.git/info/exclude
+    mkdir dir
+    for file in new.log local.txt dir/deep.txt 'dir/[a].txt' visible.txt; do echo "x" >"$file"; done
 }
 
 # file.txt has two hunks: the first is staged, the second only in the worktree (MM).

@@ -260,6 +260,12 @@ public struct HostGitService: GitService, GitWorktrees {
         GitLineStat.parse(numstatZ: try await read(["diff"] + (staged ? ["--cached"] : []) + ["--numstat", "-z"]))
     }
 
+    public func ignored(_ paths: Set<String>) async throws -> Set<String> {
+        guard !paths.isEmpty else { return [] }
+        let output = try await read(["ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--"] + paths.sorted())
+        return Set(output.split(separator: 0).map { String(decoding: $0, as: UTF8.self) })
+    }
+
     public func mergeMessage() async throws -> String? {
         let path = String(decoding: try await read(["rev-parse", "--git-path", "MERGE_MSG"]), as: UTF8.self)
             .trimmingCharacters(in: .newlines)

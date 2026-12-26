@@ -1,5 +1,6 @@
 #if os(iOS)
 import EditorCore
+import PreHostUI
 import PreWorkspaceUI
 import SwiftUI
 
@@ -20,7 +21,12 @@ struct IPadChangesView: View {
                 Button("Retry") { model.refreshGit() }
             }
         } else if let repo = model.git {
-            GitChangesLayout {
+            HostChangesLayout(sync: model.hostSync, remote: RemoteChangesContext(
+                root: repo.root, chosenHost: model.runHost?.id, localRevision: model.gitRevision,
+                state: model.remoteChanges, service: model.gitService,
+                drafts: { model.unsavedDrafts(in: repo.root) }, onApply: { model.refreshContents() },
+                commit: { [options = model.commitOptions] in await model.commitRetrieved($1, message: $2, options: options, service: $0) }
+            )) {
                 workingChanges(repo)
             } branchChanges: {
                 branchChanges(repo)
