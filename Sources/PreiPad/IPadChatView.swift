@@ -172,8 +172,7 @@ struct IPadChat: View {
                 }
                 .overlay(alignment: .topLeading) {
                     if (model.chatText[id] ?? "").isEmpty {
-                        Text(session.isRunning ? "Queue a follow-up on \(host.name)"
-                             : "Message on \(host.name)")
+                        Text(ChatComposerPrompt.text(isRunning: session.isRunning, hostName: host.name))
                             .lineLimit(1)
                             .foregroundStyle(.paneTertiary).allowsHitTesting(false).accessibilityHidden(true)
                     }

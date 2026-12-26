@@ -72,7 +72,7 @@ Press Return to send. While a reply is streaming, anything you send is queued an
 
 ## Chat on a host
 
-A new chat runs where **Run On** points in the [location button's menu](04-terminal-and-tasks.md#choose-where-work-runs): this Mac or a host. Its header names the host. Until you send the first message, the chat follows changes to that choice. After that it stays where it started, and changing the choice affects only new chats.
+A new chat runs where **Run On** points in the [location button's menu](04-terminal-and-tasks.md#choose-where-work-runs): this Mac or a host. Its header and empty message field name the host. Until you send the first message, the chat follows changes to that choice. After that it stays where it started, and changing the choice affects only new chats.
 
 On a host, the agent works in the workspace's [synced copy](10-execution-hosts.md#the-synced-copy). It uses the CLI installed there and that CLI's own sign-in, or the [host profile](#remote-host-profiles) you chose for the project. Pre brings the folder up to date before every message and asks to approve syncing the first time.
 

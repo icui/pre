@@ -243,7 +243,7 @@ struct IPadChatField: UIViewRepresentable {
     func updateUIView(_ view: Field, context: Context) {
         context.coordinator.parent = self
         if view.text != text { view.text = text }
-        view.accessibilityLabel = "Chat message, runs on \(hostName)"
+        view.accessibilityLabel = ChatComposerPrompt.accessibilityLabel(hostName: hostName)
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, uiView view: Field, context: Context) -> CGSize? {

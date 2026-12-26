@@ -15,6 +15,14 @@ extension WorkspaceWindowModel {
         session.place ?? ChatPlace(host: session.provider.agentProvider == nil ? .thisMac : runDestinationPreference.host)
     }
 
+    /// The host the message field names. Nil while there's nowhere but this Mac.
+    func chatPromptHost(_ session: ChatSession) -> String? {
+        let host = chatPlace(session).host
+        guard session.provider.agentProvider != nil,
+              host != .thisMac || !ExecutionHostsModel.shared.list.hosts.isEmpty else { return nil }
+        return host.displayName
+    }
+
     /// Why the chat can't go on, or nil. A chat never moves to another host or back to this Mac.
     func chatPlaceProblem(_ session: ChatSession) -> String? {
         let host = chatPlace(session).host
@@ -474,32 +482,6 @@ struct HostChatStatus: View {
             .paneCardSurface(cornerRadius: 8)
         default:
             if session.streamingMessageID == nil { ChatWorkingLabel(text: "Working…") }
-        }
-    }
-}
-
-/// Where the chat runs, beside its model. Left out while there's nowhere but this Mac.
-struct ChatPlaceLabel: View {
-    @ObservedObject var window: WorkspaceWindowModel
-    @ObservedObject private var hosts = ExecutionHostsModel.shared
-    let session: ChatSession
-
-    init(window: WorkspaceWindowModel, session: ChatSession) {
-        self.window = window
-        self.session = session
-    }
-
-    var body: some View {
-        let host = window.chatPlace(session).host
-        if session.provider.agentProvider != nil, host != .thisMac || !hosts.list.hosts.isEmpty {
-            Label(host.displayName, systemImage: host == .thisMac ? "laptopcomputer" : "server.rack")
-                .font(.caption)
-                .foregroundStyle(.paneSecondary)
-                .lineLimit(1)
-                .fixedSize()
-                .help(session.place == nil ? "This chat will run on \(host.displayName), as chosen under Run On. It stays there once you send a message."
-                      : "This chat runs on \(host.displayName).")
-                .accessibilityLabel("Runs on \(host.displayName)")
         }
     }
 }

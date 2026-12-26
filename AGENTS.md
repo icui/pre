@@ -24,6 +24,8 @@ Do not install Xcode or add an Xcode project. Keep the Mac Swift package build o
 
 Work in small increments that someone can try through the app. Before editing, identify the user action and the observable result. Keep non-UI logic in `EditorCore` by default. Extract portable code where shared execution or platform dependencies require it. Add unit tests only when the logic genuinely warrants them (parsers, permissions, tricky state). Exercise the path when warranted, and distinguish tested behavior from anything left untested or still needing a human at the Mac, an account, or human judgment.
 
+**Consider both Mac and iPad for every UI change.** When a change applies to both apps, make it in both in the same step, putting shared wording and views in `PreWorkspaceUI`, and build and check both. If it applies to only one, say why in the final reply.
+
 **Prefer contemporary native macOS controls.** Use a labeled switch for an immediately applied on/off preference. Reserve old-style checkbox lists for interactions that specifically require them. Give scrollable pickers the full panel width and inset their contents so the scrollbar tracks the trailing edge.
 
 Keep visual checking cheap: measure with logs and System Events before looking at screenshots, read each cropped capture once, and never run rapid back-to-back `screencapture` bursts (Cortex XDR `pmd` kills the host IDE/terminal process tree). After three build-and-look rounds on the same visual problem, stop, report what you tried, and ask the human; motion and feel are their call.

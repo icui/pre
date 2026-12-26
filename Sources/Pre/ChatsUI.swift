@@ -1551,6 +1551,8 @@ struct ChatView: View {
     @ObservedObject var navigator: ChatNavigator
     @ObservedObject private var environment = AppEnvironmentStore.shared
     @StateObject private var transcriptScroll = TranscriptScrollState()
+    /// Adding or removing hosts changes the message field's prompt.
+    @ObservedObject private var hosts = ExecutionHostsModel.shared
     @FocusState private var composerFocused: Bool
     @StateObject private var modelAnchor = ModelAnchorState()
     @Environment(\.isCardOpenerClone) private var isCardOpenerClone
@@ -2133,8 +2135,9 @@ struct ChatView: View {
             ChatComposerLayout(geometry: ChatComposerGeometry(rowHeight: Self.rowHeight)) {
                 addContextButton
                 let willSteer = session.map(window.willSteerChat) == true
-                TextField(session?.isRunning == true
-                          ? (willSteer ? "Add to the reply" : "Queue a follow-up") : "Message", text: $composer.text, axis: .vertical)
+                let hostName = session.flatMap(window.chatPromptHost)
+                TextField(ChatComposerPrompt.text(isRunning: session?.isRunning == true, willSteer: willSteer, hostName: hostName),
+                          text: $composer.text, axis: .vertical)
                     .textFieldStyle(.plain)
                     .lineLimit(1...8)
                     // One line centers in the row; longer messages grow and keep the buttons at the bottom.
@@ -2144,7 +2147,7 @@ struct ChatView: View {
                         if let selected { window.chooseSlashSkill(selected, in: chatID) }
                         else { window.sendChat(chatID) }
                     }
-                    .accessibilityLabel("Chat message")
+                    .accessibilityLabel(ChatComposerPrompt.accessibilityLabel(hostName: hostName))
                 composerPickers
                 composerSendActions
             }
@@ -2237,7 +2240,6 @@ struct ChatView: View {
                                     composer.choosingModel.toggle()
                                 })
             }
-            if let session { ChatPlaceLabel(window: window, session: session) }
             if let session, session.provider.agentProvider != nil, let profile = window.chatProfileName(session) {
                 Text(profile)
                     .font(.caption)
