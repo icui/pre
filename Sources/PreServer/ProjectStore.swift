@@ -437,26 +437,27 @@ final class ProjectStore {
     /// Capture a live worktree's current state as a private snapshot commit without touching its
     /// HEAD, index, or working files.
     func captureStartingState(at path: String, in workspace: Identity<Workspace>) async throws -> CommitID {
-        try await mapped {
-            let checkout = try requireCheckout(workspace)
-            let head = try? CommitID(try await git.text(["rev-parse", "--verify", "--quiet", "HEAD^{commit}"], in: path))
-            let trees = try await GitBaselines.trees(at: path, head: head, untracked: .all, git: git)
-            let baseline = try await GitBaselines.commit(index: trees.index, working: trees.working, head: head,
-                                                         branch: nil, in: path, git: git)
-            _ = try await git.data(["update-ref", GitBaseline.snapshotRef(baseline.snapshot), baseline.snapshot.value], in: checkout)
-            try noteUse(of: baseline.snapshot, workspace)
-            return baseline.snapshot
+        try await captureSnapshot(at: path, in: workspace) { [git] head in
+            try await GitBaselines.trees(at: path, head: head, untracked: .all, git: git)
         }
     }
 
     /// Capture a live worktree's files before a chat turn. The staged state isn't needed to compare
     /// files, and can't be read while a merge has conflicts, which the agent may be asked to resolve.
     func captureFiles(at path: String, in workspace: Identity<Workspace>) async throws -> CommitID {
+        try await captureSnapshot(at: path, in: workspace) { [git] head in
+            let tree = try await GitBaselines.workingTree(at: path, head: head, untracked: .all, git: git)
+            return (index: tree, working: tree)
+        }
+    }
+
+    private func captureSnapshot(at path: String, in workspace: Identity<Workspace>,
+                                 trees: (CommitID?) async throws -> (index: String, working: String)) async throws -> CommitID {
         try await mapped {
             let checkout = try requireCheckout(workspace)
             let head = try? CommitID(try await git.text(["rev-parse", "--verify", "--quiet", "HEAD^{commit}"], in: path))
-            let tree = try await GitBaselines.workingTree(at: path, head: head, untracked: .all, git: git)
-            let snapshot = try await GitBaselines.commit(index: tree, working: tree, head: head, branch: nil, in: path, git: git).snapshot
+            let (index, working) = try await trees(head)
+            let snapshot = try await GitBaselines.commit(index: index, working: working, head: head, branch: nil, in: path, git: git).snapshot
             _ = try await git.data(["update-ref", GitBaseline.snapshotRef(snapshot), snapshot.value], in: checkout)
             try noteUse(of: snapshot, workspace)
             return snapshot

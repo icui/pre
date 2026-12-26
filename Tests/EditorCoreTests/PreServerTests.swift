@@ -6,7 +6,7 @@ import Testing
 
 /// Runtime-directory safety and owner authorization, against real directories and sockets.
 @MainActor
-@Suite struct PreServerTests {
+@Suite(.serialized) struct PreServerTests {
     private func scratch() throws -> String {
         // Resolve /var → /private/var so ownership checks see the real directory.
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("ps-" + UUID().uuidString.prefix(8))

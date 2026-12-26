@@ -71,29 +71,7 @@ public enum GitBaselines {
         try await withIndexCopy(of: checkout, git: git) { env in
             try await resetPrivate(checkout, head: head, env: env, git: git)
             let index = try await writeTree(checkout, env: env, git: git)
-            switch untracked {
-            case .none:
-                _ = try await git.data(["add", "--update"], in: checkout, environment: env)
-            case .all:
-                _ = try await git.data(["add", "--all"], in: checkout, environment: env)
-            case .paths(let paths):
-                _ = try await git.data(["add", "--update"], in: checkout, environment: env)
-                let chosen = try paths.filter { !isPrivate($0) }.map { try RelativePath($0).value }
-                if !chosen.isEmpty {
-                    let list = Data(chosen.joined(separator: "\0").utf8)
-                    _ = try await git.data(["add", "--pathspec-from-file=-", "--pathspec-file-nul"], in: checkout,
-                                           environment: env, stdin: list)
-                }
-            }
-            for (path, data) in drafts.sorted(by: { $0.key < $1.key }) where !isPrivate(path) {
-                let relative = try RelativePath(path).value
-                let blob = try await git.text(["hash-object", "-w", "--stdin", "--path=\(relative)"], in: checkout, stdin: data)
-                let staged = try await git.text(["ls-files", "--stage", "--", relative], in: checkout, environment: env)
-                let mode = staged.hasPrefix("100755") ? "100755" : "100644"
-                _ = try await git.data(["update-index", "--add", "--cacheinfo", "\(mode),\(blob),\(relative)"], in: checkout, environment: env)
-            }
-            try await resetPrivate(checkout, head: head, env: env, git: git)
-            let working = try await writeTree(checkout, env: env, git: git)
+            let working = try await writeWorkingTree(checkout, head: head, untracked: untracked, drafts: drafts, env: env, git: git)
             return (index, working)
         }
     }
@@ -113,31 +91,8 @@ public enum GitBaselines {
     /// rehashing unchanged files.
     public static func workingTree(at checkout: String, head: CommitID?, untracked: Untracked,
                                    drafts: [String: Data] = [:], git: GitRunner) async throws -> String {
-        // No pathspec: `.` fails in a new repository whose index is still empty.
         try await withIndexCopy(of: checkout, git: git) { env in
-            switch untracked {
-            case .none:
-                _ = try await git.data(["add", "--update"], in: checkout, environment: env)
-            case .all:
-                _ = try await git.data(["add", "--all"], in: checkout, environment: env)
-            case .paths(let paths):
-                _ = try await git.data(["add", "--update"], in: checkout, environment: env)
-                let chosen = try paths.filter { !isPrivate($0) }.map { try RelativePath($0).value }
-                if !chosen.isEmpty {
-                    let list = Data(chosen.joined(separator: "\0").utf8)
-                    _ = try await git.data(["add", "--pathspec-from-file=-", "--pathspec-file-nul"], in: checkout,
-                                           environment: env, stdin: list)
-                }
-            }
-            for (path, data) in drafts.sorted(by: { $0.key < $1.key }) where !isPrivate(path) {
-                let relative = try RelativePath(path).value
-                let blob = try await git.text(["hash-object", "-w", "--stdin", "--path=\(relative)"], in: checkout, stdin: data)
-                let staged = try await git.text(["ls-files", "--stage", "--", relative], in: checkout, environment: env)
-                let mode = staged.hasPrefix("100755") ? "100755" : "100644"
-                _ = try await git.data(["update-index", "--add", "--cacheinfo", "\(mode),\(blob),\(relative)"], in: checkout, environment: env)
-            }
-            try await resetPrivate(checkout, head: head, env: env, git: git)
-            return try await writeTree(checkout, env: env, git: git)
+            try await writeWorkingTree(checkout, head: head, untracked: untracked, drafts: drafts, env: env, git: git)
         }
     }
 
@@ -227,6 +182,35 @@ public enum GitBaselines {
         "GIT_COMMITTER_NAME": "Pre", "GIT_COMMITTER_EMAIL": "pre@localhost",
         "GIT_AUTHOR_DATE": "@1000000000 +0000", "GIT_COMMITTER_DATE": "@1000000000 +0000"
     ]
+
+    /// Add the files on disk and `drafts` to the index copy in `env`, and write it as a tree.
+    private static func writeWorkingTree(_ checkout: String, head: CommitID?, untracked: Untracked, drafts: [String: Data],
+                                         env: [String: String], git: GitRunner) async throws -> String {
+        switch untracked {
+        case .none:
+            _ = try await git.data(["add", "--update"], in: checkout, environment: env)
+        case .all:
+            // No pathspec: `.` fails in a new repository whose index is still empty.
+            _ = try await git.data(["add", "--all"], in: checkout, environment: env)
+        case .paths(let paths):
+            _ = try await git.data(["add", "--update"], in: checkout, environment: env)
+            let chosen = try paths.filter { !isPrivate($0) }.map { try RelativePath($0).value }
+            if !chosen.isEmpty {
+                let list = Data(chosen.joined(separator: "\0").utf8)
+                _ = try await git.data(["add", "--pathspec-from-file=-", "--pathspec-file-nul"], in: checkout,
+                                       environment: env, stdin: list)
+            }
+        }
+        for (path, data) in drafts.sorted(by: { $0.key < $1.key }) where !isPrivate(path) {
+            let relative = try RelativePath(path).value
+            let blob = try await git.text(["hash-object", "-w", "--stdin", "--path=\(relative)"], in: checkout, stdin: data)
+            let staged = try await git.text(["ls-files", "--stage", "--", relative], in: checkout, environment: env)
+            let mode = staged.hasPrefix("100755") ? "100755" : "100644"
+            _ = try await git.data(["update-index", "--add", "--cacheinfo", "\(mode),\(blob),\(relative)"], in: checkout, environment: env)
+        }
+        try await resetPrivate(checkout, head: head, env: env, git: git)
+        return try await writeTree(checkout, env: env, git: git)
+    }
 
     private static func writeTree(_ checkout: String, env: [String: String], git: GitRunner) async throws -> String {
         do {
