@@ -1026,7 +1026,11 @@ extension WorkspaceWindowModel {
     }
 
     /// Opens a changed passage in its file, recording where you were so Back (⌃⌘←) returns there.
-    func openRunChange(_ path: String, line: Int, placement: LinkPlacement = .popup) {
+    /// A chat on a host changed its own copy, so the file here may not be the same one.
+    func openRunChange(_ path: String, line: Int, chatID: SmartEntry.ID, placement: LinkPlacement = .popup) {
+        if let session = chats.session(chatID), session.place?.host.hostID != nil {
+            return openHostChange(path, line: line, in: session)
+        }
         guard let mainFolder else { return }
         openProblemLocation(mainFolder.appending(path: path, directoryHint: .notDirectory), line: line, placement: placement)
     }
@@ -1112,7 +1116,7 @@ extension WorkspaceWindowModel {
     func stackPreviousRun(_ reviewID: UUID, chatID: SmartEntry.ID) {
         guard let session = chats.session(chatID),
               let later = session.reviews.first(where: { $0.id == reviewID }),
-              let earlier = session.review(before: reviewID),
+              let earlier = session.review(before: reviewID), RunReview.canStack(earlier, under: later),
               reviewTasks[later.id] == nil, reviewTasks[earlier.id] == nil else { return }
         let conflicts = RunReview.stackConflicts(earlier, under: later)
         guard conflicts.isEmpty else {
@@ -1132,7 +1136,12 @@ extension WorkspaceWindowModel {
 
     /// A card's changes with the author's final reply from each of its runs, for a reviewer chat.
     private func reviewAttachment(_ review: RunReview, chatID: SmartEntry.ID) -> ChatAttachment {
-        .runChanges(review, replies: chats.session(chatID)?.finalReplies(for: review) ?? [])
+        let session = chats.session(chatID)
+        var attachment = ChatAttachment.runChanges(review, replies: session?.finalReplies(for: review) ?? [])
+        if case .remote(_, let host) = session?.place?.host {
+            attachment.text = "These changes were made in the workspace’s synced copy on “\(host)”. The files on this Mac may not include them, so rely on the diffs below.\n\n" + attachment.text
+        }
+        return attachment
     }
 
     private static let reviewPrompt = "Review changes. If you disagree with a decision the author’s reply states, name that decision and give a concrete reason. Don’t modify files or run commands that change the workspace; report findings only."
@@ -1901,7 +1910,9 @@ struct ChatView: View {
         pendingCards(session)
         failureActions(session)
         chatQueue(session, sendNow: { window.startHeldWrite(chatID) }, cancel: { window.stopChat(chatID) })
-        if session.run.badge == .review, session.reviews.allSatisfy(\.isReviewed) {
+        if window.loadingHostChanges.contains(chatID) {
+            ChatWorkingLabel(text: "Loading changed files…")
+        } else if session.run.badge == .review, session.reviews.allSatisfy(\.isReviewed) {
             HStack {
                 Label("Edited \(session.run.touchedFiles.joined(separator: ", "))", systemImage: "plus.forwardslash.minus")
                     .font(.callout)
@@ -2298,6 +2309,12 @@ private struct RunReviewCard: View {
     @ObservedObject var window: WorkspaceWindowModel
     @StateObject private var state = CardState()
 
+    /// The host whose synced copy the run changed, or nil for the files here.
+    private var hostName: String? {
+        if case .remote(_, let name) = window.chats.session(chatID)?.place?.host { return name }
+        return nil
+    }
+
     private final class CardState: ObservableObject {
         @Published var revert: RunRevertRequest?
         @Published var showCommitPopover = false
@@ -2308,27 +2325,37 @@ private struct RunReviewCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
-                let count = review.changes.count
+                let count = review.changes.count + (review.skipped ?? 0)
                 Label(review.changesUnavailable ? "Changes unavailable" : "Changed \(count) \(count == 1 ? "file" : "files")",
                       systemImage: review.changesUnavailable ? "exclamationmark.triangle" : review.isReviewed ? "checkmark.circle" : "plus.forwardslash.minus")
                     .font(.callout.weight(.medium))
                     .lineLimit(1)
+                if let hostName {
+                    Text("on \(hostName)")
+                        .font(.caption)
+                        .foregroundStyle(.paneSecondary)
+                        .lineLimit(1)
+                }
                 if review.isReviewed {
                     Text("Reviewed")
                         .font(.caption)
                         .foregroundStyle(.paneSecondary)
                 }
                 Spacer(minLength: 8)
-                if !review.changesUnavailable { reviewInMenu }
+                if !review.changesUnavailable, !review.changes.isEmpty { reviewInMenu }
             }
             ForEach(review.changes) { change in
                 fileRow(change)
             }
             if review.changesUnavailable {
-                Text("Pre couldn’t compare the workspace after this turn. Check your files for edits.")
+                Text(hostName.map { "Pre couldn’t get this turn’s changes from \($0). Retrieve Changes shows what’s in the synced copy." }
+                     ?? "Pre couldn’t compare the workspace after this turn. Check your files for edits.")
                     .font(.caption).foregroundStyle(.paneSecondary)
             } else if review.isTruncated {
                 Text("The folder has more than 20,000 files; changes past those weren’t checked.")
+                    .font(.caption).foregroundStyle(.paneSecondary)
+            } else if let skipped = review.skipped {
+                Text("\(skipped) changed \(skipped == 1 ? "file isn’t" : "files aren’t") shown: binary, large or private.")
                     .font(.caption).foregroundStyle(.paneSecondary)
             }
             actionsFooter
@@ -2354,14 +2381,14 @@ private struct RunReviewCard: View {
     private var actionsFooter: some View {
         let open = review.changes.filter { !review.revertedPaths.contains($0.path) }
         let commitRepo: GitWorkspace? = {
-            guard !review.changesUnavailable, let repo = window.git,
+            guard !review.changesUnavailable, hostName == nil, let repo = window.git,
                   (isLatest && !repo.status.changes.isEmpty) || state.showCommitPopover else { return nil }
             return repo
         }()
         let previous = window.chats.session(chatID)?.review(before: review.id)
-        if !open.isEmpty || !review.isReviewed || commitRepo != nil || previous != nil {
+        if !open.isEmpty || !review.isReviewed || commitRepo != nil || previous != nil || hostName != nil {
             HStack(spacing: 8) {
-                if let previous, !previous.changesUnavailable, !review.changesUnavailable {
+                if let previous, RunReview.canStack(previous, under: review) {
                     Button("Stack Previous") {
                         window.stackPreviousRun(review.id, chatID: chatID)
                     }
@@ -2370,7 +2397,14 @@ private struct RunReviewCard: View {
                     .disabled(review.agentReview?.status == .running || previous.agentReview?.status == .running)
                     .help("Merge the previous run’s changes into this card, so both runs are reviewed, reverted and committed together")
                 }
-                if !open.isEmpty {
+                if let hostName {
+                    Button("Retrieve Changes…") {
+                        if let session = window.chats.session(chatID) { window.retrieveHostChanges(of: session) }
+                    }
+                    .controlSize(.small)
+                    .fixedSize()
+                    .help("Choose changes in the synced copy on \(hostName) to bring to this Mac")
+                } else if !open.isEmpty {
                     Button("Revert Run…") {
                         startRevert(Set(open.map(\.path)))
                     }
@@ -2651,11 +2685,13 @@ private struct RunReviewCard: View {
             Button("Open to the Right") { window.openLink(diffEntry, placement: .split(.right), from: chatID) }
             if change.kind != .deleted {
                 Divider()
-                Button("Open File") { window.openRunChange(change.path, line: change.hunks.first?.focusLine ?? 1) }
+                Button("Open File") { window.openRunChange(change.path, line: change.hunks.first?.focusLine ?? 1, chatID: chatID) }
             }
-            Divider()
-            Button("Revert File…") { startRevert([change.path]) }
-                .disabled(review.revertedPaths.contains(change.path))
+            if hostName == nil {
+                Divider()
+                Button("Revert File…") { startRevert([change.path]) }
+                    .disabled(review.revertedPaths.contains(change.path))
+            }
         }
         .accessibilityLabel("\(change.path), \(change.kind.rawValue)\(change.isReported ? "" : ", observed during this run")\(review.revertedPaths.contains(change.path) ? ", reverted" : "")")
     }
@@ -2773,7 +2809,7 @@ struct RunChangeDiffView: View {
                             .accessibilityLabel("Next Changed File")
                         }
                     }
-                    if !isReverted {
+                    if !isReverted, window.chats.session(chatID)?.place?.host.hostID == nil {
                         Button("Revert File…") {
                             state.revert = RunRevertRequest(
                                 plans: window.planRevert(review, paths: [change.path]),
@@ -2785,7 +2821,7 @@ struct RunChangeDiffView: View {
                     }
                     if change.kind != .deleted {
                         Button("Open File") {
-                            window.openRunChange(change.path, line: change.hunks.first?.focusLine ?? 1, placement: .forClick)
+                            window.openRunChange(change.path, line: change.hunks.first?.focusLine ?? 1, chatID: chatID, placement: .forClick)
                         }
                         .controlSize(.small)
                         .help("Open \(change.path) in the editor")
@@ -2831,7 +2867,7 @@ struct RunChangeDiffView: View {
         let findController = state.findController
         let document = state.document(for: change.hunks)
         let open: ((Int) -> Void)? = change.kind == .deleted ? nil : { index in
-            window.openRunChange(change.path, line: change.hunks[index].focusLine, placement: .forClick)
+            window.openRunChange(change.path, line: change.hunks[index].focusLine, chatID: chatID, placement: .forClick)
         }
         return GeometryReader { geometry in
             let layout: DiffLayoutMode = DiffLayoutMode.from(window.settings) == .split

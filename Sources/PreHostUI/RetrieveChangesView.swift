@@ -34,6 +34,17 @@ public final class HostWorktreeSource {
         }
     }
 
+    /// What one finished chat turn changed.
+    public func chatChanges(_ run: ExecutionRun) async throws -> WorktreeChanges {
+        try await connected { connection in
+            guard case .worktreeChanges(let result) = try await connection.call(
+                .chatChanges(worktree: run.worktree.id.value.uuidString.lowercased(), run: run.id)) else {
+                throw HostConnectionError.unexpected("chatChanges")
+            }
+            return result
+        }
+    }
+
     public func list() async throws -> [ManagedWorktreeStatus] { try await connected { try await $0.worktrees() } }
 
     public func remove(_ id: String, discardingChanges: Bool) async throws {

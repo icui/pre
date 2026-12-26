@@ -75,7 +75,7 @@ On a host, the agent works in the workspace's [synced copy](10-execution-hosts.m
 - **While you're away.** Replies keep running if the connection drops or you quit Pre. When you're back, the chat catches up and shows any approval still waiting. Pre never answers one for you or sends a message twice. A message that didn't reach the host goes back to the message field.
 - **Newer edits.** If a commit or branch switch on the host paused syncing, or another chat is editing the folder, the chat uses the folder as it is and says so.
 - **Changed on both sides.** If a file changed here and on the host, Pre asks before the message goes out.
-- **The agent's edits** stay in the synced copy. [Retrieve them](05-git.md#retrieve-changes) to bring them here. **Changed files** cards and **Revert** are for chats on this Mac.
+- **The agent's edits** stay in the synced copy. A **Changed N files on** host card below the reply shows what that reply changed; click a file for its diff. **Retrieve Changes…** on the card [brings edits here](05-git.md#retrieve-changes). **Revert** and **Commit…** are for chats on this Mac. Binary, large and private files (such as `.env`) are only counted, and a card with any can’t be stacked. **Changes unavailable** means Pre couldn’t get the reply’s changes; use **Retrieve Changes…** to see what’s in the synced copy.
 - **File links** open this Mac's copy of the file. If the file isn't here, or is different on the host, Pre says so.
 
 ### Claude Code and Antigravity on a Mac host

@@ -421,6 +421,15 @@ extension ManagedWorktrees {
         _ = try await git.data(["update-ref", "refs/pre/results/\(run)", commit], in: checkout)
     }
 
+    /// What one chat turn changed: its saved result against the state captured before it, its parent.
+    public func runChanges(_ run: ProcessRunID, in id: String) async throws -> WorktreeChanges {
+        guard let record = record(id), record.uses.contains(where: { $0.run == run }) else { throw ManagedWorktreeError.unknown(id) }
+        let result = "refs/pre/results/\(run)"
+        let base = try await git.text(["rev-parse", "--verify", result + "^"], in: checkout)
+        let tree = try await git.text(["rev-parse", "--verify", result + "^{tree}"], in: checkout)
+        return try await GitBaselines.changes(from: base, to: tree, in: checkout, git: git)
+    }
+
     public func changes(_ id: String, run: ProcessRunID?) async throws -> WorktreeChanges {
         guard let record = record(id), let lease = WorktreeLease.take(on: record.state) else {
             throw ManagedWorktreeError.unknown(id)

@@ -11,7 +11,7 @@ import Foundation
 /// Raise `version` with every other change to the wire or its meaning, optional fields included:
 /// a client works through a busy owner from another release when the versions match.
 public enum ServerProtocol {
-    public static let version = 23
+    public static let version = 24
     public static let serverVersion = "0.5.0-dev"
     /// Largest `upload` chunk, so every line stays under the owner's 4 MB limit.
     public static let maxChunk = 1024 * 1024
@@ -145,6 +145,8 @@ public struct ServerRequest: Codable, Equatable, Sendable {
         case worktrees
         /// Its text changes since the last sync, or those a run left.
         case reviewWorktree(worktree: String, run: ProcessRunID?)
+        /// What changed between a finished chat turn's start and its end. Waits for its result to be saved.
+        case chatChanges(worktree: String, run: ProcessRunID)
         /// Delete a worktree and its files. Refused while it's in use and, unless
         /// `discardingChanges`, when it holds anything worth keeping (`worktreeHasWork`).
         case removeWorktree(worktree: String, discardingChanges: Bool)

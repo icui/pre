@@ -1,4 +1,5 @@
 import Foundation
+import PreCore
 import PreExecution
 
 /// How much a run snapshot may hold. A file past `maxFileBytes`, a binary file, or one read
@@ -206,23 +207,46 @@ public struct RunReview: Identifiable, Equatable, Codable, Sendable {
     public let isTruncated: Bool
     /// A failed comparison must not be presented as a successful turn with no edits.
     public let changesUnavailable: Bool
+    /// Changed files a host doesn't send for review: binary, large or private ones.
+    public let skipped: Int?
+    /// When a turn on a host ended, in seconds since 1970, to compare with the last sync's exact time.
+    public var hostTurnEnded: TimeInterval?
     public var isReviewed = false
     /// Files reverted to their pre-run version from this card (step 20c).
     public var revertedPaths: Set<String> = []
     /// An inline auto-review run from this card's "Review in…" menu.
     public var agentReview: RunAgentReview?
 
-    public init(id: UUID = UUID(), afterMessageID: UUID?, changes: [RunFileChange], isTruncated: Bool = false, changesUnavailable: Bool = false) {
+    public init(id: UUID = UUID(), afterMessageID: UUID?, changes: [RunFileChange], isTruncated: Bool = false, changesUnavailable: Bool = false,
+                skipped: Int? = nil) {
         self.id = id
+        self.skipped = skipped
         self.afterMessageID = afterMessageID
         self.changes = changes
         self.changesUnavailable = changesUnavailable
         self.isTruncated = isTruncated
     }
 
+    /// What a turn on a host changed in the synced folder. Paths in `elsewhere` were reported by another
+    /// chat's agent, so they're left out unless this one reported them too.
+    public init(host changes: WorktreeChanges, afterMessageID: UUID?, reported: Set<String>, elsewhere: Set<String>) {
+        let files = changes.files.filter { reported.contains($0.key) || !elsewhere.contains($0.key) }
+        self.init(afterMessageID: afterMessageID, changes: files.sorted { $0.key < $1.key }.map { path, file in
+            RunFileChange(path: path, kind: file.before == nil ? .created : file.after == nil ? .deleted : .modified,
+                          before: file.before.map { .text(String(decoding: $0, as: UTF8.self)) },
+                          after: file.after.map { .text(String(decoding: $0, as: UTF8.self)) }, isReported: reported.contains(path))
+        }, skipped: changes.skipped > 0 ? changes.skipped : nil)
+    }
+
     /// The messages this card's runs ended after, oldest first.
     public var runEndMessageIDs: [UUID] {
         (stackedMessageIDs ?? []) + (afterMessageID.map { [$0] } ?? [])
+    }
+
+    /// Whether both runs' changes are fully known. A skipped file isn't named, so the other card may
+    /// have a diff of it that would be out of date in a stack.
+    public static func canStack(_ earlier: RunReview, under later: RunReview) -> Bool {
+        [earlier, later].allSatisfy { !$0.changesUnavailable && $0.skipped == nil }
     }
 
     /// Files both runs changed that one card can't show correctly: the file changed between the
@@ -240,7 +264,7 @@ public struct RunReview: Identifiable, Equatable, Codable, Sendable {
 
     /// `later` with `earlier`'s changes stacked under it, as one card: each file goes from its
     /// version before `earlier` to its version after `later`. It keeps `later`'s ID and place.
-    /// Only for runs without `stackConflicts`. The inline agent reviews are dropped, because
+    /// Only for runs that `canStack`, without `stackConflicts`. The inline agent reviews are dropped, because
     /// they reviewed only one part. Recomputes hunks, so call it off the main thread.
     public static func stacking(_ earlier: RunReview, under later: RunReview) -> RunReview {
         let laterByPath = Dictionary(later.changes.map { ($0.path, $0) }, uniquingKeysWith: { a, _ in a })
@@ -273,6 +297,7 @@ public struct RunReview: Identifiable, Equatable, Codable, Sendable {
         }
         var stacked = RunReview(id: later.id, afterMessageID: later.afterMessageID, changes: changes,
                                 isTruncated: earlier.isTruncated || later.isTruncated)
+        stacked.hostTurnEnded = later.hostTurnEnded
         stacked.stackedMessageIDs = earlier.runEndMessageIDs + (later.stackedMessageIDs ?? [])
         stacked.isReviewed = earlier.isReviewed && later.isReviewed
         stacked.revertedPaths = reverted

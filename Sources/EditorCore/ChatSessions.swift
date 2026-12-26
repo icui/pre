@@ -101,6 +101,9 @@ public extension ChatAttachment {
         if review.isTruncated {
             text += "The folder has more than 20,000 files; changes past those weren’t checked.\n"
         }
+        if let skipped = review.skipped {
+            text += "\(skipped) more changed \(skipped == 1 ? "file isn’t" : "files aren’t") included (binary, large or private).\n"
+        }
         for change in review.changes {
             var line = "- \(change.kind.code) \(change.path)"
             if change.hasDiff {
@@ -560,6 +563,23 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
         run.hasUnreviewedEdits = true
     }
 
+    /// Adds what a turn on a host changed, which arrives a little after the turn ended.
+    public mutating func addHostReview(_ review: RunReview) {
+        guard review.changesUnavailable || review.skipped != nil || !review.changes.isEmpty else {
+            // Everything it edited is back as it was.
+            if reviews.allSatisfy(\.isReviewed) { run.markEditsReviewed() }
+            return
+        }
+        reviews.append(review)
+        run.hasUnreviewedEdits = true
+    }
+
+    /// When an agent on a host last changed `path`, whether it reported the edit or a turn's card found it.
+    public func hostChangeDate(of path: String) -> Date? {
+        let found = reviews.filter { $0.changes.contains { $0.path == path } }.compactMap(\.hostTurnEnded).max()
+        return [hostEdits[path], found.map { Date(timeIntervalSince1970: $0) }].compactMap { $0 }.max()
+    }
+
     /// Marks one run's changes reviewed, or every run's when `id` is nil. The review badge
     /// clears once none is left.
     public mutating func markReviewed(_ id: UUID? = nil) {
@@ -577,7 +597,8 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
         dirtyPaths: Set<String>,
         normalize: (String) -> String = { $0 }
     ) -> Bool {
-        guard !committedPaths.isEmpty else { return false }
+        // A chat on a host edited its synced copy, not the files committed here.
+        guard !committedPaths.isEmpty, place?.host.hostID == nil else { return false }
         var changed = false
         for index in reviews.indices where !reviews[index].isReviewed {
             let active = reviews[index].changes

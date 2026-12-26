@@ -188,6 +188,53 @@ import Testing
         _ = await reading.chat.run.stop()
     }
 
+    @Test func eachTurnReportsOnlyItsOwnChanges() async throws {
+        let s = try await Setup()
+        defer { s.end() }
+        func changes(_ record: HostTaskRecord) async throws -> WorktreeChanges {
+            let id = record.run.worktree.id.value.uuidString.lowercased()
+            guard case .worktreeChanges(let result) = try await s.connection.call(.chatChanges(worktree: id, run: record.run.id)) else {
+                throw HostConnectionError.unexpected("chatChanges")
+            }
+            return result
+        }
+        let first = try await s.start("edit files", .acceptEdits), firstTurn = s.follow(first, permission: .acceptEdits)
+        try await until("edited") { firstTurn.isOver }
+        // Asked right away: the reply waits until the result is saved.
+        #expect(try await Set(changes(first).files.keys) == ["notes.txt", "docs/summary.md", "config.txt"])
+
+        // The same edits again only append to one file.
+        let second = try await s.start("edit files", .acceptEdits, resume: firstTurn.session), secondTurn = s.follow(second, permission: .acceptEdits)
+        try await until("edited again") { secondTurn.isOver }
+        let file = try #require(try await changes(second).files["config.txt"])
+        #expect(try await changes(second).files.count == 1)
+        #expect(file.before == Data("retries=3\n".utf8) && file.after == Data("retries=3\nretries=3\n".utf8))
+
+        let review = RunReview(host: try await changes(first), afterMessageID: nil, reported: ["notes.txt"], elsewhere: ["notes.txt", "config.txt"])
+        #expect(review.changes.map(\.path) == ["docs/summary.md", "notes.txt"])
+        #expect(review.changes[1].isReported && review.changes[1].hasDiff && !review.changes[1].hunks.isEmpty)
+    }
+
+    @Test func aTurnInAConflictedFolderReportsOnlyItsOwnChanges() async throws {
+        let s = try await Setup()
+        defer { s.end() }
+        let copy = URL(fileURLWithPath: s.folder.path)
+        // An earlier edit, and a file left unmerged.
+        try Data("earlier\n".utf8).write(to: copy.appending(path: "earlier.txt"))
+        let blob = try await GitSnapshot.git(["hash-object", "-w", "notes.txt"], in: copy).trimmingCharacters(in: .whitespacesAndNewlines)
+        let stages = "0 \(String(repeating: "0", count: 40))\tnotes.txt\n" + (1...3).map { "100644 \(blob) \($0)\tnotes.txt\n" }.joined()
+        _ = try await GitSnapshot.git(["update-index", "--index-info"], in: copy, stdin: Data(stages.utf8))
+        #expect(try await !GitSnapshot.git(["ls-files", "--unmerged"], in: copy).isEmpty)
+
+        let record = try await s.start("edit files", .acceptEdits), turn = s.follow(record, permission: .acceptEdits)
+        try await until("edited") { turn.isOver }
+        let id = record.run.worktree.id.value.uuidString.lowercased()
+        guard case .worktreeChanges(let result) = try await s.connection.call(.chatChanges(worktree: id, run: record.run.id)) else {
+            throw HostConnectionError.unexpected("chatChanges")
+        }
+        #expect(Set(result.files.keys) == ["notes.txt", "docs/summary.md", "config.txt"])
+    }
+
     @Test func aMissingOrChangedHostProfileIsRefused() async throws {
         let s = try await Setup()
         defer { s.end() }

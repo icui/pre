@@ -8,6 +8,12 @@ public struct ChatFileLink: Equatable, Sendable {
     public let line: Int?
     public let column: Int?
 
+    public init(fileURL: URL, line: Int?) {
+        self.fileURL = fileURL
+        self.line = line
+        column = nil
+    }
+
     /// The file location `url` points at, or nil for web and other non-file links.
     public init?(_ url: URL, root: URL?) { self.init(url, root: root, home: URL.homeDirectory.path) }
 

@@ -151,6 +151,8 @@ final class WorkspaceWindowModel: ObservableObject {
     @Published var remoteChatStates: [SmartEntry.ID: RemoteTask.State] = [:]
     /// The plan access each host chat was given, kept while Pre runs so its agent stays open between messages.
     var hostChatPlanTokens: [SmartEntry.ID: UUID] = [:]
+    /// Chats whose last turn on a host is over while its changes are still being fetched.
+    @Published var loadingHostChanges: Set<SmartEntry.ID> = []
     /// Running inline auto-reviews from `RunReviewCard` ("Review in…" auto mode), keyed by `RunReview.id`.
     var reviewTasks: [UUID: Task<Void, Never>] = [:]
     /// Controls for running inline auto-reviews, keyed by `RunReview.id`.

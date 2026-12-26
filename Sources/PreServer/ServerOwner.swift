@@ -51,6 +51,8 @@ public final class ServerOwner {
     /// Host path and starting snapshot per run, reported in `RunInfo` for path mapping and results.
     private var runWorktreePaths: [ProcessRunID: String] = [:]
     private var runStartSnapshots: [ProcessRunID: CommitID] = [:]
+    /// Finished chat turns whose result is still being saved.
+    private var savingChats: [ProcessRunID: (workspace: Identity<Workspace>, task: Task<Void, Never>)] = [:]
     /// Cached login-shell environment for the host account.
     private var hostEnvironment: [String: String]?
     private var envCaptureTask: Task<[String: String], Never>?
@@ -323,6 +325,8 @@ public final class ServerOwner {
         case .syncFolder(let host, let snapshot, let branch, let replacing):
             let folder = try await inTurn(workspace) {
                 guard !self.chats.isEditing(workspace) else { throw ServerFailure.folderHeld }
+                await self.waitForSavedChats(in: workspace)
+                guard !self.chats.isEditing(workspace) else { throw ServerFailure.folderHeld }
                 return try await self.store.sync(snapshot, branch: branch, host: host, replacing: replacing, in: workspace)
             }
             // A task in a folder with host changes starts from those too, so it's captured then.
@@ -352,6 +356,9 @@ public final class ServerOwner {
             return .run(info: info)
         case .reviewWorktree(let id, let run):
             return .worktreeChanges(try await store.changes(id, run: run, in: workspace))
+        case .chatChanges(let id, let run):
+            await savingChats[run]?.task.value
+            return .worktreeChanges(try await store.runChanges(run, in: id, workspace))
         case .worktrees:
             return .worktrees(list: try await store.worktrees(workspace))
         case .removeWorktree(let id, let discardingChanges):
@@ -444,7 +451,7 @@ public final class ServerOwner {
             chats.close(session: session, in: workspace)
             return .ok
         case .beginClone, .haves, .checkFolder, .importSnapshot, .syncedFolder, .syncFolder, .moveSyncedFolder, .start,
-             .startTerminal, .startChat, .worktrees, .reviewWorktree, .removeWorktree:
+             .startTerminal, .startChat, .worktrees, .reviewWorktree, .chatChanges, .removeWorktree:
             throw ServerFailure.invalidRequest(message: "not a synchronous operation")
         case .runs:
             return .runs(list: runs.values.filter { $0.worktree.workspace == workspace }
@@ -749,12 +756,20 @@ public final class ServerOwner {
         // Refused before anything else happens; `prepare` checks again when it uses the profile.
         _ = try HostChats.profile(for: account, provider: turn.provider, home: store.home)
         let environment = await resolvedHostEnvironment()
-        // A sync that already began finishes first. From here on an editing turn holds the next one.
-        while let sync = syncing[workspace] {
-            _ = await sync.result
-            await Task.yield()
-        }
-        let path = try await store.verifiedPath(worktree)
+        var path: String
+        var start: CommitID?
+        repeat {
+            // A sync that already began finishes first. From here on an editing turn holds the next one.
+            while let sync = syncing[workspace] {
+                _ = await sync.result
+                await Task.yield()
+            }
+            await waitForSavedChats(in: workspace)
+            path = try await store.verifiedPath(worktree)
+            // What the turn is compared with afterwards, so earlier turns' edits aren't counted as its own.
+            // A folder that can't be captured doesn't hold up the message; its changes are then unavailable.
+            start = try? await store.captureFiles(at: path, in: workspace)
+        } while syncing[workspace] != nil
         let id = ProcessRunID()
         let lease = try store.begin(id, label: "Chat", in: worktree)
         let prepared: HostChats.Prepared
@@ -766,7 +781,7 @@ public final class ServerOwner {
         }
         // The agent may change files, so the next task captures the folder as it is.
         checkouts[worktree.id] = nil
-        let run = try service.start(id: id, in: worktree, kind: .agent, account: account) { _, emit in
+        let run = try service.start(id: id, in: worktree, kind: .agent, account: account) { [path, start] _, emit in
             chats.start(id, prepared, in: worktree, account: account, emit: { event in
                 if let data = try? JSONEncoder().encode(event.boundedForHost) { emit(.agent(data)) }
             }, approvals: { [weak self] in
@@ -775,13 +790,15 @@ public final class ServerOwner {
                 guard let self else { return }
                 checkouts[worktree.id] = nil
                 pendingWork += 1
-                Task {
-                    let manager = try? self.store.manager(workspace)
-                    try? await manager?.saveResult(id, in: ProjectStore.worktreeID(worktree))
+                savingChats[id] = (workspace, Task {
+                    if let start {
+                        _ = try? await self.store.capture(checkout: path, snapshot: start, run: id, in: workspace)
+                    }
                     await self.store.end(id, in: worktree)
                     withExtendedLifetime(lease) {}
+                    self.savingChats[id] = nil
                     self.pendingWork -= 1
-                }
+                })
                 // The reply is kept only here until a client has it.
                 if !acknowledged.contains(id) { unseen.insert(id) }
                 emit(.finished(outcome))
@@ -790,6 +807,14 @@ public final class ServerOwner {
         runWorktreePaths[id] = path
         runs[id] = run
         return snapshot(run)
+    }
+
+    /// Wait until finished chat turns in `workspace` have captured their files, so a sync or the
+    /// next turn doesn't change the folder while they read it.
+    private func waitForSavedChats(in workspace: Identity<Workspace>) async {
+        while let pending = savingChats.values.first(where: { $0.workspace == workspace })?.task {
+            await pending.value
+        }
     }
 
     private func snapshot(_ run: ExecutionRun, gap: Bool = false) -> RunInfo {
@@ -913,7 +938,7 @@ extension ServerRequest.Operation {
     var isGitOperation: Bool {
         switch self {
         case .beginClone, .haves, .checkFolder, .importSnapshot, .syncedFolder, .syncFolder, .moveSyncedFolder, .start, .startChat, .startTerminal,
-             .worktrees, .reviewWorktree, .removeWorktree: true
+             .worktrees, .reviewWorktree, .chatChanges, .removeWorktree: true
         default: false
         }
     }

@@ -197,10 +197,12 @@ extension WorkspaceWindowModel {
 
     private func hostTurnEnded(_ id: SmartEntry.ID, _ end: ChatTurnEnd, draft: ChatDraft, history: [ChatMessage],
                                account: AgentAccountBinding, startedAt: Date) async {
+        let record = chats.session(id)?.hostRun?.record
         remoteChats[id] = nil
         remoteChatStates[id] = nil
         chats.update(id) { $0.hostRun = nil }
         if end == .sessionMissing { return startChatTurnOver(id, draft, history: history) }
+        if let record { loadHostChanges(of: record, in: id) }
         // Updates to the folder waited for an editing turn. In any other, a command the person allowed
         // may have changed files without reporting it; syncing notes those, so links to them can say so.
         if let mainFolder, case .host(let hostID) = account.target,
@@ -209,6 +211,41 @@ extension WorkspaceWindowModel {
         }
         guard let provider = chats.session(id)?.provider else { return startWaitingWrites() }
         await chatTurnEnded(id, provider: provider, account: account, startedAt: startedAt)
+    }
+
+    /// Adds the Changed files card for a turn that ended on a host, from the versions saved there.
+    /// The next message doesn't wait for it.
+    private func loadHostChanges(of record: HostTaskRecord, in id: SmartEntry.ID) {
+        guard let session = chats.session(id), let place = session.place, let mainFolder,
+              let host = ExecutionHostsModel.shared.list.hosts.first(where: { $0.id == record.hostID }) else { return }
+        let workspace = record.run.worktree.workspace
+        let source = HostWorktreeSource(host: host, backend: ExecutionHostsModel.shared.backend) { workspace }
+        let messageID = session.messages.last?.id
+        // Agents report edits while they run, so one since this turn began is this turn's.
+        let reported = Set(session.hostEdits.filter { $0.value >= record.startedAt }.keys)
+        let elsewhere = Set(chats.sessions.filter { $0.id != id && $0.place?.sharesFiles(with: place) == true }
+            .flatMap { $0.hostEdits.filter { $0.value >= record.startedAt }.keys })
+        let ended = Date()
+        loadingHostChanges.insert(id)
+        Task { [weak self] in
+            let changes = try? await source.chatChanges(record.run)
+            let review = await Task.detached(priority: .userInitiated) {
+                changes.map { RunReview(host: $0, afterMessageID: messageID, reported: reported, elsewhere: elsewhere) }
+            }.value
+            guard let self else { return }
+            loadingHostChanges.remove(id)
+            guard self.mainFolder == mainFolder else { return }
+            var card = review ?? RunReview(afterMessageID: messageID, changes: [], changesUnavailable: true)
+            card.hostTurnEnded = ended.timeIntervalSince1970
+            chats.update(id) { [card] in $0.addHostReview(card) }
+        }
+    }
+
+    /// Retrieve Changes for the host a chat runs on.
+    func retrieveHostChanges(of session: ChatSession) {
+        guard let root = syncedRoot,
+              let host = ExecutionHostsModel.shared.list.hosts.first(where: { $0.id == session.place?.host.hostID }) else { return NSSound.beep() }
+        Task { await hostSync.retrieve(root, from: host) }
     }
 
     // MARK: Following
@@ -343,20 +380,30 @@ extension WorkspaceWindowModel {
         case .elsewhere(let path):
             presentRunError(title: "That File Is on \(host)", message: "\(path) is outside the synced copy, so there’s no copy of it on this Mac. Open a terminal on \(host) to read it.")
         case .local(let link, let path):
-            guard FileManager.default.fileExists(atPath: link.fileURL.path) else {
-                askAboutHostFile("\(path) Isn’t on This Mac",
-                                 "The agent linked a file in the synced copy on \(host). Retrieve changed files to bring it here.", session, link: nil)
-                return true
-            }
-            let edited = session.hostEdits[path]
-            if let hostID = session.place?.host.hostID, hostSync.record(root: root, host: hostID).mayDiffer(path, editedAt: edited) {
-                askAboutHostFile("\(path) Is Different on \(host)",
-                                 "The file on \(host) was changed there. This Mac has its own version, and line numbers may not match.", session, link: link)
-            } else {
-                openFileLink(link)
-            }
+            openHostFile(link, path: path, in: session, host: host)
         }
         return true
+    }
+
+    /// Opens this Mac's copy of a file a host's agent changed, by its path in the synced folder.
+    func openHostChange(_ path: String, line: Int, in session: ChatSession) {
+        guard let root = syncedRoot else { return }
+        openHostFile(ChatFileLink(fileURL: root.appending(path: path, directoryHint: .notDirectory), line: line), path: path,
+                     in: session, host: session.place?.host.displayName ?? "the host")
+    }
+
+    private func openHostFile(_ link: ChatFileLink, path: String, in session: ChatSession, host: String) {
+        guard FileManager.default.fileExists(atPath: link.fileURL.path) else {
+            return askAboutHostFile("\(path) Isn’t on This Mac",
+                                    "It’s in the synced copy on \(host). Retrieve changed files to bring it here.", session, link: nil)
+        }
+        if let root = syncedRoot, let hostID = session.place?.host.hostID,
+           hostSync.record(root: root, host: hostID).mayDiffer(path, editedAt: session.hostChangeDate(of: path)) {
+            askAboutHostFile("\(path) Is Different on \(host)",
+                             "The file on \(host) was changed there. This Mac has its own version, and line numbers may not match.", session, link: link)
+        } else {
+            openFileLink(link)
+        }
     }
 
     private func askAboutHostFile(_ title: String, _ message: String, _ session: ChatSession, link: ChatFileLink?) {
