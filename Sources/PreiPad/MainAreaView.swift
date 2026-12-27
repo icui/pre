@@ -45,7 +45,7 @@ struct MainAreaView: View {
                         } else if !model.hasGitDirectory {
                             Button("Initialize Git Repository", systemImage: "arrow.triangle.branch") { model.initializeRepository() }
                         }
-                        Button("Plan", systemImage: SmartEntry.Kind.plan.symbolName) { model.open(.plan(for: nil)) }
+                        Button("Plan", systemImage: SmartEntry.Kind.plan.symbolName) { model.open(.plan(for: model.plan.document)) }
                         Menu("Tasks", systemImage: "play.circle") { TaskMenuItems(selectOnly: false) }
                         Button("New Chat", systemImage: "bubble.left") { model.newChat() }
                         Button("New Terminal…", systemImage: "terminal") { model.perform(.newTerminalWithOptions) }
@@ -1426,7 +1426,11 @@ private struct EntryContent: View {
             case .help:
                 GuideView(library: model.guide)
             case .plan:
-                if let root = model.workspace?.root { IPadPlan(root: root).id(root) }
+                if let stepID = SmartEntry.parsePlanStepID(entry.id) {
+                    PlanStepEntryView(plan: model.plan, stepID: stepID).id(entry.id)
+                } else {
+                    PlanView(plan: model.plan)
+                }
             case .build:
                 IPadTaskView(entryID: entry.id, inPopup: inPopup)
             case .problems:

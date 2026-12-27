@@ -241,6 +241,17 @@ struct IPadCommands: Commands {
             Divider()
             button(.expandPopup)
         }
+        CommandMenu("Plan") {
+            ForEach(PlanModel.menuGroups, id: \.self) { group in
+                Section {
+                    if group == PlanModel.statusCommands {
+                        Menu("Step Status") { ForEach(group, id: \.self) { button($0) } }
+                    } else {
+                        ForEach(group, id: \.self) { button($0) }
+                    }
+                }
+            }
+        }
         CommandGroup(replacing: .help) {
             button(.userGuide)
         }
@@ -297,12 +308,13 @@ enum SampleFixture {
 /// `Changes.patch` as a diff in one pane, `diff-narrow` adds the project folder beside it,
 /// `blank` closes the right split to show the structured empty pane with Restore, and `palette`
 /// opens the floating command palette over a split. `agents` shows Settings › Agents, and `chat` a
-/// written chat with code, a table, a link and changed files.
+/// written chat with code, a table, a link and changed files. `plan` writes a sample plan and shows
+/// the part `-PreiPadPlan` names (see `PlanFixture`).
 enum LayoutFixture {
     @MainActor
     static func applyIfRequested(to model: IPadModel) {
         let fixture = UserDefaults.standard.string(forKey: "PreiPadLayout")
-        guard ["split", "diff", "diff-narrow", "blank", "palette", "changes", "branch-diff", "agents", "chat"].contains(fixture ?? ""),
+        guard ["split", "diff", "diff-narrow", "blank", "palette", "changes", "branch-diff", "agents", "chat", "plan"].contains(fixture ?? ""),
               let root = model.workspace?.root, let main = model.mainEntry else { return }
         for pane in model.area.layout.slots.map(\.pane) { model.close(pane, collapseSlot: true) }
         if let pane = model.area.layout.slots.first?.pane { model.close(pane) }
@@ -315,6 +327,7 @@ enum LayoutFixture {
         }
         if fixture == "agents" { return model.showSettings(.agents) }
         if fixture == "chat" { return showChat(model) }
+        if fixture == "plan" { return PlanFixture.show(in: model, root: root) }
         if fixture == "changes" { return model.open(.changes(count: 0)) }
         if fixture == "branch-diff" {
             let path = UserDefaults.standard.string(forKey: "PreiPadBranchFile") ?? "README.md"
@@ -368,6 +381,72 @@ enum LayoutFixture {
                                                  after: .text("struct App {\n    var title = \"Sample\"\n}\n"), isReported: true)])
         }
         if let chat = model.chats.session(chat.id) { model.open(chat.entry) }
+    }
+}
+
+/// `-PreiPadLayout plan` (simulator checks only, see docs/TEMPORARY.md): the sample project with a
+/// plan. `-PreiPadPlan` picks what shows: a section (`steps`, `docs`, `decisions`, `log`, `archive`),
+/// `step` for a step's popup, `narrow` for the plan beside the project folder, `new-step` for a new
+/// step there, `chat` for a chat about a step with a proposal, `chat-done` without one, or `empty` for no plan.
+enum PlanFixture {
+    @MainActor
+    static func show(in model: IPadModel, root: URL) {
+        let part = UserDefaults.standard.string(forKey: "PreiPadPlan") ?? "steps"
+        for chat in model.chats.sessions where chat.stepID == "2" { model.chats.remove(chat.id) }
+        try? FileManager.default.removeItem(at: root.appending(path: ".pre/plan"))
+        try? FileManager.default.removeItem(at: root.appending(path: ".pre/plan-local"))
+        do { if part != "empty" { try write(to: root) } } catch { model.message = "\(error)" }
+        let chat = model.addChat(provider: .claude, permission: .plan, skills: ["plan"], stepID: "2")
+        let reply = ChatMessage(role: .assistant, text: "The list now has **swipe actions**. I proposed the follow-up as plan changes.")
+        model.chats.update(chat.id) {
+            $0.title = "Add swipe actions"
+            $0.messages = [ChatMessage(role: .user, text: "Work on step 2.", skills: ["plan"]), reply]
+        }
+        if part != "empty", part != "chat-done" {
+            try? PlanProposalStore(workspace: root).save(PlanProposal(
+                id: "fixture", chatID: chat.id, agent: "claude", summary: "Marks the finished step done and adds what is left.",
+                createdAt: .now, items: [
+                    .init(id: 1, operation: .setStepStatus(id: "2", status: .done), base: []),
+                    .init(id: 2, operation: .addStep(title: "Check VoiceOver", instruction: "Read each row and its actions aloud."), base: [])
+                ], afterMessageID: reply.id))
+        }
+        model.plan.reloadAll()
+        if let section = PlanPaneSection(rawValue: part) { model.plan.section = section }
+        if part.hasPrefix("chat"), let chat = model.chats.session(chat.id) { return model.open(chat.entry) }
+        model.open(.plan(for: model.plan.document))
+        switch part {
+        case "step":
+            if let step = model.plan.activeStep("2") { model.openPlanStep(step, placement: .popup) }
+        case "narrow", "new-step":
+            if model.area.popup != nil { model.expandPopup() }
+            if let main = model.mainEntry { model.open(main, splitting: .right) }
+            if part == "new-step" { model.plan.perform(.addPlanStep) }
+        default:
+            if model.area.popup != nil { model.expandPopup() }
+        }
+    }
+
+    private static func write(to root: URL) throws {
+        let store = try PlanStore.open(workspace: root)
+        _ = try store.createPlan(goal: "Ship the reading list", intent: "A small app for saving articles.\n\nKeep it fast and usable offline.")
+        try store.apply([
+            .addStep(id: "1", title: "Save articles", instruction: "Add a share extension that saves the page address."),
+            .addStep(id: "2", title: "Add swipe actions to the list", instruction: "Swipe left to archive and right to mark as read.\n\nKeep the row height as it is."),
+            .addStep(id: "3", title: "Sync between devices", instruction: "Use the shared folder."),
+            .addStep(id: "4", title: "Search by title and site"),
+            .addStep(id: "5", title: "Import bookmarks from another browser and keep their folders where possible"),
+            .setStepStatus(id: "1", status: .done), .setStepStatus(id: "2", status: .started), .setStepStatus(id: "5", status: .deferred),
+            .linkStepBlocker(stepID: "3", blockerStepID: "2"),
+            .addDoc(id: "doc-readme", path: "README.md", title: "Overview", note: "What the app does.", stepIDs: ["2"]),
+            .addDoc(id: "doc-gone", path: "Notes/design.md", title: nil, note: "", stepIDs: []),
+            .addDecision(id: "dec-1", title: "Store articles as files", body: "Files sync through the shared folder and stay readable.",
+                         status: .decided, date: "2026-12-20", stepIDs: ["3"]),
+            .addOpenQuestion(id: "q-1", question: "Should archived articles sync?", notes: "They can be large.", stepIDs: ["3"]),
+            .addLogEntry(id: "log-1", title: "Saving works", date: "2026-12-21", stepIDs: ["1"], body: "Saved 20 pages from Safari. Images load offline."),
+            .setCurrentState(summary: "Saving works; the list needs actions.", next: "Finish swipe actions, then start sync.",
+                             needsHumanCheck: ["Try the swipe on a real iPad"]),
+            .addStep(id: "0", title: "Choose a name"), .setStepArchived(id: "0", archived: true)
+        ], label: "Fixture", actor: .human)
     }
 }
 #else

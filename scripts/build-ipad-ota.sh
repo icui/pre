@@ -171,6 +171,8 @@ xcrun actool "$ROOT_DIR/Resources/iPad/Assets.xcassets" \
 
 # The same help topics and packaged servers as the Mac and simulator apps.
 cp -R "$ROOT_DIR/docs/help" "$APP_DIR/Help"
+# And the same skills, such as `plan`.
+cp -R "$ROOT_DIR/docs/skills" "$APP_DIR/Skills"
 env -u DEVELOPER_DIR "$ROOT_DIR/scripts/package-server.sh"
 cp -R "$ROOT_DIR/build/server" "$APP_DIR/Server"
 

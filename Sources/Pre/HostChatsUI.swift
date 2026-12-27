@@ -183,7 +183,7 @@ extension WorkspaceWindowModel: RemoteChatCoordinator {
                 if let notice = ready.notice { $0.messages.append(ChatMessage(role: .notice, text: notice)) }
             }
             guard let session = chats.session(id) else { throw CancellationError() }
-            let plan = await grantPlan(to: session, provider: provider, over: connection)
+            let plan = await grantPlan(to: session, over: connection)
             let skills = skillCatalog.pinned(named: draft.skills, for: session.provider)
             try await launchRemoteTurn(id, draft: draft, history: history, host: host, ready: ready,
                 account: account, executable: try hostExecutable(session.provider), help: help,
@@ -207,17 +207,6 @@ extension WorkspaceWindowModel: RemoteChatCoordinator {
             return configured
         }
         return settings.hostExecutable(provider.descriptor)
-    }
-
-    /// Give the chat's agent the plan tools of this workspace, answered here: nil without a plan.
-    /// The same token each time, or its CLI would have to start again for every message.
-    private func grantPlan(to session: ChatSession, provider: AgentProvider, over connection: HostConnection) async -> UUID? {
-        guard let mainFolder,
-              let plan = try? RemotePlanSession(workspace: mainFolder, chatID: session.id, agent: provider.rawValue) else { return nil }
-        let token = hostChatPlanTokens[session.id] ?? UUID()
-        guard (try? await plan.grant(token, on: connection)) != nil else { return nil }
-        hostChatPlanTokens[session.id] = token
-        return token
     }
 
     private func hostTurnDidNotStart(_ id: SmartEntry.ID, _ messageID: UUID?, _ draft: ChatDraft, _ error: any Error) {
@@ -279,8 +268,8 @@ extension WorkspaceWindowModel: RemoteChatCoordinator {
             if let hostID = session.place?.host.hostID {
                 Task { await Self.loadHostProfilesIfNeeded(on: hostID, over: connection) }
             }
-            if hostChatPlanTokens[id] != nil {
-                Task { _ = await self.grantPlan(to: session, provider: provider, over: connection) }
+            if chatPlanTokens[id] != nil {
+                Task { _ = await self.grantPlan(to: session, over: connection) }
             }
         }
     }
@@ -294,7 +283,7 @@ extension WorkspaceWindowModel: RemoteChatCoordinator {
         let draft = ChatDraft(text: sent.text, displayText: sent.displayText, attachments: sent.attachments,
                               permission: sent.permission ?? session.permission, skills: sent.skills)
         let history = Array(session.messages[..<index])
-        hostChatPlanTokens[id] = hostRun.planSession
+        chatPlanTokens[id] = hostRun.planSession
         guard let chat = attachHostChat(session, provider: provider) else { return }
         let startedAt = Date()
         chatTasks[id] = Task { [weak self] in
@@ -341,7 +330,7 @@ extension WorkspaceWindowModel: RemoteChatCoordinator {
     /// The chat is over or changed accounts: end its idle process on the host now instead of after
     /// its idle limit.
     func closeHostSession(of session: ChatSession) {
-        hostChatPlanTokens[session.id] = nil
+        chatPlanTokens[session.id] = nil
         closeRemoteSession(session)
     }
 

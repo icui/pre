@@ -63,7 +63,7 @@ extension WorkspaceWindowModel {
             if entry.badge == nil, working.contains(entry.id) { entry.badge = .backgroundWork }
             return entry
         }
-        return mainFolder == nil ? rows : [planEntry] + rows
+        return mainFolder == nil ? rows : [.plan(for: plan.document)] + rows
     }
 
     func chatComposer(for id: SmartEntry.ID) -> ChatComposer {
@@ -552,31 +552,10 @@ extension WorkspaceWindowModel {
         chats.update(id) { $0.unpinSkill(name) }
     }
 
-    /// The step a finished turn of a step-linked CLI chat could mark done, while nothing from
-    /// that chat waits for an answer (step 19h's quiet post-turn action).
-    func stepToMarkDone(in session: ChatSession) -> PlanStep? {
-        guard let stepID = session.stepID, !session.isRunning, session.queue.isEmpty, session.provider.agentProvider != nil,
-              session.messages.last(where: { $0.role.isConversation })?.role == .assistant,
-              let step = projectPlan?.step(id: stepID), step.status != .done,
-              pendingPlanProposals(chatID: session.id).isEmpty else { return nil }
-        return step
-    }
-
     /// Asks the chat's agent to propose, through `pre-mcp`, marking its step done with a log entry.
     func askAgentToProposeStepDone(_ id: SmartEntry.ID) {
-        guard PlanMCPExecutable.url != nil, let session = chats.session(id), let step = stepToMarkDone(in: session) else { return }
-        let text = """
-            If step \(step.id) is finished, use the plan_submit tool to propose marking it done \
-            (setStepStatus with status done) and a log entry (addLogEntry with stepIDs ["\(step.id)"]) \
-            saying what changed, how it was verified, and anything a person still needs to check. \
-            If it isn't finished, say what's left instead. Make no other changes.
-            """
-        startChatTurn(id, ChatDraft(
-            text: text,
-            displayText: "Asked to check step \(step.id) and propose",
-            permission: session.permission,
-            skills: sendableSkills(session)
-        ))
+        guard PlanMCPExecutable.url != nil, let session = chats.session(id), let step = plan.stepToMarkDone(in: session) else { return }
+        startChatTurn(id, PlanModel.proposeDoneMessage(for: step, permission: session.permission, skills: sendableSkills(session)))
     }
 
     /// Sends the composer's text, or queues it while a turn runs.
@@ -1532,7 +1511,7 @@ struct ChatView: View {
                     if waiting { followOutput(proxy) }
                 }
                 .onChange(of: pendingPromptCount) { followOutput(proxy) }
-                .onChange(of: window.pendingPlanProposals(chatID: chatID).count) { followOutput(proxy) }
+                .onChange(of: window.plan.pendingProposals(chatID: chatID).count) { followOutput(proxy) }
                 .onChange(of: navigator.promptJumpRequest) { jumpToPrompt(proxy) }
                 .onChange(of: navigator.findScrollRequest) { scrollToFindMatch(proxy) }
                 .overlay(alignment: .bottom) {
@@ -1761,7 +1740,7 @@ struct ChatView: View {
                     .id("review:\(review.id.uuidString)")
             }
             ForEach(chatProposals.filter { proposal in item.messageIDs.contains { $0 == proposal.afterMessageID } }) { proposal in
-                PlanProposalCard(window: window, proposal: proposal)
+                PlanProposalCard(plan: window.plan, proposal: proposal)
                     .id("proposal:\(proposal.id)")
             }
         }
@@ -1787,9 +1766,9 @@ struct ChatView: View {
             .padding(10)
             .paneCardSurface(cornerRadius: 8)
         }
-        if let step = window.stepToMarkDone(in: session),
-           let reply = session.messages.last(where: { $0.role == .assistant }) {
-            StepDoneButton(window: window, step: step, session: session, reply: reply)
+        if let step = window.plan.stepToMarkDone(in: session) {
+            PlanStepDoneButton(plan: window.plan, step: step, session: session,
+                               askAgent: PlanMCPExecutable.url == nil ? nil : { window.askAgentToProposeStepDone(session.id) })
         }
         Color.clear.frame(height: 1).id("bottom")
     }
@@ -1839,7 +1818,7 @@ struct ChatView: View {
     }
 
     private var chatProposals: [PlanProposal] {
-        window.planProposals.filter { $0.chatID == chatID }
+        window.plan.proposals.filter { $0.chatID == chatID }
     }
 
     @ViewBuilder
@@ -1848,7 +1827,7 @@ struct ChatView: View {
                     respond: { window.answerChatUserInput(chatID, request: $0, response: $1) })
         // Proposals without an anchor in this transcript (it arrived before the first message).
         ForEach(chatProposals.filter { proposal in !session.messages.contains { $0.id == proposal.afterMessageID } }) { proposal in
-            PlanProposalCard(window: window, proposal: proposal)
+            PlanProposalCard(plan: window.plan, proposal: proposal)
                 .id("proposal:\(proposal.id)")
         }
     }
@@ -3222,92 +3201,4 @@ enum PlanMCPExecutable {
                           Bundle.main.executableURL?.deletingLastPathComponent().appending(path: "pre-mcp")]
         return candidates.compactMap { $0 }.first { FileManager.default.isExecutableFile(atPath: $0.path) }
     }()
-}
-
-private struct StepDoneButton: View {
-    @ObservedObject var window: WorkspaceWindowModel
-    let step: PlanStep
-    let session: ChatSession
-    let reply: ChatMessage
-    private final class Draft: ObservableObject {
-        @Published var editing = false
-        @Published var log = ""
-        @Published var errorMessage: String?
-    }
-    @StateObject private var draft = Draft()
-
-    private var paths: [String] {
-        guard let review = session.reviews.last, let anchor = review.afterMessageID,
-              session.messages.reversed().prefix(while: { $0.role != .user }).contains(where: { $0.id == anchor })
-        else { return [] }
-        return review.changes.map(\.path)
-    }
-
-    var body: some View {
-        Menu {
-            Button {
-                window.askAgentToProposeStepDone(session.id)
-            } label: {
-                Text("Ask Agent to Check and Propose…")
-                Text("Sends a message to \(session.provider.displayName) and uses tokens.")
-            }
-            .disabled(PlanMCPExecutable.url == nil)
-        } label: {
-            Label("Mark Step \(step.id) Done…", systemImage: "checkmark.circle")
-                .font(.callout)
-        } primaryAction: {
-            draft.log = VoiceReplyExtraction.extract(from: reply.text).visible
-            draft.errorMessage = nil
-            draft.editing = true
-        }
-        .menuStyle(.button)
-        .fixedSize()
-        .help("Mark the step done locally, with an optional log entry. Use the arrow to ask the agent to check this step.")
-        .sheet(isPresented: $draft.editing) {
-            VStack(alignment: .leading, spacing: 12) {
-                Text("Mark Step \(step.id) Done?").font(.headline)
-                Text(step.title).lineLimit(3)
-                Text("Log entry (optional)").font(.subheadline.bold())
-                TextEditor(text: $draft.log)
-                    .font(.body)
-                    .frame(height: 220)
-                    .border(.separator)
-                    .accessibilityLabel("Log entry")
-                if !paths.isEmpty {
-                    DisclosureGroup("Changed files (\(paths.count))") {
-                        ScrollView {
-                            Text(paths.joined(separator: "\n"))
-                                .font(.callout.monospaced())
-                                .textSelection(.enabled)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }.frame(maxHeight: 110)
-                    }
-                }
-                if let errorMessage = draft.errorMessage { Text(errorMessage).foregroundStyle(.red) }
-                HStack {
-                    Text("Leave the log empty to mark the step done without an entry.").foregroundStyle(.secondary)
-                    Spacer()
-                    Button("Cancel") { draft.editing = false }.keyboardShortcut(.cancelAction)
-                    Button("Mark Done", action: markDone)
-                        .keyboardShortcut(.defaultAction)
-                }
-            }
-            .padding(20)
-            .frame(width: 560)
-        }
-    }
-
-    private func markDone() {
-        guard let current = window.chats.session(session.id),
-              window.stepToMarkDone(in: current)?.id == step.id else {
-            draft.errorMessage = "The chat or step changed. Close this draft and check the step."
-            return
-        }
-        let log = draft.log.trimmingCharacters(in: .whitespacesAndNewlines)
-        var operations: [PlanOperation] = [.setStepStatus(id: step.id, status: .done)]
-        if !log.isEmpty { operations.append(.addLogEntry(title: step.title, stepIDs: [step.id], body: draft.log)) }
-        if window.applyPlanOperations(operations, label: "Mark Step \(step.id) Done") != nil {
-            draft.editing = false
-        }
-    }
 }

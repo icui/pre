@@ -1,29 +1,52 @@
 import EditorCore
 import SwiftUI
 
-public struct PlanReviewCard: View {
+/// Plan changes an agent proposed: one row per change with Accept and Reject, shown in the chat
+/// that proposed them and, while pending, in the Plan entry.
+public struct PlanProposalCard: View {
+    @ObservedObject var plan: PlanModel
+    let proposal: PlanProposal
+    /// In the Plan entry, name the chat it came from.
+    let showsSource: Bool
+
+    public init(plan: PlanModel, proposal: PlanProposal, showsSource: Bool = false) {
+        self.plan = plan
+        self.proposal = proposal
+        self.showsSource = showsSource
+    }
+
+    public var body: some View {
+        PlanReviewCard(proposal: proposal, plan: plan.document, title: title) { plan.answer(proposal.id, item: $0, accept: $1) }
+            .buttonStyle(.bordered)
+            .paneCardSurface(cornerRadius: 8)
+    }
+
+    private var title: String {
+        let agent = ChatProvider(rawValue: proposal.agent)?.displayName ?? proposal.actor.displayName
+        guard showsSource, let chat = proposal.chatID.flatMap({ plan.host?.chats.session($0) }) else {
+            return "\(agent) proposed plan changes"
+        }
+        return "\(agent) proposed plan changes in “\(chat.title)”"
+    }
+}
+
+private struct PlanReviewCard: View {
     let proposal: PlanProposal
     let plan: PlanDocument?
     let title: String
     let answer: (Int?, Bool) -> Void
 
-    public init(proposal: PlanProposal, plan: PlanDocument?, title: String, answer: @escaping (Int?, Bool) -> Void) {
-        self.proposal = proposal
-        self.plan = plan
-        self.title = title
-        self.answer = answer
-    }
-
-    public var body: some View {
+    var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Label(title, systemImage: "list.bullet.clipboard")
-                    .font(.callout.weight(.semibold))
-                Spacer(minLength: 8)
-                if proposal.pendingItems.count > 1 {
-                    Button("Reject All") { answer(nil, false) }
-                    Button("Accept All") { answer(nil, true) }
-                        .disabled(plan == nil)
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    heading.lineLimit(1)
+                    Spacer(minLength: 8)
+                    answerAll
+                }
+                VStack(alignment: .leading, spacing: 8) {
+                    heading
+                    HStack(spacing: 8) { answerAll }
                 }
             }
             if !proposal.summary.isEmpty {
@@ -39,6 +62,20 @@ public struct PlanReviewCard: View {
         .padding(10)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("PlanProposal-\(proposal.id)")
+    }
+
+    private var heading: some View {
+        Label(title, systemImage: "list.bullet.clipboard")
+            .font(.callout.weight(.semibold))
+    }
+
+    @ViewBuilder
+    private var answerAll: some View {
+        if proposal.pendingItems.count > 1 {
+            Button("Reject All") { answer(nil, false) }.controlSize(.small)
+            Button("Accept All") { answer(nil, true) }.controlSize(.small)
+                .disabled(plan == nil)
+        }
     }
 
     @ViewBuilder
@@ -117,23 +154,16 @@ private struct ProposalDetailText: View {
     }
 }
 
-public struct PlanStepLabel: View {
+struct PlanStepLabel: View {
     let step: PlanStep
     let isNext: Bool
     let docCount: Int
     let chatCount: Int
 
-    public init(step: PlanStep, isNext: Bool, docCount: Int, chatCount: Int = 0) {
-        self.step = step
-        self.isNext = isNext
-        self.docCount = docCount
-        self.chatCount = chatCount
-    }
-
-    public var body: some View {
+    var body: some View {
         let blockerCount = step.blockerStepIDs.count
         VStack(alignment: .leading, spacing: 3) {
-            HStack(spacing: 5) {
+            HStack(alignment: .firstTextBaseline, spacing: 5) {
                 Text(step.id)
                     .font(.caption.monospaced().weight(.medium))
                     .foregroundStyle(.paneSecondary)
@@ -146,36 +176,142 @@ public struct PlanStepLabel: View {
 
             HStack(spacing: 6) {
                 if isNext {
-                    planPill("Next", color: .accentColor)
+                    PlanPill("Next", color: .accentColor)
                 }
                 if step.status == .blocked {
-                    planPill(blockerCount > 0 ? "Blocked (\(blockerCount))" : "Blocked", color: .orange)
+                    PlanPill(blockerCount > 0 ? "Blocked (\(blockerCount))" : "Blocked", color: .orange)
                 } else if blockerCount > 0 {
-                    planPill("Depends on \(blockerCount)", color: .secondary)
+                    PlanPill("Depends on \(blockerCount)", color: .secondary)
                 }
                 if step.priority != .normal {
-                    planPill(step.priority.displayName, color: .secondary)
+                    PlanPill(step.priority.displayName, color: .secondary)
                 }
-                if docCount > 0 {
-                    Label("\(docCount)", systemImage: "doc.text")
-                        .font(.caption2)
-                        .foregroundStyle(.paneSecondary)
-                }
-                if chatCount > 0 {
-                    Label("\(chatCount)", systemImage: "bubble.left")
-                        .font(.caption2)
-                        .foregroundStyle(.paneSecondary)
-                }
+                if docCount > 0 { count(docCount, "doc.text", docCount == 1 ? "linked doc" : "linked docs") }
+                if chatCount > 0 { count(chatCount, "bubble.left", chatCount == 1 ? "chat" : "chats") }
             }
         }
     }
 }
 
-private func planPill(_ text: String, color: Color) -> some View {
-    Text(text)
-        .font(.caption2.weight(.medium))
-        .padding(.horizontal, 6)
-        .padding(.vertical, 1)
-        .background(color.opacity(0.15), in: Capsule())
-        .foregroundStyle(color)
+private extension PlanStepLabel {
+    /// Not a `Label`, whose icon takes a list's icon column on iPad.
+    func count(_ count: Int, _ symbol: String, _ name: String) -> some View {
+        HStack(spacing: 2) {
+            Image(systemName: symbol)
+            Text("\(count)")
+        }
+        .font(.caption2)
+        .foregroundStyle(.paneSecondary)
+        .accessibilityElement()
+        .accessibilityLabel("\(count) \(name)")
+    }
+}
+
+/// Marks a chat's step done once its turn finished, with an optional log entry taken from the reply.
+/// The menu asks the agent to check and propose it instead.
+public struct PlanStepDoneButton: View {
+    @ObservedObject var plan: PlanModel
+    let step: PlanStep
+    let session: ChatSession
+    /// Nil when the agent has no plan tools.
+    let askAgent: (() -> Void)?
+
+    @MainActor private final class Draft: ObservableObject {
+        @Published var isEditing = false
+        @Published var log = ""
+        @Published var problem: String?
+    }
+    @StateObject private var draft = Draft()
+
+    public init(plan: PlanModel, step: PlanStep, session: ChatSession, askAgent: (() -> Void)?) {
+        self.plan = plan
+        self.step = step
+        self.session = session
+        self.askAgent = askAgent
+    }
+
+    /// Files the last turn changed.
+    private var paths: [String] {
+        guard let review = session.reviews.last, let anchor = review.afterMessageID,
+              session.messages.reversed().prefix(while: { $0.role != .user }).contains(where: { $0.id == anchor })
+        else { return [] }
+        return review.changes.map(\.path)
+    }
+
+    public var body: some View {
+        Menu {
+            Button { askAgent?() } label: {
+                Text("Ask Agent to Check and Propose…")
+                Text("Sends a message to \(session.provider.displayName) and uses tokens.")
+            }
+            .disabled(askAgent == nil)
+        } label: {
+            Label("Mark Step \(step.id) Done…", systemImage: "checkmark.circle")
+        } primaryAction: {
+            let reply = session.messages.last { $0.role == .assistant }
+            draft.log = reply.map { VoiceReplyExtraction.extract(from: $0.text).visible } ?? ""
+            draft.problem = nil
+            draft.isEditing = true
+        }
+        .menuStyle(.button)
+        .buttonStyle(.bordered)
+        .fixedSize()
+        .help("Mark the step done, with an optional log entry. Use the arrow to ask the agent to check this step.")
+        .sheet(isPresented: $draft.isEditing) {
+            NavigationStack {
+                Form {
+                    Section { Text(step.title).lineLimit(3) }
+                    Section {
+                        PlanLogEditor(text: $draft.log)
+                    } header: {
+                        Text("Log Entry (Optional)")
+                    } footer: {
+                        Text(draft.problem ?? "Leave the log empty to mark the step done without an entry.")
+                            .foregroundStyle(draft.problem == nil ? Color.paneSecondary : .red)
+                    }
+                    if !paths.isEmpty {
+                        DisclosureGroup("Changed Files (\(paths.count))") {
+                            ForEach(paths, id: \.self) { Text($0).font(.callout.monospaced()).textSelection(.enabled) }
+                        }
+                    }
+                }
+                .formStyle(.grouped)
+                .navigationTitle("Mark Step \(step.id) Done?")
+                #if os(iOS)
+                .navigationBarTitleDisplayMode(.inline)
+                #endif
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button("Cancel") { draft.isEditing = false } }
+                    ToolbarItem(placement: .confirmationAction) { Button("Mark Done", action: markDone) }
+                }
+            }
+            #if os(macOS)
+            .frame(width: 560, height: 460)
+            #endif
+        }
+    }
+
+    private func markDone() {
+        guard let current = plan.host?.chats.session(session.id), plan.stepToMarkDone(in: current)?.id == step.id else {
+            draft.problem = "The chat or step changed. Close this draft and check the step."
+            return
+        }
+        var operations: [PlanOperation] = [.setStepStatus(id: step.id, status: .done)]
+        if !draft.log.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            operations.append(.addLogEntry(title: step.title, stepIDs: [step.id], body: draft.log))
+        }
+        if plan.apply(operations, label: "Mark Step \(step.id) Done") { draft.isEditing = false }
+    }
+}
+
+private struct PlanLogEditor: View {
+    @Binding var text: String
+
+    var body: some View {
+        TextEditor(text: $text)
+            .font(.body)
+            .scrollContentBackground(.hidden)
+            .frame(height: 200)
+            .accessibilityLabel("Log entry")
+    }
 }

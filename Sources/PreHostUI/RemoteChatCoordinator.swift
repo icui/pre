@@ -11,6 +11,9 @@ public protocol RemoteChatCoordinator: AnyObject {
     var remoteChats: [String: RemoteChat] { get set }
     var chatControls: [String: ChatTurnControl] { get set }
     var loadingHostChanges: Set<String> { get set }
+    /// The plan access each chat was given, kept while Pre runs so its agent stays open between messages.
+    var chatPlanTokens: [String: UUID] { get set }
+    var plan: PlanModel { get }
     var settings: ResolvedSettings { get }
     var chatWorkspace: URL? { get }
     var chatRoot: URL? { get }
@@ -35,6 +38,18 @@ public extension RemoteChatCoordinator {
             self?.reconcileChatAutoArchive()
         }
         for id in due { finishChat(id) }
+    }
+
+    /// Gives the chat's agent the plan tools of this workspace, answered here: nil without a plan.
+    /// The same token each time, or its CLI would have to start again for every message.
+    func grantPlan(to session: ChatSession, over connection: HostConnection) async -> UUID? {
+        guard let root = chatWorkspace, let provider = session.provider.agentProvider,
+              let access = try? RemotePlanSession(workspace: root, chatID: session.id, agent: provider.rawValue) else { return nil }
+        access.onSubmit = { [weak self] in Task { @MainActor in self?.plan.reloadProposals() } }
+        let token = chatPlanTokens[session.id] ?? UUID()
+        guard (try? await access.grant(token, on: connection)) != nil else { return nil }
+        chatPlanTokens[session.id] = token
+        return token
     }
 
     /// Start only after the workspace has synced and the host profile has been checked.

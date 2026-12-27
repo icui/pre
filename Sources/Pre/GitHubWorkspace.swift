@@ -680,7 +680,7 @@ extension WorkspaceWindowModel {
                 .sorted { $0.key < $1.key }
                 .map { CommitMessageFileSummary(path: $0.key, status: "M", addedLines: $0.value.added, removedLines: $0.value.removed) }
             guard !subjects.isEmpty || !files.isEmpty else { return }
-            let hint = planStore?.document.flatMap { doc in
+            let hint = plan.document.flatMap { doc in
                 chats.sessions.compactMap(\.stepID).last.flatMap { doc.step(id: $0) }.map { "Plan step \($0.id): \($0.title)" }
             }
             let request = PullRequestDraftRequest(branch: branch, base: base, commitSubjects: subjects,

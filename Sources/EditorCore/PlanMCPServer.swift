@@ -248,6 +248,8 @@ extension PlanMCPServer: MCPToolProvider {}
 public final class RemotePlanSession {
     private let server: PlanMCPServer
     private var submissions: [Data: (request: Data, reply: Data)] = [:]
+    /// The agent called `plan_submit`, so a proposal may be waiting. iPad can't watch the folder.
+    public var onSubmit: (() -> Void)?
 
     public init(workspace: URL, chatID: String, agent: String, planFolder: String? = nil) throws {
         let store = try PlanStore.open(workspace: workspace, configuredFolder: planFolder)
@@ -277,6 +279,7 @@ public final class RemotePlanSession {
         if let prior = submissions[key] { return prior.request == request ? prior.reply : nil }
         guard let reply = server.handle(line: line) else { return nil }
         submissions[key] = (request, reply)
+        onSubmit?()
         return reply
     }
 }

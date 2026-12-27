@@ -182,7 +182,7 @@ extension WorkspaceWindowModel {
             }
 
         case .plan:
-            if let stepID = SmartEntry.parsePlanStepID(entry.id), let step = projectPlan?.step(id: stepID) {
+            if let stepID = SmartEntry.parsePlanStepID(entry.id), let step = plan.document?.step(id: stepID) {
                 let label = ChatAttachment(kind: .pane, title: "Step \(step.id) · \(step.title)", text: "")
                 return ChatSuggestion(id: entry.id, label: label) {
                     let details = [
@@ -196,7 +196,7 @@ extension WorkspaceWindowModel {
             }
             let label = ChatAttachment(kind: .pane, title: "Plan", text: "")
             return ChatSuggestion(id: entry.id, label: label) {
-                self.projectPlan.map { ChatAttachment(kind: .pane, title: "Plan", text: $0.summaryText) }
+                self.plan.document.map { ChatAttachment(kind: .pane, title: "Plan", text: $0.summaryText) }
                     ?? ChatAttachment(kind: .pane, title: "Plan", text: "No project plan in this workspace.")
             }
 

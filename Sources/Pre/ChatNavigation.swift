@@ -313,7 +313,7 @@ struct ChatOutlineButton: View {
     var body: some View {
         let promptCount = session.messages.count { $0.role == .user }
         let unreviewedCount = session.reviews.count { !$0.isReviewed }
-        let pendingProposalCount = window.pendingPlanProposals(chatID: session.id).count
+        let pendingProposalCount = window.plan.pendingProposals(chatID: session.id).count
         let urgentCount = session.run.pendingApprovals.count + session.run.pendingUserInputs.count
         let attentionCount = urgentCount + pendingProposalCount + unreviewedCount
         let isEmpty = promptCount == 0 && attentionCount == 0
@@ -380,7 +380,7 @@ private struct ChatOutlinePopover: View {
             in: session.messages
         )
         let unreviewedReviews = session.reviews.filter { !$0.isReviewed }
-        let pendingProposals = window.pendingPlanProposals(chatID: session.id)
+        let pendingProposals = window.plan.pendingProposals(chatID: session.id)
         let pendingApprovals = session.run.pendingApprovals
         let pendingQuestions = session.run.pendingUserInputs
         let attentionCount = pendingApprovals.count + pendingQuestions.count + pendingProposals.count + unreviewedReviews.count

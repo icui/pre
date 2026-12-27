@@ -272,22 +272,22 @@ private struct SettingsContent: View {
                 if context.matches(.planFolder), window.mainFolder != nil {
                     LabeledContent("Active Plan Location") {
                         HStack(spacing: 8) {
-                            if let location = window.planLocation {
+                            if let location = window.plan.location {
                                 Text("\(location.relativePath)/ (\(location.kindLabel))")
                                     .font(.system(.caption, design: .monospaced))
                                     .foregroundStyle(.paneSecondary)
                                     .accessibilityIdentifier("PreActivePlanLocationLabel")
-                            } else if let error = window.planLoadError {
+                            } else if let error = window.plan.loadError {
                                 Text(error)
                                     .font(.caption)
                                     .foregroundStyle(.red)
                                     .accessibilityIdentifier("PreActivePlanLocationLabel")
                             }
                             Button("Move Plan…") {
-                                window.promptMovePlanFolder()
+                                window.plan.beginMoving()
                             }
                             .controlSize(.small)
-                            .disabled(window.projectPlan == nil)
+                            .disabled(window.plan.document == nil)
                             .accessibilityIdentifier("PreMovePlanButton")
                         }
                     }

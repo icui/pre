@@ -156,7 +156,13 @@ final class IPadModel: ObservableObject {
     var taskRunner: IPadTaskRunner? = FixtureTaskRunner.requested()
 
     // MARK: Host chats (IPadChats.swift)
-    @Published var chats = ChatSessions() { didSet { noteChatActivity() } }
+    @Published var chats = ChatSessions() {
+        didSet {
+            noteChatActivity()
+            let linked = PlanStepChat.linked(in: chats)
+            if plan.stepChats != linked { plan.stepChats = linked }
+        }
+    }
     @Published var chatText: [String: String] = [:]
     /// A chat with a running reply being closed or finished, while Pre asks whether to stop it.
     @Published var closingChat: ClosingChat?
@@ -174,6 +180,13 @@ final class IPadModel: ObservableObject {
     var chatStarts: [String: Task<Void, Never>] = [:]
     var remoteChats: [String: RemoteChat] = [:]
     var chatControls: [String: ChatTurnControl] = [:]
+    var chatPlanTokens: [String: UUID] = [:]
+    /// Instructions a chat can start with, such as `plan`: Pre's own and the project's.
+    private(set) var skillCatalog = SkillCatalog.bundled
+
+    /// The project's plan; its views are shared with the Mac (IPadPlan.swift).
+    let plan = PlanModel()
+    private var planSubscription: AnyCancellable?
 
     // MARK: Host terminals (implemented in IPadTerminals.swift)
     @Published var terminals = TerminalSessions()
@@ -382,7 +395,7 @@ final class IPadModel: ObservableObject {
             if let provider = shortcut.chatProvider { newChat(provider: provider) }
         case .newTerminal: open(.terminalLauncher)
         case .changes: open(git?.changes ?? .changes(count: 0))
-        case .plan: open(.plan(for: nil))
+        case .plan: open(.plan(for: plan.document))
         case .home: perform(.home)
         case .find: perform(.findInFiles)
         case .history: showCommitHistory()
@@ -464,6 +477,9 @@ final class IPadModel: ObservableObject {
         ).sink { [weak self] _ in
             self?.remoteChanges.releaseCachedContents()
         }
+        plan.host = self
+        // The sidebar and command menus show the plan's goal and steps.
+        planSubscription = plan.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }
         area.open(.home(pinned: true), provisional: false)
     }
 
@@ -535,6 +551,12 @@ final class IPadModel: ObservableObject {
         refreshGit()
         reloadTasks()
         reloadEmptyPanePins()
+        reloadSkills()
+        plan.reloadAll()
+    }
+
+    private func reloadSkills() {
+        skillCatalog = SkillCatalog.load(bundledFolder: SkillCatalog.bundledFolder(), workspaceFolder: workspace?.root)
     }
 
     func refreshProjects() {
@@ -588,6 +610,7 @@ final class IPadModel: ObservableObject {
         for remote in remoteTasks.values { remote.detach() }
         leaveHostTerminals()
         folder = nil
+        plan.stop()
     }
 
     func openNewWindow() {
@@ -623,6 +646,9 @@ final class IPadModel: ObservableObject {
         }
         restoreChats()
         restoreHostTerminals(id)
+        reloadSkills()
+        // Before the layout, which keeps only the steps the plan has.
+        plan.reloadAll()
         restoreLayout(id)
         for url in restoredEdits.keys {
             if !recent.entries.contains(where: { $0.url == url }) {
@@ -856,7 +882,8 @@ final class IPadModel: ObservableObject {
         if id == mainEntry?.id { return mainEntry }
         if let chat = chats.session(id) { return chat.entry }
         if id == SmartEntry.chatLauncherID, workspace != nil { return .chatLauncher }
-        if id == SmartEntry.planID, workspace != nil { return .plan(for: nil) }
+        if id == SmartEntry.planID, workspace != nil { return .plan(for: plan.document) }
+        if SmartEntry.parsePlanStepID(id) != nil { return plan.stepEntry(id) }
         if id == SmartEntry.configureBuildID, workspace != nil {
             return .configureBuild(hasError: tasksCatalog.workspace.isMalformed)
         }
@@ -1234,7 +1261,7 @@ final class IPadModel: ObservableObject {
     static let menuCommands: [EditorCommand] = [
         .home, .save, .togglePreview, .close, .closeSplit, .expandPopup, .splitRight, .splitLeft, .splitAbove, .splitBelow,
         .resetSplitSizes, .newChat, .newTerminalWithOptions, .findInFiles, .nextUnread, .settings, .userGuide
-    ]
+    ] + PlanModel.menuGroups.flatMap(\.self)
 
     func available(_ command: EditorCommand) -> Bool {
         let layout = area.layout
@@ -1252,7 +1279,7 @@ final class IPadModel: ObservableObject {
         case .resetSplitSizes: return !layout.splitFractions.isEmpty
         case .newChat, .newTerminalWithOptions, .findInFiles: return workspace != nil
         case .nextUnread: return nextUnreadEntry != nil
-        default: return false
+        default: return plan.commandContext.allows(command)
         }
     }
 
@@ -1284,7 +1311,7 @@ final class IPadModel: ObservableObject {
         case .userGuide:
             guide.filter = ""
             open(.userGuide)
-        default: break
+        default: plan.perform(command)
         }
     }
 
@@ -1340,7 +1367,8 @@ final class IPadModel: ObservableObject {
         recent = restored
         var area = stored.area
         area.prune { id in
-            id == mainEntry?.id || chats.session(id) != nil || terminals.session(id) != nil || id == "persistent.changes" || id == SmartEntry.planID || restored.entries.contains { $0.id == id }
+            id == mainEntry?.id || chats.session(id) != nil || terminals.session(id) != nil || id == "persistent.changes" || id == SmartEntry.planID
+                || plan.stepEntry(id) != nil || restored.entries.contains { $0.id == id }
         }
         self.area = area
         for entry in recent.entries where area.shownEntries.contains(entry.id) {

@@ -65,6 +65,8 @@ xcrun actool "$ROOT_DIR/Resources/iPad/Assets.xcassets" \
 /usr/libexec/PlistBuddy -c "Merge \"$ICON_PARTIAL_PLIST\"" "$APP_DIR/Info.plist"
 # The same help topics as the Mac app (Help › Pre Help).
 cp -R "$ROOT_DIR/docs/help" "$APP_DIR/Help"
+# And the same skills, such as `plan`.
+cp -R "$ROOT_DIR/docs/skills" "$APP_DIR/Skills"
 # The same packaged servers as the Mac app, for installing on a host over SSH. Packaging builds
 # for macOS with the Command Line Tools, so it runs outside this script's Xcode selection.
 env -u DEVELOPER_DIR "$ROOT_DIR/scripts/package-server.sh"

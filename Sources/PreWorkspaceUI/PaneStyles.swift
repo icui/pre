@@ -108,7 +108,18 @@ public enum PaneColors {
     #endif
 }
 
+/// Three depth levels of form, inspector and utility panes:
+/// 1. **Pane canvas**: `PaneColors.cardBackground` directly (bars and footers separated by `Divider()`).
+/// 2. **Contained card or read-only well** (`paneCardSurface`): `.fill.quaternary` lift and a hairline border.
+/// 3. **Editable text** (`paneInputSurface`): recessed `PaneColors.inputBackground` and a hairline border (tint when focused).
 extension View {
+    /// Contained card, inline form container, or read-only code or command well.
+    public func paneCardSurface(cornerRadius: CGFloat = 10) -> some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        return background(shape.fill(.fill.quaternary))
+            .overlay(shape.strokeBorder(PaneColors.separator.opacity(0.7), lineWidth: 0.5))
+    }
+
     /// Recessed editable text field surface shared across utility/form panes.
     public func paneInputSurface(isFocused: Bool = false, cornerRadius: CGFloat = 6) -> some View {
         background(

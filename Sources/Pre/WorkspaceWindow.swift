@@ -4,24 +4,6 @@ import PreHostUI
 import PreWorkspaceUI
 import SwiftUI
 
-/// Where a link or list row inside a view opens its destination.
-enum LinkPlacement: Equatable {
-    /// A popup, stacked on the open one if any.
-    case popup
-    /// A pane, dismissing any popups.
-    case pane
-    /// A split on the given edge of the focused pane.
-    case split(MainAreaLayout.Edge)
-
-    /// For the click or Return being handled: ⌥ opens a pane, ⌘ a split to the right.
-    @MainActor static var forClick: LinkPlacement {
-        let flags = NSApp.currentEvent?.modifierFlags ?? []
-        if flags.contains(.option) { return .pane }
-        if flags.contains(.command) { return .split(.right) }
-        return .popup
-    }
-}
-
 /// Per-window state. `@State` is a macro in the macOS 27 SDK and the Command Line Tools ship
 /// no SwiftUI macro plugin, so window state lives in an `ObservableObject` held by `@StateObject`.
 /// It is also the focused scene object that the File and Go menus act on.
@@ -128,21 +110,8 @@ final class WorkspaceWindowModel: ObservableObject {
     @Published var terminals = TerminalSessions()
     /// Chats: active ones are persistent entries, finished ones past chats (PLAN step 17).
     @Published var chats = ChatSessions()
-    /// The structured project plan (PLAN steps 19f–19i), shown as the persistent Plan entry.
-    @Published var projectPlan: PlanDocument?
-    @Published var planLocation: ResolvedPlanLocation?
-    @Published var planLoadError: String?
-    @Published var selectedPlanSection: PlanPaneSection = .steps
-    @Published var selectedPlanStepID: String?
-    @Published var planStepIDToFocus: String?
-    @Published var planGoalFocusRequest = 0
-    @Published var planEmptyGoalDraft = ""
-    @Published var planMutationRevision = 0
-    var planStore: PlanStore?
-    var planWatcher: PlanFolderWatcher?
-    /// Plan changes agents proposed through `pre-mcp` from this workspace's chats (step 19h).
-    @Published var planProposals: [PlanProposal] = []
-    var planProposalWatcher: PlanFolderWatcher?
+    /// The project plan, shown as the persistent Plan entry (PlanUI.swift).
+    let plan = PlanModel()
     var chatTasks: [SmartEntry.ID: Task<Void, Never>] = [:]
     /// AFM chat titles waiting for the pointer and keyboard focus to leave the sidebar.
     var pendingTerminalTitles: [String: String] = [:]
@@ -154,7 +123,7 @@ final class WorkspaceWindowModel: ObservableObject {
     /// What each host chat's connection is doing, for its status line.
     @Published var remoteChatStates: [SmartEntry.ID: RemoteTask.State] = [:]
     /// The plan access each host chat was given, kept while Pre runs so its agent stays open between messages.
-    var hostChatPlanTokens: [SmartEntry.ID: UUID] = [:]
+    var chatPlanTokens: [SmartEntry.ID: UUID] = [:]
     /// Chats whose last turn on a host is over while its changes are still being fetched.
     @Published var loadingHostChanges: Set<SmartEntry.ID> = []
     /// Running inline auto-reviews from `RunReviewCard` ("Review in…" auto mode), keyed by `RunReview.id`.
@@ -338,6 +307,9 @@ final class WorkspaceWindowModel: ObservableObject {
     }
 
     init() {
+        plan.host = self
+        plan.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }.store(in: &subscriptions)
+        $chats.map(PlanStepChat.linked).removeDuplicates().sink { [plan] in plan.stepChats = $0 }.store(in: &subscriptions)
         hostSync.remoteChangeCount(for: $git).assign(to: &$remoteChangeCount)
         hostSync.remoteActivity(for: $git).sink { [weak self] _ in
             self?.scheduleRemotePrefetch()
@@ -451,8 +423,8 @@ final class WorkspaceWindowModel: ObservableObject {
             if nextKeepOut != previousKeepOut {
                 refreshGit()
             }
-            if nextPlanFolder != previousPlanFolder || planStore == nil {
-                reloadPlan()
+            if nextPlanFolder != previousPlanFolder || plan.store == nil {
+                plan.reload()
             }
         }
     }
@@ -712,7 +684,7 @@ final class WorkspaceWindowModel: ObservableObject {
         sidebarCloseUndoSequence = undoSequenceCounter
     }
 
-    func notePlanUndoSequence() {
+    func planRecordedUndo() {
         undoSequenceCounter += 1
         planUndoSequence = undoSequenceCounter
     }
@@ -1313,8 +1285,8 @@ final class WorkspaceWindowModel: ObservableObject {
         }
         if id == SmartEntry.terminalLauncherID, folders.main != nil { return .terminalLauncher }
         if id == SmartEntry.chatLauncherID, folders.main != nil { return .chatLauncher }
-        if id == SmartEntry.planID, folders.main != nil { return planEntry }
-        if let entry = planStepEntry(id) { return entry }
+        if id == SmartEntry.planID, folders.main != nil { return .plan(for: plan.document) }
+        if let entry = plan.stepEntry(id) { return entry }
         if id == SmartEntry.homeID { return .home(pinned: folders.main == nil) }
         if id == SmartEntry.userGuide.id { return .userGuide }
         if id == SmartEntry.settingsID { return .settings(pinned: false) }
@@ -2147,7 +2119,7 @@ final class WorkspaceWindowModel: ObservableObject {
         localWorkspace = workspace
         reloadSettings()
         reloadTasks()
-        reloadPlan()
+        plan.reload()
         restoreChats(main: main)
         folders.setReferences(ReferenceStore.load(main: main))
         // Follows the setting for an existing `.pre/`; a new one gets it when first written.
@@ -2511,7 +2483,7 @@ final class WorkspaceWindowModel: ObservableObject {
         reloadLanguages()
         reloadSettings()
         reloadTasks()
-        reloadPlan()
+        plan.reload()
         watcher?.stop()
         watcher = FolderWatcher(folders: wanted) { [weak self] events in self?.diskChanged(events) }
     }
@@ -2521,10 +2493,7 @@ final class WorkspaceWindowModel: ObservableObject {
     func stopWatcher() {
         watcher?.stop()
         watcher = nil
-        planWatcher?.stop()
-        planWatcher = nil
-        planProposalWatcher?.stop()
-        planProposalWatcher = nil
+        plan.stopWatching()
     }
 
     /// Files and folders changed on disk (by this app, an agent, Git, a task or Terminal).
@@ -2538,7 +2507,7 @@ final class WorkspaceWindowModel: ObservableObject {
                   TaskDetector.builtIn.markerFiles.contains(where: { SettingsManager.affects(mainFolder.appending(path: $0), events) }) {
             reloadTasks()
         }
-        if let mainFolder, PlanLocation.affectsDiscovery(workspace: mainFolder, events: events) { reloadPlan() }
+        if let mainFolder, PlanLocation.affectsDiscovery(workspace: mainFolder, events: events) { plan.reload() }
         if let mainFolder,
            events.contains(where: {
                DiskChanges.url($0.url, isAtOrUnder: mainFolder.appending(path: ".pre/skills"))
@@ -2937,6 +2906,7 @@ struct WorkspaceWindow: View {
             }
         }
         .hostSyncReview(model.hostSync, drafts: { model.unsavedDrafts(in: $0) }, onApply: { model.refreshGit(immediate: true) })
+        .background { PlanDialogs(plan: model.plan) }
         .sheet(item: $model.terminalOptions) { TerminalOptionsSheet(options: $0) }
         // Selecting an entry opens it at its kind's default location.
         .onChange(of: model.selection) {

@@ -80,6 +80,7 @@ struct RootView: View {
         .modifier(IPadCloseUnsavedModifier())
         .modifier(IPadCloseChatModifier())
         .modifier(IPadHostFileModifier())
+        .background { PlanDialogs(plan: model.plan) }
         .sheet(isPresented: $model.isCloning) {
             CloneRepositoryView()
         }

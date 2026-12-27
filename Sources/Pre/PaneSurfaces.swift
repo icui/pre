@@ -2,26 +2,6 @@ import AppKit
 import PreWorkspaceUI
 import SwiftUI
 
-/// Shared surface styling for Pre's form, inspector, and utility panes on `NSColor.entryCardBackground`.
-///
-/// Three consistent depth levels:
-/// 1. **Pane canvas**: `NSColor.entryCardBackground` directly (bars/footers separated by `Divider()`).
-/// 2. **Contained card / read-only well** (`.paneCardSurface`): `.fill.quaternary` lift + hairline `.separator` border.
-/// 3. **Editable text input** (`.paneInputSurface`): soft recessed `NSColor.paneInputBackground` + hairline `.separator` border (`.tint` when focused).
-extension View {
-    /// Contained card, inline form container, or read-only code/command well on `entryCardBackground`.
-    func paneCardSurface(cornerRadius: CGFloat = 10) -> some View {
-        background(
-            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                .fill(.fill.quaternary)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                .strokeBorder(Color(nsColor: .separatorColor).opacity(0.7), lineWidth: 0.5)
-        )
-    }
-}
-
 @MainActor
 private final class PaneInputFocusState: ObservableObject {
     @Published var isFocused = false

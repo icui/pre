@@ -96,9 +96,15 @@ struct IPadChat: View {
                 model.saveChats()
             }
             .disabled(model.remoteChats[id]?.run.connection == nil)
+            // Proposals that came before the chat's first message.
+            planProposals { proposal in !session.messages.contains { $0.id == proposal.afterMessageID } }
             chatQueue(session, sendNow: { model.advanceChat(id, force: true) }, cancel: { model.stopChat(id) })
             if model.loadingHostChanges.contains(id) {
                 ChatWorkingLabel(text: "Loading changed files…")
+            }
+            if let step = model.plan.stepToMarkDone(in: session) {
+                PlanStepDoneButton(plan: model.plan, step: step, session: session,
+                                   askAgent: host == nil ? nil : { model.askAgentToProposeStepDone(id) })
             }
             Color.clear.frame(height: 1).id("bottom")
         }
@@ -107,6 +113,7 @@ struct IPadChat: View {
     /// Keeps the end in view as output arrives, unless the person has scrolled up.
     private func following(_ session: ChatSession, _ proxy: ScrollViewProxy, _ transcript: some View) -> some View {
         let updates = session.run.pendingApprovals.count + session.run.pendingUserInputs.count + session.reviews.count
+            + model.plan.pendingProposals(chatID: id).count
         return transcript
             .onChange(of: session.messages.last?.text.count, initial: true) { followOutput(proxy) }
             .onChange(of: session.messages.count) {
@@ -188,6 +195,11 @@ struct IPadChat: View {
         ForEach(matching) { review in
             IPadRunReviewCard(review: review, session: session)
         }
+        planProposals { proposal in item.messageIDs.contains { $0 == proposal.afterMessageID } }
+    }
+
+    private func planProposals(_ isShown: @escaping (PlanProposal) -> Bool) -> some View {
+        ForEach(model.plan.proposals.filter { $0.chatID == id && isShown($0) }) { PlanProposalCard(plan: model.plan, proposal: $0) }
     }
 
     private func emptyState(_ session: ChatSession, host: ExecutionHostProfile?) -> some View {
@@ -239,9 +251,14 @@ struct IPadChat: View {
         let profileName = model.chatProfileName(for: host)
         let refreshKey = "\(choosingModel)|\(host.id.uuidString)|\(profileName ?? "")|\(session.provider.rawValue)"
         return VStack(alignment: .leading, spacing: 8) {
-            if !session.pinnedContext.isEmpty {
+            if !session.pinnedContext.isEmpty || !session.pinnedSkills.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
+                        ForEach(session.pinnedSkills, id: \.self) { name in
+                            ChatSkillPill(name: name, description: model.skillCatalog.skill(named: name)?.description) {
+                                update { $0.unpinSkill(name) }
+                            }
+                        }
                         ForEach(session.pinnedContext) { pin in
                             ChatCompactAttachmentPill(attachment: pin.attachment, isPinned: true) {
                                 update { $0.pinnedContext.removeAll { $0.id == pin.id } }

@@ -1,5 +1,6 @@
 import EditorCore
 import PreHostUI
+import PreWorkspaceUI
 import SwiftUI
 
 /// One entry's content inside a pane or popup card: Home, a folder's file explorer, a file's
@@ -160,10 +161,10 @@ struct MainArea: View {
         } else if let entry, entry.kind == .build, let task = model.configuredTask(for: entry.id) {
             ConfiguredTaskReadyView(task: task, window: model)
         } else if let entry, let stepID = SmartEntry.parsePlanStepID(entry.id) {
-            PlanStepStandaloneView(window: model, stepID: stepID, entryID: entry.id)
+            PlanStepEntryView(plan: model.plan, stepID: stepID)
                 .id(entry.id)
         } else if let entry, entry.kind == .plan {
-            PlanView(window: model)
+            PlanView(plan: model.plan)
         } else if let entry, entry.kind == .problems {
             ProblemsView(window: model)
         } else if let entry, entry.kind == .history {

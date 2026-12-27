@@ -687,7 +687,7 @@ extension WorkspaceWindowModel {
     var windowUndoTitle: String? {
         guard !(window?.firstResponder is NSTextView) else { return nil }
         if shouldUndoPlan {
-            return planUndoTitle
+            return plan.undoTitle
         }
         if shouldUndoFileOperation {
             return fileOperationUndo.undoTitle
@@ -699,13 +699,13 @@ extension WorkspaceWindowModel {
     var windowRedoTitle: String? {
         guard !(window?.firstResponder is NSTextView) else { return nil }
         if shouldRedoPlan {
-            return planRedoTitle
+            return plan.redoTitle
         }
         return fileOperationUndo.redoTitle
     }
 
     private var shouldUndoPlan: Bool {
-        guard planStore?.canUndo == true else { return false }
+        guard plan.store?.canUndo == true else { return false }
         if area.activeEntry.map(SmartEntry.isPlanEntry) == true { return true }
         let fileSeq = fileOperationUndo.canUndo ? fileOperationUndoSequence : -1
         let sideSeq = sidebarClose.last != nil ? sidebarCloseUndoSequence : -1
@@ -713,7 +713,7 @@ extension WorkspaceWindowModel {
     }
 
     private var shouldRedoPlan: Bool {
-        guard planStore?.canRedo == true else { return false }
+        guard plan.store?.canRedo == true else { return false }
         if area.activeEntry.map(SmartEntry.isPlanEntry) == true { return true }
         guard fileOperationUndo.canRedo else { return true }
         return planUndoSequence >= fileOperationUndoSequence
@@ -731,7 +731,7 @@ extension WorkspaceWindowModel {
     func performWindowUndo() -> Bool {
         guard !(window?.firstResponder is NSTextView) else { return false }
         if shouldUndoPlan {
-            undoPlan()
+            plan.undo()
             return true
         }
         if shouldUndoFileOperation, let record = fileOperationUndo.popUndo() {
@@ -758,7 +758,7 @@ extension WorkspaceWindowModel {
     func performWindowRedo() -> Bool {
         guard !(window?.firstResponder is NSTextView) else { return false }
         if shouldRedoPlan {
-            redoPlan()
+            plan.redo()
             return true
         }
         guard let record = fileOperationUndo.popRedo() else { return false }

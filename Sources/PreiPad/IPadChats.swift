@@ -30,8 +30,10 @@ extension IPadModel: RemoteChatCoordinator {
 
 
     /// A chat with what Settings › Agents starts new ones with.
-    func addChat(provider: ChatProvider? = nil) -> ChatSession {
-        chats.add(provider: provider ?? settings.chatProvider, permission: settings.chatPermission)
+    func addChat(provider: ChatProvider? = nil, permission: AgentPermissionLevel? = nil, skills: [String] = [],
+                 stepID: String? = nil) -> ChatSession {
+        chats.add(provider: provider ?? settings.chatProvider, permission: permission ?? settings.chatPermission,
+                  pinnedSkills: skills, stepID: stepID)
     }
 
     func newChat(provider: ChatProvider? = nil) { open(addChat(provider: provider).entry) }
@@ -102,6 +104,7 @@ extension IPadModel: RemoteChatCoordinator {
     func finishStoppedChat(_ id: String) {
         guard let chat = chats.session(id), !chat.isFinished else { return }
         if chatStarts[id] != nil || !chat.queue.isEmpty { stopChat(id) }
+        chatPlanTokens[id] = nil
         closeRemoteSession(chat)
         if chats.session(id)?.isEmptyForFinish == true, !hasDraft(id) {
             withAnimation(reduceMotion ? nil : Motion.spring) {
@@ -151,8 +154,8 @@ extension IPadModel: RemoteChatCoordinator {
     private static func takeBackStart(_ session: inout ChatSession) {
         guard let sent = session.messages.last(where: { $0.role == .user }) else { return }
         session.takeBack(sent.id)
-        session.queue.insert(ChatDraft(text: sent.text, attachments: sent.attachments,
-                                       permission: sent.permission ?? .ask), at: 0)
+        session.queue.insert(ChatDraft(text: sent.text, displayText: sent.displayText, attachments: sent.attachments,
+                                       permission: sent.permission ?? .ask, skills: sent.skills), at: 0)
     }
 
     private func draftText(_ session: ChatSession) -> String {
@@ -320,8 +323,19 @@ extension IPadModel: RemoteChatCoordinator {
     func sendChat(_ id: String) {
         guard let session = chats.session(id), let host = chatHost(session),
               let text = chatText[id], !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        let draft = ChatDraft(text: text, attachments: session.pinnedContext.map(\.attachment), permission: session.permission)
         chatText[id] = ""
+        send(ChatDraft(text: text, attachments: session.pinnedContext.map(\.attachment), permission: session.permission,
+                       skills: session.pinnedSkills), in: session, on: host)
+    }
+
+    /// Asks the chat's agent to propose marking its step done, with a log entry.
+    func askAgentToProposeStepDone(_ id: String) {
+        guard let session = chats.session(id), let host = chatHost(session), let step = plan.stepToMarkDone(in: session) else { return }
+        send(PlanModel.proposeDoneMessage(for: step, permission: session.permission, skills: session.pinnedSkills), in: session, on: host)
+    }
+
+    private func send(_ draft: ChatDraft, in session: ChatSession, on host: ExecutionHostProfile) {
+        let id = session.id
         if sendRemoteFollowUp(draft, in: session, account: chatAccount(session.provider.agentProvider, on: host)) { return }
         chats.update(id) {
             if $0.place == nil { $0.place = ChatPlace(host: .remote(id: host.id, name: host.name)) }
@@ -337,7 +351,7 @@ extension IPadModel: RemoteChatCoordinator {
         remoteChats[session.id]?.run.connection != nil &&
             session.canSteer(control: chatControls[session.id], account: chatHost(session).flatMap {
                 chatAccount(session.provider.agentProvider, on: $0)
-            }, skills: [], configuredSandbox: settings.codexSandbox)
+            }, skills: session.pinnedSkills, configuredSandbox: settings.codexSandbox)
     }
 
     func advanceChat(_ id: String, force: Bool = false) {
@@ -379,6 +393,7 @@ extension IPadModel: RemoteChatCoordinator {
                     throw ChatError(errorDescription: "Choose an available profile on \(host.name).")
                 }
                 if let bound = session.accountBinding, !bound.isSameAccount(as: account.binding) {
+                    chatPlanTokens[id] = nil
                     closeRemoteSession(session)
                 }
                 chats.update(id) {
@@ -387,8 +402,10 @@ extension IPadModel: RemoteChatCoordinator {
                     if let notice = ready.notice { $0.messages.append(ChatMessage(role: .notice, text: notice)) }
                 }
                 let resuming = chats.session(id)?.agentSessionID != nil
+                let planAccess = await grantPlan(to: session, over: ready.connection)
                 try await launchRemoteTurn(id, draft: draft, history: history, host: host, ready: ready,
-                    account: account.binding, executable: Self.hostExecutable(provider, settings), wanted: wanted)
+                    account: account.binding, executable: Self.hostExecutable(provider, settings),
+                    skills: skillCatalog.pinned(named: draft.skills, for: session.provider), plan: planAccess, wanted: wanted)
                 chatStarts[id] = nil
                 checkpointChats()
                 followChat(id, initial: ready.connection, resumedDraft: resuming ? draft : nil)
@@ -424,10 +441,13 @@ extension IPadModel: RemoteChatCoordinator {
     private struct ChatError: LocalizedError { let errorDescription: String? }
 
     private func followChat(_ id: String, initial: HostConnection? = nil, resumedDraft: ChatDraft? = nil) {
-        guard let hosts, let session = chats.session(id),
-              let remote = attachRemoteChat(session, hosts: hosts, initial: initial, onConnect: { [weak self] connection in
+        guard let hosts, let session = chats.session(id) else { return }
+        chatPlanTokens[id] = session.hostRun?.planSession
+        guard let remote = attachRemoteChat(session, hosts: hosts, initial: initial, onConnect: { [weak self] connection in
                   guard let self, let hostID = session.place?.host.hostID else { return }
                   Task { await self.loadHostProfilesIfNeeded(on: hostID, over: connection) }
+                  // The host answers the agent's plan tools through this connection.
+                  if self.chatPlanTokens[id] != nil { Task { _ = await self.grantPlan(to: session, over: connection) } }
               }) else { return }
         let startedAt = Date()
         Task { [weak self] in

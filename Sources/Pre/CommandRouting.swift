@@ -86,7 +86,7 @@ extension WorkspaceWindowModel {
              .startPlanStepInChat, .archiveDonePlanSteps,
              .addPlanDoc, .addPlanDecision, .addPlanQuestion, .addPlanLogEntry,
              .revisePlanInChat, .movePlanFolder, .archivePlan, .deletePlan:
-            return planCommandContext.allows(command)
+            return plan.commandContext.allows(command)
         }
     }
 
@@ -231,27 +231,11 @@ extension WorkspaceWindowModel {
         case .editGlobalTasks: editGlobalTasks()
         case .createExampleTasks: guard mainFolder != nil else { return false }; createExampleTasks()
         case .showPlan: showPlan(asPopup: asPopup)
-        case .newPlan: createPlanFromCommand()
-        case .draftPlanWithAgent: draftPlanWithAgent()
-        case .addPlanStep: addPlanStepFromCommand()
-        case .deletePlanStep: deleteSelectedPlanStep()
-        case .movePlanStepUp: moveSelectedPlanStep(up: true)
-        case .movePlanStepDown: moveSelectedPlanStep(up: false)
-        case .markPlanStepTodo: setSelectedPlanStepStatus(.todo)
-        case .markPlanStepStarted: setSelectedPlanStepStatus(.started)
-        case .markPlanStepBlocked: setSelectedPlanStepStatus(.blocked)
-        case .markPlanStepDone: setSelectedPlanStepStatus(.done)
-        case .markPlanStepDeferred: setSelectedPlanStepStatus(.deferred)
-        case .startPlanStepInChat: startSelectedPlanStep()
-        case .archiveDonePlanSteps: archiveDonePlanSteps()
-        case .addPlanDoc: choosePlanDocFromWorkspace()
-        case .addPlanDecision: addPlanDecisionFromCommand()
-        case .addPlanQuestion: addPlanQuestionFromCommand()
-        case .addPlanLogEntry: addPlanLogEntryFromCommand()
-        case .revisePlanInChat: revisePlanInChat()
-        case .movePlanFolder: promptMovePlanFolder()
-        case .archivePlan: archivePlan()
-        case .deletePlan: confirmDeletePlan()
+        case .newPlan, .draftPlanWithAgent, .addPlanStep, .deletePlanStep, .movePlanStepUp, .movePlanStepDown,
+             .markPlanStepTodo, .markPlanStepStarted, .markPlanStepBlocked, .markPlanStepDone, .markPlanStepDeferred,
+             .startPlanStepInChat, .archiveDonePlanSteps, .addPlanDoc, .addPlanDecision, .addPlanQuestion, .addPlanLogEntry,
+             .revisePlanInChat, .movePlanFolder, .archivePlan, .deletePlan:
+            plan.perform(command)
         case .save: saveActive()
         case .saveAll: saveAll()
         case .close: if !dismissPopupForEscape() { requestClosePane() }

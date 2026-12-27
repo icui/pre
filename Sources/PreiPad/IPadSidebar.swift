@@ -53,7 +53,7 @@ extension IPadModel {
         } else if gitRepositoryError != nil {
             entries.append(.changes(count: 0))
         }
-        entries.append(.plan(for: nil))
+        entries.append(.plan(for: plan.document))
         entries += chats.sidebarEntries + terminalSidebarEntries + taskSidebarEntries
         let commits = git?.commits ?? []
         let commitIDs = Set(commits.map(\.id))

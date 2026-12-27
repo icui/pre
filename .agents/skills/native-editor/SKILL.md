@@ -19,6 +19,10 @@ On iPad, `.popover(arrowEdge:)` names the popover's own arrow edge, the reverse 
 
 On iPad, never put a SwiftUI `TapGesture` (even with `simultaneousGesture`) around content that can hold a `List`: rows with default-style buttons stop receiving taps. Pane focus uses `PaneFocusTap`, a `UITapGestureRecognizer` with `cancelsTouchesInView = false` that recognizes simultaneously. To tap in the simulator, bring the `DeviceHub` process forward with System Events, then run `PRE_POINTER_APP="Device Hub" swift scripts/pointer.swift click x y` (Xcode 27 shows simulators in Device Hub, not Simulator). Wait until Device Hub is frontmost and owns the element at that point before clicking: a click sent too early lands in whatever app is there, such as the human’s Pre.
 
+The plan is one implementation for both apps: `PlanModel` (state, commands, dialogs) and `PlanView` with its sections in `PreWorkspaceUI`. Each window answers as its `PlanHost` (`PlanUI.swift` on the Mac, `IPadPlan.swift` on iPad) for placement, settings, chats and undo; put anything else in the shared model. On iPad, undo goes through the window’s `UndoManager` (`planUndoManager`).
+
+On iPad, `ForEach.reorderable` drops each row’s own `listRowBackground`: set it on the `Section`, and draw a selected row’s highlight in the row. A `Label` in a list row takes the list’s icon column even at caption size; use an `HStack` for small counts. A `.menu` picker’s value shows only text.
+
 Just type: a printable keystroke (no ⌘ or ⌃) that no focused pane handled focuses the unified input box and is delivered to its field editor as the original event, so dead keys and input-method composition survive. Handle it as the last responder, not a key monitor, so the editor, terminal and views with single-key shortcuts keep their keys; read-only text views must pass typed characters on instead of beeping. Esc returns focus to where it was. See DESIGN.md §5 and plan step 10.
 
 ⌘L is the only input-box shortcut (the human wants Just type to be the habit). ⌘K is Edit › Clear Screen, bound in the terminal scope.
