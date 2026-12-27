@@ -9,6 +9,8 @@ import UIKit
 /// one the person is using.
 @MainActor @Observable
 final class CardWindow {
+    static let sidebarRowRadius: CGFloat = 12
+
     /// Fills the canvas; its hosting view holds the drawn cards.
     @ObservationIgnored weak var canvas: UIView?
     @ObservationIgnored weak var overlay: UIView?
@@ -262,6 +264,7 @@ final class CardPresenter: ObservableObject {
 
     private func finish(_ id: Int, _ entry: SmartEntry.ID) {
         var state = state
+        let leaving = state.moves[entry]?.leaving != nil
         guard state.finishMove(id) else { return }
         let flight = flights.removeValue(forKey: entry), focused = flight?.focused
         leavingFrames[entry] = nil
@@ -272,7 +275,7 @@ final class CardPresenter: ObservableObject {
             over.append(cover)
             self.cover = nil
         }
-        fadeOut(over)
+        fadeOut(over, leaving: leaving)
         // Reopened before it had gone: typing continues, unless the person moved on.
         if let focused, focused.window != nil, state.uncovered.contains(where: { $0.entry == entry }),
            overlay?.window?.preFirstResponder == nil {
@@ -307,11 +310,14 @@ final class CardPresenter: ObservableObject {
         flights.removeValue(forKey: entry)?.remove()
     }
 
-    private func fadeOut(_ views: [UIView]) {
+    private func fadeOut(_ views: [UIView], leaving: Bool) {
         fading += views
-        // The card's picture stays until the still behind it has gone, so the card never blinks.
-        UIView.animate(withDuration: Motion.duration * 0.4, delay: 0, options: .beginFromCurrentState) {
-            views.last?.alpha = 0
+        // On opening, keep the picture until the still behind it has gone. On return,
+        // fade the whole card into the sidebar row, even when a still is present.
+        let duration = leaving ? Motion.duration : Motion.duration * 0.4
+        UIView.animate(withDuration: duration, delay: 0, options: .beginFromCurrentState) {
+            if leaving { views.forEach { $0.alpha = 0 } }
+            else { views.last?.alpha = 0 }
         } completion: { [weak self] _ in
             views.forEach { $0.removeFromSuperview() }
             self?.fading.removeAll { views.contains($0) }
@@ -424,8 +430,6 @@ private final class CardFlight {
     private(set) var target: CGRect
     weak var focused: UIView?
 
-    private static let rowRadius: CGFloat = 6
-
     private init(entry: SmartEntry?, frame: CGRect, rowHeight: CGFloat, iconPack: any IconPack, in overlay: UIView, canvas: CGPoint) {
         origin = canvas
         target = frame
@@ -443,6 +447,8 @@ private final class CardFlight {
         view.isUserInteractionEnabled = false
         view.accessibilityElementsHidden = true
         shadow.backgroundColor = .entryCardBackground
+        shadow.layer.cornerCurve = .continuous
+        clip.layer.cornerCurve = .continuous
         shadow.layer.shadowColor = UIColor.black.cgColor
         shadow.layer.shadowOpacity = 0.22
         shadow.layer.shadowRadius = 16
@@ -462,7 +468,7 @@ private final class CardFlight {
     /// A card opening from its row.
     convenience init(entry: SmartEntry, row: CGRect, iconPack: any IconPack, in overlay: UIView, canvas: CGPoint) {
         self.init(entry: entry, frame: row, rowHeight: row.height, iconPack: iconPack, in: overlay, canvas: canvas)
-        round(Self.rowRadius)
+        round(CardWindow.sidebarRowRadius)
         shadow.alpha = 0
     }
 
@@ -545,7 +551,7 @@ private final class CardFlight {
         spring({
             self.place(row)
             self.label.frame = CGRect(origin: .zero, size: row.size)
-            self.round(Self.rowRadius)
+            self.round(CardWindow.sidebarRowRadius)
             self.shadow.alpha = 0
         }, completion: completion)
         UIView.animate(withDuration: Motion.duration * 0.5, delay: Motion.duration * 0.3, options: Self.options) {

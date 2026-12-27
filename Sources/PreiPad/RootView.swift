@@ -158,7 +158,7 @@ private struct EntrySidebar: View {
 }
 
 private struct SidebarEntryRow: View {
-    private static let cornerRadius: CGFloat = 12
+    private static let cornerRadius = CardWindow.sidebarRowRadius
     private static let shape = RoundedRectangle(cornerRadius: cornerRadius)
 
     private struct RowStyle: ButtonStyle {
