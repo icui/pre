@@ -42,7 +42,7 @@ Every gesture also has a keyboard, menu, or right-click equivalent.
 ## Drag to split and drag to sidebar
 
 - **Split a pane**: drag any entry from the sidebar—or any file or folder from **Projects**—onto the left, right, top, or bottom edge of a pane. Drop in the middle of a pane to replace what it shows. Dragging a file out of a popup (such as a folder’s file list) hides the popup so you can see the panes behind it. Dropping on a pane closes the popup. If you press Esc or drop somewhere else, the popup comes back.
-- **Pin or reorder**: drag a file or folder from **Projects**, or drag a pane’s title bar, into the sidebar. Release in the pinned section to pin it there, or drop anywhere in the lower section to move it to the top of the dynamic list.
+- **Pin**: drag a file or folder from **Projects**, or drag a pane’s title bar, into the sidebar. Release in the pinned section to pin it after the other pinned entries, or drop anywhere in the lower section to move it to the top of the dynamic list. To pin an entry already in the sidebar, point at its icon and click the pin.
 
 ## Close (×) vs. Minimize (−)
 

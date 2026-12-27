@@ -47,6 +47,9 @@ public struct SidebarClose: Equatable, Sendable {
         return record
     }
 
+    /// Leaves the row out of the sidebar without closing anything (its switch in Settings › Sidebar).
+    public mutating func hide(_ id: SmartEntry.ID) { hidden.insert(id) }
+
     /// The entry is shown again some other way: it is no longer hidden, and undoing its
     /// close would have nothing to bring back.
     public mutating func unhide(_ id: SmartEntry.ID) {
@@ -54,7 +57,7 @@ public struct SidebarClose: Equatable, Sendable {
         if last?.entry.id == id { last = nil }
     }
 
-    /// Shows every hidden entry matching `shouldUnhide` again (Go › Restore Default Entries),
+    /// Shows every hidden entry matching `shouldUnhide` again (Settings › Sidebar › Restore Default Entries),
     /// dropping a pending undo for any of them.
     public mutating func unhide(where shouldUnhide: (SmartEntry.ID) -> Bool) {
         hidden = hidden.filter { !shouldUnhide($0) }

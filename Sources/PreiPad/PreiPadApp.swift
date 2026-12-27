@@ -91,8 +91,6 @@ struct IPadCommands: Commands {
             button(.resetSplitSizes)
             Divider()
             button(.expandPopup)
-            Divider()
-            button(.restoreDefaultEntries)
         }
         CommandGroup(replacing: .help) {
             button(.userGuide)

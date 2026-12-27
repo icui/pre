@@ -24,12 +24,24 @@ To find a setting in your own words, press **⌘L**, type something like “make
 Tap **Settings…** in **Workspace (⋯)**. The layout and category names match the Mac, with the categories the iPad uses. Changes apply to every project on this iPad.
 
 - **General**: where utilities and command bar items open, and whether the toolbar shows the location button.
-- **Sidebar**: the order of entries below the divider and how many closed ones show, as described [below](#sidebar). The iPad doesn't keep past terminals.
+- **Sidebar**: the open project's pinned entries, the order of entries below the divider and how many closed ones show, as described [below](#sidebar). The iPad doesn't keep past terminals.
 - **Editor**: **Diff Layout**.
 - **Hosts**: your execution hosts, then **This iPad's SSH Key**. **Hosts…** in **Home** and **Manage Hosts…** in the location button’s menu open it directly. See *Execution hosts › On iPad*.
 - **Git**: the author name and email for your commits, and saved credentials. **This iPad's SSH Key** jumps to the key in **Hosts**.
 
 ## Sidebar
+
+### Pinned entries
+
+With a workspace open, **Settings → Sidebar** starts with its pinned entries, including hidden ones. To open it from the sidebar, right-click a pinned entry (touch and hold on iPad) and choose **Edit Pinned Entries…**.
+
+- **Sort**: drag an entry, or click its up and down buttons. **⌘1–⌘9** on the Mac follow this order.
+- **Show or hide**: use the switch. Hiding only removes the sidebar row; panes stay open and terminals keep running. Opening a hidden entry shows it again.
+- **Restore Default Entries**: brings back built-in entries you hid or unpinned, in their original order. Entries you pinned stay pinned.
+
+These choices apply to this workspace only.
+
+### Dynamic entries
 
 Under **Settings → Sidebar**, **Dynamic Entry Order** sets how entries below the divider are ordered: **Groups by Recent Activity** (the default), **Entries by Recent Activity**, or **Custom Group Order** (move groups up or down yourself). You also choose how many closed dynamic entries appear. Entries currently open in a pane or popup, and files with unsaved changes, always appear and never count toward these limits. Entries with build errors or unreviewed agent changes fill the limited rows first.
 

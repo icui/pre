@@ -159,12 +159,11 @@ final class SwipeController: ObservableObject {
         weak var controller: SwipeController?
     }
 
-    /// Observed only by the sidebar's drag-reorder overlay so dragging a persistent entry never
+    /// Observed only by the sidebar's drop overlay so dragging a file or folder over it never
     /// rebuilds `WorkspaceWindow`, sidebar rows, `MainAreaTree`, or menu bar commands.
     @MainActor
-    final class ReorderState: ObservableObject {
-        @Published var draggedID: SmartEntry.ID?
-        /// Local Y coordinate inside `SidebarReorderOverlay` for the active insertion line.
+    final class SidebarDropState: ObservableObject {
+        /// Local Y coordinate inside `SidebarDropOverlay` for the active insertion line.
         @Published var indicatorLocalY: CGFloat?
         @Published var highlightsDynamic = false
     }
@@ -173,7 +172,7 @@ final class SwipeController: ObservableObject {
     let popupState = PopupState()
     let layoutState = LayoutState()
     let commandState = CommandState()
-    let reorderState = ReorderState()
+    let sidebarDropState = SidebarDropState()
 
     private var rowStates: [SmartEntry.ID: RowState] = [:]
     private var activeRowIDs: Set<SmartEntry.ID> = []
@@ -1267,79 +1266,49 @@ final class SwipeController: ObservableObject {
         }
     }
 
-    func beginRowDrag(entry: SmartEntry) {
+    func beginRowDrag() {
         cancelRevealedClose()
         clearAllSidebarHover()
         swallowingMomentum = false
         resetTracking()
-        reorderState.draggedID = entry.isPersistent ? entry.id : nil
-        reorderState.indicatorLocalY = nil
     }
 
     func endRowDrag() {
-        if reorderState.draggedID != nil { reorderState.draggedID = nil }
-        if reorderState.indicatorLocalY != nil { reorderState.indicatorLocalY = nil }
         refreshHoverAfterLayout()
     }
 
-    /// Resolves a persistent-entry drag pointer in `window` to an insertion slot and overlay-local Y.
-    func reorderTarget(
-        for draggedID: SmartEntry.ID,
+    /// Where a file or folder dropped at the pointer lands: at the end of the pinned section
+    /// (`localY` is its line in the overlay) or below the divider (`localY` is where that part starts).
+    /// Nil above the first row.
+    func sidebarDropPlace(
         at locationInWindow: CGPoint,
         in window: NSWindow,
         overlayView: NSView,
         visiblePersistentIDs: [SmartEntry.ID],
         firstDynamicID: SmartEntry.ID?
-    ) -> (slot: SidebarReorderTarget.Slot, localY: CGFloat, dynamic: Bool)? {
+    ) -> (localY: CGFloat, dynamic: Bool)? {
+        /// Reach above the first row, and below the last one when nothing follows it.
+        let edgeReach: CGFloat = 14
+        /// From a row's content to the edge of its selection pill.
+        let pillPadding: CGFloat = 6
         guard let content = window.contentView else { return nil }
+        if visiblePersistentIDs.isEmpty {
+            let dynamic = overlayView.convert(locationInWindow, from: nil).y > edgeReach
+            return (dynamic ? edgeReach : 2, dynamic)
+        }
         let frames = rowFrames
-        let rows: [SidebarReorderTarget.Row] = visiblePersistentIDs.compactMap { id in
-            guard let frame = frames[id] else { return nil }
-            return SidebarReorderTarget.Row(id: id, minY: Double(frame.minY), maxY: Double(frame.maxY))
-        }
-
-        let separatorY: Double?
-        if let firstDynamicID, let dynamicFrame = frames[firstDynamicID], let lastPersistent = rows.last {
-            separatorY = (lastPersistent.maxY + Double(dynamicFrame.minY)) / 2
-        } else {
-            separatorY = nil
-        }
-        let point = windowPoint(locationInWindow, in: window)
-        if visiblePersistentIDs.isEmpty, SmartEntry.isFileOrFolderID(draggedID) {
-            let y = overlayView.convert(locationInWindow, from: nil).y
-            let dynamic = y > SidebarReorderTarget.edgeReach
-            return (.init(beforeID: nil, lineY: point.y), dynamic ? SidebarReorderTarget.edgeReach : 2, dynamic)
-        }
-        let boundary = separatorY ?? rows.last.map { $0.maxY + SidebarReorderTarget.edgeReach }
-        if SmartEntry.isFileOrFolderID(draggedID), boundary.map({ point.y > $0 }) ?? true {
-            let y = boundary ?? 0
+        let rows = visiblePersistentIDs.compactMap { frames[$0] }
+        // The pinned rows are scrolled out of view.
+        guard let first = rows.first, let last = rows.last else { return (0, true) }
+        func localY(_ y: CGFloat) -> CGFloat {
             let contentY = content.isFlipped ? y : content.bounds.height - y
-            let localY = overlayView.convert(CGPoint(x: 0, y: contentY), from: content).y
-            return (.init(beforeID: nil, lineY: y), max(0, localY), true)
+            return overlayView.convert(CGPoint(x: 0, y: contentY), from: content).y
         }
-        guard let resolved = SidebarReorderTarget.resolve(
-            draggedID: draggedID,
-            rows: rows,
-            pointerY: Double(point.y),
-            separatorY: separatorY
-        ) else { return nil }
-
-        // If the bottom-most persistent rows are scrolled offscreen, dropping after the last
-        // visible persistent row inserts before the first offscreen persistent row rather than at end.
-        let beforeID: SmartEntry.ID?
-        if let resolvedBefore = resolved.beforeID {
-            beforeID = resolvedBefore
-        } else if let lastVisibleID = rows.last?.id,
-                  let idx = visiblePersistentIDs.firstIndex(of: lastVisibleID),
-                  idx + 1 < visiblePersistentIDs.count {
-            beforeID = visiblePersistentIDs[idx + 1]
-        } else {
-            beforeID = nil
-        }
-
-        let contentY = content.isFlipped ? CGFloat(resolved.lineY) : content.bounds.height - CGFloat(resolved.lineY)
-        let localY = overlayView.convert(CGPoint(x: 0, y: contentY), from: content).y
-        return (SidebarReorderTarget.Slot(beforeID: beforeID, lineY: resolved.lineY), localY, false)
+        let boundary = firstDynamicID.flatMap { frames[$0] }.map { (last.maxY + $0.minY) / 2 } ?? last.maxY + edgeReach
+        let y = windowPoint(locationInWindow, in: window).y
+        if y > boundary { return (max(0, localY(boundary)), true) }
+        guard y >= first.minY - edgeReach else { return nil }
+        return (localY(last.maxY + pillPadding), false)
     }
 
     /// Temporarily hides the popup stack and scrim so the user can see and drop onto the panes behind it.

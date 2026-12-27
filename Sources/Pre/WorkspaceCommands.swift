@@ -111,7 +111,6 @@ struct ViewCommands: Commands {
             }
             .commandShortcut(.togglePin, window?.commands ?? CommandRegistry())
             .disabled(!canToggle)
-            windowCommandButton(.restoreDefaultEntries, window)
             Divider()
             Menu("Entry") {
                 contextButtons([.openEntry, .peekEntry], window)

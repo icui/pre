@@ -16,6 +16,9 @@ public enum ContextMenuLabels {
         return entry.isPersistent ? "Hide" : "Close"
     }
 
+    /// Opens Settings › Sidebar at the pinned entries.
+    public static let editPinnedEntries = "Edit Pinned Entries…"
+
     public static func sidebarPinTitle(isPersistent: Bool) -> String {
         isPersistent ? "Unpin from Sidebar" : "Pin in Sidebar"
     }

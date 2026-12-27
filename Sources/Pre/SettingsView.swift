@@ -204,7 +204,7 @@ private struct SettingsContent: View {
         }
         return [
             category(.general, hasProblem: !allProblems.isEmpty),
-            category(.sidebar),
+            category(.sidebar, keywords: window.mainFolder == nil ? [] : PinnedEntriesSection.keywords),
             category(.editor),
             category(.keyboard) { query in
                 let registry = CommandRegistry(overrides: settings.globalLayer.values["commands.keybindings"])
@@ -238,7 +238,13 @@ private struct SettingsContent: View {
     private func sections(for category: SettingsCategoryID, _ context: SettingsEditContext) -> some View {
         switch category {
         case .general: generalSections(context)
-        case .sidebar: SidebarSettingsSections(context: context)
+        case .sidebar:
+            if window.mainFolder != nil, context.query.matches(keywords: PinnedEntriesSection.keywords) {
+                PinnedEntriesSection(entries: window.pinnedEntries, hidden: window.sidebarClose.hidden,
+                                     canRestore: window.canRestoreDefaultEntries, setVisible: window.setPinnedEntry,
+                                     move: window.movePinnedEntry, restore: window.restoreDefaultEntries)
+            }
+            SidebarSettingsSections(context: context)
         case .editor: editorSections(context)
         case .keyboard: keyboardSections(context)
         case .environment: environmentSections(context)

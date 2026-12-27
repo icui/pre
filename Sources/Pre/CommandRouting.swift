@@ -51,7 +51,6 @@ extension WorkspaceWindowModel {
             return mainFolder != nil
         case .clearTerminal, .clearTerminalScrollback: return terminalFocused ?? (focusedTerminal != nil)
         case .compare: return comparisonEntry != nil
-        case .restoreDefaultEntries: return canRestoreDefaultEntries
         case .expandPopup: return area.popup != nil
         case .close: return area.popup != nil || layout.focusedPane.map { !layout.isBlank($0) || layout.slots.count > 1 } == true
         case .closeSplit: return layout.focusedPane != nil && layout.slots.count > 1
@@ -267,7 +266,6 @@ extension WorkspaceWindowModel {
         case .previousCursorPosition: guard canGoToPreviousCursorPosition else { return false }; goToPreviousCursorPosition()
         case .nextCursorPosition: guard canGoToNextCursorPosition else { return false }; goToNextCursorPosition()
         case .home: showHome(asPopup: asPopup)
-        case .restoreDefaultEntries: restoreDefaultEntries()
         case .unifiedInput: inputFocusRequest += 1
         case .goToLine: guard buffer != nil else { return false }; beginGoToLine()
         case .findInFiles: showFindInFiles(asPopup: asPopup)

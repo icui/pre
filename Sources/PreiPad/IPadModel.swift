@@ -445,7 +445,11 @@ final class IPadModel: ObservableObject {
 
     /// Settings › Hosts, where a new host's key is trusted and this iPad's key copied.
     func showHosts() {
-        settingsNavigation.show(.hosts)
+        showSettings(.hosts)
+    }
+
+    func showSettings(_ category: SettingsCategoryID) {
+        settingsNavigation.show(category)
         // `open` would expand a popup that is already showing Settings.
         if !area.shownEntries.contains(SmartEntry.settingsID) || area.popup.map({ $0.entry != SmartEntry.settingsID }) == true {
             perform(.settings)
@@ -626,6 +630,7 @@ final class IPadModel: ObservableObject {
     func togglePin(_ entry: SmartEntry) {
         guard canTogglePin(entry) else { return }
         pins.toggle(entry.id, defaultPersistent: self.entry(id: entry.id)?.isPersistent ?? false)
+        sidebarClose.unhide(entry.id)
     }
 
     func copyToPasteboard(_ text: String) {
@@ -1124,7 +1129,7 @@ final class IPadModel: ObservableObject {
     /// Window commands the iPad offers, with the Mac's titles and shortcuts.
     static let menuCommands: [EditorCommand] = [
         .home, .save, .togglePreview, .close, .closeSplit, .expandPopup, .splitRight, .splitLeft, .splitAbove, .splitBelow,
-        .resetSplitSizes, .newChat, .newTerminalWithOptions, .findInFiles, .nextUnread, .restoreDefaultEntries, .settings, .userGuide
+        .resetSplitSizes, .newChat, .newTerminalWithOptions, .findInFiles, .nextUnread, .settings, .userGuide
     ]
 
     func available(_ command: EditorCommand) -> Bool {
@@ -1142,7 +1147,6 @@ final class IPadModel: ObservableObject {
         case .resetSplitSizes: return !layout.splitFractions.isEmpty
         case .newChat, .newTerminalWithOptions, .findInFiles: return workspace != nil
         case .nextUnread: return nextUnreadEntry != nil
-        case .restoreDefaultEntries: return canRestoreDefaultEntries
         default: return false
         }
     }
@@ -1172,7 +1176,6 @@ final class IPadModel: ObservableObject {
         case .findInFiles: open(.find())
         case .settings: open(.settings())
         case .nextUnread: if let nextUnreadEntry { open(nextUnreadEntry) }
-        case .restoreDefaultEntries: restoreDefaultEntries()
         case .userGuide:
             guide.filter = ""
             open(.userGuide)
@@ -1199,6 +1202,8 @@ final class IPadModel: ObservableObject {
         var recent: [String]
         var pinned: [String]
         var unpinned: [String]
+        /// Nil until the person moves a pinned entry.
+        var persistentOrder: [String]?
         var hidden: [String]
         var unread: [String]
         var selectedTask: String?
@@ -1240,7 +1245,8 @@ final class IPadModel: ObservableObject {
                 sidebarActivity.record(entry.id)
             }
         }
-        pins = SidebarPins(pinned: stored.pinned.filter { MainAreaStore.exists($0) }, unpinned: Set(stored.unpinned))
+        pins = SidebarPins(pinned: stored.pinned.filter { MainAreaStore.exists($0) }, unpinned: Set(stored.unpinned),
+                           order: (stored.persistentOrder ?? []).filter { MainAreaStore.exists($0) })
         sidebarClose = SidebarClose(hidden: Set(stored.hidden.filter { MainAreaStore.exists($0) }))
         unreadEntries = stored.unread.filter { restored.index(of: $0) != nil }
         recent = restored
@@ -1296,7 +1302,8 @@ final class IPadModel: ObservableObject {
         guard !isRestoring, let id = selectedProject, folder != nil else { return }
         guard let root = workspace.map({ FileNode.canonical($0.root).path }) else { return }
         let stored = StoredLayout(root: root, area: area, recent: recent.entries.map(\.id), pinned: pins.pinned,
-                                  unpinned: pins.unpinned.sorted(), hidden: sidebarClose.hidden.sorted(), unread: unreadEntries, selectedTask: selectedTaskLabel)
+                                  unpinned: pins.unpinned.sorted(), persistentOrder: pins.order.isEmpty ? nil : pins.order,
+                                  hidden: sidebarClose.hidden.sorted(), unread: unreadEntries, selectedTask: selectedTaskLabel)
         let encoder = JSONEncoder()
         encoder.outputFormatting = .withoutEscapingSlashes
         do {

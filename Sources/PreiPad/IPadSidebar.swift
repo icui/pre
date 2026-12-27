@@ -10,10 +10,43 @@ extension IPadModel {
 
     /// Without the row limits, for the command palette and Next Unread.
     func sidebarList(limitVisibleRows: Bool = true) -> SidebarList {
-        guard let mainEntry else {
-            let entries = [.home(pinned: true)] + recent.entries.filter { $0.kind != .home }
-            return SidebarList(entries: pins.apply(to: entries), close: sidebarClose)
+        var list = SidebarList(entries: pins.apply(to: unorderedEntries), close: sidebarClose)
+        guard workspace != nil else { return list }
+        let mode = DynamicSidebarMode(rawValue: settings.string(for: .sidebarOrder)) ?? .groups
+        let ranking = rankingRequest(for: list.recent, mode: mode)
+        let ranked = CuratedSidebarRanker.rank(ranking)
+        rankingReasons = ranked.reasons
+        let unsaved = Set(ranking.candidates.filter(\.isUnsaved).map(\.id))
+        list.setRecent(sidebarActivity.sorted(
+            list.recent, mode: mode, custom: settings.stringArray(for: .sidebarGroupOrder), heldOrder: heldSidebarOrder,
+            limits: limitVisibleRows ? sidebarRowLimits : [:], preferredOrder: ranked.orderedIDs,
+            openIDs: area.shownEntries, unlimitedIDs: unsaved.union(unreadEntries),
+            priorityIDs: Set(ranking.candidates.filter { $0.buildErrorCount > 0 }.map(\.id))))
+        return list
+    }
+
+    /// The pinned entries Settings › Sidebar lists, hidden ones included, in sidebar order.
+    var pinnedEntries: [SmartEntry] { pins.apply(to: unorderedEntries).filter(\.isPersistent) }
+
+    /// Shows or hides a pinned entry's row. Its pane, terminal or chat stays as it is.
+    func setPinnedEntry(_ entry: SmartEntry, visible: Bool) {
+        withAnimation(reduceMotion ? nil : Motion.spring) {
+            if visible { sidebarClose.unhide(entry.id) } else { sidebarClose.hide(entry.id) }
         }
+    }
+
+    func movePinnedEntry(_ id: SmartEntry.ID, before target: SmartEntry.ID?) {
+        withAnimation(reduceMotion ? nil : Motion.spring) {
+            _ = pins.reorderPersistent(id, before: target, in: pinnedEntries.map(\.id))
+        }
+    }
+
+    /// Opens Settings at the pinned entries.
+    func showPinnedEntrySettings() { showSettings(.sidebar) }
+
+    /// Every entry the sidebar can list, before pins, closes and ranking.
+    private var unorderedEntries: [SmartEntry] {
+        guard let mainEntry else { return [.home(pinned: true)] + recent.entries.filter { $0.kind != .home } }
         var entries = [mainEntry]
         if let git {
             entries.append(git.changes(remoteCount: remoteChangeCount))
@@ -32,19 +65,7 @@ extension IPadModel {
             return entry
         }
         entries += commits + opened.filter { $0.kind == .commit }
-
-        var list = SidebarList(entries: pins.apply(to: entries), close: sidebarClose)
-        let mode = DynamicSidebarMode(rawValue: settings.string(for: .sidebarOrder)) ?? .groups
-        let ranking = rankingRequest(for: list.recent, mode: mode)
-        let ranked = CuratedSidebarRanker.rank(ranking)
-        rankingReasons = ranked.reasons
-        let unsaved = Set(ranking.candidates.filter(\.isUnsaved).map(\.id))
-        list.setRecent(sidebarActivity.sorted(
-            list.recent, mode: mode, custom: settings.stringArray(for: .sidebarGroupOrder), heldOrder: heldSidebarOrder,
-            limits: limitVisibleRows ? sidebarRowLimits : [:], preferredOrder: ranked.orderedIDs,
-            openIDs: area.shownEntries, unlimitedIDs: unsaved.union(unreadEntries),
-            priorityIDs: Set(ranking.candidates.filter { $0.buildErrorCount > 0 }.map(\.id))))
-        return list
+        return entries
     }
 
     private var sidebarRowLimits: [DynamicSidebarGroup: Int] {

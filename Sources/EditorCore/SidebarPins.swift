@@ -12,7 +12,7 @@ public struct SidebarPins: Equatable, Sendable {
     public private(set) var pinned: [SmartEntry.ID]
     /// Default-persistent entry IDs explicitly unpinned by the user.
     public private(set) var unpinned: Set<SmartEntry.ID>
-    /// User-sorted persistent entry IDs. Empty until the user drags or moves a persistent item.
+    /// User-sorted persistent entry IDs. Empty until the user moves one in Settings › Sidebar.
     public private(set) var order: [SmartEntry.ID]
 
     public init(pinned: [SmartEntry.ID] = [], unpinned: Set<SmartEntry.ID> = [], order: [SmartEntry.ID] = []) {
@@ -154,7 +154,7 @@ public struct SidebarPins: Equatable, Sendable {
         }
     }
 
-    /// Go › Restore Default Entries: built-in persistent entries the user unpinned become
+    /// Settings › Sidebar › Restore Default Entries: built-in persistent entries the user unpinned become
     /// persistent again and the persistent section returns to its default order. Entries the
     /// user pinned stay pinned, after the built-in ones in pin order.
     public mutating func resetToDefaults() {
@@ -222,81 +222,5 @@ public struct SidebarPins: Equatable, Sendable {
             orderedPersistent.append(entry)
         }
         return orderedPersistent + dynamic
-    }
-}
-
-/// Geometry helper that maps a vertical drag pointer position over the sidebar's persistent rows
-/// to an insertion slot and indicator line Y coordinate (top-left window coordinates).
-public enum SidebarReorderTarget {
-    public struct Row: Equatable, Sendable {
-        public let id: SmartEntry.ID
-        public let minY: Double
-        public let maxY: Double
-
-        public init(id: SmartEntry.ID, minY: Double, maxY: Double) {
-            self.id = id
-            self.minY = minY
-            self.maxY = maxY
-        }
-
-        public var midY: Double { (minY + maxY) / 2 }
-    }
-
-    public struct Slot: Equatable, Sendable {
-        /// Insert before this visible persistent entry ID, or at the end when `nil`.
-        public let beforeID: SmartEntry.ID?
-        /// Window-space Y coordinate for the horizontal insertion indicator line.
-        public let lineY: Double
-
-        public init(beforeID: SmartEntry.ID?, lineY: Double) {
-            self.beforeID = beforeID
-            self.lineY = lineY
-        }
-    }
-
-    /// Vertical padding from a row's content box to the outer edge of its 32 pt selection pill.
-    public static let rowPillVerticalPad: Double = 6
-    /// Extra reach above the first row and below the last row (when no dynamic section follows).
-    public static let edgeReach: Double = 14
-
-    /// Computes the drop slot when dragging `draggedID` over visible persistent `rows` (sorted
-    /// top to bottom). Returns `nil` when no persistent rows are visible, when the
-    /// pointer is outside the persistent drop zone (e.g., past `separatorY` into the dynamic
-    /// section), or when dropping would leave `draggedID` in its current position.
-    public static func resolve(
-        draggedID: SmartEntry.ID,
-        rows: [Row],
-        pointerY: Double,
-        separatorY: Double? = nil
-    ) -> Slot? {
-        guard let first = rows.first, let last = rows.last else { return nil }
-        let topBound = first.minY - edgeReach
-        let bottomBound = separatorY ?? (last.maxY + edgeReach)
-        guard pointerY >= topBound, pointerY <= bottomBound else { return nil }
-
-        var slotIndex = rows.count
-        for (index, row) in rows.enumerated() where pointerY < row.midY {
-            slotIndex = index
-            break
-        }
-
-        if let dragIndex = rows.firstIndex(where: { $0.id == draggedID }),
-           slotIndex == dragIndex || slotIndex == dragIndex + 1 {
-            return nil
-        }
-
-        let lineY: Double
-        let beforeID: SmartEntry.ID?
-        if slotIndex == 0 {
-            lineY = first.minY - rowPillVerticalPad
-            beforeID = first.id
-        } else if slotIndex == rows.count {
-            lineY = last.maxY + rowPillVerticalPad
-            beforeID = nil
-        } else {
-            lineY = (rows[slotIndex - 1].maxY + rows[slotIndex].minY) / 2
-            beforeID = rows[slotIndex].id
-        }
-        return Slot(beforeID: beforeID, lineY: lineY)
     }
 }

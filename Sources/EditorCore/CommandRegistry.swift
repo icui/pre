@@ -4,7 +4,7 @@ import Foundation
 public enum EditorCommand: String, CaseIterable, Sendable {
     case settings, userGuide, openItem, openFolder, addReference, save, saveAll, closeWindow, expandPopup
     case newFile, newFolder, renameFile, duplicateFile, moveToTrash, openContainingFolder, revealInFinder
-    case compare, previousCursorPosition, nextCursorPosition, previousPrompt, nextPrompt, home, showHistory, nextUnread, unifiedInput, goToLine, restoreDefaultEntries, find, findAndReplace, findInFiles, findNext, findPrevious, findSelection
+    case compare, previousCursorPosition, nextCursorPosition, previousPrompt, nextPrompt, home, showHistory, nextUnread, unifiedInput, goToLine, find, findAndReplace, findInFiles, findNext, findPrevious, findSelection
     case close, closeSplit, closeOtherPanes, reopenClosedPane, undo, redo, pasteAndMatchStyle, toggleComment, indent, outdent, toggleWordWrap, togglePreview
     case zoomIn, zoomOut, resetZoom
     case togglePin, openRight, openLeft, openAbove, openBelow, closeEntry
@@ -48,7 +48,6 @@ public enum EditorCommand: String, CaseIterable, Sendable {
         case .nextUnread: ("Next Unread", "Go", "cmd+opt+u")
         case .unifiedInput: ("Command Bar", "Go", "cmd+l")
         case .goToLine: ("Go to Line…", "Go", nil)
-        case .restoreDefaultEntries: ("Restore Default Entries", "View", nil)
         case .find: ("Find in Page…", "Edit", "cmd+f")
         case .findAndReplace: ("Find and Replace…", "Edit", "cmd+opt+f")
         case .findInFiles: ("Find in Files…", "Edit", "cmd+shift+f")

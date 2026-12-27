@@ -1342,6 +1342,7 @@ final class WorkspaceWindowModel: ObservableObject {
         let defaultPersistent = rawEntry(id: entry.id)?.isPersistent ?? false
         withAnimation(Motion.spring) {
             sidebarPins.toggle(entry.id, defaultPersistent: defaultPersistent)
+            sidebarClose.unhide(entry.id)
         }
     }
 
@@ -1350,7 +1351,23 @@ final class WorkspaceWindowModel: ObservableObject {
         sidebarClose.hidden.filter { rawEntry(id: $0)?.isPersistent == true }
     }
 
-    /// View › Restore Default Entries is available while a built-in persistent entry is hidden
+    /// The pinned entries Settings › Sidebar lists, hidden ones included, in sidebar order.
+    var pinnedEntries: [SmartEntry] { persistentEntries.filter(\.isPersistent) }
+
+    /// Shows or hides a pinned entry's row. Its pane, terminal or chat stays as it is.
+    func setPinnedEntry(_ entry: SmartEntry, visible: Bool) {
+        withAnimation(Motion.spring) {
+            if visible { sidebarClose.unhide(entry.id) } else { sidebarClose.hide(entry.id) }
+        }
+    }
+
+    /// Opens Settings at the pinned entries.
+    func showPinnedEntrySettings() {
+        settingsViewState.show(.sidebar)
+        showSettings()
+    }
+
+    /// Restore Default Entries is available while a built-in persistent entry is hidden
     /// or unpinned, or the persistent section has a custom order.
     var canRestoreDefaultEntries: Bool {
         !sidebarPins.unpinned.isEmpty || !sidebarPins.order.isEmpty || !hiddenDefaultEntryIDs.isEmpty
@@ -1366,15 +1383,10 @@ final class WorkspaceWindowModel: ObservableObject {
         }
     }
 
-    @discardableResult
-    func reorderPersistent(_ draggedID: SmartEntry.ID, before targetID: SmartEntry.ID?,
-                           in allPersistentIDs: [SmartEntry.ID]) -> Bool {
-        var updated = sidebarPins
-        guard updated.reorderPersistent(draggedID, before: targetID, in: allPersistentIDs) else { return false }
+    func movePinnedEntry(_ id: SmartEntry.ID, before target: SmartEntry.ID?) {
         withAnimation(Motion.spring) {
-            sidebarPins = updated
+            _ = sidebarPins.reorderPersistent(id, before: target, in: pinnedEntries.map(\.id))
         }
-        return true
     }
 
     /// Any entry the sidebar can show, for the views and drops that name one by ID.
@@ -1549,16 +1561,14 @@ final class WorkspaceWindowModel: ObservableObject {
         return self.entry(id: entry.id)
     }
 
-    func dropFileOrFolderInSidebar(_ id: SmartEntry.ID, before target: SmartEntry.ID?, dynamic: Bool) {
+    /// A file or folder dropped on the sidebar: pinned after the other pinned entries, or first below the divider.
+    func dropFileOrFolderInSidebar(_ id: SmartEntry.ID, dynamic: Bool) {
         guard let entry = droppedFileOrFolder(id: id) else { return }
         openInBackground(EntryDragPointer.PointerView.takeBackgroundURLs())
         if dynamic == entry.isPersistent { togglePin(entry) }
         if dynamic {
             sidebarActivity.recordDrop(id)
             if let order = heldSidebarOrder { heldSidebarOrder = [id] + order.filter { $0 != id } }
-        } else {
-            let ids = sidebarList(source: SidebarSource.workspace).persistent.map(\.id)
-            reorderPersistent(id, before: target, in: ids)
         }
         saveArea()
     }

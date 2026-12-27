@@ -1,6 +1,6 @@
 # Driving and capturing the app from scripts
 
-- Agents drive only **Pre Dev** (`build/Pre Dev.app`, process `Pre Dev`, bundle ID `dev.ccui.pre.dev`), never the human's installed Pre, which may be hosting the agent's own chat. The two have separate process names, defaults and Application Support folders, so they run side by side. Quit Pre Dev with `osascript -e 'tell application id "dev.ccui.pre.dev" to quit'`. `quit` returns before the process exits: wait with `while pgrep -x "Pre Dev" >/dev/null; do sleep 0.3; done` before rebuilding and `open`, or `open` reactivates the old binary and you test stale code. The capture and pointer scripts find the window owned by `Pre Dev`.
+- Agents drive only **Pre Dev** (`build/Pre Dev.app`, process `Pre Dev`, bundle ID `dev.ccui.pre.dev`), never the human's installed Pre, which may be hosting the agent's own chat. The two have separate process names, defaults and Application Support folders, so they run side by side. Quit only your own copy, by path, as `AGENTS.md` describes, and make sure it has exited before rebuilding and `open`, or `open` reactivates the old binary and you test stale code. The capture and pointer scripts find the window owned by `Pre Dev`.
 - Seeing the UI: `scripts/capture-window.sh [out.png] [x,y,w,h]` captures Pre Dev's frontmost window directly with `screencapture -o -x -l` (even if occluded; needs Screen Recording for the terminal) and crops to the optional window-point rectangle (top-left origin, ints or floats). `swift scripts/scroll-sidebar.swift <lines>` posts scroll-wheel events over the sidebar (needs Accessibility). Both worked from this Mac's terminal on 2026-11-21.
 - Driving the UI: `swift scripts/pointer.swift move|click x y` (window-relative points) and `osascript -e 'tell application "System Events" to keystroke …'` both work from this terminal.
 - The box's field is readable with System Events: `text field 1 of group 1 of group 1 of window 1` gives `value` and `focused`. `osascript` prints only the last statement's result, so query each step in its own call.
@@ -27,6 +27,28 @@
 - `swift scripts/ax-press.swift` lists the front window's buttons by title or accessibility label (with `(disabled)`), and `swift scripts/ax-press.swift "<label>"` presses one. Unlike `entire contents`, it does find buttons in SwiftUI `List` rows that have an `accessibilityLabel` (Fetch, Pull, Push, Mark Resolved f.txt). `swift scripts/ax-menu.swift "<item>" "<menu label>"` opens a menu button other than the first one (for example `"Commit options"`).
 - **Avoid rapid `screencapture` bursts**: calling `screencapture -x` back-to-back in a loop (especially writing into `/tmp`) trips Palo Alto Cortex XDR (`pmd`), which `SIGKILL`s the host IDE/terminal process tree (observed killing Zed twice on 2026-11-23). Take at most single spaced `scripts/capture-window.sh build/screenshots/...` captures when needed, or record once with `screencapture -v` for animations, and verify interactive state through AX / debug logs rather than rapid pixel-capture loops.
 - To confirm an AFM3 call happened (intent preview, Find in Files proposal, sidebar extras), look for `Sending execute` lines from process `Pre Dev` under subsystem `com.apple.modelmanager` in `/usr/bin/log show`; `-PreIntelligenceDebug` uses `NSLog`, which doesn't reach it.
+
+## Without UI access
+
+When `swift scripts/ui-access.swift` prints `false`, check through a temporary in-app probe (worked 2026-12-26). It covers state, saving and layout, not clicks, drags or gestures.
+
+1. Copy the source file aside, then add a `Task { @MainActor in … }` that waits for the workspace to open, calls the same model functions as the controls, and writes the state after each step to a file. On the Mac, put it in `WorkspaceWindow`'s `.onAppear` (the one that opens `folder`), sleep about 7 s and return unless `model.mainFolder != nil`. Mark nested helper functions `@MainActor`, or the build fails.
+2. For a picture, the app draws itself: `bitmapImageRepForCachingDisplay(in:)` and `cacheDisplay(in:to:)` on `model.window?.contentView`, saved as PNG. The sidebar comes out blank, so check it from the logged state.
+3. Build, then run a separate copy, so other Pre Dev copies and their data stay untouched. Change `CFBundleName` too: it names the Application Support folder.
+
+   ```sh
+   R=/tmp/pre-probe; A=$R/PreProbe.app; mkdir -p $R/ws; echo '{}' > $R/settings.json
+   cp -R "build/Pre Dev.app" $A
+   plutil -replace CFBundleIdentifier -string dev.ccui.pre.probe $A/Contents/Info.plist
+   plutil -replace CFBundleName -string PreProbe $A/Contents/Info.plist
+   codesign --force -s - $A
+   open -n $A --args -PreAgentFixturesOnly YES -PreSettingsPath $R/settings.json
+   sleep 2; open -a $A $R/ws
+   pkill -f $R/PreProbe.app/Contents/MacOS   # when done
+   ```
+
+4. On iPad, put the probe beside `PreiPadHosts` in `PreiPadApp.swift`, behind a launch argument, and `print` then `fflush(stdout)`. `scripts/launch-ipad-sim.sh` installs and launches; to read the output, launch with `simctl launch --terminate-running-process --stdout=/tmp/probe.txt`, which writes inside the simulator (`~/Library/Developer/CoreSimulator/Devices/<udid>/data/tmp/probe.txt`). `scripts/capture-ipad-sim.sh` takes the picture.
+5. Restore the source files, rebuild, and delete `/tmp/pre-probe`, `~/Library/Application Support/PreProbe` and the `dev.ccui.pre.probe` defaults.
 
 ## Context menus
 

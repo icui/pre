@@ -53,11 +53,6 @@ struct MainAreaView: View {
                     if model.workspace != nil {
                         Button("Find in Files…", systemImage: "magnifyingglass") { model.perform(.findInFiles) }
                     }
-                    if model.available(.restoreDefaultEntries) {
-                        Button(EditorCommand.restoreDefaultEntries.descriptor.title, systemImage: "sidebar.left") {
-                            model.perform(.restoreDefaultEntries)
-                        }
-                    }
                     Button("Settings…", systemImage: "gearshape") { model.perform(.settings) }
                     Button("Pre Help", systemImage: "book") { model.perform(.userGuide) }
                 } label: {

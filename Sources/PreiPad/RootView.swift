@@ -390,6 +390,9 @@ private struct SidebarEntryRow: View {
             // One the person pinned has only Unpin, above.
             let canClose = model.canTogglePin(decorated) && !model.keepsInSidebar(decorated)
             if canClose { Divider() }
+            if decorated.isPersistent, model.workspace != nil {
+                Button(ContextMenuLabels.editPinnedEntries, systemImage: "list.bullet") { model.showPinnedEntrySettings() }
+            }
             if let chat = model.chats.session(entry.id), chat.isRunning {
                 Button("Stop", systemImage: "stop.fill") { model.stopChat(entry.id) }
             }

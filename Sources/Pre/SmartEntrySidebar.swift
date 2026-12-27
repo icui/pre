@@ -30,7 +30,6 @@ struct SmartEntrySidebar: View {
         let selectedID = window.area.popup?.entry ?? window.selection
         let visiblePersistent = list.visiblePersistent
         let visiblePersistentIDs = visiblePersistent.map(\.id)
-        let allPersistentIDs = list.persistent.map(\.id)
         let lastPersistentID = visiblePersistentIDs.last
         let firstRecentID = list.recent.first?.id
         let _ = lineGeometry.line.syncEdges(upperID: lastPersistentID, lowerID: firstRecentID)
@@ -92,18 +91,13 @@ struct SmartEntrySidebar: View {
                     .allowsHitTesting(false)
                 SidebarHoverTracker(swipe: swipe)
                     .allowsHitTesting(false)
-                SidebarReorderOverlay(
+                SidebarDropOverlay(
                     swipe: swipe,
-                    reorderState: swipe.reorderState,
+                    dropState: swipe.sidebarDropState,
                     visiblePersistentIDs: visiblePersistentIDs,
-                    firstDynamicID: firstRecentID
-                ) { draggedID, beforeID, dynamic in
-                    if SmartEntry.isFileOrFolderID(draggedID) {
-                        window.dropFileOrFolderInSidebar(draggedID, before: beforeID, dynamic: dynamic)
-                        return
-                    }
-                    window.reorderPersistent(draggedID, before: beforeID, in: allPersistentIDs)
-                }
+                    firstDynamicID: firstRecentID,
+                    onDrop: window.dropFileOrFolderInSidebar
+                )
                 if !visiblePersistent.isEmpty, !list.recent.isEmpty {
                     SeparatorLineOverlay(line: lineGeometry.line)
                 }
@@ -204,15 +198,15 @@ private struct SidebarHoverTracker: NSViewRepresentable {
     }
 }
 
-/// Accepts drag-to-sort drops over the sidebar's persistent section and draws a native-style
-/// accent insertion indicator. Inert (`hitTest` returns `nil`) unless a file, folder, or persistent sidebar row
-/// is actively being dragged, so clicks, hovers, swipes, and main-area drops stay untouched.
-private struct SidebarReorderOverlay: View {
+/// Accepts files and folders dragged from this window's panes and popups (not from sidebar rows): a drop in the pinned section pins one at its
+/// end, and a drop below the divider puts it first there. Inert (`hitTest` returns `nil`) unless one
+/// is being dragged, so clicks, hovers, swipes, and main-area drops stay untouched.
+private struct SidebarDropOverlay: View {
     let swipe: SwipeController
-    @ObservedObject var reorderState: SwipeController.ReorderState
+    @ObservedObject var dropState: SwipeController.SidebarDropState
     let visiblePersistentIDs: [SmartEntry.ID]
     let firstDynamicID: SmartEntry.ID?
-    let onReorder: (SmartEntry.ID, SmartEntry.ID?, Bool) -> Void
+    let onDrop: (SmartEntry.ID, Bool) -> Void
 
     var body: some View {
         ZStack {
@@ -220,11 +214,11 @@ private struct SidebarReorderOverlay: View {
                 swipe: swipe,
                 visiblePersistentIDs: visiblePersistentIDs,
                 firstDynamicID: firstDynamicID,
-                onReorder: onReorder
+                onDrop: onDrop
             )
             GeometryReader { proxy in
-                if let y = reorderState.indicatorLocalY, y >= 0, y <= proxy.size.height {
-                    if reorderState.highlightsDynamic {
+                if let y = dropState.indicatorLocalY, y >= 0, y <= proxy.size.height {
+                    if dropState.highlightsDynamic {
                         Rectangle().fill(Color.accentColor.opacity(0.12))
                             .frame(height: proxy.size.height - y)
                             .offset(y: y)
@@ -250,19 +244,15 @@ private struct SidebarReorderOverlay: View {
         let swipe: SwipeController
         let visiblePersistentIDs: [SmartEntry.ID]
         let firstDynamicID: SmartEntry.ID?
-        let onReorder: (SmartEntry.ID, SmartEntry.ID?, Bool) -> Void
+        let onDrop: (SmartEntry.ID, Bool) -> Void
 
-        func makeNSView(context: Context) -> DropView {
-            let view = DropView()
-            view.swipe = swipe
-            return view
-        }
+        func makeNSView(context: Context) -> DropView { DropView() }
 
         func updateNSView(_ view: DropView, context: Context) {
             view.swipe = swipe
             view.visiblePersistentIDs = visiblePersistentIDs
             view.firstDynamicID = firstDynamicID
-            view.onReorder = onReorder
+            view.onDrop = onDrop
         }
     }
 
@@ -270,7 +260,7 @@ private struct SidebarReorderOverlay: View {
         weak var swipe: SwipeController?
         var visiblePersistentIDs: [SmartEntry.ID] = []
         var firstDynamicID: SmartEntry.ID?
-        var onReorder: ((SmartEntry.ID, SmartEntry.ID?, Bool) -> Void)?
+        var onDrop: ((SmartEntry.ID, Bool) -> Void)?
 
         override var isFlipped: Bool { true }
 
@@ -281,77 +271,48 @@ private struct SidebarReorderOverlay: View {
 
         required init?(coder: NSCoder) { nil }
 
-        override func hitTest(_ point: NSPoint) -> NSView? {
-            guard EntryDragPointer.PointerView.fileOrFolderDragWindow === window && window != nil || swipe?.reorderState.draggedID != nil else { return nil }
-            return super.hitTest(point)
+        private var isDragInWindow: Bool {
+            window != nil && EntryDragPointer.PointerView.fileOrFolderDragWindow === window
         }
 
-        private func draggedID(from sender: any NSDraggingInfo) -> SmartEntry.ID? {
-            guard let data = sender.draggingPasteboard.data(forType: .init(UTType.preSmartEntry.identifier)),
-                  let id = String(data: data, encoding: .utf8) else { return nil }
-            if SmartEntry.isFileOrFolderID(id), EntryDragPointer.PointerView.fileOrFolderDragWindow === window { return id }
-            return swipe?.reorderState.draggedID == id ? id : nil
+        override func hitTest(_ point: NSPoint) -> NSView? {
+            isDragInWindow ? super.hitTest(point) : nil
+        }
+
+        /// The dragged entry and where it would land; nil over the pinned section for one that is already there.
+        private func target(for sender: any NSDraggingInfo) -> (id: SmartEntry.ID, localY: CGFloat, dynamic: Bool)? {
+            guard isDragInWindow, let swipe, let window,
+                  let data = sender.draggingPasteboard.data(forType: .init(UTType.preSmartEntry.identifier)),
+                  let id = String(data: data, encoding: .utf8), SmartEntry.isFileOrFolderID(id) else { return nil }
+            let place = swipe.sidebarDropPlace(at: sender.draggingLocation, in: window, overlayView: self,
+                                               visiblePersistentIDs: visiblePersistentIDs, firstDynamicID: firstDynamicID)
+            guard let place, place.dynamic || !visiblePersistentIDs.contains(id) else { return nil }
+            return (id, place.localY, place.dynamic)
+        }
+
+        private func clearIndicator() {
+            if swipe?.sidebarDropState.indicatorLocalY != nil { swipe?.sidebarDropState.indicatorLocalY = nil }
         }
 
         private func updateIndicator(for sender: any NSDraggingInfo) -> NSDragOperation {
-            guard let swipe, let window, let draggedID = draggedID(from: sender),
-                  let resolved = swipe.reorderTarget(
-                      for: draggedID,
-                      at: sender.draggingLocation,
-                      in: window,
-                      overlayView: self,
-                      visiblePersistentIDs: visiblePersistentIDs,
-                      firstDynamicID: firstDynamicID
-                  )
-            else {
-                if swipe?.reorderState.indicatorLocalY != nil { swipe?.reorderState.indicatorLocalY = nil }
+            guard let state = swipe?.sidebarDropState, let target = target(for: sender) else {
+                clearIndicator()
                 return []
             }
-            if swipe.reorderState.highlightsDynamic != resolved.dynamic {
-                swipe.reorderState.highlightsDynamic = resolved.dynamic
-            }
-            if swipe.reorderState.indicatorLocalY != resolved.localY {
-                swipe.reorderState.indicatorLocalY = resolved.localY
-            }
-            return SmartEntry.isFileOrFolderID(draggedID) ? .copy : .move
+            if state.highlightsDynamic != target.dynamic { state.highlightsDynamic = target.dynamic }
+            if state.indicatorLocalY != target.localY { state.indicatorLocalY = target.localY }
+            return .copy
         }
 
-        override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
-            updateIndicator(for: sender)
-        }
-
-        override func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation {
-            updateIndicator(for: sender)
-        }
-
-        override func draggingExited(_ sender: (any NSDraggingInfo)?) {
-            if swipe?.reorderState.indicatorLocalY != nil { swipe?.reorderState.indicatorLocalY = nil }
-        }
-
-        override func draggingEnded(_ sender: any NSDraggingInfo) {
-            if swipe?.reorderState.indicatorLocalY != nil { swipe?.reorderState.indicatorLocalY = nil }
-        }
+        override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation { updateIndicator(for: sender) }
+        override func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation { updateIndicator(for: sender) }
+        override func draggingExited(_ sender: (any NSDraggingInfo)?) { clearIndicator() }
+        override func draggingEnded(_ sender: any NSDraggingInfo) { clearIndicator() }
 
         override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
-            guard let swipe, let window, let draggedID = draggedID(from: sender),
-                  let resolved = swipe.reorderTarget(
-                      for: draggedID,
-                      at: sender.draggingLocation,
-                      in: window,
-                      overlayView: self,
-                      visiblePersistentIDs: visiblePersistentIDs,
-                      firstDynamicID: firstDynamicID
-                  )
-            else {
-                swipe?.reorderState.indicatorLocalY = nil
-                return false
-            }
-            swipe.reorderState.indicatorLocalY = nil
-            swipe.reorderState.draggedID = nil
-            if SwipeDebug.enabled {
-                SwipeDebug.log("reorder \(draggedID) before \(resolved.slot.beforeID ?? "end")")
-            }
-            onReorder?(draggedID, resolved.slot.beforeID, resolved.dynamic)
+            clearIndicator()
+            guard let target = target(for: sender) else { return false }
+            onDrop?(target.id, target.dynamic)
             return true
         }
     }
@@ -475,7 +436,7 @@ struct SidebarEntryRow: View {
                 EntryDragPointer(entry: entry, isInteractionDisabled: isRevealed || isClosing,
                                  open: { window.openSidebarCommand(entry, nil) },
                                  optionOpen: { window.openSidebarAlternate(entry) },
-                                 beginDrag: { swipe.beginRowDrag(entry: entry) },
+                                 beginDrag: { swipe.beginRowDrag() },
                                  endDrag: { swipe.endRowDrag() },
                                  sidebar: swipe)
                     .allowsHitTesting(!isClosing && !isRevealed)
@@ -585,7 +546,7 @@ struct SidebarEntryRow: View {
                 }
             }
             // Only actions without a quicker gesture: click opens, the badge shows changes,
-            // drags split and reorder, and the pin button pins.
+            // drags split, and the pin button pins.
             .contextMenu {
                 Button(EditorCommand.peekEntry.descriptor.title) { window.runContextCommand(.peekEntry, entry: entry) }
                 if let changesMode {
@@ -687,6 +648,9 @@ struct SidebarEntryRow: View {
                 // The left swipe's equivalent: a reference leaves the window, any other
                 // persistent entry is hidden, and the rest are closed. ⌘Z undoes it. One the user
                 // pinned is unpinned instead.
+                if entry.isPersistent, window.mainFolder != nil {
+                    Button(ContextMenuLabels.editPinnedEntries) { window.showPinnedEntrySettings() }
+                }
                 if window.keepsInSidebar(entry) {
                     Button(ContextMenuLabels.sidebarPinTitle(isPersistent: true)) {
                         window.runContextCommand(.togglePin, entry: entry)
@@ -1140,6 +1104,8 @@ struct EntryDragPointer: NSViewRepresentable {
     }
 
     final class PointerView: NSView, NSDraggingSource {
+        /// The window a file or folder drag the sidebar accepts started in. Nil for the sidebar's own
+        /// rows, which drag only into panes.
         static weak var fileOrFolderDragWindow: NSWindow?
         /// The rest of a multi-item file drag, opened in the background where the first is dropped.
         private static var backgroundURLs: [URL] = []
@@ -1209,7 +1175,7 @@ struct EntryDragPointer: NSViewRepresentable {
                   hypot(event.locationInWindow.x - pressedAt.x, event.locationInWindow.y - pressedAt.y) >= 4
             else { return }
             self.pressedAt = nil
-            Self.fileOrFolderDragWindow = SmartEntry.isFileOrFolderID(row.entry.id) ? window : nil
+            Self.fileOrFolderDragWindow = row.sidebar == nil && SmartEntry.isFileOrFolderID(row.entry.id) ? window : nil
             row.beginDrag()
             row.popupContentDrag?.begin()
             var dragged = row.entry

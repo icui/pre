@@ -179,40 +179,6 @@ import Testing
         #expect(restored == [changes.id, mainFolder.id, reference.id])
     }
 
-    @Test func reorderTargetResolvesSlotsGapsBoundariesAndNoOps() {
-        // 3 persistent rows on a 32 pt pitch, content height 20 pt.
-        let rows: [SidebarReorderTarget.Row] = [
-            .init(id: "a", minY: 50, maxY: 70),
-            .init(id: "b", minY: 82, maxY: 102),
-            .init(id: "c", minY: 114, maxY: 134),
-        ]
-        // Separator between last persistent (maxY 134) and first dynamic (minY 160) -> 147.
-        let sepY = 147.0
-
-        // Dragging "c" above "a"'s midpoint -> slot 0 (before "a", lineY = 50 - 6 = 44).
-        #expect(SidebarReorderTarget.resolve(draggedID: "c", rows: rows, pointerY: 55, separatorY: sepY)
-                == .init(beforeID: "a", lineY: 44))
-        // Dragging "c" into the 12 pt gap between "a" and "b" (y = 76) -> before "b", lineY = 76.
-        #expect(SidebarReorderTarget.resolve(draggedID: "c", rows: rows, pointerY: 76, separatorY: sepY)
-                == .init(beforeID: "b", lineY: 76))
-        // Dragging "c" into its own no-op zone (below "b"'s midpoint or on "c" itself) -> nil.
-        #expect(SidebarReorderTarget.resolve(draggedID: "c", rows: rows, pointerY: 98, separatorY: sepY) == nil)
-        #expect(SidebarReorderTarget.resolve(draggedID: "c", rows: rows, pointerY: 124, separatorY: sepY) == nil)
-        #expect(SidebarReorderTarget.resolve(draggedID: "c", rows: rows, pointerY: 140, separatorY: sepY) == nil)
-
-        // Dragging "a" below "c"'s midpoint (still above separator) -> end (beforeID nil, lineY = 134 + 6 = 140).
-        #expect(SidebarReorderTarget.resolve(draggedID: "a", rows: rows, pointerY: 130, separatorY: sepY)
-                == .init(beforeID: nil, lineY: 140))
-        #expect(SidebarReorderTarget.resolve(draggedID: "a", rows: rows, pointerY: 145, separatorY: sepY)
-                == .init(beforeID: nil, lineY: 140))
-        // Past separator into dynamic section -> nil.
-        #expect(SidebarReorderTarget.resolve(draggedID: "a", rows: rows, pointerY: 150, separatorY: sepY) == nil)
-        // Far above first row -> nil.
-        #expect(SidebarReorderTarget.resolve(draggedID: "c", rows: rows, pointerY: 20, separatorY: sepY) == nil)
-        // Single row cannot reorder.
-        #expect(SidebarReorderTarget.resolve(draggedID: "a", rows: [rows[0]], pointerY: 60) == nil)
-    }
-
     @Test func pinnedAndUnpinnedEntriesRespectSwipeActionsAndSidebarClose() {
         var pins = SidebarPins()
         pins.pin(fileA.id, defaultPersistent: false)

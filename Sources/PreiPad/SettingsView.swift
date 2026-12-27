@@ -33,7 +33,8 @@ private struct IPadSettingsContent: View {
         func settings(_ keys: [String]) -> [SettingDescriptor] { keys.compactMap(model.settings.registry.descriptor(forKey:)) }
         return [
             SettingsCategory(.general, settings: settings(PanesSettingsSection.keys + [SettingKey.workspaceDefaultBranch.rawValue]), keywords: Self.toolbarKeywords),
-            SettingsCategory(.sidebar, settings: settings(SidebarSettingsSections.keys(keepsPastTerminals: false))),
+            SettingsCategory(.sidebar, settings: settings(SidebarSettingsSections.keys(keepsPastTerminals: false)),
+                             keywords: model.workspace == nil ? [] : PinnedEntriesSection.keywords),
             SettingsCategory(.editor, settings: settings(DiffSettingsSection.keys)),
             SettingsCategory(.hosts, keywords: Self.hostsKeywords),
             SettingsCategory(.git, keywords: Self.gitKeywords)
@@ -86,6 +87,11 @@ private struct IPadSettingsContent: View {
                 }
             }
         case .sidebar:
+            if model.workspace != nil, context.query.matches(keywords: PinnedEntriesSection.keywords) {
+                PinnedEntriesSection(entries: model.pinnedEntries, hidden: model.sidebarClose.hidden,
+                                     canRestore: model.canRestoreDefaultEntries, setVisible: model.setPinnedEntry,
+                                     move: model.movePinnedEntry, restore: model.restoreDefaultEntries)
+            }
             SidebarSettingsSections(context: context, keepsPastTerminals: false)
         case .editor:
             DiffSettingsSection(context: context)
