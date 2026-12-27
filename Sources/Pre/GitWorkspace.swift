@@ -438,7 +438,7 @@ extension WorkspaceWindowModel {
 
     /// Commits files Remote Changes just wrote, always in the repository they're in. The window's own state changes
     /// only while that project is still open. After a failure the files stay under Working Changes, with the message.
-    func commitRetrieved(_ paths: Set<String>, message: String, options: CommitOptions, service: any GitService) async -> RemoteChangesContext.CommitResult {
+    func commitRetrieved(_ paths: Set<String>, message: String, options: CommitOptions, thenPush: Bool, service: any GitService) async -> RemoteChangesContext.CommitResult {
         var isOpen: Bool { git?.root == service.root }
         guard !isOpen || !isCommitting else { return .failed("Another commit is running.") }
         let previous = git?.status.oid
@@ -453,17 +453,16 @@ extension WorkspaceWindowModel {
         do {
             made = try await service.commit(paths: paths, message: message, signOff: options.signOff, skipHooks: options.skipHooks)
         } catch {
-            if isOpen {
-                gitActionError = error.localizedDescription
-                if GitCommit.isBlank(commitMessage) { commitMessage = message }
-            }
             return .failed(error.localizedDescription)
         }
         if isOpen {
             gitActionError = nil
+            if commitMessage == message { commitMessage = "" }
+            clearAutoCommitMessage()
             lastCommit = MadeCommit(hash: made, previous: previous == "(initial)" ? nil : previous, message: message, amended: false)
+            await markCommittedChatReviews(in: service.root, amendedFrom: nil)
+            if thenPush { await pushNow() }
         }
-        if isOpen { await markCommittedChatReviews(in: service.root, amendedFrom: nil) }
         return .made(made)
     }
 
@@ -1564,12 +1563,7 @@ struct GitContent: View {
 
     @StateObject private var historyFilter = ChangesHistoryFilter()
     private func changesLayout(_ repo: GitWorkspace) -> some View {
-        HostChangesLayout(sync: model.hostSync, remote: RemoteChangesContext(
-            root: repo.root, chosenHost: model.runDestinationPreference.host.hostID, localRevision: model.gitRevision,
-            state: model.remoteChangesState, service: model.gitService,
-            drafts: { model.unsavedDrafts(in: repo.root) }, onApply: { model.refreshGit(immediate: true) },
-            commit: { [options = model.commitOptions] in await model.commitRetrieved($1, message: $2, options: options, service: $0) }
-        )) {
+        GitChangesLayout {
             workingChanges(repo)
         } branchChanges: {
             BranchChangesList(state: model.branchChangesState, repo: repo, context: model.branchChangesContext) {
@@ -1635,27 +1629,40 @@ struct GitContent: View {
     }
 
     private func workingChanges(_ repo: GitWorkspace) -> some View {
-        GitWorkingChangesList(model: model, repo: repo) {
-            GitHubPullRequestRow(model: model, repo: repo)
-        } banner: {
-            if let mainCheckout = repo.mainCheckout {
-                HStack(spacing: 8) {
-                    Image(systemName: "square.stack.3d.up")
-                        .foregroundStyle(.paneSecondary)
-                    Text("Worktree of \(mainCheckout.name)")
-                        .font(.caption)
-                        .foregroundStyle(.paneSecondary)
-                    Spacer()
-                    Button("Open Main Checkout") {
-                        model.openMainCheckout(openWindow: openWindow)
-                    }
-                    .buttonStyle(.link)
-                    .font(.caption)
-                    .accessibilityIdentifier("PreChangesOpenMainCheckoutButton")
-                }
+        HostWorkingChanges(sync: model.hostSync, context: RemoteChangesContext(
+            root: repo.root, chosenHost: model.runDestinationPreference.host.hostID, localRevision: model.gitRevision,
+            state: model.remoteChangesState, service: model.gitService,
+            drafts: { model.unsavedDrafts(in: repo.root) },
+            onApply: { model.refreshGit(immediate: true) },
+            onCommitError: { model.gitActionError = $0 },
+            commit: { [options = model.commitOptions] service, paths, message, thenPush in
+                await model.commitRetrieved(paths, message: message, options: options, thenPush: thenPush, service: service)
             }
-        } rowMenu: { diff, change, group in
-            changeRowMenu(repo, diff: diff, change: change, group: group)
+        )) { remoteChanges, remoteSection in
+            GitWorkingChangesList(model: model, repo: repo, remoteChanges: remoteChanges) {
+                GitHubPullRequestRow(model: model, repo: repo)
+            } banner: {
+                if let mainCheckout = repo.mainCheckout {
+                    HStack(spacing: 8) {
+                        Image(systemName: "square.stack.3d.up")
+                            .foregroundStyle(.paneSecondary)
+                        Text("Worktree of \(mainCheckout.name)")
+                            .font(.caption)
+                            .foregroundStyle(.paneSecondary)
+                        Spacer()
+                        Button("Open Main Checkout") {
+                            model.openMainCheckout(openWindow: openWindow)
+                        }
+                        .buttonStyle(.link)
+                        .font(.caption)
+                        .accessibilityIdentifier("PreChangesOpenMainCheckoutButton")
+                    }
+                }
+            } remoteSection: {
+                remoteSection
+            } rowMenu: { diff, change, group in
+                changeRowMenu(repo, diff: diff, change: change, group: group)
+            }
         }
     }
 

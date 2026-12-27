@@ -1,12 +1,12 @@
 import SwiftUI
 
 /// Which list the Changes pane shows.
-public enum ChangesListKind: String, Sendable { case working, branch, remote }
+public enum ChangesListKind: String, Sendable { case working, branch }
 
-/// The Changes pane on both platforms: Working Changes, Branch Changes or, with a synced copy on a host, Remote Changes, with Commit History
+/// The Changes pane on both platforms: Working Changes or Branch Changes, with Commit History
 /// beside it in wide panes and below it in narrow or tall ones. The divider position for each
 /// arrangement, the chosen list and whether history shows are remembered.
-public struct GitChangesLayout<Working: View, Branch: View, Remote: View, History: View>: View {
+public struct GitChangesLayout<Working: View, Branch: View, History: View>: View {
     @AppStorage(ChangesLayoutKeys.showsHistory) private var showsHistory = true
     @AppStorage("changes.list") private var chosenList = ChangesListKind.working
     @AppStorage("changes.sideBySideFraction") private var sideBySideFraction = 0.6
@@ -14,19 +14,14 @@ public struct GitChangesLayout<Working: View, Branch: View, Remote: View, Histor
 
     let workingChanges: Working
     let branchChanges: Branch
-    /// Nil when no host has a synced copy.
-    let remoteChanges: Remote?
     let history: History
 
     public init(@ViewBuilder workingChanges: () -> Working, @ViewBuilder branchChanges: () -> Branch,
-                remoteChanges: Remote?, @ViewBuilder history: () -> History) {
+                @ViewBuilder history: () -> History) {
         self.workingChanges = workingChanges()
         self.branchChanges = branchChanges()
-        self.remoteChanges = remoteChanges
         self.history = history()
     }
-
-    private var list: ChangesListKind { chosenList == .remote && remoteChanges == nil ? .working : chosenList }
 
     public var body: some View {
         GeometryReader { geometry in
@@ -36,26 +31,17 @@ public struct GitChangesLayout<Working: View, Branch: View, Remote: View, Histor
                     CardHeaderCapsule(accessibilityLabel: "Changes") {
                         ToolbarTextSegment(
                             title: "Working Changes",
-                            isSelected: list == .working,
+                            isSelected: chosenList == .working,
                             helpText: "Uncommitted edits in the working tree"
                         ) {
                             chosenList = .working
                         }
                         ToolbarTextSegment(
                             title: "Branch Changes",
-                            isSelected: list == .branch,
+                            isSelected: chosenList == .branch,
                             helpText: "What this branch’s commits change against a base branch"
                         ) {
                             chosenList = .branch
-                        }
-                        if remoteChanges != nil {
-                            ToolbarTextSegment(
-                                title: "Remote Changes",
-                                isSelected: list == .remote,
-                                helpText: "Files changed in the synced copy on a host"
-                            ) {
-                                chosenList = .remote
-                            }
                         }
                     }
                     Spacer()
@@ -82,10 +68,9 @@ public struct GitChangesLayout<Working: View, Branch: View, Remote: View, Histor
     }
 
     @ViewBuilder private var changesList: some View {
-        switch list {
+        switch chosenList {
         case .working: workingChanges
         case .branch: branchChanges
-        case .remote: remoteChanges
         }
     }
 

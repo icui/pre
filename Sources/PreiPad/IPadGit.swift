@@ -427,7 +427,7 @@ extension IPadModel: GitChangesModel {
 
     /// Commits files Remote Changes just wrote, always in the repository they're in. The window's own state changes
     /// only while that project is still open. After a failure the files stay under Working Changes, with the message.
-    func commitRetrieved(_ paths: Set<String>, message: String, options: CommitOptions, service: any GitService) async -> RemoteChangesContext.CommitResult {
+    func commitRetrieved(_ paths: Set<String>, message: String, options: CommitOptions, thenPush: Bool, service: any GitService) async -> RemoteChangesContext.CommitResult {
         var isOpen: Bool { git?.root == service.root }
         guard !isOpen || !isCommitting else { return .failed("Another commit is running.") }
         let previous = git?.status.oid
@@ -442,15 +442,13 @@ extension IPadModel: GitChangesModel {
         do {
             made = try await service.commit(paths: paths, message: message, signOff: options.signOff, skipHooks: options.skipHooks)
         } catch {
-            if isOpen {
-                gitActionError = error.localizedDescription
-                if GitCommit.isBlank(commitMessage) { commitMessage = message }
-            }
             return .failed(error.localizedDescription)
         }
         if isOpen {
             gitActionError = nil
+            if commitMessage == message { commitMessage = "" }
             lastCommit = MadeCommit(hash: made, previous: previous == "(initial)" ? nil : previous, message: message, amended: false)
+            if thenPush { push() }
         }
         return .made(made)
     }

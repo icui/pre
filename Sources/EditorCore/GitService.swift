@@ -364,16 +364,20 @@ extension GitService {
     public func history(limit: Int = 100) async throws -> [GitHistoryEntry] { try await history(limit: limit, skip: 0, path: nil) }
     public func createBranch(_ name: String) async throws { try await createBranch(name, at: nil) }
 
-    /// Stages `paths` whole and commits them, with anything staged already. Refuses, staging nothing,
+    /// Stages and commits only retrieved files. Refuses, staging nothing,
     /// when one of them is ignored, since status leaves it out.
     public func commit(paths: Set<String>, message: String, signOff: Bool, skipHooks: Bool) async throws -> String {
         let ignored = try await ignored(paths).sorted()
         guard ignored.isEmpty else {
             throw GitServiceError.refused("Git ignores \(ignored.prefix(5).joined(separator: ", "))\(ignored.count > 5 ? " and \(ignored.count - 5) more" : "") on this device.")
         }
-        let changes = try await status().changes.filter { paths.contains($0.path) }
-        try await stage(changes.filter { $0.worktree != "." })
-        guard try await status().changes.contains(where: { $0.index != "." && $0.index != "?" }) else {
+        let changedIndex = GitServiceError.refused("Staged changes appeared. Review them before committing.")
+        let changes = try await status().changes
+        guard !changes.contains(where: { $0.index != "." && $0.index != "?" }) else { throw changedIndex }
+        try await stage(changes.filter { paths.contains($0.path) && $0.worktree != "." })
+        let staged = try await status().changes.filter { $0.index != "." && $0.index != "?" }
+        guard staged.allSatisfy({ paths.isSuperset(of: $0.paths(side: $0.index)) }) else { throw changedIndex }
+        guard !staged.isEmpty else {
             throw GitServiceError.failed("There’s nothing to commit. The files match the last commit.")
         }
         return try await commit(message, GitCommitRequest(scope: .staged, signOff: signOff, skipHooks: skipHooks))

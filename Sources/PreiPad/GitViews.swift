@@ -21,12 +21,7 @@ struct IPadChangesView: View {
                 Button("Retry") { model.refreshGit() }
             }
         } else if let repo = model.git {
-            HostChangesLayout(sync: model.hostSync, remote: RemoteChangesContext(
-                root: repo.root, chosenHost: model.runHost?.id, localRevision: model.gitRevision,
-                state: model.remoteChanges, service: model.gitService,
-                drafts: { model.unsavedDrafts(in: repo.root) }, onApply: { model.refreshContents() },
-                commit: { [options = model.commitOptions] in await model.commitRetrieved($1, message: $2, options: options, service: $0) }
-            )) {
+            GitChangesLayout {
                 workingChanges(repo)
             } branchChanges: {
                 branchChanges(repo)
@@ -46,63 +41,76 @@ struct IPadChangesView: View {
     }
 
     private func workingChanges(_ repo: GitWorkspace) -> some View {
-        GitWorkingChangesList(model: model, repo: repo) {
-            EmptyView()
-        } banner: {
-            if !model.gitStaleLocks.isEmpty {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Label("Stale Git lock found: \(model.gitStaleLocks.joined(separator: ", "))",
-                          systemImage: "lock.trianglebadge.exclamationmark")
+        HostWorkingChanges(sync: model.hostSync, context: RemoteChangesContext(
+            root: repo.root, chosenHost: model.runHost?.id, localRevision: model.gitRevision,
+            state: model.remoteChanges, service: model.gitService,
+            drafts: { model.unsavedDrafts(in: repo.root) },
+            onApply: { model.refreshContents() },
+            onCommitError: { model.gitActionError = $0 },
+            commit: { [options = model.commitOptions] service, paths, message, thenPush in
+                await model.commitRetrieved(paths, message: message, options: options, thenPush: thenPush, service: service)
+            }
+        )) { remoteChanges, remoteSection in
+            GitWorkingChangesList(model: model, repo: repo, remoteChanges: remoteChanges) {
+                EmptyView()
+            } banner: {
+                if !model.gitStaleLocks.isEmpty {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Label("Stale Git lock found: \(model.gitStaleLocks.joined(separator: ", "))",
+                              systemImage: "lock.trianglebadge.exclamationmark")
+                            .foregroundStyle(.orange)
+                        Spacer()
+                        Button("Remove Lock…") { model.requestRemoveStaleLocks() }
+                            .buttonStyle(.borderless)
+                    }
+                }
+                ForEach(model.gitLimitations, id: \.self) { limitation in
+                    Label(limitation, systemImage: "exclamationmark.triangle")
                         .foregroundStyle(.orange)
-                    Spacer()
-                    Button("Remove Lock…") { model.requestRemoveStaleLocks() }
-                        .buttonStyle(.borderless)
                 }
-            }
-            ForEach(model.gitLimitations, id: \.self) { limitation in
-                Label(limitation, systemImage: "exclamationmark.triangle")
-                    .foregroundStyle(.orange)
-            }
-        } compactRowMenu: { diff, change, group in
-            ContextMenuItem.button("Open", systemImage: "plusminus") {
-                model.openFromView(diff, inPopup: inPopup)
-            }
-            ContextMenuItem.button("Open in Pane", systemImage: "rectangle.inset.filled") {
-                model.open(diff)
-            }
-            ContextMenuItem.button(EditorCommand.openRight.descriptor.title, systemImage: "rectangle.righthalf.inset.filled") {
-                model.open(diff, splitting: .right)
-            }
-            if let change {
-                ContextMenuItem.divider
-                ContextMenuItem.gitFileCommands(group: group, canTrashUntracked: repo.canTrashUntracked) { command in
-                    switch command {
-                    case .stage, .markResolved: model.stage([change])
-                    case .unstage: model.unstage([change])
-                    case .discard: model.discard([change])
+            } remoteSection: {
+                remoteSection
+            } compactRowMenu: { diff, change, group in
+                ContextMenuItem.button("Open", systemImage: "plusminus") {
+                    model.openFromView(diff, inPopup: inPopup)
+                }
+                ContextMenuItem.button("Open in Pane", systemImage: "rectangle.inset.filled") {
+                    model.open(diff)
+                }
+                ContextMenuItem.button(EditorCommand.openRight.descriptor.title, systemImage: "rectangle.righthalf.inset.filled") {
+                    model.open(diff, splitting: .right)
+                }
+                if let change {
+                    ContextMenuItem.divider
+                    ContextMenuItem.gitFileCommands(group: group, canTrashUntracked: repo.canTrashUntracked) { command in
+                        switch command {
+                        case .stage, .markResolved: model.stage([change])
+                        case .unstage: model.unstage([change])
+                        case .discard: model.discard([change])
+                        }
+                    }
+                    ContextMenuItem.divider
+                    let url = repo.root.appending(path: change.path)
+                    if FileManager.default.fileExists(atPath: url.path) {
+                        let fileEntry = model.entry(for: url, isDirectory: false)
+                        ContextMenuItem.button("Open File", systemImage: "doc.text") {
+                            model.openFromView(fileEntry, inPopup: inPopup)
+                        }
+                        ContextMenuItem.button("Open File in Background", systemImage: "sidebar.leading") {
+                            model.openInBackground([fileEntry])
+                        }
+                    }
+                    ContextMenuItem.button(
+                        EditorCommand.openContainingFolder.descriptor.title,
+                        systemImage: "folder",
+                        disabled: !model.canOpenContainingFolder(url)
+                    ) {
+                        model.openContainingFolder(url)
                     }
                 }
-                ContextMenuItem.divider
-                let url = repo.root.appending(path: change.path)
-                if FileManager.default.fileExists(atPath: url.path) {
-                    let fileEntry = model.entry(for: url, isDirectory: false)
-                    ContextMenuItem.button("Open File", systemImage: "doc.text") {
-                        model.openFromView(fileEntry, inPopup: inPopup)
-                    }
-                    ContextMenuItem.button("Open File in Background", systemImage: "sidebar.leading") {
-                        model.openInBackground([fileEntry])
-                    }
-                }
-                ContextMenuItem.button(
-                    EditorCommand.openContainingFolder.descriptor.title,
-                    systemImage: "folder",
-                    disabled: !model.canOpenContainingFolder(url)
-                ) {
-                    model.openContainingFolder(url)
-                }
             }
+            .refreshable { model.refreshGit() }
         }
-        .refreshable { model.refreshGit() }
     }
 
     private func branchChanges(_ repo: GitWorkspace) -> some View {
