@@ -623,6 +623,24 @@ import Testing
         #expect(try await s.git("status", "--porcelain").isEmpty)
     }
 
+    @Test func copyAnywayPreservesOtherRemoteChangesWhilePaused() async throws {
+        let s = try await Setup(files: ["a.txt": "a\n"])
+        defer { s.end() }
+        s.answer { _ in [] }
+        let path = try await s.run().path
+        try s.write("K=1\n", ".env", at: path)
+        try s.write("changed\n", "a.txt", at: path)
+        _ = try await s.run(.background)
+        #expect(s.record.changes?.retrievableCount == 1)
+        let version = try #require(s.record.changes?.files.first { $0.path == ".env" }?.version)
+        s.sync.setPaused(true, for: s.repo, on: s.host)
+        try s.write("K=1\n", ".env")
+        await s.sync.noteRetrieved([".env": version], copiedAnyway: [".env"], for: s.repo, from: s.host)
+        #expect(s.record.changes?.files.map(\.path) == ["a.txt"])
+        #expect(s.record.changes?.retrievableCount == 1)
+        #expect(s.sync.toolbarNotice(root: s.repo) != nil)
+    }
+
     @Test func aRetrievedSecretIsNotDeletedOnTheHost() async throws {
         let s = try await Setup(files: ["a.txt": "a\n"])
         defer { s.end() }
@@ -632,7 +650,7 @@ import Testing
         _ = try await s.run()
         let version = try #require(s.record.changes?.files.first?.version)
         try s.write("K=1\n", ".env")
-        await s.sync.noteRetrieved([".env": version], for: s.repo, from: s.host)
+        await s.sync.noteRetrieved([".env": version], copiedAnyway: [".env"], for: s.repo, from: s.host)
         #expect(read(path + "/.env") == "K=1\n" && s.record.held == [".env"])
     }
 

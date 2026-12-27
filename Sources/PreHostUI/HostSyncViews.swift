@@ -30,9 +30,9 @@ private struct HostSyncReviewPresenter: ViewModifier {
                     }) { retrieval in
                         RetrieveSheet(source: retrieval.source, worktree: retrieval.folder, root: retrieval.root, drafts: { drafts(retrieval.root) },
                                       hasKnownChanges: retrieval.hasKnownChanges,
-                                      replace: retrieval.showChanges.map { show in { showChanges = show } }) { files in
+                                      replace: retrieval.showChanges.map { show in { showChanges = show } }) { files, copiedAnyway in
                             onApply()
-                            Task { await sync.noteRetrieved(files, for: retrieval.root, from: retrieval.host) }
+                            Task { await sync.noteRetrieved(files, copiedAnyway: copiedAnyway, for: retrieval.root, from: retrieval.host) }
                         }
                     }
                     .alert("Couldn’t Retrieve Changes", isPresented: Binding(get: { sync.retrievalProblem != nil }, set: { if !$0 { sync.retrievalProblem = nil } })) {

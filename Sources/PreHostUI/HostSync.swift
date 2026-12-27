@@ -643,12 +643,15 @@ public final class HostSync: ObservableObject {
 
     /// Files were retrieved from the synced folder on `host`. They count as synced from here on, so
     /// send them back as they are now. If that can't happen yet, the next sync does it.
-    public func noteRetrieved(_ files: [String: String], for workspace: URL, from host: ExecutionHostProfile) async {
+    public func noteRetrieved(_ files: [String: String], copiedAnyway: Set<String> = [],
+                              for workspace: URL, from host: ExecutionHostProfile) async {
         guard !files.isEmpty, let root = try? await git.repositoryRoot(workspace),
               let project = HostProjectIDs.known(for: root, in: projectsURL) else { return }
         // A file ignored here is never sent, so counting it as synced would delete it there.
         guard let ignored = try? await git.ignored(Set(files.keys), root) else { return }
-        try? update(project, host.id) { $0.noteRetrieved(files.filter { !ignored.contains($0.key) }) }
+        try? update(project, host.id) {
+            $0.noteRetrieved(files.filter { !ignored.contains($0.key) }, copiedAnyway: copiedAnyway)
+        }
         try? await ready(for: workspace, on: host, purpose: .background).connection.close()
     }
 

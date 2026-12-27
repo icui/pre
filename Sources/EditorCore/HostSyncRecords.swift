@@ -55,7 +55,7 @@ public struct HostSyncRecord: Codable, Equatable, Sendable {
 
     /// `files` were retrieved from the synced folder, so they're this workspace's now and go back
     /// with the next sync. Keep likely secrets in the untracked picker until allowed or staged.
-    public mutating func noteRetrieved(_ files: [String: String]) {
+    public mutating func noteRetrieved(_ files: [String: String], copiedAnyway: Set<String>) {
         settled.merge(files) { $1 }
         // The next sync may be paused. Retire only the exact host versions brought back here.
         if var remaining = changes {
@@ -63,7 +63,9 @@ public struct HostSyncRecord: Codable, Equatable, Sendable {
             remaining.files.removeAll { files[$0.path] == $0.version }
             remaining.count -= retrieved.count
             remaining.conflicts -= retrieved.count(where: \.isConflict)
-            remaining.retrievableCount = max(0, remaining.retrievableCount - retrieved.count)
+            // Copy Anyway files were omitted from the host's text preview count.
+            let counted = retrieved.count { !copiedAnyway.contains($0.path) }
+            remaining.retrievableCount = max(0, remaining.retrievableCount - counted)
             changes = remaining.count == 0 && !remaining.needsWholeReplacement ? nil : remaining
         }
         let ordinary = files.keys.filter { !GitTransfer.looksSecret($0) }
