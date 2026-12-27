@@ -359,7 +359,7 @@ private struct ChatActivityGroup<Plain: View>: View {
             .buttonStyle(.plain)
             .accessibilityLabel(ChatTranscript.summary(lines))
             .accessibilityValue(isExpanded ? "Expanded" : "Collapsed")
-            .help(isExpanded ? "Hide tool calls" : "Show tool calls")
+            .help(isExpanded ? "Hide activity" : "Show activity")
             if isExpanded {
                 ForEach(lines) { line in
                     plain(line.text)
@@ -431,7 +431,7 @@ private struct ChatMessageView<Plain: View, Reply: View, Images: View, Attachmen
             let visible = VoiceReplyExtraction.extract(from: message.text).visible
             reply(visible)
             .frame(maxWidth: .infinity, alignment: .leading)
-        case .notice, .activity:
+        case .notice, .activity, .approval:
             plain(message.text)
                 .font(.callout)
                 .foregroundStyle(.paneSecondary)

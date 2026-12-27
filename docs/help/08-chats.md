@@ -130,7 +130,7 @@ Click a file link in a reply, such as `Sources/App.swift:42`, to open the file i
 | Previous / Next prompt | `⌥⌘↑` / `⌥⌘↓` (**Go** menu; works even while typing in the message field) |
 | Chat Outline | Click the list icon in the chat header to jump to unresolved approvals, questions, proposals, change cards, or prompts (a dot marks unresolved items) |
 | Find in chat | `⌘F` (next `⌘G` / `Return`, previous `⇧⌘G` / `⇧Return`; unfolds matching tool calls) |
-| Expand / collapse tool calls | Click the folded summary line (e.g. **5 tool calls, 1 edit**); failures, denials, approvals, and stops stay visible |
+| Expand or collapse activity | Click or tap the summary to see tool calls, edits, approval requests and decisions. Pending prompts, failures and stops stay visible. |
 
 While you’re at the bottom of a chat, new output keeps it scrolled to the end; scroll up to read and the view stays put while the reply streams. Click or drag to select visible reply text without losing your place. Sending a message returns to the bottom, and switching away and back restores your scroll position.
 

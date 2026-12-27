@@ -90,7 +90,11 @@ public struct GitWorkspace: Equatable {
         return table[resolved]
     }
 
-    public var changes: SmartEntry { .changes(count: status.changes.count) }
+    public var changes: SmartEntry { changes(remoteCount: 0) }
+
+    public func changes(remoteCount: Int) -> SmartEntry {
+        .changes(count: status.changes.count + remoteCount)
+    }
     public var worktreesEntry: SmartEntry { .worktrees(count: worktrees.count) }
     public var mainWorktree: GitWorktree? { GitWorktree.mainWorktree(in: worktrees) }
     public var currentWorktree: GitWorktree? { GitWorktree.current(for: root, in: worktrees) }

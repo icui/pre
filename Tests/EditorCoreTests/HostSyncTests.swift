@@ -526,6 +526,8 @@ import Testing
         try s.write("host\n2\n3\n", "a.txt", at: path)
         try s.write("new\n", "dir/new.txt", at: path)
         try FileManager.default.removeItem(atPath: path + "/gone.txt")
+        _ = try await s.run(.background)
+        #expect(s.record.changes?.retrievableCount == 3)
         try s.write("staged\n", "other.txt")
         try await s.git("add", "other.txt")
 
@@ -555,8 +557,9 @@ import Testing
         #expect(try await s.git("show", "--name-status", "--format=%s", "HEAD") == "From host\n\nM\ta.txt\nA\tdir/new.txt\nD\tgone.txt")
         #expect(try await s.git("status", "--porcelain").isEmpty)
 
-        // The host follows to the same commit.
-        for _ in 0..<200 where try await s.git("rev-parse", "HEAD", at: path) != state.committed { try await Task.sleep(for: .milliseconds(20)) }
+        // The menu and synced copy are current when the commit finishes.
+        #expect(s.sync.hostsWithChanges(root: s.repo).isEmpty)
+        #expect(s.sync.toolbarNotice(root: s.repo) == nil)
         #expect(try await s.git("rev-parse", "HEAD", at: path) == state.committed)
 
         // A commit that fails leaves the files applied and keeps the reason after refresh.

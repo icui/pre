@@ -63,10 +63,12 @@ public struct ChatAttachment: Identifiable, Hashable, Codable, Sendable {
 public struct ChatMessage: Identifiable, Hashable, Codable, Sendable {
     public enum Role: String, Codable, Sendable {
         case user, assistant
-        /// Pre's own line in the transcript: a stop, a failure, an approval or a revert.
+        /// Pre's own line in the transcript: a stop, a failure or a revert.
         case notice
         /// A routine tool call or file edit; runs of them collapse into one line (`ChatTranscript`).
         case activity
+        /// Approval status in the folded transcript. The actionable prompt lives in the run.
+        case approval
 
         /// The person's and the agent's words, as opposed to Pre's own lines.
         public var isConversation: Bool { self == .user || self == .assistant }

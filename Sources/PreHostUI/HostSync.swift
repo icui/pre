@@ -253,6 +253,19 @@ public final class HostSync: ObservableObject {
         HostProjectIDs.known(for: root, in: projectsURL).map { store[$0, host] } ?? HostSyncRecord()
     }
 
+    /// Count each host separately. A path edited on two hosts has two diffs to review.
+    public func remoteChangeCount(for git: Published<GitWorkspace?>.Publisher) -> AnyPublisher<Int, Never> {
+        git.map { $0?.root }.removeDuplicates()
+            .combineLatest($store, hosts.$list)
+            .map { [projectsURL] root, store, list in
+                guard let root, !list.hosts.isEmpty,
+                      let project = HostProjectIDs.known(for: root, in: projectsURL) else { return 0 }
+                return list.hosts.reduce(0) { $0 + (store[project, $1.id].changes?.retrievableCount ?? 0) }
+            }
+            .removeDuplicates()
+            .eraseToAnyPublisher()
+    }
+
     /// Hosts whose synced folder had changes of its own at the last sync.
     public func hostsWithChanges(root: URL) -> [ExecutionHostProfile] {
         guard !hosts.list.hosts.isEmpty, let project = HostProjectIDs.known(for: root, in: projectsURL) else { return [] }

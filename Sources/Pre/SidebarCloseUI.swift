@@ -11,7 +11,7 @@ extension WorkspaceWindowModel {
     func sidebarList(source: String, limitVisibleRows: Bool = true, includeSuggestions: Bool = true) -> SidebarList {
         var raw = SidebarSource.entries(for: source, folders: folders,
                                         recentFiles: gitFiles, unsaved: unsavedEntries, git: git,
-                                        gitHub: gitHub,
+                                        remoteChangeCount: remoteChangeCount, gitHub: gitHub,
                                         terminals: terminalSidebarEntries,
                                         builds: buildSidebarEntries,
                                         chats: chatSidebarEntries)

@@ -375,7 +375,7 @@ extension IPadModel {
             }
             $0.apply(.approvalResolved(id: request.id))
             let verb = decision == .deny ? "Denied" : "Allowed"
-            $0.messages.append(ChatMessage(role: .notice, text: "\(verb) \(request.toolName): \(request.summary)"))
+            $0.messages.append(ChatMessage(role: .approval, text: "\(verb) \(request.toolName): \(request.summary)"))
         }
         saveChats()
     }

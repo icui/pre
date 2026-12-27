@@ -221,6 +221,7 @@ final class WorkspaceWindowModel: ObservableObject {
     @Published var runOptions: RunOptionsController?
     /// Add Host in the run location menu: the new host then runs this workspace's tasks, terminals and new chats.
     @Published var isAddingRunHost = false
+    @Published private(set) var remoteChangeCount = 0
     /// Keeps this workspace's synced folders on hosts up to date.
     let hostSync = HostSync(hosts: ExecutionHostsModel.shared, git: .system, folder: AppSupport.folder())
     @Published var terminalOptions: TerminalOptionsModel?
@@ -341,6 +342,7 @@ final class WorkspaceWindowModel: ObservableObject {
     }
 
     init() {
+        hostSync.remoteChangeCount(for: $git).assign(to: &$remoteChangeCount)
         let preferences = SyntaxPreferences.shared
         preferences.languagesChanged.sink { [weak self] in self?.reloadLanguages() }.store(in: &subscriptions)
         preferences.themeChanged.sink { [weak self] in
@@ -2779,12 +2781,12 @@ enum SidebarSource {
 
     static func entries(for name: String, folders: WindowFolders, recentFiles: [SmartEntry] = [],
                         unsaved: Set<SmartEntry.ID> = [], git: GitWorkspace? = nil,
-                        gitHub: GitHubState? = nil,
+                        remoteChangeCount: Int, gitHub: GitHubState? = nil,
                         terminals: [SmartEntry] = [], builds: [SmartEntry] = [],
                         chats: [SmartEntry] = []) -> [SmartEntry] {
         if let fixture = SidebarFixture(rawValue: name) { return fixture.entries }
         let gitEntries: [SmartEntry] = git.map { repo in
-            var result = [repo.changes]
+            var result = [repo.changes(remoteCount: remoteChangeCount)]
             if repo.worktrees.count > 1 || folders.isWorktreesShown {
                 result.append(repo.worktreesEntry)
             }
@@ -2953,7 +2955,7 @@ struct WorkspaceWindow: View {
                 model.refreshGit()
             }
         }
-        .onChange(of: model.git?.changes) { refreshEntries() }
+        .onChange(of: model.git?.changes(remoteCount: model.remoteChangeCount)) { refreshEntries() }
         .onChange(of: model.sidebarPins) { refreshEntries() }
         .onChange(of: model.recentFiles) { refreshEntries() }
         .onChange(of: sourceName) {
@@ -3078,7 +3080,7 @@ struct WorkspaceWindow: View {
         let raw = SidebarSource.entries(for: sourceName, folders: model.folders,
                                         recentFiles: model.recentFiles.entries,
                                         unsaved: model.unsavedEntries, git: model.git,
-                                        gitHub: model.gitHub,
+                                        remoteChangeCount: model.remoteChangeCount, gitHub: model.gitHub,
                                         terminals: model.terminalSidebarEntries,
                                         builds: model.buildSidebarEntries,
                                         chats: model.chatSidebarEntries)

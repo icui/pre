@@ -1,4 +1,5 @@
 #if os(iOS)
+import Combine
 import EditorCore
 import PreCore
 import PreHostClient
@@ -124,6 +125,9 @@ final class IPadModel: ObservableObject {
         didSet {
             #if canImport(PreGit)
             hostSync = hosts.map { HostSync(hosts: $0, git: .embedded, folder: .applicationSupportDirectory) }
+            countSubscription = hostSync?.remoteChangeCount(for: $git).sink { [weak self] in
+                self?.remoteChangeCount = $0
+            }
             #endif
             if let selectedProject, folder != nil {
                 restoreRemoteTasks(selectedProject)
@@ -133,6 +137,8 @@ final class IPadModel: ObservableObject {
     }
     /// Keeps projects' synced folders on hosts up to date.
     private(set) var hostSync: HostSync?
+    @Published private(set) var remoteChangeCount = 0
+    private var countSubscription: AnyCancellable?
     /// Nil until remote builds: runs end with an explanation (`PendingHostRunner`).
     var taskRunner: IPadTaskRunner? = FixtureTaskRunner.requested()
 
@@ -728,7 +734,7 @@ final class IPadModel: ObservableObject {
             base.append(.home(pinned: true))
         }
         if let git {
-            base.append(git.changes)
+            base.append(git.changes(remoteCount: remoteChangeCount))
         } else if gitRepositoryError != nil {
             base.append(.changes(count: 0))
         }

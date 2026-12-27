@@ -57,6 +57,15 @@ public struct HostSyncRecord: Codable, Equatable, Sendable {
     /// with the next sync. Keep likely secrets in the untracked picker until allowed or staged.
     public mutating func noteRetrieved(_ files: [String: String]) {
         settled.merge(files) { $1 }
+        // The next sync may be paused. Retire only the exact host versions brought back here.
+        if var remaining = changes {
+            let retrieved = remaining.files.filter { files[$0.path] == $0.version }
+            remaining.files.removeAll { files[$0.path] == $0.version }
+            remaining.count -= retrieved.count
+            remaining.conflicts -= retrieved.count(where: \.isConflict)
+            remaining.retrievableCount = max(0, remaining.retrievableCount - retrieved.count)
+            changes = remaining.count == 0 && !remaining.needsWholeReplacement ? nil : remaining
+        }
         let ordinary = files.keys.filter { !GitTransfer.looksSecret($0) }
         allowed.formUnion(ordinary)
         skipped.subtract(ordinary)

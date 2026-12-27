@@ -1,7 +1,7 @@
 import Foundation
 
 /// How a chat transcript is shown: messages in order, with each run of routine
-/// activity lines (tool calls, edits) folded into one collapsible group.
+/// activity lines (tool calls, edits, approvals) folded into one collapsible group.
 public enum ChatTranscriptItem: Identifiable, Equatable, Sendable {
     case message(ChatMessage)
     case activity([ChatMessage])
@@ -36,7 +36,7 @@ public enum ChatTranscript {
             run = []
         }
         for message in messages {
-            if message.role == .activity {
+            if message.role == .activity || message.role == .approval {
                 run.append(message)
             } else {
                 flush()
@@ -49,11 +49,13 @@ public enum ChatTranscript {
 
     /// "12 tool calls, 2 edits" for a collapsed group.
     public static func summary(_ lines: [ChatMessage]) -> String {
-        let edits = lines.filter { $0.text.hasPrefix("Edited ") }.count
-        let tools = lines.count - edits
+        let edits = lines.count { $0.role == .activity && $0.text.hasPrefix("Edited ") }
+        let approvals = lines.count { $0.role == .approval }
+        let tools = lines.count - edits - approvals
         var parts: [String] = []
         if tools > 0 { parts.append(tools == 1 ? "1 tool call" : "\(tools) tool calls") }
         if edits > 0 { parts.append(edits == 1 ? "1 edit" : "\(edits) edits") }
+        if approvals > 0 { parts.append(approvals == 1 ? "1 approval update" : "\(approvals) approval updates") }
         return parts.joined(separator: ", ")
     }
 

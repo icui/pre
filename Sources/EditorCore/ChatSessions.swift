@@ -730,12 +730,12 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
             let paths = edits.map(\.path).joined(separator: ", ")
             notice("Edited \(paths)", role: .activity)
         case let .approvalRequested(request):
-            notice("Waiting for approval: \(request.summary)")
+            notice("Waiting for approval: \(request.summary)", role: .approval)
         case let .userInputRequested(request):
             let summary = request.title ?? request.questions.first?.question ?? "User input requested"
             notice("Waiting for your answer: \(summary)")
         case let .permissionDenied(denial):
-            notice("Denied \(denial.toolName): \(denial.summary)")
+            notice("Denied \(denial.toolName): \(denial.summary)", role: .approval)
         case let .failed(_, message):
             notice(message)
         case let .cancelled(message):

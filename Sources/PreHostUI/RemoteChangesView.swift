@@ -395,8 +395,8 @@ public final class RemoteChangesState: ObservableObject {
                     failure = "The files were retrieved but not committed. \(reason)"
                 }
             }
-            let sync = target.sync, files = applied
-            Task { await sync.noteRetrieved(files, for: target.root, from: target.host) }
+            // Publish the updated host menu and badge before reloading the remote list.
+            await target.sync.noteRetrieved(applied, for: target.root, from: target.host)
         }
         isApplying = false
         let shown = next ?? (target.sync, target.root, target.host, context.drafts)

@@ -916,7 +916,7 @@ extension WorkspaceWindowModel {
                    control.answer(approval, .approveOnce, expectedAccount: account) {
                     runStarts[id]?.canWrite = true
                     chats.update(id) {
-                        $0.messages.append(ChatMessage(role: .notice,
+                        $0.messages.append(ChatMessage(role: .approval,
                             text: "Allowed for session \(approval.toolName): \(approval.summary)"))
                         $0.streamingMessageID = nil
                         if let cursor { $0.hostRun?.cursor = cursor }
@@ -1345,7 +1345,7 @@ extension WorkspaceWindowModel {
                 session.sessionGrants.insert(request.sessionGrantKey)
             }
             session.apply(.approvalResolved(id: request.id))
-            session.messages.append(ChatMessage(role: .notice, text: "\(verb) \(request.toolName): \(request.summary)"))
+            session.messages.append(ChatMessage(role: .approval, text: "\(verb) \(request.toolName): \(request.summary)"))
             session.streamingMessageID = nil
         }
     }
