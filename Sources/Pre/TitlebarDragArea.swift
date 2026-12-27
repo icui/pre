@@ -167,7 +167,7 @@ private struct DragStrip: NSViewRepresentable {
         view.makeMenu = menu
     }
 
-    /// Drags the window directly via `mouseDragged` (on macOS 26/27 with a hidden toolbar
+    /// Drags the window directly via `mouseDragged` (on macOS 27 with a hidden toolbar
     /// background, `NSWindow.performDrag(with:)` from a content view fails to begin a move, and
     /// `NSTitlebarView` ignores custom subviews). A double-click zooms or minimizes as set in
     /// System Settings.

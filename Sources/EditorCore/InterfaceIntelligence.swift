@@ -7,7 +7,6 @@ public enum InterfaceModelUnavailableReason: Equatable, Hashable, Sendable, Coda
     case deviceNotEligible
     case appleIntelligenceNotEnabled
     case modelNotReady
-    case unsupportedOS
     case other(String)
 
     public var displayMessage: String {
@@ -18,8 +17,6 @@ public enum InterfaceModelUnavailableReason: Equatable, Hashable, Sendable, Coda
             return "Apple Intelligence is turned off in System Settings."
         case .modelNotReady:
             return "On-device model assets are not ready yet."
-        case .unsupportedOS:
-            return "Requires macOS 26 or later."
         case .other(let detail):
             return detail.isEmpty ? "On-device model is currently unavailable." : detail
         }

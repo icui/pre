@@ -1,8 +1,6 @@
 import Foundation
 
-#if canImport(FoundationModels)
 import FoundationModels
-#endif
 
 /// Bounded LRU-style cache for greedy AFM3 decisions so identical context yields identical output
 /// without re-running on-device inference (DESIGN.md §Intelligence: "Same action, same result").
@@ -104,7 +102,6 @@ actor IntelligenceDecisionCache {
 /// Apple's on-device Foundation Model (AFM3) implementation of `InterfaceIntelligenceProvider`.
 /// Strictly on-device (`SystemLanguageModel.default`), greedy decoding, bounded context,
 /// guided generation via `DynamicGenerationSchema`, and dynamic availability re-checking.
-#if canImport(FoundationModels)
 /// Single-shot prewarmed `LanguageModelSession` pool for unified-input intent classification.
 /// Warming the static instructions + workspace prefix when the input box opens shaves ~500 ms
 /// off on-device AFM3 latency without ever reusing a session after `respond(...)`.
@@ -130,16 +127,13 @@ private actor IntentSessionWarmPool {
         entry = nil
     }
 }
-#endif
 
 public final class AFM3InterfaceIntelligence: InterfaceIntelligenceProvider, @unchecked Sendable {
     public static let shared = AFM3InterfaceIntelligence()
 
     private let cache = IntelligenceDecisionCache(limit: 64)
-    #if canImport(FoundationModels)
     private let intentWarmPool = IntentSessionWarmPool()
     private let searchProposalWarmPool = IntentSessionWarmPool()
-    #endif
     private let registry: SettingsRegistry
     private let debugLog: (@Sendable (String) -> Void)?
 
@@ -153,30 +147,19 @@ public final class AFM3InterfaceIntelligence: InterfaceIntelligenceProvider, @un
 
     public func clearCache() async {
         await cache.clearAll()
-        #if canImport(FoundationModels)
         await intentWarmPool.clear()
         await searchProposalWarmPool.clear()
-        #endif
     }
 
-    #if canImport(FoundationModels)
     /// The model's variant name and context size, read once: each read takes ~15 ms, and views
     /// call `availability()` from `body` (measured 2026-12-12).
     private static let modelDetails: (variant: String?, contextSize: Int) = {
         let model = SystemLanguageModel.default
-        let variantName: String?
-        if #available(macOS 27, iOS 27, *) {
-            variantName = model.variant.displayName
-        } else {
-            variantName = "AFM 3"
-        }
-        return (variantName, model.contextSize)
+        return (model.variant.displayName, model.contextSize)
     }()
-    #endif
 
     /// Re-checks `SystemLanguageModel.default.availability` dynamically; never caches unavailable.
     public func availability() -> InterfaceModelAvailability {
-        #if canImport(FoundationModels)
         switch SystemLanguageModel.default.availability {
         case .available:
             let details = Self.modelDetails
@@ -193,9 +176,6 @@ public final class AFM3InterfaceIntelligence: InterfaceIntelligenceProvider, @un
                 return .unavailable(.other("On-device model is unavailable."))
             }
         }
-        #else
-        return .unavailable(.unsupportedOS)
-        #endif
     }
 
     // MARK: - Surface 1: Sidebar Extra Entries
@@ -206,7 +186,6 @@ public final class AFM3InterfaceIntelligence: InterfaceIntelligenceProvider, @un
         if let cached = await cache.sidebarExtras(for: cacheKey) {
             return cached
         }
-        #if canImport(FoundationModels)
         let start = ContinuousClock.now
         let slots = request.hidden.indices.map { "\($0 + 1)" }
         var lines: [String] = ["Workspace: \(request.workspaceName)"]
@@ -278,9 +257,6 @@ public final class AFM3InterfaceIntelligence: InterfaceIntelligenceProvider, @un
             log("sidebarExtras fallback error=\(error.localizedDescription)")
             return [:]
         }
-        #else
-        return [:]
-        #endif
     }
 
     // MARK: - Surface 2: Unified Input Intent Preview
@@ -322,14 +298,12 @@ public final class AFM3InterfaceIntelligence: InterfaceIntelligenceProvider, @un
 
     public func prewarmIntentClassifier(for request: IntentPreviewRequest) async {
         guard availability().isAvailable else { return }
-        #if canImport(FoundationModels)
         let prefix = stableIntentPrefix(for: request)
         await intentWarmPool.prewarm(
             prefixKey: prefix,
             instructions: Self.intentClassificationInstructions,
             promptPrefix: prefix
         )
-        #endif
     }
 
     public func classifyIntent(_ request: IntentPreviewRequest) async -> IntentPreview? {
@@ -341,7 +315,6 @@ public final class AFM3InterfaceIntelligence: InterfaceIntelligenceProvider, @un
         let cached = await cache.intent(for: cacheKey)
         if cached.hit { return cached.value }
 
-        #if canImport(FoundationModels)
         let start = ContinuousClock.now
         let trimmedQuery = request.query.trimmingCharacters(in: .whitespacesAndNewlines)
         let commandLimit = contextSize >= 8192 ? 16 : 12
@@ -464,9 +437,6 @@ public final class AFM3InterfaceIntelligence: InterfaceIntelligenceProvider, @un
             log("classifyIntent error=\(error.localizedDescription)")
             return nil
         }
-        #else
-        return nil
-        #endif
     }
 
     // MARK: - Surface 3a: Find in Files Multi-Filter Search Plan
@@ -487,7 +457,6 @@ public final class AFM3InterfaceIntelligence: InterfaceIntelligenceProvider, @un
     Leave includeGlobs and excludeGlobs empty unless clearly helpful. Keep explanation to one short sentence.
     """
 
-    #if canImport(FoundationModels)
     private static func buildSearchPlanSchema() throws -> GenerationSchema {
         let toolSchema = DynamicGenerationSchema(
             name: "SearchClauseTool",
@@ -560,7 +529,6 @@ public final class AFM3InterfaceIntelligence: InterfaceIntelligenceProvider, @un
             explanation: explanation
         )
     }
-    #endif
 
     private func stableSearchProposalPrefix(for request: SearchProposalRequest) -> String {
         var lines: [String] = [
@@ -577,14 +545,12 @@ public final class AFM3InterfaceIntelligence: InterfaceIntelligenceProvider, @un
 
     public func prewarmSearchProposal(for request: SearchProposalRequest) async {
         guard availability().isAvailable else { return }
-        #if canImport(FoundationModels)
         let prefix = stableSearchProposalPrefix(for: request)
         await searchProposalWarmPool.prewarm(
             prefixKey: prefix,
             instructions: Self.searchProposalInstructions,
             promptPrefix: prefix
         )
-        #endif
     }
 
     public func proposeSearch(_ request: SearchProposalRequest) async -> SearchQueryProposal? {
@@ -597,7 +563,6 @@ public final class AFM3InterfaceIntelligence: InterfaceIntelligenceProvider, @un
         let cached = await cache.proposal(for: cacheKey)
         if cached.hit { return cached.value }
 
-        #if canImport(FoundationModels)
         let start = ContinuousClock.now
         let stablePrefix = stableSearchProposalPrefix(for: request)
         var promptLines = [stablePrefix, ""]
@@ -629,9 +594,6 @@ public final class AFM3InterfaceIntelligence: InterfaceIntelligenceProvider, @un
             log("proposeSearch error=\(error.localizedDescription)")
             return nil
         }
-        #else
-        return nil
-        #endif
     }
 
     // MARK: - Surface 4: Commit Message Generation
@@ -645,7 +607,6 @@ public final class AFM3InterfaceIntelligence: InterfaceIntelligenceProvider, @un
         let cached = await cache.commitMessage(for: cacheKey)
         if cached.hit { return cached.value }
 
-        #if canImport(FoundationModels)
         let start = ContinuousClock.now
         let maxFiles = contextSize >= 8192 ? 30 : 15
         let maxDiffChars = contextSize >= 8192 ? 6000 : 2500
@@ -726,9 +687,6 @@ public final class AFM3InterfaceIntelligence: InterfaceIntelligenceProvider, @un
             log("generateCommitMessage error=\(error.localizedDescription)")
             return nil
         }
-        #else
-        return nil
-        #endif
     }
 
     // MARK: - Pull Request Drafts
@@ -739,7 +697,6 @@ public final class AFM3InterfaceIntelligence: InterfaceIntelligenceProvider, @un
         let cacheKey = request.cacheKey
         if let cached = await cache.pullRequestDraft(for: cacheKey) { return cached }
 
-        #if canImport(FoundationModels)
         let start = ContinuousClock.now
         let maxCommits = contextSize >= 8192 ? 30 : 12
         let maxFiles = contextSize >= 8192 ? 40 : 15
@@ -803,9 +760,6 @@ public final class AFM3InterfaceIntelligence: InterfaceIntelligenceProvider, @un
             log("draftPullRequest error=\(error.localizedDescription)")
             return nil
         }
-        #else
-        return nil
-        #endif
     }
 
     // MARK: - Ask about Pre
@@ -817,7 +771,6 @@ public final class AFM3InterfaceIntelligence: InterfaceIntelligenceProvider, @un
         let cached = await cache.helpAnswer(for: cacheKey)
         if cached.hit { return cached.value }
 
-        #if canImport(FoundationModels)
         let start = ContinuousClock.now
         let activePassages = contextSize >= 8192 ? Array(request.passages.prefix(2)) : [request.passage]
         // The question goes last, after the stable Guide text (see the skill's prompt layout notes).
@@ -900,9 +853,6 @@ public final class AFM3InterfaceIntelligence: InterfaceIntelligenceProvider, @un
             log("answerHelpQuestion error=\(error.localizedDescription)")
             return nil
         }
-        #else
-        return nil
-        #endif
     }
 
     // MARK: - Chat Titles
@@ -911,7 +861,6 @@ public final class AFM3InterfaceIntelligence: InterfaceIntelligenceProvider, @un
     public func generateChatTitle(_ request: ChatTitleRequest) async -> String? {
         guard !request.firstMessage.isEmpty, availability().isAvailable else { return nil }
 
-        #if canImport(FoundationModels)
         var lines: [String] = []
         if !request.attachmentTitles.isEmpty {
             lines.append("Attached: " + request.attachmentTitles.map { sanitizeSingleLine($0, maxLength: 60) }.joined(separator: ", "))
@@ -929,26 +878,18 @@ public final class AFM3InterfaceIntelligence: InterfaceIntelligenceProvider, @un
                 Write two to five words that say what the chat is about, for example "Fix sidebar scroll offset" or "Explain chat archive format".
                 Name the concrete subject (a file, feature or error) rather than the kind of request. Never answer the message.
                 """, description: "Two to five words naming the chat task")
-        #else
-        return nil
-        #endif
     }
 
     public func generateTerminalTitle(commands: String) async -> String? {
-        #if canImport(FoundationModels)
         guard !commands.isEmpty, availability().isAvailable else { return nil }
         let title = await generateTitle(prompt: String(commands.prefix(1200)),
             instructions: "Name the task performed by these shell commands in two to four words. Use sentence case.",
             description: "Two to four words naming the terminal task")
         guard let title, (2...4).contains(title.split(separator: " ").count) else { return nil }
         return title
-        #else
-        return nil
-        #endif
     }
 
     public func summarizeVoiceReply(_ request: VoiceReplySummaryRequest) async -> String? {
-        #if canImport(FoundationModels)
         guard !request.replyText.isEmpty, availability().isAvailable else { return nil }
         let start = ContinuousClock.now
         var sections: [String] = []
@@ -991,12 +932,8 @@ public final class AFM3InterfaceIntelligence: InterfaceIntelligenceProvider, @un
             log("summarizeVoiceReply failed: \(error.localizedDescription)")
             return nil
         }
-        #else
-        return nil
-        #endif
     }
 
-    #if canImport(FoundationModels)
     private func generateTitle(prompt: String, instructions: String, description: String) async -> String? {
         let start = ContinuousClock.now
         do {
@@ -1016,7 +953,6 @@ public final class AFM3InterfaceIntelligence: InterfaceIntelligenceProvider, @un
             return nil
         }
     }
-    #endif
 
     // MARK: - Surface 6: Chat Context Picker Suggestions
 
@@ -1030,7 +966,6 @@ public final class AFM3InterfaceIntelligence: InterfaceIntelligenceProvider, @un
             return cached
         }
 
-        #if canImport(FoundationModels)
         let start = ContinuousClock.now
         let maxCandidates = contextSize >= 8192 ? 18 : 10
         let bounded = Array(request.candidates.prefix(maxCandidates))
@@ -1103,9 +1038,6 @@ public final class AFM3InterfaceIntelligence: InterfaceIntelligenceProvider, @un
             log("suggestChatContext error=\(error.localizedDescription)")
             return []
         }
-        #else
-        return []
-        #endif
     }
 
     // MARK: - Bounded Context Selection Helpers

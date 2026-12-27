@@ -215,7 +215,7 @@ public enum VoiceReplyExtraction {
         return cleaned.count > 240
     }
 
-    /// Prepares a reply for AFM3 summarization within the 4096-token macOS 26 context budget.
+    /// Prepares a reply for AFM3 summarization within a 4096-token context budget.
     public static func prepareForSummary(_ text: String, maxCharacters: Int = 5500) -> String {
         let stripped = stripFencedCodeBlocks(extract(from: text).visible, replacement: "[code omitted]")
             .trimmingCharacters(in: .whitespacesAndNewlines)

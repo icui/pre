@@ -45,18 +45,19 @@ private final class VoiceAudioTapBridge: @unchecked Sendable {
 
     /// Installs the audio tap from a nonisolated context so the closure never inherits `@MainActor`
     /// isolation (Swift 6 traps on `RealtimeMessenger.mServiceQueue` if a tap closure is `@MainActor`).
-    func install(on inputNode: AVAudioInputNode, format: AVAudioFormat) {
-        inputNode.installTap(onBus: 0, bufferSize: 4096, format: format) { [weak self] buffer, _ in
+    func install(on inputNode: AVAudioInputNode, format: AVAudioFormat) throws {
+        try inputNode.installAudioTap(onBus: 0, bufferSize: 4096, format: format) { [weak self] buffer, _ in
             self?.handleBuffer(buffer)
         }
     }
 
-    func handleBuffer(_ buffer: AVAudioPCMBuffer) {
+    private func handleBuffer(_ tapBuffer: AVReadOnlyAudioPCMBuffer) {
         lock.lock()
         let isMuted = muted
         lock.unlock()
-        guard !isMuted, buffer.frameLength > 0 else { return }
+        guard !isMuted, tapBuffer.frameLength > 0 else { return }
 
+        let buffer = AVAudioPCMBuffer(copying: tapBuffer)
         let inputBuffer: AVAudioPCMBuffer
         if let monoFormat {
             guard let mono = extractChannel0(from: buffer, monoFormat: monoFormat) else { return }
@@ -70,10 +71,8 @@ private final class VoiceAudioTapBridge: @unchecked Sendable {
         if let converter {
             guard let converted = convert(inputBuffer, using: converter, to: targetFormat) else { return }
             continuation.yield(AnalyzerInput(buffer: converted))
-        } else if monoFormat != nil {
+        } else {
             continuation.yield(AnalyzerInput(buffer: inputBuffer))
-        } else if let copy = copyBuffer(inputBuffer) {
-            continuation.yield(AnalyzerInput(buffer: copy))
         }
     }
 
@@ -118,30 +117,6 @@ private final class VoiceAudioTapBridge: @unchecked Sendable {
         mono.frameLength = buffer.frameLength
         memcpy(dst[0], src[0], Int(buffer.frameLength) * MemoryLayout<Float>.size)
         return mono
-    }
-
-    private func copyBuffer(_ buffer: AVAudioPCMBuffer) -> AVAudioPCMBuffer? {
-        guard let copy = AVAudioPCMBuffer(pcmFormat: buffer.format, frameCapacity: buffer.frameLength) else {
-            return nil
-        }
-        copy.frameLength = buffer.frameLength
-        if let src = buffer.floatChannelData, let dst = copy.floatChannelData {
-            let channels = Int(buffer.format.channelCount)
-            let bytes = Int(buffer.frameLength) * MemoryLayout<Float>.size
-            for ch in 0..<channels {
-                memcpy(dst[ch], src[ch], bytes)
-            }
-            return copy
-        }
-        if let src = buffer.int16ChannelData, let dst = copy.int16ChannelData {
-            let channels = Int(buffer.format.channelCount)
-            let bytes = Int(buffer.frameLength) * MemoryLayout<Int16>.size
-            for ch in 0..<channels {
-                memcpy(dst[ch], src[ch], bytes)
-            }
-            return copy
-        }
-        return nil
     }
 
     private func convert(_ buffer: AVAudioPCMBuffer, using converter: AVAudioConverter, to format: AVAudioFormat) -> AVAudioPCMBuffer? {
@@ -290,19 +265,7 @@ private final class VoiceTTSPlayer: @unchecked Sendable {
         guard let converted = convertToOutput(pcm) else { return }
 
         guard playerNode.engine?.isRunning == true else {
-            var shouldFallback = false
-            lock.lock()
-            if generation == myGen {
-                generation &+= 1
-                pendingBuffers = 0
-                synthesisEnded = true
-                active = false
-                shouldFallback = true
-            }
-            lock.unlock()
-            if shouldFallback {
-                Task { @MainActor in onFallbackSpeak(text) }
-            }
+            fallBack(generation: myGen, text: text, onFallbackSpeak: onFallbackSpeak)
             return
         }
 
@@ -332,7 +295,32 @@ private final class VoiceTTSPlayer: @unchecked Sendable {
             }
         }
         if !playerNode.isPlaying, playerNode.engine?.isRunning == true {
-            playerNode.play()
+            do {
+                try playerNode.playAudio()
+            } catch {
+                fallBack(generation: myGen, text: text, onFallbackSpeak: onFallbackSpeak)
+                playerNode.stop()
+            }
+        }
+    }
+
+    /// Gives up on the player node for this utterance and speaks it through the synthesizer.
+    private func fallBack(
+        generation myGen: UInt64,
+        text: String,
+        onFallbackSpeak: @escaping @MainActor @Sendable (String) -> Void
+    ) {
+        lock.lock()
+        let isCurrent = generation == myGen
+        if isCurrent {
+            generation &+= 1
+            pendingBuffers = 0
+            synthesisEnded = true
+            active = false
+        }
+        lock.unlock()
+        if isCurrent {
+            Task { @MainActor in onFallbackSpeak(text) }
         }
     }
 
@@ -369,7 +357,7 @@ private final class VoiceTTSPlayer: @unchecked Sendable {
 }
 
 /// Per-window hands-free voice loop controller scoped to a single active chat pane.
-/// Uses Apple's on-device `SpeechAnalyzer` + `SpeechTranscriber` (macOS 26+) for streaming STT,
+/// Uses Apple's on-device `SpeechAnalyzer` + `SpeechTranscriber` for streaming STT,
 /// the bundled `voice` skill (with AFM3 fallback) for spoken summaries, and `AVSpeechSynthesizer` for TTS.
 @MainActor
 final class ChatVoiceController: ObservableObject {
@@ -936,8 +924,8 @@ final class ChatVoiceController: ObservableObject {
                 channels: 1,
                 interleaved: false
             ) ?? inputFormat
-            engine.connect(playerNode, to: engine.mainMixerNode, format: playerFormat)
-            engine.connect(engine.mainMixerNode, to: engine.outputNode, format: inputFormat)
+            try engine.connectNode(playerNode, to: engine.mainMixerNode, format: playerFormat)
+            try engine.connectNode(engine.mainMixerNode, to: engine.outputNode, format: inputFormat)
             player = VoiceTTSPlayer(playerNode: playerNode, outputFormat: playerFormat)
         }
 
@@ -957,9 +945,9 @@ final class ChatVoiceController: ObservableObject {
                 }
             }
         )
-        bridge.install(on: inputNode, format: inputFormat)
 
         do {
+            try bridge.install(on: inputNode, format: inputFormat)
             engine.prepare()
             try engine.start()
         } catch {

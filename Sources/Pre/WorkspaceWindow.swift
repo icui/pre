@@ -2131,7 +2131,7 @@ final class WorkspaceWindowModel: ObservableObject {
 
     var mainFolder: URL? { folders.main }
 
-    /// On macOS 26+ the title's proxy icon (from `representedURL`) appears while the pointer
+    /// The title's proxy icon (from `representedURL`) appears while the pointer
     /// hovers the title. Collapsing the sidebar slides the title under the pointer resting on the
     /// toggle, so the folder icon flashed in and slid left with it. Hide it until the move ends.
     private func hideProxyIconDuringSidebarAnimation() {

@@ -10,7 +10,7 @@ cd "$ROOT_DIR"
 VERSION="1.9.8"
 SHA256="392a850a06ae1810364c0bbdf0c7c25c969a0b9191455a44c256b8c65d4fa4ff"
 MIN_IOS="$(plutil -extract MinimumOSVersion raw "$ROOT_DIR/Resources/iPad/Info.plist")"
-MIN_MACOS="26.0"
+MIN_MACOS="$(plutil -extract LSMinimumSystemVersion raw "$ROOT_DIR/Info.plist")"
 
 XCODE_DEVELOPER_DIR="${PRE_XCODE_DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
 WORK_DIR="$ROOT_DIR/.build/libgit2"
