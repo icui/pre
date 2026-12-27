@@ -529,11 +529,27 @@ public struct AgentAccountUsageView: View {
         self.refresh = refresh
     }
 
+    #if os(iOS)
+    // A TimelineView in the iPad Settings form can keep the hosting view in
+    // layout when a chat is underneath. Tick only while this row is visible.
+    @State private var now = Date()
+
+    public var body: some View {
+        content(now: now)
+            .task {
+                while !Task.isCancelled {
+                    now = Date()
+                    try? await Task.sleep(for: .seconds(60))
+                }
+            }
+    }
+    #else
     public var body: some View {
         TimelineView(.periodic(from: .now, by: 60)) { context in
             content(now: context.date)
         }
     }
+    #endif
 
     @ViewBuilder
     private func content(now: Date) -> some View {

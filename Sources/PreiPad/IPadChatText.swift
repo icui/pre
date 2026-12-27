@@ -120,6 +120,9 @@ struct IPadChatText: UIViewRepresentable {
         let view = UITextView()
         view.delegate = context.coordinator
         view.isEditable = false
+        // Changing selectability during a SwiftUI update reinstalls UIKit's pointer
+        // recognizers and can reenter hit testing while the view graph is updating.
+        view.isSelectable = true
         view.isScrollEnabled = false
         view.backgroundColor = .clear
         view.textContainerInset = .zero
@@ -130,7 +133,10 @@ struct IPadChatText: UIViewRepresentable {
 
     func updateUIView(_ view: UITextView, context: Context) {
         context.coordinator.openURL = context.environment.openURL
-        view.isSelectable = !context.environment.isOccludedByPopup
+        // The card already blocks hits behind a popup. Dismiss any existing handles.
+        if context.environment.isOccludedByPopup, view.selectedRange.length > 0 {
+            view.selectedTextRange = nil
+        }
         // The shared transcript shows notices and tool calls as secondary callouts.
         let shown = Shown(content: content, isCallout: context.environment.font == .callout,
                           size: context.environment.dynamicTypeSize)

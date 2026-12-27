@@ -925,6 +925,7 @@ final class IPadModel: ObservableObject {
 
     func closePopup() {
         let dismissedID = area.popup?.entry
+        if let dismissedID { releaseTerminalFocus(dismissedID) }
         area.closePopup()
         // A stacked popup can return to its pane, where the launch should continue.
         if let dismissedID, !area.shownEntries.contains(dismissedID),
@@ -953,8 +954,16 @@ final class IPadModel: ObservableObject {
         }
     }
 
+    // SwiftTerm's view survives dismissal. If UIKit resigns it while SwiftUI is
+    // reparenting it on reopen, the responder lookup can cycle back into layout.
+    private func releaseTerminalFocus(_ id: SmartEntry.ID) {
+        guard let view = hostTerminals[id]?.view, view.isFirstResponder else { return }
+        _ = view.resignFirstResponder()
+    }
+
     func minimizePane(_ pane: MainAreaLayout.PaneID) {
         guard let entryID = area.layout.entry(in: pane) else { return }
+        releaseTerminalFocus(entryID)
         let entry = entry(id: entryID)
         let frame = popupMotion.paneFrames[entryID]
         dismissedSlots[pane] = DismissedSlotEntry(entryID: entryID, wasMinimized: true)

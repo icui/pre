@@ -219,6 +219,8 @@ private struct MainAreaCanvas: View {
     @ObservedObject var popupMotion: PopupMotionCoordinator
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    @State private var pinch = PinchFeedback()
+
     fileprivate struct Card: Identifiable {
         let id: String
         let entryID: SmartEntry.ID
@@ -227,6 +229,11 @@ private struct MainAreaCanvas: View {
         let stackIndex: Int
         let stackDepth: Int
         let frame: CGRect
+
+        var pinchTarget: PinchTarget? {
+            if let popup { return .popup(popup.id, entryID) }
+            return pane.map { .pane($0, entryID) }
+        }
     }
 
     private struct BlankSlot: Identifiable {
@@ -348,6 +355,15 @@ private struct MainAreaCanvas: View {
                 }
             }
             .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
+            .environment(pinch)
+            .gesture(MinimizePinchGesture(model: model, feedback: pinch) { point in
+                guard !model.isDraggingPopup else { return nil }
+                if let popup = popupMotion.topPopup {
+                    guard popup.isPresented, popupMotion.targetFrame(for: popup).contains(point) else { return nil }
+                    return .popup(popup.id, popup.entry.id)
+                }
+                return cards.first { $0.pane != nil && $0.frame.contains(point) }?.pinchTarget
+            })
             .coordinateSpace(.named(MainAreaView.space))
             .animation(reduceMotion ? nil : Motion.spring, value: layout.root)
             .onChange(of: proxy.frame(in: .global), initial: true) { _, frame in
@@ -436,7 +452,7 @@ private struct IPadCardView: View {
                 isDismissing: floating?.isDismissing == true,
                 depth: depth,
                 pane: card.pane,
-                entryID: card.entryID,
+                pinchTarget: card.pinchTarget,
                 headerSwipeOffsetX: reduceMotion ? 0 : headerSwipeOffsetX,
                 model: model
             )
@@ -455,7 +471,7 @@ private struct IPadCardChromeDecorator: CardChromeDecorator {
     let isDismissing: Bool
     let depth: Int
     let pane: MainAreaLayout.PaneID?
-    let entryID: SmartEntry.ID
+    let pinchTarget: PinchTarget?
     let headerSwipeOffsetX: CGFloat
     let model: IPadModel
 
@@ -467,7 +483,7 @@ private struct IPadCardChromeDecorator: CardChromeDecorator {
             isDismissing: isDismissing,
             depth: depth,
             pane: pane,
-            entryID: entryID,
+            pinchTarget: pinchTarget,
             size: size,
             headerSwipeOffsetX: headerSwipeOffsetX,
             model: model
@@ -480,10 +496,12 @@ private struct IPadCardChromeDecorator: CardChromeDecorator {
         let isDismissing: Bool
         let depth: Int
         let pane: MainAreaLayout.PaneID?
-        let entryID: SmartEntry.ID
+        let pinchTarget: PinchTarget?
         let size: CGSize
         let headerSwipeOffsetX: CGFloat
         let model: IPadModel
+
+        @Environment(PinchFeedback.self) private var pinch
 
         func body(content: Content) -> some View {
             let isInteractive = !isMinimizing && !isDismissing && depth == 0
@@ -499,13 +517,7 @@ private struct IPadCardChromeDecorator: CardChromeDecorator {
                     of: isInteractivePane ? [.paneEntry] : [],
                     delegate: IPadPaneDropDelegate(pane: pane, size: size, model: model)
                 )
-                .modifier(MinimizePinch(isEnabled: isInteractive && (isFloatingPopup || pane != nil)) {
-                    if isFloatingPopup {
-                        if model.area.popup?.entry == entryID { model.closePopup() }
-                    } else if let pane {
-                        if model.area.layout.entry(in: pane) == entryID { model.minimizePane(pane) }
-                    }
-                })
+                .scaleEffect(pinch.target == pinchTarget ? pinch.scale : 1)
                 .gesture(PaneFocusTap(isEnabled: isInteractivePane) {
                     if let pane { model.focus(pane) }
                 })
@@ -737,48 +749,46 @@ private struct HeaderSwipe: ViewModifier {
     }
 }
 
-/// Pinch-in over a pane or popup with live scale resistance and spring-back on cancel.
-private struct MinimizePinch: ViewModifier {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    let isEnabled: Bool
-    let minimize: @MainActor () -> Void
-    @State private var pinchScale: CGFloat = 1
+/// Capture the presentation, not just the entry: reopening a popup during a pinch
+/// must not let the old gesture close the new presentation.
+private enum PinchTarget: Equatable {
+    case popup(UUID, SmartEntry.ID)
+    case pane(MainAreaLayout.PaneID, SmartEntry.ID)
 
-    func body(content: Content) -> some View {
-        content
-            .scaleEffect(reduceMotion ? 1 : pinchScale, anchor: .center)
-            .gesture(MinimizePinchGesture(
-                isEnabled: isEnabled,
-                changed: { pinchScale = 1 - min(max(0, 1 - $0) * 0.65, 0.14) },
-                cancelled: { withAnimation(reduceMotion ? nil : Motion.spring) { pinchScale = 1 } },
-                minimize: minimize
-            ))
-            .onChange(of: isEnabled) { _, enabled in
-                if enabled { pinchScale = 1 }
-            }
+    @MainActor
+    func minimize(in model: IPadModel) {
+        guard !model.isDraggingPopup else { return }
+        switch self {
+        case let .popup(id, entry):
+            guard model.popupMotion.topPopup?.id == id, model.area.popup?.entry == entry else { return }
+            model.closePopup()
+        case let .pane(pane, entry):
+            guard model.area.popup == nil, model.area.layout.entry(in: pane) == entry else { return }
+            model.minimizePane(pane)
+        }
     }
 }
 
-/// Minimizes only once the pinch ends, so the card is never disabled or removed while a pinch
-/// over it is still being delivered. A trackpad pinch may have no touches to cancel, so it can't
-/// be cut short the way a finger pinch can.
+/// Only the matching card reads scale, so changes don't rebuild the canvas.
+@MainActor @Observable
+private final class PinchFeedback {
+    var target: PinchTarget?
+    var scale: CGFloat = 1
+}
+
+/// The canvas survives the card's removal. Trackpad transforms can have no touches,
+/// so use the recognizer's local location once and wait for UIKit to finish delivery.
 private struct MinimizePinchGesture: UIGestureRecognizerRepresentable {
-    let isEnabled: Bool
-    let changed: (CGFloat) -> Void
-    let cancelled: () -> Void
-    let minimize: @MainActor () -> Void
+    let model: IPadModel
+    let feedback: PinchFeedback
+    let targetAt: (CGPoint) -> PinchTarget?
 
     func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
 
     func makeUIGestureRecognizer(context: Context) -> UIPinchGestureRecognizer {
         let recognizer = UIPinchGestureRecognizer()
         recognizer.delegate = context.coordinator
-        recognizer.isEnabled = isEnabled
         return recognizer
-    }
-
-    func updateUIGestureRecognizer(_ recognizer: UIPinchGestureRecognizer, context: Context) {
-        if recognizer.isEnabled != isEnabled { recognizer.isEnabled = isEnabled }
     }
 
     func handleUIGestureRecognizerAction(_ recognizer: UIPinchGestureRecognizer, context: Context) {
@@ -786,16 +796,27 @@ private struct MinimizePinchGesture: UIGestureRecognizerRepresentable {
         switch recognizer.state {
         case .began:
             coordinator.tracker = PinchTracker()
+            feedback.scale = 1
+            feedback.target = targetAt(context.converter.localLocation)
         case .changed:
+            guard feedback.target != nil else { return }
             if coordinator.tracker.move(recognizer.scale - 1 - coordinator.tracker.magnification) {
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
             }
-            changed(recognizer.scale)
-        case .ended where recognizer.scale <= 1 - PinchTracker.threshold:
-            // After UIKit finishes delivering this event.
-            DispatchQueue.main.async(execute: minimize)
+            if !model.reduceMotion {
+                feedback.scale = 1 - min(max(0, 1 - recognizer.scale) * 0.65, 0.14)
+            }
         case .ended, .cancelled, .failed:
-            cancelled()
+            guard let target = feedback.target else { return }
+            let minimize = recognizer.state == .ended && recognizer.scale <= 1 - PinchTracker.threshold
+            let animation: Animation = minimize ? .linear(duration: Motion.duration) : Motion.spring
+            withAnimation(model.reduceMotion ? nil : animation) {
+                feedback.target = nil
+                feedback.scale = 1
+            }
+            if minimize {
+                DispatchQueue.main.async { [model] in target.minimize(in: model) }
+            }
         default:
             break
         }

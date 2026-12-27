@@ -24,6 +24,10 @@
 
 On iPad, don't open a popup (`perform(.settings)`, `showHosts()`) in the same update that presents or dismisses a root `.sheet`: the sheet never appears, or stays up after `dismiss()`. Open the popup from the sheet's `onDismiss` (see `isAddingHost` in `RootView`, 2026-12-25).
 
-On iPad, a trackpad pinch can arrive as a `UIEvent` of type `.transform` with no touches, so toggling a recognizer's `isEnabled` may not end it. `MinimizePinch` therefore minimizes on `.ended`, never mid-pinch.
+On iPad, a trackpad pinch can arrive as a `UIEvent` of type `.transform` with no touches, so toggling a recognizer's `isEnabled` may not end it. Keep `MinimizePinchGesture` on the stable canvas. Use `context.converter.localLocation` at `.began` to select a card in canvas coordinates and minimize only after `.ended`, never mid-pinch.
 
 On iPadOS 27.3 Simulator, SwiftUI's `AsyncRenderer` can evaluate the lazy `WindowGroup` builder while the main thread waits in `_UIHostingView.layoutSubviews`. Two crash reports showed an isolation assertion in `PreiPadApp.body` there. Keep the builder `@Sendable` and return an already constructed view. Observe workspace updates in views and commands, outside the scene builder. When checking popup motion, reopen the same entry before dismissal finishes and check the simulator log for duplicate `ForEach` IDs. The canvas keys cards by entry, even though the motion coordinator tracks each animation by UUID.
+
+On iPadOS 27.3.1 a scene-update watchdog report showed `IPadChatText.updateUIView` toggling `UITextView.isSelectable` while uncovering chat text. UIKit installed pointer recognizers and reentered SwiftUI hit testing during the graph update. Configure selectability in `makeUIView` and let the card block background hits.
+
+A focused SwiftTerm view can also trigger a responder lookup cycle when reattached in `IPadTerminalPane.Host.makeUIView`. In Simulator, repeatedly minimize and reopen a focused terminal over the chat fixture, including before dismissal ends. A hung main thread sampled in `addSubview` → `resignFirstResponder` → `responderNode` → AttributeGraph. Release terminal focus before changing the layout.
