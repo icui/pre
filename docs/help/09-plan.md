@@ -4,7 +4,7 @@ Track a workspace’s goal, prioritized steps, blockers, linked Markdown docs, d
 
 ## Review a plan on iPad
 
-Choose **Workspace → Project Plan** to see the open project’s steps. Tap a step for details. Pull down to refresh. Review pending changes with **Accept** or **Reject**. If a change is out of date, reject it and request a fresh proposal.
+Tap **Plan** in the sidebar (or choose **⋯ → Plan**) to see the open project’s steps in a pane. Tap a step for details. Pull down to refresh. Review pending changes with **Accept** or **Reject**. If a change is out of date, reject it and request a fresh proposal.
 
 ## Open or create a plan on Mac
 

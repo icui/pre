@@ -152,6 +152,9 @@ extension IPadModel {
     var taskSidebarEntries: [SmartEntry] {
         var result: [SmartEntry] = []
         var emitted = Set<SmartEntry.ID>()
+        if workspace != nil, tasksCatalog.workspace.tasks.isEmpty {
+            result.append(.configureBuild(hasError: tasksCatalog.workspace.isMalformed))
+        }
         for task in tasksCatalog.workspace.tasks {
             let id = SmartEntry.configuredTaskID(label: task.label)
             emitted.insert(id)
@@ -178,20 +181,35 @@ extension IPadModel {
         SmartEntry.configuredTaskLabel(from: id).flatMap { label in tasksCatalog.workspace.tasks.first { $0.label == label } }
     }
 
+    /// The Run or Stop button on a workspace task's sidebar row. A finished task reruns on the host it ran on.
+    func stopOrRunConfiguredTask(_ id: SmartEntry.ID) {
+        if let run = taskRuns.run(id) {
+            if run.isRunning { stopTask(id) } else { rerunTask(id) }
+        } else if let task = configuredTask(for: id) {
+            runTask(task)
+        }
+    }
+
     var toolbarTask: TaskDefinition? {
         let tasks = tasksCatalog.workspaceAndDetected
         return tasks.first { $0.label == selectedTaskLabel } ?? tasks.first
     }
 
     func editWorkspaceTasks() {
-        guard let root = workspace?.root else { return }
+        if let entry = workspaceTasksEntry() { open(entry) }
+    }
+
+    /// `.pre/tasks.json`, created from an example when there is none.
+    func workspaceTasksEntry() -> SmartEntry? {
+        guard let root = workspace?.root else { return nil }
         let url = TasksFile.workspaceURL(mainFolder: root)
         do {
             try TasksFile.ensureExists(at: url, createPreFolder: root)
             reloadTasks()
-            open(entry(for: url, isDirectory: false))
+            return entry(for: url, isDirectory: false)
         } catch {
             message = "Couldn’t open workspace tasks: \(error.localizedDescription)"
+            return nil
         }
     }
 
@@ -297,7 +315,7 @@ extension IPadModel {
         problems.resetRun(started.id)
         taskOutputs[runID] = TaskRunOutput(runID: runID, entryID: started.id, taskLabel: started.title,
                                            workingDirectory: resolved.workingDirectory, workspaceRoot: approval.workspaceRoot)
-        if area.popup?.entry != started.id, area.layout.pane(containing: started.id) == nil { open(started.entry) }
+        if area.popup?.entry != started.id, area.layout.pane(containing: started.id) == nil { open(started.entry, unhide: false) }
         runner.start(IPadTaskRequest(runID: runID, task: task, host: approval.host, resolved: resolved)) { [weak self] id, event in
             self?.receiveTaskEvent(event, runID: id)
         }
@@ -415,7 +433,7 @@ extension IPadModel {
         taskOutputs[runID] = TaskRunOutput(runID: runID, entryID: run.id, taskLabel: run.title,
                                            workingDirectory: resolved.workingDirectory, workspaceRoot: approval.workspaceRoot)
         startingRemoteRuns[run.id] = host.id
-        if area.popup?.entry != run.id, area.layout.pane(containing: run.id) == nil { open(run.entry) }
+        if area.popup?.entry != run.id, area.layout.pane(containing: run.id) == nil { open(run.entry, unhide: false) }
         return run
     }
 
@@ -490,7 +508,7 @@ extension IPadModel {
         taskOutputs[runID] = TaskRunOutput(runID: runID, entryID: started.id, taskLabel: started.title,
                                            workingDirectory: resolved.workingDirectory, workspaceRoot: workspaceRoot,
                                            pathMapping: mapping)
-        if opensPane, area.popup?.entry != started.id, area.layout.pane(containing: started.id) == nil { open(started.entry) }
+        if opensPane, area.popup?.entry != started.id, area.layout.pane(containing: started.id) == nil { open(started.entry, unhide: false) }
 
         let remote = hostsModel.remoteTask(record, initial: initial)
         remoteTasks[started.id] = remote

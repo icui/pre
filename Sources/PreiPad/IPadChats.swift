@@ -11,6 +11,23 @@ extension IPadModel {
         open(chat.entry)
     }
 
+    /// New Chat with File: the file's current text, unsaved edits included, is pinned to the chat.
+    func newChat(with url: URL) {
+        guard let path = relativePath(for: url) else { return }
+        let edited = buffers[url]?.text
+        Task {
+            guard let text = await Task.detached(operation: { edited ?? (try? CoordinatedFiles.read(url).text) }).value else {
+                message = "“\(url.lastPathComponent)” can’t be read as text."
+                return
+            }
+            guard relativePath(for: url) == path else { return }
+            let chat = chats.add(provider: .claude)
+            let file = ChatAttachment(kind: .file, title: url.lastPathComponent, text: ChatAttachment.bounded(text), path: path)
+            chats.update(chat.id) { $0.pinnedContext.append(PinnedChatContext(attachment: file, source: nil)) }
+            open(chat.entry)
+        }
+    }
+
     // Keep unsent text on this device. Draft-only chats have no transcript to reopen.
     private struct SavedDrafts: Codable {
         var text: [String: String]

@@ -5,7 +5,6 @@ import SwiftUI
 
 /// Categories only the Mac has, beside the shared ones.
 extension SettingsCategoryID {
-    static let sidebar = SettingsCategoryID(title: "Sidebar", symbolName: "sidebar.left")
     static let keyboard = SettingsCategoryID(title: "Keyboard", symbolName: "keyboard")
     static let environment = SettingsCategoryID(title: "Environment", symbolName: "terminal")
     static let agents = SettingsCategoryID(title: "Agents", symbolName: "cpu")
@@ -239,7 +238,7 @@ private struct SettingsContent: View {
     private func sections(for category: SettingsCategoryID, _ context: SettingsEditContext) -> some View {
         switch category {
         case .general: generalSections(context)
-        case .sidebar: sidebarSections(context)
+        case .sidebar: SidebarSettingsSections(context: context)
         case .editor: editorSections(context)
         case .keyboard: keyboardSections(context)
         case .environment: environmentSections(context)
@@ -269,69 +268,6 @@ private struct SettingsContent: View {
         }
         KeyboardShortcutsSections(settings: settings, query: context.query.text)
             .disabled(context.isReadOnly("commands.keybindings"))
-    }
-
-    // MARK: - Sidebar
-
-    @ViewBuilder
-    private func groupOrderControls(_ context: SettingsEditContext) -> some View {
-        let key = SettingKey.sidebarGroupOrder.rawValue
-        let groups = DynamicSidebarGroup.normalized(context.shown.stringArray(for: .sidebarGroupOrder))
-        ForEach(groups.indices, id: \.self) { index in
-            HStack {
-                Text(groups[index].rawValue)
-                Spacer()
-                ForEach([-1, 1], id: \.self) { offset in
-                    Button {
-                        var reordered = groups
-                        reordered.swapAt(index, index + offset)
-                        context.set(.array(reordered.map { .string($0.rawValue) }), forKey: key)
-                    } label: {
-                        Image(systemName: offset < 0 ? "chevron.up" : "chevron.down")
-                    }
-                    .accessibilityLabel("Move \(groups[index].rawValue) \(offset < 0 ? "up" : "down")")
-                    .disabled(!groups.indices.contains(index + offset))
-                }
-            }
-            .disabled(context.isReadOnly(key))
-        }
-        if context.hasExplicitValue(forKey: key) {
-            Button("Reset Group Order") { context.reset(key) }
-                .disabled(context.isReadOnly(key))
-        }
-    }
-
-    @ViewBuilder
-    private func sidebarSections(_ context: SettingsEditContext) -> some View {
-        if context.matches(.sidebarOrder) || context.matches(.sidebarGroupOrder) {
-            Section("Layout") {
-                SettingPickerRow(.sidebarOrder, context: context.unfiltered)
-                if context.shown.string(for: .sidebarOrder) == DynamicSidebarMode.custom.rawValue {
-                    groupOrderControls(context)
-                }
-            }
-        }
-
-        let limits: [(key: SettingKey<Int>, title: String, unit: (String, String))] = [
-            (.sidebarFileLimit, "Recent Files", ("file", "files")),
-            (.sidebarFolderLimit, "Recent Folders", ("folder", "folders")),
-            (.sidebarHistoryLimit, "Past Terminals", ("terminal", "terminals")),
-            (.sidebarCommitLimit, "Recent Commits", ("commit", "commits")),
-            (.sidebarChatLimit, "Past Chats", ("chat", "chats"))
-        ]
-        if context.matchesAny(limits.map(\.key.rawValue)) {
-            Section {
-                ForEach(limits, id: \.key.rawValue) { limit in
-                    SettingNumberRow(limit.key, title: limit.title, caption: "", unit: limit.unit, names: [-1: "Unlimited"], context: context)
-                }
-            } header: {
-                Text("Visible History")
-            } footer: {
-                Text("How many closed, unpinned entries appear in the sidebar. Open panes and unsaved files always appear, and hidden items remain searchable in ⌘L.")
-                    .font(.caption)
-                    .foregroundStyle(.paneSecondary)
-            }
-        }
     }
 
     // MARK: - General

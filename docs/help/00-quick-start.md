@@ -35,7 +35,7 @@ Every gesture also has a keyboard, menu, or right-click equivalent.
 | Swipe right | Sidebar row | Open the entry as a popup |
 | Swipe right / left | Popup title bar or outside popup | Expand popup into a pane / minimize to sidebar |
 | Swipe left | Pane title bar | Float the pane as a popup |
-| Swipe left | Sidebar row | Close or hide the entry (asks on live work; **⌘Z** undoes) |
+| Swipe left | Sidebar row | Close or hide the entry (asks on live work; **⌘Z** undoes), or unpin one you pinned |
 | Pinch in | Over a pane or popup | Minimize into its sidebar row |
 | Two-finger swipe right / left | Inside a pane body | Go back / forward in pane history (scrolls wide content to its edge first) |
 

@@ -41,6 +41,9 @@ import Testing
         _ = try TerminalHistory.update(main: root, adding: first, limit: 1, keepOutOfGit: true)
         _ = try TerminalHistory.update(main: root, adding: second, limit: 1, keepOutOfGit: true)
         #expect(try TerminalHistory.load(main: root) == [second])
+        #expect(try TerminalHistory.update(main: root, removing: "other", limit: 1, keepOutOfGit: true).map(\.id) == [second.id])
+        #expect(try TerminalHistory.update(main: root, removing: second.id, limit: 1, keepOutOfGit: true).isEmpty)
+        _ = try TerminalHistory.update(main: root, adding: second, limit: 1, keepOutOfGit: true)
         #expect(try TerminalHistory.update(main: root, limit: 0, keepOutOfGit: true).isEmpty)
     }
 

@@ -72,7 +72,7 @@ struct CommandPaletteOverlay: View {
     }
 
     private var results: [Result] {
-        var entries = model.sidebar.visibleEntries
+        var entries = model.sidebarList(limitVisibleRows: false).visibleEntries
         var seen = Set(entries.map(\.id))
         if !query.isEmpty {
             for listing in model.listings.values {

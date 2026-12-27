@@ -194,7 +194,7 @@ extension IPadModel: GitChangesModel {
                     let stagedStats = (try? await service.lineStats(staged: true)) ?? [:]
                     let unstagedStats = (try? await service.lineStats(staged: false)) ?? [:]
                     let untrackedStats = Self.untrackedLineStats(for: status.changes, root: root)
-                    let recentHistory = (try? await service.history(limit: 5, skip: 0, path: nil)) ?? []
+                    let recentHistory = (try? await service.history(limit: SettingKey<Int>.loadedCommitCount, skip: 0, path: nil)) ?? []
                     let commits = recentHistory.map { HistoryCommit($0).entry }
                     let mergeMsg = operation == .merge ? (try? await service.mergeMessage()) : nil
                     let canTrash = (try? FileManager.default.url(for: .trashDirectory, in: .userDomainMask,

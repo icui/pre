@@ -49,6 +49,13 @@ public struct SidebarPins: Equatable, Sendable {
         return pinned.contains(rawEntry.id)
     }
 
+    /// Whether `entry` stays until it is unpinned, with no Close or Hide: the user pinned it, and
+    /// closing it wouldn't end anything. `isLive`: an active chat or an open terminal.
+    public func keeps(_ entry: SmartEntry, isLive: Bool, hasMainFolder: Bool) -> Bool {
+        guard pinned.contains(entry.id), !isLive, Self.canToggle(entry, hasMainFolder: hasMainFolder) else { return false }
+        return entry.kind != .build && entry.kind != .mainFolder && entry.kind != .referenceFolder
+    }
+
     public mutating func pin(_ id: SmartEntry.ID, defaultPersistent: Bool) {
         unpinned.remove(id)
         if !defaultPersistent, !pinned.contains(id) {

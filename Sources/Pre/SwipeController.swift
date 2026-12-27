@@ -16,12 +16,14 @@ enum SwipeActionMetrics {
     static let hideWidth: Double = 50
     static let removeWidth: Double = 64
     static let terminateWidth: Double = 76
+    static let unpinWidth: Double = 58
 
     /// The width of the buttons alone, then with the gap that separates them from the row.
     static func buttonsWidth(_ actions: SidebarSwipeActions) -> Double {
         switch actions {
         case .saveOrDiscard: saveWidth + buttonGap + discardWidth
-        case let .confirm(title): title == "Remove" ? removeWidth : title == "Terminate" ? terminateWidth : hideWidth
+        case let .confirm(title): title == "Remove" ? removeWidth : title == "Terminate" ? terminateWidth
+            : title == "Unpin" ? unpinWidth : hideWidth
         }
     }
 
@@ -383,7 +385,7 @@ final class SwipeController: ObservableObject {
     var closeEntry: (SmartEntry) -> Bool = { _ in false }
     /// Inline Save / Discard actions for a dirty sidebar entry.
     var saveAndCloseEntry: (SmartEntry) -> Bool = { _ in false }
-    var discardAndCloseEntry: (SmartEntry) -> Void = { _ in }
+    var discardAndCloseEntry: (SmartEntry) -> Bool = { _ in false }
     /// The actions latched open on `revealedCloseID`.
     private(set) var revealedActions: SidebarSwipeActions?
     private var revealedWidth: Double { revealedActions.map(SwipeActionMetrics.revealWidth) ?? 0 }
@@ -489,7 +491,7 @@ final class SwipeController: ObservableObject {
         }
     }
 
-    /// The Hide (Remove) button on a persistent entry.
+    /// The Hide, Remove or Unpin button on a persistent entry.
     func performConfirmRevealedClose(_ entry: SmartEntry) {
         guard revealedCloseID == entry.id else { return }
         uninstallRevealMonitors()
@@ -503,9 +505,12 @@ final class SwipeController: ObservableObject {
 
     func performDiscardRevealedClose(_ entry: SmartEntry) {
         guard revealedCloseID == entry.id else { return }
-        discardAndCloseEntry(entry)
-        uninstallRevealMonitors()
-        withAnimation(Motion.spring) { beginClosingRow(entry.id) }
+        if discardAndCloseEntry(entry) {
+            uninstallRevealMonitors()
+            withAnimation(Motion.spring) { beginClosingRow(entry.id) }
+        } else {
+            cancelRevealedClose()
+        }
     }
 
     /// Slides a revealed row back to `x = 0` and closes its Save / Discard buttons.

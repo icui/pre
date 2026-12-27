@@ -34,8 +34,9 @@ extension WorkspaceWindowModel {
 
     func available(_ command: EditorCommand, entry: SmartEntry?, terminalFocused: Bool? = nil) -> Bool {
         switch command {
-        case .openEntry, .peekEntry, .openRight, .openLeft, .openAbove, .openBelow, .closeEntry:
+        case .openEntry, .peekEntry, .openRight, .openLeft, .openAbove, .openBelow:
             return entry != nil
+        case .closeEntry: return entry.map { !keepsInSidebar($0) } ?? false
         case .togglePin: return entry.map(canTogglePin) ?? false
         case .splitRight, .splitLeft, .splitAbove, .splitBelow: return true
         case .resetSplitSizes: return !layout.splitFractions.isEmpty

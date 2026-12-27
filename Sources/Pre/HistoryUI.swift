@@ -54,6 +54,29 @@ extension WorkspaceWindowModel {
         return segment
     }
 
+    /// Deletes a past chat or closed terminal for good, asking first.
+    func confirmDeleteHistory(_ entry: SmartEntry) {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "Delete “\(entry.title)”?"
+        alert.informativeText = "This deletes its saved \(entry.kind == .chat ? "transcript" : "output"). You can’t undo this."
+        alert.addButton(withTitle: "Delete").hasDestructiveAction = true
+        alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
+        let delete = { [weak self] in
+            guard let self else { return }
+            withAnimation(Motion.spring) {
+                if entry.kind == .chat { self.removeChat(entry.id) } else { self.updateTerminalHistory(removing: entry.id) }
+            }
+            self.sidebarPins.remove(entry.id)
+            self.sidebarClose.remove(entry.id)
+        }
+        if let window {
+            alert.beginSheetModal(for: window) { if $0 == .alertFirstButtonReturn { delete() } }
+        } else if alert.runModal() == .alertFirstButtonReturn {
+            delete()
+        }
+    }
+
     /// Past chats, newest finished first.
     var pastChats: [ChatSession] {
         chats.sessions.filter(\.isFinished).sorted { $0.finished! > $1.finished! }
@@ -104,6 +127,8 @@ struct HistoryView: View {
                                     Button("Open to the Right") { window.openLink(row.entry, placement: .split(.right)) }
                                     Divider()
                                     AddToChatAction(window: window, title: "Add to Context") { await window.sidebarChatContext(row.entry) }
+                                    Divider()
+                                    Button("Delete…", role: .destructive) { window.confirmDeleteHistory(row.entry) }
                                 }
                         }
                     }

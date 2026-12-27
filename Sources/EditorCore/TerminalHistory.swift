@@ -63,9 +63,9 @@ public struct TerminalHistory: Codable, Equatable, Identifiable, Sendable {
         catch let error as CocoaError where error.code == .fileReadNoSuchFile { return [] }
     }
 
-    public static func update(main: URL, adding record: Self? = nil, titles: [String: String] = [:], limit: Int, keepOutOfGit: Bool) throws -> [Self] {
+    public static func update(main: URL, adding record: Self? = nil, removing removedID: String? = nil, titles: [String: String] = [:], limit: Int, keepOutOfGit: Bool) throws -> [Self] {
         let existing = try load(main: main)
-        var retained = Array(((record.map { [$0] } ?? []) + existing).prefix(max(0, limit)))
+        var retained = Array(((record.map { [$0] } ?? []) + existing.filter { $0.id != removedID }).prefix(max(0, limit)))
         for i in retained.indices {
             if let title = titles[retained[i].id] { retained[i].title = title }
         }

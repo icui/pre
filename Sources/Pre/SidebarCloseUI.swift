@@ -55,19 +55,30 @@ extension WorkspaceWindowModel {
         guard let entry = entry(id: entryID) else { return nil }
         let isBusy = terminals.session(entryID)?.state == .busy || taskRuns.run(entryID)?.isRunning == true
             || chats.session(entryID).map { $0.isRunning || !backgroundTasks($0).isEmpty } == true
-        return SidebarSwipeActions.for(entry, isUnsaved: unsavedEntries.contains(entryID), isBusy: isBusy)
+        return SidebarSwipeActions.for(entry, isUnsaved: unsavedEntries.contains(entryID), isBusy: isBusy,
+                                       isKept: keepsInSidebar(entry))
+    }
+
+    /// The user pinned `entry`, so it has Unpin instead of Close or Hide.
+    func keepsInSidebar(_ entry: SmartEntry) -> Bool {
+        let isLive = terminals.session(entry.id) != nil || chats.session(entry.id)?.isFinished == false
+        return sidebarPins.keeps(entry, isLive: isLive, hasMainFolder: hasMainFolderInSidebar)
     }
 
     /// Closes `entry`, asking first about an unsaved file (used by context-menu Close and
     /// clean left swipes). True when it closed straight away; false when it asked or can't close.
     @discardableResult
     func closeFromSidebar(_ entry: SmartEntry, bySwipe: Bool) -> Bool {
-        if let chat = chats.session(entry.id) {
+        if keepsInSidebar(entry) {
+            // The swipe's Unpin button: the row moves below the divider.
+            if bySwipe { togglePin(entry) }
+            return false
+        }
+        // A past chat or terminal is only hidden, below; History deletes it.
+        if let chat = chats.session(entry.id), !chat.isFinished {
             // Closing an active chat finishes it (it moves to past chats) and closes its pane or
-            // popup, like a terminal; closing a past chat removes it.
-            if chat.isFinished {
-                if bySwipe { removeChat(entry.id) } else { withAnimation(Motion.spring) { removeChat(entry.id) } }
-            } else if !bySwipe, chat.isRunning || !backgroundTasks(chat).isEmpty {
+            // popup, like a terminal.
+            if !bySwipe, chat.isRunning || !backgroundTasks(chat).isEmpty {
                 // A swipe has already confirmed; the context menu asks.
                 confirmStopChat(entry.id) { [weak self] in
                     withAnimation(Motion.spring) { self?.finishAndCloseChat(entry.id) }
@@ -144,7 +155,7 @@ extension WorkspaceWindowModel {
     }
 
     /// Saves an edited file and closes its sidebar entry (inline swipe-left "Save" button).
-    /// Returns false if saving failed so the entry stays open.
+    /// Returns false if the entry stays: saving failed, or the user pinned it.
     @discardableResult
     func saveAndCloseFromSidebar(_ entry: SmartEntry) -> Bool {
         var target = entry
@@ -153,17 +164,23 @@ extension WorkspaceWindowModel {
             guard save([buffer]) else { return false }
             target = self.entry(id: buffer.entryID) ?? entry
         }
+        if keepsInSidebar(target) { return false }
         withAnimation(Motion.spring) { close(target) }
         return true
     }
 
     /// Reverts an edited file and closes its sidebar entry (inline swipe-left "Discard" button).
-    func discardAndCloseFromSidebar(_ entry: SmartEntry) {
+    /// Returns false if the entry stays because the user pinned it.
+    func discardAndCloseFromSidebar(_ entry: SmartEntry) -> Bool {
         if entry.kind == .file,
            let buffer = unsavedBuffers.first(where: { $0.entryID == entry.id }) {
+            // Nothing is left of a new or deleted file without its edits.
+            let hasFile = !buffer.isUntitled && buffer.diskState != .deleted
             discardEdits(buffer)
+            if hasFile, keepsInSidebar(entry) { return false }
         }
         withAnimation(Motion.spring) { close(entry) }
+        return true
     }
 
     private func isVisibleInSidebar(_ id: SmartEntry.ID) -> Bool {

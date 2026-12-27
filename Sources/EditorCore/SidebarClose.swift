@@ -87,14 +87,16 @@ public struct SidebarClose: Equatable, Sendable {
 /// entry leaves the sidebar. Nil closes the row immediately (an ordinary recent file).
 public enum SidebarSwipeActions: Equatable, Sendable {
     case saveOrDiscard
-    /// One button with this title ("Hide", "Remove", "Terminate", or "Stop").
+    /// One button with this title ("Hide", "Remove", "Unpin", "Terminate", or "Stop").
     case confirm(String)
 
     /// `isBusy`: a terminal command, chat turn or build task currently running. An idle terminal,
     /// an idle chat or an ad-hoc exited build closes without asking; a persistent configured
     /// workspace build and the Terminal and Chat entries (no session yet) ask Hide.
-    public static func `for`(_ entry: SmartEntry, isUnsaved: Bool, isBusy: Bool = false) -> Self? {
+    /// `isKept`: the user pinned it (`SidebarPins.keeps`), so it can only be unpinned.
+    public static func `for`(_ entry: SmartEntry, isUnsaved: Bool, isBusy: Bool = false, isKept: Bool = false) -> Self? {
         if isUnsaved { return .saveOrDiscard }
+        if isKept { return .confirm("Unpin") }
         if entry.id == SmartEntry.terminalLauncherID || entry.id == SmartEntry.chatLauncherID { return .confirm("Hide") }
         if entry.kind == .terminal { return isBusy ? .confirm("Terminate") : nil }
         if entry.kind == .chat { return isBusy ? .confirm("Stop") : nil }

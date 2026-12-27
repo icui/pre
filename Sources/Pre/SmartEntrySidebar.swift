@@ -632,14 +632,10 @@ struct SidebarEntryRow: View {
                     }
                     Button("Edit Global tasks.json Directly") { window.editGlobalTasks() }
                 }
-                if entry.kind == .chat, let chat = window.chats.session(entry.id) {
+                if entry.kind == .chat, let chat = window.chats.session(entry.id), !chat.isFinished {
                     Divider()
                     if chat.isRunning { Button("Stop") { window.stopChat(entry.id) } }
-                    if chat.isFinished {
-                        Button("Remove Chat") { window.removeChat(entry.id) }
-                    } else {
-                        Button("Finish Chat") { window.confirmStopChat(entry.id) { window.finishChat(entry.id) } }
-                    }
+                    Button("Finish Chat") { window.confirmStopChat(entry.id) { window.finishChat(entry.id) } }
                 }
                 if entry.id == SmartEntry.terminalLauncherID {
                     Divider()
@@ -689,15 +685,22 @@ struct SidebarEntryRow: View {
                 }
                 Divider()
                 // The left swipe's equivalent: a reference leaves the window, any other
-                // persistent entry is hidden, and the rest are closed. ⌘Z undoes it.
-                Button(ContextMenuLabels.sidebarCloseTitle(for: entry)) {
-                    window.closeFromSidebar(entry, bySwipe: false)
+                // persistent entry is hidden, and the rest are closed. ⌘Z undoes it. One the user
+                // pinned is unpinned instead.
+                if window.keepsInSidebar(entry) {
+                    Button(ContextMenuLabels.sidebarPinTitle(isPersistent: true)) {
+                        window.runContextCommand(.togglePin, entry: entry)
+                    }
+                } else {
+                    Button(ContextMenuLabels.sidebarCloseTitle(for: entry)) {
+                        window.closeFromSidebar(entry, bySwipe: false)
+                    }
                 }
             }
     }
 }
 
-/// A trailing button (Save, Discard, Hide or Remove) revealed by a left swipe on a sidebar row.
+/// A trailing button (Save, Discard, Hide, Remove or Unpin) revealed by a left swipe on a sidebar row.
 /// Uses an AppKit hit view so clicks don't let the sidebar `List` flash a selection highlight
 /// on an unselected row, while reporting exact hit bounds for outside-click dismissal.
 struct SwipeActionButton: View {

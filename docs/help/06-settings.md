@@ -24,6 +24,7 @@ To find a setting in your own words, press **⌘L**, type something like “make
 Tap **Settings…** in **Workspace (⋯)**. The layout and category names match the Mac, with the categories the iPad uses. Changes apply to every project on this iPad.
 
 - **General**: where utilities and command bar items open, and whether the toolbar shows the location button.
+- **Sidebar**: the order of entries below the divider and how many closed ones show, as described [below](#sidebar). The iPad doesn't keep past terminals.
 - **Editor**: **Diff Layout**.
 - **Hosts**: your execution hosts, then **This iPad's SSH Key**. **Hosts…** in **Home** and **Manage Hosts…** in the location button’s menu open it directly. See *Execution hosts › On iPad*.
 - **Git**: the author name and email for your commits, and saved credentials. **This iPad's SSH Key** jumps to the key in **Hosts**.

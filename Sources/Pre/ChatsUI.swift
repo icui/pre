@@ -1492,7 +1492,7 @@ extension WorkspaceWindowModel {
         }
     }
 
-    /// Closing a past chat removes it and its panes.
+    /// Deletes a chat, its transcript and its panes: an empty one, or a past one from History.
     func removeChat(_ id: SmartEntry.ID) {
         chatVoice.handleChatClosed(id)
         stopAutoReviews(for: id)

@@ -79,6 +79,7 @@ struct IPadCommands: Commands {
             button(.home)
             button(.newChat)
             button(.newTerminalWithOptions)
+            button(.nextUnread)
             button(.unifiedInput)
             button(.findInFiles)
             button(.togglePreview)
@@ -90,6 +91,8 @@ struct IPadCommands: Commands {
             button(.resetSplitSizes)
             Divider()
             button(.expandPopup)
+            Divider()
+            button(.restoreDefaultEntries)
         }
         CommandGroup(replacing: .help) {
             button(.userGuide)

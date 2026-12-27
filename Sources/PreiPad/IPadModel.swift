@@ -52,7 +52,7 @@ final class IPadModel: ObservableObject {
 
     /// This device's main area for the open project: panes, splits, popups and focus. Shared
     /// placement rules (EditorCore) decide where entries open; the layout itself stays local.
-    @Published private(set) var area = MainAreaState() {
+    @Published var area = MainAreaState() {
         didSet {
             saveLayout()
             // Closed Settings opens fresh next time, as on the Mac.
@@ -63,10 +63,9 @@ final class IPadModel: ObservableObject {
     }
     /// Files, folders and utilities opened in this project, most recent first: the sidebar's
     /// dynamic entries.
-    @Published private(set) var recent = RecentFiles() { didSet { saveLayout() } }
+    @Published var recent = RecentFiles() { didSet { saveLayout() } }
     @Published private(set) var settings: ResolvedSettings
     @Published var showingCommands = false
-    @Published var showingPlan = false
     let settingsNavigation = SettingsNavigation()
     @Published var isAddingHost = false
     /// Add Host was opened from the run location menu, so this project then runs on the new host.
@@ -104,6 +103,8 @@ final class IPadModel: ObservableObject {
     @Published var taskRuns = TaskRuns()
     @Published var problems = WindowProblems()
     @Published var taskPrompt: IPadTaskPrompt?
+    /// An edited file being closed from the sidebar, while Pre asks whether to save it.
+    @Published var closingUnsaved: SmartEntry?
     /// Bumped (at most ten times a second) when run output changes.
     @Published var taskOutputRevision = 0
     var taskOutputPending = false
@@ -345,7 +346,7 @@ final class IPadModel: ObservableObject {
             if let provider = shortcut.chatProvider { newChat(provider: provider) }
         case .newTerminal: open(.terminalLauncher)
         case .changes: open(git?.changes ?? .changes(count: 0))
-        case .plan: showingPlan = true
+        case .plan: open(.plan(for: nil))
         case .home: perform(.home)
         case .find: perform(.findInFiles)
         case .history: showCommitHistory()
@@ -594,17 +595,37 @@ final class IPadModel: ObservableObject {
     /// The project's own folder, pinned at the top of the sidebar.
     var mainEntry: SmartEntry? { workspace.map { .mainFolder($0.root) } }
 
-    @Published private(set) var pins = SidebarPins() { didSet { saveLayout() } }
+    @Published var pins = SidebarPins() { didSet { if pins != oldValue { saveLayout() } } }
+
+    // MARK: Sidebar state (rules in IPadSidebar.swift)
+
+    /// Entries closed or hidden from the sidebar, and the latest close for undo.
+    @Published var sidebarClose = SidebarClose() {
+        didSet {
+            if sidebarClose.last == nil, oldValue.last != nil { undoManager?.removeAllActions(withTarget: self) }
+            if sidebarClose.hidden != oldValue.hidden { saveLayout() }
+        }
+    }
+    /// Files and folders added by Open in Background and not opened yet. They show a dot.
+    @Published var unreadEntries: [SmartEntry.ID] = [] { didSet { if unreadEntries != oldValue { saveLayout() } } }
+    @Published var sidebarActivity = DynamicSidebarOrder()
+    /// The order of the entries below the divider, kept while the pointer is over the sidebar.
+    @Published var heldSidebarOrder: [String]?
+    /// Why each entry ranks where it does, for VoiceOver.
+    var rankingReasons: [SmartEntry.ID: String] = [:]
+    var closedPaneDates: [SmartEntry.ID: Date] = [:]
+    /// Files saved here, by a counter that grows with each save.
+    var editRanks: [SmartEntry.ID: Int] = [:]
+    /// The window's, so ⌘Z brings back an entry closed from the sidebar in turn with text edits.
+    weak var undoManager: UndoManager?
 
     func canTogglePin(_ entry: SmartEntry) -> Bool {
-        entry.kind != .mainFolder && entry.kind != .changes && entry.kind != .terminal
-            && !(entry.kind == .home && workspace == nil)
+        SidebarPins.canToggle(entry, hasMainFolder: workspace != nil)
     }
 
     func togglePin(_ entry: SmartEntry) {
         guard canTogglePin(entry) else { return }
-        // Task entries are pinned by default; others are not.
-        pins.toggle(entry.id, defaultPersistent: taskEntry(id: entry.id)?.isPersistent ?? false)
+        pins.toggle(entry.id, defaultPersistent: self.entry(id: entry.id)?.isPersistent ?? false)
     }
 
     func copyToPasteboard(_ text: String) {
@@ -668,9 +689,11 @@ final class IPadModel: ObservableObject {
     }
 
     func openInBackground(_ entries: [SmartEntry]) {
-        for entry in entries {
-            record(entry)
-        }
+        let shown = area.shownEntries.union(pins.pinned)
+        let added = entries.filter { ($0.kind == .file || $0.kind == .folder) && !shown.contains($0.id) }
+        // Oldest activity last, so the rows keep selection order.
+        for entry in added.reversed() { record(entry) }
+        unreadEntries += added.map(\.id)
     }
 
     func canOpenPreFolder(main root: URL) -> Bool {
@@ -726,25 +749,15 @@ final class IPadModel: ObservableObject {
         }
     }
 
-    var sidebar: SidebarList {
-        var base: [SmartEntry] = []
-        if let mainEntry {
-            base.append(mainEntry)
-        } else {
-            base.append(.home(pinned: true))
-        }
-        if let git {
-            base.append(git.changes(remoteCount: remoteChangeCount))
-        } else if gitRepositoryError != nil {
-            base.append(.changes(count: 0))
-        }
-        return SidebarList(entries: pins.apply(to: base + chats.entries + terminalSidebarEntries + taskSidebarEntries + recent.entries))
-    }
-
     func entry(id: SmartEntry.ID) -> SmartEntry? {
         if id == SmartEntry.homeID { return .home(pinned: workspace == nil) }
         if id == mainEntry?.id { return mainEntry }
         if let chat = chats.session(id) { return chat.entry }
+        if id == SmartEntry.chatLauncherID, workspace != nil { return .chatLauncher }
+        if id == SmartEntry.planID, workspace != nil { return .plan(for: nil) }
+        if id == SmartEntry.configureBuildID, workspace != nil {
+            return .configureBuild(hasError: tasksCatalog.workspace.isMalformed)
+        }
         if id == SmartEntry.terminalLauncherID, workspace != nil {
             var entry = SmartEntry.terminalLauncher
             entry.detail = runHost?.name
@@ -805,7 +818,8 @@ final class IPadModel: ObservableObject {
 
     /// A sidebar row or a menu command: utilities open as popups when Settings say so,
     /// everything else in a pane, by the same rule as the Mac.
-    func open(_ entry: SmartEntry, splitting edge: MainAreaLayout.Edge? = nil, fromCommandBar: Bool = false, fromSidebar: Bool = false) {
+    func open(_ entry: SmartEntry, splitting edge: MainAreaLayout.Edge? = nil, fromCommandBar: Bool = false, fromSidebar: Bool = false,
+              unhide: Bool = true) {
         if entry.id == SmartEntry.terminalLauncherID {
             guard let host = runHost else { showTerminalOptions(); return }
             let asPopup = edge == nil && EntryPlacement.opensAsPopup(entry, in: area.layout, settings: settings, fromCommandBar: fromCommandBar)
@@ -813,11 +827,12 @@ final class IPadModel: ObservableObject {
                             sourceEntryID: SmartEntry.terminalLauncherID)
             return
         }
+        guard let entry = launched(entry) else { return }
         if edge == nil, EntryPlacement.opensAsPopup(entry, in: area.layout, settings: settings, fromCommandBar: fromCommandBar) {
             showPopup(entry, fromSidebar: fromSidebar)
             return
         }
-        record(entry)
+        record(entry, unhide: unhide)
         if !area.popups.isEmpty, area.popup?.entry != entry.id {
             area.closeAllPopups()
             popupMotion.clearAll()
@@ -849,6 +864,7 @@ final class IPadModel: ObservableObject {
             return
         }
         let row = fromSidebar ? sidebarFrame(sourceEntryID ?? entry.id) : nil
+        guard let entry = launched(entry) else { return }
         record(entry)
         area.openPopup(entry)
         popupMotion.present(entry, reduceMotion: reduceMotion, rowFrame: row)
@@ -879,7 +895,7 @@ final class IPadModel: ObservableObject {
             connectStartingTerminal(session.id, undo: (before, area))
             return true
         }
-        guard let entry = entry(id: id) else { return false }
+        guard let entry = entry(id: id).flatMap(launched) else { return false }
         if case .replace = zone, let pane { dismissedSlots.removeValue(forKey: pane) }
         record(entry)
         area.drop(entry, on: pane, zone: zone)
@@ -926,6 +942,7 @@ final class IPadModel: ObservableObject {
     func focus(_ pane: MainAreaLayout.PaneID) {
         guard area.layout.focusedPane != pane else { return }
         area.focus(pane)
+        if let id = area.layout.entry(in: pane) { sidebarActivity.record(id) }
     }
 
     func commitProvisional(_ pane: MainAreaLayout.PaneID) {
@@ -936,6 +953,7 @@ final class IPadModel: ObservableObject {
     func close(_ pane: MainAreaLayout.PaneID, collapseSlot: Bool = false) {
         let closedID = area.layout.entry(in: pane)
         area.close(pane, collapseSlot: collapseSlot)
+        if let closedID { closedPaneDates[closedID] = Date() }
         if let closedID, !area.shownEntries.contains(closedID),
            let start = terminals.session(closedID)?.starting, start.failure == nil {
             dismissedSlots.removeValue(forKey: pane)
@@ -987,7 +1005,7 @@ final class IPadModel: ObservableObject {
         var result: [SmartEntry] = []
         var seen: Set<SmartEntry.ID> = []
         if let restorableID { seen.insert(restorableID) }
-        seen.formUnion([SmartEntry.terminalLauncherID, SmartEntry.homeID])
+        seen.formUnion([SmartEntry.terminalLauncherID, SmartEntry.chatLauncherID, SmartEntry.configureBuildID, SmartEntry.homeID])
         for entry in recent.entries where !area.shownEntries.contains(entry.id) {
             if seen.insert(entry.id).inserted {
                 result.append(entry)
@@ -1023,9 +1041,10 @@ final class IPadModel: ObservableObject {
     }
 
     /// Takes an entry out of the sidebar and the main area (a row's Close).
-    /// A running task or busy terminal asks first.
+    /// A running task, busy terminal or file with unsaved edits asks first.
     func closeEntry(_ id: SmartEntry.ID, confirmed: Bool = false) {
-        if let chat = chats.session(id) {
+        // A past chat is only hidden, below; its transcript stays.
+        if let chat = chats.session(id), !chat.isFinished {
             guard !chat.isRunning, chat.queue.isEmpty else { message = "Stop the chat before closing it."; return }
             removeFromLayout(id)
             if chat.isEmptyForFinish && (chatText[id] ?? "").isEmpty {
@@ -1042,6 +1061,10 @@ final class IPadModel: ObservableObject {
             taskPrompt = .closeRunning(id, label: run.title)
             return
         }
+        if let file = entry(id: id), file.kind == .file, let url = file.url, buffers[url]?.isEdited == true {
+            closingUnsaved = file
+            return
+        }
         if let url = entry(id: id)?.url { previews.remove(url) }
         if let remote = remoteTasks[id], taskRuns.run(id)?.isRunning == true {
             Task { [weak self] in
@@ -1052,18 +1075,19 @@ final class IPadModel: ObservableObject {
                     self.taskPrompt = .unconfirmedStop(remote.record)
                     return
                 }
-                self.forgetTaskRun(id)
-                self.removeFromLayout(id)
+                self.closeInSidebar(id)
             }
             return
         }
-        forgetTaskRun(id)
-        removeFromLayout(id)
+        closeInSidebar(id)
     }
 
     /// `entry` takes over the pane, popup and pin of `id`.
     func renameInLayout(_ id: SmartEntry.ID, to entry: SmartEntry) {
         pins.rename(entry: id, to: entry.id)
+        sidebarClose.rename(entry: id, to: entry.id, renamedEntry: entry)
+        sidebarActivity.transfer(from: id, to: entry.id)
+        if let index = unreadEntries.firstIndex(of: id) { unreadEntries[index] = entry.id }
         area.rename(entry: id, to: entry.id)
         popupMotion.rename(from: id, to: entry)
     }
@@ -1079,15 +1103,19 @@ final class IPadModel: ObservableObject {
         popupMotion.sync(with: area, entryLookup: entry(id:))
     }
 
-    private func record(_ entry: SmartEntry) {
-        guard entry.id != mainEntry?.id, entry.id != "persistent.changes",
+    func record(_ entry: SmartEntry, unhide: Bool = true) {
+        if unhide { sidebarClose.unhide(entry.id) }
+        sidebarActivity.record(entry.id)
+        closedPaneDates[entry.id] = nil
+        unreadEntries.removeAll { $0 == entry.id }
+        guard entry.id != mainEntry?.id, entry.id != "persistent.changes", entry.kind != .plan,
               !(entry.id == SmartEntry.homeID && workspace == nil),
               entry.kind != .build, entry.kind != .problems, entry.kind != .chat, entry.kind != .terminal else { return }
         // Store the raw entry. Only the sidebar applies pin overrides and live badges.
         var raw = entry
         raw.isPersistent = false
         raw.badge = nil
-        recent.record(raw, preserving: area.shownEntries.union(pins.pinned))
+        recent.record(raw, preserving: area.shownEntries.union(pins.pinned).union(unreadEntries))
         if entry.kind == .file, let url = entry.url { load(url) }
     }
 
@@ -1096,7 +1124,7 @@ final class IPadModel: ObservableObject {
     /// Window commands the iPad offers, with the Mac's titles and shortcuts.
     static let menuCommands: [EditorCommand] = [
         .home, .save, .togglePreview, .close, .closeSplit, .expandPopup, .splitRight, .splitLeft, .splitAbove, .splitBelow,
-        .resetSplitSizes, .newChat, .newTerminalWithOptions, .findInFiles, .settings, .userGuide
+        .resetSplitSizes, .newChat, .newTerminalWithOptions, .findInFiles, .nextUnread, .restoreDefaultEntries, .settings, .userGuide
     ]
 
     func available(_ command: EditorCommand) -> Bool {
@@ -1113,6 +1141,8 @@ final class IPadModel: ObservableObject {
         case .splitRight, .splitLeft, .splitAbove, .splitBelow: return workspace != nil
         case .resetSplitSizes: return !layout.splitFractions.isEmpty
         case .newChat, .newTerminalWithOptions, .findInFiles: return workspace != nil
+        case .nextUnread: return nextUnreadEntry != nil
+        case .restoreDefaultEntries: return canRestoreDefaultEntries
         default: return false
         }
     }
@@ -1141,6 +1171,8 @@ final class IPadModel: ObservableObject {
         case .newTerminalWithOptions: showTerminalOptions()
         case .findInFiles: open(.find())
         case .settings: open(.settings())
+        case .nextUnread: if let nextUnreadEntry { open(nextUnreadEntry) }
+        case .restoreDefaultEntries: restoreDefaultEntries()
         case .userGuide:
             guide.filter = ""
             open(.userGuide)
@@ -1166,6 +1198,9 @@ final class IPadModel: ObservableObject {
         /// Recent entry IDs, most recent first.
         var recent: [String]
         var pinned: [String]
+        var unpinned: [String]
+        var hidden: [String]
+        var unread: [String]
         var selectedTask: String?
     }
 
@@ -1176,6 +1211,13 @@ final class IPadModel: ObservableObject {
         previews.removeAll()
         selectedTaskLabel = nil
         pins = SidebarPins()
+        sidebarClose = SidebarClose()
+        unreadEntries = []
+        sidebarActivity = DynamicSidebarOrder()
+        heldSidebarOrder = nil
+        rankingReasons = [:]
+        closedPaneDates = [:]
+        editRanks = [:]
         showingCommands = false
         dropTarget = nil
         draggingEntryID = nil
@@ -1194,14 +1236,17 @@ final class IPadModel: ObservableObject {
         var restored = RecentFiles()
         for id in stored.recent.reversed() {
             if let entry = Self.entry(fromStoredID: id, root: workspace.root) {
-                restored.record(entry, preserving: stored.area.shownEntries.union(stored.pinned))
+                restored.record(entry, preserving: stored.area.shownEntries.union(stored.pinned).union(stored.unread))
+                sidebarActivity.record(entry.id)
             }
         }
-        pins = SidebarPins(pinned: stored.pinned.filter { restored.index(of: $0) != nil || chats.session($0) != nil })
+        pins = SidebarPins(pinned: stored.pinned.filter { MainAreaStore.exists($0) }, unpinned: Set(stored.unpinned))
+        sidebarClose = SidebarClose(hidden: Set(stored.hidden.filter { MainAreaStore.exists($0) }))
+        unreadEntries = stored.unread.filter { restored.index(of: $0) != nil }
         recent = restored
         var area = stored.area
         area.prune { id in
-            id == mainEntry?.id || chats.session(id) != nil || terminals.session(id) != nil || id == "persistent.changes" || restored.entries.contains { $0.id == id }
+            id == mainEntry?.id || chats.session(id) != nil || terminals.session(id) != nil || id == "persistent.changes" || id == SmartEntry.planID || restored.entries.contains { $0.id == id }
         }
         self.area = area
         for entry in recent.entries where area.shownEntries.contains(entry.id) {
@@ -1250,7 +1295,8 @@ final class IPadModel: ObservableObject {
     private func saveLayout() {
         guard !isRestoring, let id = selectedProject, folder != nil else { return }
         guard let root = workspace.map({ FileNode.canonical($0.root).path }) else { return }
-        let stored = StoredLayout(root: root, area: area, recent: recent.entries.map(\.id), pinned: pins.pinned, selectedTask: selectedTaskLabel)
+        let stored = StoredLayout(root: root, area: area, recent: recent.entries.map(\.id), pinned: pins.pinned,
+                                  unpinned: pins.unpinned.sorted(), hidden: sidebarClose.hidden.sorted(), unread: unreadEntries, selectedTask: selectedTaskLabel)
         let encoder = JSONEncoder()
         encoder.outputFormatting = .withoutEscapingSlashes
         do {
@@ -1292,7 +1338,11 @@ final class IPadModel: ObservableObject {
                     for entry in recent.entries {
                         guard let path = entry.url, DiskChanges.url(path, isAtOrUnder: url),
                               buffers[path]?.isEdited != true else { continue }
-                        closeEntry(entry.id)
+                        previews.remove(path)
+                        removeFromLayout(entry.id)
+                        pins.remove(entry.id)
+                        sidebarClose.remove(entry.id)
+                        unreadEntries.removeAll { $0 == entry.id }
                         buffers[path] = nil
                         fileStates[path] = nil
                         reads[path] = nil
@@ -1457,6 +1507,7 @@ final class IPadModel: ObservableObject {
         case .success(let digest):
             reads[url] = nil
             revision += 1
+            editRanks[entry(for: url, isDirectory: false).id] = revision
             buffers[url]?.saved = DiskText(text: text, format: format, digest: digest)
             refreshGit()
             // tasks.json or a build file may have changed the project's tasks.

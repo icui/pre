@@ -273,6 +273,21 @@ import Testing
         #expect(SidebarSwipeActions.for(reference, isUnsaved: false) == .confirm("Remove"))
     }
 
+    @Test func entriesTheUserPinnedCanOnlyBeUnpinned() {
+        let a = file("A.swift")
+        let pins = SidebarPins(pinned: [a.id, "chat:1", "build:1", folder.id])
+        let chat = SmartEntry(id: "chat:1", kind: .chat, title: "Fix", isPersistent: true)
+        let build = SmartEntry(id: "build:1", kind: .build, title: "make", isPersistent: true)
+        #expect(pins.keeps(a, isLive: false, hasMainFolder: true))
+        #expect(pins.keeps(chat, isLive: false, hasMainFolder: true))
+        #expect(!pins.keeps(chat, isLive: true, hasMainFolder: true))
+        #expect(!pins.keeps(build, isLive: false, hasMainFolder: true))
+        #expect(!pins.keeps(folder, isLive: false, hasMainFolder: true))
+        #expect(!pins.keeps(changes, isLive: false, hasMainFolder: true))
+        #expect(SidebarSwipeActions.for(a, isUnsaved: false, isKept: true) == .confirm("Unpin"))
+        #expect(SidebarSwipeActions.for(a, isUnsaved: true, isKept: true) == .saveOrDiscard)
+    }
+
     @Test func leftSwipeOnTerminalsAndChatsAsksOnlyWhileRunningAndLaunchersAskHide() {
         let shell = SmartEntry(id: "terminal:1", kind: .terminal, title: "zsh", isPersistent: true)
         let chat = SmartEntry(id: "chat:1", kind: .chat, title: "Fix", isPersistent: true)

@@ -38,6 +38,7 @@ struct RootView: View {
     @EnvironmentObject private var model: IPadModel
     @EnvironmentObject private var hosts: HostsModel
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.undoManager) private var undoManager
     @State private var addedRunHost = false
 
     var body: some View {
@@ -46,6 +47,7 @@ struct RootView: View {
         } detail: {
             MainAreaView()
         }
+        .onChange(of: undoManager, initial: true) { model.undoManager = undoManager }
         .overlay { SidebarPopupMotion(popupMotion: model.popupMotion) }
         .alert("New Project", isPresented: $model.isNamingNewProject) {
             TextField("Name", text: $model.newProjectName)
@@ -73,6 +75,7 @@ struct RootView: View {
             Text(model.message ?? "")
         }
         .modifier(IPadTaskPromptModifier())
+        .modifier(IPadCloseUnsavedModifier())
         .sheet(isPresented: $model.isCloning) {
             CloneRepositoryView { _ in }
         }
@@ -132,6 +135,8 @@ private struct EntrySidebar: View {
         .environment(\.defaultMinListRowHeight, 8)
         .navigationBarTitleDisplayMode(.inline)
         .background(SidebarOverflowHost())
+        .onHover { model.holdSidebarOrder($0) }
+        .onDisappear { model.holdSidebarOrder(false) }
     }
 
     private func row(_ entry: SmartEntry) -> some View {
@@ -166,23 +171,33 @@ private struct SidebarEntryRow: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let entry: SmartEntry
     @State private var nudgeX: CGFloat = 0
+    /// Width of the button at a row's trailing edge (Run or Stop, or a file's Git status).
+    private static let trailingButtonWidth: CGFloat = 44
 
     var body: some View {
         let decorated = model.decorated(entry)
         let selected = model.area.activeEntry == entry.id
         let isInPane = model.area.layout.pane(containing: entry.id) != nil
+        let isConfiguredTask = entry.kind == .build && SmartEntry.isConfiguredTaskID(entry.id)
+        let swipeActions = model.swipeActions(decorated)
         Button {
             model.open(decorated, fromSidebar: true)
         } label: {
             SmartEntryLabel(entry: decorated, selected: selected, emphasized: false,
-                            isInPane: isInPane,
-                            modeSymbol: entry.url.map { model.previews.contains($0) } == true ? "eye" : nil)
+                            modeSymbol: entry.url.map { model.previews.contains($0) } == true ? "eye" : nil) {
+                SmartEntryIcon(entry: decorated, isInPane: isInPane, emphasized: false)
+            } trailing: {
+                SmartEntryBadgeSlot(badge: decorated.badge, emphasized: false)
+                // Room for the Run or Stop button drawn over the row.
+                if isConfiguredTask { Color.clear.frame(width: Self.trailingButtonWidth - 12, height: 1) }
+            }
                 .frame(minHeight: 36)
                 .offset(x: reduceMotion ? 0 : nudgeX)
                 .accessibilityElement(children: .combine)
-                .accessibilityLabel(decorated.accessibilityLabel(modeLabel: nil, outsideLocation: nil, rankingReason: nil))
+                .accessibilityLabel(decorated.accessibilityLabel(modeLabel: nil, outsideLocation: nil, rankingReason: entry.isPersistent ? nil : model.rankingReasons[entry.id]))
         }
         .buttonStyle(RowStyle(selected: selected))
+        .overlay(alignment: .trailing) { trailingButton(decorated) }
         .listRowInsets(EdgeInsets())
         .background {
             SidebarRightSwipeRecognizer(
@@ -225,17 +240,30 @@ private struct SidebarEntryRow: View {
             )
         }
         .listRowBackground(Color.clear)
-        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-            if let url = entry.url, model.buffers[url]?.isEdited == true {
-                Button("Save", systemImage: "square.and.arrow.down") { model.save(url) }
-            } else if let chat = model.chats.session(entry.id) {
-                if !chat.isFinished {
-                    Button("Finish Chat", systemImage: "checkmark") { model.closeEntry(entry.id) }
-                }
-            } else if !decorated.isPersistent || (entry.kind == .terminal && entry.id != SmartEntry.terminalLauncherID) {
-                Button("Close", systemImage: "xmark") { model.closeEntry(entry.id) }
-            }
+        // A full swipe closes only what the Mac closes without asking.
+        .swipeActions(edge: .trailing, allowsFullSwipe: swipeActions == nil) {
+            // False only for Home while no project is open: it stays.
             if model.canTogglePin(decorated) {
+                switch swipeActions {
+                case .saveOrDiscard:
+                    if let url = entry.url {
+                        Button("Save", systemImage: "square.and.arrow.down") { model.save(url) }
+                        Button("Discard", systemImage: "trash", role: .destructive) { model.discardAndClose(decorated) }
+                    }
+                case .confirm where model.keepsInSidebar(decorated):
+                    // Unpin, below.
+                    EmptyView()
+                case .confirm(let title):
+                    if model.chats.session(entry.id) != nil {
+                        Button(title, systemImage: "stop.fill") { model.stopChat(entry.id) }
+                    } else {
+                        Button(title, systemImage: decorated.isPersistent && title == "Hide" ? "eye.slash" : "xmark") {
+                            model.closeEntry(entry.id)
+                        }
+                    }
+                case nil:
+                    Button(closeTitle(decorated), systemImage: closeSymbol) { model.closeEntry(entry.id) }
+                }
                 pinAction(decorated).tint(.orange)
             }
         }
@@ -329,6 +357,7 @@ private struct SidebarEntryRow: View {
                         model.begin(.trash, at: url)
                     }
                 }
+                Button("New Chat with File", systemImage: "bubble.left") { model.newChat(with: url) }
                 Button(EditorCommand.openContainingFolder.descriptor.title, systemImage: "folder") {
                     model.openContainingFolder(url)
                 }
@@ -358,18 +387,58 @@ private struct SidebarEntryRow: View {
                 }
             }
 
-            if let chat = model.chats.session(entry.id) {
-                if !chat.isFinished {
-                    Divider()
-                    Button("Finish Chat", systemImage: "checkmark") { model.closeEntry(entry.id) }
-                }
-            } else if !decorated.isPersistent || (entry.kind == .terminal && entry.id != SmartEntry.terminalLauncherID)
-                || (entry.kind == .build && !SmartEntry.isConfiguredTaskID(entry.id)) {
-                Divider()
-                Button(ContextMenuLabels.sidebarCloseTitle(for: decorated), systemImage: "xmark", role: .destructive) {
+            // One the person pinned has only Unpin, above.
+            let canClose = model.canTogglePin(decorated) && !model.keepsInSidebar(decorated)
+            if canClose { Divider() }
+            if let chat = model.chats.session(entry.id), chat.isRunning {
+                Button("Stop", systemImage: "stop.fill") { model.stopChat(entry.id) }
+            }
+            if canClose {
+                Button(closeTitle(decorated), systemImage: closeSymbol, role: .destructive) {
                     model.closeEntry(entry.id)
                 }
             }
+        }
+    }
+
+    private func closeTitle(_ decorated: SmartEntry) -> String {
+        isActiveChat ? "Finish Chat" : ContextMenuLabels.sidebarCloseTitle(for: decorated)
+    }
+
+    private var closeSymbol: String {
+        isActiveChat ? "checkmark" : "xmark"
+    }
+
+    private var isActiveChat: Bool { model.chats.session(entry.id)?.isFinished == false }
+
+    /// A button beside the row's own, over its trailing edge: Run or Stop on a workspace task, and a changed
+    /// file's Git status, which opens its changes.
+    @ViewBuilder
+    private func trailingButton(_ decorated: SmartEntry) -> some View {
+        if entry.kind == .build, SmartEntry.isConfiguredTaskID(entry.id) {
+            let run = model.taskRuns.run(entry.id)
+            let isRunning = run?.isRunning == true
+            let host = run?.host ?? model.taskHost
+            Button { model.stopOrRunConfiguredTask(entry.id) } label: {
+                Image(systemName: isRunning ? "stop.fill" : "play.fill")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: Self.trailingButtonWidth)
+                    .frame(maxHeight: .infinity)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .disabled(model.startingRemoteReruns.contains(entry.id))
+            .accessibilityLabel(isRunning ? "Stop \(entry.title)" : host?.title("Run \(entry.title)") ?? "Run \(entry.title)")
+        } else if case .git? = decorated.badge, let url = entry.url, let diff = model.gitDiffEntry(for: url) {
+            Button { model.open(diff) } label: {
+                Color.clear
+                    .frame(width: Self.trailingButtonWidth)
+                    .frame(maxHeight: .infinity)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel("Show Changes for \(entry.title)")
         }
     }
 

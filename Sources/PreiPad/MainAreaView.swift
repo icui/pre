@@ -43,7 +43,7 @@ struct MainAreaView: View {
                         } else if !model.hasGitDirectory {
                             Button("Initialize Git Repository", systemImage: "arrow.triangle.branch") { model.initializeRepository() }
                         }
-                        Button("Project Plan", systemImage: "list.bullet.clipboard") { model.showingPlan = true }
+                        Button("Plan", systemImage: SmartEntry.Kind.plan.symbolName) { model.open(.plan(for: nil)) }
                         Menu("Tasks", systemImage: "play.circle") { TaskMenuItems(selectOnly: false) }
                         Button("New Chat", systemImage: "bubble.left") { model.newChat() }
                         Button("New Terminal…", systemImage: "terminal") { model.perform(.newTerminalWithOptions) }
@@ -53,15 +53,17 @@ struct MainAreaView: View {
                     if model.workspace != nil {
                         Button("Find in Files…", systemImage: "magnifyingglass") { model.perform(.findInFiles) }
                     }
+                    if model.available(.restoreDefaultEntries) {
+                        Button(EditorCommand.restoreDefaultEntries.descriptor.title, systemImage: "sidebar.left") {
+                            model.perform(.restoreDefaultEntries)
+                        }
+                    }
                     Button("Settings…", systemImage: "gearshape") { model.perform(.settings) }
                     Button("Pre Help", systemImage: "book") { model.perform(.userGuide) }
                 } label: {
                     Label("Workspace", systemImage: "ellipsis.circle")
                 }
             }
-        }
-        .sheet(isPresented: $model.showingPlan) {
-            if let root = model.workspace?.root { IPadPlan(root: root).id(root) }
         }
         .hostSyncReview(model.hostSync, drafts: { model.unsavedDrafts(in: $0) }, onApply: { model.refreshContents() })
         .sheet(item: $model.terminalOptions) { IPadTerminalOptionsSheet(options: $0) }
@@ -1125,7 +1127,7 @@ private struct PaneHeader<Actions: View>: View {
 private enum IPadPaneHeaderContextMenu {
     static func items(for entry: SmartEntry, pane: MainAreaLayout.PaneID?, isPopup: Bool, model: IPadModel) -> [ContextMenuItem] {
         var result: [ContextMenuItem] = []
-        let decorated = model.sidebar.visibleEntries.first(where: { $0.id == entry.id }) ?? entry
+        let decorated = model.pinned(entry)
         if let url = entry.url, entry.kind == .file || entry.kind.showsExplorer {
             let canonical = FileNode.canonical(url)
             let enclosing = model.enclosingFolders(for: canonical)
@@ -1563,6 +1565,8 @@ private struct EntryContent: View {
                 IPadSettingsView()
             case .help:
                 GuideView(library: model.guide)
+            case .plan:
+                if let root = model.workspace?.root { IPadPlan(root: root).id(root) }
             case .build:
                 IPadTaskView(entryID: entry.id, inPopup: inPopup)
             case .problems:

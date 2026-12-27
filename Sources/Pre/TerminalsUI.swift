@@ -251,10 +251,10 @@ extension WorkspaceWindowModel {
         if !archived.isEmpty { updateTerminalHistory(titles: archived) }
     }
 
-    func updateTerminalHistory(adding record: TerminalHistory? = nil, titles: [String: String] = [:]) {
+    func updateTerminalHistory(adding record: TerminalHistory? = nil, removing removedID: String? = nil, titles: [String: String] = [:]) {
         guard let mainFolder else { return }
         do {
-            let updated = try TerminalHistory.update(main: mainFolder, adding: record, titles: titles,
+            let updated = try TerminalHistory.update(main: mainFolder, adding: record, removing: removedID, titles: titles,
                 limit: settings.int(for: .terminalHistoryLimit), keepOutOfGit: keepsDotPreOutOfGit)
             if updated != terminalHistory {
                 let removed = Set(terminalHistory.map(\.id)).subtracting(updated.map(\.id))

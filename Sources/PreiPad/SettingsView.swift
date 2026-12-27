@@ -33,6 +33,7 @@ private struct IPadSettingsContent: View {
         func settings(_ keys: [String]) -> [SettingDescriptor] { keys.compactMap(model.settings.registry.descriptor(forKey:)) }
         return [
             SettingsCategory(.general, settings: settings(PanesSettingsSection.keys + [SettingKey.workspaceDefaultBranch.rawValue]), keywords: Self.toolbarKeywords),
+            SettingsCategory(.sidebar, settings: settings(SidebarSettingsSections.keys(keepsPastTerminals: false))),
             SettingsCategory(.editor, settings: settings(DiffSettingsSection.keys)),
             SettingsCategory(.hosts, keywords: Self.hostsKeywords),
             SettingsCategory(.git, keywords: Self.gitKeywords)
@@ -84,6 +85,8 @@ private struct IPadSettingsContent: View {
                     ))
                 }
             }
+        case .sidebar:
+            SidebarSettingsSections(context: context, keepsPastTerminals: false)
         case .editor:
             DiffSettingsSection(context: context)
         case .hosts:

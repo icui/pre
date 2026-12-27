@@ -3127,7 +3127,7 @@ struct WorkspaceWindow: View {
         swipe.swipeActions = { [weak model] in model?.swipeActions($0) }
         swipe.closeEntry = { [weak model] in model?.closeFromSidebar($0, bySwipe: true) ?? false }
         swipe.saveAndCloseEntry = { [weak model] in model?.saveAndCloseFromSidebar($0) ?? false }
-        swipe.discardAndCloseEntry = { [weak model] in model?.discardAndCloseFromSidebar($0) }
+        swipe.discardAndCloseEntry = { [weak model] in model?.discardAndCloseFromSidebar($0) ?? false }
         model.clearClosingRow = { [weak swipe] in swipe?.clearClosingRow($0) }
         model.renamePopupEntry = { [weak swipe] oldID, renamed in swipe?.renamePopupEntry(from: oldID, to: renamed) }
         model.expandPresentedPopup = { [weak swipe] in swipe?.expandPopup() }

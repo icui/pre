@@ -253,7 +253,7 @@ Only one chat at a time edits a folder without asking (Accept Edits, Auto or Ful
 
 - **Send Now** sends it right away anyway.
 - **Cancel** stops waiting and puts the message back in the message field.
-- If you finish or close a chat while it’s waiting, it moves to past chats with the queued messages back in the message field. Send them before quitting Pre or removing the past chat from the sidebar.
+- If you finish or close a chat while it’s waiting, it moves to past chats with the queued messages back in the message field. Send them before quitting Pre or deleting the past chat.
 
 Chats on this Mac and chats on a host use different folders, so they don't wait for each other. Plan and Ask chats never wait, because they ask before each edit. While the first message waits, its provider is locked. Cancel it to choose another provider. In a step-linked chat, Mark Step Done becomes available after queued work finishes. On Mac, a waiting message isn’t kept if Pre quits.
 
@@ -280,7 +280,7 @@ While no chat is active, the sidebar shows a pinned **Chat** entry, just like **
 | Eye | Run changed files you haven’t reviewed yet (click **Mark as Reviewed** or commit them in Pre to clear) |
 | Warning | Last run failed or needs attention |
 
-Swipe left on a chat, choose **Close** from its context menu, or close its pane with ⌘W or ×, to move it to past chats below the separator and close its pane or popup, like closing a terminal. **Finish Chat** in the context menu moves it to past chats and keeps it open where it is. Click − (Minimize to Sidebar) to put the pane away and keep the chat active. Its transcript stays readable. If a reply is still running, swiping shows **Stop** and closing the pane asks first; confirm to stop the reply and finish the chat. Swiping left on a past chat removes it. A chat with nothing in it (no messages, pinned context or skills, linked plan step, typed draft, or attachments) is removed directly when you minimize, dismiss, close, or finish it, so it doesn't clutter the sidebar, past chats, or History.
+Swipe left on a chat, choose **Close** from its context menu, or close its pane with ⌘W or ×, to move it to past chats below the separator and close its pane or popup, like closing a terminal. **Finish Chat** in the context menu moves it to past chats and keeps it open where it is. Click − (Minimize to Sidebar) to put the pane away and keep the chat active. Its transcript stays readable. If a reply is still running, swiping shows **Stop** and closing the pane asks first; confirm to stop the reply and finish the chat. Swiping left on a past chat only hides it from the sidebar (**⌘Z** brings it back); its transcript is kept. To delete it, right-click it in [History](01-workspaces.md#browse-history) on the Mac. A chat with nothing in it (no messages, pinned context or skills, linked plan step, typed draft, or attachments) is removed directly when you minimize, dismiss, close, or finish it, so it doesn't clutter the sidebar, past chats, or History.
 
 To keep the active sidebar tidy automatically, set **Settings → Agents → Auto-Archive Minimized Chats** (`agent.autoArchiveMinimizedChats`, Off by default) to move idle minimized chats to past chats after **15 Minutes**, **30 Minutes**, **1 Hour**, **4 Hours**, or **24 Hours**. Pre skips chats that are open, pinned, running, unread, or have background work, unreviewed changes, waiting approvals, errors, or unsent drafts.
 
@@ -288,7 +288,7 @@ Swiping left on the **Chat** entry shows **Hide**. Choose **Workspace → New Ch
 
 ## Saved chats
 
-Chats in a folder are saved in its `.pre/chats/` folder, one file per chat, so active and past chats come back with their transcripts when you reopen the folder. A reply that was still running on this Mac when Pre quit comes back stopped, with the note “Stopped when Pre quit.” One on a host carries on. Removing a past chat deletes its file. Pre saves a chat once you send a message or pin context. If a saved CLI session is no longer available when you resume a chat, Pre starts a fresh session with your recent transcript automatically.
+Chats in a folder are saved in its `.pre/chats/` folder, one file per chat, so active and past chats come back with their transcripts when you reopen the folder. A reply that was still running on this Mac when Pre quit comes back stopped, with the note “Stopped when Pre quit.” One on a host carries on. Deleting a past chat from History deletes its file. Pre saves a chat once you send a message or pin context. If a saved CLI session is no longer available when you resume a chat, Pre starts a fresh session with your recent transcript automatically.
 
 Choose a terminal or build from the chat composer’s **+** menu, or right-click its sidebar entry and choose **Add to Chat**. The attachment captures the latest 12,000 characters of output at that moment. Expand **Terminal History** to choose a saved session by folder, closing time, and command when available.
 
