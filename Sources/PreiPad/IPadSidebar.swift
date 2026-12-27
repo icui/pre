@@ -177,7 +177,6 @@ extension IPadModel {
             sidebarClose = close
         }
         unreadEntries.removeAll { $0 == id }
-        popupMotion.sync(with: self.area, entryLookup: self.entry(id:))
         undoManager?.removeAllActions(withTarget: self)
         undoManager?.registerUndo(withTarget: self) { model in
             MainActor.assumeIsolated { model.undoSidebarClose() }
@@ -195,7 +194,6 @@ extension IPadModel {
             sidebarClose = close
         }
         if area.shownEntries.contains(record.entry.id) { self.record(record.entry) }
-        popupMotion.sync(with: self.area, entryLookup: entry(id:))
     }
 
     /// Hidden entries that are pinned by default (not ones the person pinned).

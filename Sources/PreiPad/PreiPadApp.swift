@@ -31,6 +31,7 @@ struct PreiPadApp: App {
         GitSSHProbe.runIfRequested(model)
         #endif
         TaskProbe.runIfRequested(model)
+        PresentationProbe.runIfRequested(model)
         RemoteBuildProbe.runIfRequested(model, hosts)
         TerminalProbe.runIfRequested(model, hosts)
         self.hosts = hosts

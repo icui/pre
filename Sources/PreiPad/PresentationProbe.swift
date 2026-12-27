@@ -1,0 +1,346 @@
+#if os(iOS)
+import EditorCore
+import PreCore
+import PreHostClient
+import PreWorkspaceUI
+import SwiftUI
+import UIKit
+
+/// `-PreiPadPresentationProbe YES` with `-PreiPadFixture sample` (simulator checks only, see
+/// docs/TEMPORARY.md): moves README between pane, popup and sidebar through the same model calls
+/// as the buttons and gestures, including reopening before a card has finished closing, and
+/// prints whether its text view, selection and unsaved text survive.
+@MainActor
+enum PresentationProbe {
+    private static var gaps: [Double] = []
+    private static var lastFrame: CFTimeInterval = 0
+    private static var failures = 0
+
+    @MainActor private final class Ticker: NSObject {
+        @objc func tick(_ link: CADisplayLink) {
+            if PresentationProbe.lastFrame > 0 {
+                PresentationProbe.gaps.append(link.timestamp - PresentationProbe.lastFrame)
+            }
+            PresentationProbe.lastFrame = link.timestamp
+        }
+    }
+    private static let ticker = Ticker()
+
+    static func runIfRequested(_ model: IPadModel) {
+        guard UserDefaults.standard.bool(forKey: "PreiPadPresentationProbe") else { return }
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(2))
+            if UserDefaults.standard.string(forKey: "PreiPadLayout") == "chat" {
+                await chat(model)
+                await terminal(model)
+                return log("done failures=\(failures)")
+            }
+            for pane in model.area.layout.slots.map(\.pane) { model.close(pane, collapseSlot: true) }
+            await wait(300)
+            // Slowed down, only the moves a recording needs to show.
+            if Motion.scale > 1 { await show(model) } else { await run(model) }
+            log("done failures=\(failures)")
+        }
+    }
+
+    private static func log(_ text: String) { print("[presentation] \(text)"); fflush(stdout) }
+
+    private static func check(_ name: String, _ passed: Bool, _ detail: String = "") {
+        if !passed { failures += 1 }
+        log("\(passed ? "ok  " : "FAIL") \(name) \(detail)")
+    }
+
+    private static func wait(_ ms: Int) async { try? await Task.sleep(for: .milliseconds(ms)) }
+
+    private static var window: UIWindow? {
+        UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
+    }
+
+    private static func views<T: UIView>(_ type: T.Type, in root: UIView?) -> [T] {
+        guard let root else { return [] }
+        return (root as? T).map { [$0] } ?? [] + root.subviews.flatMap { views(type, in: $0) }
+    }
+
+    private static func editors(containing marker: String) -> [UITextView] {
+        views(UITextView.self, in: window).filter { $0.text.contains(marker) }
+    }
+
+    private static func describe(_ view: UIView?) -> String {
+        guard let view else { return "none" }
+        let f = view.convert(view.bounds, to: nil)
+        return "\(ObjectIdentifier(view).hashValue & 0xffffff) [\(Int(f.minX)),\(Int(f.minY)) \(Int(f.width))x\(Int(f.height))]"
+    }
+
+    private static func layoutFile() -> UInt64 {
+        let folder = URL.applicationSupportDirectory.appending(path: "Layouts")
+        let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+        return files.reduce(0) { sum, url in
+            sum &+ (((try? FileManager.default.attributesOfItem(atPath: url.path))?[.systemFileNumber] as? UInt64) ?? 0)
+        }
+    }
+
+    private static func run(_ model: IPadModel) async {
+        guard let root = model.workspace?.root, let main = model.mainEntry else { return log("no workspace") }
+        let link = CADisplayLink(target: ticker, selector: #selector(Ticker.tick(_:)))
+        link.add(to: .main, forMode: .common)
+        let url = root.appending(path: "README.md")
+        let readme = model.entry(for: url, isDirectory: false)
+        model.open(readme)
+        await wait(800)
+        model.binding(for: url).wrappedValue = "# Probe draft\n\nUnsaved text that must survive.\n"
+        await wait(300)
+        guard let first = editors(containing: "Probe draft").first else { return log("no editor") }
+        let selection = NSRange(location: 4, length: 5)
+        first.becomeFirstResponder()
+        first.selectedRange = selection
+        await wait(200)
+
+        func editorState(_ step: String) {
+            let found = editors(containing: "Probe draft")
+            check(step, found.count == 1 && found.first === first && found.first?.selectedRange == selection,
+                  "editors=\(found.count) same=\(found.first === first) sel=\(found.first.map { "\($0.selectedRange)" } ?? "-") focus=\(found.first?.isFirstResponder == true) \(describe(found.first))")
+        }
+        editorState("pane")
+        model.showPopup(readme)
+        await wait(600)
+        editorState("pane to popup")
+        model.expandPopup()
+        await wait(600)
+        editorState("popup to pane")
+        if let pane = model.area.layout.focusedPane { model.minimizePane(pane) }
+        await wait(60)
+        model.open(readme)
+        await wait(30)
+        editorState("reopened after 60 ms, sampled 30 ms later")
+        await wait(700)
+        editorState("reopened, settled")
+        model.showPopup(readme)
+        await wait(50)
+        model.closePopup()
+        await wait(50)
+        model.showPopup(readme)
+        await wait(600)
+        editorState("popup closed and reopened mid-flight")
+        model.expandPopup()
+        await wait(500)
+
+        func leftovers(_ step: String) {
+            check(step, model.cards.overlay?.subviews.isEmpty == true && model.cards.state.moves.isEmpty,
+                  "overlay=\(model.cards.overlay?.subviews.count ?? -1) moves=\(model.cards.state.moves.count)")
+        }
+
+        // A pinch: drift back, then a change of target, then past the threshold.
+        let middle = CGPoint(x: model.canvasFrame.width / 2, y: model.canvasFrame.height / 2)
+        let before = model.area
+        _ = model.cards.beginPinch(at: middle)
+        model.cards.changePinch(scale: 0.8)
+        await wait(80)
+        model.cards.cancelTracking()
+        await wait(300)
+        check("pinch cancelled", model.area == before && model.cards.tracking.pinched == nil)
+        editorState("after cancelled pinch")
+        if let stale = model.cards.beginPinch(at: middle) {
+            model.showPopup(readme)
+            await wait(50)
+            model.minimizeCard(stale)
+            check("pinch on a replaced card", model.area.popup?.entry == readme.id)
+            await wait(400)
+            model.expandPopup()
+            await wait(400)
+        }
+        if let target = model.cards.beginPinch(at: middle) {
+            model.cards.changePinch(scale: 0.7)
+            await wait(80)
+            model.minimizeCard(target)
+            check("pinch minimizes", !model.area.shownEntries.contains(readme.id))
+            await path("pinch to sidebar", model, samples: 4)
+            model.open(readme)
+            await path("turned around", model, samples: 6)
+            await wait(500)
+            editorState("pinched and reopened")
+        }
+        leftovers("settled")
+
+        model.closePopup()
+        if let pane = model.area.layout.pane(containing: readme.id) { model.minimizePane(pane) }
+        await wait(500)
+        model.showPopup(readme, fromSidebar: true)
+        await path("row to popup", model, samples: 8)
+        await wait(500)
+        leftovers("popup landed")
+        model.closePopup()
+        await wait(60)
+        model.cards.settle()
+        leftovers("settled early")
+        model.open(readme)
+        await wait(500)
+
+        gaps = []
+        lastFrame = 0
+        var most = 0
+        for index in 0..<30 {
+            if let pane = model.area.layout.pane(containing: readme.id) { model.minimizePane(pane) }
+            await wait(20 + index * 7 % 160)
+            if index.isMultiple(of: 2) { model.open(readme) } else { model.showPopup(readme, fromSidebar: true) }
+            await wait(20 + index * 11 % 160)
+            most = max(most, editors(containing: "Probe draft").count)
+            if model.area.popup != nil { model.expandPopup() }
+            await wait(20)
+        }
+        await wait(600)
+        let late = gaps.filter { $0 > 0.025 }.count
+        check("30 rapid reversals", most <= 1 && editors(containing: "Probe draft").count == 1,
+              "most at once=\(most) frames=\(gaps.count) late=\(late) worst=\(Int((gaps.max() ?? 0) * 1000)) ms")
+        leftovers("after reversals")
+
+        // The window changes size while a card is on its way.
+        if let pane = model.area.layout.pane(containing: readme.id) { model.minimizePane(pane) }
+        await wait(50)
+        let canvas = model.canvasFrame
+        model.canvasFrame = canvas.insetBy(dx: 40, dy: 0)
+        leftovers("resized mid-flight")
+        model.canvasFrame = canvas
+        model.open(readme)
+        await wait(500)
+
+        model.reduceMotion = true
+        model.showPopup(readme, fromSidebar: true)
+        await wait(400)
+        model.closePopup()
+        await wait(30)
+        model.open(readme)
+        await wait(400)
+        check("Reduce Motion", editors(containing: "Probe draft").count == 1 && model.area.layout.pane(containing: readme.id) != nil)
+        leftovers("Reduce Motion settled")
+        model.reduceMotion = false
+
+        if let pane = model.area.layout.pane(containing: readme.id), let project = model.selectedProject {
+            model.minimizePane(pane)
+            await wait(40)
+            model.select(nil)
+            leftovers("project closed mid-flight")
+            model.select(project)
+            await wait(600)
+            model.open(readme)
+            await wait(600)
+        }
+
+        model.open(main, splitting: .right)
+        await wait(600)
+        divider(model)
+        check("draft kept", model.buffers[url]?.isEdited == true && model.buffers[url]?.text.contains("Unsaved text") == true)
+    }
+
+    /// `-PreiPadLayout chat`: Settings opens and closes over a chat.
+    private static func chat(_ model: IPadModel) async {
+        let link = CADisplayLink(target: ticker, selector: #selector(Ticker.tick(_:)))
+        link.add(to: .main, forMode: .common)
+        await wait(500)
+        func texts() -> [ObjectIdentifier] {
+            views(UITextView.self, in: window).filter { $0.text.contains("Changes at run time") || $0.text.contains("changes it") || $0.text.contains("title is in") }
+                .map { ObjectIdentifier($0) }
+        }
+        let before = texts()
+        gaps = []
+        lastFrame = 0
+        for index in 0..<20 {
+            model.perform(.settings)
+            await wait(30 + index * 13 % 260)
+            model.closePopup()
+            await wait(30 + index * 17 % 260)
+        }
+        await wait(600)
+        check("Settings over a chat", !before.isEmpty && texts() == before && model.area.popups.isEmpty && model.cards.state.moves.isEmpty,
+              "texts=\(before.count) same=\(texts() == before) frames=\(gaps.count) late=\(gaps.filter { $0 > 0.025 }.count) worst=\(Int((gaps.max() ?? 0) * 1000)) ms")
+    }
+
+    /// A terminal with the keyboard, minimized and reopened over the chat. Its host doesn't
+    /// exist, so nothing connects; the view and its scrollback are real.
+    private static func terminal(_ model: IPadModel) async {
+        let record = HostTerminalRecord(hostID: UUID(), hostName: "probe", instance: UUID(),
+                                        run: ExecutionRun(worktree: Worktree(workspace: .init(), host: .init()), kind: .terminal),
+                                        path: "/", place: .hostFolder)
+        let session = model.terminals.add(host: record)
+        model.showPopup(session.entry)
+        await wait(500)
+        guard let terminal = model.hostTerminals[session.id]?.view else { return check("terminal", false, "no view") }
+        for line in 0..<300 { terminal.feed(text: "line \(line)\r\n") }
+        _ = terminal.becomeFirstResponder()
+        await wait(400)
+        let focused = terminal.isFirstResponder
+        var attached = 0
+        func size() -> String { "\(terminal.getTerminal().cols)x\(terminal.getTerminal().rows)" }
+        gaps = []
+        lastFrame = 0
+        for index in 0..<30 {
+            // As a pinch does it.
+            let target = model.cards.beginPinch(at: CGPoint(x: model.canvasFrame.width / 2, y: model.canvasFrame.height / 2))
+            for step in 1...4 { model.cards.changePinch(scale: 1 - CGFloat(step) * 0.08); await wait(12) }
+            if let target { model.minimizeCard(target) }
+            await wait(10 + index * 17 % 240)
+            if index.isMultiple(of: 2) { model.showPopup(session.entry) } else { model.open(session.entry); await wait(30); model.showPopup(session.entry) }
+            _ = terminal.becomeFirstResponder()
+            await wait(20 + index * 7 % 120)
+            attached = max(attached, views(IPadTerminalView.self, in: window).count)
+        }
+        await wait(700)
+        let late = gaps.filter { $0 > 0.025 }.count, worst = Int((gaps.max() ?? 0) * 1000), frames = gaps.count
+        // A pinch only scales the terminal. Its rows and columns stay.
+        let resting = size()
+        var resized = false
+        let pinched = model.cards.beginPinch(at: CGPoint(x: model.canvasFrame.width / 2, y: model.canvasFrame.height / 2)) != nil
+        for step in 1...10 { model.cards.changePinch(scale: 1 - CGFloat(step) * 0.04); await wait(30); resized = resized || size() != resting }
+        model.cards.cancelTracking()
+        await wait(400)
+        let text = String(decoding: terminal.getTerminal().getBufferAsData(), as: UTF8.self)
+        check("focused terminal, 30 pinches", focused && attached == 1 && pinched && !resized && size() == resting && terminal.window != nil && text.contains("line 0") && text.contains("line 299"),
+              "focused=\(focused) attached=\(attached) resized while scaling=\(resized) size=\(size()) moves=\(model.cards.state.moves.count) frames=\(frames) late=\(late) worst=\(worst) ms")
+        model.forgetHostTerminal(session.id)
+        await wait(400)
+        check("terminal removed", views(IPadTerminalView.self, in: window).isEmpty && model.cards.overlay?.subviews.isEmpty == true)
+    }
+
+    private static func show(_ model: IPadModel) async {
+        guard let root = model.workspace?.root else { return log("no workspace") }
+        let readme = model.entry(for: root.appending(path: "README.md"), isDirectory: false)
+        let beat = Int(Motion.duration * 1000)
+        model.open(readme)
+        await wait(beat * 2)
+        if let pane = model.area.layout.pane(containing: readme.id) {
+            model.minimizePane(pane)
+            await path("pane to row", model, samples: 6)
+            await wait(beat)
+        }
+        model.showPopup(readme, fromSidebar: true)
+        await path("row to popup", model, samples: 6)
+        await wait(beat)
+        model.closePopup()
+        await wait(beat / 4)
+        model.open(readme)
+        await path("reopened as pane", model, samples: 6)
+        await wait(beat)
+    }
+
+    /// Where the moving card is on screen, in window coordinates.
+    private static func path(_ name: String, _ model: IPadModel, samples: Int) async {
+        var frames: [String] = []
+        for _ in 0..<samples {
+            if let overlay = model.cards.overlay, let layer = overlay.subviews.last?.layer {
+                let f = overlay.layer.convert((layer.presentation() ?? layer).frame, to: nil)
+                frames.append("\(Int(f.minX)),\(Int(f.minY)) \(Int(f.width))x\(Int(f.height))")
+            } else { frames.append("landed") }
+            await wait(Int(25 * Motion.scale))
+        }
+        log("     \(name): \(frames.joined(separator: " | "))")
+    }
+
+    private static func divider(_ model: IPadModel) {
+        guard let id = SplitGeometry(root: model.area.layout.root, size: CGSize(width: 900, height: 900)).dividers.first?.id else {
+            return log("no divider")
+        }
+        let last = layoutFile()
+        model.setSplitFraction(0.42, for: id)
+        check("divider commit saves", layoutFile() != last && model.area.layout.splitFractions.values.contains(0.42))
+    }
+}
+#endif

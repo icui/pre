@@ -55,6 +55,7 @@ final class IPadModel: ObservableObject {
     @Published var area = MainAreaState() {
         didSet {
             saveLayout()
+            cards.commit(area, animated: !isRestoring)
             // Closed Settings opens fresh next time, as on the Mac.
             if oldValue.shownEntries.contains(SmartEntry.settingsID), !area.shownEntries.contains(SmartEntry.settingsID) {
                 settingsNavigation.reset()
@@ -398,9 +399,9 @@ final class IPadModel: ObservableObject {
 
     let commands = CommandRegistry()
     let guide = GuideLibrary()
-    let popupMotion = PopupMotionCoordinator()
+    let cards = CardPresenter()
     let sidebarRows = NSMapTable<NSString, UIView>.strongToWeakObjects()
-    @Published var canvasFrame = CGRect.zero
+    @Published var canvasFrame = CGRect.zero { didSet { cards.canvasChanged(to: canvasFrame) } }
 
     /// Resolve at gesture time so scrolling and recent-entry reordering need no per-frame updates.
     private func sidebarFrame(_ id: SmartEntry.ID) -> CGRect? {
@@ -420,7 +421,7 @@ final class IPadModel: ObservableObject {
         return frame.offsetBy(dx: -canvasFrame.minX, dy: -canvasFrame.minY)
     }
 
-    var reduceMotion = false
+    var reduceMotion = false { didSet { cards.reduceMotion = reduceMotion } }
     private let layoutsFolder: URL
     private var isRestoring = false
 
@@ -428,6 +429,8 @@ final class IPadModel: ObservableObject {
         self.library = library
         self.layoutsFolder = layoutsFolder
         settings = ResolvedSettings(global: SettingsFile.load(url: SettingsFile.globalURL(), kind: .global))
+        cards.entry = { [weak self] in self?.entry(id: $0) }
+        cards.row = { [weak self] in self?.sidebarFrame($0) }
         if let place = library.lastOpened, library.project(place.project) != nil {
             select(place.project)
         } else {
@@ -855,7 +858,6 @@ final class IPadModel: ObservableObject {
             let dismissed = area.popups.map(\.entry).filter { $0 != entry.id }
             area.closeAllPopups()
             removeEmptyChats(dismissed)
-            popupMotion.clearAll()
         }
         if let edge, let focused = area.layout.focusedPane {
             area.open(entry, at: .split(focused, edge))
@@ -864,7 +866,6 @@ final class IPadModel: ObservableObject {
         } else {
             area.open(entry, provisional: true)
         }
-        popupMotion.endPopupsShownInLayout(area.layout)
     }
 
     /// A row inside a view (an explorer): in a popup it stacks another popup, so dismissing
@@ -873,7 +874,6 @@ final class IPadModel: ObservableObject {
         guard inPopup, let current = area.popup?.entry, current != entry.id else { return open(entry) }
         record(entry)
         area.openPopup(entry)
-        popupMotion.present(entry, reduceMotion: reduceMotion)
     }
 
     func showPopup(_ entry: SmartEntry, fromSidebar: Bool = false, sourceEntryID: SmartEntry.ID? = nil) {
@@ -886,11 +886,13 @@ final class IPadModel: ObservableObject {
         let row = fromSidebar ? sidebarFrame(sourceEntryID ?? entry.id) : nil
         guard let entry = launched(entry) else { return }
         record(entry)
+        cards.cue = .init(row: row)
         area.openPopup(entry)
-        popupMotion.present(entry, reduceMotion: reduceMotion, rowFrame: row)
+        cards.cue = .init()
     }
 
     func beginDrag(_ entryID: SmartEntry.ID, isPopup: Bool) {
+        cards.cancelTracking()
         draggingEntryID = entryID
         isDraggingPopup = isPopup
     }
@@ -911,7 +913,6 @@ final class IPadModel: ObservableObject {
             let session = terminals.add(startingOn: host.id, hostName: host.name, directory: nil, workingDirectory: root)
             if case .replace = zone, let pane { dismissedSlots.removeValue(forKey: pane) }
             area.drop(session.entry, on: pane, zone: zone)
-            popupMotion.clearAll()
             connectStartingTerminal(session.id, undo: (before, area))
             return true
         }
@@ -919,60 +920,57 @@ final class IPadModel: ObservableObject {
         if case .replace = zone, let pane { dismissedSlots.removeValue(forKey: pane) }
         record(entry)
         area.drop(entry, on: pane, zone: zone)
-        popupMotion.clearAll()
         return true
     }
 
     func closePopup() {
         let dismissedID = area.popup?.entry
-        if let dismissedID { releaseTerminalFocus(dismissedID) }
-        area.closePopup()
+        minimizing(dismissedID) { area.closePopup() }
         // A stacked popup can return to its pane, where the launch should continue.
         if let dismissedID, !area.shownEntries.contains(dismissedID),
            let start = terminals.session(dismissedID)?.starting, start.failure == nil {
             terminals.remove(dismissedID)
         }
-        let row = popupMotion.topPopup.flatMap { sidebarFrame($0.entry.id) }
         if let dismissedID { removeEmptyChats([dismissedID]) }
-        popupMotion.dismissTop(reduceMotion: reduceMotion, rowFrame: row)
     }
 
-    func popToPopup(id: UUID) {
-        guard let target = popupMotion.popups.first(where: { $0.id == id && !$0.isDismissing }) else { return }
+    func popToPopup(id: CardPresentation.ID) {
+        guard let target = cards.state.card(id), target.isPopup else { return }
         let shown = area.popups.map(\.entry)
-        area.popPopups(to: target.entry.id)
+        area.popPopups(to: target.entry)
         removeEmptyChats(shown)
-        popupMotion.popTo(id: id, reduceMotion: reduceMotion)
     }
 
     func expandPopup() {
-        withAnimation(reduceMotion ? nil : Motion.spring) {
-            let shown = area.popups.map(\.entry)
-            area.expandPopup()
-            removeEmptyChats(shown)
-            popupMotion.clearAll()
-        }
+        let shown = area.popups.map(\.entry)
+        area.expandPopup()
+        removeEmptyChats(shown)
     }
 
-    // SwiftTerm's view survives dismissal. If UIKit resigns it while SwiftUI is
-    // reparenting it on reopen, the responder lookup can cycle back into layout.
-    private func releaseTerminalFocus(_ id: SmartEntry.ID) {
-        guard let view = hostTerminals[id]?.view, view.isFirstResponder else { return }
-        _ = view.resignFirstResponder()
+    /// Closes a card into its sidebar row, giving up its keyboard focus first.
+    private func minimizing(_ id: SmartEntry.ID?, _ change: () -> Void) {
+        let focused = id.flatMap { cards.releaseFocus(of: $0) }
+        // An empty chat has no row to shrink into.
+        cards.cue = .init(toSidebar: id.map { !isEmptyChat($0) } ?? false)
+        change()
+        cards.cue = .init()
+        if let id { cards.keepFocus(focused, for: id) }
+    }
+
+    /// The end of a pinch. The card it began on may have closed or been replaced since.
+    func minimizeCard(_ id: CardPresentation.ID) {
+        guard !isDraggingPopup, let card = cards.state.uncovered.first(where: { $0.id == id }) else { return cards.cancelTracking() }
+        switch card.role {
+        case .popup: closePopup()
+        case .pane(let pane): minimizePane(pane)
+        }
     }
 
     func minimizePane(_ pane: MainAreaLayout.PaneID) {
         guard let entryID = area.layout.entry(in: pane) else { return }
-        releaseTerminalFocus(entryID)
-        let entry = entry(id: entryID)
-        let frame = popupMotion.paneFrames[entryID]
         dismissedSlots[pane] = DismissedSlotEntry(entryID: entryID, wasMinimized: true)
-        area.close(pane)
-        // An empty chat has no row to shrink into.
-        if removeEmptyChats([entryID]) { return }
-        if let entry, let frame {
-            popupMotion.minimizePane(entry: entry, paneFrame: frame, reduceMotion: reduceMotion)
-        }
+        minimizing(entryID) { area.close(pane) }
+        removeEmptyChats([entryID])
     }
 
     func focus(_ pane: MainAreaLayout.PaneID) {
@@ -1032,10 +1030,8 @@ final class IPadModel: ObservableObject {
             let dismissed = area.popups.map(\.entry).filter { $0 != entry.id }
             area.closeAllPopups()
             removeEmptyChats(dismissed)
-            popupMotion.clearAll()
         }
         area.open(entry, provisional: false)
-        popupMotion.endPopupsShownInLayout(area.layout)
     }
 
     /// Recent entries suitable for the empty pane's Recent list.
@@ -1124,19 +1120,17 @@ final class IPadModel: ObservableObject {
         sidebarClose.rename(entry: id, to: entry.id, renamedEntry: entry)
         sidebarActivity.transfer(from: id, to: entry.id)
         if let index = unreadEntries.firstIndex(of: id) { unreadEntries[index] = entry.id }
+        cards.rename(id, to: entry.id)
         area.rename(entry: id, to: entry.id)
-        popupMotion.rename(from: id, to: entry)
     }
 
     func returnToLayout(_ previous: MainAreaState) {
         area = previous
-        popupMotion.sync(with: area, entryLookup: entry(id:))
     }
 
     func removeFromLayout(_ id: SmartEntry.ID) {
         area.remove(id)
         recent.remove(id)
-        popupMotion.sync(with: area, entryLookup: entry(id:))
     }
 
     func record(_ entry: SmartEntry, unhide: Bool = true) {
@@ -1259,7 +1253,6 @@ final class IPadModel: ObservableObject {
         draggingEntryID = nil
         isDraggingPopup = false
         dismissedSlots = [:]
-        popupMotion.clearAll()
         fileStates = [:]
         listings = [:]
         guard let id, let workspace,

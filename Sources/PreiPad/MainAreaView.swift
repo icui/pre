@@ -7,15 +7,14 @@ import UIKit
 import UniformTypeIdentifiers
 
 /// The main area: panes in the shared split layout, draggable dividers, stacked popup cards,
-/// and the top-center Spotlight-style command palette. Frames come from `SplitGeometry` and
-/// card motion runs on `PreWorkspaceUI`'s shared `CardMotionChrome` and `Motion.spring`, so
-/// a pane keeps its view when the tree changes.
+/// and the top-center Spotlight-style command palette. Frames come from `SplitGeometry`. Cards
+/// that cross the sidebar divider move in `CardPresenter`'s layer above the split view.
 struct MainAreaView: View {
     @EnvironmentObject private var model: IPadModel
 
     var body: some View {
         ZStack(alignment: .top) {
-            MainAreaCanvas(popupMotion: model.popupMotion)
+            MainAreaCanvas(cards: model.cards)
                 .background(PaneColors.canvasBackground)
 
             if model.showingCommands {
@@ -154,142 +153,48 @@ struct MainAreaView: View {
     static let space = "PreMainArea"
 }
 
-/// NavigationSplitView clips the detail column. Only the moving surface crosses the
-/// divider. The live editor stays in the canvas ForEach through opening and docking.
-struct SidebarPopupMotion: View {
-    @EnvironmentObject private var model: IPadModel
-    @ObservedObject var popupMotion: PopupMotionCoordinator
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        GeometryReader { proxy in
-            let origin = proxy.frame(in: .global).origin
-            let canvas = model.canvasFrame
-            if !reduceMotion {
-                ForEach(popupMotion.popups) { popup in
-                    SidebarPopupSurface(
-                        entry: popup.entry, source: popup.sourceFrame,
-                        target: popupMotion.targetFrame(for: popup),
-                        fraction: popup.hasRowSource ? popup.fraction : 1
-                    )
-                    .offset(x: canvas.minX - origin.x, y: canvas.minY - origin.y)
-                    .transition(.identity)
-                }
-            }
-        }
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
-    }
-}
-
-private struct SidebarPopupSurface: View, Animatable {
-    let entry: SmartEntry
-    let source: CGRect
-    let target: CGRect
-    var fraction: Double
-
-    nonisolated var animatableData: Double {
-        get { fraction }
-        set { fraction = newValue }
-    }
-
-    var body: some View {
-        if fraction > 0, fraction < 1 {
-            let frame = PopupHandoff.interpolate(source, target, fraction)
-            let radius = 6 + (PopupMetrics.cornerRadius - 6) * fraction
-            RoundedRectangle(cornerRadius: radius)
-                .fill(PaneColors.cardBackground)
-                .shadow(color: .black.opacity(0.22 * fraction), radius: 3 + 13 * fraction, y: 1 + 5 * fraction)
-                .overlay(alignment: .topLeading) {
-                    SmartEntryLabel(entry: entry, selected: false, emphasized: false)
-                        .padding(.horizontal, PopupMetrics.titleInset)
-                        .frame(height: min(frame.height, PopupMetrics.headerHeight))
-                }
-                .frame(width: frame.width, height: frame.height)
-                .opacity(PopupHandoff.ramp(fraction, 0, 0.25) * (1 - PopupHandoff.ramp(fraction, 0.55, 1)))
-                .position(x: frame.midX, y: frame.midY)
-        }
-    }
-}
-
-/// Canvas laying out sibling pane cards, blank slots, dividers, and stacked popups with
-/// `PreWorkspaceUI`'s shared `CardMotionChrome`, `PopupStackLayout`, and `Motion.spring`.
+/// The canvas: sibling pane cards, blank slots, dividers and stacked popups, always as the
+/// committed layout has them. A card that is leaving keeps its view, hidden, until its picture
+/// has gone, so reopening it returns the same editor.
 private struct MainAreaCanvas: View {
     @EnvironmentObject private var model: IPadModel
-    @ObservedObject var popupMotion: PopupMotionCoordinator
+    @ObservedObject var cards: CardPresenter
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Resizes the split while a divider is dragged. The drop commits it; a cancel discards it.
+    @GestureState private var dividerDrag: DividerDrag?
 
-    @State private var pinch = PinchFeedback()
-
-    fileprivate struct Card: Identifiable {
-        let id: String
-        let entryID: SmartEntry.ID
-        let pane: MainAreaLayout.PaneID?
-        let popup: PresentedPopup?
-        let stackIndex: Int
-        let stackDepth: Int
-        let frame: CGRect
-
-        var pinchTarget: PinchTarget? {
-            if let popup { return .popup(popup.id, entryID) }
-            return pane.map { .pane($0, entryID) }
-        }
+    fileprivate struct DividerDrag: Equatable {
+        let id: SplitGeometry.Divider.ID
+        let fraction: CGFloat
     }
 
-    private struct BlankSlot: Identifiable {
-        let id: MainAreaLayout.PaneID
+    private struct Placed: Identifiable {
+        /// The entry, so a card keeps its view between pane and popup.
+        var id: SmartEntry.ID { card.entry }
+        let card: CardPresentation.Card
         let frame: CGRect
+        var depth = 0
+        var order = 0
+        var isLeaving = false
     }
 
-    private func innerArea(for size: CGSize) -> CGRect {
-        let side: CGFloat = 10, top: CGFloat = 6, bottom: CGFloat = 10
-        guard size.width > side * 2, size.height > top + bottom else {
-            return CGRect(origin: .zero, size: .zero)
-        }
-        return CGRect(x: side, y: top, width: size.width - side * 2, height: size.height - top - bottom)
+    /// Changes that animate: where entries are, not how wide.
+    private struct Arrangement: Equatable {
+        let root: MainAreaLayout.Node?
+        let popups: [SmartEntry.ID]
     }
 
     var body: some View {
         GeometryReader { proxy in
             let bounds = CGRect(origin: .zero, size: proxy.size)
-            let area = innerArea(for: proxy.size)
+            let area = CardPresenter.paneArea(in: proxy.size)
             let layout = model.area.layout
-            let geometry = SplitGeometry(root: layout.root, size: area.size, fractions: layout.splitFractionsCGFloat)
-            let stack = PopupStackLayout.visibleItems(from: popupMotion.popups)
-            let visiblePopups = stack.visible
-            let topPopup = stack.top
-            let isAnyPopupDragging = model.isDraggingPopup
-            let allowBackgroundHits = topPopup == nil || isAnyPopupDragging
-            let popupOwnedIDs = Set(popupMotion.popups.filter { !$0.keepsPane }.map(\.entry.id))
-            let panes = geometry.panes.compactMap { pane -> Card? in
-                guard let entryID = pane.entry else { return nil }
-                return Card(id: entryID, entryID: entryID, pane: pane.id, popup: nil,
-                            stackIndex: 0, stackDepth: 0,
-                            frame: pane.frame.offsetBy(dx: area.minX, dy: area.minY))
-            }
-            let blankSlots = geometry.panes.compactMap { pane -> BlankSlot? in
-                guard pane.entry == nil else { return nil }
-                return BlankSlot(id: pane.id, frame: pane.frame.offsetBy(dx: area.minX, dy: area.minY))
-            }
-            let popupCards = visiblePopups.map { item -> Card in
-                let popup = item.item
-                let cardID = popup.keepsPane ? "peek:\(popup.entry.id)" : popup.entry.id
-                let target = popupMotion.targetFrame(for: popup)
-                let frame = PopupMetrics.cardFrame(
-                    isFloatingPopup: popup.fixedTarget == nil,
-                    isMinimizing: popup.fixedTarget != nil,
-                    reduceMotion: reduceMotion,
-                    fraction: popup.fraction,
-                    paneFraction: popup.paneFraction,
-                    sourceFrame: popup.sourceFrame,
-                    targetFrame: target,
-                    restingFrame: target,
-                    sourcePaneFrame: popup.sourcePaneFrame
-                )
-                return Card(id: cardID, entryID: popup.entry.id, pane: nil, popup: popup,
-                            stackIndex: item.index, stackDepth: item.depth, frame: frame)
-            }
-            let cards = panes.filter { !popupOwnedIDs.contains($0.entryID) } + popupCards
+            let fractions = layout.splitFractionsCGFloat.merging(dividerDrag.map { [$0.id: $0.fraction] } ?? [:]) { $1 }
+            let geometry = SplitGeometry(root: layout.root, size: area.size, fractions: fractions)
+            let frames = Dictionary(uniqueKeysWithValues: geometry.panes.map { ($0.id, $0.frame.offsetBy(dx: area.minX, dy: area.minY)) })
+            let popups = cards.state.cards.filter(\.isPopup)
+            let isDraggingPopup = model.isDraggingPopup
+            let panesTakeInput = popups.isEmpty || isDraggingPopup
             let showsFocus = geometry.panes.count > 1
 
             ZStack(alignment: .topLeading) {
@@ -299,229 +204,182 @@ private struct MainAreaCanvas: View {
                         .overlay { IPadDropHighlight(pane: nil, size: area.size) }
                         .onDrop(of: [.paneEntry], delegate: IPadPaneDropDelegate(pane: nil, size: area.size, model: model))
                         .position(x: area.midX, y: area.midY)
-                        .environment(\.isOccludedByPopup, !allowBackgroundHits)
-                        .allowsHitTesting(allowBackgroundHits)
+                        .modifier(Covered(isCovered: !panesTakeInput))
                 }
 
-                if !popupMotion.popups.isEmpty {
-                    Color.black.opacity(isAnyPopupDragging ? 0 : 0.12 * stack.backdropFloatFraction)
+                if !popups.isEmpty {
+                    Color.black.opacity(isDraggingPopup ? 0 : CardPresenter.dimming)
                         .ignoresSafeArea()
                         .contentShape(.rect)
-                        .allowsHitTesting(!isAnyPopupDragging && topPopup?.isPresented == true)
+                        .allowsHitTesting(!isDraggingPopup)
                         .onTapGesture { model.closePopup() }
                         .accessibilityLabel("Dismiss popup")
                         .accessibilityAddTraits(.isButton)
-                        .zIndex(isAnyPopupDragging ? -2 : 1)
+                        .transition(.opacity)
+                        .zIndex(isDraggingPopup ? -2 : 1)
                 }
 
-                ForEach(blankSlots) { slot in
-                    let isFocused = showsFocus && allowBackgroundHits && layout.focusedPane == slot.id
-                    BlankPane(pane: slot.id, isFocused: isFocused)
-                        .frame(width: slot.frame.width, height: slot.frame.height)
-                        .overlay { IPadDropHighlight(pane: slot.id, size: slot.frame.size) }
-                        .onDrop(of: [.paneEntry], delegate: IPadPaneDropDelegate(pane: slot.id, size: slot.frame.size, model: model))
+                ForEach(geometry.panes.filter { $0.entry == nil }, id: \.id) { slot in
+                    let frame = frames[slot.id] ?? .zero
+                    BlankPane(pane: slot.id, isFocused: showsFocus && panesTakeInput && layout.focusedPane == slot.id)
+                        .frame(width: frame.width, height: frame.height)
+                        .overlay { IPadDropHighlight(pane: slot.id, size: frame.size) }
+                        .onDrop(of: [.paneEntry], delegate: IPadPaneDropDelegate(pane: slot.id, size: frame.size, model: model))
                         .simultaneousGesture(TapGesture().onEnded { model.focus(slot.id) })
-                        .position(x: slot.frame.midX, y: slot.frame.midY)
-                        .environment(\.isOccludedByPopup, !allowBackgroundHits)
-                        .allowsHitTesting(allowBackgroundHits)
+                        .position(x: frame.midX, y: frame.midY)
+                        .modifier(Covered(isCovered: !panesTakeInput))
                         .transition(Motion.paneTransition(reduceMotion: reduceMotion))
                         .zIndex(slot.id == layout.focusedPane ? 0.25 : 0)
                 }
 
-                ForEach(cards) { card in
-                    let floating = card.popup
-                    let isFloatingPopup = floating != nil && floating?.fixedTarget == nil
-                    let isMinimizing = floating?.fixedTarget != nil
-                    let hidingForDrag = floating != nil && isAnyPopupDragging
-                    let target = floating.map { popupMotion.targetFrame(for: $0) } ?? card.frame
-                    let hasFocusBorder = !isFloatingPopup && !isMinimizing && showsFocus
-                        && allowBackgroundHits && card.pane == layout.focusedPane
-
+                ForEach(placed(popups: popups, frames: frames, bounds: bounds)) { item in
+                    let pane: MainAreaLayout.PaneID? = if case .pane(let id) = item.card.role { id } else { nil }
+                    let isFocusedPane = pane != nil && pane == layout.focusedPane
                     IPadCardView(
-                        card: card,
-                        target: target,
+                        tracking: cards.tracking,
+                        card: item.card,
+                        pane: pane,
+                        frame: item.frame,
                         bounds: bounds,
-                        allowBackgroundHits: allowBackgroundHits,
-                        isAnyPopupDragging: isAnyPopupDragging,
-                        hidingForDrag: hidingForDrag,
-                        hasFocusBorder: hasFocusBorder
+                        depth: item.depth,
+                        takesInput: !item.isLeaving && (item.card.isPopup ? !isDraggingPopup : panesTakeInput),
+                        isHidden: item.isLeaving || (item.card.isPopup && isDraggingPopup),
+                        isConcealed: cards.concealed.contains(item.id),
+                        // The presenter's layer shows its move; the card itself is already in place.
+                        isMoving: cards.state.moves[item.id] != nil,
+                        hasFocusBorder: showsFocus && panesTakeInput && isFocusedPane
                     )
-                    .zIndex(hidingForDrag ? -1 : (floating != nil ? (2.0 + Double(card.stackIndex) * 0.01) : (card.pane == layout.focusedPane ? 0.5 : 0)))
+                    .zIndex(item.isLeaving || (item.card.isPopup && isDraggingPopup) ? -1
+                            : item.card.isPopup ? 2 + Double(item.order) * 0.01
+                            // Above the dimming of a popup that is still fading out.
+                            : cards.state.moves[item.id] != nil ? 1.5 : (isFocusedPane ? 0.5 : 0))
                 }
 
                 ForEach(geometry.dividers) { divider in
-                    DividerHandle(divider: divider, origin: area.origin)
-                        .allowsHitTesting(allowBackgroundHits)
+                    DividerHandle(divider: divider, origin: area.origin, drag: $dividerDrag)
+                        .modifier(Covered(isCovered: !panesTakeInput))
                 }
             }
             .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
-            .environment(pinch)
-            .gesture(MinimizePinchGesture(model: model, feedback: pinch) { point in
-                guard !model.isDraggingPopup else { return nil }
-                if let popup = popupMotion.topPopup {
-                    guard popup.isPresented, popupMotion.targetFrame(for: popup).contains(point) else { return nil }
-                    return .popup(popup.id, popup.entry.id)
-                }
-                return cards.first { $0.pane != nil && $0.frame.contains(point) }?.pinchTarget
-            })
+            .background { CardCanvasAnchor(presenter: cards) }
+            .gesture(MinimizePinchGesture(model: model))
             .coordinateSpace(.named(MainAreaView.space))
-            .animation(reduceMotion ? nil : Motion.spring, value: layout.root)
+            .animation(reduceMotion ? nil : Motion.spring, value: Arrangement(root: layout.root, popups: popups.map(\.entry)))
             .onChange(of: proxy.frame(in: .global), initial: true) { _, frame in
-                popupMotion.bounds = CGRect(origin: .zero, size: frame.size)
                 model.canvasFrame = frame
-            }
-            .onChange(of: Dictionary(panes.map { ($0.entryID, $0.frame) }, uniquingKeysWith: { first, _ in first }), initial: true) { _, frames in
-                popupMotion.paneFrames = frames
             }
             .onChange(of: reduceMotion, initial: true) { _, value in
                 model.reduceMotion = value
             }
         }
     }
+
+    private func placed(popups: [CardPresentation.Card], frames: [MainAreaLayout.PaneID: CGRect], bounds: CGRect) -> [Placed] {
+        let target = PopupMetrics.popupFrame(in: bounds)
+        var result: [Placed] = cards.state.cards.compactMap { card in
+            guard case .pane(let pane) = card.role else { return nil }
+            return frames[pane].map { Placed(card: card, frame: $0) }
+        }
+        for (index, popup) in popups.enumerated() {
+            let depth = popups.count - 1 - index
+            guard depth <= PopupMetrics.maxVisibleRecessedDepth else { continue }
+            result.append(Placed(card: popup, frame: target, depth: depth, order: index))
+        }
+        return result + cards.state.leaving.compactMap { card in
+            cards.leavingFrames[card.entry].map { Placed(card: card, frame: $0, isLeaving: true) }
+        }
+    }
 }
 
-/// Wraps one card so live header-swipe rubber-banding offsets the entire card (surface, shadow,
-/// border and content) without re-evaluating sibling cards.
+/// Behind a popup: no taps, menus or VoiceOver focus.
+private struct Covered: ViewModifier {
+    let isCovered: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .environment(\.isOccludedByPopup, isCovered)
+            .allowsHitTesting(!isCovered)
+            .accessibilityHidden(isCovered)
+    }
+}
+
+/// One card: its surface, content and border at its committed frame, plus the live feedback of
+/// a pinch or header swipe.
 private struct IPadCardView: View {
     @EnvironmentObject private var model: IPadModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    let card: MainAreaCanvas.Card
-    let target: CGRect
+    let tracking: CardPresenter.Tracking
+    let card: CardPresentation.Card
+    let pane: MainAreaLayout.PaneID?
+    let frame: CGRect
     let bounds: CGRect
-    let allowBackgroundHits: Bool
-    let isAnyPopupDragging: Bool
-    let hidingForDrag: Bool
+    let depth: Int
+    let takesInput: Bool
+    let isHidden: Bool
+    let isConcealed: Bool
+    let isMoving: Bool
     let hasFocusBorder: Bool
 
     @State private var headerSwipeOffsetX: CGFloat = 0
 
     var body: some View {
-        let floating = card.popup
-        let depth = card.stackDepth
-        let isFloatingPopup = floating != nil && floating?.fixedTarget == nil
-        let isMinimizing = floating?.fixedTarget != nil
-        let isDismissingInPlace = isFloatingPopup && floating?.isDismissing == true && floating?.hasRowSource == false
-        let stackScale: CGFloat = floating != nil
-            ? PopupMetrics.stackScale(depth: depth, reduceMotion: reduceMotion) : 1
-        let stackOffsetY: CGFloat = (floating != nil && depth > 0 && !reduceMotion)
-            ? PopupMetrics.stackYOffset(depth: depth, target: target, bounds: bounds) : 0
-        let entry = floating?.entry ?? model.entry(id: card.entryID)
-        let motionFraction: Double = isDismissingInPlace ? 1 : (floating?.fraction ?? 1)
-        let motionPaneFraction: Double = floating?.paneFraction ?? 1
-        let insertionAnchor = UnitPoint(
-            x: bounds.width > 0 ? target.midX / bounds.width : 0.5,
-            y: bounds.height > 0 ? target.midY / bounds.height : 0.5
-        )
-        let cardTransition: AnyTransition = if let floating {
-            (!floating.hasRowSource && floating.paneFraction == 0 && floating.fixedTarget == nil)
-                ? Motion.inPlacePopupTransition(reduceMotion: reduceMotion, anchor: insertionAnchor)
-                : .identity
-        } else {
-            Motion.paneTransition(reduceMotion: reduceMotion)
-        }
+        let shape = RoundedRectangle(cornerRadius: PopupMetrics.cornerRadius)
+        let isPopup = card.isPopup
+        let isOnTop = takesInput && depth == 0
+        let title = model.entry(id: card.entry)?.title ?? "Pane"
 
-        IPadCardContent(
-            entryID: card.entryID,
-            pane: isFloatingPopup ? nil : card.pane,
-            isPopup: isFloatingPopup,
-            headerSwipeOffsetX: $headerSwipeOffsetX
-        )
-        .environment(\.isOccludedByPopup, (floating == nil && !allowBackgroundHits) || depth > 0)
-        .allowsHitTesting(depth == 0 ? (floating?.isPresented ?? allowBackgroundHits) : false)
-        .modifier(CardMotionChrome(
-            fraction: motionFraction,
-            paneFraction: motionPaneFraction,
-            isFloatingPopup: isFloatingPopup,
-            isMinimizing: isMinimizing,
-            reduceMotion: reduceMotion,
-            sourceFrame: floating?.sourceFrame ?? card.frame,
-            targetFrame: target,
-            restingFrame: card.frame,
-            sourcePaneFrame: floating?.sourcePaneFrame,
-            stackScale: stackScale,
-            stackOffsetY: stackOffsetY,
-            depth: depth,
-            isDismissingInPlace: isDismissingInPlace,
-            isAnyPopupDragging: isAnyPopupDragging,
-            hasFocusBorder: hasFocusBorder,
-            accessibilityLabel: "\(isFloatingPopup ? "Popup" : "Pane"): \(entry?.title ?? "Pane")",
-            onTapRecessed: floating.map { popup in { model.popToPopup(id: popup.id) } },
-            decorator: IPadCardChromeDecorator(
-                isFloatingPopup: isFloatingPopup,
-                isMinimizing: isMinimizing,
-                isDismissing: floating?.isDismissing == true,
-                depth: depth,
-                pane: card.pane,
-                pinchTarget: card.pinchTarget,
-                headerSwipeOffsetX: reduceMotion ? 0 : headerSwipeOffsetX,
-                model: model
-            )
-        ))
-        .opacity(hidingForDrag ? 0 : (reduceMotion && !isDismissingInPlace ? min(floating?.fraction ?? 1, 1) : 1))
-        .allowsHitTesting(hidingForDrag ? false : (floating != nil ? (depth > 0 ? !isAnyPopupDragging : floating!.isPresented) : allowBackgroundHits))
-        .transition(cardTransition)
-    }
-}
-
-/// iPad-specific drop target, pinch-to-minimize, swipe offset, and tap-to-focus hooks plugged
-/// into `CardMotionChrome`.
-private struct IPadCardChromeDecorator: CardChromeDecorator {
-    let isFloatingPopup: Bool
-    let isMinimizing: Bool
-    let isDismissing: Bool
-    let depth: Int
-    let pane: MainAreaLayout.PaneID?
-    let pinchTarget: PinchTarget?
-    let headerSwipeOffsetX: CGFloat
-    let model: IPadModel
-
-    @MainActor
-    func modifier(for size: CGSize) -> Modifier {
-        Modifier(
-            isFloatingPopup: isFloatingPopup,
-            isMinimizing: isMinimizing,
-            isDismissing: isDismissing,
-            depth: depth,
-            pane: pane,
-            pinchTarget: pinchTarget,
-            size: size,
-            headerSwipeOffsetX: headerSwipeOffsetX,
-            model: model
-        )
-    }
-
-    struct Modifier: ViewModifier {
-        let isFloatingPopup: Bool
-        let isMinimizing: Bool
-        let isDismissing: Bool
-        let depth: Int
-        let pane: MainAreaLayout.PaneID?
-        let pinchTarget: PinchTarget?
-        let size: CGSize
-        let headerSwipeOffsetX: CGFloat
-        let model: IPadModel
-
-        @Environment(PinchFeedback.self) private var pinch
-
-        func body(content: Content) -> some View {
-            let isInteractive = !isMinimizing && !isDismissing && depth == 0
-            let isInteractivePane = isInteractive && !isFloatingPopup && pane != nil
-            content
-                .offset(x: isInteractive ? headerSwipeOffsetX : 0)
-                .overlay {
-                    if isInteractivePane, let pane {
-                        IPadDropHighlight(pane: pane, size: size)
-                    }
+        ZStack(alignment: .topLeading) {
+            // The shadow is on a bare shape so Core Animation never renders the content for it.
+            shape.fill(PaneColors.cardBackground)
+                .shadow(color: .black.opacity(isPopup ? 0.22 : 0.10), radius: isPopup ? 16 : 3, y: isPopup ? 6 : 1)
+            // The content takes its final size at once and the card reveals it, so an editor or
+            // terminal is laid out once, not on every frame.
+            Color.clear
+                .overlay(alignment: .topLeading) {
+                    IPadCardContent(entryID: card.entry, pane: pane, isPopup: isPopup, headerSwipeOffsetX: $headerSwipeOffsetX)
+                        .frame(width: frame.width, height: frame.height)
+                        .transaction(value: frame.size) { $0.animation = nil }
                 }
-                .onDrop(
-                    of: isInteractivePane ? [.paneEntry] : [],
-                    delegate: IPadPaneDropDelegate(pane: pane, size: size, model: model)
-                )
-                .scaleEffect(pinch.target == pinchTarget ? pinch.scale : 1)
-                .gesture(PaneFocusTap(isEnabled: isInteractivePane) {
-                    if let pane { model.focus(pane) }
-                })
+                .clipShape(shape)
+                .modifier(Covered(isCovered: !isOnTop))
+            shape.strokeBorder(PaneColors.separator, lineWidth: 0.5)
+                .allowsHitTesting(false)
+            shape.strokeBorder(Color.accentColor, lineWidth: 1)
+                .opacity(hasFocusBorder ? 0.65 : 0)
+                .animation(reduceMotion ? nil : Motion.paneOpen, value: hasFocusBorder)
+                .allowsHitTesting(false)
+            if depth > 0 {
+                shape.fill(Color.black.opacity(min(0.06 * Double(depth), 0.18)))
+                    .contentShape(shape)
+                    .onTapGesture { model.popToPopup(id: card.id) }
+                    .accessibilityLabel("Return to \(title)")
+                    .accessibilityAddTraits(.isButton)
+            }
         }
+        .frame(width: frame.width, height: frame.height)
+        .overlay { if isOnTop, let pane { IPadDropHighlight(pane: pane, size: frame.size) } }
+        .onDrop(of: isOnTop && pane != nil ? [.paneEntry] : [], delegate: IPadPaneDropDelegate(pane: pane, size: frame.size, model: model))
+        .gesture(PaneFocusTap(isEnabled: isOnTop && pane != nil) { if let pane { model.focus(pane) } })
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("\(isPopup ? "Popup" : "Pane"): \(title)")
+        .offset(x: isOnTop && !reduceMotion ? headerSwipeOffsetX : 0)
+        .scaleEffect(tracking.pinched == card.id ? tracking.scale : 1)
+        .scaleEffect(PopupMetrics.stackScale(depth: depth, reduceMotion: reduceMotion), anchor: .top)
+        .offset(y: reduceMotion ? 0 : PopupMetrics.stackYOffset(depth: depth, target: frame, bounds: bounds))
+        .position(x: frame.midX, y: frame.midY)
+        // UIKit and SwiftUI give no touches to a view below 1%.
+        .opacity(isHidden ? 0 : isConcealed ? 0.011 : 1)
+        .allowsHitTesting(takesInput)
+        .accessibilityHidden(isHidden)
+        .transaction { if isMoving { $0.animation = nil } }
+        .transition(isMoving ? .identity : .asymmetric(insertion: insertion, removal: .identity))
+    }
+
+    private var insertion: AnyTransition {
+        guard card.isPopup else { return Motion.paneTransition(reduceMotion: reduceMotion) }
+        let anchor = UnitPoint(x: bounds.width > 0 ? frame.midX / bounds.width : 0.5,
+                               y: bounds.height > 0 ? frame.midY / bounds.height : 0.5)
+        return Motion.inPlacePopupTransition(reduceMotion: reduceMotion, anchor: anchor)
     }
 }
 
@@ -658,11 +516,13 @@ private struct IPadCardContent: View {
     }
 }
 
-/// The gap between two panes. Dragging resizes 1:1; a double tap animates back to half.
+/// The gap between two panes. Dragging resizes 1:1 and saves on release; a double tap animates
+/// back to half.
 private struct DividerHandle: View {
     @EnvironmentObject private var model: IPadModel
     let divider: SplitGeometry.Divider
     let origin: CGPoint
+    let drag: GestureState<MainAreaCanvas.DividerDrag?>
 
     var body: some View {
         let width = divider.horizontal ? max(divider.frame.width, 20) : divider.frame.width
@@ -671,13 +531,17 @@ private struct DividerHandle: View {
             .contentShape(Rectangle())
             .frame(width: width, height: height)
             .position(x: origin.x + divider.frame.midX, y: origin.y + divider.frame.midY)
-            .gesture(divider.resizeGesture(in: MainAreaView.space, origin: origin, minimumDistance: 2) { fraction, _ in
-                model.setSplitFraction(Double(fraction), for: divider.id)
-            })
+            .gesture(DragGesture(minimumDistance: 2, coordinateSpace: .named(MainAreaView.space))
+                .updating(drag) { value, state, _ in state = .init(id: divider.id, fraction: fraction(value)) }
+                .onEnded { model.setSplitFraction(Double(fraction($0)), for: divider.id) })
             .onTapGesture(count: 2) { model.resetSplitFraction(for: divider.id) }
             .hoverEffect(.highlight)
             .accessibilityLabel(divider.horizontal ? "Vertical split divider" : "Horizontal split divider")
             .accessibilityHint("Drag to resize. Double-tap to reset.")
+    }
+
+    private func fraction(_ value: DragGesture.Value) -> CGFloat {
+        divider.fraction(at: CGPoint(x: value.location.x - origin.x, y: value.location.y - origin.y))
     }
 }
 
@@ -705,8 +569,7 @@ private struct HeaderSwipe: ViewModifier {
                 if let action = target?.action(for: tracker, releasing: false) {
                     fired = true
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    offsetX = 0
-                    perform(action)
+                    fire(action)
                 } else if tracker.axis == .horizontal {
                     offsetX = dampedOffset(for: tracker.travelX)
                 }
@@ -716,8 +579,7 @@ private struct HeaderSwipe: ViewModifier {
                    let action = target?.action(for: tracker, releasing: true) {
                     fired = true
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    offsetX = 0
-                    perform(action)
+                    fire(action)
                 } else {
                     springBack()
                 }
@@ -729,6 +591,13 @@ private struct HeaderSwipe: ViewModifier {
                     if offsetX != 0 { springBack() }
                 }
             }
+    }
+
+    private func fire(_ action: CardSwipeTarget.Action) {
+        model.cards.swipeOffset = reduceMotion ? 0 : offsetX
+        offsetX = 0
+        perform(action)
+        model.cards.swipeOffset = 0
     }
 
     private func dampedOffset(for travelX: Double) -> CGFloat {
@@ -749,39 +618,10 @@ private struct HeaderSwipe: ViewModifier {
     }
 }
 
-/// Capture the presentation, not just the entry: reopening a popup during a pinch
-/// must not let the old gesture close the new presentation.
-private enum PinchTarget: Equatable {
-    case popup(UUID, SmartEntry.ID)
-    case pane(MainAreaLayout.PaneID, SmartEntry.ID)
-
-    @MainActor
-    func minimize(in model: IPadModel) {
-        guard !model.isDraggingPopup else { return }
-        switch self {
-        case let .popup(id, entry):
-            guard model.popupMotion.topPopup?.id == id, model.area.popup?.entry == entry else { return }
-            model.closePopup()
-        case let .pane(pane, entry):
-            guard model.area.popup == nil, model.area.layout.entry(in: pane) == entry else { return }
-            model.minimizePane(pane)
-        }
-    }
-}
-
-/// Only the matching card reads scale, so changes don't rebuild the canvas.
-@MainActor @Observable
-private final class PinchFeedback {
-    var target: PinchTarget?
-    var scale: CGFloat = 1
-}
-
 /// The canvas survives the card's removal. Trackpad transforms can have no touches,
 /// so use the recognizer's local location once and wait for UIKit to finish delivery.
 private struct MinimizePinchGesture: UIGestureRecognizerRepresentable {
     let model: IPadModel
-    let feedback: PinchFeedback
-    let targetAt: (CGPoint) -> PinchTarget?
 
     func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
 
@@ -792,31 +632,25 @@ private struct MinimizePinchGesture: UIGestureRecognizerRepresentable {
     }
 
     func handleUIGestureRecognizerAction(_ recognizer: UIPinchGestureRecognizer, context: Context) {
-        let coordinator = context.coordinator
+        let coordinator = context.coordinator, cards = model.cards
         switch recognizer.state {
         case .began:
             coordinator.tracker = PinchTracker()
-            feedback.scale = 1
-            feedback.target = targetAt(context.converter.localLocation)
+            coordinator.target = model.draggingEntryID == nil ? cards.beginPinch(at: context.converter.localLocation) : nil
         case .changed:
-            guard feedback.target != nil else { return }
+            guard let target = coordinator.target, cards.tracking.pinched == target else { return }
             if coordinator.tracker.move(recognizer.scale - 1 - coordinator.tracker.magnification) {
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
             }
-            if !model.reduceMotion {
-                feedback.scale = 1 - min(max(0, 1 - recognizer.scale) * 0.65, 0.14)
-            }
+            cards.changePinch(scale: recognizer.scale)
         case .ended, .cancelled, .failed:
-            guard let target = feedback.target else { return }
-            let minimize = recognizer.state == .ended && recognizer.scale <= 1 - PinchTracker.threshold
-            let animation: Animation = minimize ? .linear(duration: Motion.duration) : Motion.spring
-            withAnimation(model.reduceMotion ? nil : animation) {
-                feedback.target = nil
-                feedback.scale = 1
-            }
-            if minimize {
-                DispatchQueue.main.async { [model] in target.minimize(in: model) }
-            }
+            guard let target = coordinator.target else { return }
+            coordinator.target = nil
+            // Something else closed, replaced or took over the card.
+            guard cards.tracking.pinched == target else { return }
+            guard recognizer.state == .ended, recognizer.scale <= 1 - PinchTracker.threshold else { return cards.cancelTracking() }
+            // The card stays at this size until it goes, so it leaves from where the fingers left it.
+            DispatchQueue.main.async { [model] in model.minimizeCard(target) }
         default:
             break
         }
@@ -824,6 +658,7 @@ private struct MinimizePinchGesture: UIGestureRecognizerRepresentable {
 
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         var tracker = PinchTracker()
+        var target: CardPresentation.ID?
 
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
                                shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }

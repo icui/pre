@@ -48,7 +48,7 @@ struct RootView: View {
             MainAreaView()
         }
         .onChange(of: undoManager, initial: true) { model.undoManager = undoManager }
-        .overlay { SidebarPopupMotion(popupMotion: model.popupMotion) }
+        .overlay { CardOverlay(presenter: model.cards).allowsHitTesting(false).accessibilityHidden(true) }
         .alert("New Project", isPresented: $model.isNamingNewProject) {
             TextField("Name", text: $model.newProjectName)
                 .textInputAutocapitalization(.never)
@@ -106,6 +106,8 @@ struct RootView: View {
             // Another window can take focus while this scene remains visible on iPad.
             if phase != .active { model.saveChats(includeDrafts: true) }
             if phase == .background { model.suspendHostTerminals() }
+            // An animation may not finish while the scene is away.
+            if phase != .active { model.cards.settle() }
         }
     }
 }

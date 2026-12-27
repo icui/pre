@@ -33,6 +33,7 @@ Set with `open "build/Pre Dev.app" --args -Key value` or `defaults write dev.ccu
 | `PreiPadBuildProbe` (`YES`) | `RemoteBuildProbe` in `Sources/PreiPad/TaskProbe.swift`; run by `scripts/verify-ipad-build.sh` | Step 32: drives remote builds in the simulator through the same model calls as the task controls, checking disconnect/relaunch recovery, offline edits, stale diagnostic warnings, Stop, Rerun in the synced folder, host edits, conflicts, retrieval, held files and automatic transfer of committed history, and hostless local editing/Git. | Keep while the iPad app has no UI automation. |
 | `PreiPadClone` (`YES`) | `RootView` in `Sources/PreiPad/RootView.swift` | Opens Clone Repository at launch, for simulator looks without tapping. | Keep while the iPad app has no UI automation. |
 | `PreiPadCloneURL` (URL) | `CloneRepositoryView` in `Sources/PreiPad/CloneViews.swift` | Fills in the address, with `PreiPadClone YES`, to look at the HTTPS and SSH forms. | Keep while the iPad app has no UI automation. |
+| `PreiPadPresentationProbe` (`YES`) | `PresentationProbe` in `Sources/PreiPad/PresentationProbe.swift`; use with `PreiPadFixture sample` | Moves README between pane, popup and sidebar through the same model calls as the buttons and gestures, including reopening, resizing and closing the project mid-flight, and prints whether its text view, selection, draft and focus survive. With `PreiPadLayout chat` it opens Settings over a chat and pinches a focused terminal that has no host. With `PreAnimationScale 12` it plays the moves slowly for a recording. | Keep while the iPad app has no UI automation. |
 | `PreiPadHosts` (`YES`) | `PreiPadApp` in `Sources/PreiPad/PreiPadApp.swift` | Opens Settings › Hosts at launch, for simulator looks without tapping. | Keep while the iPad app has no UI automation. |
 | `PreSwipeDebug` | `Sources/Pre/SwipeController.swift` | Logs swipe frames and state. | Keep. |
 | `PreAnimationScale` | `SwipeController.swift` | Slows or speeds swipe animation for frame-by-frame captures. | Keep. |
@@ -62,3 +63,7 @@ Set with `open "build/Pre Dev.app" --args -Key value` or `defaults write dev.ccu
 ## TextKit 2 validation
 
 **Remove** the iPad `-PreTextKit` sample editor (`TextKitLab`, iOS only), `TextKitSample`, temporary PreProbe files and the iPad launch branch after the physical iPad comparison in step 41 and the iPad editor switch. The Mac editor runs on TextKit 2 and has no prototype access (step 3). See [measurements and launch commands](textkit-validation.md).
+
+## Design notes
+
+- [iPad gestures, popups and animation](ipad-presentation-rewrite.md) records the proposed presentation rewrite and device checks while host plan tools are unavailable. Remove the note and this entry once the workspace plan captures the decision and checks, or if the proposal is dropped.

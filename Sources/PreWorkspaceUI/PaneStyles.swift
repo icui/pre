@@ -177,14 +177,22 @@ extension EnvironmentValues {
 }
 
 private struct PopupSafeTextSelection: ViewModifier {
+    #if !os(iOS)
     @Environment(\.isOccludedByPopup) private var isOccluded
+    #endif
 
     func body(content: Content) -> some View {
+        #if os(iOS)
+        // The covered card already blocks touches. Switching selection rebuilds the text and
+        // installs recognizers while SwiftUI is updating.
+        content.textSelection(.enabled)
+        #else
         if isOccluded {
             content.textSelection(.disabled)
         } else {
             content.textSelection(.enabled)
         }
+        #endif
     }
 }
 
