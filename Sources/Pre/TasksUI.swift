@@ -677,10 +677,10 @@ extension WorkspaceWindowModel {
             switch event {
             case .output(_, let data), .pty(let data):
                 self.taskControllers[run.id]?.feedPipeOutput(data)
-            case .agent: break
-            case .finished: self.hostSync.noteWorkEnded(on: record.hostID)
+            case .agent, .finished: break
             }
             self.receiveTaskEvent(event, runID: runID)
+            if case .finished = event { self.hostSync.noteWorkEnded(on: record.hostID) }
         }
         remote.attach()
         if revealsPane { showTaskRun(run.id, unhide: !preserveHidden) } else if hadFocus { focusTaskTerminal(run.id) }

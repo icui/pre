@@ -39,6 +39,8 @@ extension HostBackend {
 public final class HostsModel: ObservableObject {
     @Published public private(set) var list: ExecutionHostList
     @Published public private(set) var saveError: String?
+    /// True when the active network interface is in Low Data Mode / constrained.
+    public private(set) var isNetworkConstrained = false
     public let backend: any HostBackend
     /// A workspace's choice that runs nowhere remote: "This Mac", or nil on iPad (no local execution).
     public let localTarget: String?
@@ -55,7 +57,9 @@ public final class HostsModel: ObservableObject {
         if !FileManager.default.fileExists(atPath: listURL.path) { save() }
         pathMonitor.pathUpdateHandler = { [weak self] path in
             let satisfied = path.status == .satisfied
+            let constrained = path.isConstrained
             DispatchQueue.main.async {
+                self?.isNetworkConstrained = constrained
                 // The network came back or moved to another interface: don't sit out the backoff.
                 if satisfied { self?.noteWake() }
             }

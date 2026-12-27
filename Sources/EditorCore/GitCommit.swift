@@ -191,3 +191,96 @@ extension GitStatus {
         return ahead == "+0"
     }
 }
+
+/// Builds bounded `CommitMessageRequest` payloads for local Git changes across Mac and iPad.
+public enum GitCommitMessageBuilder {
+    public static func build(
+        for git: GitWorkspace,
+        plan: CommitPlan,
+        amend: Bool,
+        service: any GitService,
+        diffBudget: Int = 8000
+    ) async -> CommitMessageRequest {
+        let nonConflicted = git.status.changes.filter { !$0.conflicted }
+        let includedChanges: [GitChange] = switch plan.scope {
+        case .staged, .automatic:
+            nonConflicted.filter { $0.index != "." }
+        case .tracked:
+            nonConflicted.filter { $0.index != "." || ($0.worktree != "." && $0.worktree != "?") }
+        case .all:
+            nonConflicted
+        }
+
+        var files: [CommitMessageFileSummary]
+        var rawDiffParts: [String] = []
+        if amend {
+            let summary = try? await service.summary(.sinceParent(staged: plan.scope == .staged))
+            files = (summary?.files ?? []).map { CommitMessageFileSummary(path: $0.path, status: String($0.status)) }
+            if plan.scope == .all {
+                let existing = Set(files.map(\.path))
+                for change in includedChanges where change.worktree == "?" && !existing.contains(change.path) {
+                    let stat = git.untrackedLineStats[change.path]
+                    files.append(CommitMessageFileSummary(path: change.path, status: "A",
+                                                          addedLines: stat?.added ?? 0, removedLines: stat?.removed ?? 0))
+                }
+            }
+            if let patch = summary?.patch, !patch.isEmpty {
+                rawDiffParts.append(String(decoding: patch, as: UTF8.self))
+            }
+        } else {
+            files = includedChanges.map { change in
+                let status: String = if change.worktree == "?" {
+                    "A"
+                } else if plan.scope == .staged {
+                    String(change.index)
+                } else {
+                    change.index != "." ? String(change.index) : String(change.worktree)
+                }
+                var added = 0
+                var removed = 0
+                if plan.scope == .staged {
+                    if let stat = git.stagedLineStats[change.path] {
+                        added += stat.added
+                        removed += stat.removed
+                    }
+                } else {
+                    if let stat = git.stagedLineStats[change.path] {
+                        added += stat.added
+                        removed += stat.removed
+                    }
+                    if let stat = git.unstagedLineStats[change.path] {
+                        added += stat.added
+                        removed += stat.removed
+                    }
+                    if plan.scope == .all, let stat = git.untrackedLineStats[change.path] {
+                        added += stat.added
+                        removed += stat.removed
+                    }
+                }
+                return CommitMessageFileSummary(path: change.path, status: status, addedLines: added, removedLines: removed)
+            }
+            if let patch = try? await service.summary(plan.scope == .staged ? .staged : .sinceHead).patch, !patch.isEmpty {
+                rawDiffParts.append(String(decoding: patch, as: UTF8.self))
+            }
+        }
+
+        if plan.scope == .all {
+            let untracked = includedChanges.filter { $0.worktree == "?" }
+            for change in untracked.prefix(6) {
+                let url = git.root.appending(path: change.path)
+                guard let data = try? Data(contentsOf: url, options: .mappedIfSafe),
+                      !data.prefix(1024).contains(0) else { continue }
+                let text = String(decoding: data.prefix(2000), as: UTF8.self)
+                rawDiffParts.append("New file \(change.path):\n\(text)")
+            }
+        }
+
+        let diffExcerpt = CommitDiffBudgeter.budget(rawDiffParts.joined(separator: "\n"), maxTotalChars: diffBudget)
+        return CommitMessageRequest(
+            branch: git.status.branch,
+            files: files,
+            diffExcerpt: diffExcerpt,
+            isAmend: amend
+        )
+    }
+}

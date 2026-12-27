@@ -339,6 +339,9 @@ final class WorkspaceWindowModel: ObservableObject {
 
     init() {
         hostSync.remoteChangeCount(for: $git).assign(to: &$remoteChangeCount)
+        hostSync.remoteActivity(for: $git).sink { [weak self] _ in
+            self?.scheduleRemotePrefetch()
+        }.store(in: &subscriptions)
         let preferences = SyntaxPreferences.shared
         preferences.languagesChanged.sink { [weak self] in self?.reloadLanguages() }.store(in: &subscriptions)
         preferences.themeChanged.sink { [weak self] in
@@ -432,11 +435,14 @@ final class WorkspaceWindowModel: ObservableObject {
         if resolved.bool(for: .intelligenceEnabled) {
             if !resolved.bool(for: .intelligenceAutoGenerateCommitMessage) {
                 clearAutoCommitMessage()
+            } else {
+                scheduleAutoCommitMessageIfNeeded()
             }
         } else {
             findViewState.clearModelState()
             clearAutoCommitMessage()
         }
+        scheduleRemotePrefetch()
 
         let nextKeepOut = resolved.bool(for: .workspaceKeepPreOutOfGit)
         let nextPlanFolder = resolved.string(for: .planFolder)

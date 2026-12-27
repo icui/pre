@@ -445,6 +445,7 @@ extension IPadModel: RemoteChatCoordinator {
             }
             if let root = workspace?.root, let host = chatHost(session) {
                 hostSync?.noteSaved(in: root, root: git?.root ?? root, savedPaths: [], on: host)
+                scheduleRemotePrefetch()
             }
             let receivedUsage = AgentUsageStore.shared.receivedUpdate(for: session.provider, account: remote.account, since: startedAt)
             refreshHostUsage(for: session.provider, account: remote.account, trigger: .turnFinished(receivedUsageDuringTurn: receivedUsage))

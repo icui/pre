@@ -257,6 +257,7 @@ extension WorkspaceWindowModel: RemoteChatCoordinator {
         if let mainFolder, case .host(let hostID) = account.target,
            let host = ExecutionHostsModel.shared.list.hosts.first(where: { $0.id == hostID }) {
             hostSync.noteSaved(in: mainFolder, root: syncedRoot, savedPaths: [], on: host)
+            scheduleRemotePrefetch()
         }
         guard let provider = chats.session(id)?.provider else { return startWaitingWrites() }
         await chatTurnEnded(id, provider: provider, account: account, startedAt: startedAt)

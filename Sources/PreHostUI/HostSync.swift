@@ -266,6 +266,29 @@ public final class HostSync: ObservableObject {
             .eraseToAnyPublisher()
     }
 
+    /// Emits the repository root whenever sync state or finished remote work updates on any host.
+    public func remoteActivity(for git: Published<GitWorkspace?>.Publisher) -> AnyPublisher<URL, Never> {
+        git.map { $0?.root }.removeDuplicates()
+            .combineLatest($store, $workEnded, hosts.$list)
+            // @Published emits in willSet. Let the new values land before prefetch reads them.
+            .receive(on: DispatchQueue.main)
+            .compactMap { [weak self] root, _, _, _ in
+                guard let self, let root, !self.hostsWithSyncedFolder(root: root).isEmpty else { return nil }
+                return root
+            }
+            .eraseToAnyPublisher()
+    }
+
+    /// True when this device currently holds a live session to `host`.
+    public func isConnected(_ host: ExecutionHostProfile) -> Bool {
+        hosts.session(host).state == .connected
+    }
+
+    /// True when the active network path is constrained (Low Data Mode).
+    public var isNetworkConstrained: Bool {
+        hosts.isNetworkConstrained
+    }
+
     /// Hosts whose synced folder had changes of its own at the last sync.
     public func hostsWithChanges(root: URL) -> [ExecutionHostProfile] {
         guard !hosts.list.hosts.isEmpty, let project = HostProjectIDs.known(for: root, in: projectsURL) else { return [] }

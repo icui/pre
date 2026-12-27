@@ -46,10 +46,13 @@ public final class HostWorktreeSource {
         }
     }
 
-    /// The contents of `paths` as `list` described them.
-    func contents(of paths: Set<String>, in list: HostChangeList, folder id: String, approved: Set<String>) async throws -> WorktreeChanges {
+    /// The contents of `paths` as `list` described them. When `maxBytes` is set, stops collecting
+    /// batches once total content bytes reach the budget and trims retained files to fit.
+    func contents(of paths: Set<String>, in list: HostChangeList, folder id: String, approved: Set<String>,
+                  maxBytes: Int? = nil) async throws -> WorktreeChanges {
         let result = try await connected {
-            try await review(id, run: nil, approved: approved, paths: paths, start: .init(startOf: list.revision), over: $0)
+            try await review(id, run: nil, approved: approved, paths: paths, start: .init(startOf: list.revision),
+                             maxBytes: maxBytes, over: $0)
         }
         guard result.baseline == list.baseline else { throw Self.moved }
         return result
@@ -59,25 +62,36 @@ public final class HostWorktreeSource {
 
     /// Versions from before the change come from the repository here. The host sends the ones it lacks.
     private func review(_ id: String, run: ProcessRunID?, approved: Set<String>, paths: Set<String>? = nil,
-                        start: WorktreeChanges.Cursor? = nil, over connection: HostConnection) async throws -> WorktreeChanges {
-        var all = try await collect(over: connection) {
+                        start: WorktreeChanges.Cursor? = nil, maxBytes: Int? = nil,
+                        over connection: HostConnection) async throws -> WorktreeChanges {
+        var all = try await collect(over: connection, maxBytes: maxBytes) {
             .reviewWorktree(worktree: id, run: run, after: $0 ?? start, approved: approved, paths: paths, omitsBefore: self.localBlobs != nil)
         }
         let wanted = Set(all.files.values.compactMap(\.beforeHash))
-        guard let localBlobs, !wanted.isEmpty else { return all }
+        guard let localBlobs, !wanted.isEmpty else {
+            if let maxBytes { all.files = Self.trim(all.files, toMaxBytes: maxBytes) }
+            return all
+        }
         let found = (try? await localBlobs(wanted)) ?? [:]
         var missing = Set<String>()
         for (path, file) in all.files {
             guard let hash = file.beforeHash else { continue }
             if let data = found[hash] { all.files[path]?.fill(before: data) } else { missing.insert(path) }
         }
-        guard !missing.isEmpty else { return all }
-        let again = WorktreeChanges.Cursor(startOf: try CommitID(all.revision))
-        let sent = try await collect(over: connection) {
-            .reviewWorktree(worktree: id, run: run, after: $0 ?? again, approved: approved, paths: missing)
+        if !missing.isEmpty {
+            let again = WorktreeChanges.Cursor(startOf: try CommitID(all.revision))
+            let sent = try await collect(over: connection, maxBytes: maxBytes) {
+                .reviewWorktree(worktree: id, run: run, after: $0 ?? again, approved: approved, paths: missing)
+            }
+            guard sent.baseline == all.baseline, sent.revision == all.revision else { throw Self.moved }
+            if maxBytes == nil {
+                guard missing.isSubset(of: sent.files.keys) else { throw Self.moved }
+            }
+            all.files.merge(sent.files) { $1 }
         }
-        guard sent.baseline == all.baseline, sent.revision == all.revision, missing.isSubset(of: sent.files.keys) else { throw Self.moved }
-        all.files.merge(sent.files) { $1 }
+        if let maxBytes {
+            all.files = Self.trim(all.files, toMaxBytes: maxBytes)
+        }
         return all
     }
 
@@ -105,17 +119,44 @@ public final class HostWorktreeSource {
         return card
     }
 
-    /// Every batch.
-    private func collect(over connection: HostConnection,
+    /// Every batch, stopping early if `maxBytes` is reached.
+    private func collect(over connection: HostConnection, maxBytes: Int? = nil,
                          _ request: (WorktreeChanges.Cursor?) -> ServerRequest.Operation) async throws -> WorktreeChanges {
-        let all = try await WorktreeChanges.collect { cursor in
+        func fetch(_ cursor: WorktreeChanges.Cursor?) async throws -> WorktreeChanges {
             guard case .worktreeChanges(let result) = try await connection.call(request(cursor)) else {
                 throw HostConnectionError.unexpected("worktreeChanges")
             }
             return result
         }
-        guard let all else { throw Self.moved }
+        var all = try await fetch(nil)
+        while let cursor = all.next {
+            if let maxBytes, cursor.bytes >= maxBytes {
+                all.next = nil
+                break
+            }
+            let more = try await fetch(cursor)
+            guard more.baseline == all.baseline, more.revision == all.revision else { throw Self.moved }
+            all.files.merge(more.files) { $1 }
+            all.omitted += more.omitted
+            all.next = more.next
+        }
         return all
+    }
+
+    /// Retains files in deterministic path order while total `before + after` bytes fit within `maxBytes`.
+    /// Drops any file whose `beforeHash` was never filled so callers never see an incomplete baseline.
+    private static func trim(_ files: [String: WorktreeChanges.File], toMaxBytes maxBytes: Int) -> [String: WorktreeChanges.File] {
+        guard maxBytes > 0 else { return [:] }
+        var kept: [String: WorktreeChanges.File] = [:]
+        var used = 0
+        for path in files.keys.sorted() {
+            guard let file = files[path], file.beforeHash == nil else { continue }
+            let size = (file.before?.count ?? 0) + (file.after?.count ?? 0)
+            guard used + size <= maxBytes else { continue }
+            kept[path] = file
+            used += size
+        }
+        return kept
     }
 
     public func list() async throws -> [ManagedWorktreeStatus] { try await connected { try await $0.worktrees() } }

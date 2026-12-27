@@ -64,12 +64,15 @@ public struct GitRemoteChangesInfo {
     public let isBusy: Bool
     /// The host list is still loading or could not be verified.
     public let isUnverified: Bool
+    /// Non-nil when remote changes are eligible for an auto-generated commit message.
+    public let suggestionKey: RemoteCommitSuggestionKey?
     /// Retrieve all eligible remote files and commit them locally, optionally pushing afterward.
     public let commit: (String, Bool) -> Void
     /// Open Retrieve Changes… for manual file selection, secrets, or replacing with local.
     public let openRetrieve: () -> Void
 
     public init(hostName: String, fileCount: Int, omittedCount: Int, isTruncated: Bool, isBusy: Bool, isUnverified: Bool,
+                suggestionKey: RemoteCommitSuggestionKey? = nil,
                 commit: @escaping (String, Bool) -> Void, openRetrieve: @escaping () -> Void) {
         self.hostName = hostName
         self.fileCount = fileCount
@@ -77,6 +80,7 @@ public struct GitRemoteChangesInfo {
         self.isTruncated = isTruncated
         self.isBusy = isBusy
         self.isUnverified = isUnverified
+        self.suggestionKey = suggestionKey
         self.commit = commit
         self.openRetrieve = openRetrieve
     }
@@ -387,6 +391,7 @@ public struct GitCommitBox<Model: GitChangesModel>: View {
 
     private struct AutoGenerateTrigger: Equatable {
         let contextKey: CommitSuggestionContextKey
+        let remoteSuggestionKey: RemoteCommitSuggestionKey?
         let enabled: Bool
         let isBlank: Bool
     }
@@ -394,6 +399,7 @@ public struct GitCommitBox<Model: GitChangesModel>: View {
     private var autoGenerateTrigger: AutoGenerateTrigger {
         AutoGenerateTrigger(
             contextKey: model.commitSuggestionContextKey(for: repo, options: model.commitOptions),
+            remoteSuggestionKey: remoteChanges?.suggestionKey,
             enabled: model.autoGenerateCommitMessageEnabled,
             isBlank: GitCommit.isBlank(model.commitMessage)
         )
@@ -405,12 +411,13 @@ public struct GitCommitBox<Model: GitChangesModel>: View {
         let activeRemote = remoteChanges.flatMap { $0.fileCount > 0 ? $0 : nil }
         let targetsRemote = !hasLocalChanges && activeRemote != nil && repo.operation == nil && !options.amend
         let remoteIsBusy = remoteChanges?.isBusy == true
-        let suggested = targetsRemote ? nil : model.activeSuggestedCommitMessage
-        let plan = GitCommit.plan(message: model.effectiveCommitMessage, status: repo.status, options: options,
+        let suggested = model.activeSuggestedCommitMessage
+        let effectiveMessage = model.effectiveCommitMessage
+        let plan = GitCommit.plan(message: effectiveMessage, status: repo.status, options: options,
                                   head: repo.head, operation: repo.operation)
         let remoteBlocker: String? = activeRemote.flatMap { remote in
             if remote.isTruncated { return "Too many remote files for one commit. Use Retrieve Changes…" }
-            if GitCommit.isBlank(model.commitMessage) { return "Enter a commit message." }
+            if GitCommit.isBlank(effectiveMessage) { return "Enter a commit message." }
             return nil
         }
         let effectiveBlocker = targetsRemote ? remoteBlocker : plan.blocker
@@ -419,7 +426,7 @@ public struct GitCommitBox<Model: GitChangesModel>: View {
         let placeholder = suggested ?? (options.amend ? "Message for the amended commit" : "Commit message")
         let triggerCommit: (Bool) -> Void = { thenPush in
             if targetsRemote, let remote = activeRemote {
-                remote.commit(model.commitMessage, thenPush)
+                remote.commit(effectiveMessage, thenPush)
             } else if activeRemote != nil || remoteChanges?.isUnverified == true {
                 pendingLocalCommitThenPush = thenPush
             } else {
@@ -482,8 +489,9 @@ public struct GitCommitBox<Model: GitChangesModel>: View {
 
                 HStack(spacing: 10) {
                     if model.canGenerateCommitMessages {
-                        let canGenerate = !targetsRemote && GitCommit.plan(message: "x", status: repo.status, options: options,
-                                                                           head: repo.head, operation: repo.operation).blocker == nil
+                        let canGenerateLocal = GitCommit.plan(message: "x", status: repo.status, options: options,
+                                                              head: repo.head, operation: repo.operation).blocker == nil
+                        let canGenerate = targetsRemote ? (activeRemote?.isTruncated == false) : canGenerateLocal
                         let isBusy = model.isGeneratingCommitMessage || model.isAutoGeneratingCommitMessage
                         Button {
                             model.generateCommitMessage()
@@ -503,8 +511,7 @@ public struct GitCommitBox<Model: GitChangesModel>: View {
                         .buttonStyle(.borderless)
                         .disabled(!canGenerate || model.isGeneratingCommitMessage || model.isCommitting || remoteIsBusy)
                         .help(isBusy ? "Generating commit message…"
-                              : targetsRemote ? "Unavailable for unretrieved remote changes"
-                              : !canGenerate ? "No changes to summarize"
+                              : !canGenerate ? (targetsRemote ? "Too many remote files to summarize" : "No changes to summarize")
                               : suggested != nil ? "Insert suggested commit message to edit"
                               : "Generate commit message with on-device model")
                         .accessibilityLabel("Generate commit message")

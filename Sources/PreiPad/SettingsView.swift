@@ -31,12 +31,17 @@ private struct IPadSettingsContent: View {
 
     private var categories: [SettingsCategory] {
         func settings(_ keys: [String]) -> [SettingDescriptor] { keys.compactMap(model.settings.registry.descriptor(forKey:)) }
+        let generalKeys = PanesSettingsSection.keys + [
+            SettingKey.workspaceDefaultBranch.rawValue,
+            SettingKey.intelligenceEnabled.rawValue,
+            SettingKey.intelligenceAutoGenerateCommitMessage.rawValue
+        ]
         return [
-            SettingsCategory(.general, settings: settings(PanesSettingsSection.keys + [SettingKey.workspaceDefaultBranch.rawValue]), keywords: Self.toolbarKeywords),
+            SettingsCategory(.general, settings: settings(generalKeys), keywords: Self.toolbarKeywords),
             SettingsCategory(.sidebar, settings: settings(SidebarSettingsSections.keys(keepsPastTerminals: false)),
                              keywords: model.workspace == nil ? [] : PinnedEntriesSection.keywords),
             SettingsCategory(.editor, settings: settings(DiffSettingsSection.keys)),
-            SettingsCategory(.hosts, keywords: Self.hostsKeywords),
+            SettingsCategory(.hosts, settings: settings(RemotePrefetchSettingsSection.keys), keywords: Self.hostsKeywords),
             SettingsCategory(.git, keywords: Self.gitKeywords),
             SettingsCategory(.agents, group: "Agents", settings: settings(AgentSettingsSections<EmptyView>.hostKeys()),
                              keywords: AgentSettingsSections<EmptyView>.usageKeywords)
@@ -76,6 +81,20 @@ private struct IPadSettingsContent: View {
                 }
             }
             PanesSettingsSection(context: context)
+            if context.matchesAny([SettingKey.intelligenceEnabled.rawValue, SettingKey.intelligenceAutoGenerateCommitMessage.rawValue]) {
+                Section("Intelligence") {
+                    SettingSwitchRow(.intelligenceEnabled, context: context)
+                    SettingSwitchRow(.intelligenceAutoGenerateCommitMessage, context: context)
+                    if context.matches(.intelligenceEnabled) {
+                        LabeledContent("Model Status") {
+                            Text(model.intelligenceAvailability.statusSummary)
+                                .font(.caption)
+                                .foregroundStyle(.paneSecondary)
+                                .accessibilityIdentifier("PreIntelligenceStatusLabel")
+                        }
+                    }
+                }
+            }
             if context.query.matches(keywords: Self.toolbarKeywords) {
                 Section("Toolbar") {
                     Toggle("Show Run Task Button", isOn: Binding(
@@ -99,6 +118,7 @@ private struct IPadSettingsContent: View {
             DiffSettingsSection(context: context)
         case .hosts:
             HostsSections(model: hosts, explanation: "Pre connects over SSH with this iPad’s key when work needs a host, and installs Pre Server there if needed. Each project chooses where its tasks, terminals and new chats run with the location button in its toolbar.")
+            RemotePrefetchSettingsSection(context: context)
             Section {
                 Button("Add Host…", systemImage: "plus") { model.isAddingHost = true }
                     .accessibilityIdentifier("PreAddHostButton")

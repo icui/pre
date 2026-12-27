@@ -249,11 +249,14 @@ extension IPadModel: GitChangesModel {
                 if let last = lastCommit, last.hash != gitWorkspace.status.oid {
                     lastCommit = nil
                 }
+                reconcileAutoCommitMessage()
+                scheduleAutoCommitMessageIfNeeded()
             case .unsupported(let error):
                 git = nil
                 gitRepositoryError = error
                 gitLimitations = [error]
                 gitStaleLocks = []
+                clearAutoCommitMessage()
                 gitRevision += 1
             }
         }
@@ -305,33 +308,330 @@ extension IPadModel: GitChangesModel {
         commitOptions = .remembered
         commitHistory.filePath = nil
         branchChanges.reset()
+        clearAutoCommitMessage()
+        commitMessageTask?.cancel()
+        commitMessageTask = nil
+        isGeneratingCommitMessage = false
+        remoteChanges.reset()
         gitRevision += 1
     }
 
-    // MARK: GitChangesModel (on-device generation not used on iPad yet)
+    // MARK: Remote Prefetch & On-Device Commit Messages
+
+    func isHostBusy(_ hostID: UUID) -> Bool {
+        chats.sessions.contains { $0.isRunning && $0.place?.host.hostID == hostID }
+            || remoteTasks.contains { id, remote in
+                remote.record.hostID == hostID && taskRuns.run(id)?.isRunning == true
+            }
+    }
+
+    func scheduleRemotePrefetch() {
+        guard let root = git?.root, let hostSync else { return }
+        remoteChanges.scheduleBackgroundPrefetch(
+            sync: hostSync,
+            root: root,
+            chosenHost: runHost?.id,
+            drafts: { [weak self] in self?.unsavedDrafts(in: root) ?? [:] },
+            policy: settings.remotePrefetchPolicy,
+            isHostBusy: { [weak self] hostID in self?.isHostBusy(hostID) ?? false },
+            onReady: { [weak self] in self?.scheduleAutoCommitMessageIfNeeded() }
+        )
+    }
+
+    var intelligenceProvider: any InterfaceIntelligenceProvider {
+        guard settings.bool(for: .intelligenceEnabled) else {
+            return CuratedInterfaceIntelligence(availability: .disabledInSettings)
+        }
+        if let fixtureName = UserDefaults.standard.string(forKey: "PreIntelligenceFixture"), !fixtureName.isEmpty {
+            if fixtureName.lowercased() == "unavailable" {
+                return FixtureInterfaceIntelligence.unavailable(.appleIntelligenceNotEnabled)
+            }
+            return FixtureInterfaceIntelligence(
+                availability: .available(variant: "Fixture AFM3", contextSize: 8192),
+                defaultCommitMessage: "Update workspace changes",
+                registry: SettingsRegistry.builtIn
+            )
+        }
+        return AFM3InterfaceIntelligence.shared
+    }
+
+    var intelligenceAvailability: InterfaceModelAvailability {
+        intelligenceProvider.availability()
+    }
 
     var commitShortcutEnabled: Bool { true }
-    var canGenerateCommitMessages: Bool { false }
-    var isGeneratingCommitMessage: Bool { false }
-    var isAutoGeneratingCommitMessage: Bool { false }
-    var activeSuggestedCommitMessage: String? { nil }
-    var effectiveCommitMessage: String { commitMessage }
-    var autoGenerateCommitMessageEnabled: Bool { false }
+    var canGenerateCommitMessages: Bool { intelligenceAvailability.isAvailable }
+    var autoGenerateCommitMessageEnabled: Bool {
+        settings.bool(for: .intelligenceEnabled)
+            && settings.bool(for: .intelligenceAutoGenerateCommitMessage)
+    }
 
     func commitSuggestionContextKey(for git: GitWorkspace, options: CommitOptions) -> CommitSuggestionContextKey {
-        CommitSuggestionContextKey(
+        let remoteKey: RemoteCommitSuggestionKey? =
+            git.status.changes.isEmpty && git.operation == nil && !options.amend
+                ? remoteChanges.suggestionKey(for: git.root)
+                : nil
+        return CommitSuggestionContextKey(
             root: git.root, oid: git.status.oid, branch: git.status.branch, changes: git.status.changes,
             stagedLineStats: git.stagedLineStats, unstagedLineStats: git.unstagedLineStats,
-            untrackedLineStats: git.untrackedLineStats, scope: options.scope, operation: git.operation
+            untrackedLineStats: git.untrackedLineStats, scope: options.scope, operation: git.operation,
+            remote: remoteKey
         )
+    }
+
+    var activeSuggestedCommitMessage: String? {
+        guard autoGenerateCommitMessageEnabled,
+              !commitOptions.amend,
+              let git,
+              let suggested = suggestedCommitMessage,
+              !GitCommit.isBlank(suggested),
+              suggestedCommitMessageKey == commitSuggestionContextKey(for: git, options: commitOptions) else {
+            return nil
+        }
+        return suggested
+    }
+
+    var effectiveCommitMessage: String {
+        if !GitCommit.isBlank(commitMessage) {
+            return commitMessage
+        }
+        if let suggested = activeSuggestedCommitMessage {
+            return suggested
+        }
+        return commitMessage
+    }
+
+    func cancelAutoCommitMessageGeneration() {
+        autoCommitMessageTask?.cancel()
+        autoCommitMessageTask = nil
+        autoCommitMessageInFlightKey = nil
+        isAutoGeneratingCommitMessage = false
+        promoteAutoCommitMessage = false
+    }
+
+    func clearAutoCommitMessage() {
+        cancelAutoCommitMessageGeneration()
+        suggestedCommitMessage = nil
+        suggestedCommitMessageKey = nil
+    }
+
+    func reconcileAutoCommitMessage() {
+        guard let git else {
+            clearAutoCommitMessage()
+            return
+        }
+        let contextKey = commitSuggestionContextKey(for: git, options: commitOptions)
+        if suggestedCommitMessageKey != contextKey {
+            suggestedCommitMessage = nil
+            suggestedCommitMessageKey = nil
+        }
+        if autoCommitMessageInFlightKey != contextKey {
+            cancelAutoCommitMessageGeneration()
+        }
     }
 
     var branchChangesContext: BranchChangesContext {
         BranchChangesContext(git: git, service: gitService, revision: gitRevision, defaultBranch: settings.configuredDefaultBranch)
     }
 
-    func scheduleAutoCommitMessageIfNeeded() {}
-    func generateCommitMessage() {}
+    func scheduleAutoCommitMessageIfNeeded() {
+        guard autoGenerateCommitMessageEnabled,
+              let git,
+              !isCommitting else {
+            clearAutoCommitMessage()
+            return
+        }
+        if commitOptions.amend { return }
+        let options = commitOptions
+        let contextKey = commitSuggestionContextKey(for: git, options: options)
+        let targetsRemote = contextKey.remote != nil
+        let plan = GitCommit.plan(message: "x", status: git.status, options: options, head: git.head,
+                                  operation: git.operation)
+        if targetsRemote {
+            guard contextKey.remote?.hasLoadedDiffs == true else {
+                if suggestedCommitMessageKey != contextKey {
+                    suggestedCommitMessage = nil
+                    suggestedCommitMessageKey = nil
+                }
+                return
+            }
+        } else {
+            guard plan.blocker == nil else {
+                clearAutoCommitMessage()
+                return
+            }
+        }
+        let provider = intelligenceProvider
+        guard provider.availability().isAvailable else {
+            clearAutoCommitMessage()
+            return
+        }
+        if suggestedCommitMessageKey != contextKey {
+            suggestedCommitMessage = nil
+            suggestedCommitMessageKey = nil
+        }
+        if suggestedCommitMessageKey == contextKey && suggestedCommitMessage != nil {
+            return
+        }
+        if autoCommitMessageInFlightKey == contextKey && autoCommitMessageTask != nil {
+            return
+        }
+        guard GitCommit.isBlank(commitMessage), !isGeneratingCommitMessage else {
+            return
+        }
+
+        autoCommitMessageTask?.cancel()
+        autoCommitMessageInFlightKey = contextKey
+        promoteAutoCommitMessage = false
+        isAutoGeneratingCommitMessage = true
+        let root = git.root
+
+        autoCommitMessageTask = Task {
+            defer {
+                if self.autoCommitMessageInFlightKey == contextKey {
+                    self.autoCommitMessageInFlightKey = nil
+                    self.autoCommitMessageTask = nil
+                    self.isAutoGeneratingCommitMessage = false
+                    self.promoteAutoCommitMessage = false
+                }
+            }
+            try? await Task.sleep(for: .milliseconds(250))
+            guard !Task.isCancelled,
+                  self.autoGenerateCommitMessageEnabled,
+                  self.git?.root == root,
+                  let currentGit = self.git,
+                  self.commitSuggestionContextKey(for: currentGit, options: self.commitOptions) == contextKey else {
+                return
+            }
+            let request: CommitMessageRequest
+            if targetsRemote {
+                guard let remoteRequest = self.remoteChanges.commitMessageRequest(
+                    for: currentGit.root, branch: currentGit.status.branch
+                ) else { return }
+                request = remoteRequest
+            } else {
+                guard let service = self.gitService else { return }
+                var newCommitOptions = self.commitOptions
+                newCommitOptions.amend = false
+                let currentPlan = GitCommit.plan(message: "x", status: currentGit.status, options: newCommitOptions,
+                                                 head: currentGit.head, operation: currentGit.operation)
+                guard currentPlan.blocker == nil else { return }
+                request = await GitCommitMessageBuilder.build(
+                    for: currentGit, plan: currentPlan, amend: false, service: service
+                )
+            }
+            guard !Task.isCancelled,
+                  self.autoGenerateCommitMessageEnabled,
+                  self.git?.root == root,
+                  let latestGit = self.git,
+                  self.commitSuggestionContextKey(for: latestGit, options: self.commitOptions) == contextKey else {
+                return
+            }
+            if let generated = await provider.generateCommitMessage(request) {
+                guard !Task.isCancelled,
+                      self.autoGenerateCommitMessageEnabled,
+                      self.git?.root == root,
+                      let finalGit = self.git,
+                      self.commitSuggestionContextKey(for: finalGit, options: self.commitOptions) == contextKey else {
+                    return
+                }
+                self.suggestedCommitMessage = generated
+                self.suggestedCommitMessageKey = contextKey
+                if self.promoteAutoCommitMessage && GitCommit.isBlank(self.commitMessage) {
+                    self.commitMessage = generated
+                }
+            }
+        }
+    }
+
+    func generateCommitMessage() {
+        guard let git, !isGeneratingCommitMessage, !isCommitting else { return }
+        let options = commitOptions
+        let contextKey = commitSuggestionContextKey(for: git, options: options)
+        let targetsRemote = contextKey.remote != nil
+        let plan = GitCommit.plan(message: "x", status: git.status, options: options, head: git.head,
+                                  operation: git.operation)
+        guard targetsRemote || plan.blocker == nil else { return }
+        let provider = intelligenceProvider
+        guard provider.availability().isAvailable else { return }
+
+        if let suggested = activeSuggestedCommitMessage {
+            commitMessage = suggested
+            return
+        }
+
+        if isAutoGeneratingCommitMessage, autoCommitMessageInFlightKey == contextKey, GitCommit.isBlank(commitMessage) {
+            promoteAutoCommitMessage = true
+            return
+        }
+
+        let root = git.root
+        let startingMessage = commitMessage
+        commitMessageTask?.cancel()
+        cancelAutoCommitMessageGeneration()
+        isGeneratingCommitMessage = true
+        gitActionError = nil
+
+        commitMessageTask = Task {
+            defer {
+                isGeneratingCommitMessage = false
+                commitMessageTask = nil
+            }
+            let request: CommitMessageRequest
+            var requestRemoteKey: RemoteCommitSuggestionKey?
+            if targetsRemote {
+                if !self.remoteChanges.hasLoadedDiffs {
+                    _ = await self.remoteChanges.ensureDiffsForCommitMessage(
+                        for: git.root,
+                        drafts: { [weak self] in self?.unsavedDrafts(in: git.root) ?? [:] },
+                        maxBytes: max(4 << 20, self.settings.remotePrefetchPolicy.maxBytes)
+                    )
+                }
+                guard !Task.isCancelled, self.git?.root == root,
+                      let currentRemoteKey = self.remoteChanges.suggestionKey(for: git.root),
+                      let expectedRemoteKey = contextKey.remote,
+                      currentRemoteKey.matchesTarget(expectedRemoteKey),
+                      let remoteRequest = self.remoteChanges.commitMessageRequest(
+                          for: git.root, branch: git.status.branch
+                      ) else {
+                    if !Task.isCancelled, self.git?.root == root,
+                       self.remoteChanges.suggestionKey(for: git.root)?.hostID == contextKey.remote?.hostID {
+                        self.gitActionError = "Couldn’t generate a commit message."
+                    }
+                    return
+                }
+                requestRemoteKey = currentRemoteKey
+                request = remoteRequest
+            } else {
+                guard let service = self.gitService else { return }
+                request = await GitCommitMessageBuilder.build(
+                    for: git, plan: plan, amend: options.amend, service: service
+                )
+            }
+            guard !Task.isCancelled, self.git?.root == root else { return }
+            if let generated = await provider.generateCommitMessage(request) {
+                guard !Task.isCancelled, let currentGit = self.git, currentGit.root == root else { return }
+                let finalKey = self.commitSuggestionContextKey(for: currentGit, options: self.commitOptions)
+                if let requestRemoteKey {
+                    guard let currentRemote = finalKey.remote, currentRemote.matchesTarget(requestRemoteKey) else { return }
+                }
+                if self.autoGenerateCommitMessageEnabled, !options.amend,
+                   requestRemoteKey != nil || finalKey == contextKey {
+                    self.suggestedCommitMessage = generated
+                    self.suggestedCommitMessageKey = finalKey
+                }
+                if self.commitMessage == startingMessage {
+                    self.commitMessage = generated
+                }
+            } else if !Task.isCancelled, self.git?.root == root {
+                if let requestRemoteKey,
+                   self.remoteChanges.suggestionKey(for: root)?.matchesTarget(requestRemoteKey) != true {
+                    return
+                }
+                self.gitActionError = "Couldn’t generate a commit message."
+            }
+        }
+    }
 
     // MARK: Writes
 
@@ -402,13 +702,13 @@ extension IPadModel: GitChangesModel {
 
     func commit(thenPush: Bool) {
         guard let repo = git, !isCommitting else { return }
-        let plan = GitCommit.plan(message: commitMessage, status: repo.status, options: commitOptions,
+        let messageText = effectiveCommitMessage
+        let plan = GitCommit.plan(message: messageText, status: repo.status, options: commitOptions,
                                   head: repo.head, operation: repo.operation)
         guard plan.blocker == nil else {
             gitActionError = plan.blocker
             return
         }
-        let messageText = commitMessage
         let previous = repo.status.oid == "(initial)" ? nil : repo.status.oid
         let request = plan.request
         isCommitting = true
@@ -417,6 +717,7 @@ extension IPadModel: GitChangesModel {
             defer { isCommitting = false }
             guard let newHash = await runGitWrite({ try await $0.commit(messageText, request) }) else { return }
             if commitMessage == messageText { commitMessage = "" }
+            clearAutoCommitMessage()
             commitOptions.amend = false
             amendPrefill = nil
             mergePrefill = nil
@@ -441,11 +742,13 @@ extension IPadModel: GitChangesModel {
         do {
             made = try await service.commit(paths: paths, message: message, signOff: options.signOff, skipHooks: options.skipHooks)
         } catch {
+            if isOpen, GitCommit.isBlank(commitMessage) { commitMessage = message }
             return .failed(error.localizedDescription)
         }
         if isOpen {
             gitActionError = nil
             if commitMessage == message { commitMessage = "" }
+            clearAutoCommitMessage()
             lastCommit = MadeCommit(hash: made, previous: previous == "(initial)" ? nil : previous, message: message, amended: false)
             if thenPush { push() }
         }
@@ -457,6 +760,7 @@ extension IPadModel: GitChangesModel {
     func setAmend(_ on: Bool) {
         commitOptions.amend = on
         if on {
+            cancelAutoCommitMessageGeneration()
             guard let service = gitService, let root = git?.root, GitCommit.isBlank(commitMessage) else { return }
             Task {
                 guard let text = try? await service.commitDetail("HEAD").message, git?.root == root,
@@ -467,6 +771,7 @@ extension IPadModel: GitChangesModel {
         } else {
             if commitMessage == amendPrefill { commitMessage = "" }
             amendPrefill = nil
+            scheduleAutoCommitMessageIfNeeded()
         }
     }
 

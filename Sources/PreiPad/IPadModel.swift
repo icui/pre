@@ -140,6 +140,9 @@ final class IPadModel: ObservableObject {
             countSubscription = hostSync?.remoteChangeCount(for: $git).sink { [weak self] in
                 self?.remoteChangeCount = $0
             }
+            activitySubscription = hostSync?.remoteActivity(for: $git).sink { [weak self] _ in
+                self?.scheduleRemotePrefetch()
+            }
             #endif
         }
     }
@@ -147,6 +150,8 @@ final class IPadModel: ObservableObject {
     private(set) var hostSync: HostSync?
     @Published private(set) var remoteChangeCount = 0
     private var countSubscription: AnyCancellable?
+    private var activitySubscription: AnyCancellable?
+    private var memoryWarningSubscription: AnyCancellable?
     /// Nil until remote builds: runs end with an explanation (`PendingHostRunner`).
     var taskRunner: IPadTaskRunner? = FixtureTaskRunner.requested()
 
@@ -264,6 +269,14 @@ final class IPadModel: ObservableObject {
     var mergePrefill: String?
     @Published var gitActionError: String?
     @Published var isCommitting = false
+    @Published var isGeneratingCommitMessage = false
+    @Published var isAutoGeneratingCommitMessage = false
+    @Published var suggestedCommitMessage: String?
+    var suggestedCommitMessageKey: CommitSuggestionContextKey?
+    var autoCommitMessageInFlightKey: CommitSuggestionContextKey?
+    var autoCommitMessageTask: Task<Void, Never>?
+    var commitMessageTask: Task<Void, Never>?
+    var promoteAutoCommitMessage = false
     @Published var lastCommit: MadeCommit?
     @Published var gitConfirmation: IPadGitConfirmation?
     @Published var isCreatingBranch = false
@@ -309,7 +322,15 @@ final class IPadModel: ObservableObject {
         do {
             try SettingsFile.update(key: key, value: value, in: url)
             let updated = ResolvedSettings(global: SettingsFile.load(url: url, kind: .global))
-            for window in projects.windows.allObjects { window.settings = updated }
+            for window in projects.windows.allObjects {
+                window.settings = updated
+                if !updated.bool(for: .intelligenceEnabled) || !updated.bool(for: .intelligenceAutoGenerateCommitMessage) {
+                    window.clearAutoCommitMessage()
+                } else {
+                    window.scheduleAutoCommitMessageIfNeeded()
+                }
+                window.scheduleRemotePrefetch()
+            }
         } catch {
             message = error.localizedDescription
         }
@@ -438,6 +459,11 @@ final class IPadModel: ObservableObject {
         settings = ResolvedSettings(global: SettingsFile.load(url: SettingsFile.globalURL(), kind: .global))
         cards.entry = { [weak self] in self?.entry(id: $0) }
         cards.row = { [weak self] in self?.sidebarFrame($0) }
+        memoryWarningSubscription = NotificationCenter.default.publisher(
+            for: UIApplication.didReceiveMemoryWarningNotification
+        ).sink { [weak self] _ in
+            self?.remoteChanges.releaseCachedContents()
+        }
         area.open(.home(pinned: true), provisional: false)
     }
 

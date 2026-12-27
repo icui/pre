@@ -21,7 +21,7 @@ public struct MadeCommit: Equatable {
     }
 }
 
-public struct GitWorkspace: Equatable {
+public struct GitWorkspace: Equatable, Sendable {
     public let root: URL
     public let canTrashUntracked: Bool
     public let status: GitStatus
@@ -164,7 +164,55 @@ public struct GitWorkspace: Equatable {
     }
 }
 
-public struct CommitSuggestionContextKey: Equatable {
+/// Identifies a remote host's change set for auto-generated commit messages.
+public struct RemoteCommitSuggestionKey: Equatable, Hashable, Sendable {
+    public let hostID: UUID
+    public let baseline: String
+    public let revision: String
+    public let files: [String]
+    public let hasLoadedDiffs: Bool
+
+    public init(hostID: UUID, baseline: String, revision: String, files: [String], hasLoadedDiffs: Bool) {
+        self.hostID = hostID
+        self.baseline = baseline
+        self.revision = revision
+        self.files = files
+        self.hasLoadedDiffs = hasLoadedDiffs
+    }
+
+    /// True when both keys refer to the same host and remote change set, regardless of whether diffs were preloaded.
+    public func matchesTarget(_ other: RemoteCommitSuggestionKey) -> Bool {
+        hostID == other.hostID && baseline == other.baseline && revision == other.revision && files == other.files
+    }
+}
+
+/// Limits and timing for silent background prefetch of remote changed files into memory.
+public struct RemotePrefetchPolicy: Equatable, Sendable {
+    public let enabled: Bool
+    public let maxFiles: Int
+    public let maxBytes: Int
+    public let settleDelay: Duration
+
+    public init(enabled: Bool = true, maxFiles: Int = 300, maxBytes: Int = 16 << 20,
+                settleDelay: Duration = .milliseconds(1200)) {
+        self.enabled = enabled
+        self.maxFiles = max(0, maxFiles)
+        self.maxBytes = max(0, maxBytes)
+        self.settleDelay = settleDelay
+    }
+}
+
+public extension ResolvedSettings {
+    var remotePrefetchPolicy: RemotePrefetchPolicy {
+        RemotePrefetchPolicy(
+            enabled: bool(for: .hostsPrefetchRemoteChanges),
+            maxFiles: int(for: .hostsPrefetchMaxFiles),
+            maxBytes: int(for: .hostsPrefetchMaxMegabytes) << 20
+        )
+    }
+}
+
+public struct CommitSuggestionContextKey: Equatable, Sendable {
     public let root: URL
     public let oid: String
     public let branch: String
@@ -174,10 +222,12 @@ public struct CommitSuggestionContextKey: Equatable {
     public let untrackedLineStats: [String: GitLineStat]
     public let scope: CommitScope
     public let operation: GitOperation?
+    public let remote: RemoteCommitSuggestionKey?
 
     public init(root: URL, oid: String, branch: String, changes: [GitChange],
                 stagedLineStats: [String: GitLineStat], unstagedLineStats: [String: GitLineStat],
-                untrackedLineStats: [String: GitLineStat], scope: CommitScope, operation: GitOperation?) {
+                untrackedLineStats: [String: GitLineStat], scope: CommitScope, operation: GitOperation?,
+                remote: RemoteCommitSuggestionKey? = nil) {
         self.root = root
         self.oid = oid
         self.branch = branch
@@ -187,5 +237,6 @@ public struct CommitSuggestionContextKey: Equatable {
         self.untrackedLineStats = untrackedLineStats
         self.scope = scope
         self.operation = operation
+        self.remote = remote
     }
 }

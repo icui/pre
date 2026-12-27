@@ -44,6 +44,9 @@ struct IPadChangesView: View {
         HostWorkingChanges(sync: model.hostSync, context: RemoteChangesContext(
             root: repo.root, chosenHost: model.runHost?.id, localRevision: model.gitRevision,
             state: model.remoteChanges, service: model.gitService,
+            prefetchPolicy: model.settings.remotePrefetchPolicy,
+            isHostBusy: { model.isHostBusy($0) },
+            onPrefetchReady: { model.scheduleAutoCommitMessageIfNeeded() },
             drafts: { model.unsavedDrafts(in: repo.root) },
             onApply: { model.refreshContents() },
             onCommitError: { model.gitActionError = $0 },

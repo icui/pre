@@ -31,29 +31,9 @@ public struct HostWorkingChanges<Content: View>: View {
         let context: RemoteChangesContext
         @ObservedObject var state: RemoteChangesState
         let content: (GitRemoteChangesInfo?, RemoteChangesSection?) -> Content
-        @State private var pickedHost: UUID?
-
-        /// Read again after every sync, which a chat's turn ends with, and after a task.
-        private struct RefreshKey: Hashable {
-            let root: URL
-            let host: UUID
-            let synced: Date?
-            let changes: String?
-            let workEnded: Int
-        }
 
         private func activeHost(in hosts: [ExecutionHostProfile]) -> ExecutionHostProfile {
-            if let picked = hosts.first(where: { $0.id == pickedHost }) { return picked }
-            if let chosen = hosts.first(where: { $0.id == context.chosenHost }),
-               (sync.record(root: context.root, host: chosen.id).changes?.retrievableCount ?? 0) > 0 {
-                return chosen
-            }
-            if let withChanges = hosts.first(where: {
-                (sync.record(root: context.root, host: $0.id).changes?.retrievableCount ?? 0) > 0
-            }) {
-                return withChanges
-            }
-            return hosts.first { $0.id == context.chosenHost } ?? hosts[0]
+            RemoteChangesState.activeHost(in: hosts, chosenHost: context.chosenHost, pickedHost: state.pickedHost, sync: sync, root: context.root)
         }
 
         var body: some View {
@@ -63,6 +43,10 @@ public struct HostWorkingChanges<Content: View>: View {
             } else {
                 let host = activeHost(in: hosts)
                 let record = sync.record(root: context.root, host: host.id)
+                let refreshKey = RemoteChangesState.RefreshKey(
+                    root: context.root, host: host.id, synced: record.synced,
+                    changes: record.changes?.revision, workEnded: sync.workEnded[host.id] ?? 0
+                )
                 let openRetrieve: () -> Void = {
                     Task {
                         await sync.retrieve(context.root, from: host) {
@@ -77,19 +61,24 @@ public struct HostWorkingChanges<Content: View>: View {
                     isTruncated: state.isTruncated,
                     isBusy: state.isApplying,
                     isUnverified: !state.hasCurrentList(sync, root: context.root, host: host.id),
+                    suggestionKey: state.suggestionKey(for: context.root),
                     commit: { message, thenPush in
-                        Task { await state.commitAll(context, message: message, thenPush: thenPush) }
+                        Task { await state.commitAll(context, message: message, expectedHost: host.id, thenPush: thenPush) }
                     },
                     openRetrieve: openRetrieve
                 )
                 let section = RemoteChangesSection(
                     sync: sync, context: context, state: state, host: host, hosts: hosts,
-                    pickedHost: $pickedHost, openRetrieve: openRetrieve
+                    refreshKey: refreshKey, pickedHost: $state.pickedHost, openRetrieve: openRetrieve
                 )
                 content(info, section)
-                    .task(id: RefreshKey(root: context.root, host: host.id, synced: record.synced,
-                                         changes: record.changes?.revision, workEnded: sync.workEnded[host.id] ?? 0)) {
-                        await state.refresh(sync, root: context.root, host: host, drafts: context.drafts)
+                    .task(id: refreshKey) {
+                        await state.refresh(
+                            sync, root: context.root, host: host, drafts: context.drafts,
+                            refreshKey: refreshKey, force: false,
+                            prefetchPolicy: context.prefetchPolicy, isHostBusy: context.isHostBusy,
+                            onPrefetchReady: context.onPrefetchReady
+                        )
                     }
                     .onChange(of: context.localRevision) {
                         Task { await state.compare(context.drafts()) }
@@ -113,17 +102,29 @@ public struct RemoteChangesContext {
     /// Kept by the window, so expanded diffs outlive pane switches.
     let state: RemoteChangesState
     let service: (any GitService)?
+    /// Limits and timing for silent background prefetch into memory.
+    let prefetchPolicy: RemotePrefetchPolicy
+    /// True while a remote chat turn or remote task is actively running on `hostID`.
+    let isHostBusy: (UUID) -> Bool
+    /// Called after background prefetch populates diffs, so auto commit messages can run.
+    let onPrefetchReady: () -> Void
     /// Commits the files at these paths through `service`, optionally pushing afterward, also when the window has another project open by then.
     let commit: (any GitService, Set<String>, String, Bool) async -> CommitResult
 
     public enum CommitResult: Sendable { case made(String), failed(String) }
 
     public init(root: URL, chosenHost: UUID?, localRevision: Int, state: RemoteChangesState, service: (any GitService)?,
+                prefetchPolicy: RemotePrefetchPolicy = RemotePrefetchPolicy(),
+                isHostBusy: @escaping (UUID) -> Bool = { _ in false },
+                onPrefetchReady: @escaping () -> Void = {},
                 drafts: @escaping () -> [String: Data], onApply: @escaping () -> Void,
                 onCommitError: @escaping (String) -> Void = { _ in },
                 commit: @escaping (any GitService, Set<String>, String, Bool) async -> CommitResult) {
         self.state = state
         self.service = service
+        self.prefetchPolicy = prefetchPolicy
+        self.isHostBusy = isHostBusy
+        self.onPrefetchReady = onPrefetchReady
         self.commit = commit
         self.root = root
         self.chosenHost = chosenHost
@@ -134,10 +135,35 @@ public struct RemoteChangesContext {
     }
 }
 
-/// What one host's synced folder changed: the list first, and each file's contents once opened or committed.
+/// What one host's synced folder changed: the list first, and each file's contents once opened,
+/// prefetched in the background, or committed.
 @MainActor
 public final class RemoteChangesState: ObservableObject {
     public init() {}
+
+    /// Read again after every sync, which a chat's turn ends with, and after a task.
+    struct RefreshKey: Hashable, Sendable {
+        let root: URL
+        let host: UUID
+        let synced: Date?
+        let changes: String?
+        let workEnded: Int
+    }
+
+    static func activeHost(in hosts: [ExecutionHostProfile], chosenHost: UUID?, pickedHost: UUID? = nil,
+                           sync: HostSync, root: URL) -> ExecutionHostProfile {
+        if let picked = hosts.first(where: { $0.id == pickedHost }) { return picked }
+        if let chosen = hosts.first(where: { $0.id == chosenHost }),
+           (sync.record(root: root, host: chosen.id).changes?.retrievableCount ?? 0) > 0 {
+            return chosen
+        }
+        if let withChanges = hosts.first(where: {
+            (sync.record(root: root, host: $0.id).changes?.retrievableCount ?? 0) > 0
+        }) {
+            return withChanges
+        }
+        return hosts.first { $0.id == chosenHost } ?? hosts[0]
+    }
 
     private struct Target {
         let sync: HostSync
@@ -147,6 +173,8 @@ public final class RemoteChangesState: ObservableObject {
         let project: Identity<Workspace>
     }
 
+    /// Host manually picked in the Remote Changes header, shared so background prefetch respects it.
+    @Published var pickedHost: UUID?
     @Published private(set) var list: HostChangeList?
     /// Files with something left to retrieve, and those that can't be.
     @Published private(set) var entries: [HostChangeList.Entry] = []
@@ -164,6 +192,14 @@ public final class RemoteChangesState: ObservableObject {
     @Published private(set) var committed: String?
 
     var isTruncated: Bool { list.map { $0.count > $0.entries.count } ?? false }
+    /// Total `before + after` bytes currently cached in memory for remote diffs.
+    public var cachedContentBytes: Int {
+        files.values.reduce(0) { $0 + ($1.before?.count ?? 0) + ($1.after?.count ?? 0) }
+    }
+    /// True once at least one eligible remote entry has its diff loaded in memory.
+    public var hasLoadedDiffs: Bool {
+        entries.contains { items[$0.path] != nil }
+    }
 
     private var target: Target?
     private var folder: ManagedWorktreeStatus?
@@ -175,6 +211,8 @@ public final class RemoteChangesState: ObservableObject {
     private var generation = 0
     /// What the window asked to show while files were being committed, perhaps another project's.
     private var next: (sync: HostSync, root: URL, host: ExecutionHostProfile, drafts: () -> [String: Data])?
+    private var prefetchTask: Task<Void, Never>?
+    private var lastRefreshKey: RefreshKey?
 
     func hasCurrentList(_ sync: HostSync, root: URL, host: UUID) -> Bool {
         target?.sync === sync && target?.root == root && target?.host.id == host
@@ -183,12 +221,120 @@ public final class RemoteChangesState: ObservableObject {
 
     func isLoaded(_ path: String) -> Bool { files[path] != nil }
 
+    /// Key identifying the current remote change set for auto-generated commit messages, or nil when unavailable.
+    public func suggestionKey(for root: URL) -> RemoteCommitSuggestionKey? {
+        guard let target, target.root == root, let list, !entries.isEmpty, !isTruncated, problem == nil else {
+            return nil
+        }
+        return RemoteCommitSuggestionKey(
+            hostID: target.host.id,
+            baseline: list.baseline,
+            revision: list.revision.value,
+            files: entries.map(\.path),
+            hasLoadedDiffs: hasLoadedDiffs
+        )
+    }
+
+    /// Builds a bounded `CommitMessageRequest` from the current remote change list and loaded diffs.
+    public func commitMessageRequest(for root: URL, branch: String?, diffBudget: Int = 8000) -> CommitMessageRequest? {
+        guard target?.root == root, !entries.isEmpty, !isTruncated else { return nil }
+        let summaries = entries.map {
+            CommitMessageFileSummary(path: $0.path, status: $0.code, addedLines: $0.added, removedLines: $0.removed)
+        }
+        var diffParts: [String] = []
+        for entry in entries {
+            guard let item = items[entry.path], !item.change.hunks.isEmpty else { continue }
+            var section = ["diff --git a/\(entry.path) b/\(entry.path)"]
+            for hunk in item.change.hunks {
+                section.append(hunk.header)
+                for line in hunk.lines {
+                    let prefix = switch line.kind {
+                    case .context: " "
+                    case .added: "+"
+                    case .removed: "-"
+                    }
+                    section.append(prefix + line.text)
+                }
+            }
+            diffParts.append(section.joined(separator: "\n"))
+        }
+        let excerpt = CommitDiffBudgeter.budget(diffParts.joined(separator: "\n"), maxTotalChars: diffBudget)
+        return CommitMessageRequest(branch: branch, files: summaries, diffExcerpt: excerpt, isAmend: false)
+    }
+
+    /// Ensures diffs for the most-changed remote files are loaded in memory for an explicit commit message draft.
+    public func ensureDiffsForCommitMessage(for root: URL, drafts: () -> [String: Data],
+                                            maxFiles: Int = 30, maxBytes: Int = 4 << 20) async -> Bool {
+        guard let target, target.root == root, let list, let folder, !entries.isEmpty, !isTruncated, !isApplying else {
+            return false
+        }
+        if hasLoadedDiffs { return true }
+        let prioritized = entries
+            .sorted { ($0.added + $0.removed) > ($1.added + $1.removed) }
+            .prefix(maxFiles)
+            .map(\.path)
+        let wanted = Set(prioritized).subtracting(files.keys).subtracting(loading)
+        guard !wanted.isEmpty else {
+            await compare(drafts())
+            return hasLoadedDiffs
+        }
+        let current = generation
+        do {
+            let result = try await target.source.contents(of: wanted, in: list, folder: folder.id,
+                                                          approved: [], maxBytes: maxBytes)
+            guard current == generation, !Task.isCancelled, !isApplying,
+                  self.list?.revision == list.revision, self.list?.baseline == list.baseline else {
+                return hasLoadedDiffs
+            }
+            applyFetchedContents(result, in: list)
+            await compare(drafts())
+        } catch {
+            return hasLoadedDiffs
+        }
+        return hasLoadedDiffs
+    }
+
+    /// Drops cached file contents and diffs (e.g. under memory pressure) while keeping the file list visible.
+    public func releaseCachedContents() {
+        prefetchTask?.cancel()
+        prefetchTask = nil
+        files = [:]
+        items = [:]
+        review = nil
+        loading = []
+        expanded = []
+    }
+
+    /// Clears all state (e.g. when leaving a project).
+    public func reset() {
+        clear()
+        pickedHost = nil
+        target = nil
+        lastRefreshKey = nil
+    }
+
     /// Read the list again. Loaded contents stay for files that are the same as before.
-    func refresh(_ sync: HostSync, root: URL, host: ExecutionHostProfile, drafts: @escaping () -> [String: Data]) async {
+    func refresh(_ sync: HostSync, root: URL, host: ExecutionHostProfile, drafts: @escaping () -> [String: Data],
+                 refreshKey: RefreshKey? = nil, force: Bool = true,
+                 prefetchPolicy: RemotePrefetchPolicy? = nil,
+                 isHostBusy: @escaping (UUID) -> Bool = { _ in false },
+                 onPrefetchReady: @escaping () -> Void = {}) async {
         guard !isApplying else { return next = (sync, root, host, drafts) }
+        if !force, let refreshKey, lastRefreshKey == refreshKey, hasCurrentList(sync, root: root, host: host.id) {
+            if let prefetchPolicy {
+                schedulePrefetchAfterRefresh(policy: prefetchPolicy, drafts: drafts, isHostBusy: isHostBusy,
+                                             requireConnected: false, onReady: onPrefetchReady)
+            }
+            return
+        }
+        prefetchTask?.cancel()
+        prefetchTask = nil
         generation += 1
         let current = generation
-        if target?.root != root || target?.host.id != host.id || target?.sync !== sync { clear() }
+        if target?.root != root || target?.host.id != host.id || target?.sync !== sync {
+            clear()
+            lastRefreshKey = nil
+        }
         isRefreshing = true
         defer { if current == generation { isRefreshing = false } }
         do {
@@ -199,17 +345,200 @@ public final class RemoteChangesState: ObservableObject {
             let key = Self.key(project, folder), storage = sync.retrievalFolder
             let remaining = await Task.detached { ChangeRetrieval.remaining(list, root: root, key: key, storage: storage) }.value
             guard current == generation, !Task.isCancelled else { return }
+            lastRefreshKey = refreshKey
             show(remaining, of: list, in: folder)
             problem = nil
             await compare(drafts())
             await load(expanded.subtracting(files.keys), drafts: drafts)
+            if let prefetchPolicy, current == generation {
+                schedulePrefetchAfterRefresh(policy: prefetchPolicy, drafts: drafts, isHostBusy: isHostBusy,
+                                             requireConnected: false, onReady: onPrefetchReady)
+            }
         } catch {
             guard current == generation, !Task.isCancelled else { return }
             problem = error.localizedDescription
         }
     }
 
-    private func clear() {
+    /// Silently refreshes and prefetches remote changes into memory after remote work settles,
+    /// even when the Changes pane is closed. Never wakes a disconnected host or surfaces errors.
+    public func scheduleBackgroundPrefetch(sync: HostSync, root: URL, chosenHost: UUID?,
+                                           drafts: @escaping () -> [String: Data],
+                                           policy: RemotePrefetchPolicy,
+                                           isHostBusy: @escaping (UUID) -> Bool,
+                                           requireConnected: Bool = true,
+                                           onReady: @escaping () -> Void = {}) {
+        guard policy.enabled, !ProcessInfo.processInfo.isLowPowerModeEnabled,
+              !sync.isNetworkConstrained, !isApplying else {
+            prefetchTask?.cancel()
+            prefetchTask = nil
+            return
+        }
+        let hosts = sync.hostsWithSyncedFolder(root: root)
+        guard !hosts.isEmpty else { return }
+        let host = Self.activeHost(in: hosts, chosenHost: chosenHost, pickedHost: pickedHost, sync: sync, root: root)
+        guard !isHostBusy(host.id), !requireConnected || sync.isConnected(host) else {
+            prefetchTask?.cancel()
+            prefetchTask = nil
+            return
+        }
+        let record = sync.record(root: root, host: host.id)
+        let knownCount = record.changes?.retrievableCount ?? 0
+        guard knownCount <= policy.maxFiles else {
+            prefetchTask?.cancel()
+            prefetchTask = nil
+            return
+        }
+        let workEnded = sync.workEnded[host.id] ?? 0
+        let key = RefreshKey(root: root, host: host.id, synced: record.synced,
+                             changes: record.changes?.revision, workEnded: workEnded)
+        let hasSignal = knownCount > 0 || workEnded > 0
+        guard hasSignal else { return }
+        if lastRefreshKey == key, hasCurrentList(sync, root: root, host: host.id) {
+            let missing = Set(entries.map(\.path)).subtracting(files.keys)
+            if entries.isEmpty || missing.isEmpty || cachedContentBytes >= policy.maxBytes {
+                if hasLoadedDiffs { onReady() }
+                return
+            }
+        }
+
+        prefetchTask?.cancel()
+        prefetchTask = Task { [weak self] in
+            guard let self else { return }
+            if policy.settleDelay > .zero {
+                try? await Task.sleep(for: policy.settleDelay)
+            }
+            guard !Task.isCancelled, !isApplying, policy.enabled,
+                  !ProcessInfo.processInfo.isLowPowerModeEnabled,
+                  !sync.isNetworkConstrained,
+                  !isHostBusy(host.id),
+                  !requireConnected || sync.isConnected(host) else { return }
+            if lastRefreshKey != key || !hasCurrentList(sync, root: root, host: host.id) {
+                let ok = await silentRefresh(sync, root: root, host: host, refreshKey: key, drafts: drafts)
+                guard ok, !Task.isCancelled else { return }
+            }
+            if await prefetchNow(policy: policy, drafts: drafts, isHostBusy: isHostBusy,
+                                 requireConnected: requireConnected) {
+                onReady()
+            }
+        }
+    }
+
+    private func schedulePrefetchAfterRefresh(policy: RemotePrefetchPolicy, drafts: @escaping () -> [String: Data],
+                                              isHostBusy: @escaping (UUID) -> Bool, requireConnected: Bool,
+                                              onReady: @escaping () -> Void) {
+        guard policy.enabled, !isApplying, !entries.isEmpty, !isTruncated,
+              entries.count <= policy.maxFiles,
+              let host = target?.host, !isHostBusy(host.id),
+              !ProcessInfo.processInfo.isLowPowerModeEnabled,
+              target?.sync.isNetworkConstrained != true else { return }
+        let missing = Set(entries.map(\.path)).subtracting(files.keys).subtracting(loading)
+        if missing.isEmpty {
+            if hasLoadedDiffs { onReady() }
+            return
+        }
+        guard cachedContentBytes < policy.maxBytes else {
+            if hasLoadedDiffs { onReady() }
+            return
+        }
+        let current = generation
+        prefetchTask?.cancel()
+        prefetchTask = Task { [weak self] in
+            guard let self else { return }
+            if policy.settleDelay > .zero {
+                try? await Task.sleep(for: policy.settleDelay)
+            }
+            guard !Task.isCancelled, current == generation else { return }
+            if await prefetchNow(policy: policy, drafts: drafts, isHostBusy: isHostBusy,
+                                 requireConnected: requireConnected) {
+                onReady()
+            }
+        }
+    }
+
+    /// Silent `changeList` refresh used by background prefetch; never writes `problem` on failure.
+    private func silentRefresh(_ sync: HostSync, root: URL, host: ExecutionHostProfile,
+                               refreshKey: RefreshKey, drafts: () -> [String: Data]) async -> Bool {
+        // A visible refresh already reads the list, then schedules its own prefetch.
+        guard !isApplying, !isRefreshing else { return false }
+        generation += 1
+        let current = generation
+        if target?.root != root || target?.host.id != host.id || target?.sync !== sync {
+            clear(cancellingPrefetch: false)
+            lastRefreshKey = nil
+        }
+        do {
+            let (source, project) = try sync.changesSource(root: root, host: host)
+            let target = Target(sync: sync, root: root, host: host, source: source, project: project)
+            self.target = target
+            let (folder, list) = try await source.changeList()
+            let key = Self.key(project, folder), storage = sync.retrievalFolder
+            let remaining = await Task.detached(priority: .utility) {
+                ChangeRetrieval.remaining(list, root: root, key: key, storage: storage)
+            }.value
+            guard current == generation, !Task.isCancelled, !isApplying else { return false }
+            lastRefreshKey = refreshKey
+            show(remaining, of: list, in: folder)
+            problem = nil
+            await compare(drafts(), priority: .utility, silent: true)
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    /// Fetches any uncached eligible remote files within `policy`'s file-count and byte budgets.
+    @discardableResult
+    func prefetchNow(policy: RemotePrefetchPolicy, drafts: () -> [String: Data],
+                     isHostBusy: (UUID) -> Bool = { _ in false },
+                     requireConnected: Bool = false) async -> Bool {
+        guard policy.enabled, !isApplying, let target, let list, let folder,
+              !entries.isEmpty, !isTruncated, entries.count <= policy.maxFiles,
+              !isHostBusy(target.host.id),
+              !requireConnected || target.sync.isConnected(target.host),
+              !ProcessInfo.processInfo.isLowPowerModeEnabled,
+              !target.sync.isNetworkConstrained else { return false }
+        let missing = Set(entries.map(\.path)).subtracting(files.keys).subtracting(loading)
+        if missing.isEmpty {
+            if items.isEmpty, !files.isEmpty { await compare(drafts(), priority: .utility, silent: true) }
+            return hasLoadedDiffs
+        }
+        let remainingBudget = policy.maxBytes - cachedContentBytes
+        guard remainingBudget > 0 else { return hasLoadedDiffs }
+        let current = generation
+        do {
+            let result = try await target.source.contents(of: missing, in: list, folder: folder.id,
+                                                          approved: [], maxBytes: remainingBudget)
+            guard current == generation, !Task.isCancelled, !isApplying,
+                  !isHostBusy(target.host.id),
+                  self.list?.revision == list.revision, self.list?.baseline == list.baseline else {
+                return false
+            }
+            applyFetchedContents(result, in: list)
+            await compare(drafts(), priority: .utility, silent: true)
+            return hasLoadedDiffs
+        } catch {
+            return false
+        }
+    }
+
+    private func applyFetchedContents(_ result: WorktreeChanges, in list: HostChangeList) {
+        files.merge(result.files) { $1 }
+        for file in result.omitted where file.reason != .overLimit {
+            unreadable[file.path] = file.reason
+        }
+        if !result.omitted.isEmpty {
+            let held = omitted.map(\.path) + entries.map(\.path)
+            arrange(list.entries.filter { Set(held).contains($0.path) })
+            expanded.subtract(result.omitted.map(\.path))
+        }
+    }
+
+    private func clear(cancellingPrefetch: Bool = true) {
+        if cancellingPrefetch {
+            prefetchTask?.cancel()
+            prefetchTask = nil
+        }
         (list, folder, review, problem) = (nil, nil, nil, nil)
         (entries, omitted, items, files, unreadable) = ([], [], [:], [:], [:])
         (loading, expanded) = ([], [])
@@ -246,14 +575,19 @@ public final class RemoteChangesState: ObservableObject {
     private static func key(_ project: Identity<Workspace>, _ folder: ManagedWorktreeStatus) -> String { "\(project.value)/\(folder.id)" }
 
     /// Compare what's loaded with the files here as they are now.
-    func compare(_ drafts: [String: Data]) async {
+    func compare(_ drafts: [String: Data], priority: TaskPriority = .userInitiated, silent: Bool = false) async {
         guard let target, let list, let folder else { return }
+        if files.isEmpty {
+            review = nil
+            items = [:]
+            return
+        }
         var result = WorktreeChanges(baseline: list.baseline, revision: list.revision.value)
         result.files = files
         let current = generation, root = target.root, storage = target.sync.retrievalFolder
         let key = Self.key(target.project, folder), position = folder.uses.count, compared = result
         do {
-            let review = try await Task.detached(priority: .userInitiated) {
+            let review = try await Task.detached(priority: priority) {
                 try ChangeRetrieval(result: compared, root: root, drafts: drafts, key: key, position: position, offersTheirs: true,
                                     approved: [], isPartial: true, storage: storage)
             }.value
@@ -262,7 +596,7 @@ public final class RemoteChangesState: ObservableObject {
             self.review = review
             items = Dictionary(uniqueKeysWithValues: review.items.map { ($0.id, $0) })
         } catch {
-            if current == generation { problem = error.localizedDescription }
+            if current == generation, !silent { problem = error.localizedDescription }
         }
     }
 
@@ -276,15 +610,7 @@ public final class RemoteChangesState: ObservableObject {
             let result = try await target.source.contents(of: wanted, in: list, folder: folder.id, approved: [])
             guard current == generation else { return }
             loading.subtract(wanted)
-            files.merge(result.files) { $1 }
-            for file in result.omitted where file.reason != .overLimit {
-                unreadable[file.path] = file.reason
-            }
-            if !result.omitted.isEmpty {
-                let held = omitted.map(\.path) + entries.map(\.path)
-                arrange(list.entries.filter { Set(held).contains($0.path) })
-                expanded.subtract(result.omitted.map(\.path))
-            }
+            applyFetchedContents(result, in: list)
             await compare(drafts())
         } catch {
             guard current == generation else { return }
@@ -302,15 +628,18 @@ public final class RemoteChangesState: ObservableObject {
     }
 
     /// Retrieve every eligible remote change and commit them locally.
-    func commitAll(_ context: RemoteChangesContext, message: String, thenPush: Bool = false) async {
+    func commitAll(_ context: RemoteChangesContext, message: String, expectedHost: UUID? = nil, thenPush: Bool = false) async {
         guard !entries.isEmpty, !GitCommit.isBlank(message), !isApplying,
               let target, let list, let folder, let service = context.service else { return }
+        if let expectedHost, target.host.id != expectedHost { return }
         guard !isTruncated else {
             let reason = "Too many remote files for one commit. Use Retrieve Changes…"
             failure = reason
             context.onCommitError(reason)
             return
         }
+        prefetchTask?.cancel()
+        prefetchTask = nil
         isApplying = true
         problem = nil
         self.failure = nil
@@ -401,7 +730,9 @@ public final class RemoteChangesState: ObservableObject {
         isApplying = false
         let shown = next ?? (target.sync, target.root, target.host, context.drafts)
         next = nil
-        await refresh(shown.sync, root: shown.root, host: shown.host, drafts: shown.drafts)
+        await refresh(shown.sync, root: shown.root, host: shown.host, drafts: shown.drafts, force: true,
+                      prefetchPolicy: context.prefetchPolicy, isHostBusy: context.isHostBusy,
+                      onPrefetchReady: context.onPrefetchReady)
         if shown.root == target.root {
             self.failure = failure
             if let failure { context.onCommitError(failure) }
@@ -416,6 +747,7 @@ public struct RemoteChangesSection: View {
     @ObservedObject var state: RemoteChangesState
     let host: ExecutionHostProfile
     let hosts: [ExecutionHostProfile]
+    let refreshKey: RemoteChangesState.RefreshKey
     @Binding var pickedHost: UUID?
     let openRetrieve: () -> Void
 
@@ -516,7 +848,14 @@ public struct RemoteChangesSection: View {
                 ProgressView().controlSize(.small)
             } else {
                 Button {
-                    Task { await state.refresh(sync, root: context.root, host: host, drafts: context.drafts) }
+                    Task {
+                        await state.refresh(
+                            sync, root: context.root, host: host, drafts: context.drafts,
+                            refreshKey: refreshKey, force: true,
+                            prefetchPolicy: context.prefetchPolicy, isHostBusy: context.isHostBusy,
+                            onPrefetchReady: context.onPrefetchReady
+                        )
+                    }
                 } label: {
                     Image(systemName: "arrow.clockwise")
                 }

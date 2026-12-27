@@ -1,3 +1,4 @@
+import Combine
 import Darwin
 import EditorCore
 import Foundation
@@ -481,6 +482,183 @@ import Testing
         try s2.write("changed-again\n2\n3\n", "a.txt", at: path2)
         await state2.commitAll(s2.context(state2), message: "Stale")
         #expect(state2.committed == nil && state2.failure?.contains("Files changed on") == true && read(s2.repo.path + "/a.txt") == "1\n2\n3\n")
+    }
+
+    @Test func remoteChangesPrefetchRespectsLimitsAndBuildsCommitMessageRequest() async throws {
+        let s = try await Setup(files: ["a.txt": "line1\nline2\n", "b.txt": "hello\n", "c.txt": "world\n"])
+        defer { s.end() }
+        s.answer { _ in [] }
+        let path = try await s.run().path
+        try s.write("line1\nchanged\n", "a.txt", at: path)
+        try s.write("hello host\n", "b.txt", at: path)
+        try s.write("world host\n", "c.txt", at: path)
+        try s.write("SECRET=1\n", ".env", at: path)
+
+        let state = RemoteChangesState()
+        await state.refresh(s.sync, root: s.repo, host: s.host) { [:] }
+        #expect(state.entries.map(\.path) == ["a.txt", "b.txt", "c.txt"])
+        #expect(!state.hasLoadedDiffs)
+        #expect(state.suggestionKey(for: s.repo)?.hasLoadedDiffs == false)
+
+        // Disabled policy or busy host skips prefetch.
+        let disabled = await state.prefetchNow(policy: RemotePrefetchPolicy(enabled: false), drafts: { [:] })
+        #expect(!disabled && !state.hasLoadedDiffs)
+        let busy = await state.prefetchNow(policy: RemotePrefetchPolicy(enabled: true), drafts: { [:] }, isHostBusy: { _ in true })
+        #expect(!busy && !state.hasLoadedDiffs)
+
+        // File-count limit skips prefetch when exceeded.
+        let overFileCap = await state.prefetchNow(policy: RemotePrefetchPolicy(enabled: true, maxFiles: 2, maxBytes: 1 << 20), drafts: { [:] })
+        #expect(!overFileCap && !state.hasLoadedDiffs)
+
+        // Byte cap keeps retained memory bounded.
+        let smallBudget = 40
+        _ = await state.prefetchNow(policy: RemotePrefetchPolicy(enabled: true, maxFiles: 10, maxBytes: smallBudget), drafts: { [:] })
+        #expect(state.cachedContentBytes <= smallBudget)
+
+        // Generous budget prefetches every eligible file (never .env) and builds a commit message request with diffs.
+        let loaded = await state.prefetchNow(policy: RemotePrefetchPolicy(enabled: true, maxFiles: 300, maxBytes: 16 << 20), drafts: { [:] })
+        #expect(loaded)
+        #expect(state.hasLoadedDiffs)
+        #expect(state.items.keys.sorted() == ["a.txt", "b.txt", "c.txt"])
+        #expect(state.suggestionKey(for: s.repo)?.hasLoadedDiffs == true)
+        let request = state.commitMessageRequest(for: s.repo, branch: "main")
+        #expect(request?.branch == "main")
+        #expect(request?.files.map(\.path) == ["a.txt", "b.txt", "c.txt"])
+        #expect(request?.diffExcerpt.contains("diff --git a/a.txt b/a.txt") == true)
+        #expect(request?.diffExcerpt.contains("+changed") == true)
+        #expect(request?.diffExcerpt.contains("SECRET") == false)
+
+        // Memory pressure cleanup releases cached contents while keeping the entry list intact.
+        state.releaseCachedContents()
+        #expect(state.cachedContentBytes == 0 && !state.hasLoadedDiffs)
+        #expect(state.entries.map(\.path) == ["a.txt", "b.txt", "c.txt"])
+
+        // Explicit commit-message generation loads diffs on demand even after cache eviction.
+        let ensured = await state.ensureDiffsForCommitMessage(for: s.repo, drafts: { [:] }, maxFiles: 2)
+        #expect(ensured && state.hasLoadedDiffs && state.items.count == 2)
+
+        // Commit refuses if expectedHost doesn't match the loaded host.
+        await state.commitAll(s.context(state), message: "Wrong host", expectedHost: UUID())
+        #expect(state.committed == nil && read(s.repo.path + "/a.txt") == "line1\nline2\n")
+    }
+
+    @Test(arguments: [false, true]) func firstHostChangesPrefetchWithChangesClosed(afterTask: Bool) async throws {
+        final class Window { @Published var git: GitWorkspace? }
+        let s = try await Setup(files: ["a.txt": "original\n"])
+        defer { s.end() }
+        s.answer { _ in [] }
+        let path = try await s.run().path
+        try await s.connectSession()
+        let window = Window(), state = RemoteChangesState()
+        window.git = GitWorkspace(root: s.repo, status: GitStatus(porcelain: Data()), canTrashUntracked: true, commits: [])
+        // Ignore the subscription's initial value. Only the finished task, or the sync after a chat's turn, should trigger a fetch.
+        let activity = s.sync.remoteActivity(for: window.$git).dropFirst().sink { root in
+            state.scheduleBackgroundPrefetch(sync: s.sync, root: root, chosenHost: s.host.id, drafts: { [:] },
+                                             policy: RemotePrefetchPolicy(settleDelay: .zero), isHostBusy: { _ in false })
+        }
+        defer { activity.cancel() }
+        try s.write("changed\n", "a.txt", at: path)
+        if afterTask {
+            s.sync.noteWorkEnded(on: s.host.id)
+        } else {
+            try await s.sync.ready(for: s.repo, on: s.host, purpose: .background).connection.close()
+        }
+        try await s.waitUntil { state.hasLoadedDiffs }
+        #expect(state.items["a.txt"] != nil)
+    }
+
+    @Test func backgroundPrefetchLeavesAVisibleRefreshAlone() async throws {
+        let s = try await Setup(files: ["a.txt": "original\n"])
+        defer { s.end() }
+        s.answer { _ in [] }
+        let path = try await s.run().path
+        try s.write("changed\n", "a.txt", at: path)
+        try await s.sync.ready(for: s.repo, on: s.host, purpose: .background).connection.close()
+        s.backend.openDelay = .milliseconds(500)
+        let state = RemoteChangesState(), policy = RemotePrefetchPolicy(settleDelay: .zero)
+        let refresh = Task { await state.refresh(s.sync, root: s.repo, host: s.host, drafts: { [:] }, prefetchPolicy: policy) }
+        try await s.waitUntil { state.isRefreshing }
+        state.scheduleBackgroundPrefetch(sync: s.sync, root: s.repo, chosenHost: s.host.id, drafts: { [:] },
+                                         policy: policy, isHostBusy: { _ in false }, requireConnected: false)
+        await refresh.value
+        #expect(!state.isRefreshing && state.entries.map(\.path) == ["a.txt"])
+        // The refresh still prefetches once it's done.
+        try await s.waitUntil { state.hasLoadedDiffs }
+        #expect(state.hasLoadedDiffs && !state.isRefreshing)
+    }
+
+    @Test func backgroundPrefetchRespectsPickedHost() async throws {
+        let s = try await Setup(files: ["a.txt": "orig\n", "b.txt": "orig\n"])
+        defer { s.end() }
+        let hostB = ExecutionHostProfile(name: "Second", address: .manual(user: "u", host: "h2", port: 22, identityFile: "/k"))
+        let homeB = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().path + "/hs-b-" + UUID().uuidString.prefix(8)
+        try FileManager.default.createDirectory(atPath: homeB, withIntermediateDirectories: true)
+        let runtimeB = try RuntimeDirectory.prepare(home: homeB)
+        let lineB = SocketTransport(path: runtimeB.socketPath)
+        let ownerB = try #require(try ServerOwner.start(runtime: runtimeB, home: homeB, release: lineB.artifact.release))
+        defer {
+            ownerB.shutdown()
+            try? FileManager.default.removeItem(atPath: homeB)
+        }
+        // Separate HostSync with two distinct backends/hosts routed by host ID.
+        @MainActor final class RoutingBackend: HostBackend {
+            let map: [UUID: SocketTransport]
+            init(_ map: [UUID: SocketTransport]) { self.map = map }
+            func open(_ profile: ExecutionHostProfile, workspace: Identity<Workspace>, stopping: OwnerStatus?,
+                      progress: @escaping (HostConnection.Stage) -> Void) async throws -> HostConnection {
+                try await map[profile.id]!.open(workspace)
+            }
+            func reaches(_ profile: ExecutionHostProfile) async throws -> String { profile.name }
+            func knownFingerprints(_ profile: ExecutionHostProfile) async -> [String] { [] }
+            func fetchHostKey(_ profile: ExecutionHostProfile) async throws -> HostKeyOffer { .init(lines: "", fingerprints: []) }
+            func trust(_ offer: HostKeyOffer) throws {}
+            func isTrustedInPre(_ profile: ExecutionHostProfile) async -> Bool { true }
+            func forgetTrustedKey(_ profile: ExecutionHostProfile) async throws {}
+            let hostKeyHint = ""
+        }
+        let support = URL(fileURLWithPath: s.home + "/routing")
+        let hosts = HostsModel(listURL: support.appending(path: "hosts.json"),
+                               backend: RoutingBackend([s.host.id: s.backend.line, hostB.id: lineB]), localTarget: nil)
+        hosts.add(s.host)
+        hosts.add(hostB)
+        hosts.setSyncedFolders("~/synced", on: s.host.id)
+        hosts.setSyncedFolders("~/synced", on: hostB.id)
+        let sync = HostSync(hosts: hosts, git: .system, folder: support, projects: support.appending(path: "projects.json"))
+        let watcher = Task {
+            for await review in sync.$review.values {
+                guard let review else { continue }
+                review.finish(true)
+            }
+        }
+        defer {
+            watcher.cancel()
+            hosts.session(s.host).disconnect()
+            hosts.session(hostB).disconnect()
+        }
+        let pathA = try await sync.ready(for: s.repo, on: s.host, purpose: .manual).path
+        let pathB = try await sync.ready(for: s.repo, on: hostB, purpose: .manual).path
+        try s.write("from-A\n", "a.txt", at: pathA)
+        try s.write("from-B\n", "b.txt", at: pathB)
+        _ = try await sync.ready(for: s.repo, on: s.host, purpose: .background)
+        _ = try await sync.ready(for: s.repo, on: hostB, purpose: .background)
+
+        // User picks host B in Working Changes while host A is chosenHost.
+        let state = RemoteChangesState()
+        state.pickedHost = hostB.id
+        await state.refresh(sync, root: s.repo, host: hostB) { [:] }
+        #expect(state.entries.map(\.path) == ["b.txt"])
+
+        // Background prefetch triggered while A is chosenHost must still target picked host B.
+        var readyCount = 0
+        state.scheduleBackgroundPrefetch(
+            sync: sync, root: s.repo, chosenHost: s.host.id, drafts: { [:] },
+            policy: RemotePrefetchPolicy(enabled: true, maxFiles: 300, maxBytes: 16 << 20, settleDelay: .zero),
+            isHostBusy: { _ in false }, requireConnected: false,
+            onReady: { readyCount += 1 }
+        )
+        try await s.waitUntil { readyCount > 0 }
+        #expect(state.entries.map(\.path) == ["b.txt"])
+        #expect(state.suggestionKey(for: s.repo)?.hostID == hostB.id)
     }
 
     @Test func remoteChangesProtectStagingDuringRetrieval() async throws {
