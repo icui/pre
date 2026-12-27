@@ -6,17 +6,21 @@ Ask a question about your code, or about how Pre works, without leaving the wind
 
 In a project, tap **⋯ → New Chat** or press **⌘K**. If the project has no host, tap **Choose Host**. This sets **Run On** for tasks, terminals and new chats. After its first message, a chat stays on that host. The empty message field names the host.
 
-Tap the model button beside the message field to choose an agent, a model from the host’s installed CLI, or a thinking effort level, or tap **Configure Models…** to show or hide models. Tap the permission menu beside it to choose the permission level for the next message. To switch accounts, tap the profile button beside the model button; Pre loads profiles from the host and marks the current choice. This choice applies to the project on that host, and changing accounts starts a new session with recent chat history.
+New chats use the agent, model and permission level in **Settings → Agents**. Tap the model button beside the message field to choose an agent, a model from the host’s installed CLI, or a thinking effort level, or tap **Configure Models…** to show or hide models. Tap the permission menu beside it to choose the permission level for the next message. To switch accounts, tap the profile button beside the model button; Pre loads profiles from the host and marks the current choice. This choice applies to the project on that host, and changing accounts starts a new session with recent chat history.
 
 Press Return to send your message, or Shift-Return on a hardware keyboard to start a new line. Touch and hold a message or reply to select part of its text and copy it. In a table, touch and hold a cell to copy the whole cell.
 
-Open a file, return to the chat and tap **+** beside the message field to pin a copy of its text. Tap **×** on the pill to remove it. Send another message during a reply to queue it. Use **Allow** or **Deny** when asked, or **Stop** to interrupt the reply. A second editing chat waits for the first unless you choose **Send Now**.
+Open a file, return to the chat and tap **+** beside the message field to pin a copy of its text. You can also touch and hold a file in the sidebar and choose **Add to Context**. Tap **×** on the pill to remove it. To attach something from an earlier message, touch and hold its pill and choose **Use Again**.
+
+Send another message during a reply to add it to the reply (Codex and Antigravity) or queue it (Claude Code). Use **Allow** or **Deny** when asked, or **Stop** to interrupt the reply. A second editing chat waits for the first unless you choose **Send Now**.
 
 When a reply changes files, a **Changed N files** card appears below it. Tap a file to see its diff. The edits are in the synced copy on the host: tap **Retrieve Changes…** to [bring them to this iPad](05-git.md#retrieve-changes). **Mark as Reviewed** clears the review badge in the sidebar.
 
+Tap a file link in a reply to open this iPad's copy. Pre tells you first if the file isn't here or is different on the host. Tap **Copy** above a code block or table to copy it. If you scroll up during a reply, the chat stays where you are; tap the down arrow to return to the latest message. The usage badge in the pane header shows the account's limits after a reply reports them.
+
 Pre saves unsent text on this iPad when you switch projects or move Pre to the background. If you reopen the project or iPadOS relaunches Pre, messages still connecting and queued follow-ups appear before any text you were typing. Review the draft and tap **Send** when ready.
 
-Tap a chat in the sidebar to reopen it, drag it into a pane or touch and hold to peek. Choose **Finish Chat** from the sidebar menu to keep a past conversation. Saved messages remain readable offline. Pre reconnects to a running reply when you return.
+Tap a chat in the sidebar to reopen it, drag it into a pane or touch and hold to peek. Choose **Finish Chat** from the sidebar menu to move it to past chats and leave it open, or **Close Chat** to also take it out of the main area. Pre asks first if a reply is running. A chat with nothing in it disappears when you dismiss its popup or minimize it. Saved messages remain readable offline. Pre reconnects to a running reply when you return.
 
 ## Start a chat on Mac
 

@@ -188,8 +188,7 @@ extension WorkspaceWindowModel {
             guard configured.hasPrefix("fake-") else { throw NotStarted(errorDescription: "Fixture mode runs only fake-* agents.") }
             return configured
         }
-        let binary = provider.descriptor.binarySettingKey.map { settings.string(for: $0).trimmingCharacters(in: .whitespaces) } ?? ""
-        return binary.isEmpty || binary.contains("/") ? provider.descriptor.defaultExecutableName ?? provider.rawValue : binary
+        return settings.hostExecutable(provider.descriptor)
     }
 
     /// Give the chat's agent the plan tools of this workspace, answered here: nil without a plan.

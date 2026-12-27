@@ -23,7 +23,7 @@ struct IPadSettingsView: View {
 private struct IPadSettingsContent: View {
     @ObservedObject var model: IPadModel
     @ObservedObject var hosts: HostsModel
-    @ObservedObject var navigation: SettingsNavigation
+    @ObservedObject var navigation: AgentSettingsNavigation
 
     private static let toolbarKeywords = ["toolbar", "location button", "execution", "run task"]
     private static let hostsKeywords = ["host", "hosts", "ssh", "execution", "server", "remote", "public key", "fingerprint"]
@@ -37,7 +37,9 @@ private struct IPadSettingsContent: View {
                              keywords: model.workspace == nil ? [] : PinnedEntriesSection.keywords),
             SettingsCategory(.editor, settings: settings(DiffSettingsSection.keys)),
             SettingsCategory(.hosts, keywords: Self.hostsKeywords),
-            SettingsCategory(.git, keywords: Self.gitKeywords)
+            SettingsCategory(.git, keywords: Self.gitKeywords),
+            SettingsCategory(.agents, group: "Agents", settings: settings(AgentSettingsSections<EmptyView>.hostKeys()),
+                             keywords: AgentSettingsSections<EmptyView>.usageKeywords)
         ]
     }
 
@@ -129,8 +131,26 @@ private struct IPadSettingsContent: View {
             } footer: {
                 Text("SSH remotes sign in with the same key as hosts. It’s in Hosts.")
             }
+        case .agents:
+            agentsSections(context)
         default:
             EmptyView()
+        }
+    }
+
+    /// Chats run on the project's host, so models and usage are that host's.
+    private func agentsSections(_ context: SettingsEditContext) -> some View {
+        let host = model.runHost
+        let profile = host.flatMap(model.chatProfileName)
+        return AgentSettingsSections(context: context, navigation: navigation, runsLocally: false,
+                                     modelScope: host.map { .host($0.id, profile: profile) } ?? .local, accountName: profile ?? host?.name) { provider in
+            if let host { model.refreshHostModels([provider], on: host) }
+        } usage: { provider, showsTitle in
+            if let host, let account = model.chatAccount(provider.agentProvider, on: host) {
+                AgentAccountUsageView(provider: provider, account: account, showProviderTitle: showsTitle, refresh: nil)
+            } else if !showsTitle || provider == .claude {
+                Text("Choose a host for the open project to see its models and usage.").foregroundStyle(.paneSecondary)
+            }
         }
     }
 }

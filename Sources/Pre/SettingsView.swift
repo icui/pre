@@ -7,7 +7,6 @@ import SwiftUI
 extension SettingsCategoryID {
     static let keyboard = SettingsCategoryID(title: "Keyboard", symbolName: "keyboard")
     static let environment = SettingsCategoryID(title: "Environment", symbolName: "terminal")
-    static let agents = SettingsCategoryID(title: "Agents", symbolName: "cpu")
     static let profiles = SettingsCategoryID(title: "Profiles", symbolName: "person.crop.rectangle.stack")
     static let skills = SettingsCategoryID(title: "Skills", symbolName: "wand.and.stars")
     static let voice = SettingsCategoryID(title: "Voice", symbolName: "waveform")
@@ -32,17 +31,13 @@ extension SettingsCategoryID {
 }
 
 /// A window's Settings: the shared navigation, plus the scope and the agent options it shows.
-final class SettingsViewState: SettingsNavigation {
-    @Published var selectedAgentProvider: ChatProvider = .claude
-    @Published var advancedExpansion: [ChatProvider: Bool] = [:]
+final class SettingsViewState: AgentSettingsNavigation {
     @Published var scope: SettingsLayerKind = .global
     /// Write error for this window's `.pre/settings.json` (e.g. refusing to overwrite malformed JSON).
     @Published var workspaceWriteError: String?
 
     override func reset() {
         super.reset()
-        selectedAgentProvider = .claude
-        advancedExpansion = [:]
         scope = .global
         workspaceWriteError = nil
     }
@@ -50,21 +45,8 @@ final class SettingsViewState: SettingsNavigation {
     /// Shows the setting's row and points it out.
     func focus(key: String, in registry: SettingsRegistry) {
         guard let descriptor = registry.descriptor(forKey: key) else { return }
-        for provider in [ChatProvider.claude, .codex, .antigravity] where key.hasPrefix("agent.\(provider.rawValue).") {
-            selectedAgentProvider = provider
-            if Self.advancedKeys(provider).contains(key) { advancedExpansion[provider] = true }
-        }
+        revealAgentSetting(key)
         highlight(key, in: SettingsCategoryID(for: descriptor))
-    }
-
-    /// The provider settings under Advanced.
-    static func advancedKeys(_ provider: ChatProvider) -> [String] {
-        switch provider {
-        case .claude: [SettingKey.agentClaudeInteractiveApprovals.rawValue, SettingKey.agentClaudeBinary.rawValue, SettingKey.agentClaudeIdleTimeoutMinutes.rawValue]
-        case .codex: [SettingKey.agentCodexProfile.rawValue, SettingKey.agentCodexBinary.rawValue, SettingKey.agentCodexIdleTimeoutMinutes.rawValue]
-        case .antigravity: [SettingKey.agentAntigravityBinary.rawValue, SettingKey.agentAntigravityIdleTimeoutMinutes.rawValue]
-        case .fixture: []
-        }
     }
 }
 
@@ -193,7 +175,6 @@ private struct SettingsContent: View {
     private static let toolsKeywords = ["tools", "command-line", "cli", "git", "gh", "claude", "codex", "agy", "antigravity"]
     private static let skillsKeywords = ["skill", "skills", "instruction", "plan", ".agents", ".pre"]
     private static let profileKeywords = ["profile", "account", "work", "sign in", "config", "claude_config_dir", "codex_home", "environment"]
-    private static let usageKeywords = ["usage", "rate", "limit", "quota", "5-hour", "weekly"]
     private static let hostsKeywords = ["host", "hosts", "ssh", "execution", "server", "remote"]
 
     private var categories: [SettingsCategory] {
@@ -216,7 +197,7 @@ private struct SettingsContent: View {
                 return [showsShell, query.matches(keywords: Self.shellCommandKeywords), query.matches(keywords: Self.toolsKeywords)].filter { $0 }.count
             },
             category(.hosts, keywords: Self.hostsKeywords),
-            category(.agents, group: "Agents", keywords: Self.usageKeywords),
+            category(.agents, group: "Agents", keywords: AgentSettingsSections<EmptyView>.usageKeywords),
             SettingsCategory(.profiles, group: "Agents") { query in
                 showsProfiles(query) ? 1 : 0
             },
@@ -571,100 +552,16 @@ private struct SettingsContent: View {
 
     // MARK: - Agents
 
-    private static let agentProviders: [ChatProvider] = [.claude, .codex, .antigravity]
-
-    @ViewBuilder
     private func agentsSections(_ context: SettingsEditContext) -> some View {
-        if context.matchesAny([SettingKey.agentDefaultProvider.rawValue, SettingKey.agentPermissionLevel.rawValue,
-                               SettingKey.agentAutoArchiveMinimizedChats.rawValue]) {
-            Section("Defaults") {
-                SettingPickerRow(.agentDefaultProvider, context: context)
-                SettingPickerRow(.agentPermissionLevel, context: context)
-                SettingPickerRow(.agentAutoArchiveMinimizedChats, context: context)
+        AgentSettingsSections(context: context, navigation: state, runsLocally: true, accountName: window.agentProfile?.name) { provider in
+            if provider == .codex {
+                await AgentModelStore.shared.refreshCodexCatalog(codexHome: window.agentProfile?.configFolder(for: .codex))
+            } else {
+                await AgentModelStore.shared.refreshCatalogAfterUpdate(of: provider, using: window)
             }
+        } usage: { provider, showsTitle in
+            AgentProviderUsageView(window: window, provider: provider, showProviderTitle: showsTitle)
         }
-
-        if context.query.isEmpty {
-            let provider = state.selectedAgentProvider
-            Section("Provider") {
-                Picker("Provider", selection: $state.selectedAgentProvider) {
-                    ForEach(Self.agentProviders, id: \.self) { item in
-                        Text(item.displayName).tag(item)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .accessibilityIdentifier("PreSettingsAgentProviderPicker")
-
-                providerPrimaryRows(for: provider, context)
-
-                ClickableDisclosureGroup("Advanced", isExpanded: Binding(
-                    get: { state.advancedExpansion[provider] ?? SettingsViewState.advancedKeys(provider).contains(where: context.hasExplicitValue) },
-                    set: { state.advancedExpansion[provider] = $0 }
-                )) {
-                    providerAdvancedRows(for: provider, context)
-                }
-            }
-
-            Section {
-                AgentProviderUsageView(window: window, provider: provider)
-            }
-        } else {
-            ForEach(Self.agentProviders, id: \.self) { provider in
-                if context.matchesAny(settings.registry.descriptors.map(\.key).filter { $0.hasPrefix("agent.\(provider.rawValue).") }) {
-                    Section(provider.displayName) {
-                        providerPrimaryRows(for: provider, context)
-                        providerAdvancedRows(for: provider, context)
-                    }
-                }
-            }
-            if context.query.matches(keywords: Self.usageKeywords) {
-                Section(window.agentProfile.map { "Usage · \($0.name)" } ?? "Usage") {
-                    ForEach(Self.agentProviders, id: \.self) { provider in
-                        AgentProviderUsageView(window: window, provider: provider, showProviderTitle: true)
-                    }
-                }
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func providerPrimaryRows(for provider: ChatProvider, _ context: SettingsEditContext) -> some View {
-        SettingModelPickerRow(provider: provider, window: window, context: context)
-        switch provider {
-        case .claude:
-            SettingPickerRow(.agentClaudeEffort, title: "Reasoning Effort", context: context)
-        case .codex:
-            SettingPickerRow(.agentCodexEffort, title: "Reasoning Effort", context: context)
-            SettingPickerRow(.agentCodexSandbox, title: "Sandbox", context: context)
-        case .antigravity:
-            SettingPickerRow(.agentAntigravityEffort, title: "Reasoning Effort", context: context)
-        case .fixture:
-            EmptyView()
-        }
-    }
-
-    @ViewBuilder
-    private func providerAdvancedRows(for provider: ChatProvider, _ context: SettingsEditContext) -> some View {
-        switch provider {
-        case .claude:
-            SettingSwitchRow(.agentClaudeInteractiveApprovals, title: "Interactive Approvals", context: context)
-            SettingTextRow(.agentClaudeBinary, title: "Binary", monospaced: true, context: context)
-            idleTimeoutRow(.agentClaudeIdleTimeoutMinutes, context)
-        case .codex:
-            SettingTextRow(.agentCodexProfile, title: "Config Profile", monospaced: true, context: context)
-            SettingTextRow(.agentCodexBinary, title: "Binary", monospaced: true, context: context)
-            idleTimeoutRow(.agentCodexIdleTimeoutMinutes, context)
-        case .antigravity:
-            SettingTextRow(.agentAntigravityBinary, title: "Binary", monospaced: true, context: context)
-            idleTimeoutRow(.agentAntigravityIdleTimeoutMinutes, context)
-        case .fixture:
-            EmptyView()
-        }
-    }
-
-    private func idleTimeoutRow(_ key: SettingKey<Int>, _ context: SettingsEditContext) -> some View {
-        SettingNumberRow(key, title: "Idle Timeout", unit: ("minute", "minutes"), step: 5, names: [0: "Off"], context: context)
     }
 
     // MARK: - Voice
@@ -683,51 +580,6 @@ private struct SettingsContent: View {
                 SettingNumberRow(.agentVoiceSilenceSeconds, unit: "s", step: 0.2, context: context)
             }
             .disabled(!voiceEnabled)
-        }
-    }
-}
-
-/// A provider's model setting (`agent.claude.model`, …) as a picker over every model its CLI last
-/// reported, so nobody has to know model IDs. A value the catalog doesn't list (set in
-/// settings.json) still shows as its own row.
-private struct SettingModelPickerRow: View {
-    let provider: ChatProvider
-    let window: WorkspaceWindowModel
-    let context: SettingsEditContext
-    @ObservedObject private var store = AgentModelStore.shared
-
-    var body: some View {
-        if let key = provider.descriptor.modelSettingKey {
-            SettingRow(key.rawValue, title: "Model",
-                       caption: "Models your \(provider.shortName) CLI last reported. Change it per chat in the composer.",
-                       context: context) { _, title in
-                let stored = context.shown.string(for: key).trimmingCharacters(in: .whitespaces)
-                let current = stored.isEmpty ? AgentModelOption.defaultValue : stored
-                let options = store.models(for: provider)
-                Picker(title, selection: Binding(
-                    get: { current },
-                    set: { context.set(.string($0 == AgentModelOption.defaultValue ? "" : $0), forKey: key.rawValue) }
-                )) {
-                    if !options.contains(where: { $0.value == AgentModelOption.defaultValue }) {
-                        Text("CLI Default").tag(AgentModelOption.defaultValue)
-                    }
-                    ForEach(options) { option in
-                        Text(option.displayName).tag(option.value)
-                    }
-                    if !options.contains(where: { $0.value == current }), current != AgentModelOption.defaultValue {
-                        Text(current).tag(current)
-                    }
-                }
-                .labelsHidden()
-                .fixedSize()
-            }
-            .task(id: provider) {
-                if provider == .codex {
-                    await store.refreshCodexCatalog(codexHome: window.agentProfile?.configFolder(for: .codex))
-                } else {
-                    await store.refreshCatalogAfterUpdate(of: provider, using: window)
-                }
-            }
         }
     }
 }

@@ -1,4 +1,5 @@
 import EditorCore
+import PreWorkspaceUI
 import SwiftUI
 
 private extension TerminalHistory {

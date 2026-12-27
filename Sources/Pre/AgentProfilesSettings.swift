@@ -1,5 +1,6 @@
 import AppKit
 import EditorCore
+import PreWorkspaceUI
 import PreCore
 import PreHostClient
 import PreHostUI

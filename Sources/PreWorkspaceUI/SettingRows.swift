@@ -276,12 +276,15 @@ public struct SettingNumberRow: View {
 public struct SettingTextRow: View {
     let key: SettingKey<String>
     var title: String?
+    var caption: String?
     var monospaced: Bool
     let context: SettingsEditContext
 
-    public init(_ key: SettingKey<String>, title: String? = nil, monospaced: Bool = false, context: SettingsEditContext) {
+    public init(_ key: SettingKey<String>, title: String? = nil, caption: String? = nil, monospaced: Bool = false,
+                context: SettingsEditContext) {
         self.key = key
         self.title = title
+        self.caption = caption
         self.monospaced = monospaced
         self.context = context
     }
@@ -339,7 +342,7 @@ private struct SettingTextField: View {
         let key = row.key.rawValue
         let context = row.context
         let current = context.shown.string(for: row.key)
-        SettingRow(key, title: row.title, context: context, onReset: { draft.cancel() }) { descriptor, title in
+        SettingRow(key, title: row.title, caption: row.caption, context: context, onReset: { draft.cancel() }) { descriptor, title in
             TextField(title, text: $draft.text, prompt: Text(descriptor.placeholder ?? ""))
                 .font(row.monospaced ? .system(.body, design: .monospaced) : .body)
                 .labelsHidden()

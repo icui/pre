@@ -139,13 +139,15 @@ public struct MarkdownBlockView: View {
 
     let block: ChatMarkdownBlock
     let index: Int
+    let bordersTables: Bool
     let highlight: Highlight
 
     /// `highlight` gets the text to show, its find target and, for a chunk of a long code block,
-    /// the chunk's UTF-16 range within the whole block.
-    public init(block: ChatMarkdownBlock, index: Int, highlight: @escaping Highlight = { text, _, _ in text }) {
+    /// the chunk's UTF-16 range within the whole block. Turn `bordersTables` off inside a card that has its own border.
+    public init(block: ChatMarkdownBlock, index: Int, bordersTables: Bool = true, highlight: @escaping Highlight = { text, _, _ in text }) {
         self.block = block
         self.index = index
+        self.bordersTables = bordersTables
         self.highlight = highlight
     }
 
@@ -214,7 +216,7 @@ public struct MarkdownBlockView: View {
             }
             .padding(10)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 8).strokeBorder(.separator))
+            .background { if bordersTables { RoundedRectangle(cornerRadius: 8).strokeBorder(.separator) } }
         case let .code(text):
             let chunks = MarkdownCodeChunks.chunks(for: text)
             ScrollView(.horizontal, showsIndicators: true) {

@@ -59,14 +59,15 @@ final class IPadModel: ObservableObject {
             if oldValue.shownEntries.contains(SmartEntry.settingsID), !area.shownEntries.contains(SmartEntry.settingsID) {
                 settingsNavigation.reset()
             }
+            if oldValue.shownEntries != area.shownEntries { noteChatActivity() }
         }
     }
     /// Files, folders and utilities opened in this project, most recent first: the sidebar's
     /// dynamic entries.
     @Published var recent = RecentFiles() { didSet { saveLayout() } }
-    @Published private(set) var settings: ResolvedSettings
+    @Published private(set) var settings: ResolvedSettings { didSet { noteChatActivity() } }
     @Published var showingCommands = false
-    let settingsNavigation = SettingsNavigation()
+    let settingsNavigation = AgentSettingsNavigation()
     @Published var isAddingHost = false
     /// Add Host was opened from the run location menu, so this project then runs on the new host.
     var isAddingRunHost = false
@@ -144,8 +145,15 @@ final class IPadModel: ObservableObject {
     var taskRunner: IPadTaskRunner? = FixtureTaskRunner.requested()
 
     // MARK: Host chats (IPadChats.swift)
-    @Published var chats = ChatSessions()
+    @Published var chats = ChatSessions() { didSet { noteChatActivity() } }
     @Published var chatText: [String: String] = [:]
+    /// A chat with a running reply being closed or finished, while Pre asks whether to stop it.
+    @Published var closingChat: ClosingChat?
+    /// A file on a host that a reply linked, when this iPad has no copy or a different one.
+    @Published var hostFileQuestion: HostFileQuestion?
+    var chatArchiveTracker = ChatAutoArchiveTracker()
+    /// The pending auto-archive check: soon after a change, then when the next chat is due.
+    var chatArchiveCheck: Task<Void, Never>?
     @Published var chatBindings = HostAgentProfileBindings.load()
     @Published var chatProfiles: [UUID: [HostAgentProfile]] = [:]
     @Published var loadingHostChanges: Set<String> = []
@@ -454,6 +462,13 @@ final class IPadModel: ObservableObject {
         if !area.shownEntries.contains(SmartEntry.settingsID) || area.popup.map({ $0.entry != SmartEntry.settingsID }) == true {
             perform(.settings)
         }
+    }
+
+    /// Opens Settings › Agents at a setting's row.
+    func showAgentSetting(_ key: String) {
+        showSettings(.agents)
+        settingsNavigation.revealAgentSetting(key)
+        settingsNavigation.highlight(key, in: .agents)
     }
 
     /// Asks for a host for this project to run on. Settings › Hosts opens once it's added,
@@ -839,7 +854,9 @@ final class IPadModel: ObservableObject {
         }
         record(entry, unhide: unhide)
         if !area.popups.isEmpty, area.popup?.entry != entry.id {
+            let dismissed = area.popups.map(\.entry).filter { $0 != entry.id }
             area.closeAllPopups()
+            removeEmptyChats(dismissed)
             popupMotion.clearAll()
         }
         if let edge, let focused = area.layout.focusedPane {
@@ -917,18 +934,23 @@ final class IPadModel: ObservableObject {
             terminals.remove(dismissedID)
         }
         let row = popupMotion.topPopup.flatMap { sidebarFrame($0.entry.id) }
+        if let dismissedID { removeEmptyChats([dismissedID]) }
         popupMotion.dismissTop(reduceMotion: reduceMotion, rowFrame: row)
     }
 
     func popToPopup(id: UUID) {
         guard let target = popupMotion.popups.first(where: { $0.id == id && !$0.isDismissing }) else { return }
+        let shown = area.popups.map(\.entry)
         area.popPopups(to: target.entry.id)
+        removeEmptyChats(shown)
         popupMotion.popTo(id: id, reduceMotion: reduceMotion)
     }
 
     func expandPopup() {
         withAnimation(reduceMotion ? nil : Motion.spring) {
+            let shown = area.popups.map(\.entry)
             area.expandPopup()
+            removeEmptyChats(shown)
             popupMotion.clearAll()
         }
     }
@@ -939,6 +961,8 @@ final class IPadModel: ObservableObject {
         let frame = popupMotion.paneFrames[entryID]
         dismissedSlots[pane] = DismissedSlotEntry(entryID: entryID, wasMinimized: true)
         area.close(pane)
+        // An empty chat has no row to shrink into.
+        if removeEmptyChats([entryID]) { return }
         if let entry, let frame {
             popupMotion.minimizePane(entry: entry, paneFrame: frame, reduceMotion: reduceMotion)
         }
@@ -998,7 +1022,9 @@ final class IPadModel: ObservableObject {
         }
         record(entry)
         if !area.popups.isEmpty {
+            let dismissed = area.popups.map(\.entry).filter { $0 != entry.id }
             area.closeAllPopups()
+            removeEmptyChats(dismissed)
             popupMotion.clearAll()
         }
         area.open(entry, provisional: false)
@@ -1046,19 +1072,18 @@ final class IPadModel: ObservableObject {
     }
 
     /// Takes an entry out of the sidebar and the main area (a row's Close).
-    /// A running task, busy terminal or file with unsaved edits asks first.
+    /// A running task or chat, busy terminal or file with unsaved edits asks first.
     func closeEntry(_ id: SmartEntry.ID, confirmed: Bool = false) {
         // A past chat is only hidden, below; its transcript stays.
         if let chat = chats.session(id), !chat.isFinished {
-            guard !chat.isRunning, chat.queue.isEmpty else { message = "Stop the chat before closing it."; return }
-            removeFromLayout(id)
-            if chat.isEmptyForFinish && (chatText[id] ?? "").isEmpty {
-                chats.remove(id)
-                chatText[id] = nil
-            } else {
-                chats.finish(id)
+            guard confirmed || !chat.isRunning else {
+                closingChat = ClosingChat(id: id, title: chat.title, keepsPane: false)
+                return
             }
-            saveChats()
+            withAnimation(reduceMotion ? nil : Motion.spring) {
+                removeFromLayout(id)
+                finishChat(id)
+            }
             return
         }
         if terminals.session(id) != nil { return closeHostTerminal(id) }

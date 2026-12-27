@@ -76,6 +76,8 @@ struct RootView: View {
         }
         .modifier(IPadTaskPromptModifier())
         .modifier(IPadCloseUnsavedModifier())
+        .modifier(IPadCloseChatModifier())
+        .modifier(IPadHostFileModifier())
         .sheet(isPresented: $model.isCloning) {
             CloneRepositoryView { _ in }
         }
@@ -99,6 +101,8 @@ struct RootView: View {
             // Back in the foreground: retry a host connection now instead of after its backoff.
             if phase == .active { hosts.noteWake() }
             if phase == .active { model.resumeHostTerminals() }
+            // The auto-archive timer doesn't run in the background.
+            if phase == .active { model.noteChatActivity() }
             // Another window can take focus while this scene remains visible on iPad.
             if phase != .active { model.saveChats(includeDrafts: true) }
             if phase == .background { model.suspendHostTerminals() }
@@ -255,14 +259,15 @@ private struct SidebarEntryRow: View {
                     EmptyView()
                 case .confirm(let title):
                     if model.chats.session(entry.id) != nil {
-                        Button(title, systemImage: "stop.fill") { model.stopChat(entry.id) }
+                        // The swipe has already confirmed: it stops the reply and closes the chat.
+                        Button(title, systemImage: "stop.fill") { model.closeEntry(entry.id, confirmed: true) }
                     } else {
                         Button(title, systemImage: decorated.isPersistent && title == "Hide" ? "eye.slash" : "xmark") {
                             model.closeEntry(entry.id)
                         }
                     }
                 case nil:
-                    Button(closeTitle(decorated), systemImage: closeSymbol) { model.closeEntry(entry.id) }
+                    Button(ContextMenuLabels.sidebarCloseTitle(for: decorated), systemImage: "xmark") { model.closeEntry(entry.id) }
                 }
                 pinAction(decorated).tint(.orange)
             }
@@ -320,12 +325,20 @@ private struct SidebarEntryRow: View {
                 }
             }
 
+            if let chat = model.chats.session(entry.id), !chat.isFinished {
+                Divider()
+                if chat.isRunning {
+                    Button("Stop", systemImage: "stop.fill") { model.stopChat(entry.id) }
+                }
+                Button("Finish Chat", systemImage: "checkmark") { model.confirmFinishChat(entry.id) }
+            }
+
             if entry.id == SmartEntry.terminalLauncherID {
                 Divider()
                 Menu("Run On", systemImage: "server.rack") {
                     IPadRunLocationMenu(isHeaded: false)
                 }
-                Button("New Terminal…", systemImage: "terminal") {
+                Button("New Terminal with Options…", systemImage: "terminal") {
                     model.showTerminalOptions()
                 }
             }
@@ -345,6 +358,8 @@ private struct SidebarEntryRow: View {
             }
 
             if entry.kind == .file, let url = entry.url {
+                Divider()
+                IPadAddToContextButton(url: url)
                 Divider()
                 if model.canMutateFileItem(url) {
                     Button(EditorCommand.renameFile.descriptor.title, systemImage: "pencil") {
@@ -393,26 +408,13 @@ private struct SidebarEntryRow: View {
             if decorated.isPersistent, model.workspace != nil {
                 Button(ContextMenuLabels.editPinnedEntries, systemImage: "list.bullet") { model.showPinnedEntrySettings() }
             }
-            if let chat = model.chats.session(entry.id), chat.isRunning {
-                Button("Stop", systemImage: "stop.fill") { model.stopChat(entry.id) }
-            }
             if canClose {
-                Button(closeTitle(decorated), systemImage: closeSymbol, role: .destructive) {
+                Button(ContextMenuLabels.sidebarCloseTitle(for: decorated), systemImage: "xmark", role: .destructive) {
                     model.closeEntry(entry.id)
                 }
             }
         }
     }
-
-    private func closeTitle(_ decorated: SmartEntry) -> String {
-        isActiveChat ? "Finish Chat" : ContextMenuLabels.sidebarCloseTitle(for: decorated)
-    }
-
-    private var closeSymbol: String {
-        isActiveChat ? "checkmark" : "xmark"
-    }
-
-    private var isActiveChat: Bool { model.chats.session(entry.id)?.isFinished == false }
 
     /// A button beside the row's own, over its trailing edge: Run or Stop on a workspace task, and a changed
     /// file's Git status, which opens its changes.
@@ -449,6 +451,30 @@ private struct SidebarEntryRow: View {
         Button(ContextMenuLabels.sidebarPinTitle(isPersistent: entry.isPersistent),
                systemImage: ContextMenuLabels.sidebarPinSymbol(isPersistent: entry.isPersistent)) {
             model.togglePin(entry)
+        }
+    }
+}
+
+/// Add to Context: pins the file's text to the chat in view. With several in view, or none, it asks which.
+private struct IPadAddToContextButton: View {
+    @EnvironmentObject private var model: IPadModel
+    let url: URL
+
+    var body: some View {
+        let shown = model.chats.active.filter { model.area.shownEntries.contains($0.id) }
+        let choices = shown.isEmpty ? model.chats.active : shown
+        if shown.count == 1, let chat = shown.first {
+            Button("Add to Context", systemImage: "paperclip") { model.addToContext(url, of: chat.id) }
+        } else if choices.isEmpty {
+            Button("Add to Context", systemImage: "paperclip") { model.newChat(with: url) }
+        } else {
+            Menu("Add to Context", systemImage: "paperclip") {
+                ForEach(choices, id: \.id) { chat in
+                    Button(chat.title) { model.addToContext(url, of: chat.id) }
+                }
+                Divider()
+                Button("New Chat") { model.newChat(with: url) }
+            }
         }
     }
 }

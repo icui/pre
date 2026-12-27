@@ -92,20 +92,10 @@ extension WorkspaceWindowModel {
         composer.focusRequest += 1
     }
 
-    var defaultChatProvider: ChatProvider {
-        let preferred = ChatProvider(rawValue: settings.string(for: .agentDefaultProvider))
-        guard let preferred, preferred.agentProvider != nil else { return .claude }
-        return preferred
-    }
-
-    var configuredCodexSandbox: CodexSandboxMode {
-        CodexSandboxMode(rawValue: settings.string(for: .agentCodexSandbox)) ?? .workspaceWrite
-    }
-
+    var defaultChatProvider: ChatProvider { settings.chatProvider }
+    var configuredCodexSandbox: CodexSandboxMode { settings.codexSandbox }
     /// Configured default permission level (`agent.permissionLevel`), defaulting to Ask.
-    var defaultPermissionLevel: AgentPermissionLevel {
-        AgentPermissionLevel(rawValue: settings.string(for: .agentPermissionLevel)) ?? .ask
-    }
+    var defaultPermissionLevel: AgentPermissionLevel { settings.chatPermission }
 
     /// `pre-mcp` in propose mode for a CLI chat, so the agent can read the plan and propose changes.
     /// For chats on this Mac; one on a host gets `pre-server mcp` instead (`startHostTurn`).
@@ -175,9 +165,7 @@ extension WorkspaceWindowModel {
     }
 
     /// Auto-archive timeout in seconds for idle minimized chats (nil when Off).
-    var chatAutoArchiveTimeout: TimeInterval? {
-        (ChatAutoArchiveDelay(rawValue: settings.string(for: .agentAutoArchiveMinimizedChats)) ?? .off).timeInterval
-    }
+    var chatAutoArchiveTimeout: TimeInterval? { settings.chatAutoArchiveTimeout }
 
     /// Reconciles idle minimized chats against the auto-archive setting, moves any due chats
     /// to past chats, and schedules a single timer for the next upcoming deadline.
@@ -1763,34 +1751,10 @@ struct ChatView: View {
         withAnimation(.snappy) { proxy.scrollTo("bottom", anchor: .bottom) }
     }
 
-    /// A round glass button floating over the end of the transcript. A dot marks new messages
-    /// (accent) or a request waiting for you (orange); the tooltip says which.
     private func jumpToLatestButton(_ session: ChatSession, _ proxy: ScrollViewProxy) -> some View {
-        let waiting = pendingPromptCount > 0
-        let hasNew = conversationCount > navigator.seenCount
-        let title = waiting ? "Jump to Latest – Waiting for You" : hasNew ? "Jump to Latest – New Messages" : "Jump to Latest"
-        return Button {
+        ChatJumpToLatestButton(isWaiting: pendingPromptCount > 0, hasNew: conversationCount > navigator.seenCount) {
             scrollToLatest(proxy)
-        } label: {
-            Image(systemName: "arrow.down")
-                .font(.system(size: 13, weight: .semibold))
-                .frame(width: 20, height: 20)
         }
-        .buttonStyle(.glass)
-        .buttonBorderShape(.circle)
-        .controlSize(.large)
-        .overlay(alignment: .topTrailing) {
-            if waiting || hasNew {
-                Circle()
-                    .fill(waiting ? Color.orange : Color.accentColor)
-                    .frame(width: 8, height: 8)
-                    .offset(x: 1, y: -1)
-                    .allowsHitTesting(false)
-            }
-        }
-        .help(title)
-        .accessibilityLabel(title)
-        .padding(.bottom, 12)
     }
 
     private func transcriptItems(_ session: ChatSession) -> [ChatTranscriptItem] {
@@ -3093,44 +3057,6 @@ private struct ChatMessageImages: View {
     }
 }
 
-private struct ChatSkillPill: View {
-    let name: String
-    var description: String? = nil
-    /// Set when only another provider's CLI can load this skill: dimmed and not sent.
-    var unavailableOwner: ChatProvider? = nil
-    var remove: (() -> Void)? = nil
-
-    var body: some View {
-        HStack(spacing: 0) {
-            HStack(spacing: 4) {
-                Image(systemName: "sparkles")
-                Text(name).lineLimit(1)
-            }
-            .padding(.leading, 8)
-            .padding(.trailing, remove == nil ? 8 : 4)
-            .padding(.vertical, 3)
-            .help(unavailableOwner.map { "Only available in \($0.displayName); not sent with this model" }
-                ?? (description?.isEmpty == false ? description! : "Skill: \(name)"))
-            .opacity(unavailableOwner == nil ? 1 : 0.45)
-            .strikethrough(unavailableOwner != nil)
-            if let remove {
-                Button(action: remove) {
-                    Image(systemName: "xmark.circle.fill")
-                        .padding(.trailing, 8)
-                        .padding(.vertical, 3)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(.paneSecondary)
-                .accessibilityLabel("Remove skill \(name)")
-                .help("Remove skill from this chat")
-            }
-        }
-        .font(.callout)
-        .background(Capsule().fill(Color.accentColor.opacity(0.12)))
-    }
-}
-
 /// An assistant reply: block Markdown, code and display equations. Runs of paragraphs,
 /// headings, list items and display equations share one text view so a selection can span
 /// them; tables, code and rules sit between those runs.
@@ -3207,20 +3133,7 @@ private struct ChatTableBlock: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                Text("Table").font(.caption).foregroundStyle(.paneSecondary)
-                Spacer()
-                Button {
-                    ChatTableCopy.copy(header: header, rows: rows)
-                } label: {
-                    Label("Copy", systemImage: "doc.on.doc")
-                }
-                .buttonStyle(.borderless)
-                .font(.caption)
-                .help("Copy Table")
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 5)
+            ChatBlockHeader("Table", copyHelp: "Copy Table") { ChatTableCopy.copy(header: header, rows: rows) }
             Divider()
             ScrollView(.horizontal) {
                 ChatTableText(header: header, rows: rows)
@@ -3271,21 +3184,10 @@ private struct ChatCodeBlock: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                Text(language ?? "code").font(.caption).foregroundStyle(.paneSecondary)
-                Spacer()
-                Button {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(code, forType: .string)
-                } label: {
-                    Label("Copy", systemImage: "doc.on.doc")
-                }
-                .buttonStyle(.borderless)
-                .font(.caption)
-                .help("Copy Code")
+            ChatBlockHeader(language ?? "code", copyHelp: "Copy Code") {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(code, forType: .string)
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 5)
             Divider()
             ScrollView(.horizontal) {
                 Text(styled)

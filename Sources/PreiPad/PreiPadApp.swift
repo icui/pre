@@ -151,12 +151,13 @@ enum SampleFixture {
 /// so one launch shows panes, a split and a popup without tapping. `-PreiPadLayout diff` shows
 /// `Changes.patch` as a diff in one pane, `diff-narrow` adds the project folder beside it,
 /// `blank` closes the right split to show the structured empty pane with Restore, and `palette`
-/// opens the floating command palette over a split.
+/// opens the floating command palette over a split. `agents` shows Settings › Agents, and `chat` a
+/// written chat with code, a table, a link and changed files.
 enum LayoutFixture {
     @MainActor
     static func applyIfRequested(to model: IPadModel) {
         let fixture = UserDefaults.standard.string(forKey: "PreiPadLayout")
-        guard ["split", "diff", "diff-narrow", "blank", "palette", "changes", "branch-diff"].contains(fixture ?? ""),
+        guard ["split", "diff", "diff-narrow", "blank", "palette", "changes", "branch-diff", "agents", "chat"].contains(fixture ?? ""),
               let root = model.workspace?.root, let main = model.mainEntry else { return }
         for pane in model.area.layout.slots.map(\.pane) { model.close(pane, collapseSlot: true) }
         if let pane = model.area.layout.slots.first?.pane { model.close(pane) }
@@ -167,6 +168,8 @@ enum LayoutFixture {
             if fixture == "diff-narrow" { model.open(main, splitting: .right) }
             return
         }
+        if fixture == "agents" { return model.showSettings(.agents) }
+        if fixture == "chat" { return showChat(model) }
         if fixture == "changes" { return model.open(.changes(count: 0)) }
         if fixture == "branch-diff" {
             let path = UserDefaults.standard.string(forKey: "PreiPadBranchFile") ?? "README.md"
@@ -183,6 +186,43 @@ enum LayoutFixture {
             return
         }
         model.perform(.userGuide)
+    }
+
+    @MainActor
+    private static func showChat(_ model: IPadModel) {
+        let chat = model.addChat()
+        let file = ChatAttachment(kind: .file, title: "App.swift", text: "struct App {}", path: "Sources/App.swift")
+        model.chats.update(chat.id) {
+            $0.messages = [
+                ChatMessage(role: .user, text: "Add a title to the app and compare the options.", attachments: [file], skills: ["plan"]),
+                ChatMessage(role: .assistant, text: """
+                The title is in [App.swift](Sources/App.swift). It uses `var` so a **preview** can change it:
+
+                ```swift
+                import SwiftUI
+
+                struct App {
+                    // Shown in the title bar.
+                    var title = "Sample"
+                    let limit: Int = 42
+                }
+                ```
+
+                | Option | Changes at run time |
+                | --- | --- |
+                | `let` | No |
+                | `var` | Yes |
+
+                > Use `let` if nothing changes it.
+
+                The area is $$A = \\pi r^2$$
+                """)
+            ]
+            $0.pinnedContext = [PinnedChatContext(attachment: file, source: nil)]
+            $0.addReview(changes: [RunFileChange(path: "Sources/App.swift", kind: .modified, before: .text("struct App {}\n"),
+                                                 after: .text("struct App {\n    var title = \"Sample\"\n}\n"), isReported: true)])
+        }
+        if let chat = model.chats.session(chat.id) { model.open(chat.entry) }
     }
 }
 #else

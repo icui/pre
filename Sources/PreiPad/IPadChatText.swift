@@ -22,12 +22,27 @@ struct IPadChatReply: View {
                     }
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.leading, CGFloat(max(quoteDepth - 1, 0)) * 12)
-                case .block(.code(let code)):
-                    ScrollView(.horizontal) { IPadChatText(content: .code(code)).padding(10) }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(.quaternary, in: RoundedRectangle(cornerRadius: 6))
+                case let .code(language, code):
+                    VStack(alignment: .leading, spacing: 0) {
+                        ChatBlockHeader(language ?? "code", copyHelp: "Copy Code") { UIPasteboard.general.string = code }
+                        Divider()
+                        ScrollView(.horizontal) { IPadChatText(content: .code(code, language: language)).padding(10) }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .chatCardSurface()
                 case .block(let block):
-                    MarkdownBlockView(block: block, index: index).popupSafeTextSelection()
+                    if case let .table(header, rows) = block {
+                        VStack(alignment: .leading, spacing: 0) {
+                            ChatBlockHeader("Table", copyHelp: "Copy Table") {
+                                UIPasteboard.general.string = ChatMarkdownBlock.markdownTable(header: header, rows: rows)
+                            }
+                            Divider()
+                            MarkdownBlockView(block: block, index: index, bordersTables: false).popupSafeTextSelection()
+                        }
+                        .background(RoundedRectangle(cornerRadius: 8).strokeBorder(.separator))
+                    } else {
+                        MarkdownBlockView(block: block, index: index).popupSafeTextSelection()
+                    }
                 }
             }
         }
@@ -35,18 +50,31 @@ struct IPadChatReply: View {
 
     private enum Part {
         case prose([ChatMarkdownBlock], quoteDepth: Int)
+        case code(language: String?, String)
         case block(ChatMarkdownBlock)
     }
 
     private static func parts(_ text: String) -> [Part] {
         var parts: [Part] = []
-        for block in ChatMarkdownBlock.parse(text) {
+        let blocks = ChatSegment.parse(text).flatMap { segment -> [Part] in
+            switch segment {
+            case .prose(let text): ChatMarkdownBlock.parse(text).map(Part.block)
+            case let .code(language, code): [.code(language: language, code)]
+            // Equations aren't typeset on iPad; they show as text.
+            case .math(let latex): ChatMarkdownBlock.parse("$$\(latex)$$").map(Part.block)
+            }
+        }
+        for part in blocks {
+            guard case .block(let block) = part else { parts.append(part); continue }
             let depth: Int
             switch block {
             case .paragraph(_, let quoteDepth): depth = quoteDepth
             case .listItem(_, _, _, _, let quoteDepth): depth = quoteDepth
             case .heading: depth = 0
-            case .table, .code, .rule:
+            case .code(let code):
+                parts.append(.code(language: nil, code))
+                continue
+            case .table, .rule:
                 parts.append(.block(block))
                 continue
             }
@@ -65,7 +93,7 @@ struct IPadChatReply: View {
 struct IPadChatText: UIViewRepresentable {
     enum Content: Equatable {
         case plain(String)
-        case code(String)
+        case code(String, language: String?)
         case prose([ChatMarkdownBlock])
     }
 
@@ -77,11 +105,20 @@ struct IPadChatText: UIViewRepresentable {
         let size: DynamicTypeSize
     }
 
-    final class Coordinator { var shown: Shown? }
+    final class Coordinator: NSObject, UITextViewDelegate {
+        var shown: Shown?
+        var openURL: OpenURLAction?
+
+        func textView(_ textView: UITextView, primaryActionFor textItem: UITextItem, defaultAction: UIAction) -> UIAction? {
+            guard case .link(let url) = textItem.content, let openURL else { return defaultAction }
+            return UIAction { _ in openURL(url) }
+        }
+    }
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeUIView(context: Context) -> UITextView {
         let view = UITextView()
+        view.delegate = context.coordinator
         view.isEditable = false
         view.isScrollEnabled = false
         view.backgroundColor = .clear
@@ -92,6 +129,7 @@ struct IPadChatText: UIViewRepresentable {
     }
 
     func updateUIView(_ view: UITextView, context: Context) {
+        context.coordinator.openURL = context.environment.openURL
         view.isSelectable = !context.environment.isOccludedByPopup
         // The shared transcript shows notices and tool calls as secondary callouts.
         let shown = Shown(content: content, isCallout: context.environment.font == .callout,
@@ -120,13 +158,33 @@ struct IPadChatText: UIViewRepresentable {
                 .font: shown.isCallout ? UIFont.preferredFont(forTextStyle: .callout) : body,
                 .foregroundColor: shown.isCallout ? UIColor.paneSecondaryLabel : .paneLabel,
             ])
-        case .code(let text):
-            return NSAttributedString(string: text, attributes: [
+        case let .code(text, language):
+            let code = NSMutableAttributedString(string: text, attributes: [
                 .font: UIFont.monospacedSystemFont(ofSize: body.pointSize, weight: .regular),
                 .foregroundColor: UIColor.paneLabel,
             ])
+            // Colored as the Mac's default theme does when the fence names a known language.
+            let name = language?.split(whereSeparator: \.isWhitespace).first.map(String.init) ?? ""
+            let registry = SyntaxRegistry.builtIn
+            registry.named(name)?.enumerate(text, in: registry) { kind, range in
+                if let color = color(kind) { code.addAttribute(.foregroundColor, value: color, range: range) }
+            }
+            return code
         case .prose(let blocks):
             return prose(blocks, body: body)
+        }
+    }
+
+    private static func color(_ kind: SyntaxKind) -> UIColor? {
+        switch kind.root {
+        case .comment: .paneSecondaryLabel
+        case .string, .diffDeleted: .systemRed
+        case .keyword: .systemPurple
+        case .number: .systemBlue
+        case .type: .systemTeal
+        case .attribute: .systemOrange
+        case .diffInserted: .systemGreen
+        default: nil
         }
     }
 

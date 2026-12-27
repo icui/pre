@@ -11,6 +11,11 @@ struct IPadChat: View {
     @State private var expanded: Set<UUID> = []
     @State private var choosingModel = false
     @State private var choosingProfile = false
+    /// The transcript stays at its end as output arrives, until the person scrolls up.
+    @State private var isFollowing = true
+    @State private var isScrolling = false
+    /// Messages there were when the person scrolled up.
+    @State private var seenCount = 0
 
     private static let rowHeight: CGFloat = 34
 
@@ -18,52 +23,7 @@ struct IPadChat: View {
         if let session = model.chats.session(id) {
             let host = model.chatHost(session)
             VStack(spacing: 0) {
-                ScrollViewReader { proxy in
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 14) {
-                            if session.messages.isEmpty {
-                                emptyState(session, host: host)
-                            }
-                            chatTranscript(session, expanded: $expanded) { IPadChatText(content: .plain($0)) } reply: {
-                                IPadChatReply(text: $0)
-                            } images: { _ in EmptyView() } attachments: { message in
-                                messageAttachments(message)
-                            } after: { item in
-                                itemReviews(item, in: session)
-                            }
-                            if session.isRunning { status(hostName: host?.name ?? session.place?.host.displayName ?? "the host", session: session) }
-                            if session.run.lastFailure?.kind == .missingLogin, !session.isRunning, let host {
-                                HStack(spacing: 8) {
-                                    Label("\(session.provider.displayName) can’t sign in on \(host.name)",
-                                          systemImage: "person.crop.circle.badge.exclamationmark")
-                                    Spacer()
-                                    Button("Open Terminal") { model.newHostTerminal(on: host) }
-                                }
-                                .font(.callout)
-                                .padding(10)
-                                .chatCardSurface()
-                            }
-                            chatPrompts(session, approve: { model.answer(id, $0, $1) }) { request, response in
-                                guard model.remoteChats[id]?.run.connection != nil,
-                                      model.chatControls[id]?.answerUserInput(request.id, response) == true else { return }
-                                model.chats.update(id) { $0.apply(.userInputResolved(id: request.id)) }
-                                model.saveChats()
-                            }
-                            .disabled(model.remoteChats[id]?.run.connection == nil)
-                            chatQueue(session, sendNow: { model.advanceChat(id, force: true) }, cancel: { model.stopChat(id) })
-                            if model.loadingHostChanges.contains(id) {
-                                ChatWorkingLabel(text: "Loading changed files…")
-                            }
-                            Color.clear.frame(height: 1).id("bottom")
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(16)
-                    }
-                    .onChange(of: session.messages.last?.text.count, initial: true) { proxy.scrollTo("bottom", anchor: .bottom) }
-                    .onChange(of: session.run.pendingApprovals.count + session.run.pendingUserInputs.count + session.queue.count + session.reviews.count) {
-                        proxy.scrollTo("bottom", anchor: .bottom)
-                    }
-                }
+                transcript(session, host: host)
                 Divider()
                 if let host {
                     composer(session, host)
@@ -85,15 +45,124 @@ struct IPadChat: View {
         }
     }
 
-    @ViewBuilder
-    private func messageAttachments(_ message: ChatMessage) -> some View {
-        if !message.attachments.isEmpty {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) {
-                    ForEach(message.attachments) {
-                        ChatCompactAttachmentPill(attachment: $0)
+    private func transcript(_ session: ChatSession, host: ExecutionHostProfile?) -> some View {
+        ScrollViewReader { proxy in
+            following(session, proxy, ScrollView {
+                transcriptContent(session, host: host)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(16)
+            })
+            .overlay(alignment: .bottom) {
+                if !isFollowing {
+                    ChatJumpToLatestButton(isWaiting: !session.run.pendingApprovals.isEmpty || !session.run.pendingUserInputs.isEmpty,
+                                           hasNew: conversationCount(session) > seenCount) {
+                        isFollowing = true
+                        withAnimation(.snappy) { proxy.scrollTo("bottom", anchor: .bottom) }
                     }
                 }
+            }
+            .environment(\.openURL, OpenURLAction { model.openChatLink($0, in: id) ? .handled : .systemAction })
+        }
+    }
+
+    private func transcriptContent(_ session: ChatSession, host: ExecutionHostProfile?) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            if session.messages.isEmpty {
+                emptyState(session, host: host)
+            }
+            chatTranscript(session, expanded: $expanded) { IPadChatText(content: .plain($0)) } reply: {
+                IPadChatReply(text: $0)
+            } images: { _ in EmptyView() } attachments: { message in
+                messageAttachments(message)
+            } after: { item in
+                itemReviews(item, in: session)
+            }
+            if session.isRunning { status(hostName: host?.name ?? session.place?.host.displayName ?? "the host", session: session) }
+            if session.run.lastFailure?.kind == .missingLogin, !session.isRunning, let host {
+                HStack(spacing: 8) {
+                    Label("\(session.provider.displayName) can’t sign in on \(host.name)",
+                          systemImage: "person.crop.circle.badge.exclamationmark")
+                    Spacer()
+                    Button("Open Terminal") { model.newHostTerminal(on: host) }
+                }
+                .font(.callout)
+                .padding(10)
+                .chatCardSurface()
+            }
+            chatPrompts(session, approve: { model.answer(id, $0, $1) }) { request, response in
+                guard model.remoteChats[id]?.run.connection != nil,
+                      model.chatControls[id]?.answerUserInput(request.id, response) == true else { return }
+                model.chats.update(id) { $0.apply(.userInputResolved(id: request.id)) }
+                model.saveChats()
+            }
+            .disabled(model.remoteChats[id]?.run.connection == nil)
+            chatQueue(session, sendNow: { model.advanceChat(id, force: true) }, cancel: { model.stopChat(id) })
+            if model.loadingHostChanges.contains(id) {
+                ChatWorkingLabel(text: "Loading changed files…")
+            }
+            Color.clear.frame(height: 1).id("bottom")
+        }
+    }
+
+    /// Keeps the end in view as output arrives, unless the person has scrolled up.
+    private func following(_ session: ChatSession, _ proxy: ScrollViewProxy, _ transcript: some View) -> some View {
+        let updates = session.run.pendingApprovals.count + session.run.pendingUserInputs.count + session.queue.count + session.reviews.count
+        return transcript
+            .onChange(of: session.messages.last?.text.count, initial: true) { followOutput(proxy) }
+            .onChange(of: updates) {
+                followOutput(proxy)
+            }
+            // Sending returns to the end.
+            .onChange(of: session.turnCount) {
+                isFollowing = true
+                proxy.scrollTo("bottom", anchor: .bottom)
+            }
+            .onScrollGeometryChange(for: ScrollMetrics.self) { geometry in
+                ScrollMetrics(offset: geometry.contentOffset.y, toBottom: geometry.contentSize.height - geometry.visibleRect.maxY)
+            } action: { old, new in
+                // As on the Mac: growing content leaves the offset alone, so only the person moves it back.
+                let movedUp = new.offset < old.offset - 1 && new.toBottom > 1
+                if movedUp, isScrolling {
+                    if isFollowing { seenCount = conversationCount(session) }
+                    isFollowing = false
+                } else if new.toBottom < 24 {
+                    isFollowing = true
+                }
+            }
+            .onScrollPhaseChange { _, phase in
+                isScrolling = phase == .interacting || phase == .decelerating || phase == .tracking
+            }
+    }
+
+    private struct ScrollMetrics: Equatable {
+        var offset: CGFloat
+        var toBottom: CGFloat
+    }
+
+    private func conversationCount(_ session: ChatSession) -> Int { session.messages.count { $0.role.isConversation } }
+
+    private func followOutput(_ proxy: ScrollViewProxy) {
+        // A programmatic scroll mid-gesture would cut the gesture off.
+        if isFollowing, !isScrolling { proxy.scrollTo("bottom", anchor: .bottom) }
+    }
+
+    @ViewBuilder
+    private func messageAttachments(_ message: ChatMessage) -> some View {
+        if !message.skills.isEmpty || !message.attachments.isEmpty || message.helpTopic != nil {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(message.skills, id: \.self) { ChatSkillPill(name: $0) }
+                    ForEach(message.attachments) { attachment in
+                        ChatCompactAttachmentPill(attachment: attachment)
+                            .contextMenu {
+                                Button("Use Again", systemImage: "pin") { model.pin(attachment, to: id) }
+                            }
+                    }
+                    if let topic = message.helpTopic {
+                        ChatCompactAttachmentPill(attachment: ChatAttachment(kind: .helpTopic, title: "Help: " + topic, text: ""))
+                    }
+                }
+                .foregroundStyle(.paneSecondary)
             }
             .defaultScrollAnchor(.trailing)
         }
@@ -114,8 +183,8 @@ struct IPadChat: View {
             ChatEmptyStateHeader(
                 provider: session.provider,
                 permission: session.permission,
-                interactiveApprovals: true,
-                codexSandbox: .workspaceWrite,
+                interactiveApprovals: model.settings.bool(for: .agentClaudeInteractiveApprovals),
+                codexSandbox: model.settings.codexSandbox,
                 hostName: host?.name ?? session.place?.host.displayName
             )
             if let hostName = host?.name ?? session.place?.host.displayName {
@@ -130,7 +199,11 @@ struct IPadChat: View {
     private func status(hostName: String, session: ChatSession) -> some View {
         switch model.remoteChats[id]?.run.state {
         case nil where model.remoteChats[id] == nil:
-            ChatWorkingLabel(text: "Sending to \(hostName)…")
+            if let sync = model.hostSync, let hostID = session.place?.host.hostID {
+                HostSendingLabel(sync: sync, hostID: hostID, hostName: hostName)
+            } else {
+                ChatWorkingLabel(text: "Sending to \(hostName)…")
+            }
         case .connecting, .waiting:
             ChatWorkingLabel(text: "Reconnecting to \(hostName)… The reply goes on there.")
         case .stopped(let problem):
@@ -158,7 +231,7 @@ struct IPadChat: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
                         ForEach(session.pinnedContext) { pin in
-                            ChatCompactAttachmentPill(attachment: pin.attachment) {
+                            ChatCompactAttachmentPill(attachment: pin.attachment, isPinned: true) {
                                 update { $0.pinnedContext.removeAll { $0.id == pin.id } }
                             }
                         }
@@ -172,7 +245,7 @@ struct IPadChat: View {
                 }
                 .overlay(alignment: .topLeading) {
                     if (model.chatText[id] ?? "").isEmpty {
-                        Text(ChatComposerPrompt.text(isRunning: session.isRunning, hostName: host.name))
+                        Text(ChatComposerPrompt.text(isRunning: session.isRunning, willSteer: model.willSteerChat(session), hostName: host.name))
                             .lineLimit(1)
                             .foregroundStyle(.paneTertiary).allowsHitTesting(false).accessibilityHidden(true)
                     }
@@ -199,10 +272,7 @@ struct IPadChat: View {
                         Button(path) {
                             let file = ChatAttachment(kind: .file, title: url.lastPathComponent,
                                 text: ChatAttachment.bounded(buffer.text), path: path)
-                            update {
-                                $0.pinnedContext.removeAll { $0.attachment.path == path }
-                                $0.pinnedContext.append(PinnedChatContext(attachment: file, source: nil))
-                            }
+                            model.pin(file, to: id)
                         }
                     }
                 }
@@ -281,7 +351,7 @@ struct IPadChat: View {
             ChatPermissionMenu(
                 permission: session.permission,
                 provider: session.provider,
-                codexSandbox: .workspaceWrite,
+                codexSandbox: model.settings.codexSandbox,
                 onSelect: { level in
                     update {
                         if $0.permission != level {
@@ -289,7 +359,8 @@ struct IPadChat: View {
                             $0.sessionGrants.removeAll()
                         }
                     }
-                }
+                },
+                onOpenSettings: { model.showAgentSetting(SettingKey<String>.agentPermissionLevel.rawValue) }
             )
         }
     }
@@ -303,6 +374,7 @@ struct IPadChat: View {
                     Image(systemName: "stop.circle.fill").font(.title2)
                 }
                 .buttonStyle(.plain)
+                .keyboardShortcut(".", modifiers: .command)
                 .accessibilityLabel("Stop")
             }
             Button {
@@ -313,7 +385,7 @@ struct IPadChat: View {
             .buttonStyle(.plain)
             .foregroundStyle(.tint)
             .disabled((model.chatText[id] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            .accessibilityLabel(session.isRunning ? "Queue follow-up" : "Send")
+            .accessibilityLabel(session.isRunning ? (model.willSteerChat(session) ? "Add to the reply" : "Queue follow-up") : "Send")
         }
     }
 
@@ -321,6 +393,15 @@ struct IPadChat: View {
         model.chats.update(id, change)
         model.saveChats()
     }
+}
+
+/// What sending a message is doing: syncing files, then starting the reply.
+private struct HostSendingLabel: View {
+    @ObservedObject var sync: HostSync
+    let hostID: UUID
+    let hostName: String
+
+    var body: some View { ChatWorkingLabel(text: sync.activity[hostID] ?? "Sending to \(hostName)…") }
 }
 
 private struct HostProfilePicker: View {

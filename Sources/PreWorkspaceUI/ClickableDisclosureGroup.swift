@@ -3,12 +3,12 @@ import SwiftUI
 /// A `DisclosureGroup` whose whole label row toggles it. On macOS the stock control
 /// only responds to clicks on its small chevron, which makes rows such as
 /// Settings › Agents › Advanced hard to hit.
-struct ClickableDisclosureGroup<Label: View, Content: View>: View {
+public struct ClickableDisclosureGroup<Label: View, Content: View>: View {
     @Binding var isExpanded: Bool
     @ViewBuilder var content: () -> Content
     @ViewBuilder var label: () -> Label
 
-    init(isExpanded: Binding<Bool>,
+    public init(isExpanded: Binding<Bool>,
          @ViewBuilder content: @escaping () -> Content,
          @ViewBuilder label: @escaping () -> Label) {
         _isExpanded = isExpanded
@@ -16,7 +16,7 @@ struct ClickableDisclosureGroup<Label: View, Content: View>: View {
         self.label = label
     }
 
-    var body: some View {
+    public var body: some View {
         DisclosureGroup(isExpanded: $isExpanded, content: content) {
             label()
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -29,7 +29,7 @@ struct ClickableDisclosureGroup<Label: View, Content: View>: View {
 }
 
 extension ClickableDisclosureGroup where Label == Text {
-    init(_ title: String, isExpanded: Binding<Bool>, @ViewBuilder content: @escaping () -> Content) {
+    public init(_ title: String, isExpanded: Binding<Bool>, @ViewBuilder content: @escaping () -> Content) {
         self.init(isExpanded: isExpanded, content: content) { Text(title) }
     }
 }

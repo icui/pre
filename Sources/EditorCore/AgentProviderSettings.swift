@@ -49,6 +49,34 @@ public extension AgentProviderDescriptor {
     }
 }
 
+/// What new chats and turns take from Settings › Agents.
+public extension ResolvedSettings {
+    var chatProvider: ChatProvider {
+        let preferred = ChatProvider(rawValue: string(for: .agentDefaultProvider))
+        guard let preferred, preferred.agentProvider != nil else { return .claude }
+        return preferred
+    }
+
+    var chatPermission: AgentPermissionLevel {
+        AgentPermissionLevel(rawValue: string(for: .agentPermissionLevel)) ?? .ask
+    }
+
+    var codexSandbox: CodexSandboxMode {
+        CodexSandboxMode(rawValue: string(for: .agentCodexSandbox)) ?? .workspaceWrite
+    }
+
+    /// How long an idle minimized chat stays active (nil when Off).
+    var chatAutoArchiveTimeout: TimeInterval? {
+        (ChatAutoArchiveDelay(rawValue: string(for: .agentAutoArchiveMinimizedChats)) ?? .off).timeInterval
+    }
+
+    /// The command a host looks up on its own PATH. A path names a file on this device, so the default is used.
+    func hostExecutable(_ descriptor: AgentProviderDescriptor) -> String {
+        let binary = descriptor.binarySettingKey.map { string(for: $0).trimmingCharacters(in: .whitespaces) } ?? ""
+        return binary.isEmpty || binary.contains("/") ? descriptor.defaultExecutableName ?? descriptor.provider.rawValue : binary
+    }
+}
+
 public extension ChatProvider {
     /// Default monochrome icon glyph for this chat provider.
     var iconGlyph: IconGlyph { descriptor.iconGlyph }

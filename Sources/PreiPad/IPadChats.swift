@@ -6,13 +6,40 @@ import PreWorkspaceUI
 import SwiftUI
 
 extension IPadModel {
-    func newChat(provider: ChatProvider = .claude) {
-        let chat = chats.add(provider: provider)
-        open(chat.entry)
+    /// A chat with what Settings › Agents starts new ones with.
+    func addChat(provider: ChatProvider? = nil) -> ChatSession {
+        chats.add(provider: provider ?? settings.chatProvider, permission: settings.chatPermission)
     }
+
+    func newChat(provider: ChatProvider? = nil) { open(addChat(provider: provider).entry) }
 
     /// New Chat with File: the file's current text, unsaved edits included, is pinned to the chat.
     func newChat(with url: URL) {
+        attachment(for: url) { model, file in
+            let chat = model.addChat()
+            model.pin(file, to: chat.id)
+            model.open(chat.entry)
+        }
+    }
+
+    /// Add to Context: the same for a chat that exists.
+    func addToContext(_ url: URL, of id: String) {
+        attachment(for: url) { model, file in
+            model.pin(file, to: id)
+            if let chat = model.chats.session(id), !model.area.shownEntries.contains(id) { model.open(chat.entry) }
+        }
+    }
+
+    /// Pins `file` for the chat's next messages, replacing an earlier copy of it.
+    func pin(_ file: ChatAttachment, to id: String) {
+        chats.update(id) {
+            $0.pinnedContext.removeAll { $0.attachment.path == file.path && $0.attachment.title == file.title }
+            $0.pinnedContext.append(PinnedChatContext(attachment: file, source: nil))
+        }
+        saveChats()
+    }
+
+    private func attachment(for url: URL, then use: @escaping (IPadModel, ChatAttachment) -> Void) {
         guard let path = relativePath(for: url) else { return }
         let edited = buffers[url]?.text
         Task {
@@ -21,11 +48,102 @@ extension IPadModel {
                 return
             }
             guard relativePath(for: url) == path else { return }
-            let chat = chats.add(provider: .claude)
-            let file = ChatAttachment(kind: .file, title: url.lastPathComponent, text: ChatAttachment.bounded(text), path: path)
-            chats.update(chat.id) { $0.pinnedContext.append(PinnedChatContext(attachment: file, source: nil)) }
-            open(chat.entry)
+            use(self, ChatAttachment(kind: .file, title: url.lastPathComponent, text: ChatAttachment.bounded(text), path: path))
         }
+    }
+
+    // MARK: Closing
+
+    struct ClosingChat: Equatable {
+        let id: String
+        let title: String
+        /// Finish Chat leaves the chat open where it is; Close Chat takes it out of the main area.
+        let keepsPane: Bool
+    }
+
+    private func hasDraft(_ id: String) -> Bool {
+        !(chatText[id] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// Finish Chat from the menu. A running reply asks first.
+    func confirmFinishChat(_ id: String) {
+        guard let chat = chats.session(id) else { return }
+        if chat.isRunning {
+            closingChat = ClosingChat(id: id, title: chat.title, keepsPane: true)
+        } else {
+            withAnimation(reduceMotion ? nil : Motion.spring) { finishChat(id) }
+        }
+    }
+
+    /// Moves a chat to past chats, stopping its reply. One with nothing in it is removed instead.
+    func finishChat(_ id: String) {
+        guard let chat = chats.session(id), !chat.isFinished else { return }
+        if chat.isRunning || !chat.queue.isEmpty { stopChat(id) }
+        closeHostSession(of: chat)
+        if chats.session(id)?.isEmptyForFinish == true, !hasDraft(id) {
+            removeFromLayout(id)
+            chats.remove(id)
+            chatText[id] = nil
+        } else {
+            chats.finish(id)
+        }
+        saveChats()
+    }
+
+    /// Ends the chat's agent process on its host. Its saved session stays, so a later message resumes it.
+    private func closeHostSession(of chat: ChatSession) {
+        guard let saved = chat.agentSessionID, !saved.isEmpty, let root = workspace?.root, let hosts,
+              let host = hosts.list.hosts.first(where: { $0.id == chat.place?.host.hostID }),
+              let project = HostProjectIDs.known(for: git?.root ?? root) else { return }
+        let running = remoteChats[chat.id]
+        Task {
+            _ = await running?.run.stop()
+            guard let connection = try? await hosts.backend.open(host, workspace: project, progress: { _ in }) else { return }
+            _ = try? await connection.call(.closeChat(session: saved))
+            connection.close()
+        }
+    }
+
+    /// Removes the chats in `ids` that left the main area with nothing in them, so dismissing or
+    /// minimizing an unused New Chat leaves no row behind.
+    @discardableResult
+    func removeEmptyChats(_ ids: [String]) -> Bool {
+        let empty = ids.filter { id in
+            !area.shownEntries.contains(id) && !pins.pinned.contains(id) && !hasDraft(id)
+                && chats.session(id)?.isEmptyForMinimize == true
+        }
+        for id in empty {
+            chats.remove(id)
+            chatText[id] = nil
+        }
+        return !empty.isEmpty
+    }
+
+    // MARK: Auto-archive
+
+    /// Something auto-archiving depends on changed. Checks once things settle, not on every streamed word.
+    func noteChatActivity() { checkChatArchive(after: 1) }
+
+    private func checkChatArchive(after delay: TimeInterval) {
+        chatArchiveCheck?.cancel()
+        chatArchiveCheck = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+            self?.archiveIdleChats()
+        }
+    }
+
+    /// Moves idle minimized chats to past chats after the time chosen in Settings › Agents.
+    private func archiveIdleChats() {
+        let shown = area.shownEntries
+        let candidates = chats.active.map { chat in
+            ChatAutoArchiveTracker.Candidate(id: chat.id, isEligible: ChatAutoArchiveTracker.isEligible(
+                session: chat, isShown: shown.contains(chat.id), isPinned: pins.pinned.contains(chat.id),
+                hasDraft: hasDraft(chat.id), hasBackgroundTasks: false, hasRunningReview: false))
+        }
+        let result = chatArchiveTracker.reconcile(candidates: candidates, timeout: settings.chatAutoArchiveTimeout)
+        // Finishing one changes the chats, which checks again.
+        for id in result.dueIDs { finishChat(id) }
+        if result.dueIDs.isEmpty, let next = result.nextFireDate { checkChatArchive(after: max(1, next.timeIntervalSinceNow)) }
     }
 
     // Keep unsent text on this device. Draft-only chats have no transcript to reopen.
@@ -95,6 +213,9 @@ extension IPadModel {
         remoteChats.removeAll()
         chatControls.removeAll()
         chatText.removeAll()
+        closingChat = nil
+        hostFileQuestion = nil
+        chatArchiveTracker = ChatAutoArchiveTracker()
         chats = ChatSessions()
         savedChats.removeAll()
     }
@@ -127,6 +248,27 @@ extension IPadModel {
         chatBindings.profileName(for: workspace?.root, hostID: host.id)
     }
 
+    /// The chat's own model, else the one in Settings › Agents, else nil for the CLI's default.
+    private func chosenModel(_ session: ChatSession) -> String? {
+        AgentModelChoice.resolve(chat: session.model, setting: session.provider.descriptor.modelSettingKey.map { settings.string(for: $0) })
+    }
+
+    private func chosenEffort(_ session: ChatSession) -> String? {
+        AgentModelChoice.resolve(chat: session.effort, setting: session.provider.descriptor.effortSettingKey.map { settings.string(for: $0) })
+    }
+
+    /// The account `provider` uses on `host` for this project.
+    func chatAccount(_ provider: AgentProvider?, on host: ExecutionHostProfile) -> AgentAccountBinding? {
+        guard let root = workspace?.root else { return nil }
+        return AgentAccountResolver.resolve(destination: .remote(id: host.id, name: host.name), sourceProject: root, provider: provider,
+                                            localProfiles: [], hostBindings: chatBindings, trustedHostProfiles: chatProfiles).binding
+    }
+
+    /// The account whose usage a chat shows: the one its last reply ran under, else the one the next will.
+    func usageAccount(_ session: ChatSession) -> AgentAccountBinding? {
+        session.isRunning ? session.accountBinding : chatHost(session).flatMap { chatAccount(session.provider.agentProvider, on: $0) } ?? session.accountBinding
+    }
+
     func chatModelScope(_ session: ChatSession) -> AgentModelCatalogScope {
         guard let host = chatHost(session) else { return .local }
         return .host(host.id, profile: chatProfileName(for: host))
@@ -134,14 +276,18 @@ extension IPadModel {
 
     func chatModel(_ session: ChatSession) -> (option: AgentModelOption, effort: String?) {
         let scope = chatModelScope(session)
-        let model = AgentModelChoice.resolve(chat: session.model, setting: nil)
-        let effort = AgentModelChoice.resolve(chat: session.effort, setting: nil)
+        let model = chosenModel(session)
+        let effort = chosenEffort(session)
         return (AgentModelChoice.option(for: model, in: AgentModelStore.shared.models(for: session.provider, scope: scope)), effort)
     }
 
     func refreshHostModels(for session: ChatSession, allProviders: Bool) {
-        guard let host = chatHost(session), let hosts else { return }
-        let providers: [ChatProvider] = allProviders ? [.claude, .codex, .antigravity] : [session.provider]
+        guard let host = chatHost(session) else { return }
+        refreshHostModels([ChatProvider](allProviders ? [.claude, .codex, .antigravity] : [session.provider]), on: host)
+    }
+
+    func refreshHostModels(_ providers: [ChatProvider], on host: ExecutionHostProfile) {
+        guard let hosts else { return }
         let profile = chatProfileName(for: host)
         let workspaceID = workspace.flatMap { try? HostProjectIDs.identity(for: git?.root ?? $0.root) } ?? hosts.list.device
         AgentModelStore.shared.refreshHostCatalogs(
@@ -151,7 +297,7 @@ extension IPadModel {
             openConnection: {
                 try await hosts.backend.open(host, workspace: workspaceID, progress: { _ in })
             },
-            executable: { Self.hostExecutable($0) }
+            executable: { [settings] in Self.hostExecutable($0, settings) }
         )
     }
 
@@ -160,12 +306,44 @@ extension IPadModel {
               let text = chatText[id], !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         let draft = ChatDraft(text: text, attachments: session.pinnedContext.map(\.attachment), permission: session.permission)
         chatText[id] = ""
+        if willSteerChat(session), let remote = remoteChats[id] { return steer(draft, into: remote, of: id) }
         chats.update(id) {
             if $0.place == nil { $0.place = ChatPlace(host: .remote(id: host.id, name: host.name)) }
             $0.finished = nil
             $0.queue.append(draft)
         }
         advanceChat(id)
+    }
+
+    /// Whether a message sent now joins the running reply instead of waiting for it. A change of
+    /// permission or account waits for the next turn.
+    func willSteerChat(_ session: ChatSession) -> Bool {
+        guard session.isRunning, session.queue.isEmpty, session.provider.agentProvider?.supportsSteering == true,
+              let control = chatControls[session.id], control.permission == session.permission,
+              remoteChats[session.id]?.run.connection != nil, let host = chatHost(session),
+              let account = chatAccount(session.provider.agentProvider, on: host) else { return false }
+        return control.account.isSameAccount(as: account)
+    }
+
+    /// Sends a message into the running reply. One the host can't take waits in the queue.
+    private func steer(_ draft: ChatDraft, into remote: RemoteChat, of id: String) {
+        guard let root = workspace?.root else { return }
+        let folder = git?.root ?? root
+        Task { [weak self] in
+            let outcome = await remote.steer(draft, folder: folder, workspace: root)
+            guard let self, chats.session(id) != nil else { return }
+            switch outcome {
+            case .taken:
+                chats.update(id) { $0.steer(draft) }
+            case .refused:
+                chats.update(id) { $0.queue.append(draft) }
+                advanceChat(id)
+            case .unknown:
+                chatText[id] = [draft.text, chatText[id] ?? ""].filter { !$0.isEmpty }.joined(separator: "\n")
+                remote.onNotice?("The connection closed before the host confirmed your message, so Pre can’t tell whether the agent got it. It’s back in the message field.")
+            }
+            saveChats(includeDrafts: true)
+        }
     }
 
     func advanceChat(_ id: String, force: Bool = false) {
@@ -218,10 +396,10 @@ extension IPadModel {
                 let request = ChatTurnRequest(
                     history: history, message: draft.forHost(folder: ready.root, workspace: root),
                     help: nil, resumeSessionID: chats.session(id)?.agentSessionID,
-                    model: AgentModelChoice.resolve(chat: session.model, setting: nil),
-                    effort: AgentModelChoice.resolve(chat: session.effort, setting: nil))
-                let turn = HostChatTurn(provider: provider, executable: Self.hostExecutable(provider), request: request, images: [],
-                    skills: [], codexSandbox: .workspaceWrite, claudeInteractiveApprovals: true, planSession: nil)
+                    model: chosenModel(session), effort: chosenEffort(session))
+                let turn = HostChatTurn(provider: provider, executable: Self.hostExecutable(provider, settings), request: request, images: [],
+                    skills: [], codexSandbox: settings.codexSandbox,
+                    claudeInteractiveApprovals: settings.bool(for: .agentClaudeInteractiveApprovals), planSession: nil)
                 let record = try await RemoteChat.start(turn, in: ready.worktree, path: ready.path,
                     account: account.binding, host: host, over: ready.connection)
                 guard wanted() else { await ready.connection.abandon(record.run.id); return }
@@ -252,10 +430,10 @@ extension IPadModel {
     }
 
     /// The command the host looks up on its own PATH.
-    private static func hostExecutable(_ provider: AgentProvider) -> String {
-        let name = provider.descriptor.defaultExecutableName ?? provider.rawValue
+    private static func hostExecutable(_ provider: AgentProvider, _ settings: ResolvedSettings) -> String {
         // Test switch: never a real CLI.
-        return UserDefaults.standard.bool(forKey: "PreAgentFixturesOnly") ? "fake-\(name)-server.sh" : name
+        return UserDefaults.standard.bool(forKey: "PreAgentFixturesOnly")
+            ? "fake-\(provider.descriptor.defaultExecutableName ?? provider.rawValue)-server.sh" : settings.hostExecutable(provider.descriptor)
     }
 
     private struct ChatError: LocalizedError { let errorDescription: String? }
@@ -295,26 +473,35 @@ extension IPadModel {
                 var delivered = event
                 if let provider = session.provider.agentProvider {
                     delivered = event.advising(provider, on: saved.record.hostName, platform: remote.run.platform,
-                                               command: Self.hostExecutable(provider),
+                                               command: Self.hostExecutable(provider, settings),
                                                profile: chatProfiles[saved.record.hostID]?.first { $0.name == account.profileName })
                 }
                 if case .modelsReported(let models) = event {
                     AgentModelStore.shared.update(models, for: session.provider,
                                                   scope: .host(saved.record.hostID, profile: account.profileName))
                 }
+                if case .rateLimitsReported(let snapshot) = event { AgentUsageStore.shared.record(snapshot, account: account) }
                 if case .approvalRequested(var request) = event {
                     request.account = account
                     request.sessionID = chats.session(id)?.agentSessionID
                     delivered = .approvalRequested(request)
+                    if let current = chats.session(id), current.accountBinding == account,
+                       current.sessionGrants.contains(request.sessionGrantKey),
+                       control.answer(request, .approveOnce, expectedAccount: account) {
+                        chats.update(id) {
+                            $0.messages.append(ChatMessage(role: .approval,
+                                                           text: "Allowed for session \(request.toolName): \(request.summary)"))
+                            $0.streamingMessageID = nil
+                            $0.hostRun?.cursor = remote.takeCursor()
+                        }
+                        saveChats()
+                        continue
+                    }
                 }
                 chats.update(id) {
                     $0.hostRun?.cursor = remote.takeCursor()
                     $0.apply(delivered, isShown: area.shownEntries.contains(id))
                     if case .fileEdited(let edits) = delivered { for edit in edits { $0.hostEdits[edit.path] = Date() } }
-                }
-                if case .approvalRequested(let request) = delivered,
-                   chats.session(id)?.sessionGrants.contains(request.sessionGrantKey) == true {
-                    answer(id, request, .approveOnce)
                 }
                 switch delivered {
                 case .approvalRequested, .approvalResolved, .userInputRequested, .userInputResolved,
@@ -376,6 +563,55 @@ extension IPadModel {
         Task { await hostSync.retrieve(root, from: host) }
     }
 
+    // MARK: Links
+
+    struct HostFileQuestion: Equatable {
+        let title: String
+        let message: String
+        let chat: String
+        /// This iPad's copy, when it has one.
+        let local: ChatFileLink?
+        let canRetrieve: Bool
+    }
+
+    /// Opens this iPad's copy of a file a reply linked, and says so when that isn't the same file.
+    /// False for web links.
+    func openChatLink(_ url: URL, in id: String) -> Bool {
+        guard let session = chats.session(id), let folder = session.place?.folder, let root = git?.root ?? workspace?.root else { return false }
+        let host = session.place?.host.displayName ?? "the host"
+        switch ChatFileLink.fromHost(url, folder: folder, root: root) {
+        case nil: return false
+        case .elsewhere(let path):
+            message = "\(path) is outside the synced copy, so there’s no copy of it on this iPad. Open a terminal on \(host) to read it."
+        case .local(let link, let path):
+            let canRetrieve = chatHost(session) != nil && hostSync != nil
+            if !FileManager.default.fileExists(atPath: link.fileURL.path) {
+                hostFileQuestion = HostFileQuestion(title: "\(path) Isn’t on This iPad",
+                    message: "It’s in the synced copy on \(host). Retrieve changed files to bring it here.",
+                    chat: id, local: nil, canRetrieve: canRetrieve)
+            } else if let hostID = session.place?.host.hostID,
+                      hostSync?.record(root: root, host: hostID).mayDiffer(path, editedAt: session.hostChangeDate(of: path)) == true {
+                hostFileQuestion = HostFileQuestion(title: "\(path) Is Different on \(host)",
+                    message: "The file on \(host) was changed there. This iPad has its own version, and line numbers may not match.",
+                    chat: id, local: link, canRetrieve: canRetrieve)
+            } else {
+                openFileLink(link, in: id)
+            }
+        }
+        return true
+    }
+
+    func openFileLink(_ link: ChatFileLink, in id: String) {
+        let inPopup = area.popup?.entry == id
+        var isDirectory: ObjCBool = false
+        FileManager.default.fileExists(atPath: link.fileURL.path, isDirectory: &isDirectory)
+        if let line = link.line, !isDirectory.boolValue {
+            openProblem(link.fileURL, line: line, column: link.column, inPopup: inPopup)
+        } else {
+            openFromView(entry(for: link.fileURL, isDirectory: isDirectory.boolValue), inPopup: inPopup)
+        }
+    }
+
     func markReviewed(_ review: UUID, in id: String) {
         chats.update(id) { $0.markReviewed(review) }
         saveChats()
@@ -391,7 +627,11 @@ extension IPadModel {
                 $0.sessionGrants.insert(request.sessionGrantKey)
             }
             $0.apply(.approvalResolved(id: request.id))
-            let verb = decision == .deny ? "Denied" : "Allowed"
+            let verb = switch decision {
+            case .approveOnce: "Allowed"
+            case .approveForSession: "Allowed for session"
+            case .deny, .cancel: "Denied"
+            }
             $0.messages.append(ChatMessage(role: .approval, text: "\(verb) \(request.toolName): \(request.summary)"))
         }
         saveChats()
@@ -422,6 +662,25 @@ extension IPadModel {
         returnQueue(id)
         saveChats(includeDrafts: true)
         releaseChats()
+    }
+}
+
+/// Says when a file a reply linked isn't on this iPad, or is different here.
+struct IPadHostFileModifier: ViewModifier {
+    @EnvironmentObject private var model: IPadModel
+
+    func body(content: Content) -> some View {
+        content.alert(model.hostFileQuestion?.title ?? "",
+                      isPresented: Binding(get: { model.hostFileQuestion != nil }, set: { if !$0 { model.hostFileQuestion = nil } }),
+                      presenting: model.hostFileQuestion) { question in
+            if let local = question.local {
+                Button("Open This iPad’s Version") { model.openFileLink(local, in: question.chat) }
+            }
+            if question.canRetrieve, let chat = model.chats.session(question.chat) {
+                Button("Retrieve Changed Files…") { model.retrieveChanges(of: chat) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text($0.message) }
     }
 }
 #endif

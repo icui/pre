@@ -13,14 +13,17 @@ struct IPadRunReviewCard: View {
     var body: some View {
         let hostName = session.place?.host.displayName ?? "the host"
         let count = review.changes.count + (review.skipped ?? 0)
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
                 Label(review.changesUnavailable ? "Changes unavailable" : "Changed \(count) \(count == 1 ? "file" : "files")",
                       systemImage: review.changesUnavailable ? "exclamationmark.triangle"
                         : review.isReviewed ? "checkmark.circle" : "plus.forwardslash.minus")
                     .font(.callout.weight(.medium))
-                Text(review.isReviewed ? "on \(hostName) · Reviewed" : "on \(hostName)")
-                    .font(.caption).foregroundStyle(.paneSecondary)
+                Group {
+                    Text("on \(hostName)")
+                    if review.isReviewed { Text("Reviewed") }
+                }
+                .font(.caption).foregroundStyle(.paneSecondary)
             }
             .lineLimit(1)
             ForEach(review.changes) { change in
@@ -44,9 +47,9 @@ struct IPadRunReviewCard: View {
             .buttonStyle(.bordered)
             .controlSize(.small)
         }
-        .padding(12)
+        .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.fill.quaternary, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .chatCardSurface()
         .sheet(item: $shown) { IPadRunDiff(changes: review.changes, path: $0.path) }
     }
 

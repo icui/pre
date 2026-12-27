@@ -27,6 +27,7 @@ Tap **Settings…** in **Workspace (⋯)**. The layout and category names match 
 - **Sidebar**: the open project's pinned entries, the order of entries below the divider and how many closed ones show, as described [below](#sidebar). The iPad doesn't keep past terminals.
 - **Editor**: **Diff Layout**.
 - **Hosts**: your execution hosts, then **This iPad's SSH Key**. **Hosts…** in **Home** and **Manage Hosts…** in the location button’s menu open it directly. See *Execution hosts › On iPad*.
+- **Agents**: the agent, model, thinking effort and permission level new chats use, when idle chats move to past chats, usage limits, and each agent's settings. Chats run on the project's host, so the models and usage shown are that host's. Set up agent profiles, skills and voice on the Mac.
 - **Git**: the author name and email for your commits, and saved credentials. **This iPad's SSH Key** jumps to the key in **Hosts**.
 
 ## Sidebar

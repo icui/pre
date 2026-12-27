@@ -573,10 +573,13 @@ public struct ChatEmptyStateHeader: View {
 /// Compact capsule pill for pinned or sent chat attachments (used on iPad to match Mac's pills).
 public struct ChatCompactAttachmentPill: View {
     public let attachment: ChatAttachment
+    let isPinned: Bool
     public let onRemove: (() -> Void)?
 
-    public init(attachment: ChatAttachment, onRemove: (() -> Void)? = nil) {
+    /// `isPinned` marks one that goes with every message until it's removed.
+    public init(attachment: ChatAttachment, isPinned: Bool = false, onRemove: (() -> Void)? = nil) {
         self.attachment = attachment
+        self.isPinned = isPinned
         self.onRemove = onRemove
     }
 
@@ -585,6 +588,11 @@ public struct ChatCompactAttachmentPill: View {
             Image(systemName: symbol)
             Text(attachment.title)
                 .lineLimit(1)
+            if isPinned {
+                Image(systemName: "pin.fill")
+                    .font(.caption2)
+                    .foregroundStyle(.paneSecondary)
+            }
             if let onRemove {
                 Button(action: onRemove) {
                     Image(systemName: "xmark.circle.fill")
@@ -615,5 +623,116 @@ public struct ChatCompactAttachmentPill: View {
         case .pane: "macwindow"
         case .image: "photo"
         }
+    }
+}
+
+/// A skill attached to a chat or message.
+public struct ChatSkillPill: View {
+    let name: String
+    var description: String? = nil
+    /// Set when only another provider's CLI can load this skill: dimmed and not sent.
+    var unavailableOwner: ChatProvider? = nil
+    var remove: (() -> Void)? = nil
+
+    public init(name: String, description: String? = nil, unavailableOwner: ChatProvider? = nil, remove: (() -> Void)? = nil) {
+        self.name = name
+        self.description = description
+        self.unavailableOwner = unavailableOwner
+        self.remove = remove
+    }
+
+    public var body: some View {
+        HStack(spacing: 0) {
+            HStack(spacing: 4) {
+                Image(systemName: "sparkles")
+                Text(name).lineLimit(1)
+            }
+            .padding(.leading, 8)
+            .padding(.trailing, remove == nil ? 8 : 4)
+            .padding(.vertical, 3)
+            .help(unavailableOwner.map { "Only available in \($0.displayName); not sent with this model" }
+                ?? (description?.isEmpty == false ? description! : "Skill: \(name)"))
+            .opacity(unavailableOwner == nil ? 1 : 0.45)
+            .strikethrough(unavailableOwner != nil)
+            if let remove {
+                Button(action: remove) {
+                    Image(systemName: "xmark.circle.fill")
+                        .padding(.trailing, 8)
+                        .padding(.vertical, 3)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.paneSecondary)
+                .accessibilityLabel("Remove skill \(name)")
+                .help("Remove skill from this chat")
+            }
+        }
+        .font(.callout)
+        .background(Capsule().fill(Color.accentColor.opacity(0.12)))
+    }
+}
+
+/// The line above a reply's code block or table: what it is, and Copy.
+public struct ChatBlockHeader: View {
+    let title: String
+    let copyHelp: String
+    let copy: () -> Void
+
+    public init(_ title: String, copyHelp: String, copy: @escaping () -> Void) {
+        self.title = title
+        self.copyHelp = copyHelp
+        self.copy = copy
+    }
+
+    public var body: some View {
+        HStack {
+            Text(title).font(.caption).foregroundStyle(.paneSecondary)
+            Spacer()
+            Button(action: copy) { Label("Copy", systemImage: "doc.on.doc") }
+                .buttonStyle(.borderless)
+                .font(.caption)
+                .help(copyHelp)
+                .accessibilityLabel(copyHelp)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 5)
+    }
+}
+
+/// A round glass button floating over the end of the transcript. A dot marks new messages
+/// (accent) or a request waiting for you (orange); the tooltip says which.
+public struct ChatJumpToLatestButton: View {
+    let isWaiting: Bool
+    let hasNew: Bool
+    let action: () -> Void
+
+    public init(isWaiting: Bool, hasNew: Bool, action: @escaping () -> Void) {
+        self.isWaiting = isWaiting
+        self.hasNew = hasNew
+        self.action = action
+    }
+
+    public var body: some View {
+        let title = isWaiting ? "Jump to Latest – Waiting for You" : hasNew ? "Jump to Latest – New Messages" : "Jump to Latest"
+        Button(action: action) {
+            Image(systemName: "arrow.down")
+                .font(.system(size: 13, weight: .semibold))
+                .frame(width: 20, height: 20)
+        }
+        .buttonStyle(.glass)
+        .buttonBorderShape(.circle)
+        .controlSize(.large)
+        .overlay(alignment: .topTrailing) {
+            if isWaiting || hasNew {
+                Circle()
+                    .fill(isWaiting ? Color.orange : Color.accentColor)
+                    .frame(width: 8, height: 8)
+                    .offset(x: 1, y: -1)
+                    .allowsHitTesting(false)
+            }
+        }
+        .help(title)
+        .accessibilityLabel(title)
+        .padding(.bottom, 12)
     }
 }

@@ -119,7 +119,7 @@ extension IPadModel {
         switch entry.id {
         case SmartEntry.chatLauncherID:
             sidebarClose.unhide(entry.id)
-            return chats.add(provider: .claude).entry
+            return addChat().entry
         case SmartEntry.configureBuildID:
             return workspaceTasksEntry()
         default:
@@ -137,7 +137,7 @@ extension IPadModel {
     func swipeActions(_ entry: SmartEntry) -> SidebarSwipeActions? {
         let chat = chats.session(entry.id)
         let isBusy = terminals.session(entry.id)?.state == .busy || taskRuns.run(entry.id)?.isRunning == true
-            || chat.map { $0.isRunning || !$0.queue.isEmpty } == true
+            || chat?.isRunning == true
         return SidebarSwipeActions.for(entry, isUnsaved: entry.url.map { buffers[$0]?.isEdited == true } ?? false, isBusy: isBusy,
                                        isKept: keepsInSidebar(entry))
     }
@@ -210,6 +210,24 @@ extension IPadModel {
         withAnimation(reduceMotion ? nil : Motion.spring) {
             sidebarClose.unhide { hidden.contains($0) }
             pins.resetToDefaults()
+        }
+    }
+}
+
+/// Asks whether to stop the running reply of a chat that is being closed or finished.
+struct IPadCloseChatModifier: ViewModifier {
+    @EnvironmentObject private var model: IPadModel
+
+    func body(content: Content) -> some View {
+        content.alert("Stop the reply in “\(model.closingChat?.title ?? "")”?",
+                      isPresented: Binding(get: { model.closingChat != nil }, set: { if !$0 { model.closingChat = nil } }),
+                      presenting: model.closingChat) { chat in
+            Button("Stop", role: .destructive) {
+                if chat.keepsPane { model.finishChat(chat.id) } else { model.closeEntry(chat.id, confirmed: true) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("Closing the chat stops the running reply. The chat moves to past chats.")
         }
     }
 }
