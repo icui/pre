@@ -745,49 +745,73 @@ private struct MinimizePinch: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let isEnabled: Bool
     let minimize: () -> Void
-    @GestureState private var active = false
-    @State private var tracker = PinchTracker()
     @State private var pinchScale: CGFloat = 1
-    @State private var dismissed = false
 
     func body(content: Content) -> some View {
         content
             .scaleEffect(reduceMotion ? 1 : pinchScale, anchor: .center)
-            .simultaneousGesture(MagnifyGesture()
-                .updating($active) { _, active, _ in active = true }
-                .onChanged { value in
-                    guard !dismissed else { return }
-                    if tracker.move(value.magnification - 1 - tracker.magnification) {
-                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                        dismissed = true
-                        minimize()
-                    } else if !tracker.triggered {
-                        let inward = max(0, 1 - value.magnification)
-                        pinchScale = 1 - min(CGFloat(inward) * 0.65, 0.14)
-                    }
-                }
-                .onEnded { _ in
-                    if !tracker.triggered && !dismissed { springBack() }
-                },
-                isEnabled: isEnabled)
-            .onChange(of: active) {
-                if !active {
-                    tracker = PinchTracker()
-                    if !dismissed, pinchScale != 1 { springBack() }
-                }
-            }
+            .gesture(MinimizePinchGesture(
+                isEnabled: isEnabled,
+                changed: { pinchScale = 1 - min(max(0, 1 - $0) * 0.65, 0.14) },
+                cancelled: { withAnimation(reduceMotion ? nil : Motion.spring) { pinchScale = 1 } },
+                minimize: minimize
+            ))
             .onChange(of: isEnabled) { _, enabled in
-                if enabled, dismissed {
-                    dismissed = false
-                    pinchScale = 1
-                }
+                if enabled { pinchScale = 1 }
             }
     }
+}
 
-    private func springBack() {
-        withAnimation(reduceMotion ? nil : Motion.spring) {
-            pinchScale = 1
+/// Minimizing removes the card while the fingers are still down, so this UIKit recognizer cancels
+/// its own touches first and minimizes on the next main-loop turn, instead of a SwiftUI
+/// `MagnifyGesture` being disabled and removed in the middle of its pinch.
+private struct MinimizePinchGesture: UIGestureRecognizerRepresentable {
+    let isEnabled: Bool
+    let changed: (CGFloat) -> Void
+    let cancelled: () -> Void
+    let minimize: () -> Void
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+
+    func makeUIGestureRecognizer(context: Context) -> UIPinchGestureRecognizer {
+        let recognizer = UIPinchGestureRecognizer()
+        recognizer.delegate = context.coordinator
+        recognizer.isEnabled = isEnabled
+        return recognizer
+    }
+
+    func updateUIGestureRecognizer(_ recognizer: UIPinchGestureRecognizer, context: Context) {
+        if recognizer.isEnabled != isEnabled { recognizer.isEnabled = isEnabled }
+    }
+
+    func handleUIGestureRecognizerAction(_ recognizer: UIPinchGestureRecognizer, context: Context) {
+        let coordinator = context.coordinator
+        switch recognizer.state {
+        case .began:
+            coordinator.tracker = PinchTracker()
+        case .changed:
+            guard !coordinator.tracker.triggered else { return }
+            if coordinator.tracker.move(recognizer.scale - 1 - coordinator.tracker.magnification) {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                // Ends this pinch: UIKit cancels it and ignores its fingers until they lift.
+                recognizer.isEnabled = false
+                recognizer.isEnabled = true
+                DispatchQueue.main.async(execute: minimize)
+            } else {
+                changed(recognizer.scale)
+            }
+        case .ended, .cancelled, .failed:
+            if !coordinator.tracker.triggered { cancelled() }
+        default:
+            break
         }
+    }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var tracker = PinchTracker()
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                               shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
     }
 }
 
