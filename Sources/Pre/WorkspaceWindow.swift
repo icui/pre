@@ -180,8 +180,7 @@ final class WorkspaceWindowModel: ObservableObject {
     /// What `.pre/chats/` holds, per chat, so only changed chats are rewritten.
     var savedChats: [SmartEntry.ID: ChatSession] = [:]
     /// Tracks idle minimized chats waiting for auto-archive, and the single timer for the next due chat.
-    var chatAutoArchiveTracker = ChatAutoArchiveTracker()
-    var chatAutoArchiveTimer: Timer?
+    let chatArchive = ChatArchiveScheduler()
     /// Bundled, global, and workspace skills (PLAN step 19c), plus each CLI's own skills.
     @Published private(set) var skillCatalog = SkillCatalog.bundled
     /// Codex's own skills from `skills/list`, once fetched for `codexSkillsFolder`.

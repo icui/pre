@@ -106,16 +106,28 @@ struct IPadChat: View {
 
     /// Keeps the end in view as output arrives, unless the person has scrolled up.
     private func following(_ session: ChatSession, _ proxy: ScrollViewProxy, _ transcript: some View) -> some View {
-        let updates = session.run.pendingApprovals.count + session.run.pendingUserInputs.count + session.queue.count + session.reviews.count
+        let updates = session.run.pendingApprovals.count + session.run.pendingUserInputs.count + session.reviews.count
         return transcript
             .onChange(of: session.messages.last?.text.count, initial: true) { followOutput(proxy) }
+            .onChange(of: session.messages.count) {
+                // Sending or steering returns to the end.
+                if session.messages.last?.role == .user {
+                    isFollowing = true
+                    proxy.scrollTo("bottom", anchor: .bottom)
+                } else {
+                    followOutput(proxy)
+                }
+            }
+            .onChange(of: session.queue.count) { old, new in
+                if new > old {
+                    isFollowing = true
+                    proxy.scrollTo("bottom", anchor: .bottom)
+                } else {
+                    followOutput(proxy)
+                }
+            }
             .onChange(of: updates) {
                 followOutput(proxy)
-            }
-            // Sending returns to the end.
-            .onChange(of: session.turnCount) {
-                isFollowing = true
-                proxy.scrollTo("bottom", anchor: .bottom)
             }
             .onScrollGeometryChange(for: ScrollMetrics.self) { geometry in
                 ScrollMetrics(offset: geometry.contentOffset.y, toBottom: geometry.contentSize.height - geometry.visibleRect.maxY)
@@ -444,7 +456,9 @@ private struct HostProfilePicker: View {
                     let workspace = try HostProjectIDs.identity(for: model.git?.root ?? root)
                     let connection = try await hosts.backend.open(host, workspace: workspace) { _ in }
                     defer { connection.close() }
-                    profiles = try await connection.agentProfiles()
+                    let loaded = try await connection.agentProfiles()
+                    profiles = loaded
+                    model.chatProfiles[host.id] = loaded
                 } catch { problem = error.localizedDescription }
             }
         }

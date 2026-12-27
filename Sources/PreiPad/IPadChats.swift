@@ -5,7 +5,30 @@ import PreHostUI
 import PreWorkspaceUI
 import SwiftUI
 
-extension IPadModel {
+extension IPadModel: RemoteChatCoordinator {
+    var chatWorkspace: URL? { workspace?.root }
+    var chatRoot: URL? { git?.root ?? chatWorkspace }
+    var chatHosts: HostsModel? { hosts }
+    func checkpointChats() { saveChats(includeDrafts: true) }
+    func advanceFollowUps(_ id: String) { advanceChat(id) }
+    func remoteStateChanged(_ id: String) { objectWillChange.send() }
+    func remoteEvent(_ event: AgentEvent, in id: String) { scheduleChatSave() }
+    func reportStopFailure(_ problem: String, in id: String) { message = problem }
+
+    func hostFailure(_ event: AgentEvent, in id: String) -> AgentEvent {
+        guard case .failed = event, let session = chats.session(id), let provider = session.provider.agentProvider,
+              let record = session.hostRun?.record else { return event }
+        return event.advising(provider, on: record.hostName, platform: remoteChats[id]?.run.platform,
+            command: Self.hostExecutable(provider, settings),
+            profile: chatProfiles[record.hostID]?.first { $0.name == session.accountBinding?.profileName })
+    }
+
+    func restoreToComposer(_ drafts: [ChatDraft], in id: String) {
+        guard !drafts.isEmpty else { return }
+        chatText[id] = (drafts.map(\.text) + [chatText[id] ?? ""]).filter { !$0.isEmpty }.joined(separator: "\n")
+    }
+
+
     /// A chat with what Settings › Agents starts new ones with.
     func addChat(provider: ChatProvider? = nil) -> ChatSession {
         chats.add(provider: provider ?? settings.chatProvider, permission: settings.chatPermission)
@@ -76,10 +99,10 @@ extension IPadModel {
     }
 
     /// Moves a chat to past chats, stopping its reply. One with nothing in it is removed instead.
-    func finishChat(_ id: String) {
+    func finishStoppedChat(_ id: String) {
         guard let chat = chats.session(id), !chat.isFinished else { return }
-        if chat.isRunning || !chat.queue.isEmpty { stopChat(id) }
-        closeHostSession(of: chat)
+        if chatStarts[id] != nil || !chat.queue.isEmpty { stopChat(id) }
+        closeRemoteSession(chat)
         if chats.session(id)?.isEmptyForFinish == true, !hasDraft(id) {
             removeFromLayout(id)
             chats.remove(id)
@@ -88,20 +111,6 @@ extension IPadModel {
             chats.finish(id)
         }
         saveChats()
-    }
-
-    /// Ends the chat's agent process on its host. Its saved session stays, so a later message resumes it.
-    private func closeHostSession(of chat: ChatSession) {
-        guard let saved = chat.agentSessionID, !saved.isEmpty, let root = workspace?.root, let hosts,
-              let host = hosts.list.hosts.first(where: { $0.id == chat.place?.host.hostID }),
-              let project = HostProjectIDs.known(for: git?.root ?? root) else { return }
-        let running = remoteChats[chat.id]
-        Task {
-            _ = await running?.run.stop()
-            guard let connection = try? await hosts.backend.open(host, workspace: project, progress: { _ in }) else { return }
-            _ = try? await connection.call(.closeChat(session: saved))
-            connection.close()
-        }
     }
 
     /// Removes the chats in `ids` that left the main area with nothing in them, so dismissing or
@@ -122,28 +131,14 @@ extension IPadModel {
     // MARK: Auto-archive
 
     /// Something auto-archiving depends on changed. Checks once things settle, not on every streamed word.
-    func noteChatActivity() { checkChatArchive(after: 1) }
-
-    private func checkChatArchive(after delay: TimeInterval) {
-        chatArchiveCheck?.cancel()
-        chatArchiveCheck = Task { [weak self] in
-            do { try await Task.sleep(for: .seconds(delay)) } catch { return }
-            self?.archiveIdleChats()
-        }
+    func noteChatActivity() {
+        chatArchive.request { [weak self] in self?.reconcileChatAutoArchive() }
     }
 
-    /// Moves idle minimized chats to past chats after the time chosen in Settings › Agents.
-    private func archiveIdleChats() {
-        let shown = area.shownEntries
-        let candidates = chats.active.map { chat in
-            ChatAutoArchiveTracker.Candidate(id: chat.id, isEligible: ChatAutoArchiveTracker.isEligible(
-                session: chat, isShown: shown.contains(chat.id), isPinned: pins.pinned.contains(chat.id),
-                hasDraft: hasDraft(chat.id), hasBackgroundTasks: false, hasRunningReview: false))
-        }
-        let result = chatArchiveTracker.reconcile(candidates: candidates, timeout: settings.chatAutoArchiveTimeout)
-        // Finishing one changes the chats, which checks again.
-        for id in result.dueIDs { finishChat(id) }
-        if result.dueIDs.isEmpty, let next = result.nextFireDate { checkChatArchive(after: max(1, next.timeIntervalSinceNow)) }
+    func chatArchiveCandidate(_ session: ChatSession) -> ChatAutoArchiveTracker.Candidate {
+        ChatAutoArchiveTracker.Candidate(id: session.id, isEligible: ChatAutoArchiveTracker.isEligible(
+            session: session, isShown: area.shownEntries.contains(session.id), isPinned: pins.pinned.contains(session.id),
+            hasDraft: hasDraft(session.id), hasBackgroundTasks: false, hasRunningReview: loadingHostChanges.contains(session.id)))
     }
 
     // Keep unsent text on this device. Draft-only chats have no transcript to reopen.
@@ -208,14 +203,14 @@ extension IPadModel {
     func detachChats() {
         saveChats(includeDrafts: true)
         for task in chatStarts.values { task.cancel() }
-        for chat in remoteChats.values { chat.run.detach() }
+        detachRemoteChats()
         chatStarts.removeAll()
-        remoteChats.removeAll()
+        loadingHostChanges.removeAll()
         chatControls.removeAll()
         chatText.removeAll()
         closingChat = nil
         hostFileQuestion = nil
-        chatArchiveTracker = ChatAutoArchiveTracker()
+        chatArchive.reset()
         chats = ChatSessions()
         savedChats.removeAll()
     }
@@ -230,6 +225,7 @@ extension IPadModel {
             chatText = drafts.text
         }
         savedChats = Dictionary(saved.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        for session in saved where session.pendingSteer != nil { recoverSteer(session.id) }
         resumeChats()
     }
 
@@ -260,8 +256,14 @@ extension IPadModel {
     /// The account `provider` uses on `host` for this project.
     func chatAccount(_ provider: AgentProvider?, on host: ExecutionHostProfile) -> AgentAccountBinding? {
         guard let root = workspace?.root else { return nil }
-        return AgentAccountResolver.resolve(destination: .remote(id: host.id, name: host.name), sourceProject: root, provider: provider,
-                                            localProfiles: [], hostBindings: chatBindings, trustedHostProfiles: chatProfiles).binding
+        let resolved = AgentAccountResolver.resolve(destination: .remote(id: host.id, name: host.name), sourceProject: root, provider: provider,
+                                                    localProfiles: [], hostBindings: chatBindings, trustedHostProfiles: chatProfiles).binding
+        guard chatProfiles[host.id] == nil, resolved.profileName != nil, resolved.configFolder == nil,
+              let remembered = chats.sessions.last(where: {
+                  $0.provider.agentProvider == provider && $0.accountBinding?.target == resolved.target
+                      && $0.accountBinding?.profileName == resolved.profileName && $0.accountBinding?.configFolder != nil
+              })?.accountBinding else { return resolved }
+        return remembered
     }
 
     /// The account whose usage a chat shows: the one its last reply ran under, else the one the next will.
@@ -294,11 +296,18 @@ extension IPadModel {
             providers: providers,
             hostID: host.id,
             profile: profile,
-            openConnection: {
-                try await hosts.backend.open(host, workspace: workspaceID, progress: { _ in })
+            openConnection: { [weak self] in
+                let connection = try await hosts.backend.open(host, workspace: workspaceID, progress: { _ in })
+                await self?.loadHostProfilesIfNeeded(on: host.id, over: connection)
+                return connection
             },
             executable: { [settings] in Self.hostExecutable($0, settings) }
         )
+    }
+
+    private func loadHostProfilesIfNeeded(on hostID: UUID, over connection: HostConnection) async {
+        guard chatProfiles[hostID] == nil, let profiles = try? await connection.agentProfiles() else { return }
+        chatProfiles[hostID] = profiles
     }
 
     func sendChat(_ id: String) {
@@ -306,7 +315,7 @@ extension IPadModel {
               let text = chatText[id], !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         let draft = ChatDraft(text: text, attachments: session.pinnedContext.map(\.attachment), permission: session.permission)
         chatText[id] = ""
-        if willSteerChat(session), let remote = remoteChats[id] { return steer(draft, into: remote, of: id) }
+        if sendRemoteFollowUp(draft, in: session, account: chatAccount(session.provider.agentProvider, on: host)) { return }
         chats.update(id) {
             if $0.place == nil { $0.place = ChatPlace(host: .remote(id: host.id, name: host.name)) }
             $0.finished = nil
@@ -318,43 +327,17 @@ extension IPadModel {
     /// Whether a message sent now joins the running reply instead of waiting for it. A change of
     /// permission or account waits for the next turn.
     func willSteerChat(_ session: ChatSession) -> Bool {
-        guard session.isRunning, session.queue.isEmpty, session.provider.agentProvider?.supportsSteering == true,
-              let control = chatControls[session.id], control.permission == session.permission,
-              remoteChats[session.id]?.run.connection != nil, let host = chatHost(session),
-              let account = chatAccount(session.provider.agentProvider, on: host) else { return false }
-        return control.account.isSameAccount(as: account)
-    }
-
-    /// Sends a message into the running reply. One the host can't take waits in the queue.
-    private func steer(_ draft: ChatDraft, into remote: RemoteChat, of id: String) {
-        guard let root = workspace?.root else { return }
-        let folder = git?.root ?? root
-        Task { [weak self] in
-            let outcome = await remote.steer(draft, folder: folder, workspace: root)
-            guard let self, chats.session(id) != nil else { return }
-            switch outcome {
-            case .taken:
-                chats.update(id) { $0.steer(draft) }
-            case .refused:
-                chats.update(id) { $0.queue.append(draft) }
-                advanceChat(id)
-            case .unknown:
-                chatText[id] = [draft.text, chatText[id] ?? ""].filter { !$0.isEmpty }.joined(separator: "\n")
-                remote.onNotice?("The connection closed before the host confirmed your message, so Pre can’t tell whether the agent got it. It’s back in the message field.")
-            }
-            saveChats(includeDrafts: true)
-        }
+        remoteChats[session.id]?.run.connection != nil &&
+            session.canSteer(control: chatControls[session.id], account: chatHost(session).flatMap {
+                chatAccount(session.provider.agentProvider, on: $0)
+            }, skills: [], configuredSandbox: settings.codexSandbox)
     }
 
     func advanceChat(_ id: String, force: Bool = false) {
-        guard remoteChats[id] == nil, let session = chats.session(id), !session.isRunning, let draft = session.queue.first,
-              let host = chatHost(session), workspace != nil, hostSync != nil, session.provider.agentProvider != nil else { return }
-        if !force, draft.permission.writesWithoutAsking,
-           let holder = chats.active.first(where: {
-               $0.isRunning && $0.place?.host.hostID == host.id &&
-               $0.messages.last(where: { $0.role == .user })?.permission?.writesWithoutAsking == true
-           }) {
-            // A chat that already waits keeps its place in line.
+        guard remoteChats[id] == nil, let session = chats.session(id), !session.isRunning, session.pendingSteer == nil,
+              let draft = session.queue.first, let place = session.place, chatHost(session) != nil,
+              workspace != nil, hostSync != nil, session.provider.agentProvider != nil else { return }
+        if !force, draft.permission.writesWithoutAsking, let holder = chats.writeHolder(excluding: id, in: place) {
             chats.update(id) {
                 $0.writeWait = ChatWriteWait(holderID: holder.id, holderTitle: holder.title, since: $0.writeWait?.since ?? .now)
             }
@@ -388,25 +371,20 @@ extension IPadModel {
                 guard !account.isMissingHostProfile else {
                     throw ChatError(errorDescription: "Choose an available profile on \(host.name).")
                 }
+                if let bound = session.accountBinding, !bound.isSameAccount(as: account.binding) {
+                    closeRemoteSession(session)
+                }
                 chats.update(id) {
                     $0.prepareForTurn(under: account.binding)
                     $0.place?.folder = ready.path
                     if let notice = ready.notice { $0.messages.append(ChatMessage(role: .notice, text: notice)) }
                 }
-                let request = ChatTurnRequest(
-                    history: history, message: draft.forHost(folder: ready.root, workspace: root),
-                    help: nil, resumeSessionID: chats.session(id)?.agentSessionID,
-                    model: chosenModel(session), effort: chosenEffort(session))
-                let turn = HostChatTurn(provider: provider, executable: Self.hostExecutable(provider, settings), request: request, images: [],
-                    skills: [], codexSandbox: settings.codexSandbox,
-                    claudeInteractiveApprovals: settings.bool(for: .agentClaudeInteractiveApprovals), planSession: nil)
-                let record = try await RemoteChat.start(turn, in: ready.worktree, path: ready.path,
-                    account: account.binding, host: host, over: ready.connection)
-                guard wanted() else { await ready.connection.abandon(record.run.id); return }
+                let resuming = chats.session(id)?.agentSessionID != nil
+                try await launchRemoteTurn(id, draft: draft, history: history, host: host, ready: ready,
+                    account: account.binding, executable: Self.hostExecutable(provider, settings), wanted: wanted)
                 chatStarts[id] = nil
-                chats.update(id) { $0.hostRun = HostChatRun(record: record) }
-                saveChats(includeDrafts: true)
-                followChat(id, initial: ready.connection, resumedDraft: request.resumeSessionID == nil ? nil : draft)
+                checkpointChats()
+                followChat(id, initial: ready.connection, resumedDraft: resuming ? draft : nil)
                 connection = nil
             } catch {
                 guard wanted() else { return }
@@ -439,82 +417,13 @@ extension IPadModel {
     private struct ChatError: LocalizedError { let errorDescription: String? }
 
     private func followChat(_ id: String, initial: HostConnection? = nil, resumedDraft: ChatDraft? = nil) {
-        guard let hosts, let session = chats.session(id), let saved = session.hostRun,
-              let account = saved.record.run.account else { return }
-        let control = ChatTurnControl(permission: session.messages.last(where: { $0.role == .user })?.permission ?? session.permission,
-                                      skills: [], account: account)
-        let remote = RemoteChat(hosts.remoteTask(saved.record, initial: initial, after: saved.cursor), account: account,
-            session: session.agentSessionID, approvals: session.run.pendingApprovals, questions: session.run.pendingUserInputs)
-        chatControls[id] = control
-        remoteChats[id] = remote
-        remote.attach(to: control)
-        remote.onStateChange = { [weak self] in self?.objectWillChange.send() }
-        remote.onNotice = { [weak self] text in
-            self?.chats.update(id) { $0.messages.append(ChatMessage(role: .notice, text: text)) }
-        }
-        remote.run.attach()
-        Task { [weak self, weak remote] in
-            guard let events = remote?.events else { return }
-            var restart = false
-            for await event in events {
-                guard let self, let remote, remoteChats[id] === remote else { return }
-                // Drain the failed run before starting another. A restored run never resends.
-                if restart { continue }
-                if case .failed(kind: .sessionNotFound, _) = event {
-                    chats.update(id) {
-                        $0.agentSessionID = nil
-                        $0.sessionGrants.removeAll()
-                    }
-                    if resumedDraft != nil {
-                        restart = true
-                        continue
-                    }
-                }
-                var delivered = event
-                if let provider = session.provider.agentProvider {
-                    delivered = event.advising(provider, on: saved.record.hostName, platform: remote.run.platform,
-                                               command: Self.hostExecutable(provider, settings),
-                                               profile: chatProfiles[saved.record.hostID]?.first { $0.name == account.profileName })
-                }
-                if case .modelsReported(let models) = event {
-                    AgentModelStore.shared.update(models, for: session.provider,
-                                                  scope: .host(saved.record.hostID, profile: account.profileName))
-                }
-                if case .rateLimitsReported(let snapshot) = event { AgentUsageStore.shared.record(snapshot, account: account) }
-                if case .approvalRequested(var request) = event {
-                    request.account = account
-                    request.sessionID = chats.session(id)?.agentSessionID
-                    delivered = .approvalRequested(request)
-                    if let current = chats.session(id), current.accountBinding == account,
-                       current.sessionGrants.contains(request.sessionGrantKey),
-                       control.answer(request, .approveOnce, expectedAccount: account) {
-                        chats.update(id) {
-                            $0.messages.append(ChatMessage(role: .approval,
-                                                           text: "Allowed for session \(request.toolName): \(request.summary)"))
-                            $0.streamingMessageID = nil
-                            $0.hostRun?.cursor = remote.takeCursor()
-                        }
-                        saveChats()
-                        continue
-                    }
-                }
-                chats.update(id) {
-                    $0.hostRun?.cursor = remote.takeCursor()
-                    $0.apply(delivered, isShown: area.shownEntries.contains(id))
-                    if case .fileEdited(let edits) = delivered { for edit in edits { $0.hostEdits[edit.path] = Date() } }
-                }
-                switch delivered {
-                case .approvalRequested, .approvalResolved, .userInputRequested, .userInputResolved,
-                     .turnCompleted, .failed, .cancelled:
-                    saveChats()
-                default:
-                    scheduleChatSave()
-                }
-            }
-            guard let self, let remote, remoteChats[id] === remote else { return }
-            remoteChats[id] = nil
-            chatControls[id] = nil
-            chats.update(id) { $0.hostRun = nil }
+        guard let hosts, let session = chats.session(id),
+              let remote = attachRemoteChat(session, hosts: hosts, initial: initial, onConnect: { [weak self] connection in
+                  guard let self, let hostID = session.place?.host.hostID else { return }
+                  Task { await self.loadHostProfilesIfNeeded(on: hostID, over: connection) }
+              }) else { return }
+        Task { [weak self] in
+            guard let self, let restart = await followRemoteChat(id, remote: remote, retryMissing: resumedDraft != nil) else { return }
             if restart, let draft = resumedDraft,
                let index = session.messages.lastIndex(where: { $0.role == .user }) {
                 chats.update(id) {
@@ -526,7 +435,6 @@ extension IPadModel {
                           history: Array(session.messages[..<index]), session: session)
                 return
             }
-            loadChanges(of: saved.record, in: id)
             if let root = workspace?.root, let host = chatHost(session) {
                 hostSync?.noteSaved(in: root, root: git?.root ?? root, savedPaths: [], on: host)
             }
@@ -534,26 +442,6 @@ extension IPadModel {
             // Chats already waiting to write go before this chat's own follow-ups.
             releaseChats()
             advanceChat(id)
-        }
-    }
-
-    /// Adds the Changed files card for a finished turn, from the versions saved on its host. The next
-    /// message doesn't wait for it.
-    private func loadChanges(of record: HostTaskRecord, in id: String) {
-        guard let hosts, let session = chats.session(id), let root = workspace?.root,
-              let host = hosts.list.hosts.first(where: { $0.id == record.hostID }) else { return }
-        let project = record.run.worktree.workspace
-        let source = HostWorktreeSource(host: host, backend: hosts.backend) { project }
-        let sessions = chats.sessions
-        let ended = Date()
-        loadingHostChanges.insert(id)
-        Task { [weak self] in
-            let card = await source.review(of: record, in: session, among: sessions, ended: ended)
-            guard let self else { return }
-            loadingHostChanges.remove(id)
-            guard workspace?.root == root else { return }
-            chats.update(id) { $0.addHostReview(card) }
-            saveChats()
         }
     }
 
@@ -618,28 +506,13 @@ extension IPadModel {
     }
 
     func answer(_ id: String, _ request: AgentApprovalRequest, _ decision: AgentApprovalDecision) {
-        let sent = decision == .approveForSession && !request.allowsSessionGrant ? .approveOnce : decision
-        guard remoteChats[id]?.run.connection != nil, let control = chatControls[id],
-              chats.session(id)?.isApprovalValid(request, for: control.account) == true,
-              control.answer(request, sent, expectedAccount: control.account) else { return }
-        chats.update(id) {
-            if decision == .approveForSession, !request.allowsSessionGrant || request.kind == .command {
-                $0.sessionGrants.insert(request.sessionGrantKey)
-            }
-            $0.apply(.approvalResolved(id: request.id))
-            let verb = switch decision {
-            case .approveOnce: "Allowed"
-            case .approveForSession: "Allowed for session"
-            case .deny, .cancel: "Denied"
-            }
-            $0.messages.append(ChatMessage(role: .approval, text: "\(verb) \(request.toolName): \(request.summary)"))
-        }
+        guard remoteChats[id]?.run.connection != nil, let control = chatControls[id] else { return }
+        chats.update(id) { _ = $0.answerApproval(request, decision: decision, control: control) }
         saveChats()
     }
 
     private func releaseChats() {
-        let waiting = chats.active.filter { $0.writeWait != nil }.sorted { $0.writeWait!.since < $1.writeWait!.since }
-        for session in waiting { advanceChat(session.id) }
+        for session in chats.waitingWrites { advanceChat(session.id) }
     }
 
     private func returnQueue(_ id: String) {
@@ -654,7 +527,7 @@ extension IPadModel {
 
     func stopChat(_ id: String) {
         if let remote = remoteChats[id] {
-            Task { if let problem = await remote.run.stop() { message = problem } }
+            return stopRemoteChat(id, remote: remote)
         } else if let task = chatStarts.removeValue(forKey: id) {
             task.cancel()
             chats.update(id, Self.takeBackStart)

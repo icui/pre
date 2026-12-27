@@ -314,6 +314,8 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
     public var run = AgentRunState()
     /// Follow-ups typed while a turn runs, sent in order when it ends.
     public var queue: [ChatDraft] = []
+    /// Retained until the host acknowledges a follow-up, including across detachment.
+    public var pendingSteer: ChatDraft?
     /// Set while this chat's next writing run waits for another chat's to end (step 20e); the
     /// held message is the first in `queue`. Kept in memory only.
     public var writeWait: ChatWriteWait?
@@ -462,7 +464,7 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
             && lhs.codexSandbox == rhs.codexSandbox && lhs.turnCount == rhs.turnCount
             && lhs.agentSessionID == rhs.agentSessionID && lhs.accountBinding == rhs.accountBinding
             && lhs.model == rhs.model && lhs.effort == rhs.effort
-            && lhs.place == rhs.place && lhs.hostRun == rhs.hostRun && lhs.hostEdits == rhs.hostEdits
+            && lhs.place == rhs.place && lhs.pendingSteer == rhs.pendingSteer && lhs.hostRun == rhs.hostRun && lhs.hostEdits == rhs.hostEdits
     }
 
     /// The window also checks for unsent text and attachments in the composer.

@@ -164,64 +164,17 @@ extension WorkspaceWindowModel {
         return minutes > 0 ? TimeInterval(minutes) * 60 : nil
     }
 
-    /// Auto-archive timeout in seconds for idle minimized chats (nil when Off).
-    var chatAutoArchiveTimeout: TimeInterval? { settings.chatAutoArchiveTimeout }
-
-    /// Reconciles idle minimized chats against the auto-archive setting, moves any due chats
-    /// to past chats, and schedules a single timer for the next upcoming deadline.
-    func reconcileChatAutoArchive() {
-        guard fixture == nil else {
-            cancelChatAutoArchiveTimer()
-            return
+    func chatArchiveCandidate(_ session: ChatSession) -> ChatAutoArchiveTracker.Candidate {
+        let hasDraft = chatComposers[session.id].map {
+            !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !$0.attachments.isEmpty
+        } ?? false
+        let reviewing = session.reviews.contains {
+            reviewTasks[$0.id] != nil || $0.agentReview?.status == .running
         }
-        let shown = area.shownEntries
-        let pinned = Set(sidebarPins.pinned)
-        let candidates = chats.active.map { session in
-            let hasDraft = chatComposers[session.id].map {
-                !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !$0.attachments.isEmpty
-            } ?? false
-            let hasRunningReview = session.reviews.contains {
-                reviewTasks[$0.id] != nil || $0.agentReview?.status == .running
-            }
-            let eligible = ChatAutoArchiveTracker.isEligible(
-                session: session,
-                isShown: shown.contains(session.id),
-                isPinned: pinned.contains(session.id),
-                hasDraft: hasDraft,
-                hasBackgroundTasks: !backgroundTasks(session).isEmpty,
-                hasRunningReview: hasRunningReview
-            )
-            return ChatAutoArchiveTracker.Candidate(id: session.id, isEligible: eligible)
-        }
-
-        let timeout = chatAutoArchiveTimeout
-        let now = Date()
-        let evaluation = chatAutoArchiveTracker.reconcile(
-            candidates: candidates,
-            timeout: timeout,
-            now: now
-        )
-
-        for id in evaluation.dueIDs {
-            finishChat(id)
-        }
-
-        cancelChatAutoArchiveTimer()
-        if let nextFireDate = evaluation.nextFireDate, let timeout {
-            let timer = Timer(fire: nextFireDate, interval: 0, repeats: false) { [weak self] _ in
-                Task { @MainActor [weak self] in
-                    self?.reconcileChatAutoArchive()
-                }
-            }
-            timer.tolerance = min(60, timeout * 0.05)
-            RunLoop.main.add(timer, forMode: .common)
-            chatAutoArchiveTimer = timer
-        }
-    }
-
-    func cancelChatAutoArchiveTimer() {
-        chatAutoArchiveTimer?.invalidate()
-        chatAutoArchiveTimer = nil
+        return ChatAutoArchiveTracker.Candidate(id: session.id, isEligible: fixture == nil && ChatAutoArchiveTracker.isEligible(
+            session: session, isShown: area.shownEntries.contains(session.id), isPinned: sidebarPins.pinned.contains(session.id),
+            hasDraft: hasDraft, hasBackgroundTasks: !backgroundTasks(session).isEmpty,
+            hasRunningReview: reviewing || loadingHostChanges.contains(session.id)))
     }
 
     /// The window's process for `spec`, replaced when the binary or main folder changes. The old
@@ -640,19 +593,14 @@ extension WorkspaceWindowModel {
         guard stopBackgroundWork || !asksBeforeSending(draft, in: session) else { return }
         composer.text = ""
         composer.attachments = []
+        if session.place?.host.hostID != nil, sendRemoteFollowUp(draft, in: session, account: chatAccount(session)) { return }
         if session.writeWait != nil {
             // Held until another chat's writing run ends; this goes after the held message.
             chats.update(id) { $0.queue.append(draft) }
         } else if let running = chats.session(id), running.isRunning {
             // A turn that takes messages mid-reply gets it now unless permissions, pinned skills
             // or the account changed or earlier follow-ups are already queued; otherwise it waits in the queue.
-            if let remote = remoteChats[id], willSteerChat(running) {
-                steerHostChat(id, draft, into: remote)
-            } else if running.queue.isEmpty,
-               chatControls[id]?.permission == draft.permission,
-               chatControls[id]?.skills == draft.skills,
-               chatControls[id]?.account.isSameAccount(as: chatAccount(running)) == true,
-               chatControls[id]?.steer(draft) == true {
+            if willSteerChat(running), chatControls[id]?.steer(draft) == true {
                 chats.update(id) { $0.steer(draft) }
             } else {
                 chats.update(id) { $0.send(draft) }
@@ -696,13 +644,9 @@ extension WorkspaceWindowModel {
 
     /// Whether sending a message right now steers the running turn instead of queueing it.
     func willSteerChat(_ session: ChatSession) -> Bool {
-        session.isRunning
-            && session.queue.isEmpty
-            && session.provider.agentProvider?.supportsSteering == true
-            && chatControls[session.id]?.permission == session.permission
-            && chatControls[session.id]?.skills == sendableSkills(session)
-            && chatControls[session.id]?.account.isSameAccount(as: chatAccount(session)) == true
-            && (session.hostRun == nil || remoteChats[session.id]?.run.connection != nil)
+        (session.place?.host == .thisMac || remoteChats[session.id]?.run.connection != nil) &&
+            session.canSteer(control: chatControls[session.id], account: chatAccount(session),
+                             skills: sendableSkills(session), configuredSandbox: configuredCodexSandbox)
     }
 
     /// Whether any chat in this workspace is currently running a turn that can edit files without asking.
@@ -712,21 +656,10 @@ extension WorkspaceWindowModel {
         }
     }
 
-    /// The other chat whose running turn edits `place`'s files without asking, if any.
-    private func writeHolder(excluding id: SmartEntry.ID, in place: ChatPlace) -> ChatSession? {
-        chats.sessions.first { other in
-            other.id != id && other.isRunning && chatControls[other.id]?.permission.writesWithoutAsking == true
-                && other.place?.sharesFiles(with: place) == true
-        }
-    }
-
-    /// Starts the longest-waiting held writing run in each folder no other chat is writing in, and
-    /// points the rest at whichever chat now holds theirs. Runs whenever a turn ends.
+    /// Starts the longest-waiting writing run in each available folder.
     func startWaitingWrites() {
-        let waiting = chats.sessions.filter { $0.writeWait != nil && !$0.isRunning }
-            .sorted { $0.writeWait!.since < $1.writeWait!.since }
-        for session in waiting {
-            if let holder = writeHolder(excluding: session.id, in: chatPlace(session)) {
+        for session in chats.waitingWrites {
+            if let holder = chats.writeHolder(excluding: session.id, in: chatPlace(session)) {
                 chats.update(session.id) {
                     $0.writeWait?.holderID = holder.id
                     $0.writeWait?.holderTitle = holder.title
@@ -771,7 +704,7 @@ extension WorkspaceWindowModel {
         let place = chatPlace(session)
         // One run that edits without asking per folder (step 20e): a second waits, with its reason.
         if waitForWrites, retryHistory == nil, draft.permission.writesWithoutAsking,
-           let holder = writeHolder(excluding: id, in: place) {
+           let holder = chats.writeHolder(excluding: id, in: place) {
             chats.update(id) {
                 if $0.messages.isEmpty, $0.queue.isEmpty { $0.title = ChatSession.title(for: draft.visibleText) }
                 $0.finished = nil
@@ -812,6 +745,7 @@ extension WorkspaceWindowModel {
         if selfStarted == nil { sidebarActivity.record(id) }
         let adapter = chatAdapter(for: updatedSession.provider, in: chatFolder(updatedSession))
         let sandbox = (adapter as? CodexChatAdapter)?.sandbox(for: draft.permission)
+        chats.update(id) { $0.codexSandbox = sandbox }
         let resumeID = (retryHistory == nil && !profileChanged) ? updatedSession.agentSessionID : nil
         let pinnedSkills = skillCatalog.pinned(named: draft.skills, for: updatedSession.provider)
         var request = ChatTurnRequest(history: history, message: draft, help: help,
@@ -853,7 +787,7 @@ extension WorkspaceWindowModel {
                 }
             }
             let stream = selfStartedStream ?? adapter.stream(request, control: control)
-            let end = await self?.followChatTurn(id, stream, control: control, sandbox: sandbox, startsOver: resumeID != nil && retryHistory == nil)
+            let end = await self?.followChatTurn(id, stream, control: control, startsOver: resumeID != nil && retryHistory == nil)
             guard let self, let end, !Task.isCancelled else { return }
             if end == .sessionMissing {
                 self.startChatTurnOver(id, draft, history: history)
@@ -867,56 +801,28 @@ extension WorkspaceWindowModel {
 
     /// Shows a turn's events until it ends. With `startsOver`, a resumed session its CLI no longer
     /// has ends with `sessionMissing` instead of a failure.
-    func followChatTurn(_ id: SmartEntry.ID, _ stream: AsyncStream<AgentEvent>, control: ChatTurnControl, sandbox: CodexSandboxMode?,
-                        startsOver: Bool, remote: RemoteChat? = nil) async -> ChatTurnEnd {
+    func followChatTurn(_ id: SmartEntry.ID, _ stream: AsyncStream<AgentEvent>, control: ChatTurnControl,
+                        startsOver: Bool) async -> ChatTurnEnd {
         guard let provider = chats.session(id)?.provider else { return .ended }
         let account = control.account
         var isMissing = false
         for await event in stream {
             guard !Task.isCancelled else { return .ended }
-            let cursor = remote?.takeCursor()
-            // The host's run ends by itself; what else it says doesn't matter.
-            if isMissing { continue }
             if case .failed(kind: .sessionNotFound, _) = event, startsOver {
                 isMissing = true
-                if remote == nil { break }
-                continue
+                break
             }
-            // Record reported models under this Mac's catalog or the remote host/profile's catalog.
-            if case let .modelsReported(models) = event {
-                if let remote {
-                    AgentModelStore.shared.update(models, for: provider,
-                                                  scope: .host(remote.run.record.hostID, profile: account.profileName))
-                } else {
-                    AgentModelStore.shared.update(models, for: provider)
-                }
-            }
+            if case let .modelsReported(models) = event { AgentModelStore.shared.update(models, for: provider) }
             if case let .rateLimitsReported(snapshot) = event { AgentUsageStore.shared.record(snapshot, account: account) }
             if case let .fileEdited(edits) = event { runStarts[id]?.reported.formUnion(edits.map(\.path)) }
-            var deliveredEvent = remote == nil ? event : hostFailure(event, in: id)
-            if case var .approvalRequested(approval) = event {
-                approval.account = account
-                approval.sessionID = chats.session(id)?.agentSessionID
-                deliveredEvent = .approvalRequested(approval)
-                if let session = chats.session(id),
-                   session.accountBinding == account,
-                   session.sessionGrants.contains(approval.sessionGrantKey),
-                   control.answer(approval, .approveOnce, expectedAccount: account) {
-                    runStarts[id]?.canWrite = true
-                    chats.update(id) {
-                        $0.messages.append(ChatMessage(role: .approval,
-                            text: "Allowed for session \(approval.toolName): \(approval.summary)"))
-                        $0.streamingMessageID = nil
-                        if let cursor { $0.hostRun?.cursor = cursor }
-                    }
-                    continue
-                }
-            }
+            let shown = area.shownEntries.contains(id)
+            var delivered: AgentEvent?
             chats.update(id) {
-                if case .sessionStarted = deliveredEvent { $0.codexSandbox = sandbox }
-                $0.apply(deliveredEvent, isShown: area.shownEntries.contains(id))
-                if remote != nil, case let .fileEdited(edits) = event { for edit in edits { $0.hostEdits[edit.path] = Date() } }
-                if let cursor { $0.hostRun?.cursor = cursor }
+                delivered = $0.receive(event, control: control, isShown: shown, cursor: nil)
+            }
+            guard let deliveredEvent = delivered else {
+                runStarts[id]?.canWrite = true
+                continue
             }
             chatVoice.handleChatEvent(deliveredEvent, for: id, providerName: provider.displayName)
         }
@@ -954,13 +860,16 @@ extension WorkspaceWindowModel {
         }
         // Chats already waiting to write go before this chat's own follow-ups.
         startWaitingWrites()
+        advanceFollowUps(id)
+        if edited { scheduleAutoCommitMessageAfterAgentEdit() }
+    }
+
+    func advanceFollowUps(_ id: String) {
+        guard let session = chats.session(id), !session.isRunning, session.pendingSteer == nil, remoteChats[id] == nil else { return }
         if let next = dequeueChatDraft(id) {
             startChatTurn(id, next)
         } else {
             followSelfStartedTurn(id)
-        }
-        if edited {
-            scheduleAutoCommitMessageAfterAgentEdit()
         }
     }
 
@@ -1302,14 +1211,10 @@ extension WorkspaceWindowModel {
     /// Allow for Session uses the provider's own session grant when it offers one; otherwise Pre
     /// allows this request once and answers matching requests in this chat itself.
     func answerChatApproval(_ id: SmartEntry.ID, request: AgentApprovalRequest, decision: AgentApprovalDecision) {
-        let sent = decision == .approveForSession && !request.allowsSessionGrant ? AgentApprovalDecision.approveOnce : decision
-        // Validate against the live turn's bound account, not `activeAgentAccount`: changing profile
-        // settings mid-turn takes effect on the next turn and must not strand a live approval or block Deny.
-        guard canAnswerHostChat(id) else { return }
-        guard let control = chatControls[id],
-              let session = chats.session(id),
-              session.isApprovalValid(request, for: control.account),
-              control.answer(request, sent, expectedAccount: control.account) else {
+        guard canAnswerHostChat(id), let control = chatControls[id], let session = chats.session(id) else { return }
+        var answered = false
+        chats.update(id) { answered = $0.answerApproval(request, decision: decision, control: control) }
+        guard answered else {
             chats.update(id) { session in
                 session.apply(.approvalResolved(id: request.id))
                 session.messages.append(ChatMessage(role: .notice, text: "Ignored stale approval from a previous session or profile."))
@@ -1318,23 +1223,10 @@ extension WorkspaceWindowModel {
             NSSound.beep()
             return
         }
-        let verb = switch decision {
-        case .approveOnce: "Allowed"
-        case .approveForSession: "Allowed for session"
-        case .deny, .cancel: "Denied"
-        }
         if decision == .approveOnce || decision == .approveForSession { runStarts[id]?.canWrite = true }
-        if sent == .approveForSession {
+        if decision == .approveForSession, request.allowsSessionGrant {
             // The provider won't ask again. Grants Pre remembers itself mark each run as they're used.
             sessionGrantScopes.insert(SessionGrantScope(agentSessionID: session.agentSessionID, permission: control.permission))
-        }
-        chats.update(id) { session in
-            if decision == .approveForSession, !request.allowsSessionGrant || request.kind == .command {
-                session.sessionGrants.insert(request.sessionGrantKey)
-            }
-            session.apply(.approvalResolved(id: request.id))
-            session.messages.append(ChatMessage(role: .approval, text: "\(verb) \(request.toolName): \(request.summary)"))
-            session.streamingMessageID = nil
         }
     }
 
@@ -1368,7 +1260,7 @@ extension WorkspaceWindowModel {
     }
 
     func closeAgentSession(for session: ChatSession) {
-        if case .remote(let hostID, _) = session.place?.host { return closeHostSession(of: session, on: hostID) }
+        if session.place?.host.hostID != nil { return closeHostSession(of: session) }
         guard let agent = session.provider.agentProvider, let saved = session.agentSessionID, !saved.isEmpty else { return }
         agentConnections[agent]?.close(session: saved)
     }
@@ -1380,7 +1272,7 @@ extension WorkspaceWindowModel {
         chatVoice.handleTurnStopped(for: id)
         let queued = session.queue
         if session.isRunning, session.place?.host.hostID != nil {
-            stopHostChat(id)
+            return stopHostChat(id)
         } else if session.isRunning {
             chatTasks.removeValue(forKey: id)?.cancel()
             chatControls[id] = nil
@@ -1404,8 +1296,7 @@ extension WorkspaceWindowModel {
                 if $0.messages.isEmpty { $0.place = nil }
             }
         }
-        // A message a host never got went back already, with what was queued behind it.
-        if session.hostRun != nil || session.place?.host.hostID == nil || !session.isRunning { restoreToComposer(queued, in: id) }
+        restoreToComposer(queued, in: id)
     }
 
     /// Puts messages that weren't sent back in the composer, before what's typed there.
@@ -1435,14 +1326,14 @@ extension WorkspaceWindowModel {
     /// Finish: an active chat becomes a past chat (stopping it first); its transcript stays.
     /// A chat with nothing in it (no messages, pinned context, draft or attachments) is removed
     /// instead, so it never shows up in history.
-    func finishChat(_ id: SmartEntry.ID) {
+    func finishStoppedChat(_ id: SmartEntry.ID) {
         if let session = chats.session(id), session.isEmptyForFinish,
            chatComposers[id].map({ $0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && $0.attachments.isEmpty }) ?? true {
             return withAnimation(Motion.spring) { removeChat(id) }
         }
         chatVoice.handleChatClosed(id)
         stopAutoReviews(for: id)
-        stopChat(id)
+        if remoteChats[id] == nil { stopChat(id) }
         if let session = chats.session(id) { closeAgentSession(for: session) }
         withAnimation(Motion.spring) { chats.finish(id) }
     }
@@ -1500,6 +1391,7 @@ extension WorkspaceWindowModel {
     func restoreChats(main: URL) {
         let saved = ChatArchive.load(main: main)
         chats.restore(saved)
+        for session in saved where session.pendingSteer != nil { recoverSteer(session.id) }
         for session in saved where session.hostRun != nil { resumeHostChat(session.id) }
         savedChats = Dictionary(saved.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
     }
@@ -1511,8 +1403,7 @@ extension WorkspaceWindowModel {
     }
 
     func closeAllChats() {
-        cancelChatAutoArchiveTimer()
-        chatAutoArchiveTracker.reset()
+        chatArchive.reset()
         chatVoice.stop()
         for task in reviewTasks.values { task.cancel() }
         reviewTasks.removeAll()
@@ -1522,8 +1413,7 @@ extension WorkspaceWindowModel {
         chatTasks.removeAll()
         chatControls.removeAll()
         // Replies on hosts go on without this window and are picked up when it opens again.
-        for remote in remoteChats.values { remote.run.detach() }
-        remoteChats.removeAll()
+        detachRemoteChats()
         for connection in agentConnections.values { connection.shutdown() }
         agentConnections.removeAll()
     }

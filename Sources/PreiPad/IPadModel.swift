@@ -151,9 +151,7 @@ final class IPadModel: ObservableObject {
     @Published var closingChat: ClosingChat?
     /// A file on a host that a reply linked, when this iPad has no copy or a different one.
     @Published var hostFileQuestion: HostFileQuestion?
-    var chatArchiveTracker = ChatAutoArchiveTracker()
-    /// The pending auto-archive check: soon after a change, then when the next chat is due.
-    var chatArchiveCheck: Task<Void, Never>?
+    let chatArchive = ChatArchiveScheduler()
     @Published var chatBindings = HostAgentProfileBindings.load()
     @Published var chatProfiles: [UUID: [HostAgentProfile]] = [:]
     @Published var loadingHostChanges: Set<String> = []
@@ -614,7 +612,7 @@ final class IPadModel: ObservableObject {
     /// The project's own folder, pinned at the top of the sidebar.
     var mainEntry: SmartEntry? { workspace.map { .mainFolder($0.root) } }
 
-    @Published var pins = SidebarPins() { didSet { if pins != oldValue { saveLayout() } } }
+    @Published var pins = SidebarPins() { didSet { if pins != oldValue { saveLayout(); noteChatActivity() } } }
 
     // MARK: Sidebar state (rules in IPadSidebar.swift)
 
@@ -1081,8 +1079,7 @@ final class IPadModel: ObservableObject {
                 return
             }
             withAnimation(reduceMotion ? nil : Motion.spring) {
-                removeFromLayout(id)
-                finishChat(id)
+                finishChat(id) { [weak self] in self?.removeFromLayout(id) }
             }
             return
         }

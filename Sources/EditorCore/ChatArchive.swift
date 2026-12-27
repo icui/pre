@@ -45,6 +45,7 @@ public enum ChatArchive {
         var place: ChatPlace?
         /// A reply that goes on running on a host, with what it waited for.
         var hostRun: HostChatRun?
+        var pendingSteer: ChatDraft?
         var hostApprovals: [AgentApprovalRequest]?
         var hostQuestions: [AgentUserInputRequest]?
         /// Exact times: they're compared with the last sync's.
@@ -74,7 +75,7 @@ public enum ChatArchive {
                             permission: session.permission, pinnedSkills: session.pinnedSkills, stepID: session.stepID,
                             pinnedContext: session.pinnedContext, messages: session.messages, reviews: session.reviews, finished: session.finished,
                             codexSandbox: session.codexSandbox, agentSessionID: session.agentSessionID,
-                            accountBinding: session.accountBinding, place: session.place, hostRun: session.hostRun,
+                            accountBinding: session.accountBinding, place: session.place, hostRun: session.hostRun, pendingSteer: session.pendingSteer,
                             hostApprovals: session.hostRun == nil ? nil : session.run.pendingApprovals,
                             hostQuestions: session.hostRun == nil ? nil : session.run.pendingUserInputs,
                             hostEdits: session.hostEdits.isEmpty ? nil : session.hostEdits.mapValues(\.timeIntervalSince1970),
@@ -108,6 +109,7 @@ public enum ChatArchive {
             return review
         }
         session.run.hasUnreviewedEdits = stored.reviews.contains { !$0.isReviewed }
+        session.pendingSteer = stored.pendingSteer
         session.finished = stored.finished
         session.agentSessionID = stored.agentSessionID
         session.accountBinding = stored.accountBinding
@@ -181,7 +183,7 @@ public enum ChatArchive {
             && a.stepID == b.stepID && a.lastUsedAt == b.lastUsedAt
             && a.messages == b.messages && a.reviews == b.reviews && a.pinnedContext == b.pinnedContext && a.finished == b.finished && a.isRunning == b.isRunning
             && a.codexSandbox == b.codexSandbox && a.agentSessionID == b.agentSessionID && a.accountBinding == b.accountBinding && a.model == b.model && a.effort == b.effort
-            && a.isUnread == b.isUnread && a.place == b.place && a.hostRun == b.hostRun && a.hostEdits == b.hostEdits
+            && a.isUnread == b.isUnread && a.place == b.place && a.pendingSteer == b.pendingSteer && a.hostRun == b.hostRun && a.hostEdits == b.hostEdits
             && (a.hostRun == nil || (a.run.pendingApprovals == b.run.pendingApprovals && a.run.pendingUserInputs == b.run.pendingUserInputs))
             && a.run.lastFailure?.kind == b.run.lastFailure?.kind
             && a.run.lastFailure?.message == b.run.lastFailure?.message

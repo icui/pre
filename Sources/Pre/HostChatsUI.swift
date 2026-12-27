@@ -7,7 +7,21 @@ import SwiftUI
 /// Chats whose agent runs on an execution host, in the workspace's synced folder there (step 8).
 /// Pre syncs, starts one run per message and follows it; the host's CLI, account and session do the
 /// work and go on without this Mac.
-extension WorkspaceWindowModel {
+extension WorkspaceWindowModel: RemoteChatCoordinator {
+    var chatWorkspace: URL? { mainFolder }
+    var chatRoot: URL? { syncedRoot }
+    var chatHosts: HostsModel? { ExecutionHostsModel.shared }
+    func checkpointChats() { saveChats() }
+    func remoteStateChanged(_ id: String) { remoteChatStates[id] = remoteChats[id]?.run.state }
+    func remoteEvent(_ event: AgentEvent, in id: String) {
+        guard let provider = chats.session(id)?.provider else { return }
+        chatVoice.handleChatEvent(event, for: id, providerName: provider.displayName)
+    }
+    func reportStopFailure(_ problem: String, in id: String) {
+        chats.update(id) { $0.messages.append(ChatMessage(role: .notice, text: problem)) }
+    }
+
+
     // MARK: Where a chat runs
 
     /// Where the chat runs: fixed by its first message, and until then wherever Run on points.
@@ -35,7 +49,14 @@ extension WorkspaceWindowModel {
     func chatAccount(_ session: ChatSession) -> AgentAccountBinding {
         let host = chatPlace(session).host
         guard host != .thisMac else { return activeAgentAccount(for: session.provider) }
-        return resolvedAgentAccount(for: host, provider: session.provider.agentProvider).binding
+        let resolved = resolvedAgentAccount(for: host, provider: session.provider.agentProvider).binding
+        if case .remote(let hostID, _) = host, HostAgentProfileStore.shared.profilesByHost[hostID] == nil,
+           resolved.profileName != nil, resolved.configFolder == nil,
+           let bound = session.accountBinding, bound.target == resolved.target,
+           bound.profileName == resolved.profileName, bound.configFolder != nil {
+            return bound
+        }
+        return resolved
     }
 
     func chatProfileName(_ session: ChatSession) -> String? {
@@ -61,12 +82,20 @@ extension WorkspaceWindowModel {
             hostID: host.id,
             profile: profile,
             openConnection: {
-                try await ExecutionHostsModel.shared.backend.open(host, workspace: workspace, progress: { _ in })
+                let connection = try await ExecutionHostsModel.shared.backend.open(host, workspace: workspace, progress: { _ in })
+                await Self.loadHostProfilesIfNeeded(on: host.id, over: connection)
+                return connection
             },
             executable: { [self] agent in
                 try? self.hostExecutable(agent.descriptor.provider)
             }
         )
+    }
+
+    private static func loadHostProfilesIfNeeded(on hostID: UUID, over connection: HostConnection) async {
+        guard HostAgentProfileStore.shared.profilesByHost[hostID] == nil,
+              let profiles = try? await connection.agentProfiles() else { return }
+        HostAgentProfileStore.shared.note(profiles, on: hostID)
     }
 
     /// The local folder a synced folder follows.
@@ -105,25 +134,23 @@ extension WorkspaceWindowModel {
         let startedAt = Date()
         chatTasks[id] = Task { [weak self] in
             guard let self else { return }
-            let started: (chat: RemoteChat, control: ChatTurnControl)
+            let started: RemoteChat
             do {
                 started = try await startHostRun(id, draft, history: history, help: help, provider: provider, hostID: hostID, for: waiting)
             } catch {
                 if chatControls[id] === waiting { hostTurnDidNotStart(id, messageID, draft, error) }
                 return
             }
-            let end = await followChatTurn(id, started.chat.events, control: started.control,
-                                           sandbox: provider == .codex ? configuredCodexSandbox : nil,
-                                           startsOver: chats.session(id)?.agentSessionID != nil && retryHistory == nil, remote: started.chat)
-            guard !Task.isCancelled else { return }
-            await hostTurnEnded(id, end, draft: draft, history: history, account: started.control.account, startedAt: startedAt)
+            let retry = chats.session(id)?.agentSessionID != nil && retryHistory == nil
+            guard let restart = await followRemoteChat(id, remote: started, retryMissing: retry) else { return }
+            await hostTurnEnded(id, restart: restart, draft: draft, history: history, account: started.account, startedAt: startedAt)
         }
     }
 
     /// Bring the synced folder up to date and start the turn there. Throws while it's certain that
     /// nothing was sent, or `HostConnectionError.uncertain` when it isn't.
     private func startHostRun(_ id: SmartEntry.ID, _ draft: ChatDraft, history: [ChatMessage], help: HelpPassage?, provider: AgentProvider,
-                              hostID: UUID, for waiting: ChatTurnControl) async throws -> (RemoteChat, ChatTurnControl) {
+                              hostID: UUID, for waiting: ChatTurnControl) async throws -> RemoteChat {
         guard let mainFolder, let title = chats.session(id)?.title else { throw CancellationError() }
         let hosts = ExecutionHostsModel.shared
         guard let host = hosts.list.hosts.first(where: { $0.id == hostID }) else {
@@ -143,7 +170,7 @@ extension WorkspaceWindowModel {
             }
             let account = resolved.binding
             if let before = chats.session(id), let bound = before.accountBinding, !bound.isSameAccount(as: account) {
-                closeHostSession(of: before, on: hostID)
+                closeHostSession(of: before)
             }
             guard isWanted() else { throw CancellationError() }
             chats.update(id) {
@@ -152,28 +179,15 @@ extension WorkspaceWindowModel {
                 if let notice = ready.notice { $0.messages.append(ChatMessage(role: .notice, text: notice)) }
             }
             guard let session = chats.session(id) else { throw CancellationError() }
-            let images = try await RemoteChat.upload(draft, over: connection)
             let plan = await grantPlan(to: session, provider: provider, over: connection)
             let skills = skillCatalog.pinned(named: draft.skills, for: session.provider)
-            let request = ChatTurnRequest(
-                history: history, message: draft.forHost(folder: ready.root, workspace: mainFolder), help: help,
-                resumeSessionID: session.agentSessionID,
-                model: AgentModelChoice.resolve(chat: session.model, setting: modelSetting(session.provider)),
-                effort: AgentModelChoice.resolve(chat: session.effort, setting: effortSetting(session.provider)))
-            let turn = HostChatTurn(provider: provider, executable: try hostExecutable(session.provider), request: request, images: images,
-                                    skills: skills, codexSandbox: configuredCodexSandbox,
-                                    claudeInteractiveApprovals: settings.bool(for: .agentClaudeInteractiveApprovals), planSession: plan)
-            guard isWanted() else { throw CancellationError() }
-            let record = try await RemoteChat.start(turn, in: ready.worktree, path: ready.path, account: account, host: host, over: connection)
-            guard isWanted() else {
-                await connection.abandon(record.run.id)
-                throw CancellationError()
-            }
-            let control = ChatTurnControl(permission: draft.permission, skills: draft.skills, account: account)
-            chats.update(id) { $0.hostRun = HostChatRun(record: record, planSession: plan) }
-            // Survives Pre being killed from here on.
+            try await launchRemoteTurn(id, draft: draft, history: history, host: host, ready: ready,
+                account: account, executable: try hostExecutable(session.provider), help: help,
+                skills: skills, plan: plan, wanted: isWanted)
             saveChats()
-            return (attachHostChat(id, record, control: control, provider: provider, initial: connection), control)
+            guard let current = chats.session(id), let remote = attachHostChat(current, provider: provider, initial: connection)
+            else { throw CancellationError() }
+            return remote
         } catch {
             connection.close()
             throw error
@@ -230,14 +244,10 @@ extension WorkspaceWindowModel {
         restoreToComposer([draft] + queued, in: id)
     }
 
-    private func hostTurnEnded(_ id: SmartEntry.ID, _ end: ChatTurnEnd, draft: ChatDraft, history: [ChatMessage],
+    private func hostTurnEnded(_ id: SmartEntry.ID, restart: Bool, draft: ChatDraft, history: [ChatMessage],
                                account: AgentAccountBinding, startedAt: Date) async {
-        let record = chats.session(id)?.hostRun?.record
-        remoteChats[id] = nil
-        remoteChatStates[id] = nil
-        chats.update(id) { $0.hostRun = nil }
-        if end == .sessionMissing { return startChatTurnOver(id, draft, history: history) }
-        if let record { loadHostChanges(of: record, in: id) }
+        chatTasks[id] = nil
+        if restart { return startChatTurnOver(id, draft, history: history) }
         // Updates to the folder waited for an editing turn. In any other, a command the person allowed
         // may have changed files without reporting it; syncing notes those, so links to them can say so.
         if let mainFolder, case .host(let hostID) = account.target,
@@ -246,25 +256,6 @@ extension WorkspaceWindowModel {
         }
         guard let provider = chats.session(id)?.provider else { return startWaitingWrites() }
         await chatTurnEnded(id, provider: provider, account: account, startedAt: startedAt)
-    }
-
-    /// Adds the Changed files card for a turn that ended on a host, from the versions saved there.
-    /// The next message doesn't wait for it.
-    private func loadHostChanges(of record: HostTaskRecord, in id: SmartEntry.ID) {
-        guard let session = chats.session(id), session.place != nil, let mainFolder,
-              let host = ExecutionHostsModel.shared.list.hosts.first(where: { $0.id == record.hostID }) else { return }
-        let workspace = record.run.worktree.workspace
-        let source = HostWorktreeSource(host: host, backend: ExecutionHostsModel.shared.backend) { workspace }
-        let sessions = chats.sessions
-        let ended = Date()
-        loadingHostChanges.insert(id)
-        Task { [weak self] in
-            let card = await source.review(of: record, in: session, among: sessions, ended: ended)
-            guard let self else { return }
-            loadingHostChanges.remove(id)
-            guard self.mainFolder == mainFolder else { return }
-            chats.update(id) { $0.addHostReview(card) }
-        }
     }
 
     /// Retrieve Changes for the host a chat runs on.
@@ -276,32 +267,17 @@ extension WorkspaceWindowModel {
 
     // MARK: Following
 
-    private func attachHostChat(_ id: SmartEntry.ID, _ record: HostTaskRecord, control: ChatTurnControl, provider: AgentProvider,
-                                initial: HostConnection? = nil) -> RemoteChat {
-        let session = chats.session(id)
-        let chat = RemoteChat(ExecutionHostsModel.shared.remoteTask(record, initial: initial, after: session?.hostRun?.cursor ?? 0),
-                              account: control.account, session: session?.agentSessionID,
-                              approvals: session?.run.pendingApprovals ?? [], questions: session?.run.pendingUserInputs ?? [])
-        chat.attach(to: control)
-        chat.onNotice = { [weak self] text in
-            self?.chats.update(id) {
-                $0.messages.append(ChatMessage(role: .notice, text: text))
-                $0.streamingMessageID = nil
+    private func attachHostChat(_ session: ChatSession, provider: AgentProvider, initial: HostConnection? = nil) -> RemoteChat? {
+        let id = session.id
+        return attachRemoteChat(session, hosts: ExecutionHostsModel.shared, initial: initial) { [weak self] connection in
+            guard let self, let session = chats.session(id) else { return }
+            if let hostID = session.place?.host.hostID {
+                Task { await Self.loadHostProfilesIfNeeded(on: hostID, over: connection) }
+            }
+            if hostChatPlanTokens[id] != nil {
+                Task { _ = await self.grantPlan(to: session, provider: provider, over: connection) }
             }
         }
-        chat.onStateChange = { [weak self, weak chat] in
-            guard let self, let chat, remoteChats[id] === chat else { return }
-            remoteChatStates[id] = chat.run.state
-        }
-        // Another connection needs the plan access again; the agent's helper keeps its token.
-        chat.onConnect = { [weak self] connection in
-            guard let self, let session = chats.session(id), hostChatPlanTokens[id] != nil else { return }
-            Task { _ = await self.grantPlan(to: session, provider: provider, over: connection) }
-        }
-        chatControls[id] = control
-        remoteChats[id] = chat
-        chat.run.attach()
-        return chat
     }
 
     /// Picks up a reply that was running on a host when Pre quit or the window closed.
@@ -314,15 +290,13 @@ extension WorkspaceWindowModel {
                               permission: sent.permission ?? session.permission, skills: sent.skills)
         let history = Array(session.messages[..<index])
         hostChatPlanTokens[id] = hostRun.planSession
-        let control = ChatTurnControl(permission: draft.permission, skills: draft.skills, account: account)
-        let chat = attachHostChat(id, hostRun.record, control: control, provider: provider)
+        guard let chat = attachHostChat(session, provider: provider) else { return }
         let startedAt = Date()
         chatTasks[id] = Task { [weak self] in
             guard let self else { return }
             // Starting over would send the message again, which only its own turn may do.
-            let end = await followChatTurn(id, chat.events, control: control, sandbox: session.codexSandbox, startsOver: false, remote: chat)
-            guard !Task.isCancelled else { return }
-            await hostTurnEnded(id, end, draft: draft, history: history, account: account, startedAt: startedAt)
+            guard let restart = await followRemoteChat(id, remote: chat, retryMissing: false) else { return }
+            await hostTurnEnded(id, restart: restart, draft: draft, history: history, account: account, startedAt: startedAt)
         }
     }
 
@@ -344,23 +318,6 @@ extension WorkspaceWindowModel {
         return false
     }
 
-    /// Sends a message into the reply that's running. One the host can't take waits in the queue.
-    func steerHostChat(_ id: SmartEntry.ID, _ draft: ChatDraft, into chat: RemoteChat) {
-        guard let mainFolder, let syncedRoot else { return }
-        Task { [weak self] in
-            let outcome = await chat.steer(draft, folder: syncedRoot, workspace: mainFolder)
-            guard let self, let session = chats.session(id) else { return }
-            switch outcome {
-            case .taken: chats.update(id) { $0.steer(draft) }
-            case .refused where session.isRunning: chats.update(id) { $0.send(draft) }
-            case .refused: startChatTurn(id, draft)
-            case .unknown:
-                restoreToComposer([draft], in: id)
-                chat.onNotice?("The connection closed before the host confirmed your message, so Pre can’t tell whether the agent got it. It’s back in the composer.")
-            }
-        }
-    }
-
     /// Stop a host's reply. It's over when the host says so; one that can't be reached goes on.
     func stopHostChat(_ id: SmartEntry.ID) {
         guard let chat = remoteChats[id] else {
@@ -373,27 +330,14 @@ extension WorkspaceWindowModel {
             startWaitingWrites()
             return
         }
-        chats.update(id) { $0.queue.removeAll() }
-        Task { [weak self] in
-            guard let problem = await chat.run.stop() else { return }
-            self?.chats.update(id) { $0.messages.append(ChatMessage(role: .notice, text: problem + " The reply goes on there.")) }
-        }
+        stopRemoteChat(id, remote: chat)
     }
 
     /// The chat is over or changed accounts: end its idle process on the host now instead of after
     /// its idle limit.
-    func closeHostSession(of session: ChatSession, on hostID: UUID) {
+    func closeHostSession(of session: ChatSession) {
         hostChatPlanTokens[session.id] = nil
-        guard let saved = session.agentSessionID, !saved.isEmpty, let mainFolder,
-              let host = ExecutionHostsModel.shared.list.hosts.first(where: { $0.id == hostID }),
-              let workspace = HostProjectIDs.known(for: syncedRoot ?? mainFolder) else { return }
-        let running = remoteChats[session.id]
-        Task {
-            _ = await running?.run.stop()
-            guard let connection = try? await ExecutionHostsModel.shared.backend.open(host, workspace: workspace, progress: { _ in }) else { return }
-            _ = try? await connection.call(.closeChat(session: saved))
-            connection.close()
-        }
+        closeRemoteSession(session)
     }
 
     // MARK: Links

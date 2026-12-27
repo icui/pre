@@ -1,5 +1,6 @@
 import AppKit
 import EditorCore
+import PreHostUI
 import PreWorkspaceUI
 import SwiftUI
 
@@ -145,7 +146,13 @@ extension WorkspaceWindowModel {
                 }
             }
         case .finishChat:
-            confirmStopChat(id) { [weak self] in self?.finishChat(id); close() }
+            confirmStopChat(id) { [weak self] in
+                self?.finishChat(id) { [weak self] in
+                    // An empty chat is already gone from its pane; Close Split still removes the slot.
+                    let shown = self?.area.layout.entry(in: pane)
+                    if shown == id || (shown == nil && collapseSlot) { close() }
+                }
+            }
         case .resetTask:
             confirmTerminate([id], scope: .pane) { [weak self] in
                 self?.afterTaskStopForClose(id) { window in

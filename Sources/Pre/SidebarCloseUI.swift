@@ -1,5 +1,6 @@
 import AppKit
 import EditorCore
+import PreHostUI
 import PreWorkspaceUI
 import SwiftUI
 
@@ -147,11 +148,11 @@ extension WorkspaceWindowModel {
     /// Finishes an active chat and takes it out of the main area (sidebar Close or left swipe).
     private func finishAndCloseChat(_ id: SmartEntry.ID) {
         clearClosingRow(id)
-        finishChat(id)
-        var area = self.area
-        area.remove(id)
-        self.area = area
-        syncSelection()
+        finishChat(id) { [weak self] in
+            guard let self else { return }
+            area.remove(id)
+            syncSelection()
+        }
     }
 
     /// Saves an edited file and closes its sidebar entry (inline swipe-left "Save" button).

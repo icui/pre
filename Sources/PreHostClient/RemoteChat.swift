@@ -102,6 +102,12 @@ public final class RemoteChat {
         output.yield(event)
     }
 
+    /// Release the stream consumer while the host continues the run.
+    public func detach() {
+        run.detach()
+        finish()
+    }
+
     private func finish() {
         isFinished = true
         output.finish()
