@@ -1,4 +1,4 @@
-import EditorCore
+@testable import EditorCore
 import Foundation
 import Testing
 
@@ -391,6 +391,27 @@ struct TasksTests {
         let host = TaskHost.remote(id: UUID(), name: "box")
         #expect(!reloaded.isTrusted(wsTaskV1, executable: exe, host: host, workspaceRoot: root))
         #expect(!reloaded.isTrusted(wsTaskV1, executable: exe, host: .thisMac, workspaceRoot: root.appending(path: "other")))
+
+        // Remote approval persists across host renames and relocated app containers (iPad updates).
+        let container1 = root.appending(path: "container-1", directoryHint: .isDirectory)
+        let container2 = root.appending(path: "container-2", directoryHint: .isDirectory)
+        let project1 = container1.appending(path: "Documents/App", directoryHint: .isDirectory)
+        let project2 = container2.appending(path: "Documents/App", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: project1, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: project2, withIntermediateDirectories: true)
+
+        var remoteStore = TaskTrustStore()
+        let key1 = HostProjectIDs.key(for: project1, containerHome: container1.path)
+        let key2 = HostProjectIDs.key(for: project2, containerHome: container2.path)
+        #expect(key1 == "~/Documents/App")
+        #expect(key2 == "~/Documents/App")
+        remoteStore.trust(wsTaskV1, executable: nil, host: host, workspaceKey: key1)
+        try remoteStore.save(to: trustURL)
+
+        let reloadedRemote = TaskTrustStore.load(from: trustURL)
+        let renamedHost = TaskHost.remote(id: host.hostID!, name: "box-renamed")
+        #expect(reloadedRemote.isTrusted(wsTaskV1, executable: nil, host: renamedHost, workspaceKey: key2))
+        #expect(!reloadedRemote.isTrusted(wsTaskV2, executable: nil, host: renamedHost, workspaceKey: key2))
     }
 
     @Test("OutputLinkDetector strips ANSI, detects path:line[:column] including spaces, ignores timestamps/URLs")

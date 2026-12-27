@@ -999,14 +999,22 @@ public struct TaskTrustStore: Equatable, Codable, Sendable {
     /// `executable` is the resolved executable (`ResolvedTaskLaunch.executable`); nil for a shell
     /// task, or a host that resolves it itself.
     public func isTrusted(_ task: TaskDefinition, executable: String?, host: TaskHost, workspaceRoot: URL) -> Bool {
-        guard task.source.requiresTrust else { return true }
-        return approved[Self.key(label: task.label, host: host, workspaceRoot: workspaceRoot)]
-            == Self.fingerprint(task, executable: executable)
+        isTrusted(task, executable: executable, host: host, workspaceKey: HostProjectIDs.key(for: workspaceRoot))
     }
 
     public mutating func trust(_ task: TaskDefinition, executable: String?, host: TaskHost, workspaceRoot: URL) {
+        trust(task, executable: executable, host: host, workspaceKey: HostProjectIDs.key(for: workspaceRoot))
+    }
+
+    func isTrusted(_ task: TaskDefinition, executable: String?, host: TaskHost, workspaceKey: String) -> Bool {
+        guard task.source.requiresTrust else { return true }
+        return approved[Self.key(label: task.label, host: host, workspaceKey: workspaceKey)]
+            == Self.fingerprint(task, executable: executable)
+    }
+
+    mutating func trust(_ task: TaskDefinition, executable: String?, host: TaskHost, workspaceKey: String) {
         guard task.source.requiresTrust else { return }
-        approved[Self.key(label: task.label, host: host, workspaceRoot: workspaceRoot)] = Self.fingerprint(task, executable: executable)
+        approved[Self.key(label: task.label, host: host, workspaceKey: workspaceKey)] = Self.fingerprint(task, executable: executable)
     }
 
     public static func load(from url: URL) -> TaskTrustStore {
@@ -1024,8 +1032,8 @@ public struct TaskTrustStore: Equatable, Codable, Sendable {
         try encoder.encode(self).write(to: url, options: .atomic)
     }
 
-    private static func key(label: String, host: TaskHost, workspaceRoot: URL) -> String {
-        FileNode.canonical(workspaceRoot).path + "\n" + host.trustKey + "\n" + label
+    private static func key(label: String, host: TaskHost, workspaceKey: String) -> String {
+        workspaceKey + "\n" + host.trustKey + "\n" + label
     }
 
     private static func fingerprint(_ task: TaskDefinition, executable: String?) -> String {
