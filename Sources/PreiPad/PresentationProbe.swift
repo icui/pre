@@ -37,6 +37,10 @@ enum PresentationProbe {
             }
             for pane in model.area.layout.slots.map(\.pane) { model.close(pane, collapseSlot: true) }
             await wait(300)
+            if UserDefaults.standard.string(forKey: "PreiPadLayout") == "windows" {
+                await windows(model)
+                return log("done failures=\(failures)")
+            }
             // Slowed down, only the moves a recording needs to show.
             if Motion.scale > 1 { await show(model) } else { await run(model) }
             log("done failures=\(failures)")
@@ -101,7 +105,10 @@ enum PresentationProbe {
                   "editors=\(found.count) same=\(found.first === first) sel=\(found.first.map { "\($0.selectedRange)" } ?? "-") focus=\(found.first?.isFirstResponder == true) \(describe(found.first))")
         }
         editorState("pane")
-        model.showPopup(readme)
+        let hasRow = model.cards.row(readme.id) != nil
+        model.showPopup(readme, fromSidebar: true)
+        check("sidebar floats the existing pane", hasRow && model.area.popup?.entry == readme.id
+              && model.cards.state.moves[readme.id] == nil && model.cards.overlay?.subviews.isEmpty == true)
         await wait(600)
         editorState("pane to popup")
         model.expandPopup()
@@ -260,9 +267,18 @@ enum PresentationProbe {
         let record = HostTerminalRecord(hostID: UUID(), hostName: "probe", instance: UUID(),
                                         run: ExecutionRun(worktree: Worktree(workspace: .init(), host: .init()), kind: .terminal),
                                         path: "/", place: .hostFolder)
-        let session = model.terminals.add(host: record)
-        model.showPopup(session.entry)
+        // Resolve a starting terminal while its sidebar animation still covers the canvas.
+        guard let root = model.workspace?.root else { return check("terminal workspace", false) }
+        let starting = model.terminals.add(startingOn: record.hostID, hostName: record.hostName,
+                                           directory: nil, workingDirectory: root)
+        model.showPopup(starting.entry, fromSidebar: true, sourceEntryID: SmartEntry.terminalLauncherID)
+        check("terminal opens under cover", model.cards.state.moves[starting.id] != nil
+              && model.cards.overlay?.subviews.count == 2)
+        guard let session = model.terminals.started(starting.id, as: record) else { return check("terminal started", false) }
+        model.renameInLayout(starting.id, to: session.entry)
         await wait(500)
+        check("terminal started during opening", model.cards.state.topPopup?.entry == session.id
+              && model.cards.state.moves.isEmpty && model.cards.overlay?.subviews.isEmpty == true)
         guard let terminal = model.hostTerminals[session.id]?.view else { return check("terminal", false, "no view") }
         for line in 0..<300 { terminal.feed(text: "line \(line)\r\n") }
         _ = terminal.becomeFirstResponder()
@@ -298,6 +314,38 @@ enum PresentationProbe {
         model.forgetHostTerminal(session.id)
         await wait(400)
         check("terminal removed", views(IPadTerminalView.self, in: window).isEmpty && model.cards.overlay?.subviews.isEmpty == true)
+    }
+
+    /// `-PreiPadLayout windows`: cards move in the window in use while a second one is open.
+    private static func windows(_ model: IPadModel) async {
+        guard let root = model.workspace?.root else { return log("no workspace") }
+        let readme = model.entry(for: root.appending(path: "README.md"), isDirectory: false)
+        func scenes() -> [UIWindowScene] { UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene } }
+        guard let first = scenes().first else { return log("no workspace") }
+        func moves(_ step: String, in scene: UIWindowScene?) async {
+            model.open(readme)
+            await wait(700)
+            let hasRow = model.cards.row(readme.id) != nil
+            let frame = model.cards.canvas.map { $0.convert($0.bounds, to: nil) }
+            let canvasMatches = frame.map { abs($0.minX - model.canvasFrame.minX) < 1 && abs($0.width - model.canvasFrame.width) < 1 } == true
+            if let pane = model.area.layout.pane(containing: readme.id) { model.minimizePane(pane) }
+            let overlay = model.cards.overlay
+            check(step, scene != nil && overlay?.window?.windowScene === scene && model.cards.canvas?.window?.windowScene === scene
+                  && overlay?.subviews.count == 1 && hasRow && canvasMatches,
+                  "scenes=\(scenes().count) moving=\(overlay?.subviews.count ?? -1) row=\(hasRow) canvas=\(canvasMatches)")
+            await wait(700)
+        }
+        func activate(_ request: UISceneSessionActivationRequest) async {
+            UIApplication.shared.activateSceneSession(for: request) { log("activation: \($0)") }
+            await wait(3000)
+        }
+        await moves("one window", in: first)
+        await activate(.init(role: .windowApplication))
+        let second = scenes().first { $0 !== first }
+        await moves("second window", in: second)
+        await activate(.init(session: first.session))
+        await moves("back in the first", in: first)
+        if let second { UIApplication.shared.requestSceneSessionDestruction(second.session, options: nil) { log("closing: \($0)") } }
     }
 
     private static func show(_ model: IPadModel) async {

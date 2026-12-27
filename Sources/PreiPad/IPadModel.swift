@@ -400,13 +400,19 @@ final class IPadModel: ObservableObject {
     let commands = CommandRegistry()
     let guide = GuideLibrary()
     let cards = CardPresenter()
-    let sidebarRows = NSMapTable<NSString, UIView>.strongToWeakObjects()
     @Published var canvasFrame = CGRect.zero { didSet { cards.canvasChanged(to: canvasFrame) } }
+
+    /// Cards move in `window` from now on.
+    func follow(_ window: CardWindow) {
+        guard cards.window !== window else { return }
+        cards.follow(window)
+        canvasFrame = window.canvasFrame
+    }
 
     /// Resolve at gesture time so scrolling and recent-entry reordering need no per-frame updates.
     private func sidebarFrame(_ id: SmartEntry.ID) -> CGRect? {
         guard !reduceMotion, !canvasFrame.isEmpty,
-              let row = sidebarRows.object(forKey: id as NSString), let window = row.window else { return nil }
+              let row = cards.window?.sidebarRows.object(forKey: id as NSString), let window = row.window else { return nil }
         let frame = row.convert(row.bounds, to: window)
         guard !frame.isEmpty, window.bounds.contains(frame), !frame.intersects(canvasFrame) else { return nil }
         var ancestor: UIView? = row

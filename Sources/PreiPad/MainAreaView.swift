@@ -159,6 +159,7 @@ struct MainAreaView: View {
 private struct MainAreaCanvas: View {
     @EnvironmentObject private var model: IPadModel
     @ObservedObject var cards: CardPresenter
+    @Environment(CardWindow.self) private var window
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Resizes the split while a divider is dragged. The drop commits it; a cancel discards it.
     @GestureState private var dividerDrag: DividerDrag?
@@ -261,12 +262,13 @@ private struct MainAreaCanvas: View {
                 }
             }
             .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
-            .background { CardCanvasAnchor(presenter: cards) }
+            .background { CardCanvasAnchor(window: window) }
             .gesture(MinimizePinchGesture(model: model))
             .coordinateSpace(.named(MainAreaView.space))
             .animation(reduceMotion ? nil : Motion.spring, value: Arrangement(root: layout.root, popups: popups.map(\.entry)))
             .onChange(of: proxy.frame(in: .global), initial: true) { _, frame in
-                model.canvasFrame = frame
+                window.canvasFrame = frame
+                if cards.window === window { model.canvasFrame = frame }
             }
             .onChange(of: reduceMotion, initial: true) { _, value in
                 model.reduceMotion = value

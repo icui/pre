@@ -39,7 +39,9 @@ struct RootView: View {
     @EnvironmentObject private var hosts: HostsModel
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.undoManager) private var undoManager
+    @Environment(\.appearsActive) private var appearsActive
     @State private var addedRunHost = false
+    @State private var window = CardWindow()
 
     var body: some View {
         NavigationSplitView {
@@ -48,7 +50,12 @@ struct RootView: View {
             MainAreaView()
         }
         .onChange(of: undoManager, initial: true) { model.undoManager = undoManager }
-        .overlay { CardOverlay(presenter: model.cards).allowsHitTesting(false).accessibilityHidden(true) }
+        .overlay { CardOverlay(presenter: model.cards, window: window).allowsHitTesting(false).accessibilityHidden(true) }
+        .environment(window)
+        // A window going to the background can appear active again for its snapshot.
+        .onChange(of: appearsActive && scenePhase == .active, initial: true) { _, isInUse in
+            if isInUse || model.cards.window == nil { model.follow(window) }
+        }
         .alert("New Project", isPresented: $model.isNamingNewProject) {
             TextField("Name", text: $model.newProjectName)
                 .textInputAutocapitalization(.never)
@@ -174,6 +181,7 @@ private struct SidebarEntryRow: View {
 
     @Environment(\.self) private var environment
     @EnvironmentObject private var model: IPadModel
+    @Environment(CardWindow.self) private var window
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let entry: SmartEntry
     @State private var nudgeX: CGFloat = 0
@@ -207,7 +215,7 @@ private struct SidebarEntryRow: View {
         .listRowInsets(EdgeInsets())
         .background {
             SidebarRightSwipeRecognizer(
-                entryID: entry.id, rows: model.sidebarRows,
+                entryID: entry.id, rows: window.sidebarRows,
                 canPeek: model.area.popup?.entry != entry.id,
                 onNudge: { offset in nudgeX = offset },
                 onEndNudge: {

@@ -5,6 +5,18 @@ import PreWorkspaceUI
 import SwiftUI
 import UIKit
 
+/// The views of one app window. Every window shows the same workspace, and cards move in the
+/// one the person is using.
+@MainActor @Observable
+final class CardWindow {
+    /// Fills the canvas; its hosting view holds the drawn cards.
+    @ObservationIgnored weak var canvas: UIView?
+    @ObservationIgnored weak var overlay: UIView?
+    /// The canvas in window coordinates.
+    @ObservationIgnored var canvasFrame = CGRect.zero
+    @ObservationIgnored let sidebarRows = NSMapTable<NSString, UIView>.strongToWeakObjects()
+}
+
 /// Moves cards between the main area and the sidebar. The workspace's `MainAreaState` decides
 /// every result, and the canvas draws it at once. This only carries a picture of the card from
 /// where it was to where it already is, in one layer above the split view, so closing, reopening
@@ -38,9 +50,10 @@ final class CardPresenter: ObservableObject {
     var cue = Cue()
     var reduceMotion = false
 
-    /// Fills the canvas; its hosting view holds the drawn cards.
-    weak var canvas: UIView?
-    weak var overlay: UIView?
+    /// The window in use, set by `IPadModel.follow(_:)`.
+    private(set) weak var window: CardWindow?
+    var canvas: UIView? { window?.canvas }
+    var overlay: UIView? { window?.overlay }
     var entry: (SmartEntry.ID) -> SmartEntry? = { _ in nil }
     var row: (SmartEntry.ID) -> CGRect? = { _ in nil }
     var iconPack: any IconPack = BuiltInIconPack.shared
@@ -92,6 +105,13 @@ final class CardPresenter: ObservableObject {
         }
     }
 
+    /// The person turned to another window. Moves in the last one end there.
+    func follow(_ next: CardWindow) {
+        guard window !== next else { return }
+        settle()
+        window = next
+    }
+
     /// The window, sidebar or keyboard changed the main area.
     func canvasChanged(to frame: CGRect) {
         guard canvasFrame != frame else { return }
@@ -126,7 +146,8 @@ final class CardPresenter: ObservableObject {
         // One the person was typing in gives up the keyboard after this change, outside layout.
         let responder = canvas?.window?.preFirstResponder
 
-        // A card already in the air turns around from where it is. A cold open starts at its row.
+        // A card already in the air turns around from where it is. Only a new popup starts at
+        // its row. The canvas floats an existing live card from its pane.
         var landing: [(card: CardPresentation.Card, frame: CGRect)] = []
         for card in change.arrived + change.moved {
             guard let target = frame(of: card, in: next) else { continue }
@@ -134,7 +155,7 @@ final class CardPresenter: ObservableObject {
                 removeFlight(card.entry)
             } else if flights[card.entry] != nil {
                 landing.append((card, target))
-            } else if card.isPopup, let source = cue.row, let item = entry(card.entry) {
+            } else if card.isPopup, change.arrived.contains(card), let source = cue.row, let item = entry(card.entry) {
                 flights[card.entry] = CardFlight(entry: item, row: source, iconPack: iconPack, in: overlay, canvas: canvasOrigin)
                 landing.append((card, target))
             }
@@ -275,7 +296,10 @@ final class CardPresenter: ObservableObject {
     }
 
     func rename(_ old: SmartEntry.ID, to new: SmartEntry.ID) {
-        removeFlight(old)
+        guard old != new else { return }
+        // A terminal can start before its opening animation ends. Finish under the old
+        // identity so the cover is released before rename invalidates the completion.
+        if let move = state.moves[old] { finish(move.id, old) }
         state.rename(old, to: new)
     }
 
@@ -569,12 +593,12 @@ private extension UIView {
 
 /// The view the presenter measures the main area from.
 struct CardCanvasAnchor: UIViewRepresentable {
-    let presenter: CardPresenter
+    let window: CardWindow
 
     func makeUIView(context: Context) -> UIView {
         let view = UIView()
         view.isUserInteractionEnabled = false
-        presenter.canvas = view
+        window.canvas = view
         return view
     }
 
@@ -585,13 +609,14 @@ struct CardCanvasAnchor: UIViewRepresentable {
 /// holds nothing at rest.
 struct CardOverlay: UIViewRepresentable {
     let presenter: CardPresenter
+    let window: CardWindow
     @Environment(\.iconPack) private var iconPack
 
     func makeUIView(context: Context) -> UIView {
         let view = UIView()
         view.isUserInteractionEnabled = false
         view.accessibilityElementsHidden = true
-        presenter.overlay = view
+        window.overlay = view
         return view
     }
 
