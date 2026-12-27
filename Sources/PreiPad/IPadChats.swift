@@ -94,7 +94,7 @@ extension IPadModel: RemoteChatCoordinator {
         if chat.isRunning {
             closingChat = ClosingChat(id: id, title: chat.title, keepsPane: true)
         } else {
-            withAnimation(reduceMotion ? nil : Motion.spring) { finishChat(id) }
+            finishChat(id)
         }
     }
 
@@ -104,11 +104,14 @@ extension IPadModel: RemoteChatCoordinator {
         if chatStarts[id] != nil || !chat.queue.isEmpty { stopChat(id) }
         closeRemoteSession(chat)
         if chats.session(id)?.isEmptyForFinish == true, !hasDraft(id) {
-            removeFromLayout(id)
-            chats.remove(id)
-            chatText[id] = nil
+            withAnimation(reduceMotion ? nil : Motion.spring) {
+                removeFromLayout(id)
+                chats.remove(id)
+                chatText[id] = nil
+            }
         } else {
-            chats.finish(id)
+            // A saved chat changes sections. Don't carry the swipe animation into Past Chats.
+            withTransaction(Transaction(animation: nil)) { chats.finish(id) }
         }
         saveChats()
     }

@@ -1138,9 +1138,7 @@ final class IPadModel: ObservableObject {
                 closingChat = ClosingChat(id: id, title: chat.title, keepsPane: false)
                 return
             }
-            withAnimation(reduceMotion ? nil : Motion.spring) {
-                finishChat(id) { [weak self] in self?.removeFromLayout(id) }
-            }
+            finishChat(id) { [weak self] in self?.removeFromLayout(id) }
             return
         }
         if terminals.session(id) != nil { return closeHostTerminal(id) }
