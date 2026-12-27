@@ -11,7 +11,8 @@ extension IPadModel {
     /// Without the row limits, for the command palette and Next Unread.
     func sidebarList(limitVisibleRows: Bool = true) -> SidebarList {
         guard let mainEntry else {
-            return SidebarList(entries: [.home(pinned: true)] + recent.entries.filter { $0.kind != .home })
+            let entries = [.home(pinned: true)] + recent.entries.filter { $0.kind != .home }
+            return SidebarList(entries: pins.apply(to: entries), close: sidebarClose)
         }
         var entries = [mainEntry]
         if let git {
