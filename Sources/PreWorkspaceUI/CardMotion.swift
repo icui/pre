@@ -413,6 +413,15 @@ public final class PopupMotionCoordinator: ObservableObject {
         return PopupMetrics.popupFrame(in: bounds)
     }
 
+    /// The canvas keys live cards by entry to preserve editor identity. Reopening
+    /// during dismissal must supersede the outgoing card before both reach ForEach.
+    private func append(_ popup: PresentedPopup) {
+        var updated = popups
+        updated.removeAll { $0.isDismissing && $0.entry.id == popup.entry.id }
+        updated.append(popup)
+        popups = updated
+    }
+
     /// Presents `entry` as a popup: floats out of its pane if currently docked (when not stacking),
     /// deduplicates by popping to an existing entry in the stack, or opens from the sidebar or in place.
     public func present(_ entry: SmartEntry, reduceMotion: Bool, rowFrame: CGRect? = nil, keepsPane: Bool = false) {
@@ -440,7 +449,7 @@ public final class PopupMotionCoordinator: ObservableObject {
         )
         let id = next.id
         if fromPane || row != nil {
-            popups.append(next)
+            append(next)
             DispatchQueue.main.async { [weak self] in
                 guard let self, let idx = self.popups.firstIndex(where: { $0.id == id && !$0.isDismissing }) else { return }
                 withAnimation(reduceMotion ? nil : Motion.spring) {
@@ -452,7 +461,7 @@ public final class PopupMotionCoordinator: ObservableObject {
             }
         } else {
             withAnimation(reduceMotion ? .easeOut(duration: 0.15) : Motion.spring) {
-                popups.append(next)
+                append(next)
             }
         }
     }
@@ -519,7 +528,7 @@ public final class PopupMotionCoordinator: ObservableObject {
             keepsPane: false
         )
         let id = next.id
-        popups.append(next)
+        append(next)
         DispatchQueue.main.async { [weak self] in
             guard let self, let idx = self.popups.firstIndex(where: { $0.id == id && $0.isDismissing }) else { return }
             withAnimation(Motion.spring) {
@@ -561,7 +570,7 @@ public final class PopupMotionCoordinator: ObservableObject {
         let target = PopupMetrics.popupFrame(in: bounds)
         for item in state.popups where !existingActive.contains(item.entry) {
             guard let entry = entryLookup(item.entry) else { continue }
-            popups.append(PresentedPopup(
+            append(PresentedPopup(
                 entry: entry,
                 sourceFrame: PopupMetrics.inPlaceStartFrame(for: target),
                 hasRowSource: false,

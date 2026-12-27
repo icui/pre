@@ -7,8 +7,8 @@ import SwiftUI
 
 @main
 struct PreiPadApp: App {
-    @StateObject private var model: IPadModel
-    @StateObject private var hosts: HostsModel
+    private let model: IPadModel
+    private let hosts: HostsModel
 
     init() {
         SampleFixture.installIfRequested()
@@ -23,7 +23,7 @@ struct PreiPadApp: App {
         LayoutFixture.applyIfRequested(to: model)
         // `-PreiPadHosts YES` (simulator checks only, see docs/TEMPORARY.md) opens Settings › Hosts.
         if UserDefaults.standard.bool(forKey: "PreiPadHosts") { model.showHosts() }
-        _model = StateObject(wrappedValue: model)
+        self.model = model
         let hosts = HostsModel(listURL: ExecutionHostList.url(in: .applicationSupportDirectory), backend: IPadHostBackend(), localTarget: nil)
         model.hosts = hosts
         if !TextKitLab.enabled { model.connectRunHost() }
@@ -33,20 +33,31 @@ struct PreiPadApp: App {
         TaskProbe.runIfRequested(model)
         RemoteBuildProbe.runIfRequested(model, hosts)
         TerminalProbe.runIfRequested(model, hosts)
-        _hosts = StateObject(wrappedValue: hosts)
+        self.hosts = hosts
     }
 
     var body: some Scene {
-        WindowGroup {
-            if TextKitLab.enabled {
-                TextKitLab()
-            } else {
-                RootView()
-                    .environmentObject(model)
-                    .environmentObject(hosts)
-            }
+        // During card animations SwiftUI can call the lazy window builder on its
+        // async renderer. Only return a value there. Observe changes in the views
+        // and commands so workspace updates don't rebuild the scene.
+        let root = WindowContent(model: model, hosts: hosts)
+        WindowGroup { @Sendable in root }
+            .commands { IPadCommands(model: model) }
+    }
+}
+
+private struct WindowContent: View {
+    let model: IPadModel
+    let hosts: HostsModel
+
+    var body: some View {
+        if TextKitLab.enabled {
+            TextKitLab()
+        } else {
+            RootView()
+                .environmentObject(model)
+                .environmentObject(hosts)
         }
-        .commands { IPadCommands(model: model) }
     }
 }
 
