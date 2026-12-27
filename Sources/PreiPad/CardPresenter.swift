@@ -338,7 +338,9 @@ final class CardPresenter: ObservableObject {
 
     func changePinch(scale: CGFloat) {
         guard tracking.pinched != nil, !reduceMotion else { return }
-        tracking.scale = 1 - min(max(0, 1 - scale) * 0.65, 0.14)
+        // Keep the initial response, then ease toward 80% throughout the pinch.
+        let travel = max(0, 1 - scale)
+        tracking.scale = 0.8 + 0.2 * exp(-0.65 * travel / 0.2)
     }
 
     /// Springs the card back. A gesture that goes on afterwards has no target left.
