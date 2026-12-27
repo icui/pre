@@ -11,7 +11,6 @@ import PreGit
 struct CloneRepositoryView: View {
     @EnvironmentObject private var model: IPadModel
     @Environment(\.dismiss) private var dismiss
-    let opened: (Identity<Workspace>) -> Void
 
     @EnvironmentObject private var hosts: HostsModel
     @State private var fromHost = false
@@ -42,9 +41,11 @@ struct CloneRepositoryView: View {
                     } opened: { cloned, host in
                         model.refreshProjects()
                         if let project = model.library.projects.first(where: { $0.location == .appManaged(name: cloned.lastPathComponent) }) {
-                            model.select(project.id)
-                            if let host { model.chooseRunHost(host) }
-                            opened(project.id)
+                            if let host {
+                                model.projects.library.setRunHost(host, for: project.id)
+                                model.persist()
+                            }
+                            model.openProject(project.id)
                         }
                         dismiss()
                     }
@@ -140,9 +141,6 @@ struct CloneRepositoryView: View {
             switch outcome {
             case .preview(let value): branch = value
             case .cloned:
-                if let id = model.selectedProject {
-                    opened(id)
-                }
                 dismiss()
             case .failed(let message):
                 error = message

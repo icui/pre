@@ -22,17 +22,6 @@ public struct Project: Identifiable, Hashable, Codable, Sendable {
     }
 }
 
-/// The project and file to reopen at launch.
-public struct OpenedPlace: Hashable, Codable, Sendable {
-    public var project: Identity<Workspace>
-    public var file: RelativePath?
-
-    public init(project: Identity<Workspace>, file: RelativePath?) {
-        self.project = project
-        self.file = file
-    }
-}
-
 public enum ProjectAccessError: LocalizedError, Equatable, Sendable {
     /// The bookmark no longer resolves, or the folder can't be read: access was revoked, the
     /// provider was removed, or the folder was moved where the bookmark can't follow.
@@ -74,11 +63,9 @@ public struct ProjectLibrary: Sendable {
     public let documents: URL
     public let listURL: URL
     public private(set) var projects: [Project] = []
-    public var lastOpened: OpenedPlace?
 
     private struct Stored: Codable {
         var projects: [Project]
-        var lastOpened: OpenedPlace?
     }
 
     /// Loads the saved list, then picks up folders added to or removed from Documents in Files.
@@ -88,7 +75,6 @@ public struct ProjectLibrary: Sendable {
         self.listURL = listURL
         if let data = try? Data(contentsOf: listURL), let stored = try? JSONDecoder().decode(Stored.self, from: data) {
             projects = stored.projects
-            lastOpened = stored.lastOpened
         }
         reconcile(fileManager: fileManager)
     }
@@ -97,7 +83,7 @@ public struct ProjectLibrary: Sendable {
         try FileManager.default.createDirectory(at: listURL.deletingLastPathComponent(), withIntermediateDirectories: true)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        try encoder.encode(Stored(projects: projects, lastOpened: lastOpened)).write(to: listURL, options: .atomic)
+        try encoder.encode(Stored(projects: projects)).write(to: listURL, options: .atomic)
     }
 
     public func project(_ id: Identity<Workspace>) -> Project? {
@@ -174,7 +160,6 @@ public struct ProjectLibrary: Sendable {
     /// Removes a Files folder from the list; its contents are untouched.
     public mutating func remove(_ id: Identity<Workspace>) {
         projects.removeAll { $0.id == id && !$0.isAppManaged }
-        if lastOpened?.project == id { lastOpened = nil }
     }
 
     /// Resolves the folder and starts access. A stale bookmark is refreshed in place (save

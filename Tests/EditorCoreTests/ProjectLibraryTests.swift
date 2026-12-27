@@ -43,13 +43,11 @@ import Testing
         #expect(text.text == "one\ntwo\n")
         try CoordinatedFiles.write("one\ntwo\nthree\n", format: text.format, to: file, replacing: text.digest)
         #expect(try Data(contentsOf: file) == Data("one\r\ntwo\r\nthree\r\n".utf8))
-        library.lastOpened = OpenedPlace(project: project.id, file: try RelativePath("a.txt"))
         try library.save()
 
-        // Relaunch: same identity, same place, still readable.
+        // Relaunch: same identity, still readable.
         var reopened = ProjectLibrary(documents: documents, listURL: listURL)
         #expect(reopened.projects.map(\.id) == [project.id])
-        #expect(reopened.lastOpened == OpenedPlace(project: project.id, file: try RelativePath("a.txt")))
         let again = try reopened.open(project.id)
         #expect(try CoordinatedFiles.read(again.workspace.url(for: try RelativePath("a.txt"))).text == "one\ntwo\nthree\n")
     }
@@ -169,10 +167,8 @@ import Testing
         let picked = try makeFolder("Picked", files: ["a.txt": "a"])
         var library = ProjectLibrary(documents: documents, listURL: listURL)
         let project = try library.addFolder(picked)
-        library.lastOpened = OpenedPlace(project: project.id, file: nil)
         library.remove(project.id)
         #expect(library.projects.isEmpty)
-        #expect(library.lastOpened == nil)
         #expect(FileManager.default.fileExists(atPath: picked.appending(path: "a.txt").path))
     }
 }

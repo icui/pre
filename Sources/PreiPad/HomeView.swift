@@ -4,7 +4,7 @@ import PreFiles
 import PreWorkspaceUI
 import SwiftUI
 
-/// The iPad Home pane: create, open, clone or switch projects, and manage execution hosts.
+/// The iPad Home pane: create, open, clone or revisit projects, and manage execution hosts.
 /// Replaces the old sidebar Projects stack so the sidebar stays identical to the Mac.
 struct IPadHomeView: View {
     @EnvironmentObject private var model: IPadModel
@@ -31,7 +31,7 @@ struct IPadHomeView: View {
                                 .buttonStyle(.borderedProminent)
                             }
                             Button("Try Again") {
-                                model.select(id)
+                                model.openProject(id)
                             }
                             .buttonStyle(.bordered)
                         }
@@ -106,7 +106,7 @@ struct IPadHomeView: View {
             if isOpen {
                 if inPopup { model.closePopup() }
             } else {
-                model.select(project.id)
+                model.openProject(project.id)
             }
         } label: {
             HStack {

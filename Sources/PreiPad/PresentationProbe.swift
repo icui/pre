@@ -221,17 +221,6 @@ enum PresentationProbe {
         leftovers("Reduce Motion settled")
         model.reduceMotion = false
 
-        if let pane = model.area.layout.pane(containing: readme.id), let project = model.selectedProject {
-            model.minimizePane(pane)
-            await wait(40)
-            model.select(nil)
-            leftovers("project closed mid-flight")
-            model.select(project)
-            await wait(600)
-            model.open(readme)
-            await wait(600)
-        }
-
         model.open(main, splitting: .right)
         await wait(600)
         divider(model)
@@ -335,17 +324,96 @@ enum PresentationProbe {
                   "scenes=\(scenes().count) moving=\(overlay?.subviews.count ?? -1) row=\(hasRow) canvas=\(canvasMatches)")
             await wait(700)
         }
-        func activate(_ request: UISceneSessionActivationRequest) async {
-            UIApplication.shared.activateSceneSession(for: request) { log("activation: \($0)") }
-            await wait(3000)
-        }
         await moves("one window", in: first)
-        await activate(.init(role: .windowApplication))
+        let draft = model.binding(for: root.appending(path: "README.md"))
+        let original = draft.wrappedValue
+        draft.wrappedValue += "Window draft"
+        let name = "Window-\(UUID().uuidString)"
+        model.createProject(named: name)
+        guard let temporary = model.library.projects.first(where: { $0.name == name }) else {
+            return check("temporary project created", false)
+        }
+        defer {
+            try? FileManager.default.removeItem(at: model.library.documents.appending(path: name))
+            try? FileManager.default.removeItem(at: model.layoutURL(temporary.id))
+            model.refreshProjects()
+        }
+        await wait(3000)
         let second = scenes().first { $0 !== first }
-        await moves("second window", in: second)
-        await activate(.init(session: first.session))
+        let other = model.projects.windows.allObjects.first { $0 !== model }
+        check("independent project", second != nil && other?.workspace?.root.lastPathComponent == name
+              && other?.cards.canvas?.window?.windowScene === second && model.workspace?.root == root)
+        check("unsaved changes belong to first window", first.closureConfirmation != nil
+              && second?.closureConfirmation == nil && draft.wrappedValue == original + "Window draft"
+              && other?.buffers.isEmpty == true)
+        draft.wrappedValue = original
+        if let id = model.selectedProject { other?.openProject(id) }
+        await wait(2500)
+        check("reuse project", scenes().count == 2 && first.activationState == .foregroundActive && first.closureConfirmation == nil)
         await moves("back in the first", in: first)
-        if let second { UIApplication.shared.requestSceneSessionDestruction(second.session, options: nil) { log("closing: \($0)") } }
+        func close(_ scene: UIWindowScene) async {
+            if scene.activationState != .foregroundActive {
+                UIApplication.shared.activateSceneSession(for: .init(session: scene.session)) { log("activate before close: \($0)") }
+                for _ in 0..<30 where scene.activationState != .foregroundActive { await wait(100) }
+            }
+            UIApplication.shared.requestSceneSessionDestruction(scene.session, options: nil) { log("closing: \($0)") }
+            for tick in 0..<20 where scenes().contains(scene) {
+                await wait(500)
+                if [0, 4, 9, 19].contains(tick) {
+                    log("close t=\(tick+1) state=\(scene.activationState.rawValue) connected=\(scenes().count) sessions=\(UIApplication.shared.openSessions.count)")
+                }
+            }
+        }
+        guard let second else { return }
+        // Simulate a background scene reclamation while an edit is unsaved, then verify
+        // reopening restores the draft, and verify discarding a session drops stashed edits.
+        if let other, let otherRoot = other.workspace?.root {
+            let note = otherRoot.appending(path: "Note.txt")
+            try? "Original\n".write(to: note, atomically: true, encoding: .utf8)
+            other.open(other.entry(for: note, isDirectory: false))
+            await wait(400)
+            other.binding(for: note).wrappedValue = "Edited in background\n"
+            NotificationCenter.default.post(name: UIScene.didDisconnectNotification, object: second)
+            check("background disconnect stashes edits", model.projects.stashedEdits[temporary.id]?.buffers[note]?.text == "Edited in background\n")
+            // Re-registering isn't needed because we'll close `second` now, which discards the session.
+            // First keep a copy to verify discard clears stashed edits for that session.
+            let stashed = model.projects.stashedEdits[temporary.id]?.buffers ?? [:]
+            model.projects.discardStashedEdits(for: [second.session.persistentIdentifier])
+            check("discarded session drops stashed edits", model.projects.stashedEdits[temporary.id] == nil)
+            // Put it back so reopening in the empty window below verifies restore end-to-end.
+            model.projects.stashEdits(stashed, for: temporary.id, sessionID: "reclaimed")
+        }
+        await close(second)
+        check("closed project released", model.projects.window(for: temporary.id) == nil, "scenes=\(scenes().count) models=\(model.projects.windows.count)")
+        check("home disabled in project window", !model.available(.home) && model.entry(id: SmartEntry.homeID) == nil)
+        model.openNewWindow()
+        await wait(2400)
+        guard let empty = model.projects.windows.allObjects.first(where: { $0 !== model && $0.selectedProject == nil }),
+              let scene = empty.cards.canvas?.window?.windowScene else { return check("empty window", false) }
+        let hadHome = empty.available(.home)
+        empty.openProject(temporary.id)
+        await wait(1000)
+        let noteURL = empty.workspace?.root.appending(path: "Note.txt")
+        let restoredDraft = noteURL.flatMap { empty.buffers[$0]?.text } == "Edited in background\n"
+        check("empty window opens in place and restores draft", scenes().count == 2 && empty.workspace?.id == temporary.id
+              && empty.cards.canvas?.window?.windowScene === scene && scene.title == name && hadHome && !empty.available(.home)
+              && restoredDraft && scene.closureConfirmation != nil,
+              "scenes=\(scenes().count) title=\(scene.title ?? "-") opened=\(empty.workspace?.id == temporary.id) draft=\(restoredDraft)")
+        // Deleting the folder in Files while unsaved edits exist keeps the window and warns once.
+        try? FileManager.default.removeItem(at: model.library.documents.appending(path: name))
+        empty.refreshProjects()
+        await wait(400)
+        check("missing folder keeps unsaved edits", empty.isConnected && noteURL.flatMap { empty.buffers[$0]?.isEdited } == true && empty.message != nil)
+        empty.message = nil
+        // Once edits are gone, refreshProjects returns the window cleanly to an empty Home.
+        if let noteURL { empty.dropFileState(at: noteURL) }
+        empty.refreshProjects()
+        await wait(800)
+        let reset = model.projects.windows.allObjects.first { $0 !== model }
+        check("missing folder resets clean window to home", !empty.isConnected && reset != nil && reset?.selectedProject == nil
+              && reset?.available(.home) == true && scene.title == "Pre",
+              "models=\(model.projects.windows.count) title=\(scene.title ?? "-")")
+        await close(scene)
     }
 
     private static func show(_ model: IPadModel) async {

@@ -5,8 +5,7 @@ import PreWorkspaceUI
 import SwiftUI
 import UIKit
 
-/// The views of one app window. Every window shows the same workspace, and cards move in the
-/// one the person is using.
+/// The views of one workspace window.
 @MainActor @Observable
 final class CardWindow {
     static let sidebarRowRadius: CGFloat = 12
@@ -14,15 +13,13 @@ final class CardWindow {
     /// Fills the canvas; its hosting view holds the drawn cards.
     @ObservationIgnored weak var canvas: UIView?
     @ObservationIgnored weak var overlay: UIView?
-    /// The canvas in window coordinates.
-    @ObservationIgnored var canvasFrame = CGRect.zero
     @ObservationIgnored let sidebarRows = NSMapTable<NSString, UIView>.strongToWeakObjects()
 }
 
 /// Moves cards between the main area and the sidebar. The workspace's `MainAreaState` decides
 /// every result, and the canvas draws it at once. This only carries a picture of the card from
-/// where it was to where it already is, in one layer above the split view, so closing, reopening
-/// or switching projects never waits for an animation.
+/// where it was to where it already is, in one layer above the split view, so opening or closing a card
+/// never waits for an animation.
 @MainActor
 final class CardPresenter: ObservableObject {
     /// How the next layout change came about.
@@ -52,10 +49,9 @@ final class CardPresenter: ObservableObject {
     var cue = Cue()
     var reduceMotion = false
 
-    /// The window in use, set by `IPadModel.follow(_:)`.
-    private(set) weak var window: CardWindow?
-    var canvas: UIView? { window?.canvas }
-    var overlay: UIView? { window?.overlay }
+    let window = CardWindow()
+    var canvas: UIView? { window.canvas }
+    var overlay: UIView? { window.overlay }
     var entry: (SmartEntry.ID) -> SmartEntry? = { _ in nil }
     var row: (SmartEntry.ID) -> CGRect? = { _ in nil }
     var iconPack: any IconPack = BuiltInIconPack.shared
@@ -105,13 +101,6 @@ final class CardPresenter: ObservableObject {
             return SplitGeometry(root: area.layout.root, size: inner.size, fractions: area.layout.splitFractionsCGFloat)
                 .panes.first { $0.id == pane }?.frame.offsetBy(dx: inner.minX, dy: inner.minY)
         }
-    }
-
-    /// The person turned to another window. Moves in the last one end there.
-    func follow(_ next: CardWindow) {
-        guard window !== next else { return }
-        settle()
-        window = next
     }
 
     /// The window, sidebar or keyboard changed the main area.
@@ -283,7 +272,7 @@ final class CardPresenter: ObservableObject {
         }
     }
 
-    /// Shows the committed layout now: after a rotation, a project switch or leaving the scene.
+    /// Shows the committed layout now: after rotating or leaving the scene.
     func settle() {
         flights.values.forEach { $0.remove() }
         flights = [:]

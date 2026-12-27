@@ -243,12 +243,11 @@ extension IPadModel {
 
     /// Choose Host in the prompt for a task run with none: this project uses it from now on.
     func runTask(_ task: TaskDefinition, choosing host: ExecutionHostProfile) {
-        let project = selectedProject
         chooseRunHost(host.id)
         Task {
             // The prompt this came from is still closing, and would take the next one with it.
             try? await Task.sleep(for: .milliseconds(600))
-            if selectedProject == project { runTask(task) }
+            if isConnected { runTask(task) }
         }
     }
 
@@ -332,9 +331,6 @@ extension IPadModel {
         let workspaceRoot = approval.workspaceRoot
         let variables = taskVariables(root: workspaceRoot)
         guard let project = workspace?.id else { return }
-        // Another project can open while this one is being sent.
-        let switchedAway = { [weak self] in self?.workspace?.id != project }
-        let notStarted = "“\(approval.task.label)” wasn’t started because another project was opened."
         let rerunID = approval.entryID
         if let rerunID {
             guard startingRemoteReruns.insert(rerunID).inserted else { return }
@@ -346,7 +342,7 @@ extension IPadModel {
             var pending: TaskRun?
             do {
                 let repoRoot = try? await Task.detached { try EmbeddedGitTransfer.repositoryRoot(workspaceRoot) }.value
-                guard !switchedAway() else { self.message = notStarted; return }
+                guard self.isConnected else { return }
                 let unsaved = approval.includeDrafts == false ? [:] : self.unsavedDrafts(in: repoRoot ?? workspaceRoot)
                 if approval.includeDrafts == nil, !unsaved.isEmpty {
                     self.taskPrompt = .includeDrafts(approval, count: unsaved.count)
@@ -362,9 +358,8 @@ extension IPadModel {
                 let open = ready.connection
                 connection = open
                 if self.git == nil { self.refreshGit() }
-                guard !switchedAway() else { open.close(); self.message = notStarted; return }
                 // Stopped or closed meanwhile.
-                guard self.taskRuns.entry(for: run.runID)?.isRunning == true else { return open.close() }
+                guard self.isConnected, self.taskRuns.entry(for: run.runID)?.isRunning == true else { return open.close() }
 
                 let spec = try TaskResolver.remoteSpec(approval.task, variables: variables,
                                                        repositoryRoot: ready.root, remoteWorktreePath: ready.path)
@@ -372,12 +367,12 @@ extension IPadModel {
                     in: ready.worktree, path: ready.path, spec: spec, command: approval.resolved.displayCommand,
                     host: profile, baselineSnapshot: ready.baseline?.snapshot, hostFiles: ready.hostFiles, over: open
                 )
-                if !switchedAway(), self.taskRuns.entry(for: run.runID)?.isRunning != true {
+                if self.isConnected, self.taskRuns.entry(for: run.runID)?.isRunning != true {
                     return await open.abandon(record.run.id)
                 }
                 self.saveRemoteTaskRecord(record, for: project)
                 // It keeps running on the host and reattaches when its project opens again.
-                guard !switchedAway() else { open.close(); return }
+                guard self.isConnected else { open.close(); return }
                 self.attachRemoteTask(record, task: approval.task, resolved: approval.resolved,
                                       repoRoot: ready.root, workspaceRoot: workspaceRoot,
                                       reusingEntryID: run.id, initial: open, opensPane: false)
@@ -387,7 +382,6 @@ extension IPadModel {
                 connection?.close()
                 let message = "Couldn’t run “\(approval.task.label)”: \(error.localizedDescription)"
                 guard let pending else { self.message = message; return }
-                if switchedAway() { self.message = notStarted; return }
                 // Closed, or stopped and run again.
                 guard self.taskRuns.entry(for: pending.runID) != nil else { return }
                 self.startingRemoteRuns[pending.id] = nil

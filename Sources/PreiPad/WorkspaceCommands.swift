@@ -281,7 +281,7 @@ struct CommandPaletteOverlay: View {
         case .entry(let entry): model.open(entry, fromCommandBar: true)
         case .command(let command): model.perform(command)
         case .task(let task): model.runTask(task)
-        case .project(let project): model.select(project.id)
+        case .project(let project): model.openProject(project.id)
         }
     }
 

@@ -39,9 +39,8 @@ struct RootView: View {
     @EnvironmentObject private var hosts: HostsModel
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.undoManager) private var undoManager
-    @Environment(\.appearsActive) private var appearsActive
     @State private var addedRunHost = false
-    @State private var window = CardWindow()
+    private var window: CardWindow { model.cards.window }
 
     var body: some View {
         NavigationSplitView {
@@ -52,10 +51,6 @@ struct RootView: View {
         .onChange(of: undoManager, initial: true) { model.undoManager = undoManager }
         .overlay { CardOverlay(presenter: model.cards, window: window).allowsHitTesting(false).accessibilityHidden(true) }
         .environment(window)
-        // A window going to the background can appear active again for its snapshot.
-        .onChange(of: appearsActive && scenePhase == .active, initial: true) { _, isInUse in
-            if isInUse || model.cards.window == nil { model.follow(window) }
-        }
         .alert("New Project", isPresented: $model.isNamingNewProject) {
             TextField("Name", text: $model.newProjectName)
                 .textInputAutocapitalization(.never)
@@ -86,7 +81,7 @@ struct RootView: View {
         .modifier(IPadCloseChatModifier())
         .modifier(IPadHostFileModifier())
         .sheet(isPresented: $model.isCloning) {
-            CloneRepositoryView { _ in }
+            CloneRepositoryView()
         }
         .sheet(isPresented: $model.isAddingHost, onDismiss: {
             // Not while the sheet is up: a popup opening in the same update keeps it from closing.

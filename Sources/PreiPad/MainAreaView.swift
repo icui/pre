@@ -33,7 +33,10 @@ struct MainAreaView: View {
             }
             ToolbarItem(placement: .primaryAction) {
                 Menu {
-                    Button("Home", systemImage: SmartEntry.Kind.home.symbolName) { model.perform(.home) }
+                    if model.workspace == nil {
+                        Button("Home", systemImage: SmartEntry.Kind.home.symbolName) { model.perform(.home) }
+                    }
+                    Button("New Window", systemImage: "macwindow.badge.plus") { model.openNewWindow() }
                     Button("Hosts…", systemImage: "server.rack") { model.showHosts() }
                     if model.workspace != nil {
                         Divider()
@@ -267,8 +270,7 @@ private struct MainAreaCanvas: View {
             .coordinateSpace(.named(MainAreaView.space))
             .animation(reduceMotion ? nil : Motion.spring, value: Arrangement(root: layout.root, popups: popups.map(\.entry)))
             .onChange(of: proxy.frame(in: .global), initial: true) { _, frame in
-                window.canvasFrame = frame
-                if cards.window === window { model.canvasFrame = frame }
+                model.canvasFrame = frame
             }
             .onChange(of: reduceMotion, initial: true) { _, value in
                 model.reduceMotion = value

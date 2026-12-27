@@ -249,7 +249,7 @@ extension IPadModel {
         for record in HostTerminalStore.load(from: Self.hostTerminalsURL).records(for: project.value.uuidString) { terminals.add(host: record) }
     }
 
-    /// Another project opens, or none. The shells keep running on their hosts.
+    /// The window disconnected. The shells keep running on their hosts.
     func leaveHostTerminals() {
         for terminal in hostTerminals.values { terminal.remote.detach() }
         hostTerminals.removeAll()
@@ -402,7 +402,7 @@ extension IPadModel {
                     connection = synced.connection
                     ready = synced
                 }
-                // Closed, or another project opened, meanwhile.
+                // The terminal may have closed meanwhile.
                 guard terminals.session(id) != nil else { return connection.close() }
                 let record: HostTerminalRecord
                 do {

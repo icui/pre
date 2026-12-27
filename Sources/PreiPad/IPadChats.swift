@@ -202,15 +202,7 @@ extension IPadModel: RemoteChatCoordinator {
         saveChats(includeDrafts: true)
         for task in chatStarts.values { task.cancel() }
         detachRemoteChats()
-        chatStarts.removeAll()
-        loadingHostChanges.removeAll()
-        chatControls.removeAll()
-        chatText.removeAll()
-        closingChat = nil
-        hostFileQuestion = nil
         chatArchive.reset()
-        chats = ChatSessions()
-        savedChats.removeAll()
     }
 
     func restoreChats() {

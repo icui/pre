@@ -1,5 +1,6 @@
 #if os(iOS)
 import EditorCore
+import PreCore
 import PreHostClient
 import PreHostUI
 import PreWorkspaceUI
@@ -7,8 +8,8 @@ import SwiftUI
 
 @main
 struct PreiPadApp: App {
-    private let model: IPadModel
-    private let hosts: HostsModel
+    @UIApplicationDelegateAdaptor(PreiPadAppDelegate.self) private var appDelegate
+    private let projects: IPadProjects
 
     init() {
         SampleFixture.installIfRequested()
@@ -17,16 +18,85 @@ struct PreiPadApp: App {
         GitRemoteProbe.runIfRequested()
         #endif
         HostProbe.runIfRequested()
-        let library = ProjectLibrary(documents: .documentsDirectory,
-                                     listURL: .applicationSupportDirectory.appending(path: "Projects.json"))
-        let model = IPadModel(library: library)
+        projects = IPadProjects()
+    }
+
+    var body: some Scene {
+        let _ = (appDelegate.projects = projects)
+        let projects = projects
+        WindowGroup(id: ProjectWindow.sceneID, for: Identity<Workspace>.self) { @Sendable project in
+            WindowContent(projects: projects, project: project)
+        }
+        .commands { IPadCommands() }
+    }
+}
+
+final class PreiPadAppDelegate: NSObject, UIApplicationDelegate {
+    weak var projects: IPadProjects?
+
+    func application(_ application: UIApplication, didDiscardSceneSessions sceneSessions: Set<UISceneSession>) {
+        let discarded = Set(sceneSessions.map(\.persistentIdentifier))
+        projects?.discardStashedEdits(for: discarded)
+    }
+}
+
+/// Only the catalog, device preferences and host connections span windows.
+@MainActor
+final class IPadProjects {
+    var library = ProjectLibrary(documents: .documentsDirectory,
+                                 listURL: .applicationSupportDirectory.appending(path: "Projects.json"))
+    let hosts = HostsModel(listURL: ExecutionHostList.url(in: .applicationSupportDirectory), backend: IPadHostBackend(), localTarget: nil)
+    let windows = NSHashTable<IPadModel>.weakObjects()
+    /// Unsaved file edits from windows iPadOS disconnected in the background. Dropped when the
+    /// scene session is discarded or when the project reopens.
+    var stashedEdits: [Identity<Workspace>: (sessionID: String, buffers: [URL: Buffer])] = [:]
+    private var didLaunchFirstWindow = false
+    var taskTrust = TaskTrustStore.load(from: TaskTrustStore.defaultURL())
+    var chatBindings = HostAgentProfileBindings.load() {
+        willSet { notifyWindows() }
+    }
+
+    func notifyWindows() {
+        for window in windows.allObjects { window.objectWillChange.send() }
+    }
+
+    func stashEdits(_ buffers: [URL: Buffer], for project: Identity<Workspace>, sessionID: String) {
+        let edited = buffers.filter { $0.value.isEdited }
+        if edited.isEmpty {
+            stashedEdits[project] = nil
+        } else {
+            stashedEdits[project] = (sessionID, edited)
+        }
+    }
+
+    func takeStashedEdits(for project: Identity<Workspace>) -> [URL: Buffer] {
+        stashedEdits.removeValue(forKey: project)?.buffers ?? [:]
+    }
+
+    func discardStashedEdits(for discardedSessions: Set<String>) {
+        stashedEdits = stashedEdits.filter { !discardedSessions.contains($0.value.sessionID) }
+    }
+
+    func window(for id: Identity<Workspace>) -> IPadModel? {
+        windows.allObjects.first { $0.selectedProject == id }
+    }
+
+    func makeWindow(for project: Identity<Workspace>?) -> IPadModel {
+        let first = !didLaunchFirstWindow
+        didLaunchFirstWindow = true
+        let model = IPadModel(projects: self)
+        windows.add(model)
+        model.hosts = hosts
+        if let project, library.project(project) != nil {
+            model.openProject(project)
+        } else if first, UserDefaults.standard.string(forKey: "PreiPadFixture") == "sample",
+                  let sample = library.projects.first(where: { $0.location == .appManaged(name: "Sample") }) {
+            model.openProject(sample.id)
+        }
+        guard first else { return model }
         LayoutFixture.applyIfRequested(to: model)
         // `-PreiPadHosts YES` (simulator checks only, see docs/TEMPORARY.md) opens Settings › Hosts.
         if UserDefaults.standard.bool(forKey: "PreiPadHosts") { model.showHosts() }
-        self.model = model
-        let hosts = HostsModel(listURL: ExecutionHostList.url(in: .applicationSupportDirectory), backend: IPadHostBackend(), localTarget: nil)
-        model.hosts = hosts
-        if !TextKitLab.enabled { model.connectRunHost() }
         #if canImport(PreGit)
         GitSSHProbe.runIfRequested(model)
         #endif
@@ -34,42 +104,120 @@ struct PreiPadApp: App {
         PresentationProbe.runIfRequested(model)
         RemoteBuildProbe.runIfRequested(model, hosts)
         TerminalProbe.runIfRequested(model, hosts)
-        self.hosts = hosts
-    }
-
-    var body: some Scene {
-        // During card animations SwiftUI can call the lazy window builder on its
-        // async renderer. Only return a value there. Observe changes in the views
-        // and commands so workspace updates don't rebuild the scene.
-        let root = WindowContent(model: model, hosts: hosts)
-        WindowGroup { @Sendable in root }
-            .commands { IPadCommands(model: model) }
+        return model
     }
 }
 
+// The async renderer can call the scene builder. Create the model lazily on the main actor.
 private struct WindowContent: View {
-    let model: IPadModel
-    let hosts: HostsModel
+    let projects: IPadProjects
+    @Binding var project: Identity<Workspace>?
+    @State private var generation = 0
+
+    nonisolated init(projects: IPadProjects, project: Binding<Identity<Workspace>?>) {
+        self.projects = projects
+        _project = project
+    }
 
     var body: some View {
         if TextKitLab.enabled {
             TextKitLab()
         } else {
-            RootView()
-                .environmentObject(model)
-                .environmentObject(hosts)
+            ProjectWindow(projects: projects, project: $project) {
+                project = nil
+                generation += 1
+            }
+            .id(generation)
+            .environmentObject(projects.hosts)
         }
+    }
+}
+
+struct ProjectWindow: View {
+    static let sceneID = "workspace"
+
+    @StateObject private var model: IPadModel
+    @Binding var project: Identity<Workspace>?
+    let resetToHome: () -> Void
+    @Environment(\.openWindow) private var openWindow
+
+    init(projects: IPadProjects, project: Binding<Identity<Workspace>?>, resetToHome: @escaping () -> Void) {
+        let initial = project.wrappedValue
+        _model = StateObject(wrappedValue: projects.makeWindow(for: initial))
+        _project = project
+        self.resetToHome = resetToHome
+    }
+
+    var body: some View {
+        RootView()
+            .environmentObject(model)
+            .focusedSceneObject(model)
+            .background {
+                WindowSceneBridge(model: model, title: model.projectTitle,
+                                  hasEdits: model.buffers.values.contains(where: \.isEdited))
+            }
+            .onAppear {
+                model.openWindow = openWindow
+                model.resetWindow = resetToHome
+            }
+            .onChange(of: model.selectedProject, initial: true) { _, id in project = id }
+    }
+}
+
+/// Configure the scene that owns this view, including when multiple windows are visible.
+private struct WindowSceneBridge: UIViewRepresentable {
+    let model: IPadModel
+    let title: String
+    let hasEdits: Bool
+
+    final class Anchor: UIView {
+        weak var model: IPadModel?
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            guard let scene = window?.windowScene, let model else { return }
+            NotificationCenter.default.removeObserver(model, name: UIScene.didDisconnectNotification, object: nil)
+            NotificationCenter.default.addObserver(model, selector: #selector(IPadModel.handleSceneDisconnect(_:)),
+                                                   name: UIScene.didDisconnectNotification, object: scene)
+            configure(scene, title: model.projectTitle, hasEdits: model.buffers.values.contains(where: \.isEdited))
+        }
+
+        func configure(_ scene: UIWindowScene, title: String, hasEdits: Bool) {
+            if scene.title != title { scene.title = title }
+            guard (scene.closureConfirmation != nil) != hasEdits else { return }
+            scene.closureConfirmation = hasEdits ? UISceneClosureConfirmation(
+                title: "Discard unsaved edits?", message: "Closing this window discards unsaved changes to files.",
+                actions: [UIAlertAction(title: "Discard Changes", style: .destructive) { [weak model] _ in
+                    model?.discardOnDisconnect = true
+                }]
+            ) : nil
+        }
+    }
+
+    func makeUIView(context: Context) -> Anchor {
+        let anchor = Anchor()
+        anchor.model = model
+        return anchor
+    }
+
+    func updateUIView(_ view: Anchor, context: Context) {
+        if let scene = view.window?.windowScene { view.configure(scene, title: title, hasEdits: hasEdits) }
     }
 }
 
 /// The iPad's menu bar and key commands: the Mac's command titles, shortcuts and availability
 /// rules, routed to the same placement actions as taps.
 struct IPadCommands: Commands {
-    @ObservedObject var model: IPadModel
+    @FocusedObject private var model: IPadModel?
+    @Environment(\.openWindow) private var openWindow
 
     var body: some Commands {
         CommandGroup(replacing: .appSettings) {
             button(.settings)
+        }
+        CommandGroup(replacing: .newItem) {
+            Button("New Window") { openWindow(id: ProjectWindow.sceneID) }
+                .keyboardShortcut("n", modifiers: .command)
         }
         CommandGroup(replacing: .saveItem) {
             button(.save)
@@ -98,10 +246,12 @@ struct IPadCommands: Commands {
         }
     }
 
-    private func button(_ command: EditorCommand) -> some View {
-        Button(command.descriptor.title) { model.perform(command) }
-            .commandShortcut(command, model.commands)
-            .disabled(!model.available(command))
+    @ViewBuilder private func button(_ command: EditorCommand) -> some View {
+        if let model {
+            Button(command.descriptor.title) { model.perform(command) }
+                .commandShortcut(command, model.commands)
+                .disabled(!model.available(command))
+        }
     }
 }
 
@@ -138,12 +288,6 @@ enum SampleFixture {
             guard !FileManager.default.fileExists(atPath: url.path) else { continue }
             try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             try? text.write(to: url, atomically: true, encoding: .utf8)
-        }
-        var library = ProjectLibrary(documents: .documentsDirectory,
-                                     listURL: .applicationSupportDirectory.appending(path: "Projects.json"))
-        if let sample = library.projects.first(where: { $0.location == .appManaged(name: "Sample") }) {
-            library.lastOpened = OpenedPlace(project: sample.id, file: try? RelativePath("README.md"))
-            try? library.save()
         }
     }
 }

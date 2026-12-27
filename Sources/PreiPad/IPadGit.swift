@@ -431,7 +431,6 @@ extension IPadModel: GitChangesModel {
         var isOpen: Bool { git?.root == service.root }
         guard !isOpen || !isCommitting else { return .failed("Another commit is running.") }
         let previous = git?.status.oid
-        // Cleared even if the window has another project open by then, or Commit would stay disabled there.
         let marksCommitting = isOpen
         if marksCommitting { isCommitting = true }
         defer {
@@ -605,7 +604,7 @@ extension IPadModel: GitChangesModel {
         } catch {
             // Reads the server's key first, so what follows still checks the project in front.
             let serverRequest = await GitServerRequest.make(for: error, retry: retry)
-            // Another project or branch opened meanwhile: Pull, Force Push and a retry would act
+            // The repository or branch changed meanwhile: Pull, Force Push and a retry would act
             // on it, not on what this command ran in, so only report the failure.
             guard git?.root == root, git?.status.branch == branch else {
                 pendingGitCredentials = [:]
@@ -728,7 +727,7 @@ extension IPadModel: GitChangesModel {
         }
         saveEnteredCredentials()
         refreshProjects()
-        if let project = library.projects.first(where: { $0.location == .appManaged(name: name) }) { select(project.id) }
+        if let project = library.projects.first(where: { $0.location == .appManaged(name: name) }) { openProject(project.id) }
         return .cloned
         #else
         return .failed("Embedded Git isn’t available in this build.")

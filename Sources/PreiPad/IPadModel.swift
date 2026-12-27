@@ -9,8 +9,8 @@ import Foundation
 import SwiftUI
 import UIKit
 
-/// A file's text as edited, and the disk version it was read from. Kept while the app runs,
-/// so switching files or projects never drops an unsaved edit.
+/// A file's text as edited, and the disk version it was read from. Kept while the window is open,
+/// so switching files never drops an unsaved edit.
 struct Buffer {
     var text: String
     var saved: DiskText
@@ -40,7 +40,14 @@ enum FileState {
 
 @MainActor
 final class IPadModel: ObservableObject {
-    @Published private(set) var library: ProjectLibrary
+    let projects: IPadProjects
+    var library: ProjectLibrary { projects.library }
+    var openWindow: OpenWindowAction?
+    var resetWindow: (() -> Void)?
+    /// Set by `UISceneClosureConfirmation`'s Discard Changes action so `handleSceneDisconnect`
+    /// doesn't stash edits the person explicitly chose to discard.
+    var discardOnDisconnect = false
+    private var warnedMissingFolder = false
     @Published private(set) var selectedProject: Identity<Workspace>?
     @Published private(set) var folder: ProjectFolder?
     @Published private(set) var projectError: ProjectAccessError?
@@ -120,10 +127,12 @@ final class IPadModel: ObservableObject {
     @Published var remoteTaskStates: [SmartEntry.ID: RemoteTask.State] = [:]
     @Published var remoteTaskNotices: [SmartEntry.ID: String] = [:]
     @Published var staleDiagnosticPrompt: IPadStaleDiagnosticPrompt?
-    var taskTrust = TaskTrustStore.load(from: TaskTrustStore.defaultURL())
+    var taskTrust: TaskTrustStore {
+        get { projects.taskTrust }
+        set { projects.taskTrust = newValue }
+    }
     /// Each editor's last cursor or selection (UTF-16), for `${line}`, `${column}` and `${selection}`.
     var editorSelections: [URL: NSRange] = [:]
-    /// Set after the last project has opened, so its remote runs reattach here.
     weak var hosts: HostsModel? {
         didSet {
             #if canImport(PreGit)
@@ -132,10 +141,6 @@ final class IPadModel: ObservableObject {
                 self?.remoteChangeCount = $0
             }
             #endif
-            if let selectedProject, folder != nil {
-                restoreRemoteTasks(selectedProject)
-                resumeChats()
-            }
         }
     }
     /// Keeps projects' synced folders on hosts up to date.
@@ -153,7 +158,10 @@ final class IPadModel: ObservableObject {
     /// A file on a host that a reply linked, when this iPad has no copy or a different one.
     @Published var hostFileQuestion: HostFileQuestion?
     let chatArchive = ChatArchiveScheduler()
-    @Published var chatBindings = HostAgentProfileBindings.load()
+    var chatBindings: HostAgentProfileBindings {
+        get { projects.chatBindings }
+        set { projects.chatBindings = newValue }
+    }
     @Published var chatProfiles: [UUID: [HostAgentProfile]] = [:]
     @Published var loadingHostChanges: Set<String> = []
     var pendingChatSave: Task<Void, Never>?
@@ -185,7 +193,7 @@ final class IPadModel: ObservableObject {
         let previous = library.project(project)?.runHost
         if previous != id {
             if let previous { hostSync?.cancelPendingSave(for: root, on: previous) }
-            library.setRunHost(id, for: project)
+            projects.library.setRunHost(id, for: project)
             persist()
         }
         connectRunHost()
@@ -300,7 +308,8 @@ final class IPadModel: ObservableObject {
         let url = SettingsFile.globalURL()
         do {
             try SettingsFile.update(key: key, value: value, in: url)
-            settings = ResolvedSettings(global: SettingsFile.load(url: url, kind: .global))
+            let updated = ResolvedSettings(global: SettingsFile.load(url: url, kind: .global))
+            for window in projects.windows.allObjects { window.settings = updated }
         } catch {
             message = error.localizedDescription
         }
@@ -308,8 +317,8 @@ final class IPadModel: ObservableObject {
 
     // MARK: Empty pane shortcuts
 
-    /// Shortcuts the iPad can offer; it has no Worktrees view.
-    static let emptyPaneShortcutChoices = EmptyPaneShortcut.allCases.filter { $0 != .worktrees }
+    /// Shortcuts the iPad can offer; it has no Worktrees view, and Home is only for empty windows.
+    static let emptyPaneShortcutChoices = EmptyPaneShortcut.allCases.filter { $0 != .worktrees && $0 != .home }
 
     /// The project's pinned folders from its `.pre/settings.json`, shared with the Mac.
     @Published private var emptyPanePins: [String] = []
@@ -322,10 +331,9 @@ final class IPadModel: ObservableObject {
     var emptyPaneShortcuts: [EmptyPaneShortcut] {
         chosenEmptyPaneShortcuts.filter { shortcut in
             switch shortcut {
-            case .home: true
             case .changes: workspace != nil && (git != nil || gitRepositoryError != nil)
             case .history: workspace != nil && git != nil
-            case .worktrees: false
+            case .home, .worktrees: false
             default: workspace != nil
             }
         }
@@ -402,17 +410,10 @@ final class IPadModel: ObservableObject {
     let cards = CardPresenter()
     @Published var canvasFrame = CGRect.zero { didSet { cards.canvasChanged(to: canvasFrame) } }
 
-    /// Cards move in `window` from now on.
-    func follow(_ window: CardWindow) {
-        guard cards.window !== window else { return }
-        cards.follow(window)
-        canvasFrame = window.canvasFrame
-    }
-
     /// Resolve at gesture time so scrolling and recent-entry reordering need no per-frame updates.
     private func sidebarFrame(_ id: SmartEntry.ID) -> CGRect? {
         guard !reduceMotion, !canvasFrame.isEmpty,
-              let row = cards.window?.sidebarRows.object(forKey: id as NSString), let window = row.window else { return nil }
+              let row = cards.window.sidebarRows.object(forKey: id as NSString), let window = row.window else { return nil }
         let frame = row.convert(row.bounds, to: window)
         guard !frame.isEmpty, window.bounds.contains(frame), !frame.intersects(canvasFrame) else { return nil }
         var ancestor: UIView? = row
@@ -431,17 +432,13 @@ final class IPadModel: ObservableObject {
     private let layoutsFolder: URL
     private var isRestoring = false
 
-    init(library: ProjectLibrary, layoutsFolder: URL = .applicationSupportDirectory.appending(path: "Layouts")) {
-        self.library = library
+    init(projects: IPadProjects, layoutsFolder: URL = .applicationSupportDirectory.appending(path: "Layouts")) {
+        self.projects = projects
         self.layoutsFolder = layoutsFolder
         settings = ResolvedSettings(global: SettingsFile.load(url: SettingsFile.globalURL(), kind: .global))
         cards.entry = { [weak self] in self?.entry(id: $0) }
         cards.row = { [weak self] in self?.sidebarFrame($0) }
-        if let place = library.lastOpened, library.project(place.project) != nil {
-            select(place.project)
-        } else {
-            area.open(.home(pinned: true), provisional: false)
-        }
+        area.open(.home(pinned: true), provisional: false)
     }
 
     func beginNewProject() {
@@ -515,72 +512,110 @@ final class IPadModel: ObservableObject {
     }
 
     func refreshProjects() {
-        library.reconcile()
-        refreshContents()
-        if let selectedProject, library.project(selectedProject) == nil { select(nil) }
+        projects.library.reconcile()
         persist()
+        for window in projects.windows.allObjects {
+            if let id = window.selectedProject, library.project(id) == nil {
+                window.handleMissingProject()
+            }
+        }
+        if isConnected, selectedProject.map({ library.project($0) != nil }) ?? true {
+            refreshContents()
+        }
     }
 
-    func select(_ id: Identity<Workspace>?) {
-        guard id != selectedProject || folder == nil else { return }
-        detachChats()
-        query = SearchQuery()
-        searchTarget = nil
-        conflict = nil
-        reads.removeAll()
-        buffers = buffers.filter { $0.value.isEdited }
-        clearGitState()
-        for run in taskRuns.runs where !run.isRunning && run.host != .thisMac { removeRemoteTaskRecord(run.runID) }
-        for remote in remoteTasks.values { remote.detach() }
-        remoteTasks.removeAll()
-        startingRemoteRuns.removeAll()
-        remoteTaskStates.removeAll()
-        remoteTaskNotices.removeAll()
-        for run in taskRuns.running { stopTask(run.id) }
-        taskRuns = TaskRuns()
-        taskOutputs.removeAll()
-        problems = WindowProblems()
-        leaveHostTerminals()
-        selectedProject = id
-        folder = nil
-        projectError = nil
-        restoreLayout(nil)
-        guard let id else {
-            reloadTasks()
-            reloadEmptyPanePins()
-            area.open(.home(pinned: true), provisional: false)
+    private func handleMissingProject() {
+        if buffers.values.contains(where: \.isEdited) {
+            guard !warnedMissingFolder else { return }
+            warnedMissingFolder = true
+            message = "The folder “\(projectTitle)” was moved or deleted in Files. Your unsaved edits are still open in this window."
             return
         }
+        let reset = resetWindow
+        disconnect(stashEditsFor: nil)
+        reset?()
+    }
+
+    var isConnected: Bool { projects.windows.contains(self) }
+
+    @objc func handleSceneDisconnect(_ notification: Notification) {
+        let scene = notification.object as? UIWindowScene
+        let session = scene?.session
+        let keepEdits = !discardOnDisconnect && session.map { UIApplication.shared.openSessions.contains($0) } == true
+        disconnect(stashEditsFor: keepEdits ? session?.persistentIdentifier : nil)
+    }
+
+    func disconnect(stashEditsFor sessionID: String? = nil) {
+        guard isConnected else { return }
+        NotificationCenter.default.removeObserver(self)
+        if let id = selectedProject {
+            if let sessionID {
+                projects.stashEdits(buffers, for: id, sessionID: sessionID)
+            } else {
+                projects.stashedEdits[id] = nil
+            }
+        }
+        openWindow = nil
+        resetWindow = nil
+        projects.windows.remove(self)
+        detachChats()
+        for remote in remoteTasks.values { remote.detach() }
+        leaveHostTerminals()
+        folder = nil
+    }
+
+    func openNewWindow() {
+        openWindow?(id: ProjectWindow.sceneID)
+    }
+
+    /// Only an empty window takes a project. A failed open can retry in its own window.
+    func openProject(_ id: Identity<Workspace>) {
+        if selectedProject == id {
+            guard folder == nil else { return }
+        } else if selectedProject != nil || projects.window(for: id) != nil {
+            openWindow?(id: ProjectWindow.sceneID, value: id)
+            return
+        }
+        selectedProject = id
+        projectError = nil
         do {
-            folder = try library.open(id)
+            folder = try projects.library.open(id)
         } catch let error as ProjectAccessError {
             projectError = error
         } catch {
             message = error.localizedDescription
         }
-        library.lastOpened = OpenedPlace(project: id, file: nil)
         persist()
-        if folder != nil {
-            restoreChats()
-            restoreHostTerminals(id)
-            restoreLayout(id)
-            refreshGit()
-        } else {
+        guard folder != nil else {
             area.open(.home(pinned: true), provisional: false)
+            return
         }
+        let restoredEdits = projects.takeStashedEdits(for: id)
+        if !restoredEdits.isEmpty {
+            buffers = restoredEdits
+            for url in restoredEdits.keys { fileStates[url] = .open }
+        }
+        restoreChats()
+        restoreHostTerminals(id)
+        restoreLayout(id)
+        for url in restoredEdits.keys {
+            if !recent.entries.contains(where: { $0.url == url }) {
+                record(entry(for: url, isDirectory: false))
+            }
+            load(url, force: true)
+        }
+        refreshGit()
         reloadTasks()
         reloadEmptyPanePins()
-        if folder != nil {
-            restoreRemoteTasks(id)
-            connectRunHost()
-        }
+        restoreRemoteTasks(id)
+        connectRunHost()
     }
 
     func createProject(named name: String) {
         do {
-            let project = try library.createProject(named: name)
+            let project = try projects.library.createProject(named: name)
             persist()
-            select(project.id)
+            openProject(project.id)
         } catch {
             message = error.localizedDescription
         }
@@ -590,14 +625,19 @@ final class IPadModel: ObservableObject {
     func addFolder(_ url: URL, reconnecting id: Identity<Workspace>?) {
         do {
             if let id {
-                try library.reconnect(id, to: url)
+                let owner = projects.window(for: id)
+                guard owner?.workspace == nil else {
+                    message = "Close the project window before choosing a different folder."
+                    return
+                }
+                try projects.library.reconnect(id, to: url)
                 persist()
-                selectedProject = nil
-                select(id)
+                (owner ?? self).openProject(id)
+                if let owner, owner !== self { openWindow?(id: ProjectWindow.sceneID, value: id) }
             } else {
-                let project = try library.addFolder(url)
+                let project = try projects.library.addFolder(url)
                 persist()
-                select(project.id)
+                openProject(project.id)
             }
         } catch {
             message = error.localizedDescription
@@ -605,14 +645,23 @@ final class IPadModel: ObservableObject {
     }
 
     func remove(_ id: Identity<Workspace>) {
-        if id == selectedProject { select(nil) }
+        if let owner = projects.window(for: id) {
+            guard owner.workspace == nil else {
+                message = "Close the project window before removing it from the list."
+                return
+            }
+            owner.selectedProject = nil
+            owner.projectError = nil
+        }
+        projects.stashedEdits[id] = nil
         try? FileManager.default.removeItem(at: chatDraftsURL(id))
-        library.remove(id)
+        projects.library.remove(id)
         try? FileManager.default.removeItem(at: layoutURL(id))
         persist()
     }
 
     func persist() {
+        projects.notifyWindows()
         do { try library.save() } catch { message = "Couldn’t save the project list: \(error.localizedDescription)" }
     }
 
@@ -777,7 +826,7 @@ final class IPadModel: ObservableObject {
     }
 
     func entry(id: SmartEntry.ID) -> SmartEntry? {
-        if id == SmartEntry.homeID { return .home(pinned: workspace == nil) }
+        if id == SmartEntry.homeID { return workspace == nil ? .home(pinned: true) : nil }
         if id == mainEntry?.id { return mainEntry }
         if let chat = chats.session(id) { return chat.entry }
         if id == SmartEntry.chatLauncherID, workspace != nil { return .chatLauncher }
@@ -1145,7 +1194,7 @@ final class IPadModel: ObservableObject {
         closedPaneDates[entry.id] = nil
         unreadEntries.removeAll { $0 == entry.id }
         guard entry.id != mainEntry?.id, entry.id != "persistent.changes", entry.kind != .plan,
-              !(entry.id == SmartEntry.homeID && workspace == nil),
+              entry.id != SmartEntry.homeID,
               entry.kind != .build, entry.kind != .problems, entry.kind != .chat, entry.kind != .terminal else { return }
         // Store the raw entry. Only the sidebar applies pin overrides and live badges.
         var raw = entry
@@ -1166,7 +1215,8 @@ final class IPadModel: ObservableObject {
     func available(_ command: EditorCommand) -> Bool {
         let layout = area.layout
         switch command {
-        case .home, .settings, .unifiedInput, .userGuide: return true
+        case .home: return workspace == nil
+        case .settings, .unifiedInput, .userGuide: return true
         case .togglePreview: return activeURL.map { canPreview($0) } ?? false
         case .save:
             guard let id = area.activeEntry, let url = entry(id: id)?.url else { return false }
@@ -1185,7 +1235,7 @@ final class IPadModel: ObservableObject {
     func perform(_ command: EditorCommand) {
         guard available(command) else { return }
         switch command {
-        case .home: open(.home(pinned: workspace == nil))
+        case .home: open(.home(pinned: true))
         case .togglePreview:
             if let activeURL { previews.formSymmetricDifference([activeURL]) }
         case .save:
@@ -1220,7 +1270,7 @@ final class IPadModel: ObservableObject {
         layoutsFolder.appending(path: "\(id.value.uuidString).drafts.json")
     }
 
-    private func layoutURL(_ id: Identity<Workspace>) -> URL {
+    func layoutURL(_ id: Identity<Workspace>) -> URL {
         layoutsFolder.appending(path: "\(id.value.uuidString).json")
     }
 
@@ -1241,27 +1291,11 @@ final class IPadModel: ObservableObject {
     }
 
     /// Reads this device's layout for the project, keeping only entries that still exist.
-    private func restoreLayout(_ id: Identity<Workspace>?) {
+    private func restoreLayout(_ id: Identity<Workspace>) {
         isRestoring = true
         defer { isRestoring = false }
-        previews.removeAll()
-        selectedTaskLabel = nil
-        pins = SidebarPins()
-        sidebarClose = SidebarClose()
-        unreadEntries = []
-        sidebarActivity = DynamicSidebarOrder()
-        heldSidebarOrder = nil
-        rankingReasons = [:]
-        closedPaneDates = [:]
-        editRanks = [:]
         showingCommands = false
-        dropTarget = nil
-        draggingEntryID = nil
-        isDraggingPopup = false
-        dismissedSlots = [:]
-        fileStates = [:]
-        listings = [:]
-        guard let id, let workspace,
+        guard let workspace,
               let stored = Self.readLayout(layoutURL(id), root: FileNode.canonical(workspace.root).path) else {
             area = MainAreaState()
             recent = RecentFiles()
@@ -1304,7 +1338,6 @@ final class IPadModel: ObservableObject {
     }
 
     private static func entry(fromStoredID id: String, root: URL) -> SmartEntry? {
-        if id == SmartEntry.homeID { return .home(pinned: false) }
         if id == "persistent.changes" { return .changes(count: 0) }
         if id == SmartEntry.findID { return .find() }
         if id == SmartEntry.settingsID { return .settings() }

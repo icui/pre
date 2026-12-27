@@ -18,7 +18,7 @@ When a reply changes files, a **Changed N files** card appears below it. Tap a f
 
 Tap a file link in a reply to open this iPad's copy. Pre tells you first if the file isn't here or is different on the host. Tap **Copy** above a code block or table to copy it. If you scroll up during a reply, the chat stays where you are; tap the down arrow to return to the latest message. The usage badge in the pane header shows the account's limits after a reply reports them.
 
-Pre saves unsent text on this iPad when you switch projects or move Pre to the background. If you reopen the project or iPadOS relaunches Pre, messages still connecting and queued follow-ups appear before any text you were typing. Review the draft and tap **Send** when ready.
+Pre saves unsent text on this iPad when you leave the project window or move Pre to the background. If you reopen the project or iPadOS relaunches Pre, messages still connecting and queued follow-ups appear before any text you were typing. Review the draft and tap **Send** when ready.
 
 Tap a chat in the sidebar to reopen it, drag it into a pane or touch and hold to peek. Choose **Finish Chat** from the sidebar menu to move it to past chats and leave it open, or **Close Chat** to also take it out of the main area. Pre asks first if a reply is running. A chat with nothing in it disappears when you dismiss its popup or minimize it. Saved messages remain readable offline. Pre reconnects to a running reply when you return.
 
