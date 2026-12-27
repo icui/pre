@@ -50,6 +50,7 @@ final class HostChats {
     private var planSessions: [String: UUID] = [:]
     private var modelCatalogs: [CatalogKey: CachedCatalog] = [:]
     private var modelProbes: [CatalogKey: Task<[AgentModelOption]?, Never>] = [:]
+    private var usageProbes: [CatalogKey: Task<AgentRateLimitSnapshot?, Never>] = [:]
 
     init(home: String) {
         self.home = home
@@ -150,6 +151,87 @@ final class HostChats {
             }
         }
         modelProbes[key] = task
+        return await task.value
+    }
+
+    // MARK: Rate-limit usage
+
+    /// Reads 5-hour and weekly rate-limit usage from the host's installed CLI for `provider`
+    /// without spending model tokens. Deduplicates concurrent probes for the same account.
+    func agentUsage(
+        provider: AgentProvider,
+        executable: String?,
+        profile: HostAgentProfile?,
+        environment: [String: String]
+    ) async throws -> AgentRateLimitSnapshot? {
+        let requested = executable?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let resolvedExecutable = requested.isEmpty ? provider.defaultExecutableName : requested
+        guard !resolvedExecutable.isEmpty, !resolvedExecutable.contains("/") else {
+            throw ServerFailure.invalidRequest(message: "The agent is looked up on the host’s PATH.")
+        }
+        let profileEnv = profile?.environment(for: provider.rawValue, home: home) ?? [:]
+        let mergedEnv = environment.merging(profileEnv) { $1 }
+        let key = CatalogKey(provider: provider, executable: resolvedExecutable, profile: profile?.name,
+                             configFolder: profile?.rawConfigFolder(for: provider.rawValue))
+
+        switch provider {
+        case .antigravity:
+            let arguments = profile?.arguments(for: "antigravity", home: home) ?? []
+            return await runUsageProbe(for: key) { [home] in
+                await AntigravityUsageFetcher.fetch(
+                    executable: resolvedExecutable,
+                    arguments: arguments,
+                    workingDirectory: URL(fileURLWithPath: home, isDirectory: true),
+                    environment: { mergedEnv }
+                )
+            }
+        case .claude:
+            return await runUsageProbe(for: key) { [home] in
+                await ClaudeUsageFetcher.fetch(
+                    executable: resolvedExecutable,
+                    workingDirectory: URL(fileURLWithPath: home, isDirectory: true),
+                    environment: { mergedEnv }
+                )
+            }
+        case .codex:
+            let spec = AgentLaunchSpec(
+                provider: .codex,
+                executable: resolvedExecutable,
+                arguments: AgentProvider.codex.descriptor.defaultLaunchArguments,
+                wireProtocol: .codexAppServer,
+                environment: profileEnv
+            )
+            let existing = processes.values.compactMap { $0.connection as? CodexAgentConnection }
+                .first { $0.spec == spec }
+            return await runUsageProbe(for: key) { [home] in
+                if let existing {
+                    return await existing.fetchRateLimits(timeout: 10)
+                }
+                let transient = CodexAgentConnection(
+                    spec: spec,
+                    workingDirectory: URL(fileURLWithPath: home, isDirectory: true),
+                    environment: { environment },
+                    idleTimeout: 0
+                )
+                defer { transient.shutdown() }
+                return await transient.fetchRateLimits(timeout: 10)
+            }
+        }
+    }
+
+    private func runUsageProbe(
+        for key: CatalogKey,
+        probe: @escaping @Sendable () async -> AgentRateLimitSnapshot?
+    ) async -> AgentRateLimitSnapshot? {
+        if let existing = usageProbes[key] {
+            return await existing.value
+        }
+        let task = Task<AgentRateLimitSnapshot?, Never> { [weak self] in
+            let snapshot = await probe()
+            self?.usageProbes[key] = nil
+            return snapshot
+        }
+        usageProbes[key] = task
         return await task.value
     }
 

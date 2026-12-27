@@ -340,6 +340,27 @@ public final class HostConnection {
         return try JSONDecoder().decode([AgentModelOption].self, from: data)
     }
 
+    /// Reads 5-hour and weekly rate-limit usage from `provider`'s installed CLI on this execution host.
+    public func agentUsage(
+        for provider: AgentProvider,
+        executable: String? = nil,
+        account: AgentAccountBinding,
+        onProfilesChanged: ([HostAgentProfile]) -> Void = { _ in }
+    ) async throws -> (account: AgentAccountBinding, snapshot: AgentRateLimitSnapshot?) {
+        guard case .host(let hostID) = account.target else { throw HostConnectionError.unexpected("local account") }
+        guard case .agentUsage(let data, let folder) = try await call(
+            .agentUsage(provider: provider.rawValue, executable: executable, profile: account.profileName)
+        ) else {
+            throw HostConnectionError.unexpected("agentUsage")
+        }
+        // The profile may have moved on another device. Only the probe's own folder identifies its result.
+        let actual = AgentAccountBinding.host(hostID, profile: account.profileName, configFolder: folder)
+        if actual != account, let profiles = try? await agentProfiles() {
+            onProfilesChanged(profiles)
+        }
+        return (actual, try data.map { try JSONDecoder().decode(AgentRateLimitSnapshot.self, from: $0) })
+    }
+
     private func reconnectForLookup() async throws -> HostConnection {
         let fresh = try await reconnect()
         fresh.onEvent = { [weak self, weak fresh] run, event in

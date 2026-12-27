@@ -54,10 +54,10 @@ public final class AgentUsageStore: ObservableObject {
         return last >= date
     }
 
-    /// Reads the account's usage with `fetch` when `trigger` calls for it. Used where the CLIs run
-    /// locally; a host's account is only updated by its replies.
+    /// Reads the account's usage with `fetch` when `trigger` calls for it (locally or over a host connection).
+    /// A host returns the account it actually queried, which may differ from the cached profile.
     public func refreshIfNeeded(for provider: ChatProvider, account: AgentAccountBinding, trigger: AgentUsageRefreshTrigger,
-                                fetch: @escaping @MainActor () async -> AgentRateLimitSnapshot?) {
+                                fetch: @escaping @MainActor () async -> (AgentAccountBinding, AgentRateLimitSnapshot?)?) {
         let now = Date()
         let key = Self.key(provider, account: account)
         guard AgentUsageRefreshPolicy.default.shouldRefresh(
@@ -72,7 +72,10 @@ public final class AgentUsageStore: ObservableObject {
         lastAttemptAt[key] = now
         Task { [weak self] in
             defer { self?.refreshing.remove(key) }
-            if let fetched = await fetch() { self?.record(fetched, account: account) }
+            guard let (target, fetched) = await fetch(), let self else { return }
+            let targetKey = Self.key(provider, account: target)
+            if targetKey != key { self.lastAttemptAt[targetKey] = now }
+            if let fetched { self.record(fetched, account: target) }
         }
     }
 }
@@ -82,7 +85,7 @@ public struct AgentUsageBadge: View {
     let provider: ChatProvider
     let account: AgentAccountBinding
     let modelValue: String
-    /// Nil where the usage can't be read on demand (an account on a host).
+    /// Nil where usage can't be read on demand.
     let refresh: ((AgentUsageRefreshTrigger) -> Void)?
     let showAllProviders: () -> Void
     @ObservedObject private var store = AgentUsageStore.shared
@@ -155,6 +158,7 @@ public struct AgentUsageBadge: View {
                 refresh?(.chatOpened)
             }
             .onChange(of: provider) { refresh?(.chatOpened) }
+            .onChange(of: account) { refresh?(.chatOpened) }
         }
     }
 
@@ -521,7 +525,7 @@ public struct AgentAccountUsageView: View {
     let refresh: (() -> Void)?
     @ObservedObject private var store = AgentUsageStore.shared
 
-    /// `refresh` is nil where the usage can't be read on demand (an account on a host).
+    /// `refresh` is nil where usage can't be read on demand.
     public init(provider: ChatProvider, account: AgentAccountBinding, showProviderTitle: Bool = false, refresh: (() -> Void)?) {
         self.provider = provider
         self.account = account

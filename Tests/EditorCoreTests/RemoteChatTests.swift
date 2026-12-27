@@ -302,4 +302,56 @@ import Testing
             _ = try await s.connection.agentModels(for: .codex, profile: "Missing")
         }
     }
+
+    @Test func agentUsageRPCFetchesAntigravityClaudeAndCodex() async throws {
+        let s = try await Setup()
+        defer { s.end() }
+        let scripts = try #require(Bundle.module.resourceURL).appending(path: "Fixtures/AgentSpike").path
+        let agyLog = s.home + "/agy-launches"
+        _ = try await s.connection.saveAgentProfiles([HostAgentProfile(
+            name: "Work",
+            claudeConfigDir: "~/.claude-work",
+            codexHome: "~/.codex-work",
+            antigravityDir: "~/.gemini-work",
+            environment: ["PATH": scripts + ":/usr/bin:/bin", "FAKE_AGY_LAUNCH_LOG": agyLog]
+        )], replacing: try await s.connection.agentProfiles())
+
+        // Another device moved Work while this client still has the old folder.
+        let stale = AgentAccountBinding.host(s.host.id, profile: "Work", configFolder: "~/.gemini-old")
+        var refreshed: [HostAgentProfile] = []
+        let result = try await s.connection.agentUsage(for: .antigravity, executable: "fake-agy-server.sh", account: stale) {
+            refreshed = $0
+        }
+        #expect(result.account == .host(s.host.id, profile: "Work", configFolder: "~/.gemini-work"))
+        #expect(refreshed.first?.antigravityDir == "~/.gemini-work")
+        let agyUsage = try #require(result.snapshot)
+        #expect(agyUsage.provider == .antigravity)
+        #expect(agyUsage.groups.count == 2)
+        #expect(agyUsage.groups[0].name == "Gemini Models")
+        #expect(agyUsage.groups[0].fiveHour != nil)
+        #expect(agyUsage.groups[0].weekly != nil)
+        let homeName = URL(fileURLWithPath: s.home).lastPathComponent
+        let logged = (try? String(contentsOfFile: agyLog, encoding: .utf8)) ?? ""
+        #expect(logged.contains("--gemini-dir ") && logged.contains("/\(homeName)/.gemini-work -p /usage --output-format json"))
+
+        let claudeUsage = try #require(try await s.connection.agentUsage(
+            for: .claude, executable: "fake-claude-server.sh", account: s.account
+        ).snapshot)
+        #expect(claudeUsage.provider == .claude)
+        #expect(claudeUsage.fiveHour != nil || claudeUsage.weekly != nil)
+
+        let codexUsage = try #require(try await s.connection.agentUsage(
+            for: .codex, executable: "fake-codex-server.sh", account: .host(s.host.id, profile: "Work", configFolder: "~/.codex-work")
+        ).snapshot)
+        #expect(codexUsage.provider == .codex)
+        #expect(codexUsage.fiveHour?.usedPercent == 35)
+        #expect(codexUsage.weekly?.usedPercent == 58)
+
+        await #expect(throws: HostConnectionError.self) {
+            _ = try await s.connection.agentUsage(for: .antigravity, executable: "/usr/bin/agy", account: stale)
+        }
+        await #expect(throws: HostConnectionError.self) {
+            _ = try await s.connection.agentUsage(for: .antigravity, account: .host(s.host.id, profile: "Missing"))
+        }
+    }
 }

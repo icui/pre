@@ -69,14 +69,18 @@ extension WorkspaceWindowModel: RemoteChatCoordinator {
         return .host(hostID, profile: chatProfileName(session))
     }
 
+    var hostWorkspaceID: Identity<Workspace> {
+        mainFolder.flatMap { try? HostProjectIDs.identity(for: syncedRoot ?? $0) }
+            ?? ExecutionHostsModel.shared.list.device
+    }
+
     /// Queries the chat's execution host for installed CLI model catalogs.
     func refreshHostModels(for session: ChatSession, allProviders: Bool) {
         guard case .remote(let hostID, _) = chatPlace(session).host,
               let host = ExecutionHostsModel.shared.list.hosts.first(where: { $0.id == hostID }) else { return }
         let providers: [ChatProvider] = allProviders ? [.claude, .codex, .antigravity] : [session.provider]
         let profile = chatProfileName(session)
-        let workspace = mainFolder.flatMap { try? HostProjectIDs.identity(for: syncedRoot ?? $0) }
-            ?? ExecutionHostsModel.shared.list.device
+        let workspace = hostWorkspaceID
         AgentModelStore.shared.refreshHostCatalogs(
             providers: providers,
             hostID: host.id,

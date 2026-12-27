@@ -16,7 +16,7 @@ Send another message during a reply to add it to the reply (Codex and Antigravit
 
 When a reply changes files, a **Changed N files** card appears below it. Tap a file to see its diff. The edits are in the synced copy on the host: tap **Retrieve Changes…** to [bring them to this iPad](05-git.md#retrieve-changes). **Mark as Reviewed** clears the review badge in the sidebar.
 
-Tap a file link in a reply to open this iPad's copy. Pre tells you first if the file isn't here or is different on the host. Tap **Copy** above a code block or table to copy it. If you scroll up during a reply, the chat stays where you are; tap the down arrow to return to the latest message. The usage badge in the pane header shows the account's limits after a reply reports them.
+Tap a file link in a reply to open this iPad's copy. Pre tells you first if the file isn't here or is different on the host. Tap **Copy** above a code block or table to copy it. If you scroll up during a reply, the chat stays where you are; tap the down arrow to return to the latest message. The usage badge in the pane header shows the account’s limits and updates automatically when a chat opens, after a reply finishes, or when you tap **Refresh**.
 
 Pre saves unsent text on this iPad when you leave the project window or move Pre to the background. If you reopen the project or iPadOS relaunches Pre, messages still connecting and queued follow-ups appear before any text you were typing. Review the draft and tap **Send** when ready.
 
@@ -346,6 +346,8 @@ In **Settings → Agents → Profiles**, each configured execution host has a se
 ## Agent usage
 
 Each chat’s top toolbar shows compact dual-ring gauges labeled `5h` (5-hour) and `7d` (weekly): the outer ring shows token usage and the inner ring shows elapsed time within the window. The outer ring tints orange when usage runs ahead of elapsed time (10+ percentage points ahead) and red when well ahead (25+ points) or at the limit, switching to a dashed ring once the window resets. Hover for exact usage and elapsed percentages, click to see progress bars with elapsed-time markers, reset countdowns, and a **Refresh** button, or open **Settings → Agents → Usage** to view all providers together.
+
+Usage stays separate for each account. If another device changes a host profile’s config folder, click **Refresh** to see usage for the new folder.
 
 Pre updates usage automatically without spending model tokens:
 

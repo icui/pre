@@ -147,7 +147,8 @@ private struct IPadSettingsContent: View {
             if let host { model.refreshHostModels([provider], on: host) }
         } usage: { provider, showsTitle in
             if let host, let account = model.chatAccount(provider.agentProvider, on: host) {
-                AgentAccountUsageView(provider: provider, account: account, showProviderTitle: showsTitle, refresh: nil)
+                AgentAccountUsageView(provider: provider, account: account, showProviderTitle: showsTitle,
+                                      refresh: { model.refreshHostUsage(for: provider, account: account, trigger: .manual) })
             } else if !showsTitle || provider == .claude {
                 Text("Choose a host for the open project to see its models and usage.").foregroundStyle(.paneSecondary)
             }

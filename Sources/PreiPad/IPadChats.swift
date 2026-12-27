@@ -300,6 +300,20 @@ extension IPadModel: RemoteChatCoordinator {
         chatProfiles[hostID] = profiles
     }
 
+    func refreshHostUsage(for provider: ChatProvider, account: AgentAccountBinding, trigger: AgentUsageRefreshTrigger) {
+        guard case .host(let hostID) = account.target, let agent = provider.agentProvider,
+              let hosts, let host = hosts.list.hosts.first(where: { $0.id == hostID }) else { return }
+        let workspaceID = workspace.flatMap { try? HostProjectIDs.identity(for: git?.root ?? $0.root) } ?? hosts.list.device
+        let executable = Self.hostExecutable(agent, settings)
+        AgentUsageStore.shared.refreshIfNeeded(for: provider, account: account, trigger: trigger) { [weak self] in
+            guard let connection = try? await hosts.backend.open(host, workspace: workspaceID, progress: { _ in }) else { return nil }
+            defer { connection.close() }
+            return try? await connection.agentUsage(for: agent, executable: executable, account: account) { profiles in
+                self?.chatProfiles[hostID] = profiles
+            }
+        }
+    }
+
     func sendChat(_ id: String) {
         guard let session = chats.session(id), let host = chatHost(session),
               let text = chatText[id], !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
@@ -412,6 +426,7 @@ extension IPadModel: RemoteChatCoordinator {
                   guard let self, let hostID = session.place?.host.hostID else { return }
                   Task { await self.loadHostProfilesIfNeeded(on: hostID, over: connection) }
               }) else { return }
+        let startedAt = Date()
         Task { [weak self] in
             guard let self, let restart = await followRemoteChat(id, remote: remote, retryMissing: resumedDraft != nil) else { return }
             if restart, let draft = resumedDraft,
@@ -428,6 +443,8 @@ extension IPadModel: RemoteChatCoordinator {
             if let root = workspace?.root, let host = chatHost(session) {
                 hostSync?.noteSaved(in: root, root: git?.root ?? root, savedPaths: [], on: host)
             }
+            let receivedUsage = AgentUsageStore.shared.receivedUpdate(for: session.provider, account: remote.account, since: startedAt)
+            refreshHostUsage(for: session.provider, account: remote.account, trigger: .turnFinished(receivedUsageDuringTurn: receivedUsage))
             saveChats()
             // Chats already waiting to write go before this chat's own follow-ups.
             releaseChats()

@@ -249,8 +249,8 @@ extension WorkspaceWindowModel {
     }
 
     /// Runs an active usage refresh when `AgentUsageRefreshPolicy` permits it.
-    func refreshAgentUsage(for provider: ChatProvider, trigger: AgentUsageRefreshTrigger) {
-        AgentUsageStore.shared.refreshIfNeeded(for: provider, trigger: trigger, using: self)
+    func refreshAgentUsage(for provider: ChatProvider, account: AgentAccountBinding? = nil, trigger: AgentUsageRefreshTrigger) {
+        AgentUsageStore.shared.refreshIfNeeded(for: provider, account: account, trigger: trigger, using: self)
     }
 
     /// The window's Claude processes (one per chat), replaced when the binary or main folder changes.
@@ -854,10 +854,8 @@ extension WorkspaceWindowModel {
         let edited = await finishRun(id)
         nameChatAfterFirstTurn(id)
         chatVoice.handleTurnFinished(for: id)
-        if !account.isRemote {
-            let receivedUsage = AgentUsageStore.shared.receivedUpdate(for: provider, account: account, since: startedAt)
-            refreshAgentUsage(for: provider, trigger: .turnFinished(receivedUsageDuringTurn: receivedUsage))
-        }
+        let receivedUsage = AgentUsageStore.shared.receivedUpdate(for: provider, account: account, since: startedAt)
+        refreshAgentUsage(for: provider, account: account, trigger: .turnFinished(receivedUsageDuringTurn: receivedUsage))
         // Chats already waiting to write go before this chat's own follow-ups.
         startWaitingWrites()
         advanceFollowUps(id)

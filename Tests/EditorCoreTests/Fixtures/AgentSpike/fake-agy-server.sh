@@ -15,10 +15,15 @@
 #     prompts end end_turn (the first one first), as agy's ACP server joins it to the running turn
 # FAKE_AGY_LAUNCH_LOG gets one line per launch, FAKE_AGY_STDIN_LOG every line read.
 set -eu
+args="$*"
+while [ "${1:-}" = "--gemini-dir" ]; do
+  shift 2
+done
 case "${1:-}" in
   --version) echo '1.5.16 fixture'; exit ;;
   -p)
     if [ "${2:-}" = "/usage" ]; then
+      echo "usage $$ $args" >> "${FAKE_AGY_LAUNCH_LOG:-/dev/null}"
       cat "$(dirname "$0")/antigravity-live-usage.json"
       exit 0
     fi

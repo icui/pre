@@ -382,6 +382,16 @@ public final class ServerOwner {
             let models = try await chats.agentModels(provider: provider, executable: executable,
                                                      profileName: profile, environment: environment)
             return .agentModels(data: try models.map { try JSONEncoder().encode($0) })
+        case .agentUsage(let rawProvider, let executable, let profile):
+            guard let provider = AgentProvider(rawValue: rawProvider) else {
+                throw ServerFailure.invalidRequest(message: "Unknown agent provider: \(rawProvider)")
+            }
+            let environment = await resolvedHostEnvironment()
+            let resolved = try HostAgentProfiles.resolve(name: profile, home: store.home)
+            let snapshot = try await chats.agentUsage(provider: provider, executable: executable,
+                                                      profile: resolved, environment: environment)
+            return .agentUsage(data: try snapshot.map { try JSONEncoder().encode($0) },
+                               configFolder: resolved?.rawConfigFolder(for: rawProvider))
         case .removeWorktree(let id, let discardingChanges):
             try await store.remove(id, discardingChanges: discardingChanges, in: workspace)
             forgetCheckout(id)
@@ -475,7 +485,7 @@ public final class ServerOwner {
             chats.close(session: session, in: workspace)
             return .ok
         case .beginClone, .haves, .checkFolder, .importSnapshot, .syncedFolder, .syncFolder, .moveSyncedFolder, .start,
-             .startTerminal, .startChat, .agentModels, .worktrees, .reviewWorktree, .listChanges, .chatChanges, .removeWorktree:
+             .startTerminal, .startChat, .agentModels, .agentUsage, .worktrees, .reviewWorktree, .listChanges, .chatChanges, .removeWorktree:
             throw ServerFailure.invalidRequest(message: "not a synchronous operation")
         case .runs:
             return .runs(list: runs.values.filter { $0.worktree.workspace == workspace }
@@ -965,7 +975,7 @@ extension ServerRequest.Operation {
     var isAsyncOperation: Bool {
         switch self {
         case .beginClone, .haves, .checkFolder, .importSnapshot, .syncedFolder, .syncFolder, .moveSyncedFolder, .start, .startChat, .startTerminal,
-             .agentModels, .worktrees, .reviewWorktree, .listChanges, .chatChanges, .removeWorktree: true
+             .agentModels, .agentUsage, .worktrees, .reviewWorktree, .listChanges, .chatChanges, .removeWorktree: true
         default: false
         }
     }

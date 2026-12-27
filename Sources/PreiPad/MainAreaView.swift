@@ -940,7 +940,8 @@ private struct PaneHeader<Actions: View>: View {
     @ViewBuilder private var hostLabel: some View {
         if let entry, let terminal = model.hostTerminal(entry.id) { HostTerminalStatus(terminal.remote) }
         if let entry, let session = model.chats.session(entry.id), let account = model.usageAccount(session) {
-            AgentUsageBadge(provider: session.provider, account: account, modelValue: model.chatModel(session).option.value, refresh: nil,
+            AgentUsageBadge(provider: session.provider, account: account, modelValue: model.chatModel(session).option.value,
+                            refresh: { model.refreshHostUsage(for: session.provider, account: account, trigger: $0) },
                             showAllProviders: { model.showAgentSetting(SettingKey<String>.agentDefaultProvider.rawValue) })
         }
     }
