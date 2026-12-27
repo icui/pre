@@ -23,3 +23,5 @@
 - On iPad, `NavigationSplitView` clips the detail column even when the card uses the correct negative local X for a visible sidebar row (verified with `-PreAnimationScale 12` in Simulator). Only a noninteractive transition surface belongs above the split view. Keep live popups and panes in the same canvas ForEach for editor identity in both directions, and the command palette inside detail so an overlaid sidebar stays accessible.
 
 On iPad, don't open a popup (`perform(.settings)`, `showHosts()`) in the same update that presents or dismisses a root `.sheet`: the sheet never appears, or stays up after `dismiss()`. Open the popup from the sheet's `onDismiss` (see `isAddingHost` in `RootView`, 2026-12-25).
+
+On iPad, a trackpad pinch can arrive as a `UIEvent` of type `.transform` with no touches, so toggling a recognizer's `isEnabled` may not end it. `MinimizePinch` therefore minimizes on `.ended`, never mid-pinch: removing the card mid-pinch is the suspected cause of a freeze seen only on a physical iPad (2026-12-26).

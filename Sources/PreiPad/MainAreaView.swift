@@ -744,7 +744,7 @@ private struct HeaderSwipe: ViewModifier {
 private struct MinimizePinch: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let isEnabled: Bool
-    let minimize: () -> Void
+    let minimize: @MainActor () -> Void
     @State private var pinchScale: CGFloat = 1
 
     func body(content: Content) -> some View {
@@ -762,14 +762,14 @@ private struct MinimizePinch: ViewModifier {
     }
 }
 
-/// Minimizing removes the card while the fingers are still down, so this UIKit recognizer cancels
-/// its own touches first and minimizes on the next main-loop turn, instead of a SwiftUI
-/// `MagnifyGesture` being disabled and removed in the middle of its pinch.
+/// Minimizes only once the pinch ends, so the card is never disabled or removed while a pinch
+/// over it is still being delivered. A trackpad pinch may have no touches to cancel, so it can't
+/// be cut short the way a finger pinch can.
 private struct MinimizePinchGesture: UIGestureRecognizerRepresentable {
     let isEnabled: Bool
     let changed: (CGFloat) -> Void
     let cancelled: () -> Void
-    let minimize: () -> Void
+    let minimize: @MainActor () -> Void
 
     func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
 
@@ -790,18 +790,15 @@ private struct MinimizePinchGesture: UIGestureRecognizerRepresentable {
         case .began:
             coordinator.tracker = PinchTracker()
         case .changed:
-            guard !coordinator.tracker.triggered else { return }
             if coordinator.tracker.move(recognizer.scale - 1 - coordinator.tracker.magnification) {
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                // Ends this pinch: UIKit cancels it and ignores its fingers until they lift.
-                recognizer.isEnabled = false
-                recognizer.isEnabled = true
-                DispatchQueue.main.async(execute: minimize)
-            } else {
-                changed(recognizer.scale)
             }
+            changed(recognizer.scale)
+        case .ended where recognizer.scale <= 1 - PinchTracker.threshold:
+            // After UIKit finishes delivering this event.
+            DispatchQueue.main.async(execute: minimize)
         case .ended, .cancelled, .failed:
-            if !coordinator.tracker.triggered { cancelled() }
+            cancelled()
         default:
             break
         }

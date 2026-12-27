@@ -226,7 +226,7 @@ Rules:
 
 ## Interaction
 
-- Two-finger swipes on sidebar entries, title bars and the popup backdrop follow the rules in §2. Swipes inside a pane body navigate back and forward. Pinching in over a pane or popup minimizes it to the sidebar (§2), so pinch never zooms content. Left-swiping a sidebar entry to close or reveal actions follows the fingers and can be cancelled midway. Popup/pane swipes (opening, expanding, floating or dismissing a popup) and pinches instead fire one action once they cross their threshold and play the full animation.
+- Two-finger swipes on sidebar entries, title bars and the popup backdrop follow the rules in §2. Swipes inside a pane body navigate back and forward. Pinching in over a pane or popup minimizes it to the sidebar (§2), so pinch never zooms content. Left-swiping a sidebar entry to close or reveal actions follows the fingers and can be cancelled midway. Popup/pane swipes (opening, expanding, floating or dismissing a popup) and pinches instead fire one action once they cross their threshold and play the full animation. On iPad a pinch shrinks the card as it goes and minimizes when it ends; spreading back out before letting go cancels it.
 - Gestures respect the system's settings and Reduce Motion.
 - Prefer Core Animation for transitions that zoom in on UI, such as a sidebar row growing into a pane. When practical, lay out the content at its final size and animate the layer transform so text and controls don’t reflow during the zoom.
 - Every gesture also has a mouse, keyboard and menu equivalent.
