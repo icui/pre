@@ -11,7 +11,7 @@ In agentic work, a developer spends less time typing and more time **directing**
 - What does the code say?
 - What should happen next, and which tool should do it?
 
-Everything the user can look at is a smart entry in one sidebar. A deterministic curated algorithm decides what shows up and in what order. An on-device model helps with bounded interface decisions only: interpreting free-form intent in the unified input box's popover sheet (its intent preview), answering short questions about Pre there from Pre Help, turning a question into a proposed search in find in files, suggesting chat context, drafting commit messages and pull requests, naming chats and past terminals, and optionally surfacing one related hidden entry per limited sidebar group.
+Everything the user can look at is a smart entry in one sidebar. A deterministic curated algorithm decides what shows up and in what order. An on-device model helps with bounded interface decisions only: interpreting free-form intent in the unified input box's popover sheet (its intent preview), answering short questions about Pre there from Pre Help, turning a question into a proposed search in find in files, suggesting chat context, drafting commit messages and pull requests, and naming chats and past terminals.
 
 **Native macOS conventions.** When a new UI element has a familiar macOS counterpart, use it as the starting point for placement, appearance, and interaction. For example, the explorer follows Finder by showing the current view’s icon in a toolbar menu and marking the selected view in that menu.
 
@@ -67,7 +67,7 @@ When an agent changes code, the developer should be able to follow one question 
 
 The interface model is Apple's on-device Foundation Model, version 3 (AFM3), used locally through the Foundation Models framework. No workspace content leaves the Mac for these decisions. Coding agents (Claude Code, Codex, Antigravity) are separate and keep their own providers.
 
-- **Where it is used.** Bounded local interface decisions only: the unified input box's **intent preview** and **Ask about Pre** answers in its popover sheet (always confirmed by the user before anything happens), **find in files** (proposing a search from a natural-language question), **chat context** suggestions, **commit message** and **pull request** drafts (PR drafts can also be delegated to an installed coding agent CLI), **chat** and **past terminal** titles, and optional **extra hidden sidebar entries** beyond row limits. Deterministic sidebar ranking, search, and command matching in the unified input box never wait on it.
+- **Where it is used.** Bounded local interface decisions only: the unified input box's **intent preview** and **Ask about Pre** answers in its popover sheet (always confirmed by the user before anything happens), **find in files** (proposing a search from a natural-language question), **chat context** suggestions, **commit message** and **pull request** drafts (PR drafts can also be delegated to an installed coding agent CLI), and **chat** and **past terminal** titles. Deterministic sidebar ranking, search, and command matching in the unified input box never wait on it.
 - **Model variant.** The system picks the AFM3 variant; Pre doesn't choose a size. The deployment targets are macOS 27 and iPadOS 27.
 - **Model unavailable.** The model can be off even on a supported Mac (Apple Intelligence disabled, region or language unsupported, still downloading, low power). Ranking then uses the curated algorithm alone, and the **intent preview is omitted** from the input box's popover sheet (with a short note when the query doesn't match deterministic results) until the model is back. Editing is never blocked.
 
@@ -165,7 +165,7 @@ Entries that come and go with activity, listed below the persistent entries. Inc
 
 **History.** Go › History (⌘Y) opens one History entry, a pane by default (under Navigation), with **Chats** and **Terminals** segments and a filter. It lists everything retained, while the sidebar shows only the newest few of each group (commits live in Changes). It is one entry with segments rather than one pane per kind, so the sidebar stays short. Opening an item follows the link rule: it opens as a popup (stacking if History is itself a popup, or focusing the pane if already open), with ⌥-click for a pane and ⌘-click for a split.
 
-**Ordering.** Whether an entry turns up, and in what order, is decided by a **curated algorithm**: deterministic, explainable signals such as recency, frequency, Git status, agent activity and errors in output. AFM3 doesn't reorder entries. It can optionally surface one related hidden entry per limited group beyond its row limit, never invents entries, and can be turned off.
+**Ordering.** Whether an entry turns up, and in what order, is decided by a **curated algorithm**: deterministic, explainable signals such as recency, frequency, Git status, agent activity and errors in output. Sidebar ranking and row limits are independent of AFM3.
 
 - **Rows don't move under the user.** Reordering waits until the pointer and keyboard are outside the sidebar, and is animated (a crossfade with Reduce Motion).
 - **Why is this here?** (Proposed) Each non-persistent entry can show a one-line reason ("edited by Fix parser 2 min ago").
@@ -208,7 +208,7 @@ Running terminals appear as terminal-session entries. A shell the user ends leav
 
 | Decision | How it is made | Model role | Without the model |
 | --- | --- | --- | --- |
-| Non-persistent entries: which turn up, in what order | Curated algorithm | Optional extra hidden entry per limited group | Curated algorithm alone |
+| Non-persistent entries: which turn up, in what order | Curated algorithm | None | Curated algorithm alone |
 | Unified input box matches | Curated algorithm | None | Same |
 | Input box intent preview | AFM3, then user confirmation | Classifies intent and target | Intent preview section is omitted |
 | Input box answer about Pre | Curated pick of one Pre Help section | Answers from that section only, or declines | Help topics still match by name |
@@ -245,7 +245,7 @@ A focused terminal receives typing and unassigned Control keys. Pre handles its 
 
 Two kinds of AI, kept apart:
 
-- **Interface intelligence**: AFM3 on the device. It powers the unified input box's intent preview and answers about Pre, find-in-files search plans, chat context suggestions, commit messages and PR drafts, chat and past terminal titles, and optional extra sidebar entries. It never edits files, runs commands or answers approvals; anything it proposes runs only after the user confirms.
+- **Interface intelligence**: AFM3 on the device. It powers the unified input box's intent preview and answers about Pre, find-in-files search plans, chat context suggestions, commit messages and PR drafts, and chat and past terminal titles. It never edits files, runs commands or answers approvals; anything it proposes runs only after the user confirms.
 - **Coding agents**: installed CLIs (Claude Code, Codex, Antigravity) that do the work.
 
 Agent concepts:

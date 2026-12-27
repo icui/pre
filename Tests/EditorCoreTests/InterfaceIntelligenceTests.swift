@@ -143,20 +143,6 @@ struct InterfaceIntelligenceTests {
         #expect(Set(ids.filter { $0.hasPrefix("commit:") }) == ["commit:1", "commit:3"])
     }
 
-    @Test("Sidebar extras keep at most one listed hidden entry per group, each with a reason")
-    func sidebarExtrasValidation() {
-        let hidden: [SidebarExtrasRequest.Hidden] = [
-            .init(group: .files, candidate: SidebarRankingCandidate(id: "file:a", kind: .file, title: "A")),
-            .init(group: .files, candidate: SidebarRankingCandidate(id: "file:b", kind: .file, title: "B")),
-            .init(group: .commits, candidate: SidebarRankingCandidate(id: "commit:x", kind: .commit, title: "X"))
-        ]
-        let request = SidebarExtrasRequest(workspaceName: "pre", hidden: hidden)
-        let extras = SidebarExtrasValidator.validate(
-            [("file:b", "Touches the failing parser"), ("file:a", "Also related"), ("commit:x", "  "), ("file:zzz", "Invented")],
-            for: request)
-        #expect(extras == ["file:b": "Touches the failing parser"])
-    }
-
     // MARK: - Unified Input Intent Classification & Validation
 
     private func sampleIntentRequest(

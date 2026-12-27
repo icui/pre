@@ -5,8 +5,6 @@ import FoundationModels
 /// Bounded LRU-style cache for greedy AFM3 decisions so identical context yields identical output
 /// without re-running on-device inference (DESIGN.md §Intelligence: "Same action, same result").
 actor IntelligenceDecisionCache {
-    private var sidebarExtrasCache: [String: [SmartEntry.ID: String]] = [:]
-    private var sidebarExtrasOrder: [String] = []
     private var intentCache: [String: IntentPreview?] = [:]
     private var intentOrder: [String] = []
     private var proposalCache: [String: SearchQueryProposal?] = [:]
@@ -17,11 +15,6 @@ actor IntelligenceDecisionCache {
 
     init(limit: Int = 64) {
         self.limit = max(8, limit)
-    }
-
-    func sidebarExtras(for key: String) -> [SmartEntry.ID: String]? { sidebarExtrasCache[key] }
-    func storeSidebarExtras(_ value: [SmartEntry.ID: String], for key: String) {
-        store(value, for: key, in: &sidebarExtrasCache, order: &sidebarExtrasOrder)
     }
 
     func intent(for key: String) -> (hit: Bool, value: IntentPreview?) {
@@ -72,8 +65,6 @@ actor IntelligenceDecisionCache {
     }
 
     func clearAll() {
-        sidebarExtrasCache.removeAll()
-        sidebarExtrasOrder.removeAll()
         intentCache.removeAll()
         intentOrder.removeAll()
         proposalCache.removeAll()
@@ -175,87 +166,6 @@ public final class AFM3InterfaceIntelligence: InterfaceIntelligenceProvider, @un
             @unknown default:
                 return .unavailable(.other("On-device model is unavailable."))
             }
-        }
-    }
-
-    // MARK: - Surface 1: Sidebar Extra Entries
-
-    public func suggestSidebarExtras(_ request: SidebarExtrasRequest) async -> [SmartEntry.ID: String] {
-        guard !request.hidden.isEmpty, availability().isAvailable else { return [:] }
-        let cacheKey = request.cacheKey
-        if let cached = await cache.sidebarExtras(for: cacheKey) {
-            return cached
-        }
-        let start = ContinuousClock.now
-        let slots = request.hidden.indices.map { "\($0 + 1)" }
-        var lines: [String] = ["Workspace: \(request.workspaceName)"]
-        if let focused = request.focusedEntryTitle { lines.append("Focused pane: \(focused)") }
-        if request.activeBuildErrorCount > 0 { lines.append("Active build errors: \(request.activeBuildErrorCount)") }
-        if !request.currentWork.isEmpty {
-            lines.append("Current work:")
-            lines += request.currentWork.map { "- \($0)" }
-        }
-        lines.append("Hidden entries:")
-        for (index, hidden) in request.hidden.enumerated() {
-            let c = hidden.candidate
-            var tags: [String] = []
-            if let git = c.gitStatus, !git.isEmpty { tags.append("git:\(git)") }
-            if c.buildWarningCount > 0 { tags.append("\(c.buildWarningCount) warnings") }
-            if c.closedAt != nil { tags.append("recently-closed") }
-            if let note = hidden.relatedNote, !note.isEmpty { tags.append(note) }
-            let detail = c.detail.map { " (\($0))" } ?? ""
-            let tagText = tags.isEmpty ? "" : " | " + tags.joined(separator: ", ")
-            lines.append("[\(index + 1)] \(hidden.group.rawValue): \(c.title)\(detail)\(tagText)")
-        }
-        let groupCount = Set(request.hidden.map(\.group)).count
-        do {
-            let slotSchema = DynamicGenerationSchema(name: "HiddenSlot", description: "Hidden entry number", anyOf: slots)
-            let itemSchema = DynamicGenerationSchema(
-                name: "ExtraEntry",
-                properties: [
-                    DynamicGenerationSchema.Property(name: "slot", description: "Hidden entry number", schema: slotSchema),
-                    DynamicGenerationSchema.Property(name: "reason", description: "How it relates to the current work, 2 to 6 words",
-                                                     schema: DynamicGenerationSchema(type: String.self))
-                ]
-            )
-            let rootSchema = DynamicGenerationSchema(
-                name: "SidebarExtras",
-                description: "Hidden entries clearly related to the current work",
-                properties: [
-                    DynamicGenerationSchema.Property(
-                        name: "items",
-                        description: "At most one entry per group; empty when none clearly relates",
-                        schema: DynamicGenerationSchema(arrayOf: itemSchema, minimumElements: 0, maximumElements: groupCount)
-                    )
-                ]
-            )
-            let schema = try GenerationSchema(root: rootSchema, dependencies: [])
-            let session = LanguageModelSession(
-                model: SystemLanguageModel.default,
-                instructions: """
-                A macOS code editor's sidebar hides older entries in each group. Pick hidden entries that clearly relate to the current work, \
-                for example a commit or past terminal about a file with errors, or a file named in the focused chat.
-                Pick at most one entry per group and return no items when nothing clearly relates. Only use numbers from the list.
-                Base each reason on the entry's own title and the current work. Keep reasons under 6 words.
-                """
-            )
-            let options = GenerationOptions(samplingMode: .greedy, maximumResponseTokens: 160)
-            let response = try await session.respond(to: lines.joined(separator: "\n"), schema: schema, options: options)
-            guard !Task.isCancelled else { return [:] }
-            let rawItems = try response.content.value([GeneratedContent].self, forProperty: "items")
-            var picks: [(id: SmartEntry.ID, reason: String)] = []
-            for item in rawItems {
-                guard let slot = try? item.value(String.self, forProperty: "slot"),
-                      let index = Int(slot), request.hidden.indices.contains(index - 1) else { continue }
-                picks.append((request.hidden[index - 1].candidate.id, (try? item.value(String.self, forProperty: "reason")) ?? ""))
-            }
-            let extras = SidebarExtrasValidator.validate(picks, for: request)
-            await cache.storeSidebarExtras(extras, for: cacheKey)
-            log("sidebarExtras hidden=\(request.hidden.count) picked=\(extras.count) ms=\(String(format: "%.1f", elapsedMilliseconds(since: start)))")
-            return extras
-        } catch {
-            log("sidebarExtras fallback error=\(error.localizedDescription)")
-            return [:]
         }
     }
 

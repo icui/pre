@@ -1,6 +1,6 @@
 # On-device intelligence (AFM)
 
-Pre uses Apple’s Foundation Model (AFM) locally on your Mac to suggest actions, answer Pre questions, plan natural-language searches, suggest chat context, draft commit messages, name chats and terminals, and surface related hidden sidebar entries. Toggle it under **Settings → General → Intelligence → On-Device Model**. When Apple Intelligence is unavailable, all direct commands, file opening, and searches keep working as usual.
+Pre uses Apple’s Foundation Model (AFM) locally on your Mac to suggest actions, answer Pre questions, plan natural-language searches, suggest chat context, draft commit messages, and name chats and terminals. Toggle it under **Settings → General → Intelligence → On-Device Model**. When Apple Intelligence is unavailable, all direct commands, file opening, and searches keep working as usual.
 
 | Feature | Where it appears | Example |
 | --- | --- | --- |
@@ -8,7 +8,6 @@ Pre uses Apple’s Foundation Model (AFM) locally on your Mac to suggest actions
 | **Pre Help Q&A** | `⌘L` | “How do I use worktrees in Pre?” → short answer + topic link |
 | **Natural-language search** | `⇧⌘F` + sparkle button | “Where do we parse tasks.json?” → multi-filter search plan |
 | **Context suggestions** | Chat `+` Context picker | Ranks existing files, problems, or results matching your draft |
-| **Extra sidebar entries** | Limited sidebar groups | Surfaces one hidden entry tied to your current work |
 | **Chat titles** | Sidebar chat row | Replaces first-line title with a short summary after turn 1 |
 | **Terminal titles** | Past Terminals and chat Context picker | Labels a finished terminal from its recent commands |
 | **Commit messages** | **Changes** commit box | Pre-drafts a commit message from the current diff |
@@ -40,17 +39,15 @@ When you open the chat **+** Context picker, AFM can rank existing workspace can
 
 ## Understand the sidebar order
 
-Pre’s deterministic curated ranker orders dynamic sidebar entries by live signals (build errors, unsaved edits, recent edits, unreviewed agent changes, open panes, Git status, and recency). Hover over an entry to see its ranking reason.
+Pre orders sidebar entries independently of the on-device model. It uses live signals (build errors, unsaved edits, recent edits, unreviewed agent changes, open panes, Git status, and recency). Hover over an entry to see its ranking reason.
 
 - Entries appear immediately when opened or started, moving to the top of the dynamic section.
 - Pre freezes the order while your pointer or keyboard focus is in the sidebar.
 - Commits always stay newest first, and pinned entries keep their place.
 
-### Row limits and extra entries
+### Row limits
 
-**Settings → Sidebar** limits how many closed files, folders, past terminals, commits and past chats show. Open entries and files with unsaved changes never count toward these limits. Entries with build errors or unreviewed agent changes take the limited rows first.
-
-With **Suggest One Extra Entry per Group** on (the default, when the on-device model is on), AFM can show one more entry in a limited group when it relates to your current work, such as an older commit that touched a file with errors. Hover it to see a reason starting with “Suggested”. Turn the switch off to keep each group at its exact limit.
+**Settings → Sidebar** limits how many closed files, folders, past terminals, commits and past chats show. Open entries, unread entries, and files with unsaved changes never count toward these limits. Entries with build errors or unreviewed agent changes take the limited rows first.
 
 ## Chat titles
 

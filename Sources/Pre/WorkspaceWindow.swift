@@ -33,7 +33,6 @@ final class WorkspaceWindowModel: ObservableObject {
     @Published var git: GitWorkspace? {
         didSet {
             gitRevision += 1
-            intelligence.scheduleSidebarExtrasIfNeeded(in: self)
             guard oldValue?.root != git?.root else {
                 // Amend was meant for the commit that was HEAD.
                 if commitOptions.amend, oldValue?.status.oid != git?.status.oid
@@ -209,9 +208,7 @@ final class WorkspaceWindowModel: ObservableObject {
         didSet { if selectedTitlebarTaskLabel != oldValue { saveArea() } }
     }
     /// Detected `path:line[:column]` problems collected from task runs.
-    @Published var problems = WindowProblems() {
-        didSet { intelligence.scheduleSidebarExtrasIfNeeded(in: self) }
-    }
+    @Published var problems = WindowProblems()
     /// Each task run's SwiftTerm view and PTY, kept while the build entry stays open.
     let execution = ExecutionService()
     static let localHost = Identity<ExecutionHost>()
@@ -331,7 +328,7 @@ final class WorkspaceWindowModel: ObservableObject {
     let remoteChangesState = RemoteChangesState()
     /// Per-window UI state for the GUI `tasks.json` editor (`Configure Build`).
     let tasksEditorState = TasksEditorState()
-    /// Per-window interface intelligence state (PLAN step 16: curated reasons & deferred AFM3 extra entries).
+    /// Per-window sidebar ranking signals and reasons.
     let intelligence = WorkspaceIntelligenceState()
     private var subscriptions = Set<AnyCancellable>()
     private var workspaceLanguages: URL? { mainFolder?.appending(path: ".pre/languages") }
@@ -361,9 +358,6 @@ final class WorkspaceWindowModel: ObservableObject {
         $chats.dropFirst().debounce(for: .seconds(1), scheduler: RunLoop.main).sink { [weak self] _ in
             self?.saveChats()
             self?.reconcileChatAutoArchive()
-        }.store(in: &subscriptions)
-        intelligence.$rankingRevision.dropFirst().sink { [weak self] _ in
-            self?.objectWillChange.send()
         }.store(in: &subscriptions)
         reloadLanguages()
         reloadSettings()
@@ -437,12 +431,10 @@ final class WorkspaceWindowModel: ObservableObject {
         for controller in taskControllers.values { controller.view.optionAsMetaKey = optionAsMeta }
         applyThemeAndEditorSettingsToBuffers()
         if resolved.bool(for: .intelligenceEnabled) {
-            intelligence.scheduleSidebarExtrasIfNeeded(in: self)
             if !resolved.bool(for: .intelligenceAutoGenerateCommitMessage) {
                 clearAutoCommitMessage()
             }
         } else {
-            intelligence.clearSidebarExtras()
             findViewState.clearModelState()
             clearAutoCommitMessage()
         }
@@ -1086,7 +1078,6 @@ final class WorkspaceWindowModel: ObservableObject {
             unsavedEntries.remove(id)
         }
         window?.isDocumentEdited = !unsavedEntries.isEmpty
-        intelligence.scheduleSidebarExtrasIfNeeded(in: self)
     }
 
     func openItem(_ selected: URL) {
@@ -1138,7 +1129,7 @@ final class WorkspaceWindowModel: ObservableObject {
 
     /// The first unread file, folder or chat in sidebar order.
     var nextUnreadEntry: SmartEntry? {
-        sidebarList(source: SidebarSource.workspace, limitVisibleRows: false, includeSuggestions: false)
+        sidebarList(source: SidebarSource.workspace, limitVisibleRows: false)
             .visibleEntries.first { $0.isUnread }
     }
 
@@ -1188,7 +1179,6 @@ final class WorkspaceWindowModel: ObservableObject {
             }
         }
         syncSelection()
-        intelligence.scheduleSidebarExtrasIfNeeded(in: self)
     }
 
     /// Launchers become their session in place, unless the user requested a split or popup.
@@ -1205,7 +1195,6 @@ final class WorkspaceWindowModel: ObservableObject {
             intelligence.recordEntryOpened(session.id)
             area.open(session, at: .replace(pane))
             syncSelection()
-            intelligence.scheduleSidebarExtrasIfNeeded(in: self)
         } else {
             openFromView(session, replacingSameKind: true)
         }
@@ -1407,7 +1396,6 @@ final class WorkspaceWindowModel: ObservableObject {
             }
         } else if heldSidebarOrder != nil {
             heldSidebarOrder = nil
-            intelligence.flushPendingExtrasIfReady(held: false)
             applyPendingChatTitles()
             applyPendingTerminalTitles()
         }
@@ -1430,7 +1418,6 @@ final class WorkspaceWindowModel: ObservableObject {
             area.open(entry, at: area.layout.focusedPane.map { .replace($0) }, provisional: true)
         }
         syncSelection()
-        intelligence.scheduleSidebarExtrasIfNeeded(in: self)
     }
 
     /// Clicking in a pane focuses it; the sidebar selection follows.
@@ -1443,7 +1430,6 @@ final class WorkspaceWindowModel: ObservableObject {
                 intelligence.recordEntryOpened(id)
             }
             syncSelection()
-            intelligence.scheduleSidebarExtrasIfNeeded(in: self)
         } else if area.layout.isProvisional(pane) {
             area.commitProvisional(pane)
         }
@@ -1524,7 +1510,6 @@ final class WorkspaceWindowModel: ObservableObject {
         let switchedTarget = area.layout.focusedPane != previousPane || area.focusedEntry != previousEntry
         activatePaneFocus(resignResponder: isSidebarFocused || switchedTarget)
         syncSelection()
-        intelligence.scheduleSidebarExtrasIfNeeded(in: self)
     }
 
     func drop(entryID: SmartEntry.ID, on pane: MainAreaLayout.PaneID?, zone: DropZone,
@@ -1541,7 +1526,6 @@ final class WorkspaceWindowModel: ObservableObject {
         area.drop(entry, on: pane, zone: zone)
         activatePaneFocus(resignResponder: true)
         syncSelection()
-        intelligence.scheduleSidebarExtrasIfNeeded(in: self)
     }
 
     /// A file or folder dragged from an explorer that the sidebar doesn't list yet: lists it, as opening
@@ -1591,7 +1575,6 @@ final class WorkspaceWindowModel: ObservableObject {
         sidebarActivity.record(entry.id)
         intelligence.recordEntryOpened(entry.id)
         area.openPopup(entry, keepsPane: keepsPane)
-        intelligence.scheduleSidebarExtrasIfNeeded(in: self)
     }
 
     /// Removes any chat in `ids` that is no longer shown and is empty enough to close on minimize.
@@ -1650,7 +1633,6 @@ final class WorkspaceWindowModel: ObservableObject {
         removeEmptyMinimizedChats(underlyingIDs)
         activatePaneFocus(resignResponder: true)
         syncSelection()
-        intelligence.scheduleSidebarExtrasIfNeeded(in: self)
     }
 
     private struct ClosedPane {
@@ -1856,7 +1838,7 @@ final class WorkspaceWindowModel: ObservableObject {
 
     /// Recent entries (recently closed panes first, then recent sidebar entries) not currently shown.
     func blankSlotRecentEntries(restorableID: SmartEntry.ID?, limit: Int = 8) -> [SmartEntry] {
-        let list = sidebarList(source: SidebarSource.workspace, limitVisibleRows: true, includeSuggestions: false)
+        let list = sidebarList(source: SidebarSource.workspace)
         var seen = area.shownEntries
         if let restorableID { seen.insert(restorableID) }
         seen.formUnion([SmartEntry.terminalLauncherID, SmartEntry.chatLauncherID, SmartEntry.homeID])
@@ -1896,7 +1878,6 @@ final class WorkspaceWindowModel: ObservableObject {
             discardUntitledFile(id)
         }
         syncSelection()
-        intelligence.scheduleSidebarExtrasIfNeeded(in: self)
     }
 
     func destinations(in pane: Int, forward: Bool) -> [(offset: Int, title: String)] {
@@ -1920,7 +1901,6 @@ final class WorkspaceWindowModel: ObservableObject {
             }
             syncSelection()
         }
-        intelligence.scheduleSidebarExtrasIfNeeded(in: self)
     }
 
     func syncSelection() {

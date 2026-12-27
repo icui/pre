@@ -86,7 +86,7 @@ public struct DynamicSidebarOrder: Sendable {
     /// (it has activity) ranks ahead of the listed ones, by recency; one that just arrived (a new
     /// commit) takes its group's best place. Commits keep newest-first order within their group.
     ///
-    /// `unlimitedIDs` (unsaved files, suggested extra entries) are shown like open entries without
+    /// `unlimitedIDs` (unsaved files and unread entries) are shown like open entries without
     /// counting toward `limits`; `priorityIDs` (build errors, unreviewed agent changes) fill a
     /// group's limited rows before other entries but still count toward the limit.
     public func sorted(_ entries: [SmartEntry], mode: DynamicSidebarMode, custom: [String],

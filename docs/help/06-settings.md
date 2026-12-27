@@ -42,8 +42,6 @@ Under **Settings → Sidebar**, **Dynamic Entry Order** sets how entries below t
 
 The newest commits, terminals, and chats appear first, along with the most recently used files and folders. The unified input box (**⌘L**) still finds hidden items, including the latest 20 commits.
 
-**Suggest One Extra Entry per Group** (on by default; needs the on-device model) lets AFM show one more entry in a limited group when it relates to your current work. Hover it to see why.
-
 ## Customize syntax highlighting
 
 Add custom language definitions or themes without rebuilding Pre:

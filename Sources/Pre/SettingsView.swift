@@ -303,17 +303,12 @@ private struct SettingsContent: View {
 
     @ViewBuilder
     private func sidebarSections(_ context: SettingsEditContext) -> some View {
-        let showOrder = context.matches(.sidebarOrder) || context.matches(.sidebarGroupOrder)
-        if showOrder || context.matches(.sidebarSuggestExtras) {
+        if context.matches(.sidebarOrder) || context.matches(.sidebarGroupOrder) {
             Section("Layout") {
-                if showOrder {
-                    SettingPickerRow(.sidebarOrder, context: context.unfiltered)
-                    if context.shown.string(for: .sidebarOrder) == DynamicSidebarMode.custom.rawValue {
-                        groupOrderControls(context)
-                    }
+                SettingPickerRow(.sidebarOrder, context: context.unfiltered)
+                if context.shown.string(for: .sidebarOrder) == DynamicSidebarMode.custom.rawValue {
+                    groupOrderControls(context)
                 }
-                SettingSwitchRow(.sidebarSuggestExtras, context: context)
-                    .disabled(!window.settings.bool(for: .intelligenceEnabled))
             }
         }
 

@@ -294,7 +294,6 @@ public extension SettingKey where Value == Int {
 }
 
 public extension SettingKey where Value == Bool {
-    static let sidebarSuggestExtras = SettingKey<Bool>("sidebar.suggestExtraEntries")
     static let utilitiesOpenAsPopups = SettingKey<Bool>("mainArea.utilitiesOpenAsPopups")
     static let commandBarOpensPopups = SettingKey<Bool>("mainArea.commandBarOpensPopups")
     static let editorInsertSpaces = SettingKey<Bool>("editor.insertSpaces")
@@ -557,10 +556,6 @@ public struct SettingsRegistry: Equatable, Sendable {
             description: "How many closed finished chats appear in the sidebar (open panes always appear). Search all past chats in the unified input.",
             section: .sidebar, valueType: .int(min: -1, max: 100), defaultValue: .int(3),
             scope: .workspace),
-        SettingDescriptor(key: SettingKey.sidebarSuggestExtras.rawValue, title: "Suggest One Extra Entry per Group",
-            description: "Uses the on-device model to show one more entry in a limited group when it relates to your current work. Hover the entry to see why.",
-            section: .sidebar, valueType: .bool, defaultValue: .bool(true),
-            scope: .workspace),
         SettingDescriptor(key: SettingKey.utilitiesOpenAsPopups.rawValue, title: "Open Utilities as Popups",
             description: "Find in Files, Settings, and Help open as popups. Turn off to open them in panes.",
             section: .workspace, valueType: .bool, defaultValue: .bool(true),
@@ -638,7 +633,7 @@ public struct SettingsRegistry: Equatable, Sendable {
         SettingDescriptor(
             key: SettingKey.intelligenceEnabled.rawValue,
             title: "On-Device Model",
-            description: "Use Apple's on-device Foundation Model for intent previews, search plans, chat context, commit messages, chat and terminal titles, and extra sidebar entries.",
+            description: "Use Apple's on-device Foundation Model for intent previews, search plans, chat context, commit messages, and chat and terminal titles.",
             section: .intelligence,
             valueType: .bool,
             defaultValue: .bool(true),

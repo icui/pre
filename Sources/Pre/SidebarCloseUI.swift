@@ -7,8 +7,8 @@ import SwiftUI
 /// undoing it with ⌘Z. The state is `SidebarClose`.
 extension WorkspaceWindowModel {
     /// The sidebar's rows for `source` (a `SidebarSource` name), after pin overrides and sidebar closes.
-    /// Unsaved and unread files never count toward the row limits; `includeSuggestions` adds the model's extra entries.
-    func sidebarList(source: String, limitVisibleRows: Bool = true, includeSuggestions: Bool = true) -> SidebarList {
+    /// Unsaved and unread files never count toward the row limits.
+    func sidebarList(source: String, limitVisibleRows: Bool = true) -> SidebarList {
         var raw = SidebarSource.entries(for: source, folders: folders,
                                         recentFiles: gitFiles, unsaved: unsavedEntries, git: git,
                                         remoteChangeCount: remoteChangeCount, gitHub: gitHub,
@@ -37,7 +37,7 @@ extension WorkspaceWindowModel {
                 limits: limitVisibleRows ? sidebarRowLimits : [:],
                 preferredOrder: curated.orderedIDs,
                 openIDs: openIDs,
-                unlimitedIDs: unsavedEntries.union(unreadEntries).union(includeSuggestions ? intelligence.suggestedExtraIDs : []),
+                unlimitedIDs: unsavedEntries.union(unreadEntries),
                 priorityIDs: intelligence.limitPriorityIDs))
         }
         return list

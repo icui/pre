@@ -97,34 +97,21 @@ enum AppIntelligence {
                     "how do i use worktrees in pre?": "Open **Worktrees** and choose **New Worktree**, then pick a branch and a destination. Open the linked checkout in its own window to work there."
                 ],
                 defaultChatTitle: "Fixture chat title",
-                sidebarExtraReason: "Fixture suggestion",
                 registry: SettingsRegistry.builtIn
             )
         }
     }
 }
 
-/// Per-window interface-intelligence state: deterministic curated reasons, optional AFM3 extra
-/// sidebar entries (deferred while pointer or focus is in the sidebar), and file edit/close signals.
 @MainActor
-final class WorkspaceIntelligenceState: ObservableObject {
-    @Published private(set) var rankingRevision: Int = 0
-
+final class WorkspaceIntelligenceState {
     private(set) var curatedReasons: [SmartEntry.ID: String] = [:]
-    /// Hidden entries the model suggests showing beyond their group's row limit, with reasons.
-    private(set) var suggestedExtras: [SmartEntry.ID: String] = [:]
-    var suggestedExtraIDs: Set<SmartEntry.ID> { Set(suggestedExtras.keys) }
     /// Entries with build errors or unreviewed agent changes; they fill limited rows first.
     private(set) var limitPriorityIDs: Set<SmartEntry.ID> = []
-
-    /// Extra-entry suggestions waiting to apply once the pointer and keyboard focus leave the sidebar.
-    private var pendingExtras: [SmartEntry.ID: String]?
 
     private var editClock: Int = 0
     private var editRanks: [SmartEntry.ID: Int] = [:]
     private var closedPaneDates: [SmartEntry.ID: Date] = [:]
-    private var extrasTask: Task<Void, Never>?
-    private var lastExtrasContextKey: String?
 
     func recordFileEdited(_ id: SmartEntry.ID) {
         editClock += 1
@@ -140,34 +127,10 @@ final class WorkspaceIntelligenceState: ObservableObject {
     }
 
     func resetForWorkspaceChange() {
-        extrasTask?.cancel()
-        extrasTask = nil
         curatedReasons = [:]
-        suggestedExtras = [:]
-        pendingExtras = nil
         editClock = 0
         editRanks = [:]
         closedPaneDates = [:]
-        lastExtrasContextKey = nil
-        rankingRevision += 1
-    }
-
-    func clearSidebarExtras() {
-        extrasTask?.cancel()
-        extrasTask = nil
-        pendingExtras = nil
-        lastExtrasContextKey = nil
-        if !suggestedExtras.isEmpty {
-            suggestedExtras = [:]
-            rankingRevision += 1
-        }
-    }
-
-    func reason(for id: SmartEntry.ID) -> String? {
-        if let extra = suggestedExtras[id] {
-            return "Suggested · " + extra
-        }
-        return curatedReasons[id]
     }
 
     /// Computes synchronous deterministic curated ranking for non-persistent entries and refreshes
@@ -264,174 +227,6 @@ final class WorkspaceIntelligenceState: ObservableObject {
             candidates: candidates
         )
     }
-
-    /// Runs optional AFM3 extra-entry suggestions in the background. Never blocks clicks/typing and
-    /// defers applying while the pointer or keyboard focus is in the sidebar (`heldSidebarOrder != nil`).
-    func scheduleSidebarExtrasIfNeeded(in window: WorkspaceWindowModel) {
-        let provider = window.intelligenceProvider
-        let mode = DynamicSidebarMode(rawValue: window.settings.string(for: .sidebarOrder)) ?? .groups
-        guard window.settings.bool(for: .intelligenceEnabled),
-              window.settings.bool(for: .sidebarSuggestExtras),
-              provider.availability().isAvailable,
-              window.fixture == nil else {
-            clearSidebarExtras()
-            return
-        }
-
-        let recentEntries = window.sidebarList(source: SidebarSource.workspace, limitVisibleRows: false).recent
-        let request = makeSidebarRankingRequest(for: recentEntries, in: window, mode: mode)
-        guard let extrasRequest = makeSidebarExtrasRequest(from: request, recent: recentEntries, in: window) else {
-            clearSidebarExtras()
-            return
-        }
-        let contextKey = extrasRequest.cacheKey
-        if contextKey == lastExtrasContextKey {
-            return
-        }
-
-        let gitRoot = window.git?.root
-        let activeFileNames: Set<String> = Set(request.candidates.compactMap { c in
-            guard c.kind == .file,
-                  c.isFocusedInMainArea || c.buildErrorCount > 0 || c.isUnsaved || c.editRecencyRank > 0 || c.agentChangeChat != nil
-            else { return nil }
-            return c.title
-        })
-
-        extrasTask?.cancel()
-        extrasTask = Task { @MainActor [weak self, weak window] in
-            try? await Task.sleep(for: .milliseconds(700))
-            guard !Task.isCancelled, let self, let window else { return }
-            guard window.settings.bool(for: .intelligenceEnabled),
-                  window.settings.bool(for: .sidebarSuggestExtras) else {
-                self.clearSidebarExtras()
-                return
-            }
-
-            let extras = await Task.detached(priority: .utility) {
-                let enriched = await Self.enrichHiddenCommits(in: extrasRequest, gitRoot: gitRoot, activeFileNames: activeFileNames)
-                return await provider.suggestSidebarExtras(enriched)
-            }.value
-
-            guard !Task.isCancelled else { return }
-            guard window.settings.bool(for: .intelligenceEnabled),
-                  window.settings.bool(for: .sidebarSuggestExtras) else { return }
-
-            self.lastExtrasContextKey = contextKey
-            if window.heldSidebarOrder != nil {
-                // Defer extra rows while pointer or keyboard focus is in the sidebar.
-                self.pendingExtras = extras
-            } else {
-                self.apply(extras: extras)
-            }
-        }
-    }
-
-    /// Annotates hidden commits that touched one of the active work files (`touches: Foo.swift`),
-    /// giving AFM3 concrete evidence rather than commit-subject guesswork.
-    private nonisolated static func enrichHiddenCommits(
-        in request: SidebarExtrasRequest,
-        gitRoot: URL?,
-        activeFileNames: Set<String>
-    ) async -> SidebarExtrasRequest {
-        guard let gitRoot, !activeFileNames.isEmpty else { return request }
-        let shas = request.hidden.compactMap { hidden -> String? in
-            guard hidden.candidate.id.hasPrefix("git-commit/") else { return nil }
-            return String(hidden.candidate.id.dropFirst("git-commit/".count))
-        }
-        guard !shas.isEmpty else { return request }
-
-        let env = await AppEnvironmentStore.shared.environment()
-        let gitPath = ShellEnvironment.resolveExecutable(named: "git", in: env)?.path ?? "/usr/bin/git"
-        let spec = ProcessRequest(
-            executable: gitPath,
-            arguments: ["show", "--pretty=format:COMMIT:%H", "--name-only"] + shas,
-            workingDirectory: gitRoot,
-            environment: env
-        )
-        let result = await ProcessRunner.shared.run(spec, timeout: 3)
-        guard result.outcome.isSuccess else { return request }
-
-        var filesBySHA: [String: [String]] = [:]
-        var currentSHA: String?
-        for rawLine in result.stdoutText.split(separator: "\n", omittingEmptySubsequences: true) {
-            let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
-            if line.hasPrefix("COMMIT:") {
-                currentSHA = String(line.dropFirst("COMMIT:".count))
-            } else if let sha = currentSHA, !line.isEmpty {
-                let fileName = (line as NSString).lastPathComponent
-                if activeFileNames.contains(fileName), !(filesBySHA[sha]?.contains(fileName) ?? false) {
-                    filesBySHA[sha, default: []].append(fileName)
-                }
-            }
-        }
-        guard !filesBySHA.isEmpty else { return request }
-
-        let updatedHidden = request.hidden.map { hidden -> SidebarExtrasRequest.Hidden in
-            guard hidden.candidate.id.hasPrefix("git-commit/") else { return hidden }
-            let sha = String(hidden.candidate.id.dropFirst("git-commit/".count))
-            guard let matches = filesBySHA[sha], !matches.isEmpty else { return hidden }
-            return SidebarExtrasRequest.Hidden(
-                group: hidden.group,
-                candidate: hidden.candidate,
-                relatedNote: "touches: " + matches.prefix(3).joined(separator: ", ")
-            )
-        }
-        return SidebarExtrasRequest(
-            workspaceName: request.workspaceName,
-            focusedEntryTitle: request.focusedEntryTitle,
-            activeBuildErrorCount: request.activeBuildErrorCount,
-            currentWork: request.currentWork,
-            hidden: updatedHidden
-        )
-    }
-
-    /// The most recent entries each row limit hides (up to `SidebarExtrasRequest.perGroup` per
-    /// group), or nil when no limited group hides anything.
-    private func makeSidebarExtrasRequest(from request: SidebarRankingRequest, recent: [SmartEntry],
-                                          in window: WorkspaceWindowModel) -> SidebarExtrasRequest? {
-        let limited = Set(window.sidebarRowLimits.filter { $0.value >= 0 }.keys)
-        guard !limited.isEmpty else { return nil }
-        let visible = Set(window.sidebarList(source: SidebarSource.workspace, includeSuggestions: false).recent.map(\.id))
-        let candidateByID = Dictionary(request.candidates.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        var perGroup: [DynamicSidebarGroup: Int] = [:]
-        var hidden: [SidebarExtrasRequest.Hidden] = []
-        for entry in recent where !visible.contains(entry.id) {
-            let group = DynamicSidebarGroup(entry)
-            guard limited.contains(group), perGroup[group, default: 0] < SidebarExtrasRequest.perGroup,
-                  let candidate = candidateByID[entry.id] else { continue }
-            perGroup[group, default: 0] += 1
-            hidden.append(.init(group: group, candidate: candidate))
-        }
-        guard !hidden.isEmpty else { return nil }
-        var work: [String] = []
-        for c in request.candidates {
-            var notes: [String] = []
-            if c.isFocusedInMainArea { notes.append("focused") }
-            if c.buildErrorCount > 0 { notes.append("\(c.buildErrorCount) build errors") }
-            if c.isUnsaved { notes.append("unsaved") } else if c.editRecencyRank > 0 { notes.append("edited") }
-            if let chat = c.agentChangeChat { notes.append("changed by agent in “\(chat)”") }
-            guard !notes.isEmpty else { continue }
-            work.append("\(c.title) (\(notes.joined(separator: ", ")))")
-            if work.count == 6 { break }
-        }
-        return SidebarExtrasRequest(workspaceName: request.workspaceName, focusedEntryTitle: request.focusedEntryTitle,
-                                    activeBuildErrorCount: request.activeBuildErrorCount,
-                                    currentWork: work, hidden: hidden)
-    }
-
-    /// Applies any deferred extra-entry suggestions once pointer and keyboard focus have left the sidebar.
-    func flushPendingExtrasIfReady(held: Bool) {
-        guard !held, let extras = pendingExtras else { return }
-        pendingExtras = nil
-        apply(extras: extras)
-    }
-
-    /// Replaces the suggested extra entries.
-    private func apply(extras: [SmartEntry.ID: String]) {
-        guard suggestedExtras != extras else { return }
-        suggestedExtras = extras
-        rankingRevision += 1
-    }
 }
 
 // MARK: - WorkspaceWindowModel Intelligence Helpers
@@ -446,7 +241,7 @@ extension WorkspaceWindowModel {
     }
 
     func sidebarRankingReason(for id: SmartEntry.ID) -> String? {
-        intelligence.reason(for: id)
+        intelligence.curatedReasons[id]
     }
 
     func makeIntentPreviewRequest(query: String, menus: [UnifiedMatch]) -> IntentPreviewRequest {
