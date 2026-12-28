@@ -709,6 +709,32 @@ import Testing
         await state.moveHere(["a.txt"], s.context(state), confirmed: question, pane: "file")
         #expect(state.failure == nil && read(s.repo.path + "/a.txt") == "host\n2\n3\n")
         #expect(differing("a.txt") == nil && differing("new.txt") == s.host.id)
+
+        // A link asks again, since a running chat may have edited the file without any sync.
+        func isCurrent() -> Bool { state.hasCurrentList(s.sync, root: s.repo, host: s.host.id) }
+        func reload() async {
+            await state.refresh(s.sync, root: s.repo, host: s.host, drafts: { [:] },
+                                refreshKey: .init(s.sync, root: s.repo, host: s.host.id), force: false)
+        }
+        await reload()
+        #expect(isCurrent())
+        try s.write("linked\n", "same.txt", at: path)
+        await reload()
+        #expect(differing("same.txt") == nil)
+        state.showFile("same.txt", on: s.host.id)
+        #expect(!isCurrent())
+        await reload()
+        #expect(isCurrent() && differing("same.txt") == s.host.id)
+
+        // Work that ended makes the list old, without forgetting what it showed.
+        s.sync.noteWorkEnded(on: s.host.id)
+        #expect(!isCurrent() && differing("same.txt") == s.host.id)
+
+        // So does a sync, whose findings count before the list is read again.
+        await reload()
+        try s.write("later\n", "later.txt", at: path)
+        _ = try await s.sync.ready(for: s.repo, on: s.host, purpose: .background)
+        #expect(!isCurrent() && differing("later.txt") == s.host.id)
     }
 
     @Test func remoteChangesProtectStagingDuringRetrieval() async throws {

@@ -14,7 +14,11 @@ extension IPadModel {
             onPrefetchReady: { [weak self] in self?.scheduleAutoCommitMessageIfNeeded() },
             drafts: { [weak self] in self?.unsavedDrafts(in: repo.root) ?? [:] },
             onApply: { [weak self] in self?.refreshContents() },
-            openDiff: { [weak self] in self?.openLink($0, placement: $1) },
+            openDiff: { [weak self] in
+                // A chat link may have left the same entry showing the file's text.
+                self?.hostModes[$0.id] = nil
+                self?.openLink($0, placement: $1)
+            },
             onCommitError: { [weak self] in self?.gitActionError = $0 },
             commit: { [options = commitOptions] service, paths, message, thenPush in
                 await self.commitRetrieved(paths, message: message, options: options, thenPush: thenPush, service: service)

@@ -10,14 +10,25 @@ public struct HostFilePane<FileText: View, Preview: View, Diff: View>: View {
     private let entryID: SmartEntry.ID
     private let mode: FileViewMode
     @ObservedObject private var state: RemoteChangesState
-    private let sync: HostSync
+    @ObservedObject private var sync: HostSync
     private let context: RemoteChangesContext
     private let whenSame: (() -> Void)?
     private let openLocal: (() -> Void)?
     private let text: (String, RemoteChangesState.ShownFile?) -> FileText
     private let preview: (String) -> Preview
     private let diff: (SplitDiffDocument) -> Diff
-    @State private var hasLoaded = false
+    @State private var loaded: Request?
+
+    /// What the pane was last asked for; another host or another click on a link loads again.
+    private struct Request: Hashable {
+        let host: UUID
+        let link: UUID?
+    }
+
+    private struct LoadKey: Hashable {
+        let request: Request
+        let refresh: RemoteChangesState.RefreshKey
+    }
 
     /// `whenSame` runs once the host turns out to have nothing different, for a file that can be
     /// shown from here instead. Otherwise the pane offers `openLocal`, when there is a file here.
@@ -39,6 +50,11 @@ public struct HostFilePane<FileText: View, Preview: View, Diff: View>: View {
         self.diff = diff
     }
 
+    /// The link or choice that shows this host's version, if one did.
+    private var shown: RemoteChangesState.ShownFile? {
+        state.shownFiles[ref.path].flatMap { $0.host == ref.host ? $0 : nil }
+    }
+    private var request: Request { Request(host: ref.host, link: shown?.request) }
     private var host: ExecutionHostProfile? { sync.hostsWithSyncedFolder(root: context.root).first { $0.id == ref.host } }
     private var isCurrent: Bool { state.hasCurrentList(sync, root: context.root, host: ref.host) }
     private var isListed: Bool { isActive && state.entries.contains { $0.path == ref.path } }
@@ -50,9 +66,7 @@ public struct HostFilePane<FileText: View, Preview: View, Diff: View>: View {
 
     public var body: some View {
         if let host {
-            let record = sync.record(root: context.root, host: host.id)
-            let key = RemoteChangesState.RefreshKey(root: context.root, host: host.id, synced: record.synced,
-                                                    changes: record.changes?.revision, workEnded: sync.workEnded[host.id] ?? 0)
+            let key = LoadKey(request: request, refresh: .init(sync, root: context.root, host: host.id))
             VStack(spacing: 0) {
                 header(host)
                 Divider()
@@ -60,9 +74,9 @@ public struct HostFilePane<FileText: View, Preview: View, Diff: View>: View {
             }
             .task(id: key) {
                 // Another host's file may be open too; a sync here doesn't take the list away from it.
-                guard !hasLoaded || isActive else { return }
-                hasLoaded = true
-                await load(host, key: key, force: false)
+                guard loaded != key.request || isActive else { return }
+                loaded = key.request
+                await load(host, key: key.refresh, force: false)
             }
             .task(id: state.contentRevision) {
                 guard isListed else { return }
@@ -126,8 +140,7 @@ public struct HostFilePane<FileText: View, Preview: View, Diff: View>: View {
                 if mode == .hostPreview {
                     preview(contents)
                 } else {
-                    let shown = state.shownFiles[ref.path]
-                    text(contents, shown?.host == ref.host ? shown : nil)
+                    text(contents, shown)
                 }
             } else {
                 ContentUnavailableView("Deleted on \(host.name)", systemImage: "trash")
@@ -154,7 +167,7 @@ public struct HostFilePane<FileText: View, Preview: View, Diff: View>: View {
         } else if isCurrent, !isListed {
             ContentUnavailableView("Can’t Show This Version", systemImage: "eye.slash",
                                    description: Text("\(host.name) has too many changed files to list this one."))
-        } else if hasLoaded, !isActive, !state.isRefreshing {
+        } else if loaded == request, !isActive, !state.isRefreshing {
             ContentUnavailableView {
                 Label("Showing Another Host’s Files", systemImage: "server.rack")
             } actions: {

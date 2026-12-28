@@ -42,11 +42,7 @@ public struct HostWorkingChanges<Content: View>: View {
                 content(nil, nil)
             } else {
                 let host = activeHost(in: hosts)
-                let record = sync.record(root: context.root, host: host.id)
-                let refreshKey = RemoteChangesState.RefreshKey(
-                    root: context.root, host: host.id, synced: record.synced,
-                    changes: record.changes?.revision, workEnded: sync.workEnded[host.id] ?? 0
-                )
+                let refreshKey = RemoteChangesState.RefreshKey(sync, root: context.root, host: host.id)
                 let openRetrieve: () -> Void = {
                     Task {
                         await sync.retrieve(context.root, from: host) {
@@ -180,6 +176,13 @@ public final class RemoteChangesState: ObservableObject {
         let synced: Date?
         let changes: String?
         let workEnded: Int
+
+        /// As `host` stands now.
+        @MainActor init(_ sync: HostSync, root: URL, host: UUID) {
+            let record = sync.record(root: root, host: host)
+            (self.root, self.host, synced, changes) = (root, host, record.synced, record.changes?.revision)
+            workEnded = sync.workEnded[host] ?? 0
+        }
     }
 
     static func activeHost(in hosts: [ExecutionHostProfile], chosenHost: UUID?, pickedHost: UUID? = nil,
@@ -272,9 +275,22 @@ public final class RemoteChangesState: ObservableObject {
     private var prefetchTask: Task<Void, Never>?
     private var lastRefreshKey: RefreshKey?
 
+    /// Whether the list was read since the host's last known work and sync.
     func hasCurrentList(_ sync: HostSync, root: URL, host: UUID) -> Bool {
         target?.sync === sync && target?.root == root && target?.host.id == host
-            && list != nil && !isRefreshing && problem == nil
+            && list != nil && !isRefreshing && problem == nil && lastRefreshKey == RefreshKey(sync, root: root, host: host)
+    }
+
+    /// The files `host` has its own versions of, as far as is known without asking it. An older list
+    /// adds to what the last sync found, since either may have seen changes the other didn't.
+    private func ownFiles(of host: UUID, sync: HostSync, root: URL) -> Set<String> {
+        let isCurrent = hasCurrentList(sync, root: root, host: host) && !isTruncated
+        var own = isCurrent ? [] : Set(sync.record(root: root, host: host).changes?.files.map(\.path) ?? [])
+        if target?.sync === sync, target?.root == root, target?.host.id == host {
+            own.formUnion(entries.map(\.path))
+            own.formUnion(omitted.map(\.path))
+        }
+        return own
     }
 
     func isLoaded(_ path: String) -> Bool { files[path] != nil }
@@ -291,7 +307,9 @@ public final class RemoteChangesState: ObservableObject {
         public let request = UUID()
     }
 
+    /// The list is read again for it: a chat that is still running may have edited the file since.
     public func showFile(_ path: String, on host: UUID, line: Int? = nil) {
+        lastRefreshKey = nil
         shownFiles[path] = ShownFile(host: host, line: line)
     }
 
@@ -300,10 +318,7 @@ public final class RemoteChangesState: ObservableObject {
         let hosts = sync.hostsWithSyncedFolder(root: root)
         guard !hosts.isEmpty else { return nil }
         func differs(_ host: ExecutionHostProfile) -> Bool {
-            if hasCurrentList(sync, root: root, host: host.id), !isTruncated {
-                return entries.contains { $0.path == path } || omitted.contains { $0.path == path }
-            }
-            return sync.record(root: root, host: host.id).changes?.files.contains { $0.path == path } == true
+            ownFiles(of: host.id, sync: sync, root: root).contains(path)
         }
         let first = Self.activeHost(in: hosts, chosenHost: chosenHost, pickedHost: pickedHost, sync: sync, root: root)
         return differs(first) ? first : hosts.first(where: differs)
@@ -416,6 +431,8 @@ public final class RemoteChangesState: ObservableObject {
             }
             return
         }
+        // As of before the read, so work that ends meanwhile counts as newer.
+        let refreshKey = refreshKey ?? RefreshKey(sync, root: root, host: host.id)
         prefetchTask?.cancel()
         prefetchTask = nil
         generation += 1
@@ -477,10 +494,8 @@ public final class RemoteChangesState: ObservableObject {
             prefetchTask = nil
             return
         }
-        let workEnded = sync.workEnded[host.id] ?? 0
-        let key = RefreshKey(root: root, host: host.id, synced: record.synced,
-                             changes: record.changes?.revision, workEnded: workEnded)
-        let hasSignal = knownCount > 0 || workEnded > 0
+        let key = RefreshKey(sync, root: root, host: host.id)
+        let hasSignal = knownCount > 0 || key.workEnded > 0
         guard hasSignal else { return }
         if lastRefreshKey == key, hasCurrentList(sync, root: root, host: host.id) {
             let missing = Set(entries.map(\.path)).subtracting(files.keys)
@@ -1015,12 +1030,7 @@ public final class RemoteChangesState: ObservableObject {
             let record = sync.record(root: root, host: host.id)
             // A terminal can change a file after the last sync. Prefer the refreshed
             // Remote list, including omitted files, without counting retrieved versions.
-            var own = Set(record.changes?.files.map(\.path) ?? [])
-            if hasCurrentList(sync, root: root, host: host.id) {
-                if !isTruncated { own.removeAll() }
-                own.formUnion(entries.map(\.path))
-                own.formUnion(omitted.map(\.path))
-            }
+            let own = ownFiles(of: host.id, sync: sync, root: root)
             return paths.contains { path in
                 !own.contains(path) && (!untracked.contains(path) || record.choice(for: path) == .allowed)
             }

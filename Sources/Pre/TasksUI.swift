@@ -959,7 +959,9 @@ extension WorkspaceWindowModel {
             openProblemLocation(link.fileURL, line: line, column: link.column)
         } else {
             let url = FileNode.canonical(link.fileURL)
-            openLink(.file(url, relativeTo: containingFolder(of: url)))
+            let entry = SmartEntry.file(url, relativeTo: containingFolder(of: url))
+            if fileModes[entry.id]?.isHostView == true { fileModes[entry.id] = nil }
+            openLink(entry)
         }
     }
 
