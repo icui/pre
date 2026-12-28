@@ -5,7 +5,6 @@ import SwiftUI
 
 struct ProjectFind: View {
     @EnvironmentObject private var model: IPadModel
-    let inPopup: Bool
     @State private var results: [SearchFileResult] = []
     @State private var displayed: Request?
     @State private var selected: String?
@@ -28,23 +27,13 @@ struct ProjectFind: View {
         reveal(target)
     }
 
-    private enum MatchPlacement {
-        case fromView
-        case pane
-        case split(MainAreaLayout.Edge)
-    }
-
-    private func reveal(_ target: SearchTarget, placement: MatchPlacement = .fromView) {
+    private func reveal(_ target: SearchTarget, placement: LinkPlacement = .popup) {
         let url = target.file.fileURL
         let entry = model.entry(for: url, isDirectory: false)
         selected = target.id
         model.previews.remove(url)
         model.searchTarget = (url, target.match)
-        switch placement {
-        case .fromView: model.openFromView(entry, inPopup: inPopup)
-        case .pane: model.open(entry)
-        case .split(let edge): model.open(entry, splitting: edge)
-        }
+        model.openLink(entry, placement: placement)
     }
 
     private func preview(_ match: SearchMatch) -> Text {
@@ -112,7 +101,7 @@ struct ProjectFind: View {
                         }
                         .foregroundStyle(.primary)
                         .compactContextMenu(wholeRow: true) {
-                            ContextMenuItem.button("Open", systemImage: "arrow.up.forward.square") { reveal(target, placement: .fromView) }
+                            ContextMenuItem.button("Open", systemImage: "arrow.up.forward.square") { reveal(target, placement: .popup) }
                             ContextMenuItem.button("Open in Pane", systemImage: "rectangle.inset.filled") { reveal(target, placement: .pane) }
                             ContextMenuItem.divider
                             ContextMenuItem.openInSplit { edge in reveal(target, placement: .split(edge)) }
@@ -135,7 +124,7 @@ struct ProjectFind: View {
                             if let first = file.matches.first {
                                 let target = SearchTarget(file: file, match: first)
                                 ContextMenuItem.button("Open First Match", systemImage: "arrow.up.forward.square") {
-                                    reveal(target, placement: .fromView)
+                                    reveal(target, placement: .popup)
                                 }
                                 ContextMenuItem.button("Open in Pane", systemImage: "rectangle.inset.filled") {
                                     reveal(target, placement: .pane)

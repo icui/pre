@@ -8,7 +8,6 @@ import SwiftUI
 
 struct IPadChangesView: View {
     @EnvironmentObject private var model: IPadModel
-    let inPopup: Bool
     @State private var historyQuery = ""
 
     var body: some View {
@@ -75,7 +74,7 @@ struct IPadChangesView: View {
                 remoteSection
             } compactRowMenu: { diff, change, group in
                 ContextMenuItem.button("Open", systemImage: "plusminus") {
-                    model.openFromView(diff, inPopup: inPopup)
+                    model.openLink(diff)
                 }
                 ContextMenuItem.button("Open in Pane", systemImage: "rectangle.inset.filled") {
                     model.open(diff)
@@ -97,7 +96,7 @@ struct IPadChangesView: View {
                     if FileManager.default.fileExists(atPath: url.path) {
                         let fileEntry = model.entry(for: url, isDirectory: false)
                         ContextMenuItem.button("Open File", systemImage: "doc.text") {
-                            model.openFromView(fileEntry, inPopup: inPopup)
+                            model.openLink(fileEntry)
                         }
                         ContextMenuItem.button("Open File in Background", systemImage: "sidebar.leading") {
                             model.openInBackground([fileEntry])
@@ -118,10 +117,10 @@ struct IPadChangesView: View {
 
     private func branchChanges(_ repo: GitWorkspace) -> some View {
         BranchChangesList(state: model.branchChanges, repo: repo, context: model.branchChangesContext) { entry in
-            model.openFromView(entry, inPopup: inPopup)
+            model.openLink(entry)
         } compactRowMenu: { entry, file in
             ContextMenuItem.button("Open", systemImage: "plusminus") {
-                model.openFromView(entry, inPopup: inPopup)
+                model.openLink(entry)
             }
             ContextMenuItem.button("Open in Pane", systemImage: "rectangle.inset.filled") {
                 model.open(entry)
@@ -147,10 +146,10 @@ struct IPadChangesView: View {
     private func commitHistory(_ repo: GitWorkspace) -> some View {
         CommitHistoryView(state: model.commitHistory, git: repo, service: model.gitService,
                           query: $historyQuery) { entry in
-            model.openFromView(entry, inPopup: inPopup)
+            model.openLink(entry)
         } compactRowMenu: { commit in
             ContextMenuItem.button("Open", systemImage: SmartEntry.Kind.commit.symbolName) {
-                model.openFromView(commit.entry, inPopup: inPopup)
+                model.openLink(commit.entry)
             }
             ContextMenuItem.button("Open in Pane", systemImage: "rectangle.inset.filled") {
                 model.open(commit.entry)

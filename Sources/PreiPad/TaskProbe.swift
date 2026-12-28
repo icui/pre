@@ -4,6 +4,7 @@ import Foundation
 import PreCore
 import PreHostClient
 import PreHostUI
+import PreWorkspaceUI
 #if canImport(PreGit)
 import PreGit
 #endif
@@ -80,7 +81,7 @@ enum TaskProbe {
             if case .closeRunning(let id, _)? = model.taskPrompt { model.taskPrompt = nil; model.closeEntry(id, confirmed: true) }
         case "link":
             if let current, let problem = model.problems.problems(for: current).first {
-                model.openProblem(problem.fileURL, line: problem.line, column: problem.column, inPopup: false)
+                model.openProblem(problem.fileURL, line: problem.line, column: problem.column, placement: .pane)
             }
         case "problems":
             model.open(.problems(count: model.problems.totalCount))
@@ -313,12 +314,12 @@ enum RemoteBuildProbe {
             }
         case "open_problem":
             if let prob = model.problems.all.first {
-                model.openTaskProblem(prob, inPopup: false)
+                model.openTaskProblem(prob, placement: .pane)
             }
         case "confirm_stale":
             if let p = model.staleDiagnosticPrompt {
                 model.staleDiagnosticPrompt = nil
-                model.openProblem(p.fileURL, line: p.line, column: p.column, inPopup: p.inPopup)
+                model.openProblem(p.fileURL, line: p.line, column: p.column, placement: p.placement)
             }
         case "rerun":
             let label = words.count > 1 ? words[1] : "Check"

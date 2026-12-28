@@ -4,6 +4,7 @@ import Foundation
 import PreCore
 import PreHostClient
 import PreHostUI
+import PreWorkspaceUI
 import SwiftUI
 #if canImport(PreGit)
 import PreGit
@@ -51,7 +52,7 @@ struct IPadStaleDiagnosticPrompt: Identifiable {
     let line: Int
     let column: Int?
     let taskLabel: String
-    let inPopup: Bool
+    let placement: LinkPlacement
 }
 
 struct IPadTaskApproval {
@@ -196,7 +197,7 @@ extension IPadModel {
     }
 
     func editWorkspaceTasks() {
-        if let entry = workspaceTasksEntry() { open(entry) }
+        if let entry = workspaceTasksEntry() { openFromView(entry) }
     }
 
     /// `.pre/tasks.json`, created from an example when there is none.
@@ -314,7 +315,7 @@ extension IPadModel {
         problems.resetRun(started.id)
         taskOutputs[runID] = TaskRunOutput(runID: runID, entryID: started.id, taskLabel: started.title,
                                            workingDirectory: resolved.workingDirectory, workspaceRoot: approval.workspaceRoot)
-        if area.popup?.entry != started.id, area.layout.pane(containing: started.id) == nil { open(started.entry, unhide: false) }
+        if area.popup?.entry != started.id, area.layout.pane(containing: started.id) == nil { openFromView(started.entry, replacingSameKind: true, unhide: false) }
         runner.start(IPadTaskRequest(runID: runID, task: task, host: approval.host, resolved: resolved)) { [weak self] id, event in
             self?.receiveTaskEvent(event, runID: id)
         }
@@ -427,7 +428,7 @@ extension IPadModel {
         taskOutputs[runID] = TaskRunOutput(runID: runID, entryID: run.id, taskLabel: run.title,
                                            workingDirectory: resolved.workingDirectory, workspaceRoot: approval.workspaceRoot)
         startingRemoteRuns[run.id] = host.id
-        if area.popup?.entry != run.id, area.layout.pane(containing: run.id) == nil { open(run.entry, unhide: false) }
+        if area.popup?.entry != run.id, area.layout.pane(containing: run.id) == nil { openFromView(run.entry, replacingSameKind: true, unhide: false) }
         return run
     }
 
@@ -502,7 +503,7 @@ extension IPadModel {
         taskOutputs[runID] = TaskRunOutput(runID: runID, entryID: started.id, taskLabel: started.title,
                                            workingDirectory: resolved.workingDirectory, workspaceRoot: workspaceRoot,
                                            pathMapping: mapping)
-        if opensPane, area.popup?.entry != started.id, area.layout.pane(containing: started.id) == nil { open(started.entry, unhide: false) }
+        if opensPane, area.popup?.entry != started.id, area.layout.pane(containing: started.id) == nil { openFromView(started.entry, replacingSameKind: true, unhide: false) }
 
         let remote = hostsModel.remoteTask(record, initial: initial)
         remoteTasks[started.id] = remote
@@ -586,13 +587,13 @@ extension IPadModel {
         }
     }
 
-    func openTaskProblem(_ problem: TaskProblem, inPopup: Bool) {
+    func openTaskProblem(_ problem: TaskProblem, placement: LinkPlacement = .popup) {
         guard let run = taskRuns.run(problem.taskRunID) else {
-            openProblem(problem.fileURL, line: problem.line, column: problem.column, inPopup: inPopup)
+            openProblem(problem.fileURL, line: problem.line, column: problem.column, placement: placement)
             return
         }
         guard let snapshot = run.baselineSnapshot else {
-            openProblem(problem.fileURL, line: problem.line, column: problem.column, inPopup: inPopup)
+            openProblem(problem.fileURL, line: problem.line, column: problem.column, placement: placement)
             return
         }
         Task { [weak self] in
@@ -603,10 +604,10 @@ extension IPadModel {
                 self.staleDiagnosticPrompt = IPadStaleDiagnosticPrompt(
                     fileURL: problem.fileURL, displayPath: problem.displayPath,
                     line: problem.line, column: problem.column, taskLabel: problem.taskLabel,
-                    inPopup: inPopup
+                    placement: placement
                 )
             } else {
-                self.openProblem(problem.fileURL, line: problem.line, column: problem.column, inPopup: inPopup)
+                self.openProblem(problem.fileURL, line: problem.line, column: problem.column, placement: placement)
             }
         }
     }
@@ -655,12 +656,12 @@ extension IPadModel {
         taskRuns.run(id).flatMap { taskOutputs[$0.runID] }
     }
 
-    /// Opens a reported location at its line, from task output or Problems.
-    func openProblem(_ url: URL, line: Int, column: Int?, inPopup: Bool) {
+    /// Opens a reported location at its line, from task output, Problems or chat links.
+    func openProblem(_ url: URL, line: Int, column: Int?, placement: LinkPlacement = .popup) {
         previews.remove(url)
         searchTarget = (url, SearchMatch(line: line, column: column ?? 1, utf16Length: 0,
                                          previewText: "", previewMatchStart: 0, previewMatchLength: 0))
-        openFromView(entry(for: url, isDirectory: false), inPopup: inPopup)
+        openLink(entry(for: url, isDirectory: false), placement: placement)
     }
 
     /// Output streams off published state; views refresh at most ten times a second.

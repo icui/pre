@@ -233,7 +233,7 @@ struct IPadTaskView: View {
                                              displayPath: WindowProblems.displayPath(for: link.fileURL, workspaceRoot: model.workspace?.root),
                                              line: link.line, column: link.column, severity: link.severity,
                                              message: link.message, rawLine: line)
-                    model.openTaskProblem(pseudo, inPopup: inPopup)
+                    model.openTaskProblem(pseudo)
                 },
                 isRunning: run.isRunning,
                 canRerun: !model.startingRemoteReruns.contains(run.id),
@@ -241,7 +241,7 @@ struct IPadTaskView: View {
                 onStop: { model.stopTask(run.id) },
                 onRerun: { model.rerunTask(run.id) },
                 onShowProblems: { model.showProblems() },
-                onEditTasks: tasksFileURL.map { url in { model.open(model.entry(for: url, isDirectory: false)) } }
+                onEditTasks: tasksFileURL.map { url in { model.openFromView(model.entry(for: url, isDirectory: false), inPopup: inPopup) } }
             )
         }
     }
@@ -262,7 +262,7 @@ struct IPadTaskView: View {
             HStack(spacing: 6) {
                 ForEach(found.prefix(50)) { problem in
                     Button {
-                        model.openTaskProblem(problem, inPopup: inPopup)
+                        model.openTaskProblem(problem)
                     } label: {
                         HStack(spacing: 4) {
                             Label(problem.fileURL.lastPathComponent + ":" + problem.locationLabel, systemImage: problem.severity.symbol)
@@ -278,10 +278,10 @@ struct IPadTaskView: View {
                     .buttonStyle(.bordered)
                     .compactContextMenu {
                         ContextMenuItem.button("Open", systemImage: "arrow.up.forward.square") {
-                            model.openTaskProblem(problem, inPopup: inPopup)
+                            model.openTaskProblem(problem)
                         }
                         ContextMenuItem.button("Open in Pane", systemImage: "rectangle.inset.filled") {
-                            model.openTaskProblem(problem, inPopup: false)
+                            model.openTaskProblem(problem, placement: .pane)
                         }
                         ContextMenuItem.divider
                         ContextMenuItem.button(
@@ -333,7 +333,6 @@ struct IPadTaskView: View {
 /// Problems from every run in this project, grouped by file. Tapping one opens it at its line.
 struct IPadProblemsView: View {
     @EnvironmentObject private var model: IPadModel
-    let inPopup: Bool
 
     var body: some View {
         if model.problems.isEmpty {
@@ -345,7 +344,7 @@ struct IPadProblemsView: View {
                     Section {
                         ForEach(group.problems) { problem in
                             Button {
-                                model.openTaskProblem(problem, inPopup: inPopup)
+                                model.openTaskProblem(problem)
                             } label: {
                                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                                     Image(systemName: problem.severity.symbol)
@@ -368,10 +367,10 @@ struct IPadProblemsView: View {
                             }
                             .compactContextMenu(wholeRow: true) {
                                 ContextMenuItem.button("Open", systemImage: "arrow.up.forward.square") {
-                                    model.openTaskProblem(problem, inPopup: inPopup)
+                                    model.openTaskProblem(problem)
                                 }
                                 ContextMenuItem.button("Open in Pane", systemImage: "rectangle.inset.filled") {
-                                    model.openTaskProblem(problem, inPopup: false)
+                                    model.openTaskProblem(problem, placement: .pane)
                                 }
                                 ContextMenuItem.divider
                                 ContextMenuItem.button(
@@ -621,7 +620,7 @@ struct IPadTaskPromptModifier: ViewModifier {
                isPresented: Binding(get: { model.staleDiagnosticPrompt != nil }, set: { if !$0 { model.staleDiagnosticPrompt = nil } }),
                presenting: model.staleDiagnosticPrompt) { prompt in
             Button("Open at Line \(prompt.line)") {
-                model.openProblem(prompt.fileURL, line: prompt.line, column: prompt.column, inPopup: prompt.inPopup)
+                model.openProblem(prompt.fileURL, line: prompt.line, column: prompt.column, placement: prompt.placement)
             }
             Button("Cancel", role: .cancel) {}
         } message: { prompt in

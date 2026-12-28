@@ -42,7 +42,7 @@ extension IPadModel: RemoteChatCoordinator {
                   pinnedSkills: skills, stepID: stepID)
     }
 
-    func newChat(provider: ChatProvider? = nil) { open(addChat(provider: provider).entry) }
+    func newChat(provider: ChatProvider? = nil) { openFromView(addChat(provider: provider).entry, replacingSameKind: true) }
 
     /// New Chat with File: the file's current text, unsaved edits included, is pinned to the chat.
     func newChat(with url: URL) {
@@ -530,13 +530,12 @@ extension IPadModel: RemoteChatCoordinator {
     }
 
     func openFileLink(_ link: ChatFileLink, in id: String) {
-        let inPopup = area.popup?.entry == id
         var isDirectory: ObjCBool = false
         FileManager.default.fileExists(atPath: link.fileURL.path, isDirectory: &isDirectory)
         if let line = link.line, !isDirectory.boolValue {
-            openProblem(link.fileURL, line: line, column: link.column, inPopup: inPopup)
+            openProblem(link.fileURL, line: line, column: link.column)
         } else {
-            openFromView(entry(for: link.fileURL, isDirectory: isDirectory.boolValue), inPopup: inPopup)
+            openLink(entry(for: link.fileURL, isDirectory: isDirectory.boolValue))
         }
     }
 

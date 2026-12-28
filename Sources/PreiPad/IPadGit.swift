@@ -1156,7 +1156,7 @@ extension IPadModel: GitChangesModel {
     }
 
     func showChanges(_ diff: SmartEntry, of change: GitChange?, group: String) {
-        open(diff)
+        openLink(diff)
     }
 
     // MARK: Diff & patch loading

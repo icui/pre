@@ -224,7 +224,53 @@ enum PresentationProbe {
         model.open(main, splitting: .right)
         await wait(600)
         divider(model)
+        await stackedPopups(model, root: root, main: main, readme: readme)
         check("draft kept", model.buffers[url]?.isEdited == true && model.buffers[url]?.text.contains("Unsaved text") == true)
+    }
+
+    private static func stackedPopups(_ model: IPadModel, root: URL, main: SmartEntry, readme: SmartEntry) async {
+        // From a pane, openLink opens a popup for an entry not in a pane, and focuses one that is.
+        let diff = SmartEntry.gitDiff(group: "Unstaged", path: "README.md")
+        model.openLink(readme)
+        check("link from pane focuses existing pane", model.area.popups.isEmpty && model.area.layout.focusedEntry == readme.id)
+        model.openLink(diff)
+        await wait(300)
+        check("link from pane opens new popup", model.area.popups.map(\.entry) == [diff.id])
+        model.closePopup()
+        await wait(300)
+
+        // From a popup, Working Changes (showChanges), links to entries in panes, and folder/utility
+        // actions all stack a new popup, and reopening the top popup stays a popup.
+        let changes = model.git?.changes ?? .changes(count: 0)
+        model.showPopup(changes)
+        await wait(300)
+        model.showChanges(diff, of: nil, group: "Unstaged")
+        await wait(300)
+        check("Working Changes stacks popup", model.area.popups.map(\.entry) == [changes.id, diff.id])
+        model.openLink(readme)
+        await wait(300)
+        check("link to pane entry stacks popup", model.area.popups.map(\.entry) == [changes.id, diff.id, readme.id])
+        model.openFromView(readme, inPopup: true)
+        check("reopening top popup stays popup", model.area.popups.map(\.entry) == [changes.id, diff.id, readme.id])
+        model.closePopup()
+        await wait(300)
+        check("closing stacked popup returns entry to pane",
+              model.area.popups.map(\.entry) == [changes.id, diff.id] && model.area.layout.pane(containing: readme.id) != nil)
+        model.openContainingFolder(root.appending(path: "README.md"))
+        await wait(300)
+        check("Open Containing Folder stacks popup", model.area.popups.map(\.entry) == [changes.id, diff.id, main.id],
+              "popups=\(model.area.popups.map(\.entry))")
+        model.showProblems()
+        await wait(300)
+        check("Show Problems stacks popup", model.area.popups.last?.entry == SmartEntry.problemsID && model.area.popups.count == 4,
+              "popups=\(model.area.popups.map(\.entry))")
+        while model.area.popup != nil {
+            model.closePopup()
+            await wait(250)
+        }
+        await wait(400)
+        check("stacked popups dismissed cleanly", model.area.popups.isEmpty && model.cards.state.moves.isEmpty,
+              "popups=\(model.area.popups.count) moves=\(model.cards.state.moves.count)")
     }
 
     /// `-PreiPadLayout chat`: Settings opens and closes over a chat.

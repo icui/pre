@@ -1412,9 +1412,9 @@ private struct EntryContent: View {
             case .file:
                 if let url = entry.url { FileContent(url: url, pane: pane).id(url) }
             case .find:
-                ProjectFind(inPopup: inPopup)
+                ProjectFind()
             case .changes:
-                IPadChangesView(inPopup: inPopup)
+                IPadChangesView()
             case .diff, .commit:
                 if entry.detail == SmartEntry.branchDiffDetail {
                     IPadBranchDiffView(entry: entry, state: model.branchChanges).id(entry.id)
@@ -1434,7 +1434,7 @@ private struct EntryContent: View {
             case .build:
                 IPadTaskView(entryID: entry.id, inPopup: inPopup)
             case .problems:
-                IPadProblemsView(inPopup: inPopup)
+                IPadProblemsView()
             case .chat:
                 IPadChat(id: entry.id).id(entry.id)
             case .terminal:

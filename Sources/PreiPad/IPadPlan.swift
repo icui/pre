@@ -43,40 +43,24 @@ extension IPadModel: PlanHost {
         let entry = SmartEntry.plan(for: plan.document)
         sidebarClose.unhide(entry.id)
         guard area.popup?.entry != entry.id else { return }
-        openFromView(entry, inPopup: area.layout.pane(containing: entry.id) == nil)
+        openFromView(entry)
     }
 
     func revealPlanInSidebar() { sidebarClose.unhide(SmartEntry.planID) }
 
-    func openPlanStep(_ step: PlanStep, placement: LinkPlacement) { openPlanLink(.planStep(step), placement) }
+    func openPlanStep(_ step: PlanStep, placement: LinkPlacement) { openLink(.planStep(step), placement: placement) }
 
-    func openPlanFile(_ url: URL) { openPlanLink(entry(for: url, isDirectory: false), .popup) }
+    func openPlanFile(_ url: URL) { openLink(entry(for: url, isDirectory: false)) }
 
     func openPlanChat(_ id: SmartEntry.ID, placement: LinkPlacement) {
-        if let chat = chats.session(id) { openPlanLink(chat.entry, placement) }
-    }
-
-    /// As a popup, a link stacks on the open one, so dismissing it returns to the plan.
-    private func openPlanLink(_ entry: SmartEntry, _ placement: LinkPlacement) {
-        switch placement {
-        case .popup:
-            if area.layout.pane(containing: entry.id) != nil {
-                open(entry)
-            } else if area.popup != nil {
-                openFromView(entry, inPopup: true)
-            } else {
-                showPopup(entry)
-            }
-        case .pane: open(entry)
-        case .split(let edge): open(entry, splitting: edge)
-        }
+        if let chat = chats.session(id) { openLink(chat.entry, placement: placement) }
     }
 
     func showPlanStep(_ step: PlanStep, replacing current: SmartEntry.ID) {
         let next = SmartEntry.planStep(step)
         if area.popup?.entry == current {
             if area.layout.pane(containing: next.id) != nil || area.popups.contains(where: { $0.entry == next.id }) {
-                openPlanLink(next, .popup)
+                openLink(next)
             } else {
                 cards.rename(current, to: next.id)
                 area.replaceTopPopup(next)
@@ -88,7 +72,7 @@ extension IPadModel: PlanHost {
                 area.open(next, at: .replace(pane))
             }
         } else {
-            openPlanLink(next, .popup)
+            openLink(next)
         }
     }
 
@@ -109,7 +93,7 @@ extension IPadModel: PlanHost {
         if let model = request.model { chats.update(chat.id) { $0.model = model } }
         for attachment in request.attachments { pin(attachment, to: chat.id) }
         chatText[chat.id] = request.prompt
-        openFromView(chat.entry, inPopup: area.popup != nil)
+        openFromView(chat.entry)
     }
 
     // MARK: Changes

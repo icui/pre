@@ -334,15 +334,19 @@ extension IPadModel {
     /// A shell in the synced folder (brought up to date first), or directly in `directory`
     /// on `host` without syncing. Its pane or popup shows right away; the shell takes it over once it runs.
     func newHostTerminal(on host: ExecutionHostProfile, directory: String? = nil,
-                         splitting edge: MainAreaLayout.Edge? = nil, asPopup: Bool = false,
+                         splitting edge: MainAreaLayout.Edge? = nil, asPopup: Bool? = nil,
                          fromSidebar: Bool = false, sourceEntryID: SmartEntry.ID? = nil) {
         guard let root = workspace?.root else { return }
         let before = area
         let session = terminals.add(startingOn: host.id, hostName: host.name, directory: directory, workingDirectory: root)
-        if asPopup {
+        if asPopup == true {
             showPopup(session.entry, fromSidebar: fromSidebar, sourceEntryID: sourceEntryID)
-        } else {
+        } else if let edge {
             open(session.entry, splitting: edge, fromSidebar: fromSidebar)
+        } else if asPopup == false {
+            open(session.entry, fromSidebar: fromSidebar)
+        } else {
+            openFromView(session.entry, replacingSameKind: true)
         }
         connectStartingTerminal(session.id, undo: (before, area))
     }

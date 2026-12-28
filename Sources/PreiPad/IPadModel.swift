@@ -504,8 +504,11 @@ final class IPadModel: ObservableObject {
 
     func showSettings(_ category: SettingsCategoryID) {
         settingsNavigation.show(category)
-        // `open` would expand a popup that is already showing Settings.
-        if !area.shownEntries.contains(SmartEntry.settingsID) || area.popup.map({ $0.entry != SmartEntry.settingsID }) == true {
+        if area.popup != nil {
+            openFromView(.settings())
+        } else if let pane = area.layout.pane(containing: SmartEntry.settingsID) {
+            focus(pane)
+        } else {
             perform(.settings)
         }
     }
@@ -777,7 +780,7 @@ final class IPadModel: ObservableObject {
     func canOpenContainingFolder(_ url: URL) -> Bool {
         guard let root = workspace?.root else { return false }
         let canonicalRoot = FileNode.canonical(root)
-        let parent = FileNode.canonical(url).deletingLastPathComponent()
+        let parent = FileNode.canonical(FileNode.canonical(url).deletingLastPathComponent())
         var isDir: ObjCBool = false
         return DiskChanges.url(parent, isAtOrUnder: canonicalRoot)
             && FileManager.default.fileExists(atPath: parent.path, isDirectory: &isDir)
@@ -786,7 +789,7 @@ final class IPadModel: ObservableObject {
 
     func openContainingFolder(_ url: URL) {
         guard canOpenContainingFolder(url) else { return }
-        let parent = FileNode.canonical(url).deletingLastPathComponent()
+        let parent = FileNode.canonical(FileNode.canonical(url).deletingLastPathComponent())
         openFolder(parent)
     }
 
@@ -813,7 +816,7 @@ final class IPadModel: ObservableObject {
     }
 
     func openFolder(_ url: URL) {
-        open(entry(for: url, isDirectory: true))
+        openFromView(entry(for: url, isDirectory: true))
     }
 
     func openInBackground(_ entries: [SmartEntry]) {
@@ -837,13 +840,13 @@ final class IPadModel: ObservableObject {
     }
 
     func showProblems() {
-        open(.problems(count: problems.totalCount))
+        openFromView(.problems(count: problems.totalCount))
     }
 
     func showCommitHistory(filePath: String? = nil) {
         commitHistory.filePath = filePath
         UserDefaults.standard.set(true, forKey: ChangesLayoutKeys.showsHistory)
-        open(git?.changes ?? .changes(count: 0))
+        openFromView(git?.changes ?? .changes(count: 0))
     }
 
     func gitDiffEntry(for fileURL: URL) -> SmartEntry? {
@@ -977,12 +980,43 @@ final class IPadModel: ObservableObject {
         }
     }
 
-    /// A row inside a view (an explorer): in a popup it stacks another popup, so dismissing
-    /// returns to the source; in a pane it opens in the layout.
-    func openFromView(_ entry: SmartEntry, inPopup: Bool) {
-        guard inPopup, let current = area.popup?.entry, current != entry.id else { return open(entry) }
-        record(entry)
-        area.openPopup(entry)
+    /// Opens an entry from a link or list row inside a view (a Find match, a changed file, a
+    /// problem, a chat link, a plan item). As a popup it stacks on any open popup; from a pane,
+    /// an entry already in another pane is focused there instead of leaving it.
+    func openLink(_ entry: SmartEntry, placement: LinkPlacement = .popup) {
+        switch placement {
+        case .popup:
+            if area.popup == nil, area.layout.pane(containing: entry.id) != nil {
+                open(entry)
+            } else {
+                showPopup(entry)
+            }
+        case .pane: open(entry)
+        case .split(let edge): open(entry, splitting: edge)
+        }
+    }
+
+    /// A row or command inside a view (an explorer, header menu, task or chat): while a popup is
+    /// open it stacks another popup (or replaces one of the same kind when `replacingSameKind` is
+    /// true), so dismissing returns to the source; from a pane it opens in the layout.
+    func openFromView(_ entry: SmartEntry, inPopup: Bool? = nil, replacingSameKind: Bool = false, unhide: Bool = true) {
+        let stack = inPopup ?? (area.popup != nil)
+        guard stack, let current = area.popup?.entry else {
+            open(entry, unhide: unhide)
+            return
+        }
+        guard let entry = launched(entry) else { return }
+        record(entry, unhide: unhide)
+        guard current != entry.id else { return }
+        if replacingSameKind, area.popup?.keepsPane == false, self.entry(id: current)?.kind == entry.kind,
+           area.layout.pane(containing: entry.id) == nil,
+           !area.popups.contains(where: { $0.entry == entry.id }) {
+            cards.rename(current, to: entry.id)
+            area.replaceTopPopup(entry)
+            removeEmptyChats([current])
+        } else {
+            area.openPopup(entry)
+        }
     }
 
     func showPopup(_ entry: SmartEntry, fromSidebar: Bool = false, sourceEntryID: SmartEntry.ID? = nil) {
@@ -1472,7 +1506,7 @@ final class IPadModel: ObservableObject {
                     }
                 }
                 refreshContents()
-                if action == .file { open(entry(for: destination, isDirectory: false)) }
+                if action == .file { openFromView(entry(for: destination, isDirectory: false)) }
             } catch { message = error.localizedDescription }
         }
     }
