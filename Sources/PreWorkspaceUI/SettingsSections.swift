@@ -80,18 +80,14 @@ public struct SidebarSettingsSections: View {
     ]
 
     let context: SettingsEditContext
-    private let limits: [Limit]
 
-    /// `keepsPastTerminals` is false where closed terminals aren't kept (iPad).
-    public init(context: SettingsEditContext, keepsPastTerminals: Bool = true) {
+    public init(context: SettingsEditContext) {
         self.context = context
-        limits = Self.limits.filter { keepsPastTerminals || $0.key.rawValue != SettingKey.sidebarHistoryLimit.rawValue }
     }
 
     /// The settings these sections show, for the category's search matches.
-    public static func keys(keepsPastTerminals: Bool = true) -> [String] {
-        [SettingKey.sidebarOrder.rawValue, SettingKey.sidebarGroupOrder.rawValue]
-            + limits.map(\.key.rawValue).filter { keepsPastTerminals || $0 != SettingKey.sidebarHistoryLimit.rawValue }
+    public static func keys() -> [String] {
+        [SettingKey.sidebarOrder.rawValue, SettingKey.sidebarGroupOrder.rawValue] + Self.limits.map(\.key.rawValue)
     }
 
     public var body: some View {
@@ -103,9 +99,9 @@ public struct SidebarSettingsSections: View {
                 }
             }
         }
-        if context.matchesAny(limits.map(\.key.rawValue)) {
+        if context.matchesAny(Self.limits.map(\.key.rawValue)) {
             Section {
-                ForEach(limits, id: \.key.rawValue) { limit in
+                ForEach(Self.limits, id: \.key.rawValue) { limit in
                     SettingNumberRow(limit.key, title: limit.title, caption: "", unit: limit.unit, names: [-1: "Unlimited"], context: context)
                 }
             } header: {

@@ -23,8 +23,8 @@ To find a setting in your own words, press **⌘L**, type something like “make
 
 Tap **Settings…** in **Workspace (⋯)**. The layout and category names match the Mac, with the categories the iPad uses. Changes apply to every project on this iPad except for **Pinned Entries**, which belongs to the open project.
 
-- **General**: whether utilities open as popups, and whether the toolbar shows the location button.
-- **Sidebar**: the open project's pinned entries, the order of entries below the divider and how many closed ones show, as described [below](#sidebar). The iPad doesn't keep past terminals.
+- **General**: whether utilities open as popups, how many closed terminals to keep, and whether the toolbar shows the location button.
+- **Sidebar**: the open project's pinned entries, the order of entries below the divider and how many closed ones show, as described [below](#sidebar).
 - **Editor**: **Diff Layout**.
 - **Hosts**: your execution hosts, then **This iPad's SSH Key**. **Hosts…** in **Home** and **Manage Hosts…** in the location button’s menu open it directly. See *Execution hosts › On iPad*.
 - **Agents**: the agent, model, thinking effort and permission level new chats use, when idle chats move to past chats, usage limits, and each agent's settings. Chats run on the project's host, so the models and usage shown are that host's. Set up skills and voice on the Mac.

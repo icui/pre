@@ -265,6 +265,10 @@ public struct PaneSearchField: View {
             TextField(placeholder, text: $text)
                 .textFieldStyle(.plain)
                 .font(.system(size: 13))
+                .autocorrectionDisabled()
+                #if os(iOS)
+                .textInputAutocapitalization(.never)
+                #endif
                 .frame(maxWidth: .infinity, minHeight: 22, maxHeight: 22)
                 .accessibilityIdentifier(accessibilityID ?? "")
             if !text.isEmpty {

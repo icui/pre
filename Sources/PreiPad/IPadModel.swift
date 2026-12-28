@@ -63,9 +63,12 @@ final class IPadModel: ObservableObject {
         didSet {
             saveLayout()
             cards.commit(area, animated: !isRestoring)
-            // Closed Settings opens fresh next time, as on the Mac.
+            // Closed Settings and History open fresh next time, as on the Mac.
             if oldValue.shownEntries.contains(SmartEntry.settingsID), !area.shownEntries.contains(SmartEntry.settingsID) {
                 settingsNavigation.reset()
+            }
+            if oldValue.shownEntries.contains(SmartEntry.historyID), !area.shownEntries.contains(SmartEntry.historyID) {
+                historyViewState.reset()
             }
             if oldValue.shownEntries != area.shownEntries { noteChatActivity() }
         }
@@ -186,6 +189,11 @@ final class IPadModel: ObservableObject {
     /// The project's plan; its views are shared with the Mac (IPadPlan.swift).
     let plan = PlanModel()
     private var planSubscription: AnyCancellable?
+
+    // MARK: History (implemented in IPadHistory.swift)
+    let historyViewState = HistoryViewState()
+    @Published var terminalHistory: [TerminalHistory] = []
+    @Published var deletingHistoryEntry: SmartEntry?
 
     // MARK: Host terminals (implemented in IPadTerminals.swift)
     @Published var terminals = TerminalSessions()
@@ -342,6 +350,9 @@ final class IPadModel: ObservableObject {
                     window.scheduleAutoCommitMessageIfNeeded()
                 }
                 window.scheduleRemotePrefetch()
+                if key == SettingKey<Int>.terminalHistoryLimit.rawValue {
+                    window.updateTerminalHistory()
+                }
             }
         } catch {
             message = error.localizedDescription
@@ -365,7 +376,7 @@ final class IPadModel: ObservableObject {
         chosenEmptyPaneShortcuts.filter { shortcut in
             switch shortcut {
             case .changes: workspace != nil && (git != nil || gitRepositoryError != nil)
-            case .history: workspace != nil && git != nil
+            case .history: workspace != nil
             case .home, .worktrees: false
             default: workspace != nil
             }
@@ -408,7 +419,7 @@ final class IPadModel: ObservableObject {
         case .plan: open(.plan(for: plan.document))
         case .home: perform(.home)
         case .find: perform(.findInFiles)
-        case .history: showCommitHistory()
+        case .history: showHistory()
         case .worktrees: break
         }
     }
@@ -566,6 +577,7 @@ final class IPadModel: ObservableObject {
         reloadTasks()
         reloadEmptyPanePins()
         reloadSkills()
+        updateTerminalHistory()
         plan.reloadAll()
     }
 
@@ -660,6 +672,7 @@ final class IPadModel: ObservableObject {
         }
         restoreChats()
         restoreHostTerminals(id)
+        updateTerminalHistory()
         reloadSkills()
         // Before the layout, which keeps only the steps the plan has.
         plan.reloadAll()
@@ -883,12 +896,13 @@ final class IPadModel: ObservableObject {
 
     var terminalSidebarEntries: [SmartEntry] {
         guard workspace != nil else { return [] }
-        return terminals.sidebarEntries.map { entry in
+        let entries = terminals.sidebarEntries.map { entry in
             guard entry.id == SmartEntry.terminalLauncherID, let host = runHost else { return entry }
             var copy = entry
             copy.detail = host.name
             return copy
         }
+        return entries + terminalHistory.map(\.entry)
     }
 
     func entry(id: SmartEntry.ID) -> SmartEntry? {
@@ -906,11 +920,14 @@ final class IPadModel: ObservableObject {
             entry.detail = runHost?.name
             return entry
         }
+        if let history = terminalHistory.first(where: { $0.id == id }) { return history.entry }
         if let session = terminals.session(id) { return session.entry }
         if let task = taskEntry(id: id) { return task }
         if id == "persistent.changes" { return git?.changes ?? .changes(count: 0) }
         if id == SmartEntry.problemsID { return .problems(count: problems.totalCount) }
+        if id == SmartEntry.historyID, workspace != nil { return .history() }
         if id == SmartEntry.findID { return .find() }
+        if id == SmartEntry.historyID { return .history() }
         if id == SmartEntry.settingsID { return .settings() }
         if id == SmartEntry.userGuide.id { return .userGuide }
         if let commit = commitHistory.commitEntry(id) { return commit }
@@ -1357,7 +1374,7 @@ final class IPadModel: ObservableObject {
     /// Window commands the iPad offers, with the Mac's titles and shortcuts.
     static let menuCommands: [EditorCommand] = [
         .home, .save, .togglePreview, .close, .closeSplit, .expandPopup, .splitRight, .splitLeft, .splitAbove, .splitBelow,
-        .resetSplitSizes, .newChat, .newTerminalWithOptions, .findInFiles, .nextUnread, .settings, .userGuide
+        .resetSplitSizes, .newChat, .newTerminalWithOptions, .findInFiles, .showHistory, .nextUnread, .settings, .userGuide
     ] + PlanModel.menuGroups.flatMap(\.self)
 
     func available(_ command: EditorCommand) -> Bool {
@@ -1374,7 +1391,7 @@ final class IPadModel: ObservableObject {
         case .expandPopup: return area.popup != nil
         case .splitRight, .splitLeft, .splitAbove, .splitBelow: return workspace != nil
         case .resetSplitSizes: return !layout.splitFractions.isEmpty
-        case .newChat, .newTerminalWithOptions, .findInFiles: return workspace != nil
+        case .newChat, .newTerminalWithOptions, .findInFiles, .showHistory: return workspace != nil
         case .nextUnread: return nextUnreadEntry != nil
         default: return plan.commandContext.allows(command)
         }
@@ -1403,6 +1420,7 @@ final class IPadModel: ObservableObject {
         case .newChat: newChat()
         case .newTerminalWithOptions: showTerminalOptions()
         case .findInFiles: open(.find())
+        case .showHistory: showHistory()
         case .settings: open(.settings())
         case .nextUnread: if let nextUnreadEntry { open(nextUnreadEntry) }
         case .userGuide:
@@ -1464,7 +1482,9 @@ final class IPadModel: ObservableObject {
         recent = restored
         var area = stored.area
         area.prune { id in
-            id == mainEntry?.id || chats.session(id) != nil || terminals.session(id) != nil || id == "persistent.changes" || id == SmartEntry.planID
+            id == mainEntry?.id || chats.session(id) != nil || terminals.session(id) != nil
+                || terminalHistory.contains { $0.id == id } || id == SmartEntry.historyID
+                || id == "persistent.changes" || id == SmartEntry.planID
                 || plan.stepEntry(id) != nil || restored.entries.contains { $0.id == id }
         }
         self.area = area
@@ -1489,6 +1509,7 @@ final class IPadModel: ObservableObject {
     private static func entry(fromStoredID id: String, root: URL) -> SmartEntry? {
         if id == "persistent.changes" { return .changes(count: 0) }
         if id == SmartEntry.findID { return .find() }
+        if id == SmartEntry.historyID { return .history() }
         if id == SmartEntry.settingsID { return .settings() }
         if id == SmartEntry.userGuide.id { return .userGuide }
         if let ref = SmartEntry.RemoteDiff(id) { return ref.entry }

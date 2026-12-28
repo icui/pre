@@ -88,6 +88,7 @@ struct CommandPaletteOverlay: View {
                 && !($0 == .home && seen.contains(SmartEntry.homeID))
                 && !($0 == .settings && seen.contains(SmartEntry.settingsID))
                 && !($0 == .userGuide && seen.contains(SmartEntry.userGuide.id))
+                && !($0 == .showHistory && seen.contains(SmartEntry.historyID))
         }
         // Running a task by its label, as ⌘L does on the Mac.
         let tasks = model.tasksCatalog.workspaceAndDetected.map(Result.task)

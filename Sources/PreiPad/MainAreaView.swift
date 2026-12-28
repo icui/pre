@@ -54,6 +54,7 @@ struct MainAreaView: View {
                     Divider()
                     if model.workspace != nil {
                         Button("Find in Files…", systemImage: "magnifyingglass") { model.perform(.findInFiles) }
+                        Button("History", systemImage: SmartEntry.Kind.history.symbolName) { model.perform(.showHistory) }
                     }
                     Button("Settings…", systemImage: "gearshape") { model.perform(.settings) }
                     Button("Pre Help", systemImage: "book") { model.perform(.userGuide) }
@@ -1456,10 +1457,16 @@ private struct EntryContent: View {
                 IPadTaskView(entryID: entry.id, inPopup: inPopup)
             case .problems:
                 IPadProblemsView()
+            case .history:
+                IPadHistoryView()
             case .chat:
                 IPadChat(id: entry.id).id(entry.id)
             case .terminal:
-                IPadTerminalPane(entryID: entry.id)
+                if let history = model.terminalHistory.first(where: { $0.id == entry.id }) {
+                    IPadTerminalHistoryPane(history: history).id(entry.id)
+                } else {
+                    IPadTerminalPane(entryID: entry.id)
+                }
             default:
                 ContentUnavailableView("Not Available on iPad Yet", systemImage: entry.kind.symbolName)
             }

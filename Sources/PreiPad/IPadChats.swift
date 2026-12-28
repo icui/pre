@@ -125,6 +125,19 @@ extension IPadModel: RemoteChatCoordinator {
         saveChats()
     }
 
+    /// Deletes a chat, its transcript and its panes (e.g. a past chat from History).
+    func removeChat(_ id: SmartEntry.ID) {
+        stopChat(id)
+        if let session = chats.session(id) { closeRemoteSession(session) }
+        removeFromLayout(id)
+        chats.remove(id)
+        chatText[id] = nil
+        pins.remove(id)
+        sidebarClose.remove(id)
+        unreadEntries.removeAll { $0 == id }
+        saveChats(includeDrafts: true)
+    }
+
     /// Removes the chats in `ids` that left the main area with nothing in them, so dismissing or
     /// minimizing an unused New Chat leaves no row behind.
     func removeEmptyChats(_ ids: [String]) {

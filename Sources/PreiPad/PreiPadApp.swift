@@ -236,6 +236,7 @@ struct IPadCommands: Commands {
             button(.nextUnread)
             button(.unifiedInput)
             button(.findInFiles)
+            button(.showHistory)
             button(.togglePreview)
             button(.splitRight)
             button(.splitLeft)
@@ -314,12 +315,14 @@ enum SampleFixture {
 /// `blank` closes the right split to show the structured empty pane with Restore, and `palette`
 /// opens the floating command palette over a split. `agents` shows Settings › Agents, and `chat` a
 /// written chat with code, a table, a link and changed files. `plan` writes a sample plan and shows
-/// the part `-PreiPadPlan` names (see `PlanFixture`).
+/// the part `-PreiPadPlan` names (see `PlanFixture`). `history` populates sample past chats and
+/// closed terminals and opens History (pass `-PreiPadHistory terminals` for the Terminals segment
+/// with the first closed terminal split beside it).
 enum LayoutFixture {
     @MainActor
     static func applyIfRequested(to model: IPadModel) {
         let fixture = UserDefaults.standard.string(forKey: "PreiPadLayout")
-        guard ["split", "diff", "diff-narrow", "blank", "palette", "changes", "branch-diff", "agents", "chat", "plan"].contains(fixture ?? ""),
+        guard ["split", "diff", "diff-narrow", "blank", "palette", "changes", "branch-diff", "agents", "chat", "plan", "history"].contains(fixture ?? ""),
               let root = model.workspace?.root, let main = model.mainEntry else { return }
         for pane in model.area.layout.slots.map(\.pane) { model.close(pane, collapseSlot: true) }
         if let pane = model.area.layout.slots.first?.pane { model.close(pane) }
@@ -333,6 +336,7 @@ enum LayoutFixture {
         if fixture == "agents" { return model.showSettings(.agents) }
         if fixture == "chat" { return showChat(model) }
         if fixture == "plan" { return PlanFixture.show(in: model, root: root) }
+        if fixture == "history" { return showHistory(model, root: root) }
         if fixture == "changes" { return model.open(.changes(count: 0)) }
         if fixture == "branch-diff" {
             let path = UserDefaults.standard.string(forKey: "PreiPadBranchFile") ?? "README.md"
@@ -386,6 +390,72 @@ enum LayoutFixture {
                                                  after: .text("struct App {\n    var title = \"Sample\"\n}\n"), isReported: true)])
         }
         if let chat = model.chats.session(chat.id) { model.open(chat.entry) }
+    }
+
+    @MainActor
+    private static func showHistory(_ model: IPadModel, root: URL) {
+        for chat in model.chats.sessions where ["Refactor sidebar ranking", "Debug SSH host sync"].contains(chat.title) {
+            model.chats.remove(chat.id)
+        }
+        let now = Date()
+        let firstChat = model.addChat(provider: .claude)
+        model.chats.update(firstChat.id) {
+            $0.title = "Refactor sidebar ranking"
+            $0.messages = [
+                ChatMessage(role: .user, text: "Simplify the sidebar ranking rules."),
+                ChatMessage(role: .assistant, text: "Updated `CuratedSidebarRanker` to prefer open panes.")
+            ]
+            $0.finished = now.addingTimeInterval(-900)
+        }
+        let secondChat = model.addChat(provider: .codex)
+        model.chats.update(secondChat.id) {
+            $0.title = "Debug SSH host sync"
+            $0.messages = [
+                ChatMessage(role: .user, text: "Why did sync retry after wake?"),
+                ChatMessage(role: .assistant, text: "Checked `ReconnectController` backoff on wake.")
+            ]
+            $0.finished = now.addingTimeInterval(-7200)
+        }
+        model.saveChats()
+        let buildID = TerminalHistory.idPrefix + "fixture-build"
+        let testID = TerminalHistory.idPrefix + "fixture-test"
+        model.updateTerminalHistory(removing: buildID)
+        model.updateTerminalHistory(removing: testID)
+        let buildTerminal = TerminalHistory(
+            id: buildID,
+            title: "nuc · swift build",
+            command: "swift build",
+            shell: "nuc",
+            directory: URL(filePath: "/home/dev/sample"),
+            started: now.addingTimeInterval(-2400),
+            closed: now.addingTimeInterval(-1800),
+            exitCode: 0,
+            buffer: Data("$ swift build\nBuilding for debugging...\nBuild complete! (2.14s)\n".utf8),
+            hostID: UUID(),
+            hostName: "nuc",
+            hostPlace: .syncedFolder
+        )
+        let testTerminal = TerminalHistory(
+            id: testID,
+            title: "mac · zsh",
+            command: nil,
+            shell: "mac",
+            directory: URL(filePath: "/Users/dev/sample"),
+            started: now.addingTimeInterval(-5400),
+            closed: now.addingTimeInterval(-4800),
+            exitCode: 1,
+            buffer: Data("$ swift test\nTest run failed with 1 error.\n".utf8),
+            hostID: UUID(),
+            hostName: "mac",
+            hostPlace: .hostFolder
+        )
+        model.updateTerminalHistory(adding: testTerminal)
+        model.updateTerminalHistory(adding: buildTerminal)
+        let segment: HistorySegment = UserDefaults.standard.string(forKey: "PreiPadHistory") == "terminals" ? .terminals : .chats
+        model.showHistory(segment, asPopup: false)
+        if segment == .terminals {
+            model.open(buildTerminal.entry, splitting: .right)
+        }
     }
 }
 

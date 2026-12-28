@@ -17,6 +17,7 @@ import PreGit
 final class IPadTerminal: NSObject, @preconcurrency TerminalViewDelegate {
     let remote: RemoteTerminal
     let view: IPadTerminalView
+    let started = Date()
     var onUserInput: (() -> Void)?
     private var isFeeding = false, isReplaying = false
 
@@ -256,6 +257,7 @@ extension IPadModel {
         for terminal in hostTerminals.values { terminal.remote.detach() }
         hostTerminals.removeAll()
         terminals = TerminalSessions()
+        terminalHistory = []
     }
 
     func hostTerminal(_ id: SmartEntry.ID) -> IPadTerminal? {
@@ -476,6 +478,28 @@ extension IPadModel {
     }
 
     func forgetHostTerminal(_ id: SmartEntry.ID) {
+        if let session = terminals.session(id), let record = session.host,
+           settings.int(for: .terminalHistoryLimit) > 0 {
+            let terminal = hostTerminals[id]
+            let remotePath = terminal?.remote.terminal?.directory ?? record.path
+            let exitCode: Int32? = if case .ended(let outcome)? = terminal?.remote.state { outcome.exitCode } else { nil }
+            let history = TerminalHistory(
+                id: session.historyID,
+                title: session.title,
+                command: session.command,
+                shell: record.hostName,
+                directory: URL(filePath: remotePath),
+                started: terminal?.started ?? Date(),
+                exitCode: exitCode,
+                buffer: terminal?.view.getTerminal().getBufferAsData() ?? Data(),
+                hostID: record.hostID,
+                hostName: record.hostName,
+                hostPlace: record.place
+            )
+            sidebarActivity.transfer(from: id, to: history.id)
+            heldSidebarOrder = heldSidebarOrder?.map { $0 == id ? history.id : $0 }
+            updateTerminalHistory(adding: history)
+        }
         hostTerminals.removeValue(forKey: id)?.remote.detach()
         updateHostTerminals { $0.remove(id, for: $1) }
         terminals.remove(id)

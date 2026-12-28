@@ -109,10 +109,23 @@ struct MainArea: View {
         } else if let entry, let history = model.terminalHistory.first(where: { $0.id == entry.id }) {
             VStack(alignment: .leading, spacing: 0) {
                 HStack {
-                    Text(history.directory.path).lineLimit(1).truncationMode(.middle)
+                    Text([history.hostName, history.directory.path].compactMap { $0 }.joined(separator: " · "))
+                        .lineLimit(1).truncationMode(.middle)
                     Spacer()
-                    Button("New Terminal Here") { model.newTerminal(in: history.directory) }
-                        .disabled(!FileManager.default.fileExists(atPath: history.directory.path))
+                    if let hostID = history.hostID {
+                        let hostName = history.hostName ?? "Host"
+                        let title = history.hostPlace == .hostFolder ? "New Terminal Here" : "New Terminal on \(hostName)"
+                        Button(title) {
+                            if history.hostPlace == .hostFolder {
+                                model.openHostDirectoryTerminal(hostID: hostID, directory: history.directory.path)
+                            } else {
+                                model.newRemoteTerminal(on: hostID, hostName: hostName)
+                            }
+                        }
+                    } else {
+                        Button("New Terminal Here") { model.newTerminal(in: history.directory) }
+                            .disabled(!FileManager.default.fileExists(atPath: history.directory.path))
+                    }
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)

@@ -292,6 +292,28 @@ extension WorkspaceWindowModel {
     }
 
     private func forgetHostTerminal(_ id: SmartEntry.ID) {
+        if let controller = terminalControllers[id], let session = terminals.session(id),
+           let record = session.host, settings.int(for: .terminalHistoryLimit) > 0 {
+            let remote = controller.remote
+            let remotePath = remote?.terminal?.directory ?? record.path
+            let exitCode: Int32? = if case .ended(let outcome)? = remote?.state { outcome.exitCode } else { nil }
+            let history = TerminalHistory(
+                id: session.historyID,
+                title: session.title,
+                command: session.command,
+                shell: record.hostName,
+                directory: URL(filePath: remotePath),
+                started: controller.started,
+                exitCode: exitCode,
+                buffer: controller.view.getTerminal().getBufferAsData(),
+                hostID: record.hostID,
+                hostName: record.hostName,
+                hostPlace: record.place
+            )
+            sidebarActivity.transfer(from: id, to: history.id)
+            heldSidebarOrder = heldSidebarOrder?.map { $0 == id ? history.id : $0 }
+            updateTerminalHistory(adding: history)
+        }
         terminalControllers.removeValue(forKey: id)?.close()
         updateHostTerminals { $0.remove(id, for: $1) }
         removeTerminalEntry(id)

@@ -29,7 +29,7 @@ extension IPadModel {
         guard let mainEntry else { return [] }
         let changes = git?.changes ?? (gitRepositoryError == nil ? nil : .changes(count: 0))
         return SidebarPins.settingsDefaults(folders: [mainEntry], repository: [changes].compactMap { $0 },
-                                            tasks: tasksCatalog.workspace.tasks, extras: [])
+                                            tasks: tasksCatalog.workspace.tasks, extras: [.history()])
     }
 
     func setPinnedEntry(_ entry: SmartEntry, visible: Bool) {
@@ -86,7 +86,7 @@ extension IPadModel {
         entries += commits + opened.filter { $0.kind == .commit }
         // Tools pinned in Settings may never have been opened.
         for id in pins.pinned where !entries.contains(where: { $0.id == id }) {
-            if let tool = entry(id: id), [.settings, .find, .help, .problems, .tasksEditor].contains(tool.kind) {
+            if let tool = entry(id: id), [.settings, .find, .help, .problems, .tasksEditor, .history].contains(tool.kind) {
                 entries.append(tool)
             }
         }
@@ -95,6 +95,7 @@ extension IPadModel {
 
     private var sidebarRowLimits: [DynamicSidebarGroup: Int] {
         [.files: settings.int(for: .sidebarFileLimit), .folders: settings.int(for: .sidebarFolderLimit),
+         .history: settings.int(for: .sidebarHistoryLimit),
          .commits: settings.int(for: .sidebarCommitLimit), .chats: settings.int(for: .sidebarChatLimit)]
     }
 

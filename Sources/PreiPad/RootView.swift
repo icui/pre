@@ -79,6 +79,7 @@ struct RootView: View {
         .modifier(IPadTaskPromptModifier())
         .modifier(IPadCloseUnsavedModifier())
         .modifier(IPadCloseChatModifier())
+        .modifier(IPadDeleteHistoryModifier())
         .modifier(IPadHostFileModifier())
         .background { PlanDialogs(plan: model.plan) }
         .sheet(isPresented: $model.isCloning) {
@@ -294,7 +295,11 @@ private struct SidebarEntryRow: View {
                     model.showPopup(diff, fromSidebar: true)
                 }
             }
-            if entry.kind == .commit {
+            if let segment = model.historySegment(for: entry) {
+                Button("Show All in History", systemImage: "clock") {
+                    model.showHistory(segment)
+                }
+            } else if entry.kind == .commit {
                 Button("Show Commit History in Changes", systemImage: "clock") {
                     model.showCommitHistory()
                 }

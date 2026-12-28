@@ -1,4 +1,5 @@
 import Foundation
+import PreCore
 
 public struct TerminalHistory: Codable, Equatable, Identifiable, Sendable {
     public static let idPrefix = "terminal-history:"
@@ -11,9 +12,13 @@ public struct TerminalHistory: Codable, Equatable, Identifiable, Sendable {
     public let closed: Date
     public let exitCode: Int32?
     public let output: String
+    public let hostID: UUID?
+    public let hostName: String?
+    public let hostPlace: HostPlace?
 
     public init(id: String = TerminalHistory.idPrefix + UUID().uuidString, title: String, command: String?, shell: String, directory: URL, started: Date,
-                closed: Date = Date(), exitCode: Int32?, buffer: Data) {
+                closed: Date = Date(), exitCode: Int32?, buffer: Data,
+                hostID: UUID? = nil, hostName: String? = nil, hostPlace: HostPlace? = nil) {
         self.id = id
         self.title = title
         self.command = command
@@ -24,6 +29,9 @@ public struct TerminalHistory: Codable, Equatable, Identifiable, Sendable {
         self.exitCode = exitCode
         let tail = buffer.suffix(64 * 1024).drop(while: { $0 & 0xc0 == 0x80 })
         output = String(decoding: tail, as: UTF8.self)
+        self.hostID = hostID
+        self.hostName = hostName
+        self.hostPlace = hostPlace
     }
 
     public var entry: SmartEntry {

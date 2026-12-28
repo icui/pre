@@ -177,8 +177,10 @@ extension WorkspaceWindowModel {
             raw = controller.directory ?? terminals.session(id)?.workingDirectory
         } else if let session = terminals.session(id), session.host == nil {
             raw = session.workingDirectory
+        } else if let history = terminalHistory.first(where: { $0.id == id }), history.hostID == nil {
+            raw = history.directory
         } else {
-            raw = terminalHistory.first(where: { $0.id == id })?.directory
+            raw = nil
         }
         return raw.map { TerminalSession.mappedDirectory($0, workspaceRoot: mainFolder) }
     }

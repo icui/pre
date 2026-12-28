@@ -37,11 +37,12 @@ private struct IPadSettingsContent: View {
         let generalKeys = PanesSettingsSection.keys + [
             SettingKey.workspaceDefaultBranch.rawValue,
             SettingKey.intelligenceEnabled.rawValue,
-            SettingKey.intelligenceAutoGenerateCommitMessage.rawValue
+            SettingKey.intelligenceAutoGenerateCommitMessage.rawValue,
+            SettingKey.terminalHistoryLimit.rawValue
         ]
         return [
             SettingsCategory(.general, settings: settings(generalKeys), keywords: Self.toolbarKeywords),
-            SettingsCategory(.sidebar, settings: settings(SidebarSettingsSections.keys(keepsPastTerminals: false)),
+            SettingsCategory(.sidebar, settings: settings(SidebarSettingsSections.keys()),
                              keywords: model.workspace == nil ? [] : PinnedEntriesSection.keywords),
             SettingsCategory(.editor, settings: settings(DiffSettingsSection.keys)),
             SettingsCategory(.hosts, settings: settings(RemotePrefetchSettingsSection.keys), keywords: Self.hostsKeywords),
@@ -110,6 +111,11 @@ private struct IPadSettingsContent: View {
                     }
                 }
             }
+            if context.matches(.terminalHistoryLimit) {
+                Section("Terminal") {
+                    SettingNumberRow(.terminalHistoryLimit, unit: ("terminal", "terminals"), context: context)
+                }
+            }
             if context.query.matches(keywords: Self.toolbarKeywords) {
                 Section("Toolbar") {
                     Toggle("Show Run Task Button", isOn: Binding(
@@ -128,7 +134,7 @@ private struct IPadSettingsContent: View {
                                      setVisible: model.setPinnedEntry,
                                      move: model.movePinnedEntry, restore: model.restoreDefaultEntries)
             }
-            SidebarSettingsSections(context: context, keepsPastTerminals: false)
+            SidebarSettingsSections(context: context)
         case .editor:
             DiffSettingsSection(context: context)
         case .hosts:
