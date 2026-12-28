@@ -342,7 +342,7 @@ extension WorkspaceWindowModel: RemoteChatCoordinator {
 
     // MARK: Links
 
-    /// Opens the local copy of a file a host's agent linked, and says so when that isn't the same file.
+    /// Opens a file a host's agent linked: the one here, or the host's version when it may differ.
     func openHostChatLink(_ url: URL, in session: ChatSession, host: String) -> Bool {
         guard let folder = session.place?.folder, let root = syncedRoot else { return false }
         switch ChatFileLink.fromHost(url, folder: folder, root: root) {
@@ -355,7 +355,7 @@ extension WorkspaceWindowModel: RemoteChatCoordinator {
         return true
     }
 
-    /// Opens this Mac's copy of a file a host's agent changed, by its path in the synced folder.
+    /// Opens a file a host's agent changed, by its path in the synced folder.
     func openHostChange(_ path: String, line: Int, in session: ChatSession) {
         guard let root = syncedRoot else { return }
         openHostFile(ChatFileLink(fileURL: root.appending(path: path, directoryHint: .notDirectory), line: line), path: path,
@@ -363,37 +363,20 @@ extension WorkspaceWindowModel: RemoteChatCoordinator {
     }
 
     private func openHostFile(_ link: ChatFileLink, path: String, in session: ChatSession, host: String) {
-        guard FileManager.default.fileExists(atPath: link.fileURL.path) else {
-            return askAboutHostFile("\(path) Isn’t on This Mac",
-                                    "It’s in the synced copy on \(host). Retrieve changed files to bring it here.", session, link: nil)
+        let isHere = FileManager.default.fileExists(atPath: link.fileURL.path)
+        guard let root = git?.root, let hostID = session.place?.host.hostID,
+              hostSync.hostsWithSyncedFolder(root: root).contains(where: { $0.id == hostID }) else {
+            if isHere { return openFileLink(link) }
+            return presentRunError(title: "\(path) Isn’t on This Mac", message: "It was in the synced copy on \(host), which this project no longer uses.")
         }
-        if let root = syncedRoot, let hostID = session.place?.host.hostID,
-           hostSync.record(root: root, host: hostID).mayDiffer(path, editedAt: session.hostChangeDate(of: path)) {
-            askAboutHostFile("\(path) Is Different on \(host)",
-                             "The file on \(host) was changed there. This Mac has its own version, and line numbers may not match.", session, link: link)
-        } else {
-            openFileLink(link)
+        if isHere, !hostSync.record(root: root, host: hostID).mayDiffer(path, editedAt: session.hostChangeDate(of: path)) {
+            return openFileLink(link)
         }
-    }
-
-    private func askAboutHostFile(_ title: String, _ message: String, _ session: ChatSession, link: ChatFileLink?) {
-        guard let mainFolder, let host = ExecutionHostsModel.shared.list.hosts.first(where: { $0.id == session.place?.host.hostID }) else {
-            if let link { openFileLink(link) } else { presentRunError(title: title, message: message) }
-            return
-        }
-        let alert = NSAlert()
-        alert.messageText = title
-        alert.informativeText = message
-        if link != nil { alert.addButton(withTitle: "Open This Mac’s Version") }
-        alert.addButton(withTitle: "Retrieve Changed Files…")
-        alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
-        let answer = { [weak self] (response: NSApplication.ModalResponse) in
-            guard let self else { return }
-            if let link, response == .alertFirstButtonReturn { return openFileLink(link) }
-            guard response == (link == nil ? .alertFirstButtonReturn : .alertSecondButtonReturn) else { return }
-            Task { await self.hostSync.retrieve(self.syncedRoot ?? mainFolder, from: host) }
-        }
-        if let window { alert.beginSheetModal(for: window, completionHandler: answer) } else { answer(alert.runModal()) }
+        remoteChangesState.showFile(path, on: hostID, line: link.line)
+        let url = FileNode.canonical(link.fileURL)
+        let entry = isHere ? SmartEntry.file(url, relativeTo: containingFolder(of: url)) : SmartEntry.RemoteDiff(host: hostID, path: path).entry
+        fileModes[entry.id] = .hostFile
+        openLink(entry)
     }
 }
 

@@ -5,44 +5,6 @@ import PreWorkspaceUI
 import QuartzCore
 import SwiftUI
 
-extension FileViewMode {
-    var symbol: String {
-        switch self {
-        case .file: "doc.text"
-        case .preview: "eye"
-        case .conflicts: "arrow.triangle.merge"
-        case .unstaged: "square.dashed"
-        case .staged: "checkmark.square"
-        case .comparison: "rectangle.split.2x1"
-        }
-    }
-}
-
-private struct CardHeaderCapsuleDivider: View {
-    var body: some View {
-        Rectangle().fill(Color(nsColor: .separatorColor)).frame(width: 1, height: 16).padding(.horizontal, 2)
-    }
-}
-
-/// An Xcode-style mode chooser: a light capsule with a hairline edge and a faint shadow,
-/// holding plain symbols, with the selected one sitting on a flat gray capsule. Comparison is
-/// set apart by a thin separator, like Xcode's trailing editor-option button.
-private struct FileModePicker: View {
-    let modes: [FileViewMode]
-    @Binding var selection: FileViewMode
-
-    var body: some View {
-        CardHeaderCapsule(accessibilityLabel: "File view") {
-            ForEach(modes, id: \.self) { mode in
-                if mode == .comparison {
-                    CardHeaderCapsuleDivider()
-                }
-                FileModeSegment(mode: mode, isSelected: mode == selection) { selection = mode }
-            }
-        }
-    }
-}
-
 /// Controls for the Settings card header: standalone Open JSON and Reveal in Finder buttons,
 /// followed by a `FileModePicker`-style capsule for the Global / Workspace scope toggle.
 private struct SettingsHeaderControls: View {
@@ -110,26 +72,6 @@ private struct SettingsHeaderControls: View {
     }
 }
 
-private struct FileModeSegment: View {
-    let mode: FileViewMode
-    let isSelected: Bool
-    let choose: () -> Void
-
-    private var title: String { mode == .comparison ? "Compare with Last Commit" : mode.rawValue }
-
-    var body: some View {
-        Button(action: choose) {
-            Image(systemName: mode.symbol)
-                .font(.system(size: 14, weight: .regular))
-                .frame(width: 34, height: 24)
-        }
-        .buttonStyle(FlatToolbarButtonStyle(isSelected: isSelected, isSegment: true))
-        .help(title)
-        .accessibilityLabel(title)
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
-    }
-}
-
 private struct ExplorerModePicker: View {
     @ObservedObject var explorer: FileExplorerModel
 
@@ -187,8 +129,8 @@ struct EntryCardContent: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
-                if !isPopup, window.showsPaneHeaderItem(.backForward),
-                   let entry, let pane = window.layout.pane(containing: entry.id) {
+                if !isPopup, let entry, let pane = window.layout.pane(containing: entry.id),
+                   window.showsHistoryButtons(in: pane) {
                     HistoryButtons(window: window, pane: pane).fixedSize()
                 }
                 title.overlay {
@@ -222,10 +164,12 @@ struct EntryCardContent: View {
                     } ?? false
                     let canPreview = !isBinary && (entry.url.map { FilePreviewCatalog.builtIn.canPreviewTextFile($0) } ?? false)
                     let mode = window.fileModes[entry.id] ?? .file
+                    let local = mode.isHostView ? .file : mode
+                    let selection = Binding(get: { mode }, set: { window.fileModes[entry.id] = $0 == .file ? nil : $0 })
                     let modes: [FileViewMode] = if isBinary {
-                        mode.available(for: window.change(for: entry), canPreview: false)
+                        local.available(for: window.change(for: entry), canPreview: false)
                     } else {
-                        mode.available(for: window.change(for: entry), canPreview: canPreview)
+                        local.available(for: window.change(for: entry), canPreview: canPreview)
                     }
                     if let url = entry.url, window.showsPaneHeaderItem(.reviewComments) {
                         FileReviewCommentsButton(entry: entry, url: url, model: window)
@@ -234,16 +178,31 @@ struct EntryCardContent: View {
                        window.showsPaneHeaderItem(.diffOutline) {
                         DiffOutlineButton(controller: outline)
                     }
-                    if modes.count > 1, window.showsPaneHeaderItem(.fileModes) {
-                        FileModePicker(modes: modes, selection: Binding(
-                            get: { mode },
-                            set: { window.fileModes[entry.id] = $0 }
-                        )).fixedSize()
+                    if window.showsPaneHeaderItem(.fileModes) {
+                        if let path = window.syncedPath(of: entry), let root = window.git?.root {
+                            FileVersionPicker(state: window.remoteChangesState, sync: window.hostSync, path: path, root: root,
+                                              chosenHost: window.runDestinationPreference.host.hostID, modes: modes,
+                                              canPreview: canPreview, change: window.change(for: entry), selection: selection)
+                                .fixedSize()
+                        } else if modes.count > 1 {
+                            FileModePicker(modes: modes, selection: selection).fixedSize()
+                        }
                     }
                 } else if let entry, entry.kind == .file, peekMode != nil {
                     if let outline = window.diffOutlineController(for: entry.id, isPopup: isPopup),
                        window.showsPaneHeaderItem(.diffOutline) {
                         DiffOutlineButton(controller: outline)
+                    }
+                } else if let entry, let ref = SmartEntry.RemoteDiff(entry.id) {
+                    let mode = window.fileModes[entry.id] ?? .hostChanges
+                    if mode == .hostChanges, window.showsPaneHeaderItem(.diffOutline) {
+                        DiffOutlineButton(controller: window.diffOutlineController(for: entry.id, isPopup: isPopup))
+                    }
+                    if window.showsPaneHeaderItem(.fileModes) {
+                        FileModePicker(
+                            modes: FileViewMode.hostModes(canPreview: FilePreviewCatalog.builtIn.canPreviewTextFile(URL(filePath: ref.path))),
+                            selection: Binding(get: { mode }, set: { window.fileModes[entry.id] = $0 })
+                        ).fixedSize()
                     }
                 } else if let entry, entry.kind == .commit || entry.kind == .diff {
                     if window.showsPaneHeaderItem(.diffOutline) {
@@ -302,62 +261,20 @@ struct EntryCardContent: View {
                            window.showsPaneHeaderItem(.changedFiles) {
                             DirectReviewHeaderButton(model: controller.direct)
                         }
-                        if let run {
-                            if !window.showsPaneHeaderItem(.taskRun) {
-                                EmptyView()
-                            } else if run.isRunning {
-                                Button {
-                                    window.stopTaskRun(entry.id)
-                                } label: {
-                                    Image(systemName: "stop.fill")
-                                }
-                                .buttonStyle(FlatToolbarButtonStyle())
-                                .help("Stop Task")
-                                .accessibilityLabel("Stop Task")
-                                .accessibilityIdentifier("PreTaskStopButton")
-                            } else {
-                                Button {
-                                    window.rerunTaskRun(entry.id)
-                                } label: {
-                                    Image(systemName: "arrow.clockwise")
-                                }
-                                .buttonStyle(FlatToolbarButtonStyle())
-                                .help(run.host.title("Rerun Task"))
-                                .accessibilityLabel(run.host.title("Rerun Task"))
-                                .accessibilityIdentifier("PreTaskRerunButton")
+                        TaskHeaderControls(
+                            run: run,
+                            runTitle: window.runDestinationPreference.host.title("Run Task"),
+                            editTitle: "Edit Task…",
+                            shows: window.showsPaneHeaderItem,
+                            start: configuredTask.map { task in { window.runTask(task) } },
+                            stop: { window.stopTaskRun(entry.id) },
+                            rerun: { window.rerunTaskRun(entry.id) },
+                            showProblems: { window.showProblems() },
+                            edit: configuredTask.map { task in
+                                { window.showTasksEditor(scope: task.source, selectingLabel: task.label) }
                             }
-                            if run.problemCount > 0, window.showsPaneHeaderItem(.taskProblems) {
-                                Button {
-                                    window.showProblems()
-                                } label: {
-                                    Image(systemName: "exclamationmark.triangle")
-                                }
-                                .buttonStyle(FlatToolbarButtonStyle())
-                                .help("Show Problems (\(run.problemCount))")
-                                .accessibilityLabel("Show Problems")
-                            }
-                        } else if let task = configuredTask, window.showsPaneHeaderItem(.taskRun) {
-                            Button {
-                                window.runTask(task)
-                            } label: {
-                                Image(systemName: "play.fill")
-                            }
-                            .buttonStyle(FlatToolbarButtonStyle())
-                            .help(window.runDestinationPreference.host.title("Run \(task.label)"))
-                            .accessibilityLabel(window.runDestinationPreference.host.title("Run Task"))
-                            .accessibilityIdentifier("PreTaskRunButton")
-                        }
-                        if let task = configuredTask, window.showsPaneHeaderItem(.taskEdit) {
-                            Button {
-                                window.showTasksEditor(scope: task.source, selectingLabel: task.label)
-                            } label: {
-                                Image(systemName: "slider.horizontal.3")
-                            }
-                            .buttonStyle(FlatToolbarButtonStyle())
-                            .help("Edit Task…")
-                            .accessibilityLabel("Edit Task")
-                            .accessibilityIdentifier("PreTaskEditButton")
-                        }
+                        )
+                        .paneHeaderButtons()
                     }
                     .fixedSize()
                 } else if let entry, entry.kind.showsExplorer, let url = entry.url {
@@ -366,55 +283,20 @@ struct EntryCardContent: View {
                         if window.showsPaneHeaderItem(.explorerView) {
                             ExplorerModePicker(explorer: explorer)
                         }
-                        if window.showsPaneHeaderItem(.newFile) {
-                            Button {
-                                let folder = window.targetFolder(in: explorer, selection: explorer.primarySelection ?? explorer.selection.first)
-                                window.promptNewFile(in: folder)
-                            } label: {
-                                Image(systemName: "doc.badge.plus")
-                            }
-                            .buttonStyle(FlatToolbarButtonStyle())
-                            .help("New File…")
-                            .accessibilityLabel("New File")
+                        ExplorerHeaderControls(shows: window.showsPaneHeaderItem) {
+                            window.promptNewFile(in: window.targetFolder(
+                                in: explorer, selection: explorer.primarySelection ?? explorer.selection.first))
+                        } newFolder: {
+                            window.promptNewFolder(in: window.targetFolder(
+                                in: explorer, selection: explorer.primarySelection ?? explorer.selection.first))
                         }
-
-                        if window.showsPaneHeaderItem(.newFolder) {
-                            Button {
-                                let folder = window.targetFolder(in: explorer, selection: explorer.primarySelection ?? explorer.selection.first)
-                                window.promptNewFolder(in: folder)
-                            } label: {
-                                Image(systemName: "folder.badge.plus")
-                            }
-                            .buttonStyle(FlatToolbarButtonStyle())
-                            .help("New Folder…")
-                            .accessibilityLabel("New Folder")
-                        }
+                        .paneHeaderButtons()
                     }
                     .fixedSize()
                 }
-                if let minimize, window.showsPaneHeaderItem(.minimize) {
-                    Button(action: minimize) {
-                        Image(systemName: "minus")
-                    }
-                    .buttonStyle(FlatToolbarButtonStyle())
-                    .help("Minimize to Sidebar")
-                    .accessibilityLabel("Minimize to Sidebar")
-                }
-                if let expand, window.showsPaneHeaderItem(.expand) {
-                    Button(action: expand) {
-                        Image(systemName: "arrow.up.left.and.arrow.down.right")
-                    }
-                    .buttonStyle(FlatToolbarButtonStyle())
-                    .help("Expand to Pane")
-                    .accessibilityLabel("Expand to Pane")
-                }
-                Button(action: close) {
-                    Image(systemName: "xmark")
-                }
-                .buttonStyle(FlatToolbarButtonStyle())
-                .keyboardShortcut(isPopup ? .cancelAction : nil)
-                .help(isPopup ? "Close Popup" : "Close Pane")
-                .accessibilityLabel(isPopup ? "Close Popup" : "Close Pane")
+                PaneHeaderCardControls(isPopup: isPopup, shows: window.showsPaneHeaderItem,
+                                       minimize: minimize, expand: expand, close: close)
+                    .paneHeaderButtons()
             }
             .padding(.horizontal, PopupMetrics.titleInset)
             .frame(height: PopupMetrics.headerHeight)

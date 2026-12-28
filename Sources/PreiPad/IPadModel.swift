@@ -90,6 +90,8 @@ final class IPadModel: ObservableObject {
     /// The project being pointed at a newly chosen folder, nil when adding a new one.
     var reconnectingProject: Identity<Workspace>?
     @Published var previews: Set<URL> = []
+    /// Entries that show a host's version of their file, and how.
+    @Published var hostModes: [SmartEntry.ID: FileViewMode] = [:]
 
     struct DropTarget: Equatable {
         let pane: MainAreaLayout.PaneID?
@@ -172,7 +174,6 @@ final class IPadModel: ObservableObject {
     /// A chat with a running reply being closed or finished, while Pre asks whether to stop it.
     @Published var closingChat: ClosingChat?
     /// A file on a host that a reply linked, when this iPad has no copy or a different one.
-    @Published var hostFileQuestion: HostFileQuestion?
     let chatArchive = ChatArchiveScheduler()
     /// Host profiles and which one each project uses, shared by every window.
     var hostProfiles: HostAgentProfileStore { projects.hostProfiles }
@@ -891,7 +892,9 @@ final class IPadModel: ObservableObject {
 
     func previewAsPopup(_ url: URL) {
         previews.insert(url)
-        showPopup(entry(for: url, isDirectory: false))
+        let entry = entry(for: url, isDirectory: false)
+        hostModes[entry.id] = nil
+        showPopup(entry)
     }
 
     var terminalSidebarEntries: [SmartEntry] {
@@ -1291,6 +1294,21 @@ final class IPadModel: ObservableObject {
         }
     }
 
+    /// Whether the header shows Back and Forward: only once the pane has somewhere to go. They show
+    /// as a pair, so neither moves under the pointer when the other runs out.
+    func showsHistoryButtons(in pane: MainAreaLayout.PaneID) -> Bool {
+        showsPaneHeaderItem(.backForward) && [false, true].contains { forward in
+            area.historySteps(in: pane, forward: forward, hidden: sidebarClose.hidden, ignoringPopups: true)
+                .contains { entry(id: $0.id) != nil }
+        }
+    }
+
+    func destinations(in pane: MainAreaLayout.PaneID, forward: Bool) -> [(offset: Int, title: String)] {
+        area.historySteps(in: pane, forward: forward, hidden: sidebarClose.hidden).compactMap { step in
+            entry(id: step.id).map { (step.offset, $0.title) }
+        }
+    }
+
     func navigate(in pane: MainAreaLayout.PaneID, offset: Int) {
         area.navigate(in: pane, offset: offset)
         if let id = area.layout.entry(in: pane), let entry = entry(id: id) { record(entry) }
@@ -1318,6 +1336,7 @@ final class IPadModel: ObservableObject {
             return
         }
         if let url = entry(id: id)?.url { previews.remove(url) }
+        hostModes[id] = nil
         if let remote = remoteTasks[id], taskRuns.run(id)?.isRunning == true {
             Task { [weak self] in
                 let error = await remote.stop(discardResult: true)
@@ -1402,7 +1421,11 @@ final class IPadModel: ObservableObject {
         switch command {
         case .home: open(.home(pinned: true))
         case .togglePreview:
-            if let activeURL { previews.formSymmetricDifference([activeURL]) }
+            if let id = area.activeEntry, let mode = hostModes[id] {
+                hostModes[id] = mode == .hostPreview ? .hostFile : .hostPreview
+            } else if let activeURL {
+                previews.formSymmetricDifference([activeURL])
+            }
         case .save:
             if let id = area.activeEntry, let url = entry(id: id)?.url { save(url) }
         case .close:

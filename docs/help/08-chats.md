@@ -18,7 +18,7 @@ Send another message during a reply to add it to the reply (Codex and Antigravit
 
 When a reply changes files, a **Changed N files** card appears below it. Tap a file to open its diff in a pane. Touch and hold for **Open as Popup** or **Open to the Right**. The edits are in the synced copy on the host: tap **Retrieve Changes…** to [bring them to this iPad](05-git.md#retrieve-changes). **Mark as Reviewed** clears the review badge in the sidebar.
 
-Tap a file link in a reply to open this iPad's copy. Pre tells you first if the file isn't here or is different on the host. Tap **Copy** above a code block or table to copy it. If you scroll up during a reply, the chat stays where you are; tap the down arrow to return to the latest message. The usage badge in the pane header shows the account’s limits and updates automatically when a chat opens, after a reply finishes, or when you tap **Refresh**.
+Tap a file link in a reply to open the file. If it was changed or added on the host, you see [the host's version](05-git.md#local-and-remote-versions), read only. Tap **Copy** above a code block or table to copy it. If you scroll up during a reply, the chat stays where you are; tap the down arrow to return to the latest message. The usage badge in the pane header shows the account’s limits and updates automatically when a chat opens, after a reply finishes, or when you tap **Refresh**.
 
 Pre saves unsent text on this iPad when you leave the project window or move Pre to the background. If you reopen the project or iPadOS relaunches Pre, messages still connecting and queued follow-ups appear before any text you were typing. Review the draft and tap **Send** when ready.
 
@@ -88,7 +88,7 @@ On a host, the agent works in the workspace's [synced copy](10-execution-hosts.m
 - **Newer edits.** If a commit or branch switch on the host paused syncing, or another chat is editing the folder, the chat uses the folder as it is and says so.
 - **Changed on both sides.** If a file changed here and on the host, Pre asks before the message goes out.
 - **The agent's edits** stay in the synced copy. A **Changed N files on** host card below the reply shows what that reply changed; click a file to open its diff in a pane or ⌘-click to split to the right. Right-click for **Open as Popup**. **Retrieve Changes…** on the card [brings edits here](05-git.md#retrieve-changes). **Revert** and **Commit…** are for chats on this Mac. Binary, large and private files (such as `.env`) are only counted, and a card with any can’t be stacked. **Changes unavailable** means Pre couldn’t get the reply’s changes; use **Retrieve Changes…** to see what’s in the synced copy.
-- **File links** open this Mac's copy of the file. If the file isn't here, or is different on the host, Pre says so.
+- **File links** open your local file, or the host's version, read only, when the file was changed or added there. See [Local and remote versions](05-git.md#local-and-remote-versions).
 
 ### Claude Code and Antigravity on a Mac host
 

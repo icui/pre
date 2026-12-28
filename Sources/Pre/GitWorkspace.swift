@@ -1641,20 +1641,7 @@ struct GitContent: View {
     }
 
     private func workingChanges(_ repo: GitWorkspace) -> some View {
-        HostWorkingChanges(sync: model.hostSync, context: RemoteChangesContext(
-            root: repo.root, chosenHost: model.runDestinationPreference.host.hostID, localRevision: model.gitRevision,
-            state: model.remoteChangesState, service: model.gitService,
-            prefetchPolicy: model.settings.remotePrefetchPolicy,
-            isHostBusy: { model.isHostBusy($0) },
-            onPrefetchReady: { model.scheduleAutoCommitMessageIfNeeded() },
-            drafts: { model.unsavedDrafts(in: repo.root) },
-            onApply: { model.refreshGit(immediate: true) },
-            openDiff: { model.openLink($0, placement: $1) },
-            onCommitError: { model.gitActionError = $0 },
-            commit: { [options = model.commitOptions] service, paths, message, thenPush in
-                await model.commitRetrieved(paths, message: message, options: options, thenPush: thenPush, service: service)
-            }
-        )) { remoteChanges, remoteSection in
+        HostWorkingChanges(sync: model.hostSync, context: model.remoteChangesContext(repo)) { remoteChanges, remoteSection in
             GitWorkingChangesList(model: model, repo: repo, remoteChanges: remoteChanges) {
                 GitHubPullRequestRow(model: model, repo: repo)
             } banner: {

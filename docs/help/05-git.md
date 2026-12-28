@@ -200,6 +200,16 @@ The single **Commit** box at the top of **Working Changes** handles both local a
 
 If a remote file changed on the host after you looked at it, Pre writes nothing and refreshes the list. If the commit fails after retrieving, the retrieved files and commit message stay under **Working Changes**. The list refreshes after a sync, a chat reply, a task, or a command in a Pre terminal on that host. Use the refresh button in the section header after a background job, a save in an editor that is still open in the terminal, or edits made outside Pre.
 
+### Local and remote versions
+
+When a file is different on a host, the view buttons in its pane header end in **Local** and **Remote**.
+
+- **Remote** shows the host's version, read only. The buttons before it switch between the file, its changes and, for formats Pre can preview, a preview.
+- **Move Here** merges the host's changes into your local file. The refresh button checks the host again.
+- **Local** goes back to your file. Pre switches to it by itself once the versions no longer differ.
+
+A file link in a [chat on a host](08-chats.md#chat-on-a-host) opens the remote version, at the linked line, when the file may differ. Pre can show text files up to 1 MB that changed on the host since the last sync. Read others in a terminal there.
+
 ### Move changes between here and the host
 
 Moving works like staging: **+** brings a file up into your local changes, and **−** puts it back under **Remote**.

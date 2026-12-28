@@ -110,6 +110,12 @@ extension WorkspaceWindowModel {
             if let url = entry.url {
                 let canonical = FileNode.canonical(url)
                 let path = chatPath(for: url)
+                if let shown = hostFile(shownBy: entry) {
+                    let label = ChatAttachment(kind: .changes, title: "Remote · \(canonical.lastPathComponent)", text: "", path: path)
+                    return ChatSuggestion(id: entry.id, label: label, snapshot: { label }, loadSnapshot: {
+                        self.hostFileChatContext(shown.ref, title: label.title)
+                    })
+                }
                 if mode == .staged || mode == .unstaged || mode == .comparison || mode == .conflicts {
                     let prefix: String
                     switch mode {

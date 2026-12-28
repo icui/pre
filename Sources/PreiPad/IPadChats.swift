@@ -507,16 +507,7 @@ extension IPadModel: RemoteChatCoordinator {
 
     // MARK: Links
 
-    struct HostFileQuestion: Equatable {
-        let title: String
-        let message: String
-        let chat: String
-        /// This iPad's copy, when it has one.
-        let local: ChatFileLink?
-        let canRetrieve: Bool
-    }
-
-    /// Opens this iPad's copy of a file a reply linked, and says so when that isn't the same file.
+    /// Opens a file a reply linked: the one here, or the host's version when it may differ.
     /// False for web links.
     func openChatLink(_ url: URL, in id: String) -> Bool {
         guard let session = chats.session(id), let folder = session.place?.folder, let root = git?.root ?? workspace?.root else { return false }
@@ -526,30 +517,37 @@ extension IPadModel: RemoteChatCoordinator {
         case .elsewhere(let path):
             message = "\(path) is outside the synced copy, so there’s no copy of it on this iPad. Open a terminal on \(host) to read it."
         case .local(let link, let path):
-            let canRetrieve = chatHost(session) != nil && hostSync != nil
-            if !FileManager.default.fileExists(atPath: link.fileURL.path) {
-                hostFileQuestion = HostFileQuestion(title: "\(path) Isn’t on This iPad",
-                    message: "It’s in the synced copy on \(host). Retrieve changed files to bring it here.",
-                    chat: id, local: nil, canRetrieve: canRetrieve)
-            } else if let hostID = session.place?.host.hostID,
-                      hostSync?.record(root: root, host: hostID).mayDiffer(path, editedAt: session.hostChangeDate(of: path)) == true {
-                hostFileQuestion = HostFileQuestion(title: "\(path) Is Different on \(host)",
-                    message: "The file on \(host) was changed there. This iPad has its own version, and line numbers may not match.",
-                    chat: id, local: link, canRetrieve: canRetrieve)
-            } else {
-                openFileLink(link, in: id)
-            }
+            openHostFile(link, path: path, in: session, host: host)
         }
         return true
     }
 
-    func openFileLink(_ link: ChatFileLink, in id: String) {
+    private func openHostFile(_ link: ChatFileLink, path: String, in session: ChatSession, host: String) {
+        let isHere = FileManager.default.fileExists(atPath: link.fileURL.path)
+        guard let root = git?.root, let hostSync, let hostID = session.place?.host.hostID,
+              hostSync.hostsWithSyncedFolder(root: root).contains(where: { $0.id == hostID }) else {
+            if isHere { return openFileLink(link) }
+            message = "\(path) isn’t on this iPad. It was in the synced copy on \(host), which this project no longer uses."
+            return
+        }
+        if isHere, !hostSync.record(root: root, host: hostID).mayDiffer(path, editedAt: session.hostChangeDate(of: path)) {
+            return openFileLink(link)
+        }
+        remoteChanges.showFile(path, on: hostID, line: link.line)
+        let entry = isHere ? entry(for: link.fileURL, isDirectory: false) : SmartEntry.RemoteDiff(host: hostID, path: path).entry
+        hostModes[entry.id] = .hostFile
+        openLink(entry)
+    }
+
+    func openFileLink(_ link: ChatFileLink) {
         var isDirectory: ObjCBool = false
         FileManager.default.fileExists(atPath: link.fileURL.path, isDirectory: &isDirectory)
         if let line = link.line, !isDirectory.boolValue {
             openProblem(link.fileURL, line: line, column: link.column)
         } else {
-            openLink(entry(for: link.fileURL, isDirectory: isDirectory.boolValue))
+            let entry = entry(for: link.fileURL, isDirectory: isDirectory.boolValue)
+            hostModes[entry.id] = nil
+            openLink(entry)
         }
     }
 
@@ -588,25 +586,6 @@ extension IPadModel: RemoteChatCoordinator {
         returnQueue(id)
         saveChats(includeDrafts: true)
         releaseChats()
-    }
-}
-
-/// Says when a file a reply linked isn't on this iPad, or is different here.
-struct IPadHostFileModifier: ViewModifier {
-    @EnvironmentObject private var model: IPadModel
-
-    func body(content: Content) -> some View {
-        content.alert(model.hostFileQuestion?.title ?? "",
-                      isPresented: Binding(get: { model.hostFileQuestion != nil }, set: { if !$0 { model.hostFileQuestion = nil } }),
-                      presenting: model.hostFileQuestion) { question in
-            if let local = question.local {
-                Button("Open This iPad’s Version") { model.openFileLink(local, in: question.chat) }
-            }
-            if question.canRetrieve, let chat = model.chats.session(question.chat) {
-                Button("Retrieve Changed Files…") { model.retrieveChanges(of: chat) }
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: { Text($0.message) }
     }
 }
 #endif

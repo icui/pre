@@ -22,6 +22,10 @@ public enum PopupMetrics {
     public static let headerHeight: CGFloat = 44
     /// The header title's leading inset; the popup opens so the title lands on the row label.
     public static let titleInset: CGFloat = 12
+    /// Header text and symbols keep the Mac's sizes on iPad, whose text styles are larger.
+    public static let headerTitleFont = Font.system(size: 13, weight: .bold)
+    public static let headerDetailFont = Font.system(size: 12)
+    public static let headerControlFont = Font.system(size: 13)
     /// The open card's corner radius; at the row it starts near the selection pill's.
     public static let cornerRadius: CGFloat = 14
     /// Width of the sidebar row icon column (`SmartEntryRow` uses `.frame(width: 24)`).

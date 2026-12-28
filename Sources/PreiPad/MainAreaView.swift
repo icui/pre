@@ -503,20 +503,11 @@ private struct IPadCardContent: View {
     var body: some View {
         let entry = model.entry(id: entryID)
         VStack(spacing: 0) {
-            PaneHeader(entry: entry, pane: isPopup ? nil : pane, isPopup: isPopup, swipeOffsetX: $headerSwipeOffsetX) {
-                if isPopup {
-                    Button("Expand to Pane", systemImage: "arrow.up.left.and.arrow.down.right") { model.expandPopup() }
-                    Button("Close", systemImage: "xmark") { model.closePopup() }
-                        .keyboardShortcut(.cancelAction)
-                } else if let pane {
-                    LayoutMenu(pane: pane)
-                    Button("Minimize", systemImage: "minus") { model.minimizePane(pane) }
-                    Button("Close Pane", systemImage: "xmark") { model.close(pane) }
-                }
-            }
+            PaneHeader(entry: entry, pane: isPopup ? nil : pane, isPopup: isPopup, swipeOffsetX: $headerSwipeOffsetX)
             Divider()
             EntryContent(entryID: entryID, pane: isPopup ? nil : pane, inPopup: isPopup)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .modifier(PaneHistorySwipe(pane: isPopup ? nil : pane))
         }
     }
 }
@@ -803,94 +794,46 @@ struct IPadEntryDragSource: UIViewRepresentable {
     }
 }
 
-/// Recessed capsule mode picker matching Mac's `FileModePicker` in `PaneHeader`.
-private struct IPadFileModePicker: View {
-    @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Binding var isPreview: Bool
-
-    private var trackFill: Color {
-        colorScheme == .dark ? Color.black.opacity(0.22) : Color.black.opacity(0.06)
-    }
-
-    private var trackBorder: Color {
-        colorScheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.08)
-    }
-
-    private var thumbFill: Color {
-        colorScheme == .dark ? Color.white.opacity(0.16) : PaneColors.cardBackground
-    }
-
-    var body: some View {
-        HStack(spacing: 2) {
-            segment(title: "File", symbol: "doc.text", selected: !isPreview) {
-                withAnimation(reduceMotion ? nil : Motion.paneOpen) { isPreview = false }
-            }
-            segment(title: "Preview", symbol: "eye", selected: isPreview) {
-                withAnimation(reduceMotion ? nil : Motion.paneOpen) { isPreview = true }
-            }
-        }
-        .padding(2)
-        .background { Capsule().fill(trackFill) }
-        .overlay { Capsule().strokeBorder(trackBorder, lineWidth: 0.5) }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("File view")
-    }
-
-    private func segment(title: String, symbol: String, selected: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 13, weight: .regular))
-                .foregroundStyle(selected ? Color.primary : PaneColors.secondary)
-                .frame(width: 34, height: 24)
-                .background {
-                    if selected {
-                        Capsule()
-                            .fill(thumbFill)
-                            .shadow(color: .black.opacity(colorScheme == .dark ? 0.25 : 0.12), radius: 1.5, y: 0.5)
-                    }
-                }
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(title)
-        .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-}
-
-/// The shared pane header: icon, draggable title, capsule mode picker, and trailing actions.
-private struct PaneHeader<Actions: View>: View {
+/// The iPad's pane and popup header. Its controls and sizes come from `PreWorkspaceUI`, as on the
+/// Mac; the title drag, swipe, layout menu and narrow-pane menu are its own.
+private struct PaneHeader: View {
     @EnvironmentObject private var model: IPadModel
     let entry: SmartEntry?
     let pane: MainAreaLayout.PaneID?
     let isPopup: Bool
     @Binding var swipeOffsetX: CGFloat
-    @ViewBuilder let actions: () -> Actions
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 8) {
                 history
                 draggableTitle.frame(minWidth: 94, idealWidth: 94)
-                hostLabel
-                fileActions
-                actions()
-            }
-            HStack(spacing: 6) {
-                draggableTitle
-                hostLabel
-                Menu {
-                    history
-                    fileActionsMenu
-                    actions()
-                } label: {
-                    Label("Pane Actions", systemImage: "ellipsis.circle")
+                status
+                fileModePicker
+                Group {
+                    saveButton
+                    entryControls
+                    cardControls
                 }
+                .paneHeaderButtons()
+            }
+            HStack(spacing: 8) {
+                draggableTitle
+                status
+                Menu {
+                    historyMenuItems
+                    fileModeMenuItem
+                    saveButton
+                    entryControls
+                    cardControls
+                } label: {
+                    Label("Pane Actions", systemImage: "ellipsis.circle").labelStyle(.iconOnly)
+                }
+                .menuStyle(.button)
+                .buttonStyle(FlatToolbarButtonStyle(elevatesWhenPressed: true))
+                .font(PopupMetrics.headerControlFont)
             }
         }
-        .labelStyle(.iconOnly)
-        .buttonStyle(.borderless)
-        .foregroundStyle(.paneSecondary)
         .padding(.horizontal, PopupMetrics.titleInset)
         .frame(height: PopupMetrics.headerHeight)
         .contentShape(Rectangle())
@@ -923,7 +866,6 @@ private struct PaneHeader<Actions: View>: View {
             }
         }
         .foregroundStyle(.primary)
-        .labelStyle(.titleAndIcon)
         .frame(maxWidth: .infinity, minHeight: PopupMetrics.headerHeight, alignment: .leading)
         .contentShape(Rectangle())
         .background {
@@ -938,49 +880,135 @@ private struct PaneHeader<Actions: View>: View {
         .onTapGesture(count: 2) { if let pane { model.commitProvisional(pane) } }
     }
 
-    @ViewBuilder private var hostLabel: some View {
+    @ViewBuilder private var status: some View {
         if let entry, let terminal = model.hostTerminal(entry.id) { HostTerminalStatus(terminal.remote) }
-        if let entry, let session = model.chats.session(entry.id), let account = model.usageAccount(session) {
+        if let entry, let session = model.chats.session(entry.id), model.showsPaneHeaderItem(.chatUsage),
+           let account = model.usageAccount(session) {
             AgentUsageBadge(provider: session.provider, account: account, modelValue: model.chatModel(session).option.value,
                             refresh: { model.refreshHostUsage(for: session.provider, account: account, trigger: $0) },
                             showAllProviders: { model.showAgentSetting(SettingKey<String>.agentDefaultProvider.rawValue) })
+                .font(PopupMetrics.headerControlFont)
         }
     }
 
+    /// Back and Forward: tap to step, press and hold for the history, as on the Mac.
     @ViewBuilder private var history: some View {
-        if let pane, model.showsPaneHeaderItem(.backForward) {
-            let layout = model.area.layout
-            Button("Back", systemImage: "chevron.left") { model.navigate(in: pane, offset: -1) }
-                .disabled(layout.destinations(in: pane, forward: false).isEmpty)
-            Button("Forward", systemImage: "chevron.right") { model.navigate(in: pane, offset: 1) }
-                .disabled(layout.destinations(in: pane, forward: true).isEmpty)
+        if let pane, model.showsHistoryButtons(in: pane) {
+            HStack(spacing: 0) {
+                historyButton("Back", systemImage: "chevron.left", pane: pane, forward: false)
+                historyButton("Forward", systemImage: "chevron.right", pane: pane, forward: true)
+            }
+            .menuStyle(.button)
+            .buttonStyle(FlatToolbarButtonStyle(width: 25))
+            .labelStyle(.iconOnly)
+            .font(PopupMetrics.headerControlFont)
         }
     }
 
-    @ViewBuilder private var fileActions: some View {
-        if let url = entry?.url, model.canPreview(url) {
-            IPadFileModePicker(isPreview: Binding(
-                get: { model.previews.contains(url) },
-                set: { preview in
-                    if preview { model.previews.insert(url) } else { model.previews.remove(url) }
+    private func historyButton(_ title: String, systemImage: String, pane: MainAreaLayout.PaneID, forward: Bool) -> some View {
+        let destinations = model.destinations(in: pane, forward: forward)
+        return Menu {
+            ForEach(destinations, id: \.offset) { destination in
+                Button(destination.title) { model.navigate(in: pane, offset: destination.offset) }
+            }
+        } label: {
+            Label(title, systemImage: systemImage)
+        } primaryAction: {
+            if let next = destinations.first { model.navigate(in: pane, offset: next.offset) }
+        }
+        .menuOrder(.fixed)
+        .disabled(destinations.isEmpty)
+        .accessibilityLabel(title)
+    }
+
+    @ViewBuilder private var historyMenuItems: some View {
+        if let pane, model.showsHistoryButtons(in: pane) {
+            let back = model.destinations(in: pane, forward: false).first
+            let forward = model.destinations(in: pane, forward: true).first
+            Button("Back", systemImage: "chevron.left") { if let back { model.navigate(in: pane, offset: back.offset) } }
+                .disabled(back == nil)
+            Button("Forward", systemImage: "chevron.right") { if let forward { model.navigate(in: pane, offset: forward.offset) } }
+                .disabled(forward == nil)
+        }
+    }
+
+    @ViewBuilder private var fileModePicker: some View { fileModes(.capsule).fixedSize() }
+
+    @ViewBuilder private var fileModeMenuItem: some View { fileModes(.menu) }
+
+    /// The view modes for a file, with Local and Remote while a host's version differs, or for a remote diff.
+    @ViewBuilder private func fileModes(_ style: FileVersionPicker.Style) -> some View {
+        if let entry, model.showsPaneHeaderItem(.fileModes) {
+            if let ref = SmartEntry.RemoteDiff(entry.id) {
+                plainModes(FileViewMode.hostModes(canPreview: model.canPreviewText(URL(filePath: ref.path))), style,
+                           Binding(get: { model.hostModes[entry.id] ?? .hostChanges }, set: { model.hostModes[entry.id] = $0 }))
+            } else if entry.kind == .file, let url = entry.url {
+                let modes: [FileViewMode] = model.canPreview(url) ? [.file, .preview] : [.file]
+                let selection = Binding<FileViewMode>(
+                    get: { model.hostModes[entry.id] ?? (model.previews.contains(url) ? .preview : .file) },
+                    set: {
+                        model.hostModes[entry.id] = $0.isHostView ? $0 : nil
+                        if $0 == .preview { model.previews.insert(url) } else if $0 == .file { model.previews.remove(url) }
+                    }
+                )
+                if let path = model.syncedPath(of: entry), let root = model.git?.root, let sync = model.hostSync {
+                    FileVersionPicker(state: model.remoteChanges, sync: sync, path: path, root: root, chosenHost: model.runHost?.id,
+                                      modes: modes, canPreview: model.canPreviewText(url), change: nil, style: style, selection: selection)
+                } else if modes.count > 1 {
+                    plainModes(modes, style, selection)
                 }
-            ))
-        }
-        if let url = entry?.url, model.buffers[url]?.isEdited == true {
-            Button("Save", systemImage: "square.and.arrow.down") { model.save(url) }
-        }
-    }
-
-    @ViewBuilder private var fileActionsMenu: some View {
-        if let url = entry?.url, model.canPreview(url) {
-            let isPreview = model.previews.contains(url)
-            Button(isPreview ? "Show File" : "Show Preview", systemImage: isPreview ? "doc.text" : "eye") {
-                if isPreview { model.previews.remove(url) } else { model.previews.insert(url) }
             }
         }
-        if let url = entry?.url, model.buffers[url]?.isEdited == true {
-            Button("Save", systemImage: "square.and.arrow.down") { model.save(url) }
+    }
+
+    @ViewBuilder private func plainModes(_ modes: [FileViewMode], _ style: FileVersionPicker.Style, _ selection: Binding<FileViewMode>) -> some View {
+        switch style {
+        case .capsule: FileModePicker(modes: modes, selection: selection)
+        case .menu: FileModeMenuItems(modes: modes, selection: selection)
         }
+    }
+
+    @ViewBuilder private var saveButton: some View {
+        if let url = entry?.url, model.buffers[url]?.isEdited == true {
+            PaneHeaderButton("Save", systemImage: "square.and.arrow.down") { model.save(url) }
+        }
+    }
+
+    @ViewBuilder private var entryControls: some View {
+        if let entry, entry.kind.showsExplorer, let url = entry.url {
+            ExplorerHeaderControls(shows: model.showsPaneHeaderItem) {
+                model.begin(.file, at: url)
+            } newFolder: {
+                model.begin(.folder, at: url)
+            }
+        } else if let entry, entry.kind == .build {
+            let task = model.configuredTask(for: entry.id)
+            // Without a host, the pane itself asks for one.
+            let start: (() -> Void)? = if let task, model.taskHost != nil { { model.runTask(task) } } else { nil }
+            TaskHeaderControls(
+                run: model.taskRuns.run(entry.id),
+                runTitle: model.taskHost?.title("Run Task") ?? "Run Task",
+                editTitle: "Edit tasks.json",
+                canRerun: !model.startingRemoteReruns.contains(entry.id),
+                shows: model.showsPaneHeaderItem,
+                start: start,
+                stop: { model.stopTask(entry.id) },
+                rerun: { model.rerunTask(entry.id) },
+                showProblems: { model.showProblems() },
+                edit: task == nil ? nil : { model.editWorkspaceTasks() }
+            )
+        }
+    }
+
+    @ViewBuilder private var cardControls: some View {
+        if let pane { LayoutMenu(pane: pane) }
+        PaneHeaderCardControls(
+            isPopup: isPopup,
+            shows: model.showsPaneHeaderItem,
+            minimize: pane.map { pane in { model.minimizePane(pane) } },
+            expand: isPopup ? { model.expandPopup() } : nil,
+            close: { if isPopup { model.closePopup() } else if let pane { model.close(pane) } }
+        )
     }
 }
 
@@ -1121,17 +1149,11 @@ private enum IPadPaneHeaderContextMenu {
             canCloseSplit: model.area.layout.slots.count > 1,
             closeSplit: closeSplitAction
         ))
-        if !isPopup {
-            result.append(.divider)
-            result.append(.submenu("Show in Header", systemImage: "slider.horizontal.3") {
-                ContextMenuItem.toggle(
-                    title: PaneHeaderItem.backForward.title,
-                    isOn: model.showsPaneHeaderItem(.backForward)
-                ) {
-                    model.togglePaneHeaderItem(.backForward)
-                }
-            })
-        }
+        result.append(.divider)
+        result.append(.submenu(title: "Show in Header", systemImage: "slider.horizontal.3",
+                               items: PaneHeaderItem.items(for: entry.kind, isPopup: isPopup).map { item in
+            .toggle(title: item.title, isOn: model.showsPaneHeaderItem(item)) { model.togglePaneHeaderItem(item) }
+        }))
         return result
     }
 
@@ -1169,6 +1191,7 @@ private struct LayoutMenu: View {
         } label: {
             Label("Layout", systemImage: "ellipsis")
         }
+        .menuStyle(.button)
     }
 
     private func split(_ edge: MainAreaLayout.Edge) {
@@ -1220,6 +1243,7 @@ private struct BlankPane: View {
         } label: {
             Label("Layout Options", systemImage: "ellipsis")
         }
+        .menuStyle(.button)
     }
 
     private func split(_ edge: MainAreaLayout.Edge, from pane: MainAreaLayout.PaneID) {
@@ -1275,38 +1299,32 @@ private struct BlankPane: View {
                                 } label: {
                                     HStack(spacing: 5) {
                                         Image(systemName: "arrow.uturn.backward")
-                                            .font(.system(size: 12, weight: .medium))
+                                            .font(.system(size: 11, weight: .medium))
                                         if size.width >= 230 {
                                             Text(restore.entry.title)
-                                                .font(.system(size: 13, weight: .medium))
+                                                .font(.system(size: 12, weight: .medium))
                                                 .lineLimit(1)
                                                 .truncationMode(.middle)
                                         } else if size.width >= 170 {
                                             Text("Restore")
-                                                .font(.system(size: 13, weight: .medium))
+                                                .font(.system(size: 12, weight: .medium))
                                         }
                                     }
-                                    .foregroundStyle(.paneSecondary)
-                                    .padding(.horizontal, 8)
-                                    .frame(height: 28)
-                                    .background(Color.secondary.opacity(0.10), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                                    .frame(maxWidth: max(80, size.width - 100), alignment: .leading)
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(FlatToolbarButtonStyle(flexibleWidth: true))
                                 .accessibilityLabel("Restore \(restore.entry.title)")
                             }
                             Spacer(minLength: 4)
-                            layoutMenu(pane, canRemove: canRemove)
-                                .labelStyle(.iconOnly)
-                                .buttonStyle(.borderless)
-                                .foregroundStyle(.paneSecondary)
-                            if canRemove {
-                                Button("Remove Empty Pane", systemImage: "xmark") {
-                                    model.close(pane, collapseSlot: true)
+                            Group {
+                                layoutMenu(pane, canRemove: canRemove)
+                                if canRemove {
+                                    PaneHeaderButton("Remove Empty Pane", systemImage: "xmark") {
+                                        model.close(pane, collapseSlot: true)
+                                    }
                                 }
-                                .labelStyle(.iconOnly)
-                                .buttonStyle(.borderless)
-                                .foregroundStyle(.paneSecondary)
                             }
+                            .paneHeaderButtons()
                         }
                         .padding(.horizontal, PopupMetrics.titleInset)
                         .frame(height: PopupMetrics.headerHeight)
@@ -1426,16 +1444,18 @@ private struct EntryContent: View {
             case .mainFolder, .folder:
                 if let url = entry.url { ExplorerView(root: url, inPopup: inPopup).id(url) }
             case .file:
-                if let url = entry.url { FileContent(url: url, pane: pane).id(url) }
+                if let shown = model.hostFile(shownBy: entry), let repo = model.git, let sync = model.hostSync {
+                    IPadHostFileView(entry: entry, ref: shown.ref, mode: shown.mode, repo: repo, sync: sync).id("host:\(entry.id)")
+                } else if let url = entry.url {
+                    FileContent(url: url, pane: pane).id(url)
+                }
             case .find:
                 ProjectFind()
             case .changes:
                 IPadChangesView()
             case .diff, .commit:
-                if let ref = SmartEntry.RemoteDiff(entry.id), let repo = model.git {
-                    RemoteDiffPane(ref, state: model.remoteChanges, localRevision: model.gitRevision, drafts: { model.unsavedDrafts(in: repo.root) }) {
-                        DiffDocumentView(document: $0, prefersSplit: model.settings.string(for: .editorDiffLayout) != "unified")
-                    }.id(entry.id)
+                if let shown = model.hostFile(shownBy: entry), let repo = model.git, let sync = model.hostSync {
+                    IPadHostFileView(entry: entry, ref: shown.ref, mode: shown.mode, repo: repo, sync: sync).id(entry.id)
                 } else if let ref = SmartEntry.parseRunDiff(entry.id) {
                     IPadRunDiff(ref: ref, entryID: entry.id).id(entry.id)
                 } else if entry.detail == SmartEntry.branchDiffDetail {

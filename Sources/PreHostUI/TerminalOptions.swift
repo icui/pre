@@ -349,7 +349,7 @@ public struct HostTerminalStatus: View {
             case .attached, .waiting, .stopped: EmptyView()
             }
         }
-        .font(.callout)
+        .font(PopupMetrics.headerDetailFont)
         .foregroundStyle(.paneSecondary)
     }
 }

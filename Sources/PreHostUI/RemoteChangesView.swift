@@ -84,20 +84,7 @@ public struct HostWorkingChanges<Content: View>: View {
                     .onChange(of: context.localRevision) {
                         Task { await state.compare(context.drafts()) }
                     }
-                    .alert(
-                        state.confirming?.replaces == true ? "Replace Your Version?" : "Move a File That May Hold Secrets?",
-                        isPresented: Binding(get: { state.confirming != nil && !state.isApplying }, set: { if !$0 { state.confirming = nil } }),
-                        presenting: state.confirming
-                    ) { file in
-                        Button(file.replaces ? "Replace" : "Move Here", role: file.replaces ? .destructive : nil) {
-                            Task { await state.moveHere([file.path], context, confirmed: file) }
-                        }
-                        Button("Cancel", role: .cancel) {}
-                    } message: { file in
-                        Text(file.replaces
-                             ? "\(file.path) changed here and on \(host.name) in ways that can’t be merged. Moving it here discards your local edits to it."
-                             : "\(file.path) will be copied from \(host.name) to this device.")
-                    }
+                    .modifier(MoveHereQuestion(state: state, context: context, hostName: host.name))
             }
         }
     }
@@ -153,6 +140,33 @@ public struct RemoteChangesContext {
     }
 }
 
+/// Asks before a move that would replace local edits or copy a possible secret. Only the view that
+/// started the move (`pane`, or the Remote section) asks.
+struct MoveHereQuestion: ViewModifier {
+    @ObservedObject var state: RemoteChangesState
+    let context: RemoteChangesContext
+    let hostName: String
+    var pane: String?
+
+    func body(content: Content) -> some View {
+        content.alert(
+            state.confirming?.replaces == true ? "Replace Your Version?" : "Move a File That May Hold Secrets?",
+            isPresented: Binding(get: { state.confirming.map { $0.pane == pane } == true && !state.isApplying },
+                                 set: { if !$0 { state.confirming = nil } }),
+            presenting: state.confirming
+        ) { file in
+            Button(file.replaces ? "Replace" : "Move Here", role: file.replaces ? .destructive : nil) {
+                Task { await state.moveHere([file.path], context, confirmed: file, pane: pane) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { file in
+            Text(file.replaces
+                 ? "\(file.path) changed here and on \(hostName) in ways that can’t be merged. Moving it here discards your local edits to it."
+                 : "\(file.path) will be copied from \(hostName) to this device.")
+        }
+    }
+}
+
 /// What one host's synced folder changed: the list first, and each file's contents once opened,
 /// prefetched in the background, or committed.
 @MainActor
@@ -193,7 +207,7 @@ public final class RemoteChangesState: ObservableObject {
 
     /// Host manually picked in the Remote Changes header, shared so background prefetch respects it.
     @Published var pickedHost: UUID?
-    @Published fileprivate var contentRevision = 0
+    @Published private(set) var contentRevision = 0
     @Published private(set) var list: HostChangeList?
     /// Files with something left to retrieve, and those that can't be.
     @Published private(set) var entries: [HostChangeList.Entry] = []
@@ -215,6 +229,8 @@ public final class RemoteChangesState: ObservableObject {
         let isSecret: Bool
         /// It conflicts with the file here, which it would replace.
         let replacement: ChangeRetrieval?
+        /// The file pane that asked, which shows the question; nil for the Remote section.
+        var pane: String?
         var replaces: Bool { replacement != nil }
     }
 
@@ -242,7 +258,7 @@ public final class RemoteChangesState: ObservableObject {
         return items[ref.path]?.change
     }
 
-    fileprivate var activeProfile: ExecutionHostProfile? { target?.host }
+    var activeProfile: ExecutionHostProfile? { target?.host }
     private var target: Target?
     private var folder: ManagedWorktreeStatus?
     private var files: [String: WorktreeChanges.File] = [:]
@@ -262,6 +278,36 @@ public final class RemoteChangesState: ObservableObject {
     }
 
     func isLoaded(_ path: String) -> Bool { files[path] != nil }
+    /// Both versions of a loaded file.
+    func file(_ path: String) -> WorktreeChanges.File? { files[path] }
+
+    /// Which host's version a file shows, by path, and the line a link asked for.
+    @Published public private(set) var shownFiles: [String: ShownFile] = [:]
+
+    public struct ShownFile: Equatable, Sendable {
+        public let host: UUID
+        public let line: Int?
+        /// Another click on the same link jumps again.
+        public let request = UUID()
+    }
+
+    public func showFile(_ path: String, on host: UUID, line: Int? = nil) {
+        shownFiles[path] = ShownFile(host: host, line: line)
+    }
+
+    /// A host whose version of `path` differs from the one here, as far as is known without asking it.
+    func differingHost(for path: String, sync: HostSync, root: URL, chosenHost: UUID?) -> ExecutionHostProfile? {
+        let hosts = sync.hostsWithSyncedFolder(root: root)
+        guard !hosts.isEmpty else { return nil }
+        func differs(_ host: ExecutionHostProfile) -> Bool {
+            if hasCurrentList(sync, root: root, host: host.id), !isTruncated {
+                return entries.contains { $0.path == path } || omitted.contains { $0.path == path }
+            }
+            return sync.record(root: root, host: host.id).changes?.files.contains { $0.path == path } == true
+        }
+        let first = Self.activeHost(in: hosts, chosenHost: chosenHost, pickedHost: pickedHost, sync: sync, root: root)
+        return differs(first) ? first : hosts.first(where: differs)
+    }
 
     /// Key identifying the current remote change set for auto-generated commit messages, or nil when unavailable.
     public func suggestionKey(for root: URL) -> RemoteCommitSuggestionKey? {
@@ -350,6 +396,7 @@ public final class RemoteChangesState: ObservableObject {
     /// Clears all state (e.g. when leaving a project).
     public func reset() {
         clear()
+        shownFiles = [:]
         pickedHost = nil
         target = nil
         lastRefreshKey = nil
@@ -794,7 +841,7 @@ public final class RemoteChangesState: ObservableObject {
     /// Bring the host's version of `paths` into the files here, merged with local edits. One file that
     /// conflicts or may hold secrets asks first (`confirming`), and `confirmed` is the answer. Among
     /// several, those stay on the host.
-    func moveHere(_ paths: Set<String>, _ context: RemoteChangesContext, confirmed: Confirmation? = nil) async {
+    func moveHere(_ paths: Set<String>, _ context: RemoteChangesContext, confirmed: Confirmation? = nil, pane: String? = nil) async {
         guard !paths.isEmpty, !isApplying, let target, let list, let folder else { return }
         if let confirmed, confirmed.host != target.host.id { return }
         prefetchTask?.cancel()
@@ -824,7 +871,7 @@ public final class RemoteChangesState: ObservableObject {
                 compared.files.merge(result.files) { $1 }
                 for file in result.omitted where file.reason != .overLimit { unreadable[file.path] = file.reason }
                 if paths.count == 1, let reason = result.omitted.first?.reason {
-                    if reason.canCopyAnyway { confirming = .init(path: paths.first!, host: target.host.id, isSecret: true, replacement: nil) }
+                    if reason.canCopyAnyway { confirming = .init(path: paths.first!, host: target.host.id, isSecret: true, replacement: nil, pane: pane) }
                     else { throw GitSnapshot.Failure.refused("\(paths.first!) can’t be moved here: \(reason.label).") }
                 }
             }
@@ -849,7 +896,7 @@ public final class RemoteChangesState: ObservableObject {
                 if let warning = item.warning {
                     if paths.count == 1 { throw GitSnapshot.Failure.refused("\(item.id): \(warning)") }
                 } else if item.caution != nil, confirmed?.replaces != true {
-                    if paths.count == 1 { confirming = .init(path: item.id, host: target.host.id, isSecret: !approved.isEmpty, replacement: review) }
+                    if paths.count == 1 { confirming = .init(path: item.id, host: target.host.id, isSecret: !approved.isEmpty, replacement: review, pane: pane) }
                 } else {
                     chosen.insert(item.id)
                 }
@@ -1206,10 +1253,10 @@ public struct ChangeOpenMenu: View {
 
 public extension SmartEntry {
     struct RemoteDiff {
-        let host: UUID
-        let path: String
+        public let host: UUID
+        public let path: String
 
-        init(host: UUID, path: String) {
+        public init(host: UUID, path: String) {
             self.host = host
             self.path = path
         }
@@ -1223,67 +1270,6 @@ public extension SmartEntry {
 
         public var entry: SmartEntry {
             SmartEntry(id: "remote-diff/\(host)/\(path)", kind: .diff, title: path, detail: "Remote Changes")
-        }
-    }
-}
-
-/// The same comparison as Retrieve Changes, without applying anything to the local file.
-public struct RemoteDiffPane<Content: View>: View {
-    let ref: SmartEntry.RemoteDiff
-    @ObservedObject var state: RemoteChangesState
-    /// Changes with every local Git refresh, after which the file here may differ.
-    let localRevision: Int
-    let drafts: () -> [String: Data]
-    let content: (SplitDiffDocument) -> Content
-
-    public init(_ ref: SmartEntry.RemoteDiff, state: RemoteChangesState, localRevision: Int, drafts: @escaping () -> [String: Data],
-                @ViewBuilder content: @escaping (SplitDiffDocument) -> Content) {
-        self.ref = ref
-        self.state = state
-        self.localRevision = localRevision
-        self.drafts = drafts
-        self.content = content
-    }
-
-    public var body: some View {
-        let path = ref.path
-        if let host = state.activeProfile, host.id == ref.host, state.entries.contains(where: { $0.path == path }) {
-            VStack(spacing: 0) {
-                VStack(alignment: .leading, spacing: 8) {
-                    Label(host.name, systemImage: "desktopcomputer").font(.callout)
-                    if let item = state.items[path] {
-                        if let warning = item.warning { Text(warning).foregroundStyle(.orange) }
-                        if let caution = item.caution { Text(caution).foregroundStyle(.orange) }
-                        if let mode = item.modeChange { Text(mode) }
-                    }
-                }
-                .padding(10)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                Divider()
-                Group {
-                    if let item = state.items[path] {
-                        ChangeDiffDocument(change: item.change, content: content)
-                    } else if state.loading.contains(path) {
-                        ProgressView()
-                    } else if state.isLoaded(path) {
-                        Text("Nothing new for your file here.")
-                    } else if let problem = state.problem {
-                        ContentUnavailableView(problem, systemImage: "exclamationmark.triangle")
-                    } else {
-                        ProgressView()
-                    }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-            .task(id: state.contentRevision) {
-                guard state.activeProfile?.id == ref.host else { return }
-                await state.loadDiff(path, drafts: drafts)
-            }
-            // Working Changes may be closed, so compare again here on opening and after local edits.
-            .task(id: localRevision) { await state.compare(drafts()) }
-        } else {
-            ContentUnavailableView("Change Unavailable", systemImage: "plusminus",
-                                   description: Text("Select the host in Remote Changes to check for this file."))
         }
     }
 }

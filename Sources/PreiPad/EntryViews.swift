@@ -14,17 +14,6 @@ struct ExplorerView: View {
 
     var body: some View {
         List {
-            Menu("New", systemImage: "plus") {
-                Button("New File") { model.begin(.file, at: root) }
-                Button("New Folder") { model.begin(.folder, at: root) }
-                if root == model.workspace?.root, !model.hasGitDirectory {
-                    Divider()
-                    Button("Initialize Git Repository", systemImage: "arrow.triangle.branch") {
-                        model.initializeRepository()
-                    }
-                }
-            }
-            .listRowBackground(Color.clear)
             FolderChildren(root: root, url: root, inPopup: inPopup)
             Color.clear
                 .frame(height: 120)
@@ -303,7 +292,7 @@ struct FileContent: View {
     }
 }
 
-private struct ReadOnlyText: UIViewRepresentable {
+struct ReadOnlyText: UIViewRepresentable {
     let text: String
     let range: NSRange?
 
@@ -330,7 +319,7 @@ private struct ReadOnlyText: UIViewRepresentable {
     }
 }
 
-private struct MarkdownPreview: View {
+struct MarkdownPreview: View {
     let text: String
     @State private var blocks: [ChatMarkdownBlock] = []
 

@@ -26,6 +26,9 @@ struct MainArea: View {
             let explorer = model.explorer(for: url)
             FileExplorer(model: explorer, window: model)
                 .id(explorer.root)
+        } else if fileModeOverride == nil, let entry, let repo = model.git, let shown = model.hostFile(shownBy: entry) {
+            HostFileView(entry: entry, ref: shown.ref, mode: shown.mode, repo: repo, window: model)
+                .id("host:\(entry.id)")
         } else if let entry, entry.kind == .file, let mode = fileModeOverride ?? model.fileModes[entry.id], mode != .file {
             if mode == .preview, let url = entry.url {
                 FilePreviewHostView(
@@ -88,10 +91,6 @@ struct MainArea: View {
                 FileEditor(buffer: buffer, model: model)
                     .id(ObjectIdentifier(buffer))
             }
-        } else if let entry, let ref = SmartEntry.RemoteDiff(entry.id), let repo = model.git {
-            RemoteDiffPane(ref, state: model.remoteChangesState, localRevision: model.gitRevision, drafts: { model.unsavedDrafts(in: repo.root) }) {
-                DiffPatchView(document: $0, unifiedText: AttributedString(), entryID: entry.id, window: model)
-            }.id(entry.id)
         } else if let entry, let ref = SmartEntry.parseRunDiff(entry.id) {
             RunChangeDiffView(chatID: ref.chatID, reviewID: ref.reviewID, path: ref.path, entryID: entry.id, window: model)
                 .id(entry.id)

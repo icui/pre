@@ -26,11 +26,11 @@ public struct PaneTitle: View {
             }
             .lineLimit(1)
             .truncationMode(.middle)
-            .font(.headline)
+            .font(PopupMetrics.headerTitleFont)
 
             if let postfix, !postfix.isEmpty {
                 Text("— \(postfix)")
-                    .font(.callout)
+                    .font(PopupMetrics.headerDetailFont)
                     .foregroundStyle(iconColor)
                     .lineLimit(1)
                     .truncationMode(.middle)

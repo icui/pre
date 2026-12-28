@@ -71,7 +71,7 @@ struct TaskToolbarControl: View {
     }
 }
 
-/// A task entry: ready to run, or a run's status, command, Stop/Rerun, output and problems.
+/// A task entry: ready to run, or a run's status, command, output and problems.
 struct IPadTaskView: View {
     @EnvironmentObject private var model: IPadModel
     /// Observed for the names of its hosts.
@@ -166,23 +166,8 @@ struct IPadTaskView: View {
                 .foregroundStyle(.paneSecondary)
                 .lineLimit(1)
             }
-            Spacer(minLength: 8)
-            if run.isRunning {
-                Button("Stop", systemImage: "stop.fill") { model.stopTask(run.id) }
-                    .accessibilityIdentifier("PreTaskStop")
-            } else {
-                // A narrow pane has room only for the verb; the host is named beside it.
-                ViewThatFits(in: .horizontal) {
-                    ForEach([run.host.title("Rerun"), "Rerun"], id: \.self) { title in
-                        Button(title, systemImage: "arrow.clockwise") { model.rerunTask(run.id) }.fixedSize()
-                    }
-                }
-                .disabled(model.startingRemoteReruns.contains(run.id))
-                .accessibilityLabel(run.host.title("Rerun"))
-                .accessibilityIdentifier("PreTaskRerun")
-            }
+            Spacer(minLength: 0)
         }
-        .buttonStyle(.bordered)
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
     }

@@ -90,11 +90,21 @@ public enum PaneHeaderItem: String, CaseIterable, Hashable, Sendable {
     }
 
     /// Items hidden by default so pane headers stay uncluttered when splits hold permanent panes.
-    /// The iPad has no swipe for Back and Forward, so it keeps the buttons.
+    /// The iPad's Back and Forward swipe needs a trackpad, so it keeps the buttons for touch.
     #if os(iOS)
     public static let defaultHidden: [PaneHeaderItem] = []
     #else
     public static let defaultHidden: [PaneHeaderItem] = [.backForward]
+    #endif
+
+    /// Controls for features the iPad doesn't have.
+    #if os(iOS)
+    private static let unavailable: Set<PaneHeaderItem> = [
+        .reviewComments, .diffOutline, .explorerView, .chatBackgroundTasks, .chatOutline, .changedFiles,
+        .terminalRerun, .settingsControls, .findControls, .tasksEditorControls
+    ]
+    #else
+    private static let unavailable: Set<PaneHeaderItem> = []
     #endif
 
     /// The items a header for `kind` can show, in header order.
@@ -113,7 +123,7 @@ public enum PaneHeaderItem: String, CaseIterable, Hashable, Sendable {
         default: break
         }
         items.append(isPopup ? .expand : .minimize)
-        return items
+        return items.filter { !unavailable.contains($0) }
     }
 }
 

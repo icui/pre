@@ -659,6 +659,7 @@ extension IPadModel {
     /// Opens a reported location at its line, from task output, Problems or chat links.
     func openProblem(_ url: URL, line: Int, column: Int?, placement: LinkPlacement = .automatic) {
         previews.remove(url)
+        hostModes[entry(for: url, isDirectory: false).id] = nil
         searchTarget = (url, SearchMatch(line: line, column: column ?? 1, utf16Length: 0,
                                          previewText: "", previewMatchStart: 0, previewMatchLength: 0))
         openLink(entry(for: url, isDirectory: false), placement: placement)

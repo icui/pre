@@ -80,7 +80,6 @@ struct RootView: View {
         .modifier(IPadCloseUnsavedModifier())
         .modifier(IPadCloseChatModifier())
         .modifier(IPadDeleteHistoryModifier())
-        .modifier(IPadHostFileModifier())
         .background { PlanDialogs(plan: model.plan) }
         .sheet(isPresented: $model.isCloning) {
             CloneRepositoryView()
@@ -195,7 +194,8 @@ private struct SidebarEntryRow: View {
             model.open(decorated, fromSidebar: true)
         } label: {
             SmartEntryLabel(entry: decorated, selected: selected, emphasized: false,
-                            modeSymbol: entry.url.map { model.previews.contains($0) } == true ? "eye" : nil) {
+                            modeSymbol: entry.kind == .file && model.hostModes[entry.id] != nil ? "server.rack"
+                                : entry.url.map { model.previews.contains($0) } == true ? "eye" : nil) {
                 SmartEntryIcon(entry: decorated, isInPane: isInPane, emphasized: false)
             } trailing: {
                 SmartEntryBadgeSlot(badge: decorated.badge, emphasized: false)

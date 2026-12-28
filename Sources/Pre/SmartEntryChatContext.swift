@@ -55,6 +55,14 @@ extension WorkspaceWindowModel {
         return changeAttachment(change, title: title)
     }
 
+    /// What a host changed in a file, as the open pane last loaded it.
+    func hostFileChatContext(_ ref: SmartEntry.RemoteDiff, title: String) -> ChatAttachment {
+        guard let change = remoteChangesState.cachedChange(for: ref) else {
+            return ChatAttachment(kind: .changes, title: title, text: "Remote diff for \(ref.path) is unavailable.", path: ref.path)
+        }
+        return changeAttachment(change, title: title)
+    }
+
     private func changeAttachment(_ change: RunFileChange, title: String) -> ChatAttachment {
         var text = "File: \(change.path) (\(change.kind.rawValue))"
         if !change.hasDiff {
@@ -79,10 +87,7 @@ extension WorkspaceWindowModel {
         }
 
         if let ref = SmartEntry.RemoteDiff(entry.id) {
-            guard let change = remoteChangesState.cachedChange(for: ref) else {
-                return ChatAttachment(kind: .changes, title: title, text: "Remote diff for \(entry.title) is unavailable.", path: entry.title)
-            }
-            return changeAttachment(change, title: title)
+            return hostFileChatContext(ref, title: title)
         }
 
         if isBranchDiff {

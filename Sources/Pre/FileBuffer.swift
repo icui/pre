@@ -1127,7 +1127,7 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
         return Self.editorAttributes(font: font, paragraphStyle: paragraph)
     }
 
-    private static func resolveFont(family: String, size: Double) -> NSFont {
+    static func resolveFont(family: String, size: Double) -> NSFont {
         let pointSize = CGFloat(max(8, min(72, size)))
         let trimmed = family.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmed.isEmpty {
@@ -1141,7 +1141,7 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
         return .monospacedSystemFont(ofSize: pointSize, weight: .regular)
     }
 
-    private static func makeParagraphStyle(font: NSFont, tabSize: Int) -> NSParagraphStyle {
+    static func makeParagraphStyle(font: NSFont, tabSize: Int) -> NSParagraphStyle {
         let style = NSMutableParagraphStyle()
         let spaceWidth = (" " as NSString).size(withAttributes: [.font: font]).width
         let columns = max(1, min(16, tabSize))
@@ -1150,7 +1150,7 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
         return style
     }
 
-    private static func editorAttributes(font: NSFont, paragraphStyle: NSParagraphStyle) -> [NSAttributedString.Key: Any] {
+    static func editorAttributes(font: NSFont, paragraphStyle: NSParagraphStyle) -> [NSAttributedString.Key: Any] {
         [.font: font, .foregroundColor: NSColor.textColor, .paragraphStyle: paragraphStyle]
     }
 

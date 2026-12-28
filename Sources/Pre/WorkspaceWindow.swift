@@ -1000,7 +1000,7 @@ final class WorkspaceWindowModel: ObservableObject {
         guard let entry = area.activeEntry.flatMap(entry(id:)), entry.kind == .file, let url = entry.url else { return nil }
         let canonical = FileNode.canonical(url)
         let mode = fileModes[entry.id] ?? .file
-        guard mode == .preview || (mode == .file && FilePreviewCatalog.builtIn.isBinaryPreviewFile(canonical)),
+        guard mode == .preview || mode == .hostPreview || (mode == .file && FilePreviewCatalog.builtIn.isBinaryPreviewFile(canonical)),
               let initial = FilePreviewRegistry.shared.renderer(for: canonical, presentation: .pane).defaultZoom
         else { return nil }
         return (canonical, initial)
@@ -1017,6 +1017,9 @@ final class WorkspaceWindowModel: ObservableObject {
               !FilePreviewCatalog.builtIn.isBinaryPreviewFile(url) else { return }
         if fileModes[entry.id] == .preview {
             fileModes[entry.id] = nil
+        } else if let mode = fileModes[entry.id], mode.isHostView {
+            guard FilePreviewCatalog.builtIn.canPreviewTextFile(url) else { return }
+            fileModes[entry.id] = mode == .hostPreview ? .hostFile : .hostPreview
         } else if FilePreviewCatalog.builtIn.canPreviewTextFile(url) {
             fileModes[entry.id] = .preview
         }
@@ -1891,12 +1894,18 @@ final class WorkspaceWindowModel: ObservableObject {
         syncSelection()
     }
 
+    /// Whether the header shows Back and Forward: only once the pane has somewhere to go. They show
+    /// as a pair, so neither moves under the pointer when the other runs out.
+    func showsHistoryButtons(in pane: Int) -> Bool {
+        showsPaneHeaderItem(.backForward) && [false, true].contains { forward in
+            area.historySteps(in: pane, forward: forward, hidden: sidebarClose.hidden, ignoringPopups: true)
+                .contains { entry(id: $0.id) != nil }
+        }
+    }
+
     func destinations(in pane: Int, forward: Bool) -> [(offset: Int, title: String)] {
-        guard area.popup == nil else { return [] }
-        return layout.destinations(in: pane, forward: forward).enumerated().compactMap { index, id in
-            guard layout.pane(containing: id) == nil, !sidebarClose.hidden.contains(id),
-                  let entry = entry(id: id) else { return nil }
-            return ((index + 1) * (forward ? 1 : -1), entry.title)
+        area.historySteps(in: pane, forward: forward, hidden: sidebarClose.hidden).compactMap { step in
+            entry(id: step.id).map { (step.offset, $0.title) }
         }
     }
 

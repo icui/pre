@@ -235,6 +235,19 @@ public struct MainAreaState: Equatable, Sendable, Codable {
         return layout.open(entry.id, at: location, provisional: provisional)
     }
 
+    /// Where Back or Forward can go in a pane, nearest first, each with its `navigate` offset.
+    /// Skips entries already in a pane and ones closed in the sidebar. A popup blocks navigation;
+    /// `ignoringPopups` still lists the steps, so the header can keep its buttons while one is open.
+    public func historySteps(in pane: MainAreaLayout.PaneID, forward: Bool,
+                             hidden: Set<SmartEntry.ID>,
+                             ignoringPopups: Bool = false) -> [(offset: Int, id: SmartEntry.ID)] {
+        guard ignoringPopups || popups.isEmpty else { return [] }
+        return layout.destinations(in: pane, forward: forward).enumerated().compactMap { index, id in
+            guard layout.pane(containing: id) == nil, !hidden.contains(id) else { return nil }
+            return ((index + 1) * (forward ? 1 : -1), id)
+        }
+    }
+
     public mutating func navigate(in pane: MainAreaLayout.PaneID, offset: Int) {
         guard popups.isEmpty else { return }
         _ = layout.navigate(in: pane, offset: offset)

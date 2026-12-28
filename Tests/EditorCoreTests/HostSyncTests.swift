@@ -683,6 +683,34 @@ import Testing
         #expect(read(pathB + "/b.txt") != "from-B\n" && read(pathA + "/a.txt") == "from-A\n")
     }
 
+    @Test func fileVersionsFollowTheHostsList() async throws {
+        let s = try await Setup(files: ["a.txt": "1\n2\n3\n", "same.txt": "same\n"])
+        defer { s.end() }
+        s.answer { _ in [] }
+        let path = try await s.run().path
+        let state = RemoteChangesState()
+        func differing(_ file: String) -> UUID? { state.differingHost(for: file, sync: s.sync, root: s.repo, chosenHost: nil)?.id }
+        #expect(differing("a.txt") == nil)
+        try s.write("host\n2\n3\n", "a.txt", at: path)
+        try s.write("new\n", "new.txt", at: path)
+        _ = try await s.sync.ready(for: s.repo, on: s.host, purpose: .background)
+
+        // Known from the last sync, before anything asks the host.
+        #expect(differing("a.txt") == s.host.id && differing("same.txt") == nil)
+        await state.refresh(s.sync, root: s.repo, host: s.host) { [:] }
+        await state.loadDiff("new.txt") { [:] }
+        #expect(state.file("new.txt")?.after == Data("new\n".utf8) && differing("new.txt") == s.host.id)
+
+        // A conflicting move asks in the pane that started it, and Local is all that's left afterwards.
+        try s.write("here\n2\n3\n", "a.txt")
+        await state.moveHere(["a.txt"], s.context(state), pane: "file")
+        let question = try #require(state.confirming)
+        #expect(question.pane == "file" && question.replaces)
+        await state.moveHere(["a.txt"], s.context(state), confirmed: question, pane: "file")
+        #expect(state.failure == nil && read(s.repo.path + "/a.txt") == "host\n2\n3\n")
+        #expect(differing("a.txt") == nil && differing("new.txt") == s.host.id)
+    }
+
     @Test func remoteChangesProtectStagingDuringRetrieval() async throws {
         let s = try await Setup(files: ["a.txt": "original\n", "other.txt": "other\n"])
         defer { s.end() }

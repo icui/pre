@@ -93,20 +93,23 @@ public struct FlatToolbarButtonStyle: ButtonStyle {
     var isCompact: Bool
     /// Uses the elevated active surface while pressed (e.g. `Menu` buttons while their menu is open).
     var elevatesWhenPressed: Bool
+    /// Fixed width of a plain button.
+    var width: CGFloat
 
     public init(isSelected: Bool = false, isSegment: Bool = false, flexibleWidth: Bool = false,
-                isCompact: Bool = false, elevatesWhenPressed: Bool = false) {
+                isCompact: Bool = false, elevatesWhenPressed: Bool = false, width: CGFloat = 32) {
         self.isSelected = isSelected
         self.isSegment = isSegment
         self.flexibleWidth = flexibleWidth
         self.isCompact = isCompact
         self.elevatesWhenPressed = elevatesWhenPressed
+        self.width = width
     }
 
     public func makeBody(configuration: Configuration) -> some View {
         FlatToolbarButton(configuration: configuration, isSelected: isSelected,
                           isSegment: isSegment, flexibleWidth: flexibleWidth, isCompact: isCompact,
-                          elevatesWhenPressed: elevatesWhenPressed)
+                          elevatesWhenPressed: elevatesWhenPressed, width: width)
     }
 
     private struct FlatToolbarButton: View {
@@ -116,6 +119,7 @@ public struct FlatToolbarButtonStyle: ButtonStyle {
         let flexibleWidth: Bool
         let isCompact: Bool
         let elevatesWhenPressed: Bool
+        let width: CGFloat
         @Environment(\.isEnabled) private var isEnabled
         @StateObject private var hover = HoverState()
 
@@ -126,7 +130,7 @@ public struct FlatToolbarButtonStyle: ButtonStyle {
                 .foregroundStyle(!isEnabled ? ToolbarColors.disabled : isActive ? ToolbarColors.label : ToolbarColors.secondary)
                 .padding(.horizontal, flexibleWidth ? 7 : 0)
                 .frame(minWidth: flexibleWidth ? 32 : nil)
-                .frame(width: (isSegment || flexibleWidth) ? nil : isCompact ? 26 : 32,
+                .frame(width: (isSegment || flexibleWidth) ? nil : isCompact ? 26 : width,
                        height: isSegment ? 24 : isCompact ? 22 : 28)
                 .background {
                     if isActive {
@@ -145,7 +149,14 @@ public struct FlatToolbarButtonStyle: ButtonStyle {
                                   : AnyShapeStyle(.clear))
                     }
                 }
+                #if os(iOS)
+                // Touches count a little above and below the drawn button, without changing the layout.
+                .padding(.vertical, isCompact ? 0 : 8)
+                .contentShape(Rectangle())
+                .padding(.vertical, isCompact ? 0 : -8)
+                #else
                 .contentShape(.rect(cornerRadius: isSegment ? 12 : 6))
+                #endif
                 .onHover { hover.isHovering = $0 }
         }
     }

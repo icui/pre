@@ -693,15 +693,7 @@ private struct PaneHistoryHint: View {
 
     var body: some View {
         if hint.entry == entry {
-            let back = hint.travel > 0
-            Image(systemName: back ? "arrow.left" : "arrow.right")
-                .font(.title3.bold())
-                .padding(11)
-                .background(.regularMaterial, in: Circle())
-                .padding(.horizontal, 10)
-                .opacity(min(1, abs(hint.travel) / 64))
-                .frame(maxWidth: .infinity, alignment: back ? .leading : .trailing)
-                .accessibilityHidden(true)
+            PaneHistoryArrow(travel: hint.travel)
         }
     }
 }
