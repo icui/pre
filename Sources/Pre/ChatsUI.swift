@@ -2038,16 +2038,7 @@ struct ChatView: View {
                                 })
             }
             if let session, session.provider.agentProvider != nil, let profile = window.chatProfileName(session) {
-                Text(profile)
-                    .font(.caption)
-                    .foregroundStyle(.paneSecondary)
-                    .lineLimit(1)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(.quaternary, in: Capsule())
-                    .fixedSize()
-                    .help("Agent profile \u{201C}\(profile)\u{201D} for this folder (Settings › Agents › Profiles)")
-                    .accessibilityLabel("Agent profile \(profile)")
+                ChatProfileLabel(name: profile) { window.showProfileSettings() }
             }
             permissionMenu
         }

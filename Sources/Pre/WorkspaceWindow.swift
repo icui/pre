@@ -2367,6 +2367,12 @@ final class WorkspaceWindowModel: ObservableObject {
         showSettings(scope: .global)
     }
 
+    /// Opens Settings at Agents › Profiles.
+    func showProfileSettings() {
+        settingsViewState.show(.profiles)
+        showSettings(scope: .global)
+    }
+
     /// Pre › Settings… (`⌘,`): opens Settings inside this window as a dynamic smart entry,
     /// opened where Utilities entries open (or focusing its existing docked pane if already open).
     /// Passing `focusKey` scrolls to and highlights that setting.

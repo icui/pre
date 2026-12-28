@@ -11,7 +11,6 @@ struct IPadChat: View {
     let id: String
     @State private var expanded: Set<UUID> = []
     @State private var choosingModel = false
-    @State private var choosingProfile = false
     @State private var slashIndex = 0
     @State private var slashDismissed = false
     /// The transcript stays at its end as output arrives, until the person scrolls up.
@@ -293,7 +292,7 @@ struct IPadChat: View {
                             .foregroundStyle(.paneTertiary).allowsHitTesting(false).accessibilityHidden(true)
                     }
                 }
-                composerPickers(session, host: host, profileName: profileName)
+                composerPickers(session, profileName: profileName)
                 composerSendActions(session)
             }
         }
@@ -307,10 +306,6 @@ struct IPadChat: View {
         .onChange(of: text) { old, new in
             slashIndex = 0
             if !new.slashLine.hasPrefix("/") || new.filter(\.isNewline) != old.filter(\.isNewline) { slashDismissed = false }
-        }
-        .sheet(isPresented: $choosingProfile) {
-            HostProfilePicker(host: host)
-                .presentationDetents([.medium, .large])
         }
     }
 
@@ -368,7 +363,7 @@ struct IPadChat: View {
         .accessibilityLabel("Add Context or Skill")
     }
 
-    private func composerPickers(_ session: ChatSession, host: ExecutionHostProfile, profileName: String?) -> some View {
+    private func composerPickers(_ session: ChatSession, profileName: String?) -> some View {
         let resolved = model.chatModel(session)
         let scope = model.chatModelScope(session)
         return HStack(alignment: .center, spacing: 8) {
@@ -410,24 +405,9 @@ struct IPadChat: View {
                     }
                 )
             }
-            Button {
-                choosingProfile = true
-            } label: {
-                HStack(spacing: 4) {
-                    Image(systemName: "person.crop.circle")
-                    if let profileName {
-                        Text(profileName).lineLimit(1)
-                    }
-                }
-                .font(.caption)
-                .foregroundStyle(.paneSecondary)
-                .padding(.horizontal, 6)
-                .padding(.vertical, 3)
-                .background(.quaternary, in: Capsule())
+            if session.provider.agentProvider != nil, let profileName {
+                ChatProfileLabel(name: profileName) { model.showSettings(.profiles) }
             }
-            .buttonStyle(.plain)
-            .fixedSize()
-            .accessibilityLabel("Host Profile: \(profileName ?? "Default Profile")")
             ChatPermissionMenu(
                 permission: session.permission,
                 provider: session.provider,
@@ -482,72 +462,5 @@ private struct HostSendingLabel: View {
     let hostName: String
 
     var body: some View { ChatWorkingLabel(text: sync.activity[hostID] ?? "Sending to \(hostName)…") }
-}
-
-private struct HostProfilePicker: View {
-    @EnvironmentObject private var model: IPadModel
-    @EnvironmentObject private var hosts: HostsModel
-    @Environment(\.dismiss) private var dismiss
-    let host: ExecutionHostProfile
-    @State private var profiles: [HostAgentProfile]?
-    @State private var problem: String?
-    @State private var attempt = 0
-
-    var body: some View {
-        NavigationStack {
-            List {
-                Section {
-                    choice(nil)
-                    if let profiles {
-                        ForEach(profiles) { profile in choice(profile.name) }
-                        if profiles.isEmpty { Text("No other profiles on this host.").foregroundStyle(.secondary) }
-                    } else if problem == nil {
-                        ProgressView("Loading profiles…")
-                    }
-                } header: {
-                    Text(host.name)
-                } footer: {
-                    Text("This choice applies to chats in this project on this host. Changing accounts starts a new session with recent chat history on the next message.")
-                }
-                if let problem {
-                    Text(problem)
-                    if profiles == nil { Button("Retry") { attempt += 1 } }
-                }
-            }
-            .navigationTitle("Host Profile")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { Button("Cancel") { dismiss() } }
-            .task(id: attempt) {
-                guard let root = model.workspace?.root else { return }
-                problem = nil
-                do {
-                    let workspace = try HostProjectIDs.identity(for: model.git?.root ?? root)
-                    let connection = try await hosts.backend.open(host, workspace: workspace) { _ in }
-                    defer { connection.close() }
-                    let loaded = try await connection.agentProfiles()
-                    profiles = loaded
-                    model.hostProfiles.note(loaded, on: host.id)
-                } catch { problem = error.localizedDescription }
-            }
-        }
-    }
-
-    private func choice(_ name: String?) -> some View {
-        let selected = name == model.hostProfiles.profileName(for: model.workspace?.root, hostID: host.id)
-        return Button {
-            guard let root = model.workspace?.root else { return }
-            do {
-                try model.hostProfiles.setProfileName(name, for: root, hostID: host.id)
-                dismiss()
-            } catch { problem = error.localizedDescription }
-        } label: {
-            HStack {
-                Text(name ?? "Default Profile")
-                Spacer()
-                if selected { Image(systemName: "checkmark") }
-            }
-        }
-        .accessibilityAddTraits(selected ? .isSelected : [])
-    }
 }
 #endif
