@@ -35,6 +35,8 @@ Keep visual checking cheap: measure with logs and System Events before looking a
 
 Commit only when the human asks. When asked, make one commit per verified step with the step name in the message.
 
+**Never commit in a host's synced copy.** If `git rev-parse --absolute-git-dir` is under `~/.pre/projects/`, this checkout is a synced copy on an execution host. A commit, branch switch, merge or rebase there exists only on that host and pauses syncing until the human replaces the copy. Leave the changes uncommitted, even when asked to commit: say so, suggest a commit message, and let the human commit from **Changes** in Pre on their own device, which syncs the commit back.
+
 Document each new or changed user-facing feature in the matching Markdown topic under `docs/help/` in the same step. Keep it short: say how to use the feature and what happens. Add a small example only when it helps. Each topic starts with a level-one title; use short paragraphs, section headings, and fenced examples.
 
 List anything temporary you add (a prototype menu item, sample data, a debug or test switch) in `docs/TEMPORARY.md` in the same step, with its purpose and when to remove or hide it; remove the entry when the item goes.

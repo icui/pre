@@ -411,6 +411,25 @@ final class ProjectStore {
         }
     }
 
+    /// Count `files`, which the client has too, as the host's own changes from the last commit on.
+    /// The caller runs it in turn with syncs.
+    func keepOnHost(_ files: [String: String], host: Identity<ExecutionHost>, in workspace: Identity<Workspace>) async throws -> SyncedFolder {
+        try await mapped {
+            let checkout = try requireCheckout(workspace)
+            let manager = try manager(workspace)
+            guard let record = manager.syncedFolder else { throw ServerFailure.git(message: "The synced copy is no longer there.") }
+            guard let lease = WorktreeLease.take(on: record.state) else { throw ManagedWorktreeError.inUse(record.id) }
+            defer { withExtendedLifetime(lease) {} }
+            try await manager.verify(record)
+            guard record.sync?.pending == nil else { throw ServerFailure.git(message: "The last sync didn’t finish. Sync, then try again.") }
+            let agreed = try await GitBaselines.keepingOnHost(files, agreed: record.baseline, at: record.path, git: git)
+            _ = try await git.data(["update-ref", GitBaseline.snapshotRef(agreed.snapshot), agreed.snapshot.value], in: checkout)
+            try noteUse(of: agreed.snapshot, workspace)
+            try manager.update(record.id) { $0.baseline = agreed }
+            return SyncedFolder(worktree: try worktree(record, host: host), path: record.path, baseline: agreed.snapshot)
+        }
+    }
+
     /// Move the synced folder to `requested` as it is. The caller runs it in turn with syncs.
     func moveSyncedFolder(to requested: String, host: Identity<ExecutionHost>, in workspace: Identity<Workspace>) async throws -> SyncedFolder {
         try await mapped {

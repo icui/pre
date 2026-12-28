@@ -62,8 +62,9 @@ public struct GitRemoteChangesInfo {
     public let omittedCount: Int
     /// True when the host has more changed files than one retrieval can hold.
     public let isTruncated: Bool
-    /// True while retrieving and committing remote changes.
-    public let isBusy: Bool
+    /// What's being done with remote changes now ("Moving 1 file to nuc…").
+    public let activity: String?
+    public var isBusy: Bool { activity != nil }
     /// The host list is still loading or could not be verified.
     public let isUnverified: Bool
     /// Non-nil when remote changes are eligible for an auto-generated commit message.
@@ -72,19 +73,23 @@ public struct GitRemoteChangesInfo {
     public let commit: (String, Bool) -> Void
     /// Open Retrieve Changes… for manual file selection, secrets, or replacing with local.
     public let openRetrieve: () -> Void
+    /// Leave these edits only on the host, taking them out of the files here.
+    public let moveToHost: ([GitChange]) -> Void
 
-    public init(hostName: String, fileCount: Int, omittedCount: Int, isTruncated: Bool, isBusy: Bool, isUnverified: Bool,
+    public init(hostName: String, fileCount: Int, omittedCount: Int, isTruncated: Bool, activity: String?, isUnverified: Bool,
                 suggestionKey: RemoteCommitSuggestionKey? = nil,
-                commit: @escaping (String, Bool) -> Void, openRetrieve: @escaping () -> Void) {
+                commit: @escaping (String, Bool) -> Void, openRetrieve: @escaping () -> Void,
+                moveToHost: @escaping ([GitChange]) -> Void) {
         self.hostName = hostName
         self.fileCount = fileCount
         self.omittedCount = omittedCount
         self.isTruncated = isTruncated
-        self.isBusy = isBusy
+        self.activity = activity
         self.isUnverified = isUnverified
         self.suggestionKey = suggestionKey
         self.commit = commit
         self.openRetrieve = openRetrieve
+        self.moveToHost = moveToHost
     }
 }
 
@@ -270,6 +275,7 @@ public struct GitWorkingChangesList<Model: GitChangesModel, BranchAccessory: Vie
 
     private func section(_ group: String, entries: [SmartEntry]) -> some View {
         let action = GitIndexAction(group: group)
+        let remote = group == "Unstaged" || group == "Untracked" ? remoteChanges : nil
         return Section {
             ForEach(entries) { diff in
                 let change = repo.status.changes.first { $0.path == diff.title }
@@ -299,6 +305,15 @@ public struct GitWorkingChangesList<Model: GitChangesModel, BranchAccessory: Vie
                             .help("Discard Changes…")
                             .accessibilityLabel("Discard Changes to \(diff.title)")
                         }
+                        if let remote {
+                            Button { remote.moveToHost([change]) } label: {
+                                Image(systemName: "minus.circle")
+                            }
+                            .buttonStyle(.borderless)
+                            .disabled(remote.isBusy)
+                            .help("Move to \(remote.hostName)")
+                            .accessibilityLabel("Move \(diff.title) to \(remote.hostName)")
+                        }
                     }
                 }
                 .modifier(PlatformRowMenu(swiftUIMenu: { rowMenu(diff, change, group) },
@@ -319,6 +334,14 @@ public struct GitWorkingChangesList<Model: GitChangesModel, BranchAccessory: Vie
                     Button("Discard All…") { model.discard(repo.changes(in: group)) }
                         .buttonStyle(.borderless)
                         .font(.caption)
+                }
+                if let remote {
+                    Button("Move All to \(remote.hostName)") { remote.moveToHost(repo.changes(in: group)) }
+                        .buttonStyle(.borderless)
+                        .font(.caption)
+                        .lineLimit(1)
+                        .disabled(remote.isBusy)
+                        .help("Leave these changes only on \(remote.hostName)")
                 }
                 Button(action.allTitle) { action.run(on: repo.changes(in: group), model: model) }
                     .buttonStyle(.borderless)
@@ -548,9 +571,9 @@ public struct GitCommitBox<Model: GitChangesModel>: View {
                 .compactMap { $0 }
                 .joined(separator: " · ")
             HStack(alignment: .firstTextBaseline, spacing: 4) {
-                if remoteIsBusy, let host = remoteChanges?.hostName {
+                if let activity = remoteChanges?.activity {
                     ProgressView().controlSize(.small)
-                    Text("Retrieving and committing from \(host)…")
+                    Text(activity)
                 } else if targetsRemote, let remote = activeRemote {
                     let count = remote.fileCount == 1 ? "1 file" : "\(remote.fileCount) files"
                     let omitted = remote.omittedCount > 0 ? " (\(remote.omittedCount) omitted)" : ""

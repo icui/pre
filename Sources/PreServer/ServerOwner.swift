@@ -351,6 +351,14 @@ public final class ServerOwner {
             checkouts[folder.worktree.id] = nil
             chats.endProcesses(in: folder.worktree.id)
             return .syncedFolder(folder)
+        case .keepOnHost(let host, let files):
+            let folder = try await inTurn(workspace) {
+                guard !self.chats.isEditing(workspace) else { throw ServerFailure.folderHeld }
+                return try await self.store.keepOnHost(files, host: host, in: workspace)
+            }
+            // The folder now has changes of its own, so the next task captures it.
+            checkouts[folder.worktree.id] = nil
+            return .syncedFolder(folder)
         case .start(let worktree, let task):
             guard worktree.workspace == workspace else { throw ServerFailure.wrongWorkspace }
             return .run(info: try await startTask(worktree, task: task))
@@ -495,7 +503,7 @@ public final class ServerOwner {
         case .closeChat(let session):
             chats.close(session: session, in: workspace)
             return .ok
-        case .beginClone, .haves, .checkFolder, .importSnapshot, .syncedFolder, .syncFolder, .moveSyncedFolder, .start,
+        case .beginClone, .haves, .checkFolder, .importSnapshot, .syncedFolder, .syncFolder, .moveSyncedFolder, .keepOnHost, .start,
              .startTerminal, .startChat, .agentModels, .agentUsage, .agentSkills, .worktrees, .reviewWorktree, .listChanges, .chatChanges, .removeWorktree:
             throw ServerFailure.invalidRequest(message: "not a synchronous operation")
         case .runs:
@@ -977,7 +985,7 @@ public final class ServerOwner {
 extension ServerRequest.Operation {
     var recordsOutcome: Bool {
         switch self {
-        case .upload, .importSnapshot, .syncFolder, .moveSyncedFolder, .start, .startChat, .chatInput, .startTerminal, .startDirectoryTerminal, .stop, .removeWorktree: true
+        case .upload, .importSnapshot, .syncFolder, .moveSyncedFolder, .keepOnHost, .start, .startChat, .chatInput, .startTerminal, .startDirectoryTerminal, .stop, .removeWorktree: true
         default: false
         }
     }
@@ -985,7 +993,7 @@ extension ServerRequest.Operation {
     /// Operations that run asynchronously (Git, process starts, and CLI probes).
     var isAsyncOperation: Bool {
         switch self {
-        case .beginClone, .haves, .checkFolder, .importSnapshot, .syncedFolder, .syncFolder, .moveSyncedFolder, .start, .startChat, .startTerminal,
+        case .beginClone, .haves, .checkFolder, .importSnapshot, .syncedFolder, .syncFolder, .moveSyncedFolder, .keepOnHost, .start, .startChat, .startTerminal,
              .agentModels, .agentUsage, .agentSkills, .worktrees, .reviewWorktree, .listChanges, .chatChanges, .removeWorktree: true
         default: false
         }

@@ -678,6 +678,37 @@ public final class HostSync: ObservableObject {
         try? await ready(for: workspace, on: host, purpose: .background).connection.close()
     }
 
+    /// Leave local edits only on `host`. `files` names each one's version here; `untracked` are those
+    /// Git doesn't track. `restore` takes them out of the files here. Until it runs both sides have
+    /// the edits, so stopping at any point loses nothing.
+    func keepOnHost(_ files: [String: String], untracked: Set<String>, root: URL, host: ExecutionHostProfile,
+                    restore: @escaping () async throws -> Void) async throws {
+        let project = try HostProjectIDs.identity(for: root, in: projectsURL)
+        guard store[project, host.id].pausesSaves != true else {
+            throw GitSnapshot.Failure.refused("Syncing to \(host.name) is paused. Turn off Pause Syncing first.")
+        }
+        if !untracked.isEmpty {
+            try update(project, host.id) {
+                $0.allowed.formUnion(untracked)
+                $0.skipped.subtract(untracked)
+            }
+        }
+        let ready = try await ready(for: root, on: host, purpose: .background)
+        defer { ready.connection.close() }
+        let conflicts = Set(ready.hostFiles).intersection(files.keys).sorted()
+        guard conflicts.isEmpty else {
+            throw GitSnapshot.Failure.refused("\(conflicts.prefix(3).joined(separator: ", ")) also changed on \(host.name). Move that version here first.")
+        }
+        // No sync may run in between: it would agree on the edits again, and the one after
+        // `restore` would then undo them on the host.
+        try await inTurn {
+            try await ready.connection.keepOnHost(files, host: host.id)
+            try ChangeRetrieval.forget(Set(files.keys), key: RemoteChangesState.key(project, ready.worktree.id.value.uuidString.lowercased()),
+                                       storage: self.retrievalFolder)
+            try await restore()
+        }
+    }
+
     // MARK: Removing
 
     /// Remove Synced Copy: look at it, then ask with what would be lost.

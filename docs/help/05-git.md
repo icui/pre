@@ -187,15 +187,27 @@ The **Changes** sidebar badge adds local changes to the files available to retri
 Once a project has a [synced copy](10-execution-hosts.md#the-synced-copy) on a host, **Working Changes** shows a **Remote** section below your local changes, on Mac and iPad. It lists the text files changed on the host, with line counts, plus any omitted files below. With several hosts, pick one from the host menu in the section header.
 
 - Click or tap a remote file to open its diff in a pane. Right-click or touch and hold for **Open as Popup** or **Open to the Right**. Viewing the diff leaves your local file untouched. When **Settings → Hosts → Prefetch Remote Changes** is enabled (the default), Pre silently fetches eligible changed text files from connected hosts into memory once remote work settles—up to the configured file and size limits (default: 300 files, 16 MB)—without touching your local folder. That speeds up opening diffs and committing remote files, and lets the on-device model pre-draft a commit message in the background. Background prefetch pauses while a chat or task is running on that host, skips constrained networks and Low Power Mode, and drops cached contents if memory runs low.
-- Choose **Retrieve…** in the section header when you want manual control: cherry-picking individual files, copying omitted files with **Copy Anyway**, resolving conflicts, viewing saved run results, or choosing **Replace with Local…**.
+- Choose **+** (**Move Here**) beside a remote file, or **Move All Here** in the section header, to bring changes into your local files. See [Move changes between here and the host](#move-changes-between-here-and-the-host).
+- For saved run results or **Replace with Local…**, open the **…** menu in the section header and choose **Retrieve Changes…**.
 
 The single **Commit** box at the top of **Working Changes** handles both local and remote changes:
 
 - **Only local changes**: commits locally as usual. If Pre is still checking the host or can’t reach it, confirm that you want to commit local changes only.
-- **Only remote changes** (local working tree clean, not amending): enter a message (or accept the gray suggested message from On-Device Intelligence, or click the sparkle button to draft one) and choose **Commit** (**⌘Return**) or **Commit & Push**. Pre automatically retrieves any unprefetched eligible text files from the host, commits them on this device (using your Git identity, signing, hooks, **Sign Off** and **Skip Hooks**), and syncs the commit back to the host. Pre keeps the options you chose when you started the commit. Switching or creating branches, merging, cherry-picking, **Pull**, **Undo Commit** and **Revert to This Commit** are unavailable until the commit is made, including from menus and the unified input box. If local changes appear, or the branch or its latest commit changes some other way (such as in a terminal), during retrieval, Pre stops before writing files so you can review them. Omitted files stay on the host. If the host has more than 500 files or 16 MB of changes, use **Retrieve…** instead.
+- **Only remote changes** (local working tree clean, not amending): enter a message (or accept the gray suggested message from On-Device Intelligence, or click the sparkle button to draft one) and choose **Commit** (**⌘Return**) or **Commit & Push**. Pre automatically retrieves any unprefetched eligible text files from the host, commits them on this device (using your Git identity, signing, hooks, **Sign Off** and **Skip Hooks**), and syncs the commit back to the host. Pre keeps the options you chose when you started the commit. Switching or creating branches, merging, cherry-picking, **Pull**, **Undo Commit** and **Revert to This Commit** are unavailable until the commit is made, including from menus and the unified input box. If local changes appear, or the branch or its latest commit changes some other way (such as in a terminal), during retrieval, Pre stops before writing files so you can review them. Omitted files stay on the host. If the host has more than 500 files or 16 MB of changes, move some here first.
 - **Both local and remote changes**: **Commit** targets your local changes and asks you to confirm before committing local changes only, or lets you open **Retrieve Changes…** to combine them first.
 
 If a remote file changed on the host after you looked at it, Pre writes nothing and refreshes the list. If the commit fails after retrieving, the retrieved files and commit message stay under **Working Changes**. The list refreshes after a sync, a chat reply or a task; use the refresh button in the section header after editing in a terminal there.
+
+### Move changes between here and the host
+
+Moving works like staging: **+** brings a file up into your local changes, and **−** puts it back under **Remote**.
+
+- **Move Here** (**+** on a remote file) merges the host's version with your local file, which then appears under **Unstaged** or **Untracked**. If both sides changed the same lines, Pre asks before replacing your version. It also asks before copying a file that may hold secrets. **Move All Here** leaves files with conflicts or possible secrets on the host.
+- **Move to** the host (**−** on any unstaged or untracked file) leaves the edit only on the host. Your local file goes back to the last commit, and an untracked file is removed from this device. It doesn't matter where the edit was made.
+
+After a move to the host, the host has the only copy of that edit. Removing the synced copy deletes it.
+
+Pre moves a file only after checking that the host has the same version. Your file stays as it is if the host can't be reached, syncing is paused, or a chat that edits without asking is replying there. Save, unstage or resolve a file before moving it. Binary files, links, files larger than 1 MB and likely secrets can't be moved to a host.
 
 ## Retrieve Changes
 

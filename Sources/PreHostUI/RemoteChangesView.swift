@@ -59,13 +59,14 @@ public struct HostWorkingChanges<Content: View>: View {
                     fileCount: state.entries.count,
                     omittedCount: state.omitted.count,
                     isTruncated: state.isTruncated,
-                    isBusy: state.isApplying,
+                    activity: state.activity,
                     isUnverified: !state.hasCurrentList(sync, root: context.root, host: host.id),
                     suggestionKey: state.suggestionKey(for: context.root),
                     commit: { message, thenPush in
                         Task { await state.commitAll(context, message: message, expectedHost: host.id, thenPush: thenPush) }
                     },
-                    openRetrieve: openRetrieve
+                    openRetrieve: openRetrieve,
+                    moveToHost: { changes in Task { await state.moveToHost(changes, context, sync: sync, host: host) } }
                 )
                 let section = RemoteChangesSection(
                     sync: sync, context: context, state: state, host: host, hosts: hosts,
@@ -188,6 +189,20 @@ public final class RemoteChangesState: ObservableObject {
     @Published private(set) var loading: Set<String> = []
     @Published private(set) var isRefreshing = false
     @Published private(set) var isApplying = false
+    /// What `isApplying` is for, shown under the commit box.
+    @Published private(set) var activity: String?
+    /// A file whose move here waits for an answer.
+    @Published var confirming: Confirmation?
+
+    struct Confirmation {
+        let path: String
+        let host: UUID
+        /// It may hold secrets.
+        let isSecret: Bool
+        /// It conflicts with the file here, which it would replace.
+        let replaces: Bool
+    }
+
     /// True from the start of a remote commit until Git has made it, while moving the branch would misplace it.
     /// `isApplying` also covers syncing the commit back to the host.
     @Published public private(set) var isCommitting = false
@@ -552,7 +567,7 @@ public final class RemoteChangesState: ObservableObject {
         (list, folder, review, problem) = (nil, nil, nil, nil)
         (entries, omitted, items, files, unreadable) = ([], [], [:], [:], [:])
         loading = []
-        (committed, failure) = (nil, nil)
+        (committed, failure, confirming) = (nil, nil, nil)
     }
 
     private func show(_ remaining: [HostChangeList.Entry], of list: HostChangeList, in folder: ManagedWorktreeStatus) {
@@ -582,7 +597,8 @@ public final class RemoteChangesState: ObservableObject {
         self.omitted = omitted
     }
 
-    private static func key(_ project: Identity<Workspace>, _ folder: ManagedWorktreeStatus) -> String { "\(project.value)/\(folder.id)" }
+    private static func key(_ project: Identity<Workspace>, _ folder: ManagedWorktreeStatus) -> String { key(project, folder.id) }
+    static func key(_ project: Identity<Workspace>, _ folder: String) -> String { "\(project.value)/\(folder)" }
 
     /// Compare what's loaded with the files here as they are now.
     func compare(_ drafts: [String: Data], priority: TaskPriority = .userInitiated, silent: Bool = false) async {
@@ -648,6 +664,7 @@ public final class RemoteChangesState: ObservableObject {
         prefetchTask?.cancel()
         prefetchTask = nil
         isApplying = true
+        activity = "Retrieving and committing from \(target.host.name)…"
         isCommitting = true
         problem = nil
         self.failure = nil
@@ -741,15 +758,166 @@ public final class RemoteChangesState: ObservableObject {
             // Publish the updated host menu and badge before reloading the remote list.
             await target.sync.noteRetrieved(applied, for: target.root, from: target.host)
         }
+        await finish(context, target.sync, root: target.root, host: target.host, failure: failure)
+    }
+
+    /// Ends what set `isApplying`: read the list again, then say what went wrong.
+    private func finish(_ context: RemoteChangesContext, _ sync: HostSync, root: URL, host: ExecutionHostProfile, failure: String?) async {
         isApplying = false
-        let shown = next ?? (target.sync, target.root, target.host, context.drafts)
+        activity = nil
+        let shown = next ?? (sync, root, host, context.drafts)
         next = nil
         await refresh(shown.sync, root: shown.root, host: shown.host, drafts: shown.drafts, force: true,
                       prefetchPolicy: context.prefetchPolicy, isHostBusy: context.isHostBusy,
                       onPrefetchReady: context.onPrefetchReady)
-        if shown.root == target.root {
+        if shown.root == root {
             self.failure = failure
             if let failure { context.onCommitError(failure) }
+        }
+    }
+
+    /// Bring the host's version of `paths` into the files here, merged with local edits. One file that
+    /// conflicts or may hold secrets asks first (`confirming`), and `confirmed` is the answer. Among
+    /// several, those stay on the host.
+    func moveHere(_ paths: Set<String>, _ context: RemoteChangesContext, confirmed: Confirmation? = nil) async {
+        guard !paths.isEmpty, !isApplying, let target, let list, let folder else { return }
+        if let confirmed, confirmed.host != target.host.id { return }
+        prefetchTask?.cancel()
+        prefetchTask = nil
+        isApplying = true
+        activity = "Moving \(paths.count == 1 ? "1 file" : "\(paths.count) files") here from \(target.host.name)…"
+        (problem, failure, committed) = (nil, nil, nil)
+        // Loads still on their way would change what's being applied.
+        generation += 1
+        loading = []
+        isRefreshing = false
+        let approved = confirmed?.isSecret == true ? paths : []
+        var applied: [String: String] = [:]
+        var failure: String?
+        do {
+            let latest = try await target.source.changeList().list
+            let known = list.entries.filter { paths.contains($0.path) }
+            guard latest.baseline == list.baseline, known.count == paths.count,
+                  latest.entries.filter({ paths.contains($0.path) }) == known else {
+                throw GitSnapshot.Failure.refused("Files changed on \(target.host.name). Check them and try again.")
+            }
+            var compared = WorktreeChanges(baseline: list.baseline, revision: list.revision.value)
+            compared.files = files.filter { paths.contains($0.key) }
+            let missing = paths.subtracting(compared.files.keys)
+            if !missing.isEmpty {
+                let result = try await target.source.contents(of: missing, in: list, folder: folder.id, approved: approved)
+                compared.files.merge(result.files) { $1 }
+                for file in result.omitted where file.reason != .overLimit { unreadable[file.path] = file.reason }
+                if paths.count == 1, let reason = result.omitted.first?.reason {
+                    if reason.canCopyAnyway { confirming = .init(path: paths.first!, host: target.host.id, isSecret: true, replaces: false) }
+                    else { throw GitSnapshot.Failure.refused("\(paths.first!) can’t be moved here: \(reason.label).") }
+                }
+            }
+            let drafts = context.drafts(), root = target.root, position = folder.uses.count, wanted = compared
+            let key = Self.key(target.project, folder), storage = target.sync.retrievalFolder
+            let review = try await Task.detached(priority: .userInitiated) {
+                try ChangeRetrieval(result: wanted, root: root, drafts: drafts, key: key, position: position,
+                                    offersTheirs: true, approved: approved, isPartial: true, storage: storage)
+            }.value
+            var chosen = Set<String>()
+            for item in review.items {
+                if let warning = item.warning {
+                    if paths.count == 1 { throw GitSnapshot.Failure.refused("\(item.id): \(warning)") }
+                } else if item.caution != nil, confirmed?.replaces != true {
+                    if paths.count == 1 { confirming = .init(path: item.id, host: target.host.id, isSecret: !approved.isEmpty, replaces: true) }
+                } else {
+                    chosen.insert(item.id)
+                }
+            }
+            try review.apply(chosen, latest: wanted, drafts: context.drafts()) { applied[$0] = $1 }
+            let left = paths.count - applied.count
+            if paths.count > 1, left > 0 {
+                failure = "\(left == 1 ? "1 file" : "\(left) files") stayed on \(target.host.name). Move \(left == 1 ? "it" : "them") one at a time to see why."
+            }
+        } catch {
+            failure = error.localizedDescription
+        }
+        // A failure partway can leave some files written.
+        if !applied.isEmpty {
+            entries.removeAll { applied[$0.path] != nil }
+            omitted.removeAll { applied[$0.path] != nil }
+            context.onApply()
+            await target.sync.noteRetrieved(applied, copiedAnyway: approved, for: target.root, from: target.host)
+        }
+        await finish(context, target.sync, root: target.root, host: target.host, failure: failure)
+    }
+
+    /// Leave unstaged and untracked edits only on `host`, and put the files here back to the last commit.
+    func moveToHost(_ changes: [GitChange], _ context: RemoteChangesContext, sync: HostSync, host: ExecutionHostProfile) async {
+        guard !changes.isEmpty, !isApplying, let service = context.service else { return }
+        prefetchTask?.cancel()
+        prefetchTask = nil
+        isApplying = true
+        activity = "Moving \(changes.count == 1 ? "1 file" : "\(changes.count) files") to \(host.name)…"
+        (problem, failure, committed) = (nil, nil, nil)
+        generation += 1
+        loading = []
+        isRefreshing = false
+        let root = context.root
+        var failure: String?
+        do {
+            guard try await service.operation() == nil else {
+                throw GitServiceError.refused("Finish the merge, rebase or cherry-pick first.")
+            }
+            let asked = Set(changes.map(\.path)), drafts = context.drafts()
+            // One that can't move says why. Among several, the rest still go.
+            var versions: [String: String] = [:], untracked = Set<String>(), refused: [String] = []
+            for change in try await service.status().changes where asked.contains(change.path) {
+                do {
+                    guard Self.isMovable(change) else {
+                        throw GitServiceError.refused("\(change.path) has staged changes or a conflict. Unstage or resolve it first.")
+                    }
+                    guard drafts[change.path] == nil else {
+                        throw GitServiceError.refused("\(change.path) has unsaved edits. Save it first.")
+                    }
+                    versions[change.path] = try Self.movableVersion(change.path, root: root)
+                    if change.worktree == "?" { untracked.insert(change.path) }
+                } catch { refused.append(error.localizedDescription) }
+            }
+            if let first = refused.first {
+                failure = refused.count == 1 ? first : "\(refused.count) files stayed here. \(first)"
+            }
+            if !versions.isEmpty {
+                let moving = versions
+                var edited: [String] = []
+                try await sync.keepOnHost(moving, untracked: untracked, root: root, host: host) {
+                    let drafts = context.drafts()
+                    // Someone may have saved or staged one meanwhile. It stays, and counts as changed on both sides.
+                    let now = try await service.status().changes.filter {
+                        moving[$0.path] != nil && Self.isMovable($0) && drafts[$0.path] == nil
+                            && (try? Self.movableVersion($0.path, root: root)) == moving[$0.path]
+                    }
+                    edited = Set(moving.keys).subtracting(now.map(\.path)).sorted()
+                    try await service.discard(now.filter { $0.worktree != "?" })
+                    for change in now where change.worktree == "?" {
+                        try FileManager.default.removeItem(at: root.appending(path: change.path))
+                    }
+                }
+                if let first = edited.first { failure = "\(first) changed during the move, so it’s in both places." }
+                context.onApply()
+                // Updates the badge. If it can't happen yet, the next sync does it.
+                try? await sync.ready(for: root, on: host, purpose: .background).connection.close()
+            }
+        } catch {
+            failure = error.localizedDescription
+            // Some files may have been put back.
+            context.onApply()
+        }
+        await finish(context, sync, root: root, host: host, failure: failure)
+    }
+
+    private static func isMovable(_ change: GitChange) -> Bool {
+        !change.conflicted && (change.index == "." || change.index == "?") && ["M", "D", "?"].contains(change.worktree)
+    }
+
+    private static func movableVersion(_ path: String, root: URL) throws -> String {
+        do { return try ChangeRetrieval.movableVersion(path, root: root) } catch {
+            throw GitServiceError.refused("\(path) can’t be moved. Only text files up to 1 MB without likely secrets can come back from a host.")
         }
     }
 }
@@ -789,7 +957,7 @@ public struct RemoteChangesSection: View {
                             .listRowBackground(Color.clear)
                     }
                     if list.count > list.entries.count {
-                        Text("Showing the first \(list.entries.count) of \(list.count) changed files. Use Retrieve… to select files.")
+                        Text("Showing the first \(list.entries.count) of \(list.count) changed files.")
                             .font(.caption)
                             .foregroundStyle(.paneSecondary)
                             .listRowBackground(Color.clear)
@@ -802,13 +970,21 @@ public struct RemoteChangesSection: View {
         if !state.omitted.isEmpty {
             Section {
                 ForEach(state.omitted, id: \.path) { file in
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(verbatim: file.path)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                        Text(file.reason.label)
-                            .font(.caption)
-                            .foregroundStyle(.paneSecondary)
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(verbatim: file.path)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                            Text(file.reason.label)
+                                .font(.caption)
+                                .foregroundStyle(.paneSecondary)
+                        }
+                        if file.reason.canCopyAnyway {
+                            Spacer(minLength: 8)
+                            moveHereButton(file.path) {
+                                state.confirming = .init(path: file.path, host: host.id, isSecret: true, replaces: false)
+                            }
+                        }
                     }
                     .listRowBackground(Color.clear)
                 }
@@ -878,34 +1054,76 @@ public struct RemoteChangesSection: View {
                 .help("Check \(host.name) for changes")
                 .accessibilityLabel("Refresh remote changes")
             }
-            Button("Retrieve…") { openRetrieve() }
+            if !state.entries.isEmpty {
+                Button("Move All Here") {
+                    Task { await state.moveHere(Set(state.entries.map(\.path)), context) }
+                }
                 .buttonStyle(.borderless)
                 .font(.caption)
                 .disabled(state.isApplying)
-                .help("Choose files to retrieve from \(host.name), approve omitted files, or replace with local")
+                .help("Move these changes from \(host.name) into your files here")
+            }
+            Menu {
+                Button("Retrieve Changes…") { openRetrieve() }
+            } label: {
+                Image(systemName: "ellipsis.circle")
+            }
+            #if os(macOS)
+            .menuStyle(.borderlessButton)
+            #endif
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .disabled(state.isApplying)
+            .help("Choose a saved result, or replace the host’s versions")
+            .accessibilityLabel("More remote actions")
         }
+        .alert(
+            state.confirming?.replaces == true ? "Replace Your Version?" : "Move a File That May Hold Secrets?",
+            isPresented: Binding(get: { state.confirming != nil && !state.isApplying }, set: { if !$0 { state.confirming = nil } }),
+            presenting: state.confirming
+        ) { file in
+            Button(file.replaces ? "Replace" : "Move Here", role: file.replaces ? .destructive : nil) {
+                Task { await state.moveHere([file.path], context, confirmed: file) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { file in
+            Text(file.replaces
+                 ? "\(file.path) changed here and on \(host.name) in ways that can’t be merged. Moving it here discards your local edits to it."
+                 : "\(file.path) will be copied from \(host.name) to this device.")
+        }
+    }
+
+    private func moveHereButton(_ path: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) { Image(systemName: "plus.circle") }
+            .buttonStyle(.borderless)
+            .disabled(state.isApplying)
+            .help("Move Here")
+            .accessibilityLabel("Move \(path) Here")
     }
 
     private func row(_ entry: HostChangeList.Entry) -> some View {
         let path = entry.path, item = state.items[path]
         let diff = SmartEntry.RemoteDiff(host: host.id, path: path).entry
         return VStack(alignment: .leading, spacing: 6) {
-            Button { context.openDiff(diff, .remoteChangeClick) } label: {
-                HStack(spacing: 6) {
-                    GitStatusLabel(code: entry.code, compact: true)
-                    Text(path).lineLimit(1).truncationMode(.middle)
-                    Spacer(minLength: 8)
-                    if state.loading.contains(path) { ProgressView().controlSize(.small) }
-                    let stat = GitLineStat(added: entry.added, removed: entry.removed)
-                    if stat.isNonZero { GitLineStatLabel(stat: stat) }
+            HStack {
+                Button { context.openDiff(diff, .remoteChangeClick) } label: {
+                    HStack(spacing: 6) {
+                        GitStatusLabel(code: entry.code, compact: true)
+                        Text(path).lineLimit(1).truncationMode(.middle)
+                        Spacer(minLength: 8)
+                        if state.loading.contains(path) { ProgressView().controlSize(.small) }
+                        let stat = GitLineStat(added: entry.added, removed: entry.removed)
+                        if stat.isNonZero { GitLineStatLabel(stat: stat) }
+                    }
+                    .contentShape(Rectangle())
                 }
-                .contentShape(Rectangle())
+                .buttonStyle(.plain)
+                moveHereButton(path) { Task { await state.moveHere([path], context) } }
             }
-            .buttonStyle(.plain)
             .contextMenu { ChangeOpenMenu { context.openDiff(diff, $0) } }
             if let warning = item?.warning { Text(warning).font(.caption).foregroundStyle(.orange) }
             if let caution = item?.caution {
-                Text(caution + " Use Retrieve… to choose which version to keep.").font(.caption).foregroundStyle(.orange)
+                Text(caution + " Moving it here asks before replacing your version.").font(.caption).foregroundStyle(.orange)
             }
         }
     }

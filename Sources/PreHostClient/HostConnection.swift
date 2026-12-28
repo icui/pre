@@ -474,6 +474,11 @@ public final class HostConnection {
         return folder
     }
 
+    /// Count `files`, by path with the version both sides have, as the host's own changes.
+    public func keepOnHost(_ files: [String: String], host: UUID) async throws {
+        guard case .syncedFolder(.some) = try await performOnce(.keepOnHost(host: Identity(host), files: files)) else { throw HostConnectionError.unexpected("keepOnHost") }
+    }
+
     /// Move the synced folder to `folder` with everything in it.
     public func moveSyncedFolder(host: UUID, to folder: String) async throws -> SyncedFolder {
         guard case .syncedFolder(let moved?) = try await performOnce(.moveSyncedFolder(host: Identity(host), folder: folder)) else {

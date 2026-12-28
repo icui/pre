@@ -801,6 +801,116 @@ import Testing
         #expect(read(path + "/ignored.txt") == "made\n" && read(path + "/visible.txt") == "made\n")
     }
 
+    private func changes(_ s: Setup, _ paths: String...) async throws -> [GitChange] {
+        try await s.context(RemoteChangesState()).service!.status().changes.filter { paths.contains($0.path) }
+    }
+
+    /// Edits go to the host and back again, more than once, and syncs in between leave them alone.
+    @Test func editsMoveToTheHostAndBack() async throws {
+        let s = try await Setup(files: ["a.txt": "a\n", "gone.txt": "g\n", "run.sh": "x\n"])
+        defer { s.end() }
+        s.answer { _ in [] }
+        let path = try await s.run().path
+        let state = RemoteChangesState(), context = s.context(state)
+        for round in 1...2 {
+            if round == 1 {
+                try s.write("mine\n", "a.txt")
+                try s.write("new\n", "dir/new.txt")
+                try FileManager.default.removeItem(at: s.repo.appending(path: "gone.txt"))
+                try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: s.repo.path + "/run.sh")
+            }
+            await state.moveToHost(try await changes(s, "a.txt", "dir/new.txt", "gone.txt", "run.sh"), context, sync: s.sync, host: s.host)
+            #expect(state.failure == nil && state.problem == nil && !state.isApplying)
+            #expect(try await s.git("status", "--porcelain").isEmpty)
+            _ = try await s.run()
+            #expect(read(path + "/a.txt") == "mine\n" && read(path + "/dir/new.txt") == "new\n" && read(path + "/gone.txt") == nil)
+            #expect(FileManager.default.isExecutableFile(atPath: path + "/run.sh"))
+            #expect(s.record.changes?.retrievableCount == 4 && s.record.changes?.conflicts == 0)
+            await state.refresh(s.sync, root: s.repo, host: s.host) { [:] }
+            #expect(state.entries.map(\.path) == ["a.txt", "dir/new.txt", "gone.txt", "run.sh"])
+
+            await state.moveHere(Set(state.entries.map(\.path)), context)
+            #expect(state.failure == nil && state.entries.isEmpty && s.record.changes == nil)
+            #expect(read(s.repo.path + "/a.txt") == "mine\n" && read(s.repo.path + "/dir/new.txt") == "new\n")
+            #expect(read(s.repo.path + "/gone.txt") == nil && FileManager.default.isExecutableFile(atPath: s.repo.path + "/run.sh"))
+        }
+        #expect(read(path + "/a.txt") == "mine\n" && s.asked.count == 1)
+    }
+
+    /// A move that stops, or a file saved meanwhile, leaves every version somewhere.
+    @Test func movingToTheHostLosesNothing() async throws {
+        let s = try await Setup(files: ["a.txt": "a\n", "b.txt": "b\n", "c.txt": "c\n"])
+        defer { s.end() }
+        s.answer { _ in [] }
+        let path = try await s.run().path
+        let state = RemoteChangesState(), context = s.context(state)
+
+        // Nothing was put back here: both sides still have it, and later syncs carry on.
+        try s.write("mine\n", "a.txt")
+        let version = try ChangeRetrieval.movableVersion("a.txt", root: s.repo)
+        struct Stopped: Error {}
+        await #expect(throws: Stopped.self) {
+            try await s.sync.keepOnHost(["a.txt": version], untracked: [], root: s.repo, host: s.host) { throw Stopped() }
+        }
+        _ = try await s.run()
+        #expect(read(path + "/a.txt") == "mine\n" && read(s.repo.path + "/a.txt") == "mine\n" && s.record.changes == nil)
+
+        // Saved again before it was put back: a conflict, with both versions kept.
+        try await s.sync.keepOnHost(["a.txt": version], untracked: [], root: s.repo, host: s.host) { try s.write("later\n", "a.txt") }
+        _ = try await s.run(.background)
+        _ = try await s.run(.background)
+        #expect(read(path + "/a.txt") == "mine\n" && read(s.repo.path + "/a.txt") == "later\n" && s.record.changes?.conflicts == 1)
+
+        // The host's own edit of the same file isn't mistaken for this one.
+        try s.write("there\n", "b.txt", at: path)
+        try s.write("here\n", "b.txt")
+        await state.moveToHost(try await changes(s, "b.txt"), context, sync: s.sync, host: s.host)
+        #expect(state.failure?.contains("also changed on Scratch") == true)
+        #expect(read(path + "/b.txt") == "there\n" && read(s.repo.path + "/b.txt") == "here\n")
+
+        // Staged, unsaved and secret files stay, and a secret isn't sent.
+        try s.write("staged\n", "c.txt")
+        try await s.git("add", "c.txt")
+        try s.write("more\n", "c.txt")
+        try s.write("K=1\n", ".env")
+        await state.moveToHost(try await changes(s, "c.txt", ".env"), context, sync: s.sync, host: s.host)
+        #expect(state.failure?.contains("2 files stayed here") == true)
+        #expect(read(s.repo.path + "/c.txt") == "more\n" && read(s.repo.path + "/.env") == "K=1\n" && read(path + "/.env") == nil)
+    }
+
+    @Test func movingHereAsksBeforeReplacingOrCopyingSecrets() async throws {
+        let s = try await Setup(files: ["a.txt": "a\n", "b.txt": "1\n2\n3\n"])
+        defer { s.end() }
+        s.answer { _ in [] }
+        let path = try await s.run().path
+        try s.write("there\n", "a.txt", at: path)
+        try s.write("there\n2\n3\n", "b.txt", at: path)
+        try s.write("K=1\n", ".env", at: path)
+        try s.write("here\n", "a.txt")
+        try s.write("1\n2\nhere\n", "b.txt")
+        let state = RemoteChangesState(), context = s.context(state)
+        await state.refresh(s.sync, root: s.repo, host: s.host) { [:] }
+
+        // All: the one that merges comes, the conflict stays.
+        await state.moveHere(Set(state.entries.map(\.path)), context)
+        #expect(read(s.repo.path + "/b.txt") == "there\n2\nhere\n" && read(s.repo.path + "/a.txt") == "here\n")
+        #expect(state.confirming == nil && state.failure?.contains("1 file stayed") == true && state.entries.map(\.path) == ["a.txt"])
+
+        await state.moveHere(["a.txt"], context)
+        #expect(read(s.repo.path + "/a.txt") == "here\n")
+        let conflict = try #require(state.confirming)
+        #expect(conflict.replaces)
+        await state.moveHere(["a.txt"], context, confirmed: conflict)
+        #expect(read(s.repo.path + "/a.txt") == "there\n" && state.entries.isEmpty)
+
+        await state.moveHere([".env"], context)
+        #expect(read(s.repo.path + "/.env") == nil)
+        let secret = try #require(state.confirming)
+        #expect(secret.isSecret && !secret.replaces)
+        await state.moveHere([".env"], context, confirmed: secret)
+        #expect(read(s.repo.path + "/.env") == "K=1\n" && read(path + "/.env") == "K=1\n")
+    }
+
     @Test func remoteChangesShowsTheProjectOpenedWhileCommitting() async throws {
         let s = try await Setup(files: ["a.txt": "a\n"])
         defer { s.end() }

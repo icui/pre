@@ -11,7 +11,7 @@ import Foundation
 /// Raise `version` with every other change to the wire or its meaning, optional fields included:
 /// a client works through a busy owner from another release when the versions match.
 public enum ServerProtocol {
-    public static let version = 32
+    public static let version = 33
     public static let serverVersion = "0.5.0-dev"
     /// Largest `upload` chunk, so every line stays under the owner's 4 MB limit.
     public static let maxChunk = 1024 * 1024
@@ -98,6 +98,12 @@ public struct ServerRequest: Codable, Equatable, Sendable {
         /// Move the workspace's synced folder to `folder` on the same disk, with everything in it.
         /// Refused while anything uses it (reply `syncedFolder`).
         case moveSyncedFolder(host: Identity<ExecutionHost>, folder: String)
+        /// Make files the client also has the host's own changes. `files` names the version both sides
+        /// have, as `HostFile.version` does. The version last agreed on becomes the last commit's, so
+        /// the client can go back to that without the next sync undoing the change here. Writes no
+        /// files, and changes nothing unless every file matches and could be retrieved again.
+        /// Refused with `folderHeld` as `syncFolder` is (reply `syncedFolder`).
+        case keepOnHost(host: Identity<ExecutionHost>, files: [String: String])
         /// Start a noninteractive task in a verified managed worktree. Unless it was just synced,
         /// the host captures its current state as the starting revision.
         case start(worktree: Worktree, task: RemoteTaskSpec)

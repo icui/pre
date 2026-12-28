@@ -99,9 +99,34 @@ public struct ChangeRetrieval: Sendable {
         }
     }
 
+    /// A folder for each `key`, with a file for each baseline.
     private static func ledger(_ key: String, _ baseline: String, in storage: URL) -> URL {
-        let digest = SHA256.hash(data: Data((key + "/" + baseline).utf8))
-        return storage.appendingPathComponent(digest.map { String(format: "%02x", $0) }.joined())
+        ledgers(key, in: storage).appendingPathComponent(digest(baseline))
+    }
+
+    private static func ledgers(_ key: String, in storage: URL) -> URL { storage.appendingPathComponent(digest(key)) }
+
+    private static func digest(_ text: String) -> String {
+        SHA256.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// Offer `paths` again although they were accepted before.
+    public static func forget(_ paths: Set<String>, key: String, storage: URL) throws {
+        let folder = ledgers(key, in: storage)
+        for file in (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [] {
+            let receipts = try load(file), kept = receipts.filter { !paths.contains($0.key) }
+            if kept.count < receipts.count { try JSONEncoder().encode(kept).write(to: file, options: .atomic) }
+        }
+    }
+
+    /// The file here as `HostFile.version` names it. Throws unless the host could send it back:
+    /// a text file up to 1 MB that doesn't look secret.
+    public static func movableVersion(_ path: String, root: URL) throws -> String {
+        let local = try read(path, root: root, approved: [])
+        if let local, GitBaselines.holdsPrivateKey(String(decoding: local.data, as: UTF8.self)) {
+            throw GitSnapshot.Failure.refused("\(path) contains a private key.")
+        }
+        return hostVersion(local?.data, executable: local?.executable ?? false)
     }
 
     /// `isPartial`: `result` holds only some of the changed files, so a missing one says nothing.

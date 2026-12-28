@@ -141,6 +141,39 @@ extension GitBaselines {
                                 head: target.head, branch: target.branch, in: path, git: git)
     }
 
+    /// `agreed`, except that `files` have the last commit's version. The folder and `agreed` must both
+    /// have exactly the versions `files` names, so what the folder has becomes the host's own change.
+    public static func keepingOnHost(_ files: [String: String], agreed: GitBaseline, at path: String, git: GitRunner) async throws -> GitBaseline {
+        func refuse(_ paths: [String], _ reason: String) -> GitBaselineError {
+            .refused(paths.sorted().prefix(3).joined(separator: ", ") + (paths.count > 3 ? " and \(paths.count - 3) more" : "") + " " + reason)
+        }
+        let state = try await folderState(at: path, git: git)
+        guard state.head == agreed.head else { throw GitBaselineError.refused("The commit checked out on the host changed.") }
+        let empty = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+        let head = agreed.head.map { $0.value + "^{tree}" } ?? empty
+        func changed(_ tree: String) async throws -> [String: FilePair] {
+            Dictionary(uniqueKeysWithValues: try await filePairs(from: head, to: tree, in: path, git: git).map { ($0.path, $0) })
+        }
+        func differing(_ pairs: [String: FilePair]) -> [String] {
+            files.filter { path, version in pairs[path].map { $0.modes[1] + " " + $0.hashes[1] } != version }.map(\.key)
+        }
+        let here = try await changed(state.working), last = try await changed(agreed.snapshot.value), staged = try await changed(agreed.index.value)
+        let moved = Set(differing(here) + differing(last))
+        guard moved.isEmpty else { throw refuse(Array(moved), "isn’t the same on the host. Sync, then try again.") }
+        let inIndex = files.keys.filter { staged[$0] != nil }
+        guard inIndex.isEmpty else { throw refuse(inIndex, "has staged changes. Unstage them first.") }
+
+        let entries = files.keys.compactMap { path in here[path].map { "\($0.modes[0]) \($0.hashes[0])\t\(path)" } }
+        let tree = try await overlay(entries, on: agreed.snapshot, in: path, git: git)
+        let kept = try await commit(index: git.text(["rev-parse", agreed.index.value + "^{tree}"], in: path), working: tree,
+                                    head: agreed.head, branch: agreed.branch, in: path, git: git)
+        let paths = Set(files.keys)
+        let back = try await changes(from: kept.snapshot.value, to: state.working, in: path, git: git, limitingTo: paths)
+        let stuck = paths.subtracting(back.files.keys)
+        guard stuck.isEmpty else { throw refuse(Array(stuck), "couldn’t be brought back from the host later.") }
+        return kept
+    }
+
     /// The commit's tree with `entries` ("mode hash\tpath", mode 0 to leave a path out) in place of its own.
     private static func overlay(_ entries: [String], on commit: CommitID, in path: String, git: GitRunner) async throws -> String {
         try await withScratch { scratch in
