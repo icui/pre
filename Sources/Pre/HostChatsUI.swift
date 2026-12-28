@@ -347,8 +347,12 @@ extension WorkspaceWindowModel: RemoteChatCoordinator {
         guard let folder = session.place?.folder, let root = syncedRoot else { return false }
         switch ChatFileLink.fromHost(url, folder: folder, root: root) {
         case nil: return false
-        case .elsewhere(let path):
-            presentRunError(title: "That File Is on \(host)", message: "\(path) is outside the synced copy, so there’s no copy of it on this Mac. Open a terminal on \(host) to read it.")
+        case .elsewhere(let path, let line):
+            guard let root = git?.root, let hostID = syncedHost(of: session, root: root) else {
+                presentRunError(title: "That File Is on \(host)", message: "This project no longer has a synced copy there, so Pre can’t read \(path). Open a terminal on \(host) to read it.")
+                return true
+            }
+            showHostFile(path, line: line, on: hostID, as: SmartEntry.RemoteDiff(host: hostID, path: path).entry)
         case .local(let link, let path):
             openHostFile(link, path: path, in: session, host: host)
         }
@@ -364,17 +368,33 @@ extension WorkspaceWindowModel: RemoteChatCoordinator {
 
     private func openHostFile(_ link: ChatFileLink, path: String, in session: ChatSession, host: String) {
         let isHere = FileManager.default.fileExists(atPath: link.fileURL.path)
-        guard let root = git?.root, let hostID = session.place?.host.hostID,
-              hostSync.hostsWithSyncedFolder(root: root).contains(where: { $0.id == hostID }) else {
+        guard let root = git?.root, let hostID = syncedHost(of: session, root: root) else {
             if isHere { return openFileLink(link) }
             return presentRunError(title: "\(path) Isn’t on This Mac", message: "It was in the synced copy on \(host), which this project no longer uses.")
         }
-        if isHere, !hostSync.record(root: root, host: hostID).mayDiffer(path, editedAt: session.hostChangeDate(of: path)) {
-            return openFileLink(link)
-        }
-        remoteChangesState.showFile(path, on: hostID, line: link.line)
+        guard isHere else { return showHostFile(path, line: link.line, on: hostID, as: SmartEntry.RemoteDiff(host: hostID, path: path).entry) }
         let url = FileNode.canonical(link.fileURL)
-        let entry = isHere ? SmartEntry.file(url, relativeTo: containingFolder(of: url)) : SmartEntry.RemoteDiff(host: hostID, path: path).entry
+        let entry = SmartEntry.file(url, relativeTo: containingFolder(of: url))
+        if hostSync.record(root: root, host: hostID).mayDiffer(path, editedAt: session.hostChangeDate(of: path)) {
+            return showHostFile(path, line: link.line, on: hostID, as: entry)
+        }
+        if (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true { return openFileLink(link) }
+        Task {
+            // Syncing never compares an ignored file, such as a build log.
+            if await hostSync.isIgnored(path, root: root) {
+                showHostFile(path, line: link.line, on: hostID, as: entry)
+            } else {
+                openFileLink(link)
+            }
+        }
+    }
+
+    private func syncedHost(of session: ChatSession, root: URL) -> UUID? {
+        session.place?.host.hostID.flatMap { id in hostSync.hostsWithSyncedFolder(root: root).contains { $0.id == id } ? id : nil }
+    }
+
+    private func showHostFile(_ path: String, line: Int?, on host: UUID, as entry: SmartEntry) {
+        remoteChangesState.showFile(path, on: host, line: line)
         fileModes[entry.id] = .hostFile
         openLink(entry)
     }

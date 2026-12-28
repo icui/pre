@@ -3,8 +3,8 @@ import PreHostClient
 import PreWorkspaceUI
 import SwiftUI
 
-/// A file as it is in a host's synced copy, read only: its text, its changes for the file here, or
-/// its preview. Contents stay in memory.
+/// A file as it is on a host, read only: its text, its changes for the file here, or its preview.
+/// One outside the synced copy, or not among its changes, is read by itself. Contents stay in memory.
 public struct HostFilePane<FileText: View, Preview: View, Diff: View>: View {
     private let ref: SmartEntry.RemoteDiff
     private let entryID: SmartEntry.ID
@@ -18,11 +18,21 @@ public struct HostFilePane<FileText: View, Preview: View, Diff: View>: View {
     private let preview: (String) -> Preview
     private let diff: (SplitDiffDocument) -> Diff
     @State private var loaded: Request?
+    /// Git ignores the file, so the host's list never says whether it's the same.
+    @State private var isIgnored = false
+    /// Raised by Refresh to read the file again.
+    @State private var readRequests = 0
 
     /// What the pane was last asked for; another host or another click on a link loads again.
     private struct Request: Hashable {
         let host: UUID
         let link: UUID?
+    }
+
+    private struct ReadKey: Hashable {
+        let request: Request
+        let count: Int
+        let isNeeded: Bool
     }
 
     private struct LoadKey: Hashable {
@@ -62,7 +72,18 @@ public struct HostFilePane<FileText: View, Preview: View, Diff: View>: View {
     private var omission: String? {
         isActive ? state.omitted.first { $0.path == ref.path }?.reason.label : nil
     }
-    private var isSame: Bool { isCurrent && !isListed && omission == nil && !state.isTruncated }
+    private var isSame: Bool { !ref.isOutside && isCurrent && !isListed && omission == nil && !state.isTruncated }
+    /// The list of changes doesn't have this file's text.
+    private var needsRead: Bool {
+        if ref.isOutside { return true }
+        guard mode != .hostChanges, isCurrent, !isListed else { return false }
+        return !isSame || (whenSame == nil ? openLocal == nil : isIgnored)
+    }
+    /// Also while the list is read again, so the text stays in place meanwhile.
+    private var showsRead: Bool {
+        needsRead || (mode != .hostChanges && !isCurrent && !isListed && read?.text != nil && (!isActive || state.problem == nil))
+    }
+    private var read: RemoteChangesState.FileRead? { state.fileRead(ref, root: context.root) }
 
     public var body: some View {
         if let host {
@@ -73,6 +94,7 @@ public struct HostFilePane<FileText: View, Preview: View, Diff: View>: View {
                 content(host).frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             .task(id: key) {
+                guard !ref.isOutside else { return }
                 // Another host's file may be open too; a sync here doesn't take the list away from it.
                 guard loaded != key.request || isActive else { return }
                 loaded = key.request
@@ -84,7 +106,22 @@ public struct HostFilePane<FileText: View, Preview: View, Diff: View>: View {
             }
             // Working Changes may be closed, so compare again here on opening and after local edits.
             .task(id: context.localRevision) { if isActive { await state.compare(context.drafts()) } }
-            .onChange(of: isSame, initial: true) { if isSame { whenSame?() } }
+            .task(id: isSame) {
+                guard isSame, let whenSame else { return }
+                let ignored = await sync.isIgnored(ref.path, root: context.root)
+                guard !Task.isCancelled else { return }
+                isIgnored = ignored
+                if !ignored {
+                    state.forgetRead(ref, root: context.root)
+                    whenSame()
+                }
+            }
+            .task(id: ReadKey(request: request, count: readRequests, isNeeded: needsRead)) {
+                guard needsRead else { return }
+                await state.readFile(ref, sync: sync, root: context.root, host: host, drafts: context.drafts)
+                // Only a file known to be the same is shown from here; a failed read says why instead.
+                if !Task.isCancelled, isSame, isIgnored, read?.matchesLocal == true { whenSame?() }
+            }
             .modifier(MoveHereQuestion(state: state, context: context, hostName: host.name, pane: entryID))
         } else {
             ContentUnavailableView("Remote Version Unavailable", systemImage: "server.rack",
@@ -97,20 +134,25 @@ public struct HostFilePane<FileText: View, Preview: View, Diff: View>: View {
         await state.refresh(sync, root: context.root, host: host, drafts: context.drafts, refreshKey: key, force: force)
     }
 
+    private func refresh(_ host: ExecutionHostProfile) {
+        // A file inside is read again once the list has been.
+        if ref.isOutside { readRequests += 1 } else { Task { await load(host, key: nil, force: true) } }
+    }
+
     private func header(_ host: ExecutionHostProfile) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
                 Label("\(host.name) · Read Only", systemImage: "server.rack").lineLimit(1)
                 Spacer(minLength: 8)
-                if state.isRefreshing { ProgressView().controlSize(.small) }
+                if ref.isOutside ? read?.isLoading == true : state.isRefreshing || (needsRead && read?.isLoading == true) { ProgressView().controlSize(.small) }
                 if isListed {
                     Button("Move Here") { Task { await state.moveHere([ref.path], context, pane: entryID) } }
                         .disabled(state.isApplying || !isCurrent)
                         .help("Bring \(host.name)’s changes into your local file")
                 }
-                Button("Refresh", systemImage: "arrow.clockwise") { Task { await load(host, key: nil, force: true) } }
+                Button("Refresh", systemImage: "arrow.clockwise") { refresh(host) }
                     .labelStyle(.iconOnly)
-                    .disabled(state.isRefreshing || state.isApplying)
+                    .disabled(ref.isOutside ? read?.isLoading == true : state.isRefreshing || state.isApplying)
                     .help("Check \(host.name) again")
             }
             .buttonStyle(.borderless)
@@ -119,7 +161,8 @@ public struct HostFilePane<FileText: View, Preview: View, Diff: View>: View {
                 if let caution = item.caution { Text(caution).foregroundStyle(.orange) }
                 if mode == .hostChanges, let change = item.modeChange { Text(change) }
             }
-            if isActive, let failure = state.failure { Text(failure).foregroundStyle(.orange) }
+            if showsRead, read?.isTruncated == true { Text("Showing the first 1 MB.").foregroundStyle(.secondary) }
+            if isActive, !ref.isOutside, let failure = state.failure { Text(failure).foregroundStyle(.orange) }
         }
         .font(.callout)
         .padding(.horizontal, 10)
@@ -128,7 +171,9 @@ public struct HostFilePane<FileText: View, Preview: View, Diff: View>: View {
     }
 
     @ViewBuilder private func content(_ host: ExecutionHostProfile) -> some View {
-        if isListed, let file = state.file(ref.path) {
+        if showsRead {
+            readContent(host)
+        } else if isListed, let file = state.file(ref.path) {
             if mode == .hostChanges {
                 if let item = state.items[ref.path] {
                     ChangeDiffDocument(change: item.change, content: diff)
@@ -136,17 +181,13 @@ public struct HostFilePane<FileText: View, Preview: View, Diff: View>: View {
                     Text("Nothing new for your file here.")
                 }
             } else if let data = file.after {
-                let contents = String(decoding: data, as: UTF8.self)
-                if mode == .hostPreview {
-                    preview(contents)
-                } else {
-                    text(contents, shown)
-                }
+                textContent(String(decoding: data, as: UTF8.self))
             } else {
                 ContentUnavailableView("Deleted on \(host.name)", systemImage: "trash")
             }
         } else if let omission {
-            ContentUnavailableView("Can’t Show This Version", systemImage: "eye.slash", description: Text("\(omission)."))
+            ContentUnavailableView("Can’t Show These Changes", systemImage: "eye.slash",
+                                   description: Text("\(omission). Choose Remote File above to read it."))
         } else if isActive, !state.isRefreshing, let problem = state.problem {
             ContentUnavailableView {
                 Label("Can’t Get the File from \(host.name)", systemImage: "exclamationmark.triangle")
@@ -155,18 +196,22 @@ public struct HostFilePane<FileText: View, Preview: View, Diff: View>: View {
             } actions: {
                 Button("Try Again") { Task { await load(host, key: nil, force: true) } }
             }
+        } else if isSame, whenSame != nil, !isIgnored {
+            // About to show the file here instead.
+            ProgressView()
         } else if isSame {
             ContentUnavailableView {
                 Label("No Remote Changes to Show", systemImage: "checkmark.circle")
             } description: {
-                Text(openLocal == nil ? "This file isn’t among the changes on \(host.name). Open a terminal there to read it."
+                Text(isIgnored ? "Git ignores this file, so Pre doesn’t compare it. Choose Remote File above to read it."
+                     : openLocal == nil ? "This file isn’t among the changes on \(host.name). Choose Remote File above to read it."
                      : "\(host.name) has nothing new for your local file.")
             } actions: {
                 if let openLocal { Button("Open Local File", action: openLocal) }
             }
         } else if isCurrent, !isListed {
-            ContentUnavailableView("Can’t Show This Version", systemImage: "eye.slash",
-                                   description: Text("\(host.name) has too many changed files to list this one."))
+            ContentUnavailableView("Can’t Show These Changes", systemImage: "eye.slash",
+                                   description: Text("\(host.name) has too many changed files to list this one. Choose Remote File above to read it."))
         } else if loaded == request, !isActive, !state.isRefreshing {
             ContentUnavailableView {
                 Label("Showing Another Host’s Files", systemImage: "server.rack")
@@ -175,6 +220,30 @@ public struct HostFilePane<FileText: View, Preview: View, Diff: View>: View {
             }
         } else {
             ProgressView()
+        }
+    }
+
+    @ViewBuilder private func readContent(_ host: ExecutionHostProfile) -> some View {
+        if let contents = read?.text {
+            textContent(contents)
+        } else if let problem = read?.problem, read?.isLoading != true {
+            ContentUnavailableView {
+                Label("Can’t Show the File on \(host.name)", systemImage: "exclamationmark.triangle")
+            } description: {
+                Text(problem)
+            } actions: {
+                Button("Try Again") { readRequests += 1 }
+            }
+        } else {
+            ProgressView()
+        }
+    }
+
+    @ViewBuilder private func textContent(_ contents: String) -> some View {
+        if mode == .hostPreview {
+            preview(contents)
+        } else {
+            text(contents, shown)
         }
     }
 }
@@ -265,8 +334,8 @@ public struct FileModeMenuItems: View {
 }
 
 public extension FileViewMode {
-    /// The views of a host's version.
-    static func hostModes(canPreview: Bool) -> [FileViewMode] {
-        [.hostFile, .hostChanges] + (canPreview ? [.hostPreview] : [])
+    /// The views of a host's version. A file outside the synced copy has no changes to show.
+    static func hostModes(canPreview: Bool, isOutside: Bool = false) -> [FileViewMode] {
+        [.hostFile] + (isOutside ? [] : [.hostChanges]) + (canPreview ? [.hostPreview] : [])
     }
 }

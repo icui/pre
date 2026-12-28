@@ -35,7 +35,7 @@ extension IPadModel {
 
     /// The host version a file or remote diff entry shows, or nil while it shows the one here.
     func hostFile(shownBy entry: SmartEntry) -> (ref: SmartEntry.RemoteDiff, mode: FileViewMode)? {
-        if let ref = SmartEntry.RemoteDiff(entry.id) { return (ref, hostModes[entry.id] ?? .hostChanges) }
+        if let ref = SmartEntry.RemoteDiff(entry.id) { return (ref, hostModes[entry.id] ?? ref.defaultMode) }
         guard let mode = hostModes[entry.id], let path = syncedPath(of: entry),
               let shown = remoteChanges.shownFiles[path] else { return nil }
         return (SmartEntry.RemoteDiff(host: shown.host, path: path), mode)
@@ -57,11 +57,11 @@ struct IPadHostFileView: View {
     let sync: HostSync
 
     var body: some View {
-        let url = repo.root.appending(path: ref.path, directoryHint: .notDirectory)
+        let url = ref.url(in: repo.root)
         let prefersSplit = model.settings.string(for: .editorDiffLayout) != "unified"
         HostFilePane(ref, entryID: entry.id, mode: mode, state: model.remoteChanges, sync: sync,
                      context: model.remoteChangesContext(repo), whenSame: entry.kind == .file ? { showLocal(url) } : nil,
-                     openLocal: FileManager.default.fileExists(atPath: url.path) ? { model.openFileLink(ChatFileLink(fileURL: url, line: nil)) } : nil) { text, shown in
+                     openLocal: !ref.isOutside && FileManager.default.fileExists(atPath: url.path) ? { model.openFileLink(ChatFileLink(fileURL: url, line: nil)) } : nil) { text, shown in
             let range = shown?.line.map { line in
                 let text = text as NSString
                 return LineIndex(text).contentRange(forLine: line, in: text)

@@ -35,7 +35,7 @@ extension WorkspaceWindowModel {
 
     /// The host version a file or remote diff entry shows, or nil while it shows the one here.
     func hostFile(shownBy entry: SmartEntry) -> (ref: SmartEntry.RemoteDiff, mode: FileViewMode)? {
-        if let ref = SmartEntry.RemoteDiff(entry.id) { return (ref, fileModes[entry.id] ?? .hostChanges) }
+        if let ref = SmartEntry.RemoteDiff(entry.id) { return (ref, fileModes[entry.id] ?? ref.defaultMode) }
         guard let mode = fileModes[entry.id], mode.isHostView, let path = syncedPath(of: entry),
               let shown = remoteChangesState.shownFiles[path] else { return nil }
         return (SmartEntry.RemoteDiff(host: shown.host, path: path), mode)
@@ -51,14 +51,15 @@ struct HostFileView: View {
     @ObservedObject var window: WorkspaceWindowModel
 
     var body: some View {
-        let url = repo.root.appending(path: ref.path, directoryHint: .notDirectory)
+        let url = ref.url(in: repo.root)
         HostFilePane(ref, entryID: entry.id, mode: mode, state: window.remoteChangesState, sync: window.hostSync,
                      context: window.remoteChangesContext(repo), whenSame: entry.kind == .file ? { showLocal(url) } : nil,
-                     openLocal: FileManager.default.fileExists(atPath: url.path) ? { window.openFileLink(ChatFileLink(fileURL: url, line: nil)) } : nil) { text, shown in
+                     openLocal: !ref.isOutside && FileManager.default.fileExists(atPath: url.path) ? { window.openFileLink(ChatFileLink(fileURL: url, line: nil)) } : nil) { text, shown in
             HostTextPane(text: text, url: url, shown: shown, entryID: entry.id, window: window)
         } preview: { text in
             FilePreviewRegistry.shared.renderer(for: url, presentation: .pane).makeView(
-                source: FilePreviewSource(url: url, contentType: FilePreviewCatalog.contentType(for: url), liveText: text, revision: text.hashValue),
+                source: FilePreviewSource(url: url, contentType: FilePreviewCatalog.contentType(for: url), liveText: text, revision: text.hashValue,
+                                          isRemote: true, baseURL: ref.isOutside ? nil : url.deletingLastPathComponent()),
                 context: FilePreviewContext(presentation: .pane, window: window, deferNativeView: false, entryID: entry.id)
             )
         } diff: {

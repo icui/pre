@@ -55,9 +55,13 @@ extension WorkspaceWindowModel {
         return changeAttachment(change, title: title)
     }
 
-    /// What a host changed in a file, as the open pane last loaded it.
+    /// What a host changed in a file, or the text of one it didn't, as the open pane last loaded it.
     func hostFileChatContext(_ ref: SmartEntry.RemoteDiff, title: String) -> ChatAttachment {
         guard let change = remoteChangesState.cachedChange(for: ref) else {
+            if let root = git?.root, let text = remoteChangesState.readText(of: ref, root: root) {
+                let host = ExecutionHostsModel.shared.list.hosts.first { $0.id == ref.host }?.name ?? "the host"
+                return ChatAttachment(kind: .changes, title: title, text: ChatAttachment.bounded("File on \(host): \(ref.path)\n\n\(text)"), path: ref.path)
+            }
             return ChatAttachment(kind: .changes, title: title, text: "Remote diff for \(ref.path) is unavailable.", path: ref.path)
         }
         return changeAttachment(change, title: title)

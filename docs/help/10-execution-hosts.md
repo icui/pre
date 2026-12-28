@@ -1,6 +1,6 @@
 # Execution hosts
 
-An execution host is a Mac or Linux computer you reach over SSH where Pre can run work. Your files stay on this Mac; Pre never browses or edits the host's files. **Settings → Hosts** is where you add, connect, disconnect and remove hosts. Each workspace picks where its tasks, terminals and new chats run with the [location button](04-terminal-and-tasks.md#choose-where-work-runs) in its title bar. Hosts belong to this Mac, so they work with no folder open.
+An execution host is a Mac or Linux computer you reach over SSH where Pre can run work. Your files stay on this Mac. Outside the synced copy, Pre never edits or browses the host's files; it only reads [a file you open](05-git.md#local-and-remote-versions) from a link. **Settings → Hosts** is where you add, connect, disconnect and remove hosts. Each workspace picks where its tasks, terminals and new chats run with the [location button](04-terminal-and-tasks.md#choose-where-work-runs) in its title bar. Hosts belong to this Mac, so they work with no folder open.
 
 ## Add a host
 

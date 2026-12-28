@@ -940,8 +940,10 @@ private struct PaneHeader: View {
     @ViewBuilder private func fileModes(_ style: FileVersionPicker.Style) -> some View {
         if let entry, model.showsPaneHeaderItem(.fileModes) {
             if let ref = SmartEntry.RemoteDiff(entry.id) {
-                plainModes(FileViewMode.hostModes(canPreview: model.canPreviewText(URL(filePath: ref.path))), style,
-                           Binding(get: { model.hostModes[entry.id] ?? .hostChanges }, set: { model.hostModes[entry.id] = $0 }))
+                let modes = FileViewMode.hostModes(canPreview: model.canPreviewText(URL(filePath: ref.path)), isOutside: ref.isOutside)
+                if modes.count > 1 {
+                    plainModes(modes, style, Binding(get: { model.hostModes[entry.id] ?? ref.defaultMode }, set: { model.hostModes[entry.id] = $0 }))
+                }
             } else if entry.kind == .file, let url = entry.url {
                 let modes: [FileViewMode] = model.canPreview(url) ? [.file, .preview] : [.file]
                 let selection = Binding<FileViewMode>(

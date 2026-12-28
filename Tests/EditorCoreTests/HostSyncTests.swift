@@ -737,6 +737,42 @@ import Testing
         #expect(!isCurrent() && differing("later.txt") == s.host.id)
     }
 
+    /// Files the list of changes leaves out: ignored, unchanged, or outside the synced folder.
+    @Test func hostFilesReadByThemselves() async throws {
+        let s = try await Setup(files: ["a.txt": "a\n", ".gitignore": "*.log\n"])
+        defer { s.end() }
+        s.answer { _ in [] }
+        let path = try await s.run().path
+        try s.write("host log\n", "build.log", at: path)
+        try s.write("local log\n", "build.log")
+        try s.write("notes\n", "notes.txt", at: s.home)
+        let state = RemoteChangesState()
+        func read(_ file: String) async -> RemoteChangesState.FileRead? {
+            // Through its entry's ID, as panes and restored windows do.
+            guard let ref = SmartEntry.RemoteDiff(SmartEntry.RemoteDiff(host: s.host.id, path: file).entry.id) else { return nil }
+            await state.readFile(ref, sync: s.sync, root: s.repo, host: s.host) { [:] }
+            return state.fileRead(ref, root: s.repo)
+        }
+        #expect(await s.sync.isIgnored("build.log", root: s.repo))
+        #expect(await s.sync.isIgnored("a.txt", root: s.repo) == false)
+        #expect(await read("build.log") == .init(text: "host log\n"))
+        #expect(state.differingHost(for: "build.log", sync: s.sync, root: s.repo, chosenHost: nil)?.id == s.host.id)
+        #expect(await read("a.txt") == .init(text: "a\n", matchesLocal: true))
+        #expect(await read("~/notes.txt") == .init(text: "notes\n"))
+        #expect(await read(s.home + "/notes.txt") == .init(text: "notes\n"))
+        // Equal beginnings say nothing about the rest, nor does a read that failed.
+        let long = String(repeating: "x", count: ServerProtocol.maxFileRead)
+        try s.write(long + "host", "long.log", at: path)
+        try s.write(long + "here", "long.log")
+        let partial = await read("long.log")
+        #expect(partial?.isTruncated == true && partial?.matchesLocal == false)
+        try s.write("here\n", "gone.txt")
+        #expect(await read("gone.txt")?.matchesLocal == false)
+        #expect(await read("gone.txt")?.problem?.contains("no file at gone.txt") == true)
+        try s.write("a\0b", "a.txt", at: path)
+        #expect(await read("a.txt")?.problem == "It isn’t a text file.")
+    }
+
     @Test func remoteChangesProtectStagingDuringRetrieval() async throws {
         let s = try await Setup(files: ["a.txt": "original\n", "other.txt": "other\n"])
         defer { s.end() }

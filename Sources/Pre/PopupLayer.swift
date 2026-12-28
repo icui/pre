@@ -194,13 +194,14 @@ struct EntryCardContent: View {
                         DiffOutlineButton(controller: outline)
                     }
                 } else if let entry, let ref = SmartEntry.RemoteDiff(entry.id) {
-                    let mode = window.fileModes[entry.id] ?? .hostChanges
+                    let mode = window.fileModes[entry.id] ?? ref.defaultMode
+                    let modes = FileViewMode.hostModes(canPreview: FilePreviewCatalog.builtIn.canPreviewTextFile(URL(filePath: ref.path)), isOutside: ref.isOutside)
                     if mode == .hostChanges, window.showsPaneHeaderItem(.diffOutline) {
                         DiffOutlineButton(controller: window.diffOutlineController(for: entry.id, isPopup: isPopup))
                     }
-                    if window.showsPaneHeaderItem(.fileModes) {
+                    if modes.count > 1, window.showsPaneHeaderItem(.fileModes) {
                         FileModePicker(
-                            modes: FileViewMode.hostModes(canPreview: FilePreviewCatalog.builtIn.canPreviewTextFile(URL(filePath: ref.path))),
+                            modes: modes,
                             selection: Binding(get: { mode }, set: { window.fileModes[entry.id] = $0 })
                         ).fixedSize()
                     }

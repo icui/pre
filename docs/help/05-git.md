@@ -208,7 +208,12 @@ When a file is different on a host, the view buttons in its pane header end in *
 - **Move Here** merges the host's changes into your local file. The refresh button checks the host again.
 - **Local** goes back to your file. Pre switches to it by itself once the versions no longer differ.
 
-A file link in a [chat on a host](08-chats.md#chat-on-a-host) opens the remote version, at the linked line, when the file may differ. Pre can show text files up to 1 MB that changed on the host since the last sync. Read others in a terminal there.
+A file link in a [chat on a host](08-chats.md#chat-on-a-host) opens the remote version, at the linked line, when the file may differ. That includes files that aren't here:
+
+- **In the synced copy**, such as a new file or a build log that Git ignores.
+- **Anywhere else on the host** that your account there can read, such as `/var/log/app.log` or `~/notes.txt`. These have no local version, so there is no **Changes** view or **Move Here**.
+
+Pre reads such a file when you open it and when you click refresh, keeps the text in memory only, and shows the first 1 MB of a larger one. It can't show folders or files that aren't text.
 
 ### Move changes between here and the host
 

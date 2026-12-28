@@ -411,6 +411,20 @@ public final class ServerOwner {
             let skills = try await chats.agentSkills(provider: provider, executable: executable, profile: resolved,
                                                      folder: folder, environment: environment)
             return .agentSkills(data: try skills.map { try JSONEncoder().encode($0.map(HostSkill.init)) })
+        case .readFile(let requested):
+            let path: String
+            if requested.hasPrefix("/") {
+                path = requested
+            } else if requested.hasPrefix("~/") {
+                path = store.home + requested.dropFirst()
+            } else {
+                guard let folder = try await store.syncedFolder(host: Identity<ExecutionHost>(), in: workspace)?.path else {
+                    throw ServerFailure.invalidRequest(message: "There’s no synced copy on the host.")
+                }
+                path = folder + "/" + requested
+            }
+            let file = try await Task.detached { try HostFileReader.read(path, name: requested) }.value
+            return .file(data: file.data, isTruncated: file.isTruncated)
         case .removeWorktree(let id, let discardingChanges):
             try await store.remove(id, discardingChanges: discardingChanges, in: workspace)
             forgetCheckout(id)
@@ -504,7 +518,7 @@ public final class ServerOwner {
             chats.close(session: session, in: workspace)
             return .ok
         case .beginClone, .haves, .checkFolder, .importSnapshot, .syncedFolder, .syncFolder, .moveSyncedFolder, .keepOnHost, .start,
-             .startTerminal, .startChat, .agentModels, .agentUsage, .agentSkills, .worktrees, .reviewWorktree, .listChanges, .chatChanges, .removeWorktree:
+             .startTerminal, .startChat, .agentModels, .agentUsage, .agentSkills, .worktrees, .reviewWorktree, .listChanges, .chatChanges, .readFile, .removeWorktree:
             throw ServerFailure.invalidRequest(message: "not a synchronous operation")
         case .runs:
             return .runs(list: runs.values.filter { $0.worktree.workspace == workspace }
@@ -994,7 +1008,7 @@ extension ServerRequest.Operation {
     var isAsyncOperation: Bool {
         switch self {
         case .beginClone, .haves, .checkFolder, .importSnapshot, .syncedFolder, .syncFolder, .moveSyncedFolder, .keepOnHost, .start, .startChat, .startTerminal,
-             .agentModels, .agentUsage, .agentSkills, .worktrees, .reviewWorktree, .listChanges, .chatChanges, .removeWorktree: true
+             .agentModels, .agentUsage, .agentSkills, .worktrees, .reviewWorktree, .listChanges, .chatChanges, .readFile, .removeWorktree: true
         default: false
         }
     }

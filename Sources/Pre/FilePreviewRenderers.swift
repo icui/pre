@@ -352,7 +352,10 @@ private struct MarkdownPreviewContent: View {
             return .handled
         }
         // Resolve relative workspace/file links directly inside Pre.
-        let baseDir = source.url.deletingLastPathComponent()
+        guard let baseDir = source.baseURL else {
+            context.window.presentRunError(title: "That File Is on the Host", message: "Pre can’t open file links in a preview of a file outside the synced copy.")
+            return .handled
+        }
         let target: URL
         if url.isFileURL {
             target = url
@@ -404,7 +407,7 @@ private struct MarkdownPreviewContent: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(.quaternary, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
         case let .image(alt, src):
-            MarkdownLocalImageView(alt: alt, source: src, baseURL: source.url.deletingLastPathComponent(), scale: scale)
+            MarkdownLocalImageView(alt: alt, source: src, baseURL: source.baseURL, scale: scale)
                 .id(AnyHashable(MarkdownFindTarget.block(index)))
         }
     }
@@ -515,22 +518,22 @@ private struct MarkdownPreviewContent: View {
 private struct MarkdownLocalImageView: View {
     let alt: String
     let source: String
-    let baseURL: URL
+    let baseURL: URL?
     var scale: Double = 1
 
     private final class Loader: ObservableObject {
         @Published var image: NSImage?
         @Published var loadedKey: String = ""
 
-        init(baseURL: URL, source: String) {
+        init(baseURL: URL?, source: String) {
             load(baseURL: baseURL, source: source)
         }
 
-        func load(baseURL: URL, source: String) {
-            let key = "\(baseURL.path)|\(source)"
+        func load(baseURL: URL?, source: String) {
+            let key = "\(baseURL?.path ?? "")|\(source)"
             guard loadedKey != key else { return }
             loadedKey = key
-            if source.hasPrefix("http://") || source.hasPrefix("https://") {
+            guard let baseURL, !source.hasPrefix("http://"), !source.hasPrefix("https://") else {
                 image = nil
                 return
             }
@@ -546,7 +549,7 @@ private struct MarkdownLocalImageView: View {
 
     @StateObject private var loader: Loader
 
-    init(alt: String, source: String, baseURL: URL, scale: Double = 1) {
+    init(alt: String, source: String, baseURL: URL?, scale: Double = 1) {
         self.alt = alt
         self.source = source
         self.baseURL = baseURL
@@ -626,7 +629,7 @@ private struct SVGPreviewView: View {
                     let wrapped = Self.wrapSVG(svgMarkup, zoom: zoom)
                     PreviewWebView(
                         html: wrapped,
-                        baseURL: source.url.deletingLastPathComponent(),
+                        baseURL: source.baseURL,
                         revision: source.revision,
                         zoom: zoom,
                         isTransparent: true
@@ -723,7 +726,7 @@ private struct HTMLPreviewView: View {
                 let html = source.liveText ?? loadDiskText(source.url) ?? ""
                 PreviewWebView(
                     html: html,
-                    baseURL: source.url.deletingLastPathComponent(),
+                    baseURL: source.baseURL,
                     revision: source.revision &+ state.reloadToken,
                     zoom: 1.0,
                     pageZoom: context.presentation == .pane
@@ -746,10 +749,12 @@ private struct HTMLPreviewView: View {
 
                     PreviewZoomControls(store: zooms, url: source.url, initial: .actualSize)
 
-                    Button("Open in Browser") {
-                        NSWorkspace.shared.open(source.url)
+                    if !source.isRemote {
+                        Button("Open in Browser") {
+                            NSWorkspace.shared.open(source.url)
+                        }
+                        .buttonStyle(.link)
                     }
-                    .buttonStyle(.link)
                 }
             }
         }
@@ -759,7 +764,7 @@ private struct HTMLPreviewView: View {
 /// Shared `WKWebView` host for HTML and SVG previews.
 private struct PreviewWebView: NSViewRepresentable {
     let html: String
-    let baseURL: URL
+    let baseURL: URL?
     let revision: Int
     let zoom: Double
     /// WebKit page zoom (HTML previews); the page keeps its scroll position and isn't reloaded.
@@ -780,7 +785,7 @@ private struct PreviewWebView: NSViewRepresentable {
 
     func updateNSView(_ webView: WKWebView, context: Context) {
         if webView.pageZoom != pageZoom { webView.pageZoom = pageZoom }
-        let key = "\(baseURL.path)|\(revision)|\(zoom)|\(html.hashValue)"
+        let key = "\(baseURL?.path ?? "")|\(revision)|\(zoom)|\(html.hashValue)"
         guard context.coordinator.lastKey != key else { return }
         context.coordinator.lastKey = key
         webView.loadHTMLString(html, baseURL: baseURL)

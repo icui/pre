@@ -2,7 +2,7 @@ import Foundation
 
 /// Newline-delimited JSON over the owner socket (and the bridge's standard input and output).
 /// The operation set is closed: run management and Git snapshot exchange for this session's
-/// workspace. There is no file read, write or listing.
+/// workspace, and reading one file a person opens. There is no file write or listing.
 ///
 /// `status`, `retire` and `stopAll` (with `OwnerStatus` and `ActivationReport`) are the bootstrap
 /// subset: every release must keep their wire shape unchanged, because a new bridge uses them to
@@ -11,10 +11,12 @@ import Foundation
 /// Raise `version` with every other change to the wire or its meaning, optional fields included:
 /// a client works through a busy owner from another release when the versions match.
 public enum ServerProtocol {
-    public static let version = 33
+    public static let version = 34
     public static let serverVersion = "0.5.0-dev"
     /// Largest `upload` chunk, so every line stays under the owner's 4 MB limit.
     public static let maxChunk = 1024 * 1024
+    /// The most of one file `readFile` returns.
+    public static let maxFileRead = 1024 * 1024
     /// Largest `input` a client sends in one request.
     public static let maxInput = 64 * 1024
     /// How often a greeted client sends `ping`.
@@ -164,6 +166,10 @@ public struct ServerRequest: Codable, Equatable, Sendable {
         case listChanges(worktree: String)
         /// What changed between a finished chat turn's start and its end. Waits for its result to be saved.
         case chatChanges(worktree: String, run: ProcessRunID, after: WorktreeChanges.Cursor? = nil)
+        /// Read the start of one regular file the account can read, anywhere on the host, because a
+        /// person opened it: `/…`, `~/…`, or a path in this workspace's synced folder. Never reachable
+        /// by an agent: its plan connection doesn't greet.
+        case readFile(path: String)
         /// Delete a worktree and its files. Refused while it's in use and, unless
         /// `discardingChanges`, when it holds anything worth keeping (`worktreeHasWork`).
         case removeWorktree(worktree: String, discardingChanges: Bool)
@@ -415,6 +421,8 @@ public enum ServerMessage: Codable, Equatable, Sendable {
         case worktrees(list: [ManagedWorktreeStatus])
         case worktreeChanges(WorktreeChanges)
         case changeList(HostChangeList)
+        /// Up to `ServerProtocol.maxFileRead` bytes. `isTruncated` when the file has more.
+        case file(data: Data, isTruncated: Bool)
         case ok
         case failure(reason: ServerFailure)
     }

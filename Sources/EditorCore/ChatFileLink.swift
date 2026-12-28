@@ -62,8 +62,8 @@ public struct ChatFileLink: Equatable, Sendable {
     public enum FromHost: Equatable, Sendable {
         /// The local copy of a file in the synced folder, and its path in there.
         case local(ChatFileLink, path: String)
-        /// A path outside the synced folder, which means nothing here.
-        case elsewhere(String)
+        /// A path outside the synced folder, `/…` or `~/…`, which means nothing here.
+        case elsewhere(String, line: Int?)
     }
 
     /// `folder` is the synced folder's path on the host and `root` the local folder it follows.
@@ -73,7 +73,9 @@ public struct ChatFileLink: Equatable, Sendable {
         guard let there = ChatFileLink(url, root: URL(fileURLWithPath: folder, isDirectory: true), home: nil) else { return nil }
         let path = there.fileURL.path
         let base = URL(fileURLWithPath: folder, isDirectory: true).standardizedFileURL.path
-        guard path == base || path.hasPrefix(base + "/") else { return .elsewhere(path) }
+        guard path == base || path.hasPrefix(base + "/") else {
+            return .elsewhere(path.hasPrefix("/~/") ? String(path.dropFirst()) : path, line: there.line)
+        }
         let relative = String(path.dropFirst(base.count + 1))
         return .local(ChatFileLink(fileURL: relative.isEmpty ? root : root.appendingPathComponent(relative).standardizedFileURL,
                                    line: there.line, column: there.column), path: relative)

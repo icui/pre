@@ -178,6 +178,9 @@ struct ChatSessionsTests {
         for outside in ["/etc/hosts", "~/notes.txt", "../other/a.txt", "/home/me/synced/app-2/a.txt", "/home/me/synced/app/../../x", "/Users/me/app/a.txt"] {
             #expect(try local(outside) == nil, "\(outside)")
         }
+        func outside(_ link: String) throws -> ChatFileLink.FromHost? { ChatFileLink.fromHost(try #require(URL(string: link)), folder: folder, root: root) }
+        #expect(try outside("/var/log/app.log:12") == .elsewhere("/var/log/app.log", line: 12))
+        #expect(try outside("~/notes.txt#L3") == .elsewhere("~/notes.txt", line: 3))
     }
 
     @Test func fixtureStreamStopsWhenCancelled() async {

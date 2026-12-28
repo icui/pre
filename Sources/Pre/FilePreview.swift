@@ -20,6 +20,10 @@ struct FilePreviewSource: Equatable {
     let liveText: String?
     /// Monotonic token bumped when the underlying buffer or file on disk changes.
     let revision: Int
+    /// The text is a host's version, so `url` isn't the file being shown.
+    var isRemote = false
+    /// Where relative links and images lead, or nil when those files are only on a host.
+    var baseURL: URL?
 }
 
 /// Host context passed to every `FilePreviewRenderer`.
@@ -255,7 +259,8 @@ struct FilePreviewHostView: View {
             url: canonical,
             contentType: contentType,
             liveText: liveText,
-            revision: observer.revision
+            revision: observer.revision,
+            baseURL: canonical.deletingLastPathComponent()
         )
         let context = FilePreviewContext(
             presentation: presentation,

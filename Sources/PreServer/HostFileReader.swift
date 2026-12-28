@@ -1,0 +1,50 @@
+#if canImport(Darwin)
+import Darwin
+#elseif canImport(Glibc)
+import Glibc
+#elseif canImport(Musl)
+import Musl
+#endif
+import Foundation
+import PreExecution
+
+/// Reads a file a person opened from their device.
+enum HostFileReader {
+    /// The first `limit` bytes of the regular file at `path`, following links. `name` is how the
+    /// person knows it.
+    static func read(_ path: String, name: String, limit: Int = ServerProtocol.maxFileRead) throws -> (data: Data, isTruncated: Bool) {
+        func refuse(_ message: String) -> ServerFailure { .invalidRequest(message: message) }
+        guard path.hasPrefix("/"), !path.utf8.contains(0) else { throw refuse("\(name) isn’t a full path.") }
+        // Not blocking, so a named pipe can't hold this up before its kind is known.
+        let fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC)
+        guard fd >= 0 else {
+            switch errno {
+            case ENOENT, ENOTDIR: throw refuse("There’s no file at \(name) on the host.")
+            case EACCES, EPERM: throw refuse("Your account on the host can’t read \(name).")
+            default: throw refuse("Can’t read \(name): \(String(cString: strerror(errno)))")
+            }
+        }
+        defer { close(fd) }
+        var info = stat()
+        guard fstat(fd, &info) == 0 else { throw refuse("Can’t read \(name): \(String(cString: strerror(errno)))") }
+        guard info.st_mode & S_IFMT == S_IFREG else {
+            throw refuse(info.st_mode & S_IFMT == S_IFDIR ? "\(name) is a folder." : "\(name) isn’t a regular file.")
+        }
+        // Read until the end instead of trusting the size: a log may be growing, and files in /proc say 0.
+        var data = Data(), chunk = [UInt8](repeating: 0, count: 64 * 1024)
+        while data.count <= limit {
+            #if canImport(Darwin)
+            let count = Darwin.read(fd, &chunk, chunk.count)
+            #elseif canImport(Glibc)
+            let count = Glibc.read(fd, &chunk, chunk.count)
+            #else
+            let count = Musl.read(fd, &chunk, chunk.count)
+            #endif
+            if count < 0, errno == EINTR { continue }
+            guard count >= 0 else { throw refuse("Can’t read \(name): \(String(cString: strerror(errno)))") }
+            if count == 0 { break }
+            data.append(contentsOf: chunk[0..<count])
+        }
+        return (Data(data.prefix(limit)), data.count > limit)
+    }
+}

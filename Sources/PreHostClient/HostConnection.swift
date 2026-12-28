@@ -456,6 +456,12 @@ public final class HostConnection {
         return check
     }
 
+    /// The start of a file on the host a person opened: `/…`, `~/…`, or a path in the synced folder.
+    public func readFile(_ path: String) async throws -> (data: Data, isTruncated: Bool) {
+        guard case .file(let data, let isTruncated) = try await call(.readFile(path: path)) else { throw HostConnectionError.unexpected("readFile") }
+        return (data, isTruncated)
+    }
+
     /// This workspace's synced folder as it is, or nil before its first sync.
     public func syncedFolder(host: UUID) async throws -> SyncedFolder? {
         guard case .syncedFolder(let folder) = try await call(.syncedFolder(host: Identity(host))) else {

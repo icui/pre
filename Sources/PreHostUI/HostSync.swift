@@ -657,6 +657,11 @@ public final class HostSync: ObservableObject {
         return (source(for: project, at: root, on: host), project)
     }
 
+    /// Whether Git here ignores `path`, so syncing never compares it with the host's.
+    public func isIgnored(_ path: String, root: URL) async -> Bool {
+        await ((try? git.ignored([path], root)) ?? []).contains(path)
+    }
+
     /// Where accepted host versions are remembered.
     var retrievalFolder: URL { projectsURL.deletingLastPathComponent().appendingPathComponent("Retrieval") }
 

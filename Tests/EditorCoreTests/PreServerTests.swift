@@ -414,6 +414,31 @@ extension PreServerTests {
         #expect(try await restarted.call(.ping) == .ok)
     }
 
+    /// One regular file at a time, never before `hello`, which is all an agent's plan connection has.
+    @Test func readFileTakesRegularFilesUpToTheLimit() async throws {
+        let home = try scratch()
+        defer { try? FileManager.default.removeItem(atPath: home) }
+        let runtime = try RuntimeDirectory.prepare(home: home)
+        let owner = try #require(try ServerOwner.start(runtime: runtime, home: home))
+        defer { owner.shutdown() }
+        let limit = ServerProtocol.maxFileRead
+        try Data(repeating: 65, count: limit).write(to: URL(fileURLWithPath: home + "/full.txt"))
+        try Data(repeating: 65, count: limit + 1).write(to: URL(fileURLWithPath: home + "/over.txt"))
+        try #require(mkfifo(home + "/pipe", 0o600) == 0)
+        let client = try Client(runtime)
+        #expect(try await client.call(.readFile(path: "~/full.txt")) == .failure(reason: .helloRequired))
+        _ = try await client.call(.hello(protocolVersion: ServerProtocol.version, workspace: .init()))
+        #expect(try await client.call(.readFile(path: "~/full.txt")) == .file(data: Data(repeating: 65, count: limit), isTruncated: false))
+        #expect(try await client.call(.readFile(path: home + "/over.txt")) == .file(data: Data(repeating: 65, count: limit), isTruncated: true))
+        for (path, problem) in [(home, "is a folder"), ("~/pipe", "isn’t a regular file"), ("~/none", "no file"), ("/dev/zero", "isn’t a regular file"),
+                                ("a.txt", "no synced copy")] {
+            guard case .failure(.invalidRequest(let message))? = try await client.call(.readFile(path: path)) else {
+                Issue.record("\(path) was read"); continue
+            }
+            #expect(message.contains(problem), "\(message)")
+        }
+    }
+
     /// Leftover jobs of an owner with another protocol version end only as confirmed, not when
     /// the work has changed since. Connected clients don't prevent it; they're disconnected.
     @Test func stopAllEndsOnlyConfirmedWork() async throws {

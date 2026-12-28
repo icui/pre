@@ -310,7 +310,67 @@ public final class RemoteChangesState: ObservableObject {
     /// The list is read again for it: a chat that is still running may have edited the file since.
     public func showFile(_ path: String, on host: UUID, line: Int? = nil) {
         lastRefreshKey = nil
+        for key in reads.keys where key.host == host && key.path == path { reads[key] = nil }
         shownFiles[path] = ShownFile(host: host, line: line)
+    }
+
+    /// A file read by itself: outside the synced folder, or not among its changes.
+    struct FileRead: Equatable {
+        /// Nil until the first answer, or when `problem` says why there is none.
+        var text: String?
+        var isTruncated = false
+        var problem: String?
+        var isLoading = false
+        /// The file here is known to have the same contents, which a failed or partial read can't tell.
+        var matchesLocal = false
+    }
+
+    private struct FileKey: Hashable {
+        let root: URL
+        let host: UUID
+        let path: String
+    }
+
+    /// The files read last. In memory only.
+    @Published private var reads: [FileKey: FileRead] = [:]
+    private var readOrder: [FileKey] = []
+    private static let readsKept = 10
+
+    func fileRead(_ ref: SmartEntry.RemoteDiff, root: URL) -> FileRead? { reads[FileKey(root: root, host: ref.host, path: ref.path)] }
+    /// The text of a file opened by itself, for a chat's context.
+    public func readText(of ref: SmartEntry.RemoteDiff, root: URL) -> String? { fileRead(ref, root: root)?.text }
+    func forgetRead(_ ref: SmartEntry.RemoteDiff, root: URL) { reads[FileKey(root: root, host: ref.host, path: ref.path)] = nil }
+
+    /// Read `ref` from the host again, keeping what was shown meanwhile.
+    func readFile(_ ref: SmartEntry.RemoteDiff, sync: HostSync, root: URL, host: ExecutionHostProfile, drafts: () -> [String: Data]) async {
+        let key = FileKey(root: root, host: ref.host, path: ref.path)
+        readOrder.removeAll { $0 == key }
+        readOrder.append(key)
+        while readOrder.count > Self.readsKept { reads[readOrder.removeFirst()] = nil }
+        reads[key, default: FileRead()].isLoading = true
+        var result = FileRead()
+        do {
+            let file = try await sync.changesSource(root: root, host: host).source.readFile(ref.path)
+            result.isTruncated = file.isTruncated
+            if file.data.contains(0) {
+                result.problem = "It isn’t a text file."
+            } else {
+                result.text = String(decoding: file.data, as: UTF8.self)
+            }
+            if !ref.isOutside, !file.isTruncated {
+                let draft = drafts()[ref.path], url = ref.url(in: root)
+                result.matchesLocal = await Task.detached {
+                    // One byte more than the host sends, so a longer file here doesn't match.
+                    let here = draft ?? (try? FileHandle(forReadingFrom: url)).flatMap { try? $0.read(upToCount: ServerProtocol.maxFileRead + 1) ?? Data() }
+                    return here == file.data
+                }.value
+            }
+        } catch {
+            result.problem = error.localizedDescription
+        }
+        // Closed or asked again meanwhile, or the project was left.
+        guard reads[key] != nil else { return }
+        if Task.isCancelled { reads[key]?.isLoading = false } else { reads[key] = result }
     }
 
     /// A host whose version of `path` differs from the one here, as far as is known without asking it.
@@ -318,7 +378,7 @@ public final class RemoteChangesState: ObservableObject {
         let hosts = sync.hostsWithSyncedFolder(root: root)
         guard !hosts.isEmpty else { return nil }
         func differs(_ host: ExecutionHostProfile) -> Bool {
-            ownFiles(of: host.id, sync: sync, root: root).contains(path)
+            ownFiles(of: host.id, sync: sync, root: root).contains(path) || reads[FileKey(root: root, host: host.id, path: path)]?.matchesLocal == false
         }
         let first = Self.activeHost(in: hosts, chosenHost: chosenHost, pickedHost: pickedHost, sync: sync, root: root)
         return differs(first) ? first : hosts.first(where: differs)
@@ -412,6 +472,7 @@ public final class RemoteChangesState: ObservableObject {
     public func reset() {
         clear()
         shownFiles = [:]
+        (reads, readOrder) = ([:], [])
         pickedHost = nil
         target = nil
         lastRefreshKey = nil
@@ -1264,7 +1325,18 @@ public struct ChangeOpenMenu: View {
 public extension SmartEntry {
     struct RemoteDiff {
         public let host: UUID
+        /// In the synced folder, or `/…` or `~/…` for a file elsewhere on the host.
         public let path: String
+
+        /// Outside the synced folder, so there is no version here and nothing to compare.
+        public var isOutside: Bool { path.hasPrefix("/") || path.hasPrefix("~/") }
+        public var defaultMode: FileViewMode { isOutside ? .hostFile : .hostChanges }
+
+        /// The file here that this one goes with; for a file outside, only its name and type mean anything.
+        public func url(in root: URL) -> URL {
+            isOutside ? URL(filePath: path.hasPrefix("~") ? "/" + path : path, directoryHint: .notDirectory)
+                : root.appending(path: path, directoryHint: .notDirectory)
+        }
 
         public init(host: UUID, path: String) {
             self.host = host
@@ -1273,13 +1345,13 @@ public extension SmartEntry {
 
         public init?(_ id: String) {
             guard id.hasPrefix("remote-diff/") else { return nil }
-            let parts = id.split(separator: "/", maxSplits: 2)
+            let parts = id.split(separator: "/", maxSplits: 2, omittingEmptySubsequences: false)
             guard parts.count == 3, let host = UUID(uuidString: String(parts[1])) else { return nil }
             self.init(host: host, path: String(parts[2]))
         }
 
         public var entry: SmartEntry {
-            SmartEntry(id: "remote-diff/\(host)/\(path)", kind: .diff, title: path, detail: "Remote Changes")
+            SmartEntry(id: "remote-diff/\(host)/\(path)", kind: .diff, title: path, detail: isOutside ? "Remote File" : "Remote Changes")
         }
     }
 }
