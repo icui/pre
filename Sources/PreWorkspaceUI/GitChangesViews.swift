@@ -291,12 +291,7 @@ public struct GitWorkingChangesList<Model: GitChangesModel, BranchAccessory: Vie
                         GitLineStatLabel(stat: stat)
                     }
                     if let change {
-                        Button { action.run(on: [change], model: model) } label: {
-                            Image(systemName: action.symbol)
-                        }
-                        .buttonStyle(.borderless)
-                        .help(action.title)
-                        .accessibilityLabel("\(action.title) \(diff.title)")
+                        // The same order as the section header.
                         if GitFileCommand.available(in: group, canTrashUntracked: repo.canTrashUntracked).contains(.discard) {
                             Button { model.discard([change]) } label: {
                                 Image(systemName: "arrow.uturn.backward.circle")
@@ -314,6 +309,12 @@ public struct GitWorkingChangesList<Model: GitChangesModel, BranchAccessory: Vie
                             .help("Move to \(remote.hostName)")
                             .accessibilityLabel("Move \(diff.title) to \(remote.hostName)")
                         }
+                        Button { action.run(on: [change], model: model) } label: {
+                            Image(systemName: action.symbol)
+                        }
+                        .buttonStyle(.borderless)
+                        .help(action.title)
+                        .accessibilityLabel("\(action.title) \(diff.title)")
                     }
                 }
                 .modifier(PlatformRowMenu(swiftUIMenu: { rowMenu(diff, change, group) },
