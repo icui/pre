@@ -221,7 +221,7 @@ extension WorkspaceWindowModel {
         let plan = GitCommit.plan(message: "x", status: git.status, options: options, head: git.head,
                                   operation: git.operation)
         if targetsRemote {
-            // Only auto-generate for remote changes once diffs have been prefetched (or expanded).
+            // Only auto-generate for remote changes once diffs have been prefetched or opened.
             guard contextKey.remote?.hasLoadedDiffs == true else {
                 if suggestedCommitMessageKey != contextKey {
                     suggestedCommitMessage = nil
@@ -1636,6 +1636,7 @@ struct GitContent: View {
             onPrefetchReady: { model.scheduleAutoCommitMessageIfNeeded() },
             drafts: { model.unsavedDrafts(in: repo.root) },
             onApply: { model.refreshGit(immediate: true) },
+            openDiff: { model.openLink($0, placement: $1) },
             onCommitError: { model.gitActionError = $0 },
             commit: { [options = model.commitOptions] service, paths, message, thenPush in
                 await model.commitRetrieved(paths, message: message, options: options, thenPush: thenPush, service: service)

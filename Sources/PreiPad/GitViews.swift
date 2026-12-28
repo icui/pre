@@ -48,6 +48,7 @@ struct IPadChangesView: View {
             onPrefetchReady: { model.scheduleAutoCommitMessageIfNeeded() },
             drafts: { model.unsavedDrafts(in: repo.root) },
             onApply: { model.refreshContents() },
+            openDiff: { model.openLink($0, placement: $1) },
             onCommitError: { model.gitActionError = $0 },
             commit: { [options = model.commitOptions] service, paths, message, thenPush in
                 await model.commitRetrieved(paths, message: message, options: options, thenPush: thenPush, service: service)

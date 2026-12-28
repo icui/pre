@@ -1416,7 +1416,13 @@ private struct EntryContent: View {
             case .changes:
                 IPadChangesView()
             case .diff, .commit:
-                if entry.detail == SmartEntry.branchDiffDetail {
+                if let ref = SmartEntry.RemoteDiff(entry.id), let repo = model.git {
+                    RemoteDiffPane(ref, state: model.remoteChanges, localRevision: model.gitRevision, drafts: { model.unsavedDrafts(in: repo.root) }) {
+                        DiffDocumentView(document: $0, prefersSplit: model.settings.string(for: .editorDiffLayout) != "unified")
+                    }.id(entry.id)
+                } else if let ref = SmartEntry.parseRunDiff(entry.id) {
+                    IPadRunDiff(ref: ref, entryID: entry.id).id(entry.id)
+                } else if entry.detail == SmartEntry.branchDiffDetail {
                     IPadBranchDiffView(entry: entry, state: model.branchChanges).id(entry.id)
                 } else {
                     IPadGitDiffView(entry: entry)

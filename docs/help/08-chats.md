@@ -16,7 +16,7 @@ To attach a [skill](#skills), tap **+ → Attach Skill**, or type `/` at the sta
 
 Send another message during a reply to add it to the reply (Codex and Antigravity) or queue it (Claude Code). Use **Allow** or **Deny** when asked, or **Stop** to interrupt the reply. A second editing chat waits for the first unless you choose **Send Now**.
 
-When a reply changes files, a **Changed N files** card appears below it. Tap a file to see its diff. The edits are in the synced copy on the host: tap **Retrieve Changes…** to [bring them to this iPad](05-git.md#retrieve-changes). **Mark as Reviewed** clears the review badge in the sidebar.
+When a reply changes files, a **Changed N files** card appears below it. Tap a file to open its diff in a pane. Touch and hold for **Open as Popup** or **Open to the Right**. The edits are in the synced copy on the host: tap **Retrieve Changes…** to [bring them to this iPad](05-git.md#retrieve-changes). **Mark as Reviewed** clears the review badge in the sidebar.
 
 Tap a file link in a reply to open this iPad's copy. Pre tells you first if the file isn't here or is different on the host. Tap **Copy** above a code block or table to copy it. If you scroll up during a reply, the chat stays where you are; tap the down arrow to return to the latest message. The usage badge in the pane header shows the account’s limits and updates automatically when a chat opens, after a reply finishes, or when you tap **Refresh**.
 
@@ -87,7 +87,7 @@ On a host, the agent works in the workspace's [synced copy](10-execution-hosts.m
 - **Stopping a reply.** If the host can’t confirm Stop, the chat stays active. Reconnect and try Stop again before closing it.
 - **Newer edits.** If a commit or branch switch on the host paused syncing, or another chat is editing the folder, the chat uses the folder as it is and says so.
 - **Changed on both sides.** If a file changed here and on the host, Pre asks before the message goes out.
-- **The agent's edits** stay in the synced copy. A **Changed N files on** host card below the reply shows what that reply changed; click a file for its diff. **Retrieve Changes…** on the card [brings edits here](05-git.md#retrieve-changes). **Revert** and **Commit…** are for chats on this Mac. Binary, large and private files (such as `.env`) are only counted, and a card with any can’t be stacked. **Changes unavailable** means Pre couldn’t get the reply’s changes; use **Retrieve Changes…** to see what’s in the synced copy.
+- **The agent's edits** stay in the synced copy. A **Changed N files on** host card below the reply shows what that reply changed; click a file to open its diff in a pane or ⌘-click to split to the right. Right-click for **Open as Popup**. **Retrieve Changes…** on the card [brings edits here](05-git.md#retrieve-changes). **Revert** and **Commit…** are for chats on this Mac. Binary, large and private files (such as `.env`) are only counted, and a card with any can’t be stacked. **Changes unavailable** means Pre couldn’t get the reply’s changes; use **Retrieve Changes…** to see what’s in the synced copy.
 - **File links** open this Mac's copy of the file. If the file isn't here, or is different on the host, Pre says so.
 
 ### Claude Code and Antigravity on a Mac host
@@ -241,7 +241,7 @@ Claude Code, Codex and Antigravity chats can read the plan and propose changes, 
 
 When an agent that can edit files answers a message, Pre notes the workspace's files before the message goes out and compares them when the reply ends, stops or fails. A **Changed N files** card then appears below the reply. It lists each created (A), modified (M) or deleted (D) file with its added and removed line counts. This works in any folder, with or without Git. Edits you made before sending aren't counted as the agent's.
 
-- Click a file to open its diff against the version from before the message as a popup (**⌥-click** for a pane, **⌘-click** for a split to the right). Use the **‹** / **›** buttons in the diff header to step through the run's other changed files. When stepping from a pane, Pre focuses the destination diff if it’s already open in another pane.
+- For a local run, click a file to open its diff against the version from before the message as a popup (**⌥-click** for a pane, **⌘-click** for a split to the right). Use the **‹** / **›** buttons in the diff header to step through the run's other changed files. When stepping from a pane, Pre focuses the destination diff if it’s already open in another pane.
 - Press **⌘F** to search the current file’s diff in either layout. Use **⌘G** and **⇧⌘G** to move between matches across hunks.
 - **Open in Context** (or **Open File**) opens the file at that change. Press **Go Back** (⌃⌘←) to return to where you were editing.
 - **observed during this run** marks a change the agent didn't report as an edit, such as a file written by a shell command or a build, or one you saved yourself while it ran.

@@ -88,6 +88,10 @@ struct MainArea: View {
                 FileEditor(buffer: buffer, model: model)
                     .id(ObjectIdentifier(buffer))
             }
+        } else if let entry, let ref = SmartEntry.RemoteDiff(entry.id), let repo = model.git {
+            RemoteDiffPane(ref, state: model.remoteChangesState, localRevision: model.gitRevision, drafts: { model.unsavedDrafts(in: repo.root) }) {
+                DiffPatchView(document: $0, unifiedText: AttributedString(), entryID: entry.id, window: model)
+            }.id(entry.id)
         } else if let entry, let ref = SmartEntry.parseRunDiff(entry.id) {
             RunChangeDiffView(chatID: ref.chatID, reviewID: ref.reviewID, path: ref.path, entryID: entry.id, window: model)
                 .id(entry.id)

@@ -1,5 +1,6 @@
 import EditorCore
 import Foundation
+import PreHostUI
 
 extension WorkspaceWindowModel {
     /// Bounded metadata, file stat, and diff for a Git commit entry (`git-commit/<hash>`).
@@ -51,6 +52,10 @@ extension WorkspaceWindowModel {
               let change = review.changes.first(where: { $0.path == ref.path }) else {
             return ChatAttachment(kind: .changes, title: title, text: "Run diff for \(ref.path) is unavailable.", path: ref.path)
         }
+        return changeAttachment(change, title: title)
+    }
+
+    private func changeAttachment(_ change: RunFileChange, title: String) -> ChatAttachment {
         var text = "File: \(change.path) (\(change.kind.rawValue))"
         if !change.hasDiff {
             text += "\n\nBinary or over 1 MB; diff unavailable."
@@ -71,6 +76,13 @@ extension WorkspaceWindowModel {
         let title = "\(labelPrefix) · \(name)"
         guard let git else {
             return ChatAttachment(kind: .changes, title: title, text: "Diff for \(entry.title) is unavailable (no Git repository).", path: entry.title)
+        }
+
+        if let ref = SmartEntry.RemoteDiff(entry.id) {
+            guard let change = remoteChangesState.cachedChange(for: ref) else {
+                return ChatAttachment(kind: .changes, title: title, text: "Remote diff for \(entry.title) is unavailable.", path: entry.title)
+            }
+            return changeAttachment(change, title: title)
         }
 
         if isBranchDiff {

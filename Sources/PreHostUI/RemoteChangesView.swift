@@ -96,10 +96,11 @@ public struct RemoteChangesContext {
     /// Changes with every local Git refresh, after which files here may differ.
     let localRevision: Int
     let drafts: () -> [String: Data]
+    let openDiff: (SmartEntry, LinkPlacement) -> Void
     let onApply: () -> Void
     /// Surfaces a retrieve-and-commit failure in the shared Changes error banner.
     let onCommitError: (String) -> Void
-    /// Kept by the window, so expanded diffs outlive pane switches.
+    /// Kept by the window, so cached diffs outlive pane switches.
     let state: RemoteChangesState
     let service: (any GitService)?
     /// Limits and timing for silent background prefetch into memory.
@@ -118,6 +119,7 @@ public struct RemoteChangesContext {
                 isHostBusy: @escaping (UUID) -> Bool = { _ in false },
                 onPrefetchReady: @escaping () -> Void = {},
                 drafts: @escaping () -> [String: Data], onApply: @escaping () -> Void,
+                openDiff: @escaping (SmartEntry, LinkPlacement) -> Void = { _, _ in },
                 onCommitError: @escaping (String) -> Void = { _ in },
                 commit: @escaping (any GitService, Set<String>, String, Bool) async -> CommitResult) {
         self.state = state
@@ -130,6 +132,7 @@ public struct RemoteChangesContext {
         self.chosenHost = chosenHost
         self.localRevision = localRevision
         self.drafts = drafts
+        self.openDiff = openDiff
         self.onApply = onApply
         self.onCommitError = onCommitError
     }
@@ -175,6 +178,7 @@ public final class RemoteChangesState: ObservableObject {
 
     /// Host manually picked in the Remote Changes header, shared so background prefetch respects it.
     @Published var pickedHost: UUID?
+    @Published fileprivate var contentRevision = 0
     @Published private(set) var list: HostChangeList?
     /// Files with something left to retrieve, and those that can't be.
     @Published private(set) var entries: [HostChangeList.Entry] = []
@@ -182,7 +186,6 @@ public final class RemoteChangesState: ObservableObject {
     /// Loaded files that can be compared, by path.
     @Published private(set) var items: [String: ChangeRetrieval.Item] = [:]
     @Published private(set) var loading: Set<String> = []
-    @Published private(set) var expanded: Set<String> = []
     @Published private(set) var isRefreshing = false
     @Published private(set) var isApplying = false
     /// True from the start of a remote commit until Git has made it, while moving the branch would misplace it.
@@ -204,6 +207,12 @@ public final class RemoteChangesState: ObservableObject {
         entries.contains { items[$0.path] != nil }
     }
 
+    public func cachedChange(for ref: SmartEntry.RemoteDiff) -> RunFileChange? {
+        guard target?.host.id == ref.host else { return nil }
+        return items[ref.path]?.change
+    }
+
+    fileprivate var activeProfile: ExecutionHostProfile? { target?.host }
     private var target: Target?
     private var folder: ManagedWorktreeStatus?
     private var files: [String: WorktreeChanges.File] = [:]
@@ -305,7 +314,7 @@ public final class RemoteChangesState: ObservableObject {
         items = [:]
         review = nil
         loading = []
-        expanded = []
+        contentRevision += 1
     }
 
     /// Clears all state (e.g. when leaving a project).
@@ -352,7 +361,6 @@ public final class RemoteChangesState: ObservableObject {
             show(remaining, of: list, in: folder)
             problem = nil
             await compare(drafts())
-            await load(expanded.subtracting(files.keys), drafts: drafts)
             if let prefetchPolicy, current == generation {
                 schedulePrefetchAfterRefresh(policy: prefetchPolicy, drafts: drafts, isHostBusy: isHostBusy,
                                              requireConnected: false, onReady: onPrefetchReady)
@@ -533,7 +541,6 @@ public final class RemoteChangesState: ObservableObject {
         if !result.omitted.isEmpty {
             let held = omitted.map(\.path) + entries.map(\.path)
             arrange(list.entries.filter { Set(held).contains($0.path) })
-            expanded.subtract(result.omitted.map(\.path))
         }
     }
 
@@ -544,7 +551,7 @@ public final class RemoteChangesState: ObservableObject {
         }
         (list, folder, review, problem) = (nil, nil, nil, nil)
         (entries, omitted, items, files, unreadable) = ([], [], [:], [:], [:])
-        (loading, expanded) = ([], [])
+        loading = []
         (committed, failure) = (nil, nil)
     }
 
@@ -558,7 +565,7 @@ public final class RemoteChangesState: ObservableObject {
         self.folder = folder
         loading = []
         arrange(remaining)
-        expanded.formIntersection(entries.map(\.path))
+        contentRevision += 1
     }
 
     /// Splits `remaining` by whether each file can be retrieved.
@@ -603,32 +610,29 @@ public final class RemoteChangesState: ObservableObject {
         }
     }
 
-    /// Fetch `paths` on demand when a row is expanded.
-    private func load(_ paths: Set<String>, drafts: () -> [String: Data]) async {
-        let wanted = paths.subtracting(files.keys).subtracting(loading)
-        guard let target, let list, let folder, !wanted.isEmpty else { return }
+    func loadDiff(_ path: String, drafts: () -> [String: Data]) async {
+        guard !isLoaded(path), !loading.contains(path) else { return }
+        let wanted: Set<String> = [path]
+        guard let target, let list, let folder else { return }
         let current = generation
         loading.formUnion(wanted)
         do {
             let result = try await target.source.contents(of: wanted, in: list, folder: folder.id, approved: [])
             guard current == generation else { return }
             loading.subtract(wanted)
+            problem = nil
             applyFetchedContents(result, in: list)
             await compare(drafts())
         } catch {
             guard current == generation else { return }
             loading.subtract(wanted)
-            expanded.subtract(wanted)
+            // Closing the diff cancels its load, which isn't a failure.
+            guard !Task.isCancelled else { return }
             problem = error.localizedDescription
         }
     }
 
     // MARK: Actions
-
-    func setExpanded(_ path: String, _ isExpanded: Bool, drafts: () -> [String: Data]) async {
-        if isExpanded { expanded.insert(path) } else { expanded.remove(path) }
-        if isExpanded { await load([path], drafts: drafts) }
-    }
 
     /// Retrieve every eligible remote change and commit them locally.
     func commitAll(_ context: RemoteChangesContext, message: String, expectedHost: UUID? = nil, thenPush: Bool = false) async {
@@ -697,11 +701,9 @@ public final class RemoteChangesState: ObservableObject {
             self.items = fresh
             for path in allPaths.sorted() {
                 if let warning = fresh[path]?.warning {
-                    expanded.insert(path)
                     throw GitSnapshot.Failure.refused("\(path): \(warning)")
                 }
                 if let caution = fresh[path]?.caution {
-                    expanded.insert(path)
                     throw GitSnapshot.Failure.refused("\(path): \(caution) Use Retrieve Changes… to resolve it.")
                 }
             }
@@ -885,72 +887,159 @@ public struct RemoteChangesSection: View {
     }
 
     private func row(_ entry: HostChangeList.Entry) -> some View {
-        let path = entry.path, item = state.items[path], isExpanded = state.expanded.contains(path)
-        let isLoaded = state.isLoaded(path)
+        let path = entry.path, item = state.items[path]
+        let diff = SmartEntry.RemoteDiff(host: host.id, path: path).entry
         return VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) {
-                Button { Task { await state.setExpanded(path, !isExpanded, drafts: context.drafts) } } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "chevron.right")
-                            .font(.caption)
-                            .foregroundStyle(.paneSecondary)
-                            .rotationEffect(.degrees(isExpanded ? 90 : 0))
-                        GitStatusLabel(code: entry.code, compact: true)
-                        Text(path).lineLimit(1).truncationMode(.middle)
-                        Spacer(minLength: 8)
-                    }
-                    .contentShape(Rectangle())
+            Button { context.openDiff(diff, .remoteChangeClick) } label: {
+                HStack(spacing: 6) {
+                    GitStatusLabel(code: entry.code, compact: true)
+                    Text(path).lineLimit(1).truncationMode(.middle)
+                    Spacer(minLength: 8)
+                    if state.loading.contains(path) { ProgressView().controlSize(.small) }
+                    let stat = GitLineStat(added: entry.added, removed: entry.removed)
+                    if stat.isNonZero { GitLineStatLabel(stat: stat) }
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("\(isExpanded ? "Hide" : "Show") changes to \(path)")
-                if state.loading.contains(path) { ProgressView().controlSize(.small) }
-                let stat = GitLineStat(added: entry.added, removed: entry.removed)
-                if stat.isNonZero { GitLineStatLabel(stat: stat) }
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
+            .contextMenu { ChangeOpenMenu { context.openDiff(diff, $0) } }
             if let warning = item?.warning { Text(warning).font(.caption).foregroundStyle(.orange) }
             if let caution = item?.caution {
                 Text(caution + " Use Retrieve… to choose which version to keep.").font(.caption).foregroundStyle(.orange)
-            }
-            if isExpanded {
-                if let item {
-                    if let mode = item.modeChange { Text(mode).font(.caption) }
-                    ForEach(Array(item.change.hunks.enumerated()), id: \.offset) { HunkText(hunk: $1) }
-                } else if isLoaded {
-                    Text("Nothing new for your file here.").font(.caption).foregroundStyle(.paneSecondary)
-                }
             }
         }
     }
 }
 
-/// One hunk as unified text, colored like the other diffs.
-private struct HunkText: View {
-    let hunk: DiffHunk
+public extension LinkPlacement {
+    @MainActor static var remoteChangeClick: LinkPlacement {
+        forClick == .popup ? .pane : forClick
+    }
+}
 
-    var body: some View {
-        Text(text)
-            .font(.system(.caption, design: .monospaced))
-            .textSelection(.enabled)
-            .frame(maxWidth: .infinity, alignment: .leading)
+public struct ChangeOpenMenu: View {
+    let open: (LinkPlacement) -> Void
+    public init(open: @escaping (LinkPlacement) -> Void) { self.open = open }
+
+    public var body: some View {
+        Button("Open as Popup") { open(.popup) }
+        Button("Open in Pane") { open(.pane) }
+        Button("Open to the Right") { open(.split(.right)) }
+    }
+}
+
+public extension SmartEntry {
+    struct RemoteDiff {
+        let host: UUID
+        let path: String
+
+        init(host: UUID, path: String) {
+            self.host = host
+            self.path = path
+        }
+
+        public init?(_ id: String) {
+            guard id.hasPrefix("remote-diff/") else { return nil }
+            let parts = id.split(separator: "/", maxSplits: 2)
+            guard parts.count == 3, let host = UUID(uuidString: String(parts[1])) else { return nil }
+            self.init(host: host, path: String(parts[2]))
+        }
+
+        public var entry: SmartEntry {
+            SmartEntry(id: "remote-diff/\(host)/\(path)", kind: .diff, title: path, detail: "Remote Changes")
+        }
+    }
+}
+
+/// The same comparison as Retrieve Changes, without applying anything to the local file.
+public struct RemoteDiffPane<Content: View>: View {
+    let ref: SmartEntry.RemoteDiff
+    @ObservedObject var state: RemoteChangesState
+    /// Changes with every local Git refresh, after which the file here may differ.
+    let localRevision: Int
+    let drafts: () -> [String: Data]
+    let content: (SplitDiffDocument) -> Content
+
+    public init(_ ref: SmartEntry.RemoteDiff, state: RemoteChangesState, localRevision: Int, drafts: @escaping () -> [String: Data],
+                @ViewBuilder content: @escaping (SplitDiffDocument) -> Content) {
+        self.ref = ref
+        self.state = state
+        self.localRevision = localRevision
+        self.drafts = drafts
+        self.content = content
     }
 
-    private var text: AttributedString {
-        var result = AttributedString(hunk.header)
-        result.foregroundColor = GitToneColors.fragment
-        for line in hunk.lines {
-            let mark = switch line.kind {
-            case .context: " "
-            case .added: "+"
-            case .removed: "-"
+    public var body: some View {
+        let path = ref.path
+        if let host = state.activeProfile, host.id == ref.host, state.entries.contains(where: { $0.path == path }) {
+            VStack(spacing: 0) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Label(host.name, systemImage: "desktopcomputer").font(.callout)
+                    if let item = state.items[path] {
+                        if let warning = item.warning { Text(warning).foregroundStyle(.orange) }
+                        if let caution = item.caution { Text(caution).foregroundStyle(.orange) }
+                        if let mode = item.modeChange { Text(mode) }
+                    }
+                }
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Divider()
+                Group {
+                    if let item = state.items[path] {
+                        ChangeDiffDocument(change: item.change, content: content)
+                    } else if state.loading.contains(path) {
+                        ProgressView()
+                    } else if state.isLoaded(path) {
+                        Text("Nothing new for your file here.")
+                    } else if let problem = state.problem {
+                        ContentUnavailableView(problem, systemImage: "exclamationmark.triangle")
+                    } else {
+                        ProgressView()
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            var part = AttributedString("\n" + mark + line.text)
-            switch line.kind {
-            case .context: break
-            case .added: part.foregroundColor = GitToneColors.added
-            case .removed: part.foregroundColor = GitToneColors.removed
+            .task(id: state.contentRevision) {
+                guard state.activeProfile?.id == ref.host else { return }
+                await state.loadDiff(path, drafts: drafts)
             }
-            result += part
+            // Working Changes may be closed, so compare again here on opening and after local edits.
+            .task(id: localRevision) { await state.compare(drafts()) }
+        } else {
+            ContentUnavailableView("Change Unavailable", systemImage: "plusminus",
+                                   description: Text("Select the host in Remote Changes to check for this file."))
         }
-        return result
+    }
+}
+
+public struct ChangeDiffDocument<Content: View>: View {
+    let change: RunFileChange
+    let content: (SplitDiffDocument) -> Content
+    @State private var document: SplitDiffDocument?
+
+    public init(change: RunFileChange, @ViewBuilder content: @escaping (SplitDiffDocument) -> Content) {
+        self.change = change
+        self.content = content
+    }
+
+    public var body: some View {
+        VStack(spacing: 0) {
+            if change.hunks.isEmpty {
+                ContentUnavailableView("No Changes to Show", systemImage: "plusminus",
+                                       description: Text("No textual differences."))
+            } else if let document {
+                content(document)
+            } else {
+                ProgressView()
+            }
+        }
+        .task(id: change.hunks) {
+            document = nil
+            let hunks = change.hunks
+            let parsed = await Task.detached {
+                SplitDiffDocument.parse(hunks.map(\.text).joined(separator: "\n"), insideFile: true)
+            }.value
+            if !Task.isCancelled { document = parsed }
+        }
     }
 }

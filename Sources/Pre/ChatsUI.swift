@@ -2458,7 +2458,7 @@ private struct RunReviewCard: View {
     private func fileRow(_ change: RunFileChange) -> some View {
         let diffEntry = SmartEntry.runDiff(chatID: chatID, reviewID: review.id, path: change.path)
         Button {
-            window.openLink(diffEntry, placement: .forClick, from: chatID)
+            window.openLink(diffEntry, placement: hostName == nil ? .forClick : .remoteChangeClick, from: chatID)
         } label: {
             HStack(spacing: 6) {
                 GitStatusLabel(code: "." + change.kind.code, compact: true)
@@ -2497,36 +2497,6 @@ private struct RunReviewCard: View {
             }
         }
         .accessibilityLabel("\(change.path), \(change.kind.rawValue)\(change.isReported ? "" : ", observed during this run")\(review.revertedPaths.contains(change.path) ? ", reverted" : "")")
-    }
-}
-
-extension SmartEntry {
-    static let runDiffPrefix = "run-diff/"
-    static let runDiffDetail = "Run Changes"
-
-    struct RunDiffRef: Equatable {
-        let chatID: SmartEntry.ID
-        let reviewID: UUID
-        let path: String
-    }
-
-    static func runDiff(chatID: SmartEntry.ID, reviewID: UUID, path: String) -> SmartEntry {
-        SmartEntry(
-            id: "\(runDiffPrefix)\(chatID)/\(reviewID.uuidString)/\(path)",
-            kind: .diff,
-            title: path,
-            detail: runDiffDetail
-        )
-    }
-
-    static func parseRunDiff(_ id: SmartEntry.ID) -> RunDiffRef? {
-        guard id.hasPrefix(runDiffPrefix) else { return nil }
-        let parts = id.split(separator: "/", maxSplits: 3, omittingEmptySubsequences: false)
-        guard parts.count == 4, parts[0] == "run-diff",
-              !parts[1].isEmpty,
-              let reviewID = UUID(uuidString: String(parts[2])),
-              !parts[3].isEmpty else { return nil }
-        return RunDiffRef(chatID: String(parts[1]), reviewID: reviewID, path: String(parts[3]))
     }
 }
 

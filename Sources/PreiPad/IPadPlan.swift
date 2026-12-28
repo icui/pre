@@ -57,23 +57,7 @@ extension IPadModel: PlanHost {
     }
 
     func showPlanStep(_ step: PlanStep, replacing current: SmartEntry.ID) {
-        let next = SmartEntry.planStep(step)
-        if area.popup?.entry == current {
-            if area.layout.pane(containing: next.id) != nil || area.popups.contains(where: { $0.entry == next.id }) {
-                openLink(next)
-            } else {
-                cards.rename(current, to: next.id)
-                area.replaceTopPopup(next)
-            }
-        } else if let pane = area.layout.pane(containing: current) {
-            if let existing = area.layout.pane(containing: next.id) {
-                focus(existing)
-            } else {
-                area.open(next, at: .replace(pane))
-            }
-        } else {
-            openLink(next)
-        }
+        showInPlace(.planStep(step), replacing: current)
     }
 
     func returnToPlan() {

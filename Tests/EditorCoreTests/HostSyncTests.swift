@@ -460,12 +460,18 @@ import Testing
         try s.write("host\n", "c.txt")
         let state = RemoteChangesState()
         await state.refresh(s.sync, root: s.repo, host: s.host) { [:] }
-        // Already the same here, so it isn't offered. Nothing is read until it's expanded.
+        // Already the same here, so it isn't offered. Nothing is read until it's opened.
         #expect(state.entries.map(\.path) == ["a.txt", "b.txt"] && state.omitted.map(\.path) == [".env"] && state.items.isEmpty)
 
-        // Expanding loads just that file's diff.
-        await state.setExpanded("a.txt", true) { [:] }
-        #expect(state.items.keys.sorted() == ["a.txt"] && state.expanded == ["a.txt"])
+        // Closing a diff while it loads isn't an error.
+        let closed = Task { await state.loadDiff("a.txt") { [:] } }
+        closed.cancel()
+        await closed.value
+        #expect(state.problem == nil && state.loading.isEmpty)
+
+        // Opening loads just that file's diff.
+        await state.loadDiff("a.txt") { [:] }
+        #expect(state.items.keys.sorted() == ["a.txt"])
 
         // Unsaved local draft blocks auto-commit without writing anything.
         await state.commitAll(s.context(state), message: "Draft block")

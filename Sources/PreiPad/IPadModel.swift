@@ -904,6 +904,10 @@ final class IPadModel: ObservableObject {
         if id == SmartEntry.userGuide.id { return .userGuide }
         if let commit = commitHistory.commitEntry(id) { return commit }
         if let commit = git?.commits.first(where: { $0.id == id }) { return commit }
+        if let ref = SmartEntry.RemoteDiff(id) { return ref.entry }
+        if let ref = SmartEntry.parseRunDiff(id) {
+            return .runDiff(chatID: ref.chatID, reviewID: ref.reviewID, path: ref.path)
+        }
         if id.hasPrefix("git-diff/") {
             let rest = id.dropFirst("git-diff/".count)
             if let slash = rest.firstIndex(of: "/") {
@@ -977,6 +981,27 @@ final class IPadModel: ObservableObject {
             expandPopup()
         } else {
             area.open(entry, provisional: true)
+        }
+    }
+
+    func showInPlace(_ next: SmartEntry, replacing current: SmartEntry.ID) {
+        if area.popup?.entry == current {
+            if area.layout.pane(containing: next.id) != nil || area.popups.contains(where: { $0.entry == next.id }) {
+                openLink(next)
+            } else {
+                record(next)
+                cards.rename(current, to: next.id)
+                area.replaceTopPopup(next)
+            }
+        } else if let pane = area.layout.pane(containing: current) {
+            if let existing = area.layout.pane(containing: next.id) {
+                focus(existing)
+            } else {
+                record(next)
+                area.open(next, at: .replace(pane))
+            }
+        } else {
+            openLink(next)
         }
     }
 
@@ -1429,6 +1454,10 @@ final class IPadModel: ObservableObject {
         if id == SmartEntry.findID { return .find() }
         if id == SmartEntry.settingsID { return .settings() }
         if id == SmartEntry.userGuide.id { return .userGuide }
+        if let ref = SmartEntry.RemoteDiff(id) { return ref.entry }
+        if let ref = SmartEntry.parseRunDiff(id) {
+            return .runDiff(chatID: ref.chatID, reviewID: ref.reviewID, path: ref.path)
+        }
         if id.hasPrefix("git-diff/") {
             let rest = id.dropFirst("git-diff/".count)
             if let slash = rest.firstIndex(of: "/") {

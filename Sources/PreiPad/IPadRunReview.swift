@@ -1,5 +1,6 @@
 #if os(iOS)
 import EditorCore
+import PreHostUI
 import PreWorkspaceUI
 import SwiftUI
 
@@ -8,7 +9,6 @@ struct IPadRunReviewCard: View {
     @EnvironmentObject private var model: IPadModel
     let review: RunReview
     let session: ChatSession
-    @State private var shown: RunFileChange?
 
     var body: some View {
         let hostName = session.place?.host.displayName ?? "the host"
@@ -27,7 +27,10 @@ struct IPadRunReviewCard: View {
             }
             .lineLimit(1)
             ForEach(review.changes) { change in
-                Button { shown = change } label: { row(change) }.buttonStyle(.plain)
+                let diff = SmartEntry.runDiff(chatID: session.id, reviewID: review.id, path: change.path)
+                Button { model.openLink(diff, placement: .pane) } label: { row(change) }
+                    .buttonStyle(.plain)
+                    .contextMenu { ChangeOpenMenu { model.openLink(diff, placement: $0) } }
             }
             if review.changesUnavailable {
                 Text("Pre couldn’t get this turn’s changes from \(hostName). Retrieve Changes shows what’s in the synced copy.")
@@ -50,7 +53,6 @@ struct IPadRunReviewCard: View {
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .chatCardSurface()
-        .sheet(item: $shown) { IPadRunDiff(changes: review.changes, path: $0.path) }
     }
 
     private func row(_ change: RunFileChange) -> some View {
@@ -74,51 +76,40 @@ struct IPadRunReviewCard: View {
 }
 
 /// One changed file's diff, with arrows to the reply's other files.
-private struct IPadRunDiff: View {
+struct IPadRunDiff: View {
     @EnvironmentObject private var model: IPadModel
-    @Environment(\.dismiss) private var dismiss
-    let changes: [RunFileChange]
-    @State var path: String
-    @State private var document: SplitDiffDocument?
+    let ref: SmartEntry.RunDiffRef
+    let entryID: SmartEntry.ID
 
     var body: some View {
-        let index = changes.firstIndex { $0.path == path } ?? 0
-        let change = changes[index]
-        NavigationStack {
-            Group {
-                if change.hunks.isEmpty {
-                    ContentUnavailableView("No Changes to Show", systemImage: "plusminus",
-                                           description: Text("No textual differences."))
-                } else if let document {
-                    DiffDocumentView(document: document, prefersSplit: model.settings.string(for: .editorDiffLayout) != "unified")
-                } else {
-                    ProgressView()
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .navigationTitle(change.path)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
+        if let review = model.chats.session(ref.chatID)?.reviews.first(where: { $0.id == ref.reviewID }),
+           let index = review.changes.firstIndex(where: { $0.path == ref.path }) {
+            let changes = review.changes
+            VStack(spacing: 0) {
                 if changes.count > 1 {
-                    ToolbarItemGroup(placement: .topBarLeading) {
-                        Button("Previous Changed File", systemImage: "chevron.left") { path = changes[index - 1].path }
+                    HStack {
+                        Button("Previous Changed File", systemImage: "chevron.left") { show(changes[index - 1]) }
                             .disabled(index == 0)
-                        Button("Next Changed File", systemImage: "chevron.right") { path = changes[index + 1].path }
+                        Text("\(index + 1) / \(changes.count)").monospacedDigit()
+                        Button("Next Changed File", systemImage: "chevron.right") { show(changes[index + 1]) }
                             .disabled(index == changes.count - 1)
                     }
+                    .labelStyle(.iconOnly)
+                    .padding(8)
+                    Divider()
                 }
-                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+                ChangeDiffDocument(change: changes[index]) {
+                    DiffDocumentView(document: $0, prefersSplit: model.settings.string(for: .editorDiffLayout) != "unified")
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .task(id: path) {
-                document = nil
-                let hunks = change.hunks
-                let parsed = await Task.detached {
-                    SplitDiffDocument.parse(hunks.map(\.text).joined(separator: "\n"), insideFile: true)
-                }.value
-                if !Task.isCancelled { document = parsed }
-            }
+        } else {
+            ContentUnavailableView("Change Unavailable", systemImage: "plusminus")
         }
-        .presentationSizing(.page)
+    }
+
+    private func show(_ change: RunFileChange) {
+        model.showInPlace(.runDiff(chatID: ref.chatID, reviewID: ref.reviewID, path: change.path), replacing: entryID)
     }
 }
 #endif
