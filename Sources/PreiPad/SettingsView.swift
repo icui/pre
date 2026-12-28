@@ -124,8 +124,8 @@ private struct IPadSettingsContent: View {
             }
         case .sidebar:
             if model.workspace != nil, context.query.matches(keywords: PinnedEntriesSection.keywords) {
-                PinnedEntriesSection(entries: model.pinnedEntries, hidden: model.sidebarClose.hidden,
-                                     canRestore: model.canRestoreDefaultEntries, setVisible: model.setPinnedEntry,
+                PinnedEntriesSection(defaults: model.pinnedEntryDefaults, pins: model.pins, hidden: model.sidebarClose.hidden,
+                                     setVisible: model.setPinnedEntry,
                                      move: model.movePinnedEntry, restore: model.restoreDefaultEntries)
             }
             SidebarSettingsSections(context: context, keepsPastTerminals: false)

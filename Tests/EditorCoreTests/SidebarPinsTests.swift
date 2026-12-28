@@ -34,13 +34,39 @@ import Testing
         var pins = SidebarPins()
         pins.pin(fileA.id, defaultPersistent: false)
         pins.unpin(changes.id, defaultPersistent: true)
-        pins.reorderPersistent(fileA.id, before: mainFolder.id, in: [mainFolder.id, fileA.id])
-        pins.resetToDefaults()
+        pins.reorderPersistent(mainFolder.id, before: nil, in: [mainFolder.id, reference.id])
+        pins.pin(SmartEntry.findID, defaultPersistent: false)
+        pins.restoreSettings([mainFolder, reference, changes, .find()])
 
         #expect(pins.pinned == [fileA.id])
         let list = SidebarList(entries: pins.apply(to: [mainFolder, changes, fileA, fileB]))
         #expect(list.persistent.map(\.id) == [mainFolder.id, changes.id, fileA.id])
         #expect(list.recent.map(\.id) == [fileB.id])
+    }
+
+    @Test func sortingDisabledToolsSurvivesReopeningAndPinning() {
+        var pins = SidebarPins(pinned: [fileA.id], unpinned: [changes.id])
+        let defaults = SidebarPins.settingsDefaults(folders: [mainFolder], repository: [changes], tasks: [], extras: [])
+        func rows(_ pins: SidebarPins) -> [String] { pins.settingsEntries(defaults).map(\.id) }
+        #expect(!rows(pins).contains(fileA.id))
+        pins.reorderPersistent(changes.id, before: mainFolder.id, in: rows(pins))
+        pins.reorderPersistent(SmartEntry.findID, before: changes.id, in: rows(pins))
+        var reopened = SidebarPins(pinned: pins.pinned, unpinned: pins.unpinned, order: pins.order)
+        #expect(rows(reopened) == rows(pins))
+        reopened.pin(changes.id, defaultPersistent: true)
+        reopened.pin(SmartEntry.findID, defaultPersistent: false)
+        let applied = reopened.apply(to: [mainFolder, changes, .find(), fileA])
+        #expect(applied.map(\.id) == [SmartEntry.findID, changes.id, mainFolder.id, fileA.id])
+    }
+
+    @Test func resetOneToolPreservesOtherPinsAndTheirRelativeOrder() {
+        let defaults = [mainFolder, changes, SmartEntry.find(), .settings()]
+        var pins = SidebarPins(pinned: ["find", "settings"], unpinned: [changes.id],
+                               order: ["find", "settings", changes.id, mainFolder.id])
+        pins.restoreSettings(defaults, entry: .find())
+        #expect(pins.settingsEntries(defaults).map(\.id) == ["settings", changes.id, "find", mainFolder.id])
+        #expect(pins.pinned == ["settings"])
+        #expect(pins.unpinned == [changes.id])
     }
 
     @Test func unpinningUserPinnedEntryReturnsItToDynamicOrder() {

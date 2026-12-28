@@ -1326,46 +1326,43 @@ final class WorkspaceWindowModel: ObservableObject {
         }
     }
 
-    /// Hidden entries that are persistent by default (not ones the user pinned).
-    private var hiddenDefaultEntryIDs: [SmartEntry.ID] {
-        sidebarClose.hidden.filter { rawEntry(id: $0)?.isPersistent == true }
+    var pinnedEntryDefaults: [SmartEntry] {
+        SidebarPins.settingsDefaults(
+            folders: folders.entries.filter { $0.kind == .mainFolder || $0.kind == .referenceFolder },
+            repository: git.map { [$0.changes, $0.worktreesEntry, gitHubEntry] } ?? [],
+            tasks: tasksCatalog.workspace.tasks, extras: [.home(pinned: false), .history()])
     }
 
-    /// The pinned entries Settings › Sidebar lists, hidden ones included, in sidebar order.
-    var pinnedEntries: [SmartEntry] { persistentEntries.filter(\.isPersistent) }
-
-    /// Shows or hides a pinned entry's row. Its pane, terminal or chat stays as it is.
     func setPinnedEntry(_ entry: SmartEntry, visible: Bool) {
         withAnimation(Motion.spring) {
-            if visible { sidebarClose.unhide(entry.id) } else { sidebarClose.hide(entry.id) }
+            if visible {
+                sidebarPins.pin(entry.id, defaultPersistent: entry.isPersistent)
+                ensureListedInSidebar(entry)
+            } else if entry.isPersistent {
+                sidebarClose.hide(entry.id)
+            } else {
+                sidebarPins.unpin(entry.id, defaultPersistent: false)
+            }
         }
     }
 
-    /// Opens Settings at the pinned entries.
+    func restoreDefaultEntries(_ entry: SmartEntry?) {
+        let defaults = pinnedEntryDefaults
+        let restored = Set((entry.map { [$0] } ?? defaults).filter(\.isPersistent).map(\.id))
+        withAnimation(Motion.spring) {
+            sidebarClose.unhide { restored.contains($0) }
+            sidebarPins.restoreSettings(defaults, entry: entry)
+        }
+    }
+
     func showPinnedEntrySettings() {
         settingsViewState.show(.sidebar)
-        showSettings()
-    }
-
-    /// Restore Default Entries is available while a built-in persistent entry is hidden
-    /// or unpinned, or the persistent section has a custom order.
-    var canRestoreDefaultEntries: Bool {
-        !sidebarPins.unpinned.isEmpty || !sidebarPins.order.isEmpty || !hiddenDefaultEntryIDs.isEmpty
-    }
-
-    /// Shows hidden built-in persistent entries again, re-pins unpinned ones and drops the
-    /// custom persistent order. Entries the user pinned stay pinned (and hidden if hidden).
-    func restoreDefaultEntries() {
-        let hiddenDefaults = Set(hiddenDefaultEntryIDs)
-        withAnimation(Motion.spring) {
-            sidebarClose.unhide { hiddenDefaults.contains($0) }
-            sidebarPins.resetToDefaults()
-        }
+        showSettings(scope: .workspace)
     }
 
     func movePinnedEntry(_ id: SmartEntry.ID, before target: SmartEntry.ID?) {
         withAnimation(Motion.spring) {
-            _ = sidebarPins.reorderPersistent(id, before: target, in: pinnedEntries.map(\.id))
+            _ = sidebarPins.reorderPersistent(id, before: target, in: sidebarPins.settingsEntries(pinnedEntryDefaults).map(\.id))
         }
     }
 

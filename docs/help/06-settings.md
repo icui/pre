@@ -21,7 +21,7 @@ To find a setting in your own words, press **⌘L**, type something like “make
 
 ## On iPad
 
-Tap **Settings…** in **Workspace (⋯)**. The layout and category names match the Mac, with the categories the iPad uses. Changes apply to every project on this iPad.
+Tap **Settings…** in **Workspace (⋯)**. The layout and category names match the Mac, with the categories the iPad uses. Changes apply to every project on this iPad except for **Pinned Entries**, which belongs to the open project.
 
 - **General**: where utilities and command bar items open, and whether the toolbar shows the location button.
 - **Sidebar**: the open project's pinned entries, the order of entries below the divider and how many closed ones show, as described [below](#sidebar). The iPad doesn't keep past terminals.
@@ -35,13 +35,13 @@ Tap **Settings…** in **Workspace (⋯)**. The layout and category names match 
 
 ### Pinned entries
 
-With a workspace open, **Settings → Sidebar** starts with its pinned entries, including hidden ones. To open it from the sidebar, right-click a pinned entry (touch and hold on iPad) and choose **Edit Pinned Entries…**.
+On Mac, select **Workspace** in **Settings → Sidebar**. On iPad, open a project and go to **Settings → Sidebar**. You can also right-click a pinned row (touch and hold on iPad) and choose **Edit Pinned Entries…**.
 
-- **Sort**: drag an entry, or click its up and down buttons. **⌘1–⌘9** on the Mac follow this order.
-- **Show or hide**: use the switch. Hiding only removes the sidebar row; panes stay open and terminals keep running. Opening a hidden entry shows it again.
-- **Restore Default Entries**: brings back built-in entries you hid or unpinned, in their original order. Entries you pinned stay pinned.
+Turn on tools such as **Find**, **Settings**, or **Worktrees** (Mac Git workspaces) to pin them before you open them. Turning off an optional tool unpins it. Turning off a default entry hides it until you open it again.
 
-These choices apply to this workspace only.
+On Mac, drag a row by its name or handle. On iPad, drag the handle on the right. Other rows move aside as you drag. The **Chat** and **Terminal** rows control the launchers. Manage individual sessions and files directly in the sidebar.
+
+Use **Reset** beside a changed entry to restore its default pin, visibility and position. **Restore Default Entries** resets the listed tools and their order for this workspace. Files and sessions you pinned stay pinned.
 
 ### Dynamic entries
 

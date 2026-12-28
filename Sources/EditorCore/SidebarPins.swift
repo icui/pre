@@ -12,7 +12,7 @@ public struct SidebarPins: Equatable, Sendable {
     public private(set) var pinned: [SmartEntry.ID]
     /// Default-persistent entry IDs explicitly unpinned by the user.
     public private(set) var unpinned: Set<SmartEntry.ID>
-    /// User-sorted persistent entry IDs. Empty until the user moves one in Settings › Sidebar.
+    /// User-sorted entry IDs, including disabled tools. Empty until the user moves one in Settings › Sidebar.
     public private(set) var order: [SmartEntry.ID]
 
     public init(pinned: [SmartEntry.ID] = [], unpinned: Set<SmartEntry.ID> = [], order: [SmartEntry.ID] = []) {
@@ -23,7 +23,7 @@ public struct SidebarPins: Equatable, Sendable {
         }
         var seenOrder: Set<SmartEntry.ID> = []
         var uniqueOrder: [SmartEntry.ID] = []
-        for id in order where !unpinned.contains(id) && seenOrder.insert(id).inserted {
+        for id in order where seenOrder.insert(id).inserted {
             uniqueOrder.append(id)
         }
         self.pinned = uniquePinned
@@ -81,6 +81,47 @@ public struct SidebarPins: Equatable, Sendable {
         } else {
             pin(id, defaultPersistent: defaultPersistent)
         }
+    }
+
+    /// Stable workspace tools, independent of which panes and sessions are open.
+    /// Keep the raw default on each entry so a switch can distinguish hiding a
+    /// built-in pin from removing an optional pin.
+    public static func settingsDefaults(folders: [SmartEntry], repository: [SmartEntry],
+                                        tasks: [TaskDefinition], extras: [SmartEntry]) -> [SmartEntry] {
+        var entries = folders + repository
+        entries += [.plan(for: nil), .chatLauncher, .terminalLauncher]
+        entries += tasks.map { .configuredTask($0) }
+        entries += [.configureBuild(pinned: tasks.isEmpty), .find(), .problems(), .settings(), .userGuide]
+        entries += extras
+        return entries.filter(\.isPersistent) + entries.filter { !$0.isPersistent }
+    }
+
+    /// Keep disabled rows in their chosen positions when sorting.
+    public func settingsEntries(_ defaults: [SmartEntry]) -> [SmartEntry] {
+        let positions = Dictionary(uniqueKeysWithValues: order.enumerated().map { ($1, $0) })
+        let optional = defaults.filter { !$0.isPersistent }
+        let ordered = defaults.filter(\.isPersistent) + pinned.compactMap { id in optional.first { $0.id == id } }
+            + optional.filter { !pinned.contains($0.id) }
+        return ordered.sorted { positions[$0.id, default: .max] < positions[$1.id, default: .max] }
+    }
+
+    /// Reset one tool in place, keeping the relative order of all the others.
+    public mutating func restoreSettings(_ defaults: [SmartEntry], entry: SmartEntry? = nil) {
+        if let entry {
+            guard let index = defaults.firstIndex(where: { $0.id == entry.id }) else { return }
+            if !order.isEmpty {
+                let ids = settingsEntries(defaults).map(\.id)
+                let others = ids.filter { $0 != entry.id }
+                reorderPersistent(entry.id, before: index < others.count ? others[index] : nil, in: ids)
+            }
+            pinned.removeAll { $0 == entry.id }
+            unpinned.remove(entry.id)
+            return
+        }
+        let ids = Set(defaults.map(\.id))
+        pinned.removeAll { ids.contains($0) }
+        unpinned.subtract(ids)
+        order.removeAll { ids.contains($0) }
     }
 
     /// Reorders `draggedID` within `currentPersistentIDs` so it sits immediately before `targetID`
@@ -152,14 +193,6 @@ public struct SidebarPins: Equatable, Sendable {
         if unpinned.remove(old) != nil {
             unpinned.insert(new)
         }
-    }
-
-    /// Settings › Sidebar › Restore Default Entries: built-in persistent entries the user unpinned become
-    /// persistent again and the persistent section returns to its default order. Entries the
-    /// user pinned stay pinned, after the built-in ones in pin order.
-    public mutating func resetToDefaults() {
-        unpinned = []
-        order = []
     }
 
     /// Drops any pin or sort override for an entry that was deleted or removed.

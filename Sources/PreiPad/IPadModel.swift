@@ -885,7 +885,7 @@ final class IPadModel: ObservableObject {
         if id == SmartEntry.planID, workspace != nil { return .plan(for: plan.document) }
         if SmartEntry.parsePlanStepID(id) != nil { return plan.stepEntry(id) }
         if id == SmartEntry.configureBuildID, workspace != nil {
-            return .configureBuild(hasError: tasksCatalog.workspace.isMalformed)
+            return .configureBuild(pinned: tasksCatalog.workspace.tasks.isEmpty, hasError: tasksCatalog.workspace.isMalformed)
         }
         if id == SmartEntry.terminalLauncherID, workspace != nil {
             var entry = SmartEntry.terminalLauncher
@@ -895,6 +895,7 @@ final class IPadModel: ObservableObject {
         if let session = terminals.session(id) { return session.entry }
         if let task = taskEntry(id: id) { return task }
         if id == "persistent.changes" { return git?.changes ?? .changes(count: 0) }
+        if id == SmartEntry.problemsID { return .problems(count: problems.totalCount) }
         if id == SmartEntry.findID { return .find() }
         if id == SmartEntry.settingsID { return .settings() }
         if id == SmartEntry.userGuide.id { return .userGuide }

@@ -185,7 +185,7 @@ private struct SettingsContent: View {
         }
         return [
             category(.general, hasProblem: !allProblems.isEmpty),
-            category(.sidebar, keywords: window.mainFolder == nil ? [] : PinnedEntriesSection.keywords),
+            category(.sidebar, keywords: activeScope != .workspace ? [] : PinnedEntriesSection.keywords),
             category(.editor),
             category(.keyboard) { query in
                 let registry = CommandRegistry(overrides: settings.globalLayer.values["commands.keybindings"])
@@ -220,9 +220,9 @@ private struct SettingsContent: View {
         switch category {
         case .general: generalSections(context)
         case .sidebar:
-            if window.mainFolder != nil, context.query.matches(keywords: PinnedEntriesSection.keywords) {
-                PinnedEntriesSection(entries: window.pinnedEntries, hidden: window.sidebarClose.hidden,
-                                     canRestore: window.canRestoreDefaultEntries, setVisible: window.setPinnedEntry,
+            if activeScope == .workspace, context.query.matches(keywords: PinnedEntriesSection.keywords) {
+                PinnedEntriesSection(defaults: window.pinnedEntryDefaults, pins: window.sidebarPins, hidden: window.sidebarClose.hidden,
+                                     setVisible: window.setPinnedEntry,
                                      move: window.movePinnedEntry, restore: window.restoreDefaultEntries)
             }
             SidebarSettingsSections(context: context)

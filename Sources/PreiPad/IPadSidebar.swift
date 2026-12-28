@@ -25,19 +25,38 @@ extension IPadModel {
         return list
     }
 
-    /// The pinned entries Settings › Sidebar lists, hidden ones included, in sidebar order.
-    var pinnedEntries: [SmartEntry] { pins.apply(to: unorderedEntries).filter(\.isPersistent) }
+    var pinnedEntryDefaults: [SmartEntry] {
+        guard let mainEntry else { return [] }
+        let changes = git?.changes ?? (gitRepositoryError == nil ? nil : .changes(count: 0))
+        return SidebarPins.settingsDefaults(folders: [mainEntry], repository: [changes].compactMap { $0 },
+                                            tasks: tasksCatalog.workspace.tasks, extras: [])
+    }
 
-    /// Shows or hides a pinned entry's row. Its pane, terminal or chat stays as it is.
     func setPinnedEntry(_ entry: SmartEntry, visible: Bool) {
         withAnimation(reduceMotion ? nil : Motion.spring) {
-            if visible { sidebarClose.unhide(entry.id) } else { sidebarClose.hide(entry.id) }
+            if visible {
+                pins.pin(entry.id, defaultPersistent: entry.isPersistent)
+                sidebarClose.unhide(entry.id)
+            } else if entry.isPersistent {
+                sidebarClose.hide(entry.id)
+            } else {
+                pins.unpin(entry.id, defaultPersistent: false)
+            }
+        }
+    }
+
+    func restoreDefaultEntries(_ entry: SmartEntry?) {
+        let defaults = pinnedEntryDefaults
+        let restored = Set((entry.map { [$0] } ?? defaults).filter(\.isPersistent).map(\.id))
+        withAnimation(reduceMotion ? nil : Motion.spring) {
+            sidebarClose.unhide { restored.contains($0) }
+            pins.restoreSettings(defaults, entry: entry)
         }
     }
 
     func movePinnedEntry(_ id: SmartEntry.ID, before target: SmartEntry.ID?) {
         withAnimation(reduceMotion ? nil : Motion.spring) {
-            _ = pins.reorderPersistent(id, before: target, in: pinnedEntries.map(\.id))
+            _ = pins.reorderPersistent(id, before: target, in: pins.settingsEntries(pinnedEntryDefaults).map(\.id))
         }
     }
 
@@ -65,6 +84,12 @@ extension IPadModel {
             return entry
         }
         entries += commits + opened.filter { $0.kind == .commit }
+        // Tools pinned in Settings may never have been opened.
+        for id in pins.pinned where !entries.contains(where: { $0.id == id }) {
+            if let tool = entry(id: id), [.settings, .find, .help, .problems, .tasksEditor].contains(tool.kind) {
+                entries.append(tool)
+            }
+        }
         return entries
     }
 
@@ -194,21 +219,6 @@ extension IPadModel {
             sidebarClose = close
         }
         if area.shownEntries.contains(record.entry.id) { self.record(record.entry) }
-    }
-
-    /// Hidden entries that are pinned by default (not ones the person pinned).
-    private var hiddenDefaults: Set<SmartEntry.ID> {
-        sidebarClose.hidden.filter { entry(id: $0)?.isPersistent == true }
-    }
-
-    var canRestoreDefaultEntries: Bool { !pins.unpinned.isEmpty || !pins.order.isEmpty || !hiddenDefaults.isEmpty }
-
-    func restoreDefaultEntries() {
-        let hidden = hiddenDefaults
-        withAnimation(reduceMotion ? nil : Motion.spring) {
-            sidebarClose.unhide { hidden.contains($0) }
-            pins.resetToDefaults()
-        }
     }
 }
 

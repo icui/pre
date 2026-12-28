@@ -1,26 +1,32 @@
 import EditorCore
 import SwiftUI
 
-/// Settings › Sidebar › Pinned Entries: every pinned entry of the open workspace, hidden or not,
-/// with a switch to show it in the sidebar and its place in the order.
+/// Settings › Sidebar › Pinned Entries controls the visibility and order of workspace tools.
 public struct PinnedEntriesSection: View {
     /// Finds the section in the Settings filter.
     public static let keywords = ["pinned entries", "permanent entries", "sidebar", "hide", "show", "sort", "order", "restore default entries"]
 
     let entries: [SmartEntry]
+    let changed: Set<SmartEntry.ID>
     let hidden: Set<SmartEntry.ID>
-    let canRestore: Bool
+    let pins: SidebarPins
     let setVisible: (SmartEntry, Bool) -> Void
     /// Moves an entry before another one, or to the end.
     let move: (SmartEntry.ID, SmartEntry.ID?) -> Void
-    let restore: () -> Void
+    let restore: (SmartEntry?) -> Void
 
-    public init(entries: [SmartEntry], hidden: Set<SmartEntry.ID>, canRestore: Bool,
+    public init(defaults: [SmartEntry], pins: SidebarPins, hidden: Set<SmartEntry.ID>,
                 setVisible: @escaping (SmartEntry, Bool) -> Void,
-                move: @escaping (SmartEntry.ID, SmartEntry.ID?) -> Void, restore: @escaping () -> Void) {
+                move: @escaping (SmartEntry.ID, SmartEntry.ID?) -> Void, restore: @escaping (SmartEntry?) -> Void) {
+        let entries = pins.settingsEntries(defaults)
         self.entries = entries
+        self.changed = Set(zip(entries, defaults).compactMap { entry, original in
+            let moved = !pins.order.isEmpty && entry.id != original.id
+            let overridden = pins.pinned.contains(entry.id) || pins.unpinned.contains(entry.id)
+            return moved || overridden || (entry.isPersistent && hidden.contains(entry.id)) ? entry.id : nil
+        })
         self.hidden = hidden
-        self.canRestore = canRestore
+        self.pins = pins
         self.setVisible = setVisible
         self.move = move
         self.restore = restore
@@ -28,48 +34,108 @@ public struct PinnedEntriesSection: View {
 
     public var body: some View {
         Section {
-            // One form row: a grouped form on the Mac doesn't reorder its own rows.
             VStack(spacing: 0) {
-                ForEach(entries) { row($0) }
-                    .reorderable()
-            }
-            .reorderContainer(for: SmartEntry.self) { difference in
-                guard let id = difference.sources.first else { return }
-                switch difference.destination.position {
-                case .before(let target): move(id, target)
-                case .end: move(id, nil)
+                ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
+                    sortableRow(entry, at: index)
                 }
             }
-            Button("Restore Default Entries", action: restore)
-                .disabled(!canRestore)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Button("Restore Default Entries") { restore(nil) }
+                .disabled(changed.isEmpty)
                 .accessibilityIdentifier("PreRestoreDefaultEntries")
         } header: {
-            Text("Pinned Entries in This Workspace")
+            Text("Pinned Entries")
         } footer: {
-            Text("Drag to change the order. Turning an entry off only hides its sidebar row; opening the entry shows it again. Restore Default Entries brings back built-in entries you hid or unpinned, in their original order.")
+            Text("Drag to reorder. Turn off a default entry to hide it until you open it again. Turning off an optional entry unpins it.")
                 .font(.caption)
                 .foregroundStyle(.paneSecondary)
         }
     }
 
-    private func row(_ entry: SmartEntry) -> some View {
-        let index = entries.firstIndex { $0.id == entry.id } ?? 0
+    #if os(macOS)
+    private let rowHeight: CGFloat = 32
+    #else
+    private let rowHeight: CGFloat = 48
+    #endif
+
+    private struct Drag {
+        let id: SmartEntry.ID
+        let translation: CGFloat
+    }
+
+    @GestureState private var drag: Drag?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private func position(from index: Int, translation: CGFloat) -> CGFloat {
+        min(max(CGFloat(index) + translation / rowHeight, 0), CGFloat(entries.count - 1))
+    }
+
+    private func reorder(_ entry: SmartEntry) -> some Gesture {
+        // A local gesture never starts a system drag session or exports a window.
+        DragGesture(minimumDistance: 3, coordinateSpace: .global)
+            .updating($drag) { value, state, _ in
+                state = Drag(id: entry.id, translation: value.translation.height)
+            }
+            .onEnded { value in
+                guard let source = entries.firstIndex(where: { $0.id == entry.id }) else { return }
+                let destination = Int(position(from: source, translation: value.translation.height).rounded())
+                place(entry, from: source, at: destination)
+            }
+    }
+
+    private func place(_ entry: SmartEntry, from source: Int, at destination: Int) {
+        guard destination != source, entries.indices.contains(destination) else { return }
+        let before = destination > source ? destination + 1 : destination
+        move(entry.id, before < entries.count ? entries[before].id : nil)
+    }
+
+    private func offset(at index: Int) -> CGFloat {
+        guard let drag, let source = entries.firstIndex(where: { $0.id == drag.id }) else { return 0 }
+        let slot = position(from: source, translation: drag.translation)
+        if index == source { return (slot - CGFloat(source)) * rowHeight }
+        let destination = Int(slot.rounded())
+        if index > source && index <= destination { return -rowHeight }
+        if index < source && index >= destination { return rowHeight }
+        return 0
+    }
+
+    private func sortableRow(_ entry: SmartEntry, at index: Int) -> some View {
+        let lifted = drag?.id == entry.id
+        let shift = offset(at: index)
         return HStack(spacing: 8) {
-            Image(systemName: "line.3.horizontal")
-                .foregroundStyle(.paneTertiary)
-                .accessibilityHidden(true)
-            SmartEntryIcon(entry: entry, isInPane: false, emphasized: false)
-                .accessibilityHidden(true)
-            Text(entry.title)
-                .lineLimit(1)
-                .truncationMode(.middle)
-            Spacer(minLength: 8)
-            moveButton(entry, up: true, target: index > 0 ? entries[index - 1].id : nil)
-                .disabled(index == 0)
-            moveButton(entry, up: false, target: index + 2 < entries.count ? entries[index + 2].id : nil)
-                .disabled(index == entries.count - 1)
+            HStack(spacing: 8) {
+                #if os(macOS)
+                Image(systemName: "line.3.horizontal")
+                    .foregroundStyle(.paneTertiary)
+                #endif
+                SmartEntryIcon(entry: entry, isInPane: false, emphasized: false)
+                Text(entry.title)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Spacer(minLength: 0)
+            }
+            .frame(height: rowHeight)
+            .contentShape(Rectangle())
+            #if os(macOS)
+            .gesture(reorder(entry))
+            #endif
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(entry.title)
+            .accessibilityAdjustableAction { direction in
+                switch direction {
+                case .increment: place(entry, from: index, at: index + 1)
+                case .decrement: place(entry, from: index, at: index - 1)
+                @unknown default: break
+                }
+            }
+            if changed.contains(entry.id) {
+                Button("Reset") { restore(entry) }
+                    .controlSize(.small)
+                    .rowButtonStyle()
+                    .accessibilityLabel("Reset \(entry.title)")
+            }
             Toggle("Show \(entry.title) in Sidebar", isOn: Binding(
-                get: { !hidden.contains(entry.id) },
+                get: { pins.isPersistent(entry, hasMainFolder: true) && !hidden.contains(entry.id) },
                 set: { setVisible(entry, $0) }
             ))
             .labelsHidden()
@@ -77,21 +143,22 @@ public struct PinnedEntriesSection: View {
             #if os(macOS)
             .controlSize(.mini)
             #endif
+            #if os(iOS)
+            Image(systemName: "line.3.horizontal")
+                .foregroundStyle(.paneSecondary)
+                .frame(width: 44, height: rowHeight)
+                .contentShape(Rectangle())
+                .highPriorityGesture(reorder(entry))
+                .accessibilityHidden(true)
+            #endif
         }
-        #if os(iOS)
-        .frame(minHeight: 44)
-        #else
-        .frame(minHeight: 30)
-        #endif
-        .contentShape(Rectangle())
-    }
-
-    private func moveButton(_ entry: SmartEntry, up: Bool, target: SmartEntry.ID?) -> some View {
-        Button { move(entry.id, target) } label: {
-            Image(systemName: up ? "chevron.up" : "chevron.down")
+        .padding(.horizontal, 6)
+        .background(lifted ? PaneColors.cardBackground : .clear, in: RoundedRectangle(cornerRadius: 7))
+        .overlay {
+            if lifted { RoundedRectangle(cornerRadius: 7).strokeBorder(Color.accentColor.opacity(0.5)) }
         }
-        .rowButtonStyle()
-        .accessibilityLabel("Move \(entry.title) \(up ? "Up" : "Down")")
-        .help(up ? "Move Up" : "Move Down")
+        .zIndex(lifted ? 1 : 0)
+        .offset(y: shift)
+        .animation(lifted || reduceMotion ? nil : Motion.spring, value: shift)
     }
 }
