@@ -160,7 +160,7 @@ public struct PlanView: View {
         }
         .labelsHidden()
         return ViewThatFits(in: .horizontal) {
-            picker.pickerStyle(.segmented)
+            picker.pickerStyle(.tabs)
                 #if os(macOS)
                 .fixedSize()
                 #endif

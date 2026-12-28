@@ -86,7 +86,7 @@ public struct AgentSettingsSections<Usage: View>: View {
                 Picker("Provider", selection: $navigation.agentProvider) {
                     ForEach(Self.providers, id: \.self) { Text($0.displayName).tag($0) }
                 }
-                .pickerStyle(.segmented)
+                .pickerStyle(.tabs)
                 .labelsHidden()
                 .accessibilityIdentifier("PreSettingsAgentProviderPicker")
                 primaryRows(provider)
