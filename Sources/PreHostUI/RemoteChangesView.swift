@@ -184,8 +184,10 @@ public final class RemoteChangesState: ObservableObject {
     @Published private(set) var loading: Set<String> = []
     @Published private(set) var expanded: Set<String> = []
     @Published private(set) var isRefreshing = false
-    /// True while remote changes are being retrieved and committed.
-    @Published public private(set) var isApplying = false
+    @Published private(set) var isApplying = false
+    /// True from the start of a remote commit until Git has made it, while moving the branch would misplace it.
+    /// `isApplying` also covers syncing the commit back to the host.
+    @Published public private(set) var isCommitting = false
     @Published private(set) var problem: String?
     /// Why the last retrieve-and-commit didn't finish.
     @Published var failure: String?
@@ -642,6 +644,7 @@ public final class RemoteChangesState: ObservableObject {
         prefetchTask?.cancel()
         prefetchTask = nil
         isApplying = true
+        isCommitting = true
         problem = nil
         self.failure = nil
         committed = nil
@@ -730,6 +733,9 @@ public final class RemoteChangesState: ObservableObject {
                     failure = "The files were retrieved but not committed. \(reason)"
                 }
             }
+        }
+        isCommitting = false
+        if !applied.isEmpty {
             // Publish the updated host menu and badge before reloading the remote list.
             await target.sync.noteRetrieved(applied, for: target.root, from: target.host)
         }

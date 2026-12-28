@@ -910,6 +910,7 @@ struct WorktreeRow: View {
                 Button("Merge “\(branch)” into “\(repo.status.branch)”") {
                     model.mergeBranch(branch)
                 }
+                .disabled(model.isCommittingRemoteChanges)
             }
             if !worktree.isPrunable && !isRemoving {
                 Button("Reveal in Finder") {

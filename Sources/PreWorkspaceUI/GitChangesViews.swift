@@ -12,6 +12,8 @@ public protocol GitChangesModel: ObservableObject {
     /// The remote command running now ("Fetching…"); one runs at a time.
     var remoteAction: String? { get }
     var isCommitting: Bool { get }
+    /// A remote commit is being made; what moves the branch is refused until then.
+    var isCommittingRemoteChanges: Bool { get }
     var commitShortcutEnabled: Bool { get }
     var lastCommit: MadeCommit? { get }
 
@@ -138,9 +140,9 @@ public struct GitWorkingChangesList<Model: GitChangesModel, BranchAccessory: Vie
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     branchMenu
-                        .disabled(remoteChanges?.isBusy == true)
+                        .disabled(model.isCommittingRemoteChanges)
                     Spacer()
-                    GitRemoteButtons(model: model, repo: repo, isCommittingRemote: remoteChanges?.isBusy == true)
+                    GitRemoteButtons(model: model, repo: repo)
                 }
                 branchAccessory
             }
@@ -331,8 +333,6 @@ public struct GitWorkingChangesList<Model: GitChangesModel, BranchAccessory: Vie
 struct GitRemoteButtons<Model: GitChangesModel>: View {
     @ObservedObject var model: Model
     let repo: GitWorkspace
-    /// Pull would move the branch under a remote commit in progress.
-    let isCommittingRemote: Bool
 
     var body: some View {
         let busy = model.remoteAction != nil
@@ -351,7 +351,7 @@ struct GitRemoteButtons<Model: GitChangesModel>: View {
             Button { model.pull() } label: {
                 count(repo.status.behind, systemImage: "arrow.down")
             }
-            .disabled(busy || isCommittingRemote || upstream.isEmpty)
+            .disabled(busy || model.isCommittingRemoteChanges || upstream.isEmpty)
             .help(upstream.isEmpty ? "This branch has no upstream to pull from"
                   : "Pull from \(upstream)" + (repo.status.behind > 0 ? " (\(repo.status.behind) behind)" : ""))
             .accessibilityLabel("Pull")

@@ -149,7 +149,7 @@ final class IPadModel: ObservableObject {
     /// Keeps projects' synced folders on hosts up to date.
     private(set) var hostSync: HostSync?
     @Published private(set) var remoteChangeCount = 0
-    /// While remote changes are retrieved and committed, controls that move the branch are disabled.
+    /// While remote changes are retrieved and committed, whatever moves the branch is disabled and refused.
     @Published private(set) var isCommittingRemoteChanges = false
     private var countSubscription: AnyCancellable?
     private var activitySubscription: AnyCancellable?
@@ -474,7 +474,7 @@ final class IPadModel: ObservableObject {
         settings = ResolvedSettings(global: SettingsFile.load(url: SettingsFile.globalURL(), kind: .global))
         cards.entry = { [weak self] in self?.entry(id: $0) }
         cards.row = { [weak self] in self?.sidebarFrame($0) }
-        remoteChanges.$isApplying.removeDuplicates().assign(to: &$isCommittingRemoteChanges)
+        remoteChanges.$isCommitting.removeDuplicates().assign(to: &$isCommittingRemoteChanges)
         memoryWarningSubscription = NotificationCenter.default.publisher(
             for: UIApplication.didReceiveMemoryWarningNotification
         ).sink { [weak self] _ in

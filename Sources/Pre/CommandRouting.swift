@@ -76,6 +76,7 @@ extension WorkspaceWindowModel {
              .undo, .redo, .newChat, .showProblems, .configureTasks, .editGlobalTasks: return true
         case .stageAll, .unstageAll, .fetch, .pull, .push, .newBranch, .showWorktrees, .newWorktree, .openMainCheckout, .showGitHub:
             guard let git else { return false }
+            if isCommittingRemoteChanges, command == .pull || command == .newBranch { return false }
             return GitCommandContext(status: git.status, hasRemotes: !git.remotes.isEmpty,
                                      canPush: git.pushArguments != nil, remoteBusy: remoteAction != nil,
                                      isLinkedWorktree: git.mainCheckout != nil).allows(command)

@@ -52,11 +52,16 @@ extension WorkspaceWindowModel {
 
     /// A Git write the user asked for, through the Git service. Refreshes status when done and
     /// shows Git's message, or the limitation that refused the write, when it fails. `handle`
-    /// may take over an error (returning true), such as offering a forced retry.
+    /// may take over an error (returning true), such as offering a forced retry. A write that
+    /// `movesBranch` is refused while a remote commit is being made.
     @discardableResult
-    func runGitWrite<T>(refreshStatus: Bool = true, handle: (GitServiceError) -> Bool = { _ in false },
+    func runGitWrite<T>(movesBranch: Bool = false, refreshStatus: Bool = true, handle: (GitServiceError) -> Bool = { _ in false },
                         _ body: (any GitService) async throws -> T) async -> T? {
         guard let root = git?.root else { return nil }
+        if movesBranch, isCommittingRemoteChanges {
+            gitActionError = GitServiceError.committingRemoteChanges.message
+            return nil
+        }
         return await performGitWrite(hostGit(at: root), refreshStatus: refreshStatus, handle: handle, body)
     }
 
@@ -502,11 +507,11 @@ extension WorkspaceWindowModel {
 
     /// Runs one remote operation at a time, showing `title` while it runs.
     @discardableResult
-    func runRemote(_ title: String, handle: (GitServiceError) -> Bool = { _ in false },
+    func runRemote(_ title: String, movesBranch: Bool = false, handle: (GitServiceError) -> Bool = { _ in false },
                    _ body: (any GitService) async throws -> Void) async -> Bool {
         remoteAction = title
         defer { remoteAction = nil }
-        return await runGitWrite(handle: handle, body) != nil
+        return await runGitWrite(movesBranch: movesBranch, handle: handle, body) != nil
     }
 
     func fetch() {
@@ -518,7 +523,7 @@ extension WorkspaceWindowModel {
     /// A conflict leaves Git mid-merge or mid-rebase, which the Changes view shows.
     func pull() {
         guard remoteAction == nil else { return }
-        Task { await runRemote("Pulling…") { try await $0.pull() } }
+        Task { await runRemote("Pulling…", movesBranch: true) { try await $0.pull() } }
     }
 
     func push() {
@@ -596,7 +601,7 @@ extension WorkspaceWindowModel {
     func undoLastCommit() {
         guard let made = lastCommit, git?.status.oid == made.hash, git?.operation == nil else { return }
         Task {
-            guard await runGitWrite({ try await $0.undoCommit(previous: made.previous) }) != nil else { return }
+            guard await runGitWrite(movesBranch: true, { try await $0.undoCommit(previous: made.previous) }) != nil else { return }
             if !made.amended && GitCommit.isBlank(commitMessage) { commitMessage = made.message }
             lastCommit = nil
         }
@@ -607,7 +612,7 @@ extension WorkspaceWindowModel {
     func undoHeadCommit(_ hash: String) {
         guard let git, git.status.oid == hash, git.operation == nil else { return }
         Task {
-            guard let detail = await runGitWrite({ service -> GitCommitDetail in
+            guard let detail = await runGitWrite(movesBranch: true, { service -> GitCommitDetail in
                 let detail = try await service.commitDetail(hash)
                 try await service.undoCommit(previous: detail.parents.first)
                 return detail
@@ -648,19 +653,19 @@ extension WorkspaceWindowModel {
 
     func switchBranch(_ name: String) {
         guard name != git?.status.branch else { return }
-        Task { await runGitWrite { try await $0.switchBranch(name) } }
+        Task { await runGitWrite(movesBranch: true) { try await $0.switchBranch(name) } }
     }
 
     /// Merges `name` into the current branch. Conflicts leave Git mid-merge, which Changes shows.
     func mergeBranch(_ name: String) {
         guard name != git?.status.branch, git?.operation == nil else { return }
-        Task { await runGitWrite { try await $0.merge(name) } }
+        Task { await runGitWrite(movesBranch: true) { try await $0.merge(name) } }
     }
 
     /// Cherry-picks a commit or branch tip onto the current branch.
     func cherryPick(_ ref: String) {
         guard git?.operation == nil else { return }
-        Task { await runGitWrite { try await $0.cherryPick(ref) } }
+        Task { await runGitWrite(movesBranch: true) { try await $0.cherryPick(ref) } }
     }
 
     /// Prompts for a commit SHA or branch name to cherry-pick onto the current branch.
@@ -719,7 +724,7 @@ extension WorkspaceWindowModel {
             MainActor.assumeIsolated {
                 guard let self else { return }
                 let name = field.stringValue
-                Task { await self.runGitWrite { try await $0.createBranch(name) } }
+                Task { await self.runGitWrite(movesBranch: true) { try await $0.createBranch(name) } }
             }
         }
         if let window { alert.beginSheetModal(for: window, completionHandler: handle) } else { handle(alert.runModal()) }
@@ -731,7 +736,7 @@ extension WorkspaceWindowModel {
         guard let git, git.operation == nil, hash != git.status.oid else { return }
         let run: @MainActor () -> Void = { [weak self] in
             Task {
-                guard let self, await self.runGitWrite({ try await $0.revertTo(hash) }) != nil else { return }
+                guard let self, await self.runGitWrite(movesBranch: true, { try await $0.revertTo(hash) }) != nil else { return }
                 if GitCommit.isBlank(self.commitMessage) {
                     self.commitMessage = GitCommit.revertToMessage(hash: hash, subject: subject)
                 }
@@ -784,7 +789,7 @@ extension WorkspaceWindowModel {
                     // A refused name is explained in the New Worktree form; Git's own errors show in Changes.
                     if state.validationError != nil { self.openFromView(git.worktreesEntry) }
                 } else {
-                    Task { await self.runGitWrite { try await $0.createBranch(name, at: hash) } }
+                    Task { await self.runGitWrite(movesBranch: true) { try await $0.createBranch(name, at: hash) } }
                 }
             }
         }

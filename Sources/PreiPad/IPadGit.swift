@@ -635,9 +635,14 @@ extension IPadModel: GitChangesModel {
 
     // MARK: Writes
 
+    /// A write that `movesBranch` is refused while a remote commit is being made.
     @discardableResult
-    func runGitWrite<T>(_ action: @escaping @Sendable (any GitService) async throws -> T,
+    func runGitWrite<T>(movesBranch: Bool = false, _ action: @escaping @Sendable (any GitService) async throws -> T,
                         reloadFiles: Bool = false) async -> T? {
+        if movesBranch, isCommittingRemoteChanges {
+            gitActionError = GitServiceError.committingRemoteChanges.message
+            return nil
+        }
         guard let service = gitService else {
             gitActionError = gitRepositoryError ?? "No Git repository is open."
             return nil
@@ -781,7 +786,7 @@ extension IPadModel: GitChangesModel {
         let previous = made.previous
         let restoredMessage = made.message
         Task {
-            guard await runGitWrite({ service in
+            guard await runGitWrite(movesBranch: true, { service in
                 let current = try await service.status()
                 guard current.branch == branch, current.oid == hash else {
                     throw GitServiceError.failed("The branch or its latest commit changed. Nothing was undone.")
@@ -798,7 +803,7 @@ extension IPadModel: GitChangesModel {
     func undoHeadCommit(_ hash: String) {
         guard let git, git.status.oid == hash, git.operation == nil else { return }
         Task {
-            guard let detail = await runGitWrite({ service -> GitCommitDetail in
+            guard let detail = await runGitWrite(movesBranch: true, { service -> GitCommitDetail in
                 let detail = try await service.commitDetail(hash)
                 try await service.undoCommit(previous: detail.parents.first)
                 return detail
@@ -810,7 +815,7 @@ extension IPadModel: GitChangesModel {
 
     func switchBranch(_ name: String) {
         guard git?.status.branch != name else { return }
-        Task { await runGitWrite({ try await $0.switchBranch(name) }, reloadFiles: true) }
+        Task { await runGitWrite(movesBranch: true, { try await $0.switchBranch(name) }, reloadFiles: true) }
     }
 
     func newBranch() {
@@ -831,20 +836,20 @@ extension IPadModel: GitChangesModel {
         let start = newBranchStart
         guard !name.isEmpty else { return }
         isCreatingBranch = false
-        Task { await runGitWrite({ try await $0.createBranch(name, at: start) }, reloadFiles: start != nil) }
+        Task { await runGitWrite(movesBranch: true, { try await $0.createBranch(name, at: start) }, reloadFiles: start != nil) }
     }
 
     /// Merges `name` into the current branch. Conflicts leave the merge in progress, which Changes shows.
     func mergeBranch(_ name: String) {
         guard name != git?.status.branch, git?.operation == nil else { return }
-        Task { await runGitWrite({ try await $0.merge(name) }, reloadFiles: true) }
+        Task { await runGitWrite(movesBranch: true, { try await $0.merge(name) }, reloadFiles: true) }
     }
 
     /// Cherry-picks a commit or branch tip onto the current branch.
     func cherryPick(_ ref: String) {
         let ref = ref.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !ref.isEmpty, git?.operation == nil else { return }
-        Task { await runGitWrite({ try await $0.cherryPick(ref) }, reloadFiles: true) }
+        Task { await runGitWrite(movesBranch: true, { try await $0.cherryPick(ref) }, reloadFiles: true) }
     }
 
     func promptCherryPick() {
@@ -869,6 +874,10 @@ extension IPadModel: GitChangesModel {
 
     /// Fast-forwards, or merges and commits; a conflict leaves the merge in Changes.
     func pull() {
+        guard !isCommittingRemoteChanges else {
+            gitActionError = GitServiceError.committingRemoteChanges.message
+            return
+        }
         Task { await runRemote("Pulling…", retry: { [weak self] in self?.pull() }, reloadFiles: true) { try await $0.pull() } }
     }
 
@@ -1098,7 +1107,7 @@ extension IPadModel: GitChangesModel {
             stageNow(changes)
         case .revertTo(let hash, let subject):
             Task {
-                guard await runGitWrite({ try await $0.revertTo(hash) }, reloadFiles: true) != nil else { return }
+                guard await runGitWrite(movesBranch: true, { try await $0.revertTo(hash) }, reloadFiles: true) != nil else { return }
                 if GitCommit.isBlank(commitMessage) { commitMessage = GitCommit.revertToMessage(hash: hash, subject: subject) }
             }
         case .deleteBranch(let name, let force):

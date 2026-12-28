@@ -705,10 +705,14 @@ import Testing
         await state.refresh(s.sync, root: s.repo, host: s.host) { [:] }
 
         // The new branch has the same commit and a clean tree, so only its name differs.
-        s.backend.onNextOpen = { try await s.git("switch", "--quiet", "--create", "feature") }
+        #expect(!state.isCommitting)
+        s.backend.onNextOpen = {
+            #expect(state.isCommitting)
+            try await s.git("switch", "--quiet", "--create", "feature")
+        }
         await state.commitAll(s.context(state), message: "From host")
         #expect(state.failure?.contains("The branch or its latest commit changed") == true)
-        #expect(state.committed == nil && !state.isApplying)
+        #expect(state.committed == nil && !state.isApplying && !state.isCommitting)
         #expect(read(s.repo.path + "/a.txt") == "original\n")
         #expect(try await s.git("symbolic-ref", "--short", "HEAD") == "feature")
         #expect(try await s.git("rev-parse", "HEAD") == head)

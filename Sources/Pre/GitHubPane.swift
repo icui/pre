@@ -833,6 +833,7 @@ private struct PullRequestListRow: View {
             if let repo = model.git, !pr.headRefName.isEmpty,
                repo.branches.contains(pr.headRefName), repo.status.branch != pr.headRefName {
                 Button("Switch to Branch “\(pr.headRefName)”") { model.switchBranch(pr.headRefName) }
+                    .disabled(model.isCommittingRemoteChanges)
             }
             Divider()
             AddToChatAction(window: model, title: "Add to Chat") {

@@ -187,7 +187,7 @@ final class WorkspaceWindowModel: ObservableObject {
     /// Add Host in the run location menu: the new host then runs this workspace's tasks, terminals and new chats.
     @Published var isAddingRunHost = false
     @Published private(set) var remoteChangeCount = 0
-    /// While remote changes are retrieved and committed, controls that move the branch are disabled.
+    /// While remote changes are retrieved and committed, whatever moves the branch is disabled and refused.
     @Published private(set) var isCommittingRemoteChanges = false
     /// Keeps this workspace's synced folders on hosts up to date.
     let hostSync = HostSync(hosts: ExecutionHostsModel.shared, git: .system, folder: AppSupport.folder())
@@ -313,7 +313,7 @@ final class WorkspaceWindowModel: ObservableObject {
         plan.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }.store(in: &subscriptions)
         $chats.map(PlanStepChat.linked).removeDuplicates().sink { [plan] in plan.stepChats = $0 }.store(in: &subscriptions)
         hostSync.remoteChangeCount(for: $git).assign(to: &$remoteChangeCount)
-        remoteChangesState.$isApplying.removeDuplicates().assign(to: &$isCommittingRemoteChanges)
+        remoteChangesState.$isCommitting.removeDuplicates().assign(to: &$isCommittingRemoteChanges)
         hostSync.remoteActivity(for: $git).sink { [weak self] _ in
             self?.scheduleRemotePrefetch()
         }.store(in: &subscriptions)
