@@ -812,7 +812,7 @@ private struct FocusOnClick: NSViewRepresentable {
             super.viewDidMoveToWindow()
             if let monitor { NSEvent.removeMonitor(monitor); self.monitor = nil }
             guard window != nil else { return }
-            monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .scrollWheel, .keyDown]) { [weak self] event in
+            monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .keyDown]) { [weak self] event in
                 MainActor.assumeIsolated {
                     guard let self, let window = self.window, event.window === window else { return }
                     switch event.type {
@@ -825,21 +825,10 @@ private struct FocusOnClick: NSViewRepresentable {
                             // as focused and Escape works the same everywhere.
                             DispatchQueue.main.async { [weak self] in self?.takeKeysUnlessInside() }
                         }
-                    case .scrollWheel:
-                        guard self.isProvisional, event.momentumPhase == [],
-                              abs(event.scrollingDeltaX) + abs(event.scrollingDeltaY) > 0 else { return }
-                        let point = self.convert(event.locationInWindow, from: nil)
-                        if self.bounds.contains(point) {
-                            self.onInteract?()
-                        }
                     case .keyDown:
-                        // Typing, ⌃ keys (terminal input, text navigation) and Paste count as
-                        // using the pane; other ⌘ shortcuts are commands, not interaction.
-                        let isPaste = event.modifierFlags.intersection([.command, .control, .option]) == .command
-                            && event.charactersIgnoringModifiers?.lowercased() == "v"
-                        guard self.isProvisional, event.keyCode != 53,
-                              isPaste || !event.modifierFlags.contains(.command),
-                              self.isResponderInside(window) else { return }
+                        // Editing a text input or typing in a terminal commits a provisional pane;
+                        // scrolling, clicking to read, and navigation keys leave it provisional.
+                        guard self.isProvisional, self.isEditingKeyDown(event, in: window) else { return }
                         self.onInteract?()
                     default:
                         break
@@ -847,6 +836,23 @@ private struct FocusOnClick: NSViewRepresentable {
                 }
                 return event
             }
+        }
+
+        private func isEditingKeyDown(_ event: NSEvent, in window: NSWindow) -> Bool {
+            guard event.keyCode != 53, isResponderInside(window) else { return false }
+            let mods = event.modifierFlags.intersection([.command, .control, .option])
+            let key = event.charactersIgnoringModifiers?.lowercased()
+            let isEditCommand = mods == .command && (key == "v" || key == "x" || key == "z")
+            guard isEditCommand || !event.modifierFlags.contains(.command) else { return false }
+            if window.firstResponder is PreTerminalView {
+                return true
+            }
+            if let textView = window.firstResponder as? NSTextView, textView.isEditable {
+                // Arrow keys, Home/End, Page Up/Down only move the caret or scroll.
+                let navigationKeys: Set<UInt16> = [115, 116, 119, 121, 123, 124, 125, 126]
+                return isEditCommand || !navigationKeys.contains(event.keyCode)
+            }
+            return false
         }
 
         private func isResponderInside(_ window: NSWindow) -> Bool {

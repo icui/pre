@@ -193,7 +193,16 @@ struct EntryCardContent: View {
                 }
                 title.overlay {
                     if let entry {
-                        EntryDragPointer(entry: entry, beginDrag: beginDrag, endDrag: endDrag)
+                        EntryDragPointer(
+                            entry: entry,
+                            doubleClick: isPopup ? nil : {
+                                if let pane = window.layout.pane(containing: entry.id) {
+                                    window.commitProvisionalPane(pane)
+                                }
+                            },
+                            beginDrag: beginDrag,
+                            endDrag: endDrag
+                        )
                         if let url = entry.url, entry.kind == .file || entry.kind.showsExplorer {
                             PaneTitlePathPopup(entry: entry, url: { url }, window: window)
                         } else if entry.kind == .terminal,

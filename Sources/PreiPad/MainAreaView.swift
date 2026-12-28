@@ -947,7 +947,7 @@ private struct PaneHeader<Actions: View>: View {
     }
 
     @ViewBuilder private var history: some View {
-        if let pane {
+        if let pane, model.showsPaneHeaderItem(.backForward) {
             let layout = model.area.layout
             Button("Back", systemImage: "chevron.left") { model.navigate(in: pane, offset: -1) }
                 .disabled(layout.destinations(in: pane, forward: false).isEmpty)
@@ -1094,6 +1094,9 @@ private enum IPadPaneHeaderContextMenu {
             result.append(.divider)
         }
 
+        let keepPaneAction: (@MainActor () -> Void)? = (!isPopup && pane.map { model.area.layout.isProvisional($0) } == true)
+            ? { @MainActor in if let pane { model.commitProvisional(pane) } }
+            : nil
         let minimizeAction: (@MainActor () -> Void)? = (!isPopup && pane != nil) ? { @MainActor in if let pane { model.minimizePane(pane) } } : nil
         let expandAction: (@MainActor () -> Void)? = isPopup ? { @MainActor in model.expandPopup() } : nil
         let canPin = model.canTogglePin(decorated)
@@ -1103,6 +1106,7 @@ private enum IPadPaneHeaderContextMenu {
         let emptyPanePinURL = entry.kind.showsExplorer && model.workspace != nil ? entry.url : nil
         result.append(contentsOf: ContextMenuItem.paneControls(
             isPopup: isPopup,
+            keepPane: keepPaneAction,
             minimize: minimizeAction,
             expand: expandAction,
             isPinnedInSidebar: canPin ? decorated.isPersistent : nil,
@@ -1116,6 +1120,17 @@ private enum IPadPaneHeaderContextMenu {
             canCloseSplit: model.area.layout.slots.count > 1,
             closeSplit: closeSplitAction
         ))
+        if !isPopup {
+            result.append(.divider)
+            result.append(.submenu("Show in Header", systemImage: "slider.horizontal.3") {
+                ContextMenuItem.toggle(
+                    title: PaneHeaderItem.backForward.title,
+                    isOn: model.showsPaneHeaderItem(.backForward)
+                ) {
+                    model.togglePaneHeaderItem(.backForward)
+                }
+            })
+        }
         return result
     }
 

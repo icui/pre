@@ -89,9 +89,12 @@ public enum PaneHeaderItem: String, CaseIterable, Hashable, Sendable {
         }
     }
 
+    /// Items hidden by default so pane headers stay uncluttered when splits hold permanent panes.
+    public static let defaultHidden: [PaneHeaderItem] = [.backForward]
+
     /// The items a header for `kind` can show, in header order.
     public static func items(for kind: SmartEntry.Kind?, isPopup: Bool) -> [PaneHeaderItem] {
-        var items: [PaneHeaderItem] = [.backForward]
+        var items: [PaneHeaderItem] = isPopup ? [] : [.backForward]
         switch kind {
         case .file: items += [.reviewComments, .diffOutline, .fileModes]
         case .commit, .diff: items.append(.diffOutline)

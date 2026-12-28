@@ -281,7 +281,15 @@ struct IPadChat: View {
             }
             ChatComposerLayout(geometry: ChatComposerGeometry(rowHeight: Self.rowHeight)) {
                 addContextButton(session.attachableSkills(skills))
-                IPadChatField(text: Binding(get: { model.chatText[id] ?? "" }, set: { model.chatText[id] = $0 }), hostName: host.name,
+                IPadChatField(text: Binding(
+                    get: { model.chatText[id] ?? "" },
+                    set: {
+                        model.chatText[id] = $0
+                        if !$0.isEmpty, let pane = model.area.layout.pane(containing: id) {
+                            model.commitProvisional(pane)
+                        }
+                    }
+                ), hostName: host.name,
                               matchKey: matches.isEmpty ? nil : { handleMatchKey($0, matches) }) {
                     model.sendChat(id)
                 }

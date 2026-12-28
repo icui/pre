@@ -276,6 +276,8 @@ public struct GitWorkingChangesList<Model: GitChangesModel, BranchAccessory: Vie
     private func section(_ group: String, entries: [SmartEntry]) -> some View {
         let action = GitIndexAction(group: group)
         let remote = group == "Unstaged" || group == "Untracked" ? remoteChanges : nil
+        // A remote commit or move is writing these files and the index.
+        let isBusy = remoteChanges?.isBusy == true
         return Section {
             ForEach(entries) { diff in
                 let change = repo.status.changes.first { $0.path == diff.title }
@@ -297,6 +299,7 @@ public struct GitWorkingChangesList<Model: GitChangesModel, BranchAccessory: Vie
                                 Image(systemName: "arrow.uturn.backward.circle")
                             }
                             .buttonStyle(.borderless)
+                            .disabled(isBusy)
                             .help("Discard Changes…")
                             .accessibilityLabel("Discard Changes to \(diff.title)")
                         }
@@ -305,7 +308,7 @@ public struct GitWorkingChangesList<Model: GitChangesModel, BranchAccessory: Vie
                                 Image(systemName: "minus.circle")
                             }
                             .buttonStyle(.borderless)
-                            .disabled(remote.isBusy)
+                            .disabled(isBusy)
                             .help("Move to \(remote.hostName)")
                             .accessibilityLabel("Move \(diff.title) to \(remote.hostName)")
                         }
@@ -313,6 +316,7 @@ public struct GitWorkingChangesList<Model: GitChangesModel, BranchAccessory: Vie
                             Image(systemName: action.symbol)
                         }
                         .buttonStyle(.borderless)
+                        .disabled(isBusy)
                         .help(action.title)
                         .accessibilityLabel("\(action.title) \(diff.title)")
                     }
@@ -332,21 +336,23 @@ public struct GitWorkingChangesList<Model: GitChangesModel, BranchAccessory: Vie
                 }
                 Spacer()
                 if GitFileCommand.available(in: group, canTrashUntracked: repo.canTrashUntracked).contains(.discard) {
-                    Button("Discard All…") { model.discard(repo.changes(in: group)) }
+                    Button("Discard All") { model.discard(repo.changes(in: group)) }
                         .buttonStyle(.borderless)
                         .font(.caption)
+                        .disabled(isBusy)
                 }
                 if let remote {
                     Button("Move All to \(remote.hostName)") { remote.moveToHost(repo.changes(in: group)) }
                         .buttonStyle(.borderless)
                         .font(.caption)
                         .lineLimit(1)
-                        .disabled(remote.isBusy)
+                        .disabled(isBusy)
                         .help("Leave these changes only on \(remote.hostName)")
                 }
                 Button(action.allTitle) { action.run(on: repo.changes(in: group), model: model) }
                     .buttonStyle(.borderless)
                     .font(.caption)
+                    .disabled(isBusy)
             }
         }
     }

@@ -298,7 +298,6 @@ public extension SettingKey where Value == Int {
 
 public extension SettingKey where Value == Bool {
     static let utilitiesOpenAsPopups = SettingKey<Bool>("mainArea.utilitiesOpenAsPopups")
-    static let commandBarOpensPopups = SettingKey<Bool>("mainArea.commandBarOpensPopups")
     static let editorInsertSpaces = SettingKey<Bool>("editor.insertSpaces")
     static let editorDetectIndentation = SettingKey<Bool>("editor.detectIndentation")
     static let editorWordWrap = SettingKey<Bool>("editor.wordWrap")
@@ -564,10 +563,6 @@ public struct SettingsRegistry: Equatable, Sendable {
             description: "Find in Files, Settings, and Help open as popups. Turn off to open them in panes.",
             section: .workspace, valueType: .bool, defaultValue: .bool(true),
             scope: .workspace),
-        SettingDescriptor(key: SettingKey.commandBarOpensPopups.rawValue, title: "Open Command Bar Items as Popups",
-            description: "Files, folders, and sidebar entries chosen in the command bar (⌘L) open as popups instead of panes. Entries already in a pane are focused there.",
-            section: .workspace, valueType: .bool, defaultValue: .bool(false),
-            scope: .workspace),
         SettingDescriptor(key: SettingKey.sidebarOrder.rawValue, title: "Dynamic Entry Order",
             description: "Order the sidebar entries below the divider.",
             section: .sidebar, valueType: .enumeration(DynamicSidebarMode.allCases.map {
@@ -601,7 +596,8 @@ public struct SettingsRegistry: Equatable, Sendable {
             scope: .global),
         SettingDescriptor(key: SettingKey.paneHeaderHiddenItems.rawValue, title: "Hidden Pane Header Items",
             description: "Pane and popup header controls to hide: \(PaneHeaderItem.allCases.map(\.rawValue).joined(separator: ", ")). Right-click a pane header to change.",
-            section: .workspace, valueType: .stringArray, defaultValue: .array([]),
+            section: .workspace, valueType: .stringArray,
+            defaultValue: .array(PaneHeaderItem.defaultHidden.map { .string($0.rawValue) }),
             scope: .global),
         SettingDescriptor(
             key: SettingKey.workspaceKeepPreOutOfGit.rawValue,

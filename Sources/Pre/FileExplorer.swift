@@ -639,7 +639,7 @@ struct FileExplorer: View {
                 // A click browses into a folder; Open makes it a sidebar entry.
                 Button("Open") { window.openFolder(node.url) }
                 Button("Open in Background") { window.openInBackground([node.url]) }
-                if window.area.popup != nil {
+                if window.area.popup != nil || window.opensAsPopup(window.folderEntry(node.url)) {
                     Button("Open in Pane") { window.openFolder(node.url, inPane: true) }
                 } else {
                     Button("Open as Popup") {
@@ -657,7 +657,7 @@ struct FileExplorer: View {
             } else {
                 Button("Open") { window.openFile(node.url, relativeTo: model.root) }
                 Button("Open in Background") { window.openInBackground([node.url]) }
-                if window.area.popup != nil {
+                if window.area.popup != nil || window.opensAsPopup(SmartEntry.file(node.url, relativeTo: model.root)) {
                     Button("Open in Pane") { window.openFile(node.url, relativeTo: model.root, inPane: true) }
                 } else {
                     Button("Open as Popup") {

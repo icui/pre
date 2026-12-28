@@ -335,8 +335,16 @@ struct SidebarEntryRow: View {
         badgeInteraction.isHovered = false
         badgeInteraction.isPressed = false
         window.fileModes[entry.id] = mode
-        swipe.preparePaneOpening(entry, in: window)
-        window.open(entry)
+        if window.opensAsPopup(entry) {
+            if !window.area.popups.contains(where: { $0.entry == entry.id }) {
+                window.closeAllPopups()
+                swipe.clearPopup()
+            }
+            swipe.presentPopup(entry)
+        } else {
+            swipe.preparePaneOpening(entry, in: window)
+            window.open(entry)
+        }
     }
 
     private func togglePin() {
@@ -549,7 +557,11 @@ struct SidebarEntryRow: View {
             // Only actions without a quicker gesture: click opens, the badge shows changes,
             // drags split, and the pin button pins.
             .contextMenu {
-                Button(EditorCommand.peekEntry.descriptor.title) { window.runContextCommand(.peekEntry, entry: entry) }
+                if window.opensAsPopup(entry) {
+                    Button("Open in Pane") { window.open(entry, asPopup: false, provisional: false) }
+                } else {
+                    Button(EditorCommand.peekEntry.descriptor.title) { window.runContextCommand(.peekEntry, entry: entry) }
+                }
                 if let changesMode {
                     Button(changesMode.peekChangesTitle) { swipe.presentPopup(entry, peekMode: changesMode) }
                 }

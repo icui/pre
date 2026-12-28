@@ -278,7 +278,7 @@ struct CommandPaletteOverlay: View {
     private func choose(_ result: Result) {
         dismiss()
         switch result {
-        case .entry(let entry): model.open(entry, fromCommandBar: true)
+        case .entry(let entry): model.open(entry)
         case .command(let command): model.perform(command)
         case .task(let task): model.runTask(task)
         case .project(let project): model.openProject(project.id)

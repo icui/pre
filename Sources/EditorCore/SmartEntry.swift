@@ -295,15 +295,25 @@ public extension SmartEntry {
     }
 }
 
-/// Where choosing an entry by name opens it, shared by every client so an entry has one placement.
+/// Where choosing an entry opens it, shared by every client so an entry has one placement.
 public enum EntryPlacement {
-    /// True when the entry opens as a popup: it isn't already in a pane, and it is a utility
-    /// with Open Utilities as Popups on, or (`fromCommandBar`) any entry with Open Command Bar
-    /// Items as Popups on. Otherwise it opens in a pane.
-    public static func opensAsPopup(_ entry: SmartEntry, in layout: MainAreaLayout, settings: ResolvedSettings,
-                                    fromCommandBar: Bool = false) -> Bool {
+    /// True when choosing `entry` by name opens it as a popup: it isn't already in a pane, and
+    /// either it is a utility with Open Utilities as Popups on, or the layout has 2+ slots and
+    /// every slot already holds a permanent pane (no blank or provisional slot).
+    public static func opensAsPopup(_ entry: SmartEntry, in layout: MainAreaLayout, settings: ResolvedSettings) -> Bool {
         guard layout.pane(containing: entry.id) == nil else { return false }
-        if fromCommandBar && settings.bool(for: .commandBarOpensPopups) { return true }
-        return entry.kind.isUtility && settings.bool(for: .utilitiesOpenAsPopups)
+        if entry.kind.isUtility && settings.bool(for: .utilitiesOpenAsPopups) { return true }
+        return layout.slots.count > 1 && layout.availableSlot() == nil
+    }
+
+    /// The blank or provisional slot (other than `sourcePane`) that a link inside a view should
+    /// fill in a multi-pane layout, or `nil` when the link should open as a popup instead.
+    public static func linkPaneTarget(_ entry: SmartEntry, in layout: MainAreaLayout,
+                                      sourcePane: MainAreaLayout.PaneID?,
+                                      settings: ResolvedSettings) -> MainAreaLayout.PaneID? {
+        guard layout.pane(containing: entry.id) == nil else { return nil }
+        if entry.kind.isUtility && settings.bool(for: .utilitiesOpenAsPopups) { return nil }
+        guard layout.slots.count > 1 else { return nil }
+        return layout.availableSlot(excluding: sourcePane)
     }
 }

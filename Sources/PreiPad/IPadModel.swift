@@ -377,6 +377,17 @@ final class IPadModel: ObservableObject {
             to: .array(EmptyPaneShortcut.toggled(shortcut, in: chosenEmptyPaneShortcuts).map(SettingValue.string)))
     }
 
+    func showsPaneHeaderItem(_ item: PaneHeaderItem) -> Bool {
+        let hidden: Set<PaneHeaderItem> = HiddenHeaderItems.resolved(settings.stringArray(for: .paneHeaderHiddenItems))
+        return !hidden.contains(item)
+    }
+
+    func togglePaneHeaderItem(_ item: PaneHeaderItem) {
+        let hidden: Set<PaneHeaderItem> = HiddenHeaderItems.resolved(settings.stringArray(for: .paneHeaderHiddenItems))
+        set(SettingKey<[String]>.paneHeaderHiddenItems.rawValue,
+            to: .array(HiddenHeaderItems.toggled(item, in: hidden).map(SettingValue.string)))
+    }
+
     var emptyPaneShortcutColumns: Int {
         EmptyPaneShortcut.clampedColumns(settings.int(for: .emptyPaneShortcutColumns))
     }
@@ -953,19 +964,24 @@ final class IPadModel: ObservableObject {
 
     // MARK: Placement
 
-    /// A sidebar row or a menu command: utilities open as popups when Settings say so,
-    /// everything else in a pane, by the same rule as the Mac.
-    func open(_ entry: SmartEntry, splitting edge: MainAreaLayout.Edge? = nil, fromCommandBar: Bool = false, fromSidebar: Bool = false,
-              unhide: Bool = true) {
+    func opensAsPopup(_ entry: SmartEntry) -> Bool {
+        EntryPlacement.opensAsPopup(entry, in: area.layout, settings: settings)
+    }
+
+    /// A sidebar row, command bar item, explorer row, or menu command: utilities open as popups
+    /// when Settings say so, 1-pane layouts replace the pane, and multi-pane layouts fill a blank
+    /// or provisional slot and overflow to popups once every pane is permanent.
+    func open(_ entry: SmartEntry, splitting edge: MainAreaLayout.Edge? = nil, fromSidebar: Bool = false,
+              asPopup: Bool? = nil, unhide: Bool = true, provisional: Bool = true) {
         if entry.id == SmartEntry.terminalLauncherID {
             guard let host = runHost else { showTerminalOptions(); return }
-            let asPopup = edge == nil && EntryPlacement.opensAsPopup(entry, in: area.layout, settings: settings, fromCommandBar: fromCommandBar)
-            newHostTerminal(on: host, splitting: edge, asPopup: asPopup, fromSidebar: fromSidebar,
+            let openAsPopup = edge == nil && (asPopup ?? opensAsPopup(entry))
+            newHostTerminal(on: host, splitting: edge, asPopup: openAsPopup, fromSidebar: fromSidebar,
                             sourceEntryID: SmartEntry.terminalLauncherID)
             return
         }
         guard let entry = launched(entry) else { return }
-        if edge == nil, EntryPlacement.opensAsPopup(entry, in: area.layout, settings: settings, fromCommandBar: fromCommandBar) {
+        if edge == nil, (asPopup ?? opensAsPopup(entry)) {
             showPopup(entry, fromSidebar: fromSidebar)
             return
         }
@@ -975,12 +991,13 @@ final class IPadModel: ObservableObject {
             area.closeAllPopups()
             removeEmptyChats(dismissed)
         }
+        let shouldBeProvisional = (asPopup == false) ? false : provisional
         if let edge, let focused = area.layout.focusedPane {
             area.open(entry, at: .split(focused, edge))
         } else if area.popup?.entry == entry.id {
             expandPopup()
         } else {
-            area.open(entry, provisional: true)
+            area.open(entry, provisional: shouldBeProvisional)
         }
     }
 
@@ -1006,17 +1023,31 @@ final class IPadModel: ObservableObject {
     }
 
     /// Opens an entry from a link or list row inside a view (a Find match, a changed file, a
-    /// problem, a chat link, a plan item). As a popup it stacks on any open popup; from a pane,
-    /// an entry already in another pane is focused there instead of leaving it.
-    func openLink(_ entry: SmartEntry, placement: LinkPlacement = .popup) {
+    /// problem, a chat link, a plan item). From a popup it stacks on the popup; from a pane it
+    /// focuses an existing pane, fills another blank or provisional slot in a multi-pane layout,
+    /// or opens as a popup otherwise.
+    func openLink(_ entry: SmartEntry, placement: LinkPlacement = .popup, from source: SmartEntry.ID? = nil) {
         switch placement {
         case .popup:
-            if area.popup == nil, area.layout.pane(containing: entry.id) != nil {
-                open(entry)
+            if area.popup == nil {
+                if area.layout.pane(containing: entry.id) != nil {
+                    open(entry, asPopup: false)
+                } else if let target = EntryPlacement.linkPaneTarget(
+                    entry,
+                    in: area.layout,
+                    sourcePane: source.flatMap(area.layout.pane(containing:)) ?? area.layout.focusedPane,
+                    settings: settings
+                ) {
+                    guard let entry = launched(entry) else { return }
+                    record(entry)
+                    area.open(entry, at: .replace(target), provisional: true)
+                } else {
+                    showPopup(entry)
+                }
             } else {
                 showPopup(entry)
             }
-        case .pane: open(entry)
+        case .pane: open(entry, asPopup: false, provisional: false)
         case .split(let edge): open(entry, splitting: edge)
         }
     }

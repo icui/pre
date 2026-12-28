@@ -143,8 +143,12 @@ struct PaneHeaderContextMenu: View {
         let emptyPanePinURL = (entry.kind.showsExplorer ? entry.url : nil).flatMap {
             window.canPinFolderToEmptyPane($0) ? $0 : nil
         }
+        let provisionalPane: MainAreaLayout.PaneID? = isPopup ? nil : window.layout.pane(containing: entry.id).flatMap {
+            window.layout.isProvisional($0) ? $0 : nil
+        }
         PaneControlMenuItems(
             isPopup: isPopup,
+            keepPane: provisionalPane.map { pane in { window.commitProvisionalPane(pane) } },
             minimize: minimize,
             expand: expand,
             isPinnedInSidebar: window.canTogglePin(entry) ? entry.isPersistent : nil,

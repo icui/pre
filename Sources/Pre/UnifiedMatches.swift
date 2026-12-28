@@ -341,9 +341,9 @@ extension WorkspaceWindowModel {
                 let match = UnifiedMatch(id: CommandInvocation("openEntry", ["entryID": history.id]),
                     title: history.command ?? history.title, category: "Terminal History · " + history.closed.formatted(),
                     runAlternate: {
-                        self.open(history.entry, fromCommandBar: true, asPopup: !self.opensAsPopup(history.entry, fromCommandBar: true))
+                        self.open(history.entry, asPopup: !self.opensAsPopup(history.entry))
                     }) {
-                        self.open(history.entry, fromCommandBar: true)
+                        self.open(history.entry)
                     }
                 if let score = CommandRegistry.score(query, in: match.title) {
                     ranked.append((score, match))
@@ -355,8 +355,8 @@ extension WorkspaceWindowModel {
             for entry in list.persistent + list.recent where !historyIDs.contains(entry.id) {
                 add(UnifiedMatch(id: CommandInvocation("openEntry", ["entryID": entry.id]), title: entry.title, category: "Sidebar",
                                  runAlternate: {
-                    self.open(entry, asConfigured: true, fromCommandBar: true, asPopup: !self.opensAsPopup(entry, fromCommandBar: true))
-                }) { self.open(entry, asConfigured: true, fromCommandBar: true) }, bonus: 4)
+                    self.open(entry, asPopup: !self.opensAsPopup(entry))
+                }) { self.open(entry) }, bonus: 4)
             }
             func fileMatch(_ file: QuickOpenFile) -> UnifiedMatch {
                 let outside = file.path.hasPrefix("/")
@@ -366,18 +366,18 @@ extension WorkspaceWindowModel {
                                    category: "Folder · " + category,
                                    runAlternate: {
                         let entry = self.folderEntry(file.url)
-                        self.openFolder(file.url, fromCommandBar: true, asPopup: !self.opensAsPopup(entry, fromCommandBar: true))
+                        self.openFolder(file.url, asPopup: !self.opensAsPopup(entry))
                     }) {
-                        self.openFolder(file.url, fromCommandBar: true)
+                        self.openFolder(file.url)
                     }
                     : UnifiedMatch(id: CommandInvocation("file.open", ["path": file.url.path]), title: file.path,
                                    category: category,
                                    runAlternate: {
                         let entry = SmartEntry.file(file.url, relativeTo: outside ? nil : file.root)
-                        self.openFile(file.url, relativeTo: outside ? nil : file.root, fromCommandBar: true,
-                                      asPopup: !self.opensAsPopup(entry, fromCommandBar: true))
+                        self.openFile(file.url, relativeTo: outside ? nil : file.root,
+                                      asPopup: !self.opensAsPopup(entry))
                     }) {
-                        self.openFile(file.url, relativeTo: outside ? nil : file.root, fromCommandBar: true)
+                        self.openFile(file.url, relativeTo: outside ? nil : file.root)
                     }
             }
             if let exact {

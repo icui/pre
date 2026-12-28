@@ -330,6 +330,7 @@ extension IPadModel: RemoteChatCoordinator {
     func sendChat(_ id: String) {
         guard let session = chats.session(id), let host = chatHost(session),
               let text = chatText[id], !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        if let pane = area.layout.pane(containing: id) { commitProvisional(pane) }
         chatText[id] = ""
         send(ChatDraft(text: text, attachments: session.pinnedContext.map(\.attachment), permission: session.permission,
                        skills: sendableSkills(session)), in: session, on: host)

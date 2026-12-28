@@ -209,7 +209,24 @@ public struct MainAreaLayout: Equatable, Sendable, Codable {
     public mutating func focus(_ pane: PaneID) {
         guard contains(pane: pane) else { return }
         focusedPane = pane
-        if entry(in: pane) != nil { touch(pane) }
+        if entry(in: pane) != nil, !provisionalPanes.contains(pane) { touch(pane) }
+    }
+
+    /// The blank slot or provisional pane (other than `sourcePane`) an automatic open can fill
+    /// without displacing a permanent pane, or `nil` when every other slot is permanent.
+    public func availableSlot(excluding sourcePane: PaneID? = nil) -> PaneID? {
+        if let focusedPane, focusedPane != sourcePane, isBlank(focusedPane) {
+            return focusedPane
+        }
+        if let blank = blankOrder.last(where: { $0 != sourcePane && isBlank($0) })
+            ?? slots.first(where: { $0.pane != sourcePane && $0.entry == nil })?.pane {
+            return blank
+        }
+        let occupied = leaves.map(\.pane)
+        if let focusedPane, focusedPane != sourcePane, isProvisional(focusedPane), occupied.contains(focusedPane) {
+            return focusedPane
+        }
+        return occupied.first { $0 != sourcePane && isProvisional($0) }
     }
 
     /// Opens `entry` and focuses its pane, which is returned. An entry that already has a pane
@@ -262,19 +279,10 @@ public struct MainAreaLayout: Equatable, Sendable, Codable {
     }
 
     private func fixedTarget() -> PaneID {
-        if let focusedPane, isBlank(focusedPane) {
-            return focusedPane
-        }
-        if let blank = blankOrder.last(where: { isBlank($0) }) ?? slots.first(where: { $0.entry == nil })?.pane {
-            return blank
+        if let slot = availableSlot() {
+            return slot
         }
         let occupied = leaves.map(\.pane)
-        if let focusedPane, provisionalPanes.contains(focusedPane), occupied.contains(focusedPane) {
-            return focusedPane
-        }
-        if let provisional = occupied.first(where: { provisionalPanes.contains($0) }) {
-            return provisional
-        }
         let candidates = occupied.count > 1 ? occupied.filter { $0 != focusedPane } : occupied
         return candidates.min { a, b in
             let ia = recency.firstIndex(of: a) ?? -1

@@ -552,6 +552,7 @@ extension WorkspaceWindowModel {
         let draft = ChatDraft(text: text, attachments: attached,
                               permission: session.permission, skills: sendableSkills(session))
         guard stopBackgroundWork || !asksBeforeSending(draft, in: session) else { return }
+        if let pane = area.layout.pane(containing: id) { commitProvisionalPane(pane) }
         composer.text = ""
         composer.attachments = []
         if session.place?.host.hostID != nil, sendRemoteFollowUp(draft, in: session, account: chatAccount(session)) { return }

@@ -85,7 +85,8 @@ struct IPadChangesView: View {
                 }
                 if let change {
                     ContextMenuItem.divider
-                    ContextMenuItem.gitFileCommands(group: group, canTrashUntracked: repo.canTrashUntracked) { command in
+                    ContextMenuItem.gitFileCommands(group: group, canTrashUntracked: repo.canTrashUntracked,
+                                                    disabled: remoteChanges?.isBusy == true) { command in
                         switch command {
                         case .stage, .markResolved: model.stage([change])
                         case .unstage: model.unstage([change])

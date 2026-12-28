@@ -153,8 +153,8 @@ private struct ExplorerRow: View {
             : FileNode.canonical(node.url.deletingLastPathComponent())
         ContextMenuItem.button("Open", systemImage: "arrow.up.forward.square") { model.openFromView(entry, inPopup: inPopup) }
         ContextMenuItem.button("Open in Background", systemImage: "sidebar.leading") { model.openInBackground([entry]) }
-        if inPopup {
-            ContextMenuItem.button("Open in Pane", systemImage: "rectangle.inset.filled") { model.open(entry) }
+        if inPopup || model.opensAsPopup(entry) {
+            ContextMenuItem.button("Open in Pane", systemImage: "rectangle.inset.filled") { model.open(entry, asPopup: false, provisional: false) }
         } else {
             ContextMenuItem.button("Open as Popup", systemImage: "rectangle.on.rectangle") { model.showPopup(entry) }
         }

@@ -17,6 +17,7 @@ import PreGit
 final class IPadTerminal: NSObject, @preconcurrency TerminalViewDelegate {
     let remote: RemoteTerminal
     let view: IPadTerminalView
+    var onUserInput: (() -> Void)?
     private var isFeeding = false, isReplaying = false
 
     init(_ remote: RemoteTerminal, title: String) {
@@ -60,6 +61,7 @@ final class IPadTerminal: NSObject, @preconcurrency TerminalViewDelegate {
         // While output is fed in, this is the emulator answering a query in it. The answer to an
         // old one would arrive as typing, and nobody typed what can't be sent.
         if isFeeding, isReplaying || remote.state != .attached { return }
+        if !isFeeding { onUserInput?() }
         remote.send(Data(data))
     }
 
@@ -266,6 +268,10 @@ extension IPadModel {
     private func connect(_ session: TerminalSession, to remote: RemoteTerminal) -> IPadTerminal {
         let id = session.id
         let terminal = IPadTerminal(remote, title: session.title)
+        terminal.onUserInput = { [weak self] in
+            guard let self, let pane = self.area.layout.pane(containing: id) else { return }
+            self.commitProvisional(pane)
+        }
         hostTerminals[id] = terminal
         remote.onStateChange = { [weak self, weak terminal] in
             // Not within the change itself: it can come from a view being made or closed.
@@ -344,7 +350,7 @@ extension IPadModel {
         } else if let edge {
             open(session.entry, splitting: edge, fromSidebar: fromSidebar)
         } else if asPopup == false {
-            open(session.entry, fromSidebar: fromSidebar)
+            open(session.entry, fromSidebar: fromSidebar, asPopup: false, provisional: false)
         } else {
             openFromView(session.entry, replacingSameKind: true)
         }

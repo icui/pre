@@ -280,8 +280,14 @@ private struct SidebarEntryRow: View {
         }
         .foregroundStyle(.primary)
         .contextMenu {
-            Button(EditorCommand.peekEntry.descriptor.title, systemImage: "rectangle.on.rectangle") {
-                model.showPopup(decorated, fromSidebar: true)
+            if model.opensAsPopup(decorated) {
+                Button("Open in Pane", systemImage: "rectangle.inset.filled") {
+                    model.open(decorated, fromSidebar: true, asPopup: false, provisional: false)
+                }
+            } else {
+                Button(EditorCommand.peekEntry.descriptor.title, systemImage: "rectangle.on.rectangle") {
+                    model.showPopup(decorated, fromSidebar: true)
+                }
             }
             if entry.kind == .file, let url = entry.url, let diff = model.gitDiffEntry(for: url) {
                 Button("Peek Changes", systemImage: "plusminus") {

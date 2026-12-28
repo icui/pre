@@ -250,6 +250,66 @@ import Testing
         #expect(!layout.isProvisional(second))
     }
 
+    @Test func focusingProvisionalPaneKeepsItProvisional() {
+        var layout = MainAreaLayout()
+        let first = layout.open("a")
+        let second = layout.splitBlank(from: first, edge: .right)
+        _ = layout.open("b", provisional: true)
+        #expect(layout.isProvisional(second))
+
+        layout.focus(first)
+        #expect(layout.isProvisional(second))
+        layout.focus(second)
+        #expect(layout.isProvisional(second))
+    }
+
+    @Test func entryPlacementUsesBlankAndProvisionalSlotsBeforePopups() {
+        let defaults = ResolvedSettings()
+        let utilitiesInPanes = ResolvedSettings(global: SettingsLayer(
+            kind: .global,
+            values: [SettingKey.utilitiesOpenAsPopups.rawValue: .bool(false)]
+        ))
+        let file = SmartEntry(id: "file:/tmp/a.swift", kind: .file, title: "a.swift")
+        let other = SmartEntry(id: "file:/tmp/b.swift", kind: .file, title: "b.swift")
+        let third = SmartEntry(id: "file:/tmp/c.swift", kind: .file, title: "c.swift")
+        let settings = SmartEntry.settings()
+
+        var layout = MainAreaLayout()
+        // Empty and single-pane layouts open non-utilities in a pane; utilities still popup when enabled.
+        #expect(!EntryPlacement.opensAsPopup(file, in: layout, settings: defaults))
+        #expect(EntryPlacement.opensAsPopup(settings, in: layout, settings: defaults))
+        #expect(!EntryPlacement.opensAsPopup(settings, in: layout, settings: utilitiesInPanes))
+
+        let p1 = layout.open(file.id)
+        #expect(!EntryPlacement.opensAsPopup(other, in: layout, settings: defaults))
+        #expect(EntryPlacement.linkPaneTarget(other, in: layout, sourcePane: p1, settings: defaults) == nil)
+
+        // Multi-pane with a blank slot opens non-utilities and links in that blank slot.
+        let p2 = layout.splitBlank(from: p1, edge: .right)
+        #expect(!EntryPlacement.opensAsPopup(other, in: layout, settings: defaults))
+        #expect(EntryPlacement.opensAsPopup(settings, in: layout, settings: defaults))
+        #expect(EntryPlacement.linkPaneTarget(other, in: layout, sourcePane: p1, settings: defaults) == p2)
+
+        // Filling the blank slot provisionally still accepts new entries and links from p1,
+        // but a link from p2 itself does not replace p2.
+        _ = layout.open(other.id, at: .replace(p2), provisional: true)
+        #expect(layout.isProvisional(p2))
+        #expect(!EntryPlacement.opensAsPopup(third, in: layout, settings: defaults))
+        #expect(EntryPlacement.linkPaneTarget(third, in: layout, sourcePane: p1, settings: defaults) == p2)
+        #expect(EntryPlacement.linkPaneTarget(third, in: layout, sourcePane: p2, settings: defaults) == nil)
+
+        // Once every pane is permanent, new entries and links overflow to popups; existing panes still focus.
+        layout.commitProvisional(p2)
+        #expect(EntryPlacement.opensAsPopup(third, in: layout, settings: defaults))
+        #expect(!EntryPlacement.opensAsPopup(file, in: layout, settings: defaults))
+        #expect(EntryPlacement.linkPaneTarget(third, in: layout, sourcePane: p1, settings: defaults) == nil)
+
+        // Minimizing a pane leaves a blank slot again, so the next open returns to that pane.
+        layout.close(p2)
+        #expect(!EntryPlacement.opensAsPopup(third, in: layout, settings: defaults))
+        #expect(EntryPlacement.linkPaneTarget(third, in: layout, sourcePane: p1, settings: defaults) == p2)
+    }
+
     @Test func provisionalStateIsTransientAcrossCodable() throws {
         var layout = MainAreaLayout()
         let first = layout.open("a")

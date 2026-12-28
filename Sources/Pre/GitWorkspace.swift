@@ -1664,13 +1664,13 @@ struct GitContent: View {
             } remoteSection: {
                 remoteSection
             } rowMenu: { diff, change, group in
-                changeRowMenu(repo, diff: diff, change: change, group: group)
+                changeRowMenu(repo, diff: diff, change: change, group: group, isBusy: remoteChanges?.isBusy == true)
             }
         }
     }
 
     @ViewBuilder
-    private func changeRowMenu(_ repo: GitWorkspace, diff: SmartEntry, change: GitChange?, group: String) -> some View {
+    private func changeRowMenu(_ repo: GitWorkspace, diff: SmartEntry, change: GitChange?, group: String, isBusy: Bool) -> some View {
         Button("Open") { model.openChanges(diff, of: change, group: group, placement: .popup) }
         Button("Open in Pane") { model.openChanges(diff, of: change, group: group, placement: .pane) }
         Button("Open to the Right") { model.openChanges(diff, of: change, group: group, placement: .split(.right)) }
@@ -1679,6 +1679,7 @@ struct GitContent: View {
             GitFileCommandMenuItems(group: group, canTrashUntracked: repo.canTrashUntracked) { command in
                 model.run(command, path: change.path, group: group)
             }
+            .disabled(isBusy)
             Divider()
         }
         AddToChatAction(window: model, title: "Add to Context") { await model.sidebarChatContext(diff) }

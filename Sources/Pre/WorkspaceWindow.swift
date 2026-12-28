@@ -1054,6 +1054,9 @@ final class WorkspaceWindowModel: ObservableObject {
         if buffer.isDirty {
             unsavedEntries.insert(id)
             intelligence.recordFileEdited(id)
+            if let pane = area.layout.pane(containing: id) {
+                commitProvisionalPane(pane)
+            }
         } else {
             unsavedEntries.remove(id)
         }
@@ -1120,18 +1123,38 @@ final class WorkspaceWindowModel: ObservableObject {
     }
 
     /// Opens an entry from a link or list row inside a view (a Find match, a changed file, a chat
-    /// link). As a popup it stacks on any open popup; from a pane, an entry already in another
-    /// pane is focused there instead of leaving it.
+    /// link). From a popup it stacks on the popup; from a pane it focuses an existing pane, fills
+    /// another blank or provisional slot in a multi-pane layout, or opens as a popup otherwise.
     func openLink(_ entry: SmartEntry, placement: LinkPlacement = .popup, from source: SmartEntry.ID? = nil) {
         switch placement {
         case .popup:
-            if area.popup == nil, area.layout.pane(containing: entry.id) != nil {
-                open(entry)
+            if area.popup == nil {
+                if area.layout.pane(containing: entry.id) != nil {
+                    open(entry, asPopup: false)
+                } else if let target = EntryPlacement.linkPaneTarget(
+                    entry,
+                    in: area.layout,
+                    sourcePane: source.flatMap(area.layout.pane(containing:)) ?? area.layout.focusedPane,
+                    settings: settings
+                ) {
+                    ensureListedInSidebar(entry)
+                    sidebarActivity.record(entry.id)
+                    intelligence.recordEntryOpened(entry.id)
+                    let previousPane = area.layout.focusedPane
+                    let previousEntry = area.focusedEntry
+                    area.open(entry, at: .replace(target), provisional: true)
+                    let switchedTarget = area.layout.focusedPane != previousPane || area.focusedEntry != previousEntry
+                    activatePaneFocus(resignResponder: isSidebarFocused || switchedTarget)
+                    syncSelection()
+                } else {
+                    presentPanePopup(entry, source, true)
+                    syncSelection()
+                }
             } else {
                 presentPanePopup(entry, source, true)
                 syncSelection()
             }
-        case .pane: open(entry)
+        case .pane: open(entry, asPopup: false, provisional: false)
         case let .split(edge): open(entry, splitting: edge)
         }
     }
@@ -1140,7 +1163,11 @@ final class WorkspaceWindowModel: ObservableObject {
     /// returns to the source. Never duplicate an entry already in a pane or lower popup.
     func openFromView(_ destination: SmartEntry, inPane: Bool = false,
                       replacingSameKind: Bool = false, unhide: Bool = true) {
-        guard !inPane, let current = area.popup?.entry else {
+        if inPane {
+            open(destination, asPopup: false, unhide: unhide, provisional: false)
+            return
+        }
+        guard let current = area.popup?.entry else {
             open(destination, unhide: unhide)
             return
         }
@@ -1180,15 +1207,12 @@ final class WorkspaceWindowModel: ObservableObject {
         }
     }
 
-    /// Opens a file from an explorer or view link: lists it in the sidebar and opens it as a pane
-    /// (or pushes it onto the popup stack when opened from inside a popup).
-    func openFile(_ url: URL, relativeTo folder: URL?, inPane: Bool = false,
-                  fromCommandBar: Bool = false, asPopup: Bool? = nil) {
+    /// Opens a file from an explorer or the unified input box: lists it in the sidebar and opens it
+    /// according to the current pane layout (or pushes it onto the popup stack from inside a popup).
+    func openFile(_ url: URL, relativeTo folder: URL?, inPane: Bool = false, asPopup: Bool? = nil) {
         let entry = SmartEntry.file(url, relativeTo: folder)
         if let asPopup {
-            open(entry, fromCommandBar: fromCommandBar, asPopup: asPopup)
-        } else if fromCommandBar {
-            open(entry, fromCommandBar: true)
+            open(entry, asPopup: asPopup, provisional: asPopup)
         } else {
             openFromView(entry, inPane: inPane)
         }
@@ -1197,12 +1221,10 @@ final class WorkspaceWindowModel: ObservableObject {
 
     /// Opens a folder from an explorer or the unified input box as its own entry, showing its
     /// explorer. The main folder and reference folders open their own entries instead.
-    func openFolder(_ url: URL, inPane: Bool = false, fromCommandBar: Bool = false, asPopup: Bool? = nil) {
+    func openFolder(_ url: URL, inPane: Bool = false, asPopup: Bool? = nil) {
         let entry = folderEntry(url)
         if let asPopup {
-            open(entry, fromCommandBar: fromCommandBar, asPopup: asPopup)
-        } else if fromCommandBar {
-            open(entry, fromCommandBar: true)
+            open(entry, asPopup: asPopup, provisional: asPopup)
         } else {
             openFromView(entry, inPane: inPane)
         }
@@ -1410,7 +1432,8 @@ final class WorkspaceWindowModel: ObservableObject {
         syncSelection()
     }
 
-    /// Clicking in a pane focuses it; the sidebar selection follows.
+    /// Clicking in a pane focuses it; the sidebar selection follows. Focusing does not commit a
+    /// provisional pane — editing, typing in a terminal/chat, or double-clicking its header does.
     func focusPane(_ pane: MainAreaLayout.PaneID) {
         let changed = area.layout.focusedPane != pane
         if changed {
@@ -1420,34 +1443,32 @@ final class WorkspaceWindowModel: ObservableObject {
                 intelligence.recordEntryOpened(id)
             }
             syncSelection()
-        } else if area.layout.isProvisional(pane) {
-            area.commitProvisional(pane)
         }
         activatePaneFocus()
     }
 
-    /// Promotes a provisional pane to kept when the user interacts with it (scrolls or types).
+    /// Promotes a provisional pane to kept when the user edits, types, or double-clicks its header.
     func commitProvisionalPane(_ pane: MainAreaLayout.PaneID) {
         guard area.layout.isProvisional(pane) else { return }
         area.commitProvisional(pane)
     }
 
-    /// True when choosing `entry` by name opens it as a popup: an entry that isn't in a pane and is
-    /// a utility with Settings › General › Panes › Open Utilities as Popups on, or (`fromCommandBar`)
-    /// any entry with Open Command Bar Items as Popups on.
-    func opensAsPopup(_ entry: SmartEntry, fromCommandBar: Bool = false) -> Bool {
-        EntryPlacement.opensAsPopup(entry, in: area.layout, settings: settings, fromCommandBar: fromCommandBar)
+    /// True when choosing `entry` by name opens it as a popup: it isn't already in a pane, and
+    /// either it is a utility with Open Utilities as Popups on, or every slot in a multi-pane
+    /// layout holds a permanent pane.
+    func opensAsPopup(_ entry: SmartEntry) -> Bool {
+        EntryPlacement.opensAsPopup(entry, in: area.layout, settings: settings)
     }
 
-    /// Option-click on a sidebar row: opens pane entries as popups (floating from their row)
-    /// and popup-default utilities in a pane.
+    /// Option-click on a sidebar row: opens pane-default entries as popups (floating from their row)
+    /// and popup-default entries in a permanent pane.
     func openSidebarAlternate(_ entry: SmartEntry) {
         if [SmartEntry.terminalLauncherID, SmartEntry.chatLauncherID].contains(entry.id) {
-            open(entry, asPopup: true)
+            open(entry, asPopup: !opensAsPopup(entry), provisional: false)
             return
         }
         if opensAsPopup(entry) {
-            open(entry, asPopup: false)
+            open(entry, asPopup: false, provisional: false)
         } else {
             presentPopup(entry)
         }
@@ -1455,11 +1476,11 @@ final class WorkspaceWindowModel: ObservableObject {
 
     /// Open, Open to the Right/Left/Above/Below: splits the focused pane on that side (a
     /// drop on its edge, by menu), or only focuses an entry that is already in a pane there.
-    /// `asConfigured` (a sidebar row, the Go menu, the input box's Sidebar matches, a utility's
-    /// own command) lets utilities open as popups when no edge is given; `fromCommandBar` also
-    /// honors Open Command Bar Items as Popups.
-    func open(_ entry: SmartEntry, splitting edge: MainAreaLayout.Edge? = nil, asConfigured: Bool = false,
-              fromCommandBar: Bool = false, asPopup: Bool? = nil, unhide: Bool = true, provisional: Bool = true) {
+    /// With no explicit `asPopup` or `edge`, follows `EntryPlacement.opensAsPopup`: utilities open
+    /// as popups when enabled, 1-pane layouts replace the pane, and multi-pane layouts fill an
+    /// empty or provisional slot provisionally and overflow to popups once every pane is permanent.
+    func open(_ entry: SmartEntry, splitting edge: MainAreaLayout.Edge? = nil,
+              asPopup: Bool? = nil, unhide: Bool = true, provisional: Bool = true) {
         // Go › Terminal restores a dismissed launcher so it can be used again.
         if unhide, sidebarClose.hidden.contains(entry.id) {
             sidebarClose.unhide(entry.id)
@@ -1470,13 +1491,7 @@ final class WorkspaceWindowModel: ObservableObject {
         ensureListedInSidebar(entry, unhide: unhide)
         sidebarActivity.record(entry.id)
         intelligence.recordEntryOpened(entry.id)
-        let shouldOpenAsPopup: Bool = if let asPopup {
-            asPopup
-        } else if asConfigured || fromCommandBar {
-            opensAsPopup(entry, fromCommandBar: fromCommandBar)
-        } else {
-            false
-        }
+        let shouldOpenAsPopup = asPopup ?? opensAsPopup(entry)
         if shouldOpenAsPopup, edge == nil {
             if area.popups.contains(where: { $0.entry == entry.id }) {
                 presentPopup(entry)
@@ -1490,12 +1505,13 @@ final class WorkspaceWindowModel: ObservableObject {
         if !area.popups.isEmpty, area.popup?.entry != entry.id { closeAllPopups(keeping: entry.id) }
         let previousPane = area.layout.focusedPane
         let previousEntry = area.focusedEntry
+        let shouldBeProvisional = (asPopup == false) ? false : provisional
         if let edge, let focused = area.layout.focusedPane {
             area.open(entry, at: .split(focused, edge))
         } else if area.popup?.entry == entry.id {
             area.expandPopup()
         } else {
-            area.open(entry, provisional: provisional)
+            area.open(entry, provisional: shouldBeProvisional)
         }
         let switchedTarget = area.layout.focusedPane != previousPane || area.focusedEntry != previousEntry
         activatePaneFocus(resignResponder: isSidebarFocused || switchedTarget)
@@ -1665,7 +1681,7 @@ final class WorkspaceWindowModel: ObservableObject {
         let closed = closedPanes.remove(at: index)
         closedPanes.removeSubrange(index...)
         fileModes[entry.id] = closed.fileMode
-        open(entry)
+        open(entry, asPopup: false, provisional: false)
     }
 
     func clearDismissedSlots(for entryID: SmartEntry.ID) {
@@ -1704,7 +1720,7 @@ final class WorkspaceWindowModel: ObservableObject {
         if area.layout.isBlank(pane) {
             area.focus(pane)
         }
-        open(entry, provisional: false)
+        open(entry, asPopup: false, provisional: false)
     }
 
     /// The empty pane's quick-create buttons chosen in Settings, minus those this window can't run.
@@ -2355,7 +2371,7 @@ final class WorkspaceWindowModel: ObservableObject {
         } else if let pane = area.layout.pane(containing: guide.id) {
             focusPane(pane)
         } else if area.popup?.entry != guide.id {
-            open(guide, asConfigured: true)
+            open(guide)
         }
     }
 
@@ -2393,7 +2409,7 @@ final class WorkspaceWindowModel: ObservableObject {
         } else if area.popup?.entry == SmartEntry.settingsID {
             // Already open as a popup; keep it presented with updated focus/scope.
         } else {
-            open(settingsEntry, asConfigured: true)
+            open(settingsEntry)
         }
     }
 
@@ -2421,7 +2437,7 @@ final class WorkspaceWindowModel: ObservableObject {
         } else if area.popup?.entry == SmartEntry.findID {
             // Already open as a popup; keep presented and refocus query field.
         } else {
-            open(findEntry, asConfigured: true)
+            open(findEntry)
         }
         findViewState.focusRequest += 1
         // Also nudge focus on next run loop in case the popup card mounts asynchronously.
@@ -3095,7 +3111,7 @@ struct WorkspaceWindow: View {
                 return
             }
             swipe?.preparePaneOpening(entry, in: model)
-            model.open(entry, splitting: edge, asConfigured: true)
+            model.open(entry, splitting: edge)
         }
         model.presentPopup = { [weak swipe] in swipe?.presentPopup($0) }
         model.presentCommandPopup = { [weak swipe] entry in

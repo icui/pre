@@ -121,6 +121,7 @@ public struct GitFileCommandMenuItems: View {
 /// Shared pane/popup header controls (Minimize/Expand, Pin/Unpin, Close Pane/Popup, Close Split).
 public struct PaneControlMenuItems: View {
     public let isPopup: Bool
+    public let keepPane: (() -> Void)?
     public let minimize: (() -> Void)?
     public let expand: (() -> Void)?
     public let isPinnedInSidebar: Bool?
@@ -133,6 +134,7 @@ public struct PaneControlMenuItems: View {
 
     public init(
         isPopup: Bool,
+        keepPane: (() -> Void)? = nil,
         minimize: (() -> Void)? = nil,
         expand: (() -> Void)? = nil,
         isPinnedInSidebar: Bool? = nil,
@@ -144,6 +146,7 @@ public struct PaneControlMenuItems: View {
         closeSplit: (() -> Void)? = nil
     ) {
         self.isPopup = isPopup
+        self.keepPane = keepPane
         self.minimize = minimize
         self.expand = expand
         self.isPinnedInSidebar = isPinnedInSidebar
@@ -156,6 +159,9 @@ public struct PaneControlMenuItems: View {
     }
 
     public var body: some View {
+        if let keepPane {
+            Button("Keep Pane", systemImage: "pin.square", action: keepPane)
+        }
         if let minimize {
             Button("Minimize to Sidebar", systemImage: "minus", action: minimize)
         }
@@ -312,13 +318,15 @@ public enum ContextMenuItem {
     public static func gitFileCommands(
         group: String,
         canTrashUntracked: Bool,
+        disabled: Bool = false,
         onCommand: @escaping @MainActor (GitFileCommand) -> Void
     ) -> [ContextMenuItem] {
         GitFileCommand.available(in: group, canTrashUntracked: canTrashUntracked).map { command in
             .button(
                 ContextMenuLabels.gitCommandTitle(command),
                 systemImage: ContextMenuLabels.gitCommandSymbol(command),
-                role: command == .discard ? .destructive : .standard
+                role: command == .discard ? .destructive : .standard,
+                disabled: disabled
             ) {
                 onCommand(command)
             }
@@ -327,6 +335,7 @@ public enum ContextMenuItem {
 
     public static func paneControls(
         isPopup: Bool,
+        keepPane: (@MainActor () -> Void)? = nil,
         minimize: (@MainActor () -> Void)? = nil,
         expand: (@MainActor () -> Void)? = nil,
         isPinnedInSidebar: Bool? = nil,
@@ -338,6 +347,9 @@ public enum ContextMenuItem {
         closeSplit: (@MainActor () -> Void)? = nil
     ) -> [ContextMenuItem] {
         var items: [ContextMenuItem] = []
+        if let keepPane {
+            items.append(.button("Keep Pane", systemImage: "pin.square", action: keepPane))
+        }
         if let minimize {
             items.append(.button("Minimize to Sidebar", systemImage: "minus", action: minimize))
         }
