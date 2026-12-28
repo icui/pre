@@ -1,4 +1,5 @@
 #if os(iOS)
+import Combine
 import EditorCore
 import PreCore
 import PreHostClient
@@ -52,8 +53,12 @@ final class IPadProjects {
     var stashedEdits: [Identity<Workspace>: (sessionID: String, buffers: [URL: Buffer])] = [:]
     private var didLaunchFirstWindow = false
     var taskTrust = TaskTrustStore.load(from: TaskTrustStore.defaultURL())
-    var chatBindings = HostAgentProfileBindings.load() {
-        willSet { notifyWindows() }
+    let hostProfiles: HostAgentProfileStore
+    private var profileChanges: AnyCancellable?
+
+    init() {
+        hostProfiles = HostAgentProfileStore(hosts: hosts)
+        profileChanges = hostProfiles.objectWillChange.sink { [weak self] in self?.notifyWindows() }
     }
 
     func notifyWindows() {

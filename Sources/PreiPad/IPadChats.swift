@@ -26,7 +26,7 @@ extension IPadModel: RemoteChatCoordinator {
               let record = session.hostRun?.record else { return event }
         return event.advising(provider, on: record.hostName, platform: remoteChats[id]?.run.platform,
             command: Self.hostExecutable(provider, settings),
-            profile: chatProfiles[record.hostID]?.first { $0.name == session.accountBinding?.profileName })
+            profile: hostProfiles.profilesByHost[record.hostID]?.first { $0.name == session.accountBinding?.profileName })
     }
 
     func restoreToComposer(_ drafts: [ChatDraft], in id: String) {
@@ -243,7 +243,7 @@ extension IPadModel: RemoteChatCoordinator {
     }
 
     func chatProfileName(for host: ExecutionHostProfile) -> String? {
-        chatBindings.profileName(for: workspace?.root, hostID: host.id)
+        hostProfiles.profileName(for: workspace?.root, hostID: host.id)
     }
 
     /// The chat's own model, else the one in Settings › Agents, else nil for the CLI's default.
@@ -259,8 +259,9 @@ extension IPadModel: RemoteChatCoordinator {
     func chatAccount(_ provider: AgentProvider?, on host: ExecutionHostProfile) -> AgentAccountBinding? {
         guard let root = workspace?.root else { return nil }
         let resolved = AgentAccountResolver.resolve(destination: .remote(id: host.id, name: host.name), sourceProject: root, provider: provider,
-                                                    localProfiles: [], hostBindings: chatBindings, trustedHostProfiles: chatProfiles).binding
-        guard chatProfiles[host.id] == nil, resolved.profileName != nil, resolved.configFolder == nil,
+                                                    localProfiles: [], hostBindings: hostProfiles.bindings,
+                                                    trustedHostProfiles: hostProfiles.profilesByHost).binding
+        guard hostProfiles.profilesByHost[host.id] == nil, resolved.profileName != nil, resolved.configFolder == nil,
               let remembered = chats.sessions.last(where: {
                   $0.provider.agentProvider == provider && $0.accountBinding?.target == resolved.target
                       && $0.accountBinding?.profileName == resolved.profileName && $0.accountBinding?.configFolder != nil
@@ -308,8 +309,8 @@ extension IPadModel: RemoteChatCoordinator {
     }
 
     private func loadHostProfilesIfNeeded(on hostID: UUID, over connection: HostConnection) async {
-        guard chatProfiles[hostID] == nil, let profiles = try? await connection.agentProfiles() else { return }
-        chatProfiles[hostID] = profiles
+        guard hostProfiles.profilesByHost[hostID] == nil, let profiles = try? await connection.agentProfiles() else { return }
+        hostProfiles.note(profiles, on: hostID)
     }
 
     func refreshHostUsage(for provider: ChatProvider, account: AgentAccountBinding, trigger: AgentUsageRefreshTrigger) {
@@ -321,7 +322,7 @@ extension IPadModel: RemoteChatCoordinator {
             guard let connection = try? await hosts.backend.open(host, workspace: workspaceID, progress: { _ in }) else { return nil }
             defer { connection.close() }
             return try? await connection.agentUsage(for: agent, executable: executable, account: account) { profiles in
-                self?.chatProfiles[hostID] = profiles
+                self?.hostProfiles.note(profiles, on: hostID)
             }
         }
     }
@@ -390,11 +391,12 @@ extension IPadModel: RemoteChatCoordinator {
                 let ready = try await hostSync.ready(for: root, on: host, purpose: .chat(session.title),
                                                      drafts: unsavedDrafts(in: root), isWanted: wanted)
                 connection = ready.connection
-                chatProfiles[host.id] = try await ready.connection.agentProfiles()
+                let trusted = try await ready.connection.agentProfiles()
+                hostProfiles.note(trusted, on: host.id)
                 guard wanted() else { return }
                 let account = AgentAccountResolver.resolve(destination: .remote(id: host.id, name: host.name),
-                    sourceProject: root, provider: provider, localProfiles: [], hostBindings: chatBindings,
-                    trustedHostProfiles: chatProfiles)
+                    sourceProject: root, provider: provider, localProfiles: [], hostBindings: hostProfiles.bindings,
+                    trustedHostProfiles: [host.id: trusted])
                 guard !account.isMissingHostProfile else {
                     throw ChatError(errorDescription: "Choose an available profile on \(host.name).")
                 }

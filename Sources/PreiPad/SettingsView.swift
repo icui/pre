@@ -24,10 +24,13 @@ private struct IPadSettingsContent: View {
     @ObservedObject var model: IPadModel
     @ObservedObject var hosts: HostsModel
     @ObservedObject var navigation: AgentSettingsNavigation
+    @State private var namePrompt: HostProfileNamePrompt?
+    @State private var profileName = ""
 
     private static let toolbarKeywords = ["toolbar", "location button", "execution", "run task"]
     private static let hostsKeywords = ["host", "hosts", "ssh", "execution", "server", "remote", "public key", "fingerprint"]
     private static let gitKeywords = ["git", "author", "name", "email", "credentials", "token", "password", "ssh key"]
+    private static let profileKeywords = ["profile", "account", "work", "sign in", "config", "claude_config_dir", "codex_home"]
 
     private var categories: [SettingsCategory] {
         func settings(_ keys: [String]) -> [SettingDescriptor] { keys.compactMap(model.settings.registry.descriptor(forKey:)) }
@@ -44,7 +47,8 @@ private struct IPadSettingsContent: View {
             SettingsCategory(.hosts, settings: settings(RemotePrefetchSettingsSection.keys), keywords: Self.hostsKeywords),
             SettingsCategory(.git, keywords: Self.gitKeywords),
             SettingsCategory(.agents, group: "Agents", settings: settings(AgentSettingsSections<EmptyView>.hostKeys()),
-                             keywords: AgentSettingsSections<EmptyView>.usageKeywords)
+                             keywords: AgentSettingsSections<EmptyView>.usageKeywords),
+            SettingsCategory(.profiles, group: "Agents", keywords: Self.profileKeywords)
         ]
     }
 
@@ -68,6 +72,17 @@ private struct IPadSettingsContent: View {
                 .accessibilityIdentifier("PreSettingsSearchField")
         } content: { category, query in
             sections(for: category, editContext(query))
+        }
+        .alert("Add Host Profile", isPresented: Binding(get: { namePrompt != nil }, set: { if !$0 { namePrompt = nil } }),
+               presenting: namePrompt) { prompt in
+            let name = profileName.trimmingCharacters(in: .whitespacesAndNewlines)
+            TextField("Profile name", text: $profileName)
+                .autocorrectionDisabled()
+            Button("Cancel", role: .cancel) {}
+            Button("Add") { prompt.add(name) }
+                .disabled(name.isEmpty || !prompt.isAvailable(name))
+        } message: { prompt in
+            Text("\(prompt.information) Choose a name this host doesn’t have yet.")
         }
     }
 
@@ -153,8 +168,28 @@ private struct IPadSettingsContent: View {
             }
         case .agents:
             agentsSections(context)
+        case .profiles:
+            profilesSections
         default:
             EmptyView()
+        }
+    }
+
+    /// Agents only run on hosts here, so there are no folder-based profiles like the Mac's own.
+    @ViewBuilder
+    private var profilesSections: some View {
+        if hosts.list.hosts.isEmpty {
+            Section {
+                Text("Profiles are kept on execution hosts. Add a host to set them up.")
+                    .foregroundStyle(.paneSecondary)
+                Button("Open Hosts") { navigation.show(.hosts) }
+            }
+        }
+        ForEach(hosts.list.hosts) { host in
+            HostProfilesSection(host: host, project: model.workspace?.root, store: model.hostProfiles) { prompt in
+                profileName = prompt.name
+                namePrompt = prompt
+            }
         }
     }
 

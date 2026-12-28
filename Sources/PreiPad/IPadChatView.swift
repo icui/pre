@@ -526,21 +526,18 @@ private struct HostProfilePicker: View {
                     defer { connection.close() }
                     let loaded = try await connection.agentProfiles()
                     profiles = loaded
-                    model.chatProfiles[host.id] = loaded
+                    model.hostProfiles.note(loaded, on: host.id)
                 } catch { problem = error.localizedDescription }
             }
         }
     }
 
     private func choice(_ name: String?) -> some View {
-        let selected = name == model.chatBindings.profileName(for: model.workspace?.root, hostID: host.id)
+        let selected = name == model.hostProfiles.profileName(for: model.workspace?.root, hostID: host.id)
         return Button {
             guard let root = model.workspace?.root else { return }
-            var bindings = model.chatBindings
-            bindings.setProfileName(name, for: root, hostID: host.id)
             do {
-                try bindings.save()
-                model.chatBindings = bindings
+                try model.hostProfiles.setProfileName(name, for: root, hostID: host.id)
                 dismiss()
             } catch { problem = error.localizedDescription }
         } label: {

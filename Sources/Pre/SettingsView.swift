@@ -7,7 +7,6 @@ import SwiftUI
 extension SettingsCategoryID {
     static let keyboard = SettingsCategoryID(title: "Keyboard", symbolName: "keyboard")
     static let environment = SettingsCategoryID(title: "Environment", symbolName: "terminal")
-    static let profiles = SettingsCategoryID(title: "Profiles", symbolName: "person.crop.rectangle.stack")
     static let skills = SettingsCategoryID(title: "Skills", symbolName: "wand.and.stars")
     static let voice = SettingsCategoryID(title: "Voice", symbolName: "waveform")
 

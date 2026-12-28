@@ -171,11 +171,8 @@ final class IPadModel: ObservableObject {
     /// A file on a host that a reply linked, when this iPad has no copy or a different one.
     @Published var hostFileQuestion: HostFileQuestion?
     let chatArchive = ChatArchiveScheduler()
-    var chatBindings: HostAgentProfileBindings {
-        get { projects.chatBindings }
-        set { projects.chatBindings = newValue }
-    }
-    @Published var chatProfiles: [UUID: [HostAgentProfile]] = [:]
+    /// Host profiles and which one each project uses, shared by every window.
+    var hostProfiles: HostAgentProfileStore { projects.hostProfiles }
     @Published var loadingHostChanges: Set<String> = []
     var pendingChatSave: Task<Void, Never>?
     var savedChats: [String: ChatSession] = [:]

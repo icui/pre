@@ -16,6 +16,7 @@ public struct SettingsCategoryID: Hashable, Sendable {
     public static let sidebar = SettingsCategoryID(title: "Sidebar", symbolName: "sidebar.left")
     public static let editor = SettingsCategoryID(title: "Editor", symbolName: "text.alignleft")
     public static let agents = SettingsCategoryID(title: "Agents", symbolName: "cpu")
+    public static let profiles = SettingsCategoryID(title: "Profiles", symbolName: "person.crop.rectangle.stack")
     public static let hosts = SettingsCategoryID(title: "Hosts", symbolName: "server.rack")
 }
 
