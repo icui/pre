@@ -115,13 +115,27 @@ public struct MainAreaState: Equatable, Sendable, Codable {
     }
 
     /// Replaces the top popup's entry in place without adding another layer to the popup stack.
+    /// The new entry also takes over the pane the popup came from, so expanding goes there,
+    /// unless it already has a pane of its own to go back to.
     public mutating func replaceTopPopup(_ entry: SmartEntry) {
         guard !popups.isEmpty else {
             openPopup(entry)
             return
         }
-        popups[popups.count - 1].entry = entry.id
-        popups[popups.count - 1].kind = entry.kind
+        let top = popups.count - 1
+        popups[top].entry = entry.id
+        popups[top].kind = entry.kind
+        guard let before = popups[top].layoutBefore, let after = popups[top].layoutAfter,
+              // Not always the replaced entry: an earlier replacement may have kept its own pane.
+              let left = before.leaves.first(where: { after.pane(containing: $0.entry) == nil })?.entry,
+              !popups.contains(where: { $0.layoutBefore?.pane(containing: entry.id) != nil }) else { return }
+        // Popups below compare with the layout this one restores, so theirs change too. Its own
+        // `layoutAfter` must keep matching the current layout, which isn't renamed.
+        popups[top].layoutBefore?.rename(entry: left, to: entry.id)
+        for index in 0..<top {
+            popups[index].layoutBefore?.rename(entry: left, to: entry.id)
+            popups[index].layoutAfter?.rename(entry: left, to: entry.id)
+        }
     }
 
     /// Undoes `popup`'s entry leaving its pane, if the layout hasn't changed since. Popups close

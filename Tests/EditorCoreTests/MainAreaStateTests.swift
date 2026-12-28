@@ -121,6 +121,46 @@ import Testing
         #expect(state.layout.focusedPane == tokens)
     }
 
+    @Test func replacedPopupExpandsIntoThePaneTheOldEntryLeft() {
+        var state = MainAreaState()
+        let left = state.open(file("readme"))
+        let right = state.open(file("chat1"), at: .split(left, .right))
+        state.openPopup(file("chat1"))
+        state.replaceTopPopup(file("chat2"))
+        #expect(state.expandPopup() == right)
+        #expect(state.layout.entry(in: left) == "readme")
+        #expect(state.layout.entry(in: right) == "chat2")
+    }
+
+    @Test func replacedStackedPopupLetsLowerPopupsReturnToTheirPanes() {
+        var state = MainAreaState()
+        let left = state.open(file("readme"))
+        let right = state.open(file("chat1"), at: .split(left, .right))
+        state.openPopup(file("settings"))
+        state.openPopup(file("readme"))
+        state.openPopup(file("chat1"))
+        state.replaceTopPopup(file("chat2"))
+        state.closePopup()
+        #expect(state.layout.entry(in: right) == "chat2")
+        state.closePopup()
+        #expect(state.layout.entry(in: left) == "readme")
+    }
+
+    /// Next Changed File in a diff popup, with the first two diffs also open in panes.
+    @Test(arguments: [(["diff2"], "diff1"), (["diff2", "diff1"], "diff1"), (["diff2", "diff3"], "diff3")])
+    func steppingThroughDiffsNeverDuplicatesAPane(steps: [String], leftAfter: String) {
+        var state = MainAreaState()
+        let left = state.open(file("diff1"))
+        let right = state.open(file("diff2"), at: .split(left, .right))
+        state.openPopup(file("chat"))
+        state.openPopup(file("diff1"))
+        for step in steps { state.replaceTopPopup(file(step)) }
+        state.closePopup()
+        #expect(state.layout.entry(in: left) == leftAfter)
+        #expect(state.layout.entry(in: right) == "diff2")
+        #expect(state.popups.map(\.entry) == ["chat"])
+    }
+
     @Test func openAlreadyShownEntryJustFocuses() {
         var state = MainAreaState()
         let a = state.open(file("a"))
