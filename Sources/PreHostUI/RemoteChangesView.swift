@@ -318,6 +318,10 @@ public final class RemoteChangesState: ObservableObject {
     struct FileRead: Equatable {
         /// Nil until the first answer, or when `problem` says why there is none.
         var text: String?
+        /// A binary file, whole, in place of `text`.
+        var copy: HostFileCopy?
+        /// How much of a binary file has arrived, from 0 to 1.
+        var progress: Double?
         var isTruncated = false
         var problem: String?
         var isLoading = false
@@ -339,6 +343,8 @@ public final class RemoteChangesState: ObservableObject {
     func fileRead(_ ref: SmartEntry.RemoteDiff, root: URL) -> FileRead? { reads[FileKey(root: root, host: ref.host, path: ref.path)] }
     /// The text of a file opened by itself, for a chat's context.
     public func readText(of ref: SmartEntry.RemoteDiff, root: URL) -> String? { fileRead(ref, root: root)?.text }
+    /// Where a binary file opened by itself was downloaded, if it's still kept.
+    public func readCopy(of ref: SmartEntry.RemoteDiff, root: URL) -> URL? { fileRead(ref, root: root)?.copy?.url }
     func forgetRead(_ ref: SmartEntry.RemoteDiff, root: URL) { reads[FileKey(root: root, host: ref.host, path: ref.path)] = nil }
 
     /// Read `ref` from the host again, keeping what was shown meanwhile.
@@ -350,27 +356,43 @@ public final class RemoteChangesState: ObservableObject {
         reads[key, default: FileRead()].isLoading = true
         var result = FileRead()
         do {
-            let file = try await sync.changesSource(root: root, host: host).source.readFile(ref.path)
-            result.isTruncated = file.isTruncated
-            if file.data.contains(0) {
-                result.problem = "It isn’t a text file."
+            let source = try sync.changesSource(root: root, host: host).source
+            if ref.isBinaryPreview {
+                let copy = try HostFileCopy(name: (ref.path as NSString).lastPathComponent)
+                try await source.downloadFile(ref.path, to: copy.url) { reads[key]?.progress = $0 }
+                result.copy = copy
+                if !ref.isOutside {
+                    let url = ref.url(in: root)
+                    result.matchesLocal = await Task.detached { FileManager.default.contentsEqual(atPath: url.path, andPath: copy.url.path) }.value
+                }
             } else {
-                result.text = String(decoding: file.data, as: UTF8.self)
-            }
-            if !ref.isOutside, !file.isTruncated {
-                let draft = drafts()[ref.path], url = ref.url(in: root)
-                result.matchesLocal = await Task.detached {
-                    // One byte more than the host sends, so a longer file here doesn't match.
-                    let here = draft ?? (try? FileHandle(forReadingFrom: url)).flatMap { try? $0.read(upToCount: ServerProtocol.maxFileRead + 1) ?? Data() }
-                    return here == file.data
-                }.value
+                let file = try await source.readFile(ref.path)
+                result.isTruncated = file.isTruncated
+                if file.data.contains(0) {
+                    result.problem = "It isn’t a text file."
+                } else {
+                    result.text = String(decoding: file.data, as: UTF8.self)
+                }
+                if !ref.isOutside, !file.isTruncated {
+                    let draft = drafts()[ref.path], url = ref.url(in: root)
+                    result.matchesLocal = await Task.detached {
+                        // One byte more than the host sends, so a longer file here doesn't match.
+                        let here = draft ?? (try? FileHandle(forReadingFrom: url)).flatMap { try? $0.read(upToCount: ServerProtocol.maxFileRead + 1) ?? Data() }
+                        return here == file.data
+                    }.value
+                }
             }
         } catch {
             result.problem = error.localizedDescription
         }
         // Closed or asked again meanwhile, or the project was left.
         guard reads[key] != nil else { return }
-        if Task.isCancelled { reads[key]?.isLoading = false } else { reads[key] = result }
+        if Task.isCancelled {
+            reads[key]?.isLoading = false
+            reads[key]?.progress = nil
+        } else {
+            reads[key] = result
+        }
     }
 
     /// A host whose version of `path` differs from the one here, as far as is known without asking it.

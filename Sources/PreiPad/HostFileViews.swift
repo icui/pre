@@ -69,6 +69,8 @@ struct IPadHostFileView: View {
             ReadOnlyText(text: text, range: range).id(shown?.request)
         } preview: { text in
             TextFilePreview(url: url, text: text, root: ref.isOutside ? nil : repo.root, isRemote: true)
+        } binaryPreview: { copy in
+            BinaryFilePreview(url: copy, modified: nil)
         } diff: {
             DiffDocumentView(document: $0, prefersSplit: prefersSplit)
         }

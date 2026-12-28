@@ -62,6 +62,11 @@ struct HostFileView: View {
                                           isRemote: true, baseURL: ref.isOutside ? nil : url.deletingLastPathComponent()),
                 context: FilePreviewContext(presentation: .pane, window: window, deferNativeView: false, entryID: entry.id)
             )
+        } binaryPreview: { copy in
+            FilePreviewRegistry.shared.renderer(for: copy, presentation: .pane).makeView(
+                source: FilePreviewSource(url: copy, contentType: FilePreviewCatalog.contentType(for: copy), liveText: nil, revision: 0, isRemote: true),
+                context: FilePreviewContext(presentation: .pane, window: window, deferNativeView: false, entryID: entry.id)
+            )
         } diff: {
             DiffPatchView(document: $0, unifiedText: AttributedString(), entryID: entry.id, window: window)
         }

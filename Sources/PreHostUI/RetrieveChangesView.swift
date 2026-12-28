@@ -37,6 +37,10 @@ public final class HostWorktreeSource {
         try await connected { try await $0.readFile(path) }
     }
 
+    func downloadFile(_ path: String, to destination: URL, progress: (Double) -> Void) async throws {
+        try await connected { try await $0.downloadFile(path, to: destination, progress: progress) }
+    }
+
     /// The synced folder and what it changed, without contents.
     func changeList() async throws -> (folder: ManagedWorktreeStatus, list: HostChangeList) {
         try await connected { connection in

@@ -411,7 +411,7 @@ public final class ServerOwner {
             let skills = try await chats.agentSkills(provider: provider, executable: executable, profile: resolved,
                                                      folder: folder, environment: environment)
             return .agentSkills(data: try skills.map { try JSONEncoder().encode($0.map(HostSkill.init)) })
-        case .readFile(let requested):
+        case .readFile(let requested, let offset):
             let path: String
             if requested.hasPrefix("/") {
                 path = requested
@@ -423,8 +423,8 @@ public final class ServerOwner {
                 }
                 path = folder + "/" + requested
             }
-            let file = try await Task.detached { try HostFileReader.read(path, name: requested) }.value
-            return .file(data: file.data, isTruncated: file.isTruncated)
+            let file = try await Task.detached { try HostFileReader.read(path, name: requested, offset: offset) }.value
+            return .file(data: file.data, isTruncated: file.isTruncated, stamp: file.stamp)
         case .removeWorktree(let id, let discardingChanges):
             try await store.remove(id, discardingChanges: discardingChanges, in: workspace)
             forgetCheckout(id)

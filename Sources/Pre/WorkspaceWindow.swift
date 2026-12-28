@@ -997,7 +997,12 @@ final class WorkspaceWindowModel: ObservableObject {
 
     /// The file and default zoom when the active pane or popup shows a preview that can zoom.
     var activePreviewZoomTarget: (url: URL, initial: PreviewZoom)? {
-        guard let entry = area.activeEntry.flatMap(entry(id:)), entry.kind == .file, let url = entry.url else { return nil }
+        guard let entry = area.activeEntry.flatMap(entry(id:)) else { return nil }
+        if let root = git?.root, let shown = hostFile(shownBy: entry), shown.mode != .hostChanges,
+           let copy = remoteChangesState.readCopy(of: shown.ref, root: root) {
+            return FilePreviewRegistry.shared.renderer(for: copy, presentation: .pane).defaultZoom.map { (copy, $0) }
+        }
+        guard entry.kind == .file, let url = entry.url else { return nil }
         let canonical = FileNode.canonical(url)
         let mode = fileModes[entry.id] ?? .file
         guard mode == .preview || mode == .hostPreview || (mode == .file && FilePreviewCatalog.builtIn.isBinaryPreviewFile(canonical)),

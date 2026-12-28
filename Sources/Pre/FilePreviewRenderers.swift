@@ -903,10 +903,12 @@ private struct PDFPreviewContent: View {
                     }
                     Spacer()
                     PreviewZoomControls(store: zooms, url: source.url, initial: .fit)
-                    Button("Open in Default App") {
-                        NSWorkspace.shared.open(source.url)
+                    if !source.isRemote {
+                        Button("Open in Default App") {
+                            NSWorkspace.shared.open(source.url)
+                        }
+                        .buttonStyle(.link)
                     }
-                    .buttonStyle(.link)
                 }
             }
         }
@@ -1189,10 +1191,12 @@ private struct ImagePreviewView: View {
                     .accessibilityLabel("Toggle Transparency Grid")
 
                     PreviewZoomControls(store: zooms, url: source.url, initial: .fit)
-                    Button("Open in Default App") {
-                        NSWorkspace.shared.open(source.url)
+                    if !source.isRemote {
+                        Button("Open in Default App") {
+                            NSWorkspace.shared.open(source.url)
+                        }
+                        .buttonStyle(.link)
                     }
-                    .buttonStyle(.link)
                 }
             }
         }
@@ -1376,10 +1380,12 @@ private struct QuickLookPreviewHostView: View {
                         Text(formatByteSize(bytes))
                     }
                     Spacer()
-                    Button("Open in Default App") {
-                        NSWorkspace.shared.open(source.url)
+                    if !source.isRemote {
+                        Button("Open in Default App") {
+                            NSWorkspace.shared.open(source.url)
+                        }
+                        .buttonStyle(.link)
                     }
-                    .buttonStyle(.link)
                 }
             }
         }

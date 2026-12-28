@@ -36,6 +36,19 @@ public enum HostConnectionError: Error, Equatable, LocalizedError {
     }
 }
 
+public enum HostFileDownloadError: Error, Equatable, LocalizedError {
+    case tooLarge(size: Int64, limit: Int64)
+    case changed
+
+    public var errorDescription: String? {
+        switch self {
+        case .tooLarge(let size, let limit):
+            "It’s \(size.formatted(.byteCount(style: .memory))). Pre previews files on a host up to \(limit.formatted(.byteCount(style: .memory)))."
+        case .changed: "The file changed while Pre was reading it."
+        }
+    }
+}
+
 /// One session to Pre Server, bound to one workspace, over any `ServerTransport`. Closing it (or
 /// losing the network) leaves the server and its runs alive; a new connection reattaches by run ID.
 @MainActor
@@ -458,8 +471,30 @@ public final class HostConnection {
 
     /// The start of a file on the host a person opened: `/…`, `~/…`, or a path in the synced folder.
     public func readFile(_ path: String) async throws -> (data: Data, isTruncated: Bool) {
-        guard case .file(let data, let isTruncated) = try await call(.readFile(path: path)) else { throw HostConnectionError.unexpected("readFile") }
+        guard case .file(let data, let isTruncated, _) = try await call(.readFile(path: path)) else { throw HostConnectionError.unexpected("readFile") }
         return (data, isTruncated)
+    }
+
+    /// Write all of a file on the host to `destination`, a piece at a time, or throw when it's larger
+    /// than `limit` or changes meanwhile. `progress` hears the part received, from 0 to 1.
+    public func downloadFile(_ path: String, to destination: URL, limit: Int64 = ServerProtocol.maxFileDownload,
+                             progress: (Double) -> Void) async throws {
+        let file = try FileHandle(forWritingTo: destination)
+        defer { try? file.close() }
+        var received: Int64 = 0, first: HostFileStamp?
+        while true {
+            try Task.checkCancellation()
+            guard case .file(let data, let isTruncated, let stamp) = try await call(.readFile(path: path, offset: received)) else {
+                throw HostConnectionError.unexpected("readFile")
+            }
+            guard stamp == first ?? stamp else { throw HostFileDownloadError.changed }
+            first = stamp
+            received += Int64(data.count)
+            guard max(stamp.size, received) <= limit else { throw HostFileDownloadError.tooLarge(size: max(stamp.size, received), limit: limit) }
+            try file.write(contentsOf: data)
+            guard isTruncated else { return }
+            progress(min(1, Double(received) / Double(max(stamp.size, 1))))
+        }
     }
 
     /// This workspace's synced folder as it is, or nil before its first sync.

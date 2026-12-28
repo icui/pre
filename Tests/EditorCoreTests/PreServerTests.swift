@@ -428,8 +428,17 @@ extension PreServerTests {
         let client = try Client(runtime)
         #expect(try await client.call(.readFile(path: "~/full.txt")) == .failure(reason: .helloRequired))
         _ = try await client.call(.hello(protocolVersion: ServerProtocol.version, workspace: .init()))
-        #expect(try await client.call(.readFile(path: "~/full.txt")) == .file(data: Data(repeating: 65, count: limit), isTruncated: false))
-        #expect(try await client.call(.readFile(path: home + "/over.txt")) == .file(data: Data(repeating: 65, count: limit), isTruncated: true))
+        func read(_ path: String, from offset: Int64 = 0) async throws -> (data: Data, isTruncated: Bool, stamp: HostFileStamp)? {
+            guard case .file(let data, let isTruncated, let stamp)? = try await client.call(.readFile(path: path, offset: offset)) else { return nil }
+            return (data, isTruncated, stamp)
+        }
+        let full = try #require(try await read("~/full.txt")), over = try #require(try await read(home + "/over.txt"))
+        #expect(full.data == Data(repeating: 65, count: limit) && !full.isTruncated && full.stamp.size == Int64(limit))
+        #expect(over.data == full.data && over.isTruncated)
+        let rest = try #require(try await read("~/over.txt", from: Int64(limit)))
+        #expect(rest.data == Data([65]) && !rest.isTruncated && rest.stamp == over.stamp)
+        try Data(repeating: 66, count: limit + 1).write(to: URL(fileURLWithPath: home + "/over.txt"))
+        #expect(try await read("~/over.txt", from: Int64(limit))?.stamp != over.stamp)
         for (path, problem) in [(home, "is a folder"), ("~/pipe", "isn’t a regular file"), ("~/none", "no file"), ("/dev/zero", "isn’t a regular file"),
                                 ("a.txt", "no synced copy")] {
             guard case .failure(.invalidRequest(let message))? = try await client.call(.readFile(path: path)) else {

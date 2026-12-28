@@ -773,6 +773,38 @@ import Testing
         #expect(await read("a.txt")?.problem == "It isn’t a text file.")
     }
 
+    /// Previewed files arrive whole, in pieces, as temporary copies.
+    @Test func hostBinaryFilesDownloadWhole() async throws {
+        let s = try await Setup(files: ["a.txt": "a\n", ".gitignore": "*.png\n"])
+        defer { s.end() }
+        s.answer { _ in [] }
+        let path = try await s.run().path
+        let bytes = Data((0..<(ServerProtocol.maxFileRead * 5 / 2)).map { UInt8(truncatingIfNeeded: $0 / 7) })
+        try bytes.write(to: URL(filePath: path + "/plot.png"))
+        let state = RemoteChangesState(), ref = SmartEntry.RemoteDiff(host: s.host.id, path: "plot.png")
+        func read(_ ref: SmartEntry.RemoteDiff) async -> RemoteChangesState.FileRead? {
+            await state.readFile(ref, sync: s.sync, root: s.repo, host: s.host) { [:] }
+            return state.fileRead(ref, root: s.repo)
+        }
+        let first = try #require(await read(ref)?.copy?.url)
+        #expect(try Data(contentsOf: first) == bytes && first.lastPathComponent == "plot.png")
+        #expect(state.fileRead(ref, root: s.repo)?.matchesLocal == false)
+        try bytes.write(to: s.repo.appending(path: "plot.png"))
+        #expect(await read(ref)?.matchesLocal == true)
+        // The copy a newer one replaced is gone, and so is one no longer kept.
+        #expect(!FileManager.default.fileExists(atPath: first.path))
+        let second = try #require(state.readCopy(of: ref, root: s.repo))
+        #expect(FileManager.default.fileExists(atPath: second.path))
+        state.forgetRead(ref, root: s.repo)
+        #expect(!FileManager.default.fileExists(atPath: second.path))
+        // Sparse, so it takes no room.
+        let large = s.home + "/large.pdf"
+        try Data().write(to: URL(filePath: large))
+        try #require(truncate(large, off_t(ServerProtocol.maxFileDownload + 1)) == 0)
+        let refused = await read(SmartEntry.RemoteDiff(host: s.host.id, path: "~/large.pdf"))
+        #expect(refused?.copy == nil && refused?.problem?.contains("up to 50 MB") == true, "\(refused?.problem ?? "")")
+    }
+
     @Test func remoteChangesProtectStagingDuringRetrieval() async throws {
         let s = try await Setup(files: ["a.txt": "original\n", "other.txt": "other\n"])
         defer { s.end() }

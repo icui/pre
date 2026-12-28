@@ -4,8 +4,9 @@ import PreWorkspaceUI
 import SwiftUI
 
 /// A file as it is on a host, read only: its text, its changes for the file here, or its preview.
-/// One outside the synced copy, or not among its changes, is read by itself. Contents stay in memory.
-public struct HostFilePane<FileText: View, Preview: View, Diff: View>: View {
+/// One outside the synced copy, or not among its changes, is read by itself. Text stays in memory; a
+/// binary file is previewed from a temporary copy.
+public struct HostFilePane<FileText: View, Preview: View, BinaryPreview: View, Diff: View>: View {
     private let ref: SmartEntry.RemoteDiff
     private let entryID: SmartEntry.ID
     private let mode: FileViewMode
@@ -16,6 +17,7 @@ public struct HostFilePane<FileText: View, Preview: View, Diff: View>: View {
     private let openLocal: (() -> Void)?
     private let text: (String, RemoteChangesState.ShownFile?) -> FileText
     private let preview: (String) -> Preview
+    private let binaryPreview: (URL) -> BinaryPreview
     private let diff: (SplitDiffDocument) -> Diff
     @State private var loaded: Request?
     /// Git ignores the file, so the host's list never says whether it's the same.
@@ -46,6 +48,7 @@ public struct HostFilePane<FileText: View, Preview: View, Diff: View>: View {
                 sync: HostSync, context: RemoteChangesContext, whenSame: (() -> Void)?, openLocal: (() -> Void)?,
                 @ViewBuilder text: @escaping (String, RemoteChangesState.ShownFile?) -> FileText,
                 @ViewBuilder preview: @escaping (String) -> Preview,
+                @ViewBuilder binaryPreview: @escaping (URL) -> BinaryPreview,
                 @ViewBuilder diff: @escaping (SplitDiffDocument) -> Diff) {
         self.ref = ref
         self.entryID = entryID
@@ -57,6 +60,7 @@ public struct HostFilePane<FileText: View, Preview: View, Diff: View>: View {
         self.openLocal = openLocal
         self.text = text
         self.preview = preview
+        self.binaryPreview = binaryPreview
         self.diff = diff
     }
 
@@ -76,15 +80,19 @@ public struct HostFilePane<FileText: View, Preview: View, Diff: View>: View {
         isActive ? state.omitted.first { $0.path == ref.path }?.reason.label : nil
     }
     private var isSame: Bool { !ref.isOutside && isCurrent && !isListed && omission == nil && !state.isTruncated }
-    /// The list of changes doesn't have this file's text.
+    /// The list of changes has what to show: the file's text, or that it was deleted.
+    private var showsListed: Bool {
+        isListed && (!ref.isBinaryPreview || state.entries.contains { $0.path == ref.path && $0.code == "D" })
+    }
+    /// The list of changes doesn't have this file's contents.
     private var needsRead: Bool {
         if ref.isOutside { return true }
-        guard mode != .hostChanges, isCurrent, !isListed else { return false }
+        guard mode != .hostChanges, isCurrent, !showsListed else { return false }
         return !isSame || (whenSame == nil ? openLocal == nil : isIgnored)
     }
-    /// Also while the list is read again, so the text stays in place meanwhile.
+    /// Also while the list is read again, so the contents stay in place meanwhile.
     private var showsRead: Bool {
-        needsRead || (mode != .hostChanges && !isCurrent && !isListed && read?.text != nil && (!isActive || state.problem == nil))
+        needsRead || (mode != .hostChanges && !isCurrent && !showsListed && (read?.text != nil || read?.copy != nil) && (!isActive || state.problem == nil))
     }
     private var read: RemoteChangesState.FileRead? { state.fileRead(ref, root: context.root) }
 
@@ -229,6 +237,8 @@ public struct HostFilePane<FileText: View, Preview: View, Diff: View>: View {
     @ViewBuilder private func readContent(_ host: ExecutionHostProfile) -> some View {
         if let contents = read?.text {
             textContent(contents)
+        } else if let copy = read?.copy {
+            binaryPreview(copy.url)
         } else if let problem = read?.problem, read?.isLoading != true {
             ContentUnavailableView {
                 Label("Can’t Show the File on \(host.name)", systemImage: "exclamationmark.triangle")
@@ -237,6 +247,8 @@ public struct HostFilePane<FileText: View, Preview: View, Diff: View>: View {
             } actions: {
                 Button("Try Again") { readRequests += 1 }
             }
+        } else if let progress = read?.progress {
+            ProgressView("Downloading from \(host.name)…", value: progress).frame(maxWidth: 240).padding()
         } else {
             ProgressView()
         }

@@ -213,7 +213,9 @@ A file link in a [chat on a host](08-chats.md#chat-on-a-host) opens the remote v
 - **In the synced copy**, such as a new file or a build log that Git ignores.
 - **Anywhere else on the host** that your account there can read, such as `/var/log/app.log` or `~/notes.txt`. These have no local version, so there is no **Changes** view or **Move Here**.
 
-Pre reads such a file when you open it and when you click refresh, keeps the text in memory only, and shows the first 1 MB of a larger one. It can't show folders or files that aren't text.
+Pre reads such a file when you open it and when you click refresh. It shows the first 1 MB of a larger text file and keeps the text in memory only.
+
+Images, PDFs and other [files with a preview](02-editing.md#file-previews) open as a preview, up to 50 MB. Pre downloads a temporary copy and deletes it when it's no longer needed. Pre can't show folders or other files that aren't text.
 
 ### Move changes between here and the host
 

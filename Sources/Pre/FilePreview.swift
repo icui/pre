@@ -20,7 +20,7 @@ struct FilePreviewSource: Equatable {
     let liveText: String?
     /// Monotonic token bumped when the underlying buffer or file on disk changes.
     let revision: Int
-    /// The text is a host's version, so `url` isn't the file being shown.
+    /// A host's version: `liveText`, with `url` the file here, or a temporary copy at `url`.
     var isRemote = false
     /// Where relative links and images lead, or nil when those files are only on a host.
     var baseURL: URL?

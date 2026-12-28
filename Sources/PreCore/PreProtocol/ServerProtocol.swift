@@ -11,12 +11,14 @@ import Foundation
 /// Raise `version` with every other change to the wire or its meaning, optional fields included:
 /// a client works through a busy owner from another release when the versions match.
 public enum ServerProtocol {
-    public static let version = 34
+    public static let version = 35
     public static let serverVersion = "0.5.0-dev"
     /// Largest `upload` chunk, so every line stays under the owner's 4 MB limit.
     public static let maxChunk = 1024 * 1024
-    /// The most of one file `readFile` returns.
+    /// The most of one file a single `readFile` returns, and all a text view shows.
     public static let maxFileRead = 1024 * 1024
+    /// The largest file a client downloads, in `maxFileRead` pieces, to preview it.
+    public static let maxFileDownload: Int64 = 50 * 1024 * 1024
     /// Largest `input` a client sends in one request.
     public static let maxInput = 64 * 1024
     /// How often a greeted client sends `ping`.
@@ -48,6 +50,20 @@ public struct CommitID: Hashable, Codable, Sendable, CustomStringConvertible {
     }
 
     public var description: String { value }
+}
+
+/// Tells whether pieces read one after another came from the same version of a file.
+public struct HostFileStamp: Codable, Equatable, Sendable {
+    public let size: Int64
+    public let inode: UInt64
+    /// Nanoseconds since 1970.
+    public let modified: Int64
+
+    public init(size: Int64, inode: UInt64, modified: Int64) {
+        self.size = size
+        self.inode = inode
+        self.modified = modified
+    }
 }
 
 /// One connection is one session for one workspace. `hello` binds it; every later request
@@ -166,10 +182,10 @@ public struct ServerRequest: Codable, Equatable, Sendable {
         case listChanges(worktree: String)
         /// What changed between a finished chat turn's start and its end. Waits for its result to be saved.
         case chatChanges(worktree: String, run: ProcessRunID, after: WorktreeChanges.Cursor? = nil)
-        /// Read the start of one regular file the account can read, anywhere on the host, because a
+        /// Read a piece, from `offset`, of one regular file the account can read, anywhere on the host, because a
         /// person opened it: `/…`, `~/…`, or a path in this workspace's synced folder. Never reachable
         /// by an agent: its plan connection doesn't greet.
-        case readFile(path: String)
+        case readFile(path: String, offset: Int64 = 0)
         /// Delete a worktree and its files. Refused while it's in use and, unless
         /// `discardingChanges`, when it holds anything worth keeping (`worktreeHasWork`).
         case removeWorktree(worktree: String, discardingChanges: Bool)
@@ -421,8 +437,8 @@ public enum ServerMessage: Codable, Equatable, Sendable {
         case worktrees(list: [ManagedWorktreeStatus])
         case worktreeChanges(WorktreeChanges)
         case changeList(HostChangeList)
-        /// Up to `ServerProtocol.maxFileRead` bytes. `isTruncated` when the file has more.
-        case file(data: Data, isTruncated: Bool)
+        /// Up to `ServerProtocol.maxFileRead` bytes. `isTruncated` when the file has more after them.
+        case file(data: Data, isTruncated: Bool, stamp: HostFileStamp)
         case ok
         case failure(reason: ServerFailure)
     }
