@@ -273,6 +273,8 @@ extension IPadModel {
             self.commitProvisional(pane)
         }
         hostTerminals[id] = terminal
+        let hostID = remote.record.hostID
+        remote.onWorkEnded = { [weak self] in self?.hostSync?.noteWorkEnded(on: hostID) }
         remote.onStateChange = { [weak self, weak terminal] in
             // Not within the change itself: it can come from a view being made or closed.
             DispatchQueue.main.async {

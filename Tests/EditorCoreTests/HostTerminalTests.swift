@@ -131,6 +131,43 @@ import Testing
         await #expect(throws: HostConnectionError.self) { try await after.call(.removeWorktree(worktree: status.id, discardingChanges: false)) }
     }
 
+    @Test func commandsReportThatWorkEnded() async throws {
+        defer { try? FileManager.default.removeItem(atPath: home) }
+        let (owner, line, tree, path) = try await setUp()
+        defer { owner.shutdown() }
+        let connection = try await line.open(workspace)
+        let record = try await RemoteTerminal.start(in: tree, path: path, place: .syncedFolder, host: host, over: connection)
+        let (shell, screen) = terminal(record, line, initial: connection)
+        shell.attach()
+        try await until("attached") { shell.state == .attached }
+        type("echo rea''dy\r", shell)
+        try await until("prompt") { screen.text.contains("ready") }
+        try await Task.sleep(for: .seconds(1.5))
+        var ended = 0
+        shell.onWorkEnded = { ended += 1 }
+
+        // Typing alone runs nothing. A redirect is over before the host could report it.
+        type("echo two >> file.txt", shell)
+        try await Task.sleep(for: .seconds(1.5))
+        #expect(ended == 0)
+        type("\r", shell)
+        try await until("quick command") { ended == 1 }
+        #expect(try String(contentsOfFile: path + "/file.txt", encoding: .utf8) == "one\ntwo\n")
+
+        // A longer one counts when it ends, not while it runs.
+        type("sleep 3\r", shell)
+        try await until("foreground") { shell.terminal?.foreground == "sleep" }
+        try await Task.sleep(for: .seconds(1.2))
+        #expect(ended == 1)
+        try await until("longer command") { ended == 2 }
+
+        type("exit\r", shell)
+        try await until("exited") { shell.isOver }
+        #expect(ended == 3)
+        try await Task.sleep(for: .seconds(1.2))
+        #expect(ended == 3)
+    }
+
     @Test func sharesATasksWorktreeAndLeavesItRunning() async throws {
         defer { try? FileManager.default.removeItem(atPath: home) }
         let (owner, line, tree, path) = try await setUp()

@@ -81,7 +81,13 @@ public final class RemoteTerminal: ObservableObject {
     public let record: HostTerminalRecord
     @Published public private(set) var state: State = .detached { didSet { if state != oldValue { onStateChange?() } } }
     /// Directory, size and foreground command, as the host last reported them.
-    @Published public private(set) var terminal: TerminalState? { didSet { if terminal != oldValue { onStateChange?() } } }
+    @Published public private(set) var terminal: TerminalState? {
+        didSet {
+            guard terminal != oldValue else { return }
+            if oldValue?.foreground != nil, terminal?.foreground == nil { scheduleWorkEnded() }
+            onStateChange?()
+        }
+    }
     /// Something the person should know: missing output, or input that wasn't or may not have been sent.
     @Published public var notice: String?
 
@@ -94,6 +100,8 @@ public final class RemoteTerminal: ObservableObject {
     /// Earlier output is gone: clear the emulator before the output that follows.
     public var onReset: (() -> Void)?
     public var onStateChange: (() -> Void)?
+    /// A command may have finished, or the shell ended, so files on the host may have changed.
+    public var onWorkEnded: (() -> Void)?
 
     private let open: () async throws -> HostConnection
     /// The connection the shell was started over, used for the first attach.
@@ -104,6 +112,7 @@ public final class RemoteTerminal: ObservableObject {
     private var lostReason: String?
     private var stopReason: String?
     private var ending: CheckedContinuation<Void, Never>?
+    private var workEnded: Task<Void, Never>?
     /// The device waking or its network changing, for as long as this terminal is listed.
     public var wakes: AnyCancellable?
 
@@ -242,6 +251,8 @@ public final class RemoteTerminal: ObservableObject {
         case .agent: break
         case .finished(let outcome):
             state = .ended(outcome)
+            workEnded?.cancel()
+            onWorkEnded?()
             ending?.resume()
             ending = nil
             // Seen: let the host drop its copy of the output, once this delivery is over.
@@ -249,6 +260,17 @@ public final class RemoteTerminal: ObservableObject {
                 if let connection = controller?.connection { _ = try? await connection.call(.stop(run: record.run.id)) }
                 closeConnection()
             }
+        }
+    }
+
+    /// The host looks for a foreground command twice a second, so by now it has reported one that's
+    /// still running; that one's end schedules this again. Commands in quick succession count once.
+    private func scheduleWorkEnded() {
+        workEnded?.cancel()
+        workEnded = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1))
+            guard !Task.isCancelled, let self, !isOver, terminal?.foreground == nil else { return }
+            onWorkEnded?()
         }
     }
 
@@ -325,6 +347,8 @@ public final class RemoteTerminal: ObservableObject {
             if !isOver { notice = "Not connected to \(record.hostName). What you typed wasn’t sent." }
             return
         }
+        // Return may run a command too quick for the host to report, such as `rm` or a redirect.
+        if data.contains(where: { $0 == 0x0D || $0 == 0x0A }), terminal?.foreground == nil { scheduleWorkEnded() }
         var rest = data[...]
         while !rest.isEmpty {
             let chunk = Data(rest.prefix(ServerProtocol.maxInput))

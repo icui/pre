@@ -251,7 +251,9 @@ extension WorkspaceWindowModel {
         terminalControllers[id] = controller
         observeChatSelection(controller)
         controller.view.optionAsMetaKey = settings.bool(for: .terminalOptionAsMeta)
-        controller.start(on: ExecutionHostsModel.shared.terminal(record, initial: initial))
+        let remote = ExecutionHostsModel.shared.terminal(record, initial: initial)
+        remote.onWorkEnded = { [weak self] in self?.hostSync.noteWorkEnded(on: record.hostID) }
+        controller.start(on: remote)
     }
 
     /// The person closed it, so the shell ends on the host. If the host can't be reached to do

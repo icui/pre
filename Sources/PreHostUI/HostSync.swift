@@ -666,7 +666,7 @@ public final class HostSync: ObservableObject {
         return hosts.list.hosts.filter { store[project, $0.id].synced != nil }
     }
 
-    /// A task on `host` finished, so its files may have changed.
+    /// A task or terminal command on `host` finished, so its files may have changed.
     public func noteWorkEnded(on host: UUID) { workEnded[host, default: 0] += 1 }
 
     /// Files were retrieved from the synced folder on `host`. They count as synced from here on, so
