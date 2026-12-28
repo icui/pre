@@ -1634,6 +1634,7 @@ final class IPadModel: ObservableObject {
             refreshGit()
             // tasks.json or a build file may have changed the project's tasks.
             reloadTasks()
+            reloadPlanAfterSave(url)
             noteFileSaved(url)
             return true
         case .failure(CoordinatedFileError.changedOnDisk):

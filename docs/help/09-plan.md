@@ -11,7 +11,7 @@ Track a workspace’s goal, prioritized steps, blockers, linked Markdown docs, d
 
 In a Plan popup, creating a plan or adding a step, decision, question, or log entry keeps the plan in place. A chat started from the plan opens above it.
 
-Plans are stored as one JSON file per item, and external edits reload automatically. On iPad, changes made outside Pre appear when you return to the app or pull down on the plan.
+Plans are stored as one JSON file per item. Saving a plan file in Pre updates the Plan pane. Edits to a committed plan appear in Changes. On iPad, changes made outside Pre appear when you return to the app or pull down on the plan.
 
 ## Local vs. committed plan folders
 

@@ -98,7 +98,7 @@ public protocol PlanHost: AnyObject {
     var planUndoManager: UndoManager? { get }
     /// A change the person can undo was made.
     func planRecordedUndo()
-    /// The plan was created, moved, archived or deleted in a folder Git tracks.
+    /// The plan changed in a folder Git tracks, or moved into or out of one.
     func planFolderChanged()
     func resignPlanTextFocus()
 }
@@ -272,6 +272,7 @@ public final class PlanModel: ObservableObject {
         }
         host?.revealPlanInSidebar()
         revision += 1
+        if location?.isCommitted == true { host?.planFolderChanged() }
     }
 
     // MARK: Lookup

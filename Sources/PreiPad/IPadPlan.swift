@@ -114,6 +114,17 @@ extension IPadModel: PlanHost {
 
     // MARK: Changes
 
+    /// iPad has no folder watcher. Keep the next plan operation from overwriting a saved edit.
+    func reloadPlanAfterSave(_ url: URL) {
+        guard let root = workspace?.root else { return }
+        let event = DiskEvent(url: url)
+        if event.url == FileNode.canonical(SettingsFile.workspaceURL(mainFolder: root))
+            || PlanLocation.affectsDiscovery(workspace: root, events: [event])
+            || plan.location.map({ PlanFolderWatcher.affects(planDirectory: $0.directory, events: [event]) }) == true {
+            plan.reloadAll()
+        }
+    }
+
     func planStepsChanged() {
         let gone = area.shownEntries.filter { SmartEntry.parsePlanStepID($0) != nil && plan.stepEntry($0) == nil }
         guard !gone.isEmpty else { return }
