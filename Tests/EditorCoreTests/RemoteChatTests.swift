@@ -4,6 +4,7 @@ import Darwin
 import Foundation
 import PreExecution
 import PreHostClient
+@testable import PreHostUI
 @testable import PreServer
 import Testing
 
@@ -15,7 +16,7 @@ import Testing
     @MainActor private final class Turn {
         let chat: RemoteChat, control: ChatTurnControl
         var text = "", session: String?, notices: [String] = [], events: [AgentEvent] = []
-        var approvals: [AgentApprovalRequest] = [], isOver = false, cursor = 0
+        var approvals: [AgentApprovalRequest] = [], questions: [AgentUserInputRequest] = [], isOver = false, cursor = 0
 
         init(_ chat: RemoteChat, permission: AgentPermissionLevel) {
             self.chat = chat
@@ -32,6 +33,8 @@ import Testing
                     case .sessionStarted(let id, _, _): session = id
                     case .approvalRequested(let request): approvals.append(request)
                     case .approvalResolved(let id): approvals.removeAll { $0.id == id }
+                    case .userInputRequested(let request): questions.append(request)
+                    case .userInputResolved(let id): questions.removeAll { $0.id == id }
                     default: break
                     }
                 }
@@ -137,6 +140,87 @@ import Testing
 
         try await until("replayed") { fresh.isOver }
         #expect(fresh.approvals.isEmpty && fresh.text == "Answered allow.")
+    }
+
+    /// The person answered, but Pre quit before the host got it: the saved chat no longer has the
+    /// question, and the host still waits.
+    @Test func aQuestionWhoseAnswerNeverArrivedIsAskedAgain() async throws {
+        let s = try await Setup()
+        defer { s.end() }
+        let record = try await s.start("question")
+        let first = s.follow(record)
+        try await until("asked") { !first.questions.isEmpty }
+        let asked = first.questions[0]
+        s.line.dropAll()
+
+        let again = s.follow(record, after: first.cursor, session: first.session)
+        try await until("asked again") { again.questions == [asked] }
+        #expect(again.events == [.userInputRequested(asked)])
+        #expect(again.control.answerUserInput(asked.id, .submitted([asked.questions[0].id: ["JSON files"]])))
+        try await until("over") { again.isOver }
+        #expect(again.questions.isEmpty && s.messages == 1)
+
+        // Once it's settled, a client that hasn't heard sees no question.
+        let late = s.follow(record)
+        try await until("replayed") { late.isOver }
+        #expect(late.questions.isEmpty)
+    }
+
+    @Test func listsTheSkillsInstalledOnTheHost() async throws {
+        let s = try await Setup()
+        defer { s.end() }
+        func write(_ name: String, in folder: String) throws {
+            let url = URL(fileURLWithPath: folder + "/skills/" + name)
+            try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+            try Data("---\nname: \(name)\ndescription: About \(name)\n---\n\nBody.\n".utf8).write(to: url.appending(path: "SKILL.md"))
+        }
+        try write("work", in: s.home + "/.claude-work")
+        try write("default", in: s.home + "/.claude")
+        try write("project", in: s.folder.path + "/.claude")
+
+        // The profile's own folder and the synced one, not the default account's.
+        let claude = try #require(try await s.connection.agentSkills(for: .claude, executable: "fake-claude-server.sh", profile: "Work"))
+        #expect(claude.map(\.name) == ["work", "project"] && claude[0].description == "About work")
+        #expect(s.launches.isEmpty, "Claude isn't started to list them")
+        let skill = claude[0].agentSkill(for: .claude)
+        #expect(skill.provider == .claude && skill.body.isEmpty && skill.fileURL == nil)
+
+        let codex = try #require(try await s.connection.agentSkills(for: .codex, executable: "fake-codex-server.sh", profile: "Work"))
+        #expect(codex.map(\.name) == ["fake-codex-skill"])
+        #expect(try await s.connection.agentSkills(for: .antigravity, profile: "Work") == [])
+        await #expect(throws: HostConnectionError.self) {
+            _ = try await s.connection.agentSkills(for: .codex, executable: "/usr/bin/codex", profile: "Work")
+        }
+    }
+
+    @Test func rechecksPinnedHostSkillsAndResendsRestoredInstructions() async throws {
+        let s = try await Setup()
+        defer { s.end() }
+        let folder = URL(fileURLWithPath: s.folder.path + "/.claude/skills/work")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = folder.appending(path: "SKILL.md")
+        let body = Data("---\nname: work\ndescription: About work\n---\n\nBody.\n".utf8)
+        try body.write(to: file)
+        let store = HostSkillStore()
+        let key = HostSkillStore.Key(folder: s.repo, hostID: s.host.id, profile: "Work", provider: .claude)
+        let draft = ChatDraft(text: "Continue", skills: ["work"])
+        var chat = ChatSession(id: "chat", title: "Test", provider: .claude, pinnedSkills: draft.skills)
+        func resolve() async -> [AgentSkill] {
+            await store.resolve(draft.skills, in: SkillCatalog(), key: key, executable: "fake-claude-server.sh", over: s.connection)
+        }
+        let first = await resolve()
+        #expect(first.map(\.name) == draft.skills)
+        try FileManager.default.removeItem(at: file)
+        chat.send(draft)
+        let removed = await resolve()
+        #expect(removed.isEmpty)
+        chat.recordHostSkills(removed, on: s.host.name)
+        #expect(chat.messages.first?.skills == [] && chat.pinnedSkills == draft.skills)
+        #expect(chat.messages.last?.role == .notice && chat.messages.last?.text.contains("work") == true)
+        try body.write(to: file)
+        let restored = await resolve()
+        let request = ChatTurnRequest(history: chat.messages, message: draft, pinnedSkills: restored, resumeSessionID: "running")
+        #expect(AgentPromptBuilder.prompt(for: request).contains("Use the `work` skill"))
     }
 
     @Test func followsUpInOneSessionAndStops() async throws {

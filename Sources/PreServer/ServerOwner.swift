@@ -392,6 +392,17 @@ public final class ServerOwner {
                                                       profile: resolved, environment: environment)
             return .agentUsage(data: try snapshot.map { try JSONEncoder().encode($0) },
                                configFolder: resolved?.rawConfigFolder(for: rawProvider))
+        case .agentSkills(let rawProvider, let executable, let profile):
+            guard let provider = AgentProvider(rawValue: rawProvider) else {
+                throw ServerFailure.invalidRequest(message: "Unknown agent provider: \(rawProvider)")
+            }
+            let environment = await resolvedHostEnvironment()
+            let resolved = try HostAgentProfiles.resolve(name: profile, home: store.home)
+            // Without a synced folder yet, only the account's own skills.
+            let folder = try? await store.syncedFolder(host: Identity<ExecutionHost>(), in: workspace)?.path
+            let skills = try await chats.agentSkills(provider: provider, executable: executable, profile: resolved,
+                                                     folder: folder, environment: environment)
+            return .agentSkills(data: try skills.map { try JSONEncoder().encode($0.map(HostSkill.init)) })
         case .removeWorktree(let id, let discardingChanges):
             try await store.remove(id, discardingChanges: discardingChanges, in: workspace)
             forgetCheckout(id)
@@ -485,7 +496,7 @@ public final class ServerOwner {
             chats.close(session: session, in: workspace)
             return .ok
         case .beginClone, .haves, .checkFolder, .importSnapshot, .syncedFolder, .syncFolder, .moveSyncedFolder, .start,
-             .startTerminal, .startChat, .agentModels, .agentUsage, .worktrees, .reviewWorktree, .listChanges, .chatChanges, .removeWorktree:
+             .startTerminal, .startChat, .agentModels, .agentUsage, .agentSkills, .worktrees, .reviewWorktree, .listChanges, .chatChanges, .removeWorktree:
             throw ServerFailure.invalidRequest(message: "not a synchronous operation")
         case .runs:
             return .runs(list: runs.values.filter { $0.worktree.workspace == workspace }
@@ -854,7 +865,7 @@ public final class ServerOwner {
     private func snapshot(_ run: ExecutionRun, gap: Bool = false) -> RunInfo {
         RunInfo(run: run, outcome: try? service.result(run.id), capture: captureState[run.id] ?? .waiting,
                 cursor: (try? service.cursor(run.id)) ?? 0, gap: gap,
-                approvals: (try? service.approvals(run.id)) ?? [], terminal: terminalStates[run.id],
+                approvals: (try? service.approvals(run.id)) ?? [], questions: chats.waitingQuestions(run.id), terminal: terminalStates[run.id],
                 worktreePath: runWorktreePaths[run.id], startSnapshot: runStartSnapshots[run.id])
     }
 
@@ -975,7 +986,7 @@ extension ServerRequest.Operation {
     var isAsyncOperation: Bool {
         switch self {
         case .beginClone, .haves, .checkFolder, .importSnapshot, .syncedFolder, .syncFolder, .moveSyncedFolder, .start, .startChat, .startTerminal,
-             .agentModels, .agentUsage, .worktrees, .reviewWorktree, .listChanges, .chatChanges, .removeWorktree: true
+             .agentModels, .agentUsage, .agentSkills, .worktrees, .reviewWorktree, .listChanges, .chatChanges, .removeWorktree: true
         default: false
         }
     }

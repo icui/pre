@@ -9,6 +9,12 @@ extension IPadModel: RemoteChatCoordinator {
     var chatWorkspace: URL? { workspace?.root }
     var chatRoot: URL? { git?.root ?? chatWorkspace }
     var chatHosts: HostsModel? { hosts }
+    func hostChatTarget(_ session: ChatSession) -> HostChatTarget? {
+        chatHost(session).map { host in
+            HostChatTarget(host: host, profile: chatProfileName(for: host),
+                           executable: session.provider.agentProvider.map { Self.hostExecutable($0, settings) })
+        }
+    }
     func checkpointChats() { saveChats(includeDrafts: true) }
     func advanceFollowUps(_ id: String) { advanceChat(id) }
     func remoteStateChanged(_ id: String) { objectWillChange.send() }
@@ -325,13 +331,13 @@ extension IPadModel: RemoteChatCoordinator {
               let text = chatText[id], !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         chatText[id] = ""
         send(ChatDraft(text: text, attachments: session.pinnedContext.map(\.attachment), permission: session.permission,
-                       skills: session.pinnedSkills), in: session, on: host)
+                       skills: sendableSkills(session)), in: session, on: host)
     }
 
     /// Asks the chat's agent to propose marking its step done, with a log entry.
     func askAgentToProposeStepDone(_ id: String) {
         guard let session = chats.session(id), let host = chatHost(session), let step = plan.stepToMarkDone(in: session) else { return }
-        send(PlanModel.proposeDoneMessage(for: step, permission: session.permission, skills: session.pinnedSkills), in: session, on: host)
+        send(PlanModel.proposeDoneMessage(for: step, permission: session.permission, skills: sendableSkills(session)), in: session, on: host)
     }
 
     private func send(_ draft: ChatDraft, in session: ChatSession, on host: ExecutionHostProfile) {
@@ -351,7 +357,7 @@ extension IPadModel: RemoteChatCoordinator {
         remoteChats[session.id]?.run.connection != nil &&
             session.canSteer(control: chatControls[session.id], account: chatHost(session).flatMap {
                 chatAccount(session.provider.agentProvider, on: $0)
-            }, skills: session.pinnedSkills, configuredSandbox: settings.codexSandbox)
+            }, skills: sendableSkills(session), configuredSandbox: settings.codexSandbox)
     }
 
     func advanceChat(_ id: String, force: Bool = false) {
@@ -402,10 +408,11 @@ extension IPadModel: RemoteChatCoordinator {
                     if let notice = ready.notice { $0.messages.append(ChatMessage(role: .notice, text: notice)) }
                 }
                 let resuming = chats.session(id)?.agentSessionID != nil
+                let skills = await skillsToSend(draft.skills, in: id, over: ready.connection)
                 let planAccess = await grantPlan(to: session, over: ready.connection)
                 try await launchRemoteTurn(id, draft: draft, history: history, host: host, ready: ready,
                     account: account.binding, executable: Self.hostExecutable(provider, settings),
-                    skills: skillCatalog.pinned(named: draft.skills, for: session.provider), plan: planAccess, wanted: wanted)
+                    skills: skills, plan: planAccess, wanted: wanted)
                 chatStarts[id] = nil
                 checkpointChats()
                 followChat(id, initial: ready.connection, resumedDraft: resuming ? draft : nil)

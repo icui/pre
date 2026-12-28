@@ -136,7 +136,7 @@ public enum CodexAppServerCodec {
             "id": id,
             "method": "skills/list",
             "params": [
-                "cwds": [cwd]
+                "cwds": [cwd], "forceReload": true
             ]
         ])
     }

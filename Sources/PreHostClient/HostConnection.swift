@@ -361,6 +361,16 @@ public final class HostConnection {
         return (actual, try data.map { try JSONDecoder().decode(AgentRateLimitSnapshot.self, from: $0) })
     }
 
+    /// Lists the skills `provider`'s CLI has installed on this host, or `nil` when it couldn't say.
+    public func agentSkills(for provider: AgentProvider, executable: String? = nil, profile: String? = nil) async throws -> [HostSkill]? {
+        guard case .agentSkills(let data) = try await call(
+            .agentSkills(provider: provider.rawValue, executable: executable, profile: profile)
+        ) else {
+            throw HostConnectionError.unexpected("agentSkills")
+        }
+        return try data.map { try JSONDecoder().decode([HostSkill].self, from: $0) }
+    }
+
     private func reconnectForLookup() async throws -> HostConnection {
         let fresh = try await reconnect()
         fresh.onEvent = { [weak self, weak fresh] run, event in

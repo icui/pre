@@ -12,6 +12,8 @@ Press Return to send your message, or Shift-Return on a hardware keyboard to sta
 
 Open a file, return to the chat and tap **+** beside the message field to pin a copy of its text. You can also touch and hold a file in the sidebar and choose **Add to Context**. Tap **×** on the pill to remove it. To attach something from an earlier message, touch and hold its pill and choose **Use Again**.
 
+To attach a [skill](#skills), tap **+ → Attach Skill**, or type `/` at the start of a message or a new line and tap a match. With a hardware keyboard, use ↑ or ↓ to move the highlight, Tab or Return to attach and Escape to dismiss the list. On iPad, Pre offers its bundled skills, the project's own, and those [installed on the host](#skills-installed-for-a-cli) for the chat's agent.
+
 Send another message during a reply to add it to the reply (Codex and Antigravity) or queue it (Claude Code). Use **Allow** or **Deny** when asked, or **Stop** to interrupt the reply. A second editing chat waits for the first unless you choose **Send Now**.
 
 When a reply changes files, a **Changed N files** card appears below it. Tap a file to see its diff. The edits are in the synced copy on the host: tap **Retrieve Changes…** to [bring them to this iPad](05-git.md#retrieve-changes). **Mark as Reviewed** clears the review badge in the sidebar.
@@ -80,7 +82,7 @@ A new chat runs where **Run On** points in the [location button's menu](04-termi
 
 On a host, the agent works in the workspace's [synced copy](10-execution-hosts.md#the-synced-copy). It uses the CLI installed there and that CLI's own sign-in, or the [host profile](#remote-host-profiles) you chose for the project. Pre brings the folder up to date before every message and asks to approve syncing the first time.
 
-- **While you're away.** Replies keep running if the connection drops or you quit Pre. When you're back, the chat catches up and shows any approval still waiting. Pre never answers one for you or sends a message twice. A message that didn't reach the host goes back to the message field.
+- **While you're away.** Replies keep running if the connection drops or you quit Pre. When you're back, the chat catches up and shows any approval or question still waiting. Pre never answers one for you or sends a message twice. A message that didn't reach the host goes back to the message field.
 - **Follow-ups on Mac and iPad.** If you change the account, permission level or effective Codex sandbox during a reply, your next message waits for a new turn. If you leave before the host confirms a follow-up, Pre puts it back in the message field when you return. Check the reply before sending it again.
 - **Stopping a reply.** If the host can’t confirm Stop, the chat stays active. Reconnect and try Stop again before closing it.
 - **Newer edits.** If a commit or branch switch on the host paused syncing, or another chat is editing the folder, the chat uses the folder as it is and says so.
@@ -200,7 +202,9 @@ Each CLI's own skills appear too, but only in chats with that provider, because 
 
 Attaching one of these tells the agent to use that skill by name, and the CLI loads it with its own files. If you switch a chat to a model from another provider, a skill only the old provider can load stays as a dimmed, struck-through pill and isn't sent; switch back to use it again. Antigravity chats offer only Pre's skills.
 
-Open **Settings → Agents → Skills** to view loaded skills with their source (`Bundled`, `Global`, `.agents`, `.pre`, `Claude Code` or `Codex`, plus the plugin name), open any non-bundled `SKILL.md` in Pre, reload after editing, or open the Global, `.agents/skills`, or `.pre/skills` folder in Pre. Changes to global skills load automatically and apply from your next message.
+A [chat on a host](#chat-on-a-host) offers the skills installed on that host instead, for the host profile you chose. The project's own `.claude/skills/` appear after the first sync. If the host doesn't have an attached skill when you send, the message goes without it and the chat says so. The skill stays pinned, so Pre checks again on the next turn.
+
+On the Mac, open **Settings → Agents → Skills** to view this Mac's loaded skills with their source (`Bundled`, `Global`, `.agents`, `.pre`, `Claude Code` or `Codex`, plus the plugin name), open any non-bundled `SKILL.md` in Pre, reload after editing, or open the Global, `.agents/skills`, or `.pre/skills` folder in Pre. Changes to global skills load automatically and apply from your next message.
 
 ## Claude Code
 

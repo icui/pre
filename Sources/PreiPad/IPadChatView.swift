@@ -7,10 +7,13 @@ import SwiftUI
 struct IPadChat: View {
     @EnvironmentObject private var model: IPadModel
     @ObservedObject private var modelStore = AgentModelStore.shared
+    @ObservedObject private var hostSkills = HostSkillStore.shared
     let id: String
     @State private var expanded: Set<UUID> = []
     @State private var choosingModel = false
     @State private var choosingProfile = false
+    @State private var slashIndex = 0
+    @State private var slashDismissed = false
     /// The transcript stays at its end as output arrives, until the person scrolls up.
     @State private var isFollowing = true
     @State private var isScrolling = false
@@ -249,13 +252,20 @@ struct IPadChat: View {
 
     private func composer(_ session: ChatSession, _ host: ExecutionHostProfile) -> some View {
         let profileName = model.chatProfileName(for: host)
+        let text = model.chatText[id] ?? ""
+        let skills = model.chatSkills(session)
+        let matches = slashDismissed ? [] : session.slashMatches(in: text, catalog: skills)
+        let selected = matches.isEmpty ? nil : matches[min(slashIndex, matches.count - 1)]
+        let isChoosingSkill = text.slashLine.hasPrefix("/")
         let refreshKey = "\(choosingModel)|\(host.id.uuidString)|\(profileName ?? "")|\(session.provider.rawValue)"
         return VStack(alignment: .leading, spacing: 8) {
             if !session.pinnedContext.isEmpty || !session.pinnedSkills.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
                         ForEach(session.pinnedSkills, id: \.self) { name in
-                            ChatSkillPill(name: name, description: model.skillCatalog.skill(named: name)?.description) {
+                            let skill = skills.skill(named: name, for: session.provider)
+                            ChatSkillPill(name: name, description: skill?.description,
+                                          unavailableOwner: skill.flatMap { $0.isAvailable(for: session.provider) ? nil : $0.provider }) {
                                 update { $0.unpinSkill(name) }
                             }
                         }
@@ -267,9 +277,13 @@ struct IPadChat: View {
                     }
                 }
             }
+            if let selected {
+                ChatSkillMatches(matches: matches, selected: selected.id, rowHeight: 36, choose: chooseSlashSkill)
+            }
             ChatComposerLayout(geometry: ChatComposerGeometry(rowHeight: Self.rowHeight)) {
-                addContextButton
-                IPadChatField(text: Binding(get: { model.chatText[id] ?? "" }, set: { model.chatText[id] = $0 }), hostName: host.name) {
+                addContextButton(session.attachableSkills(skills))
+                IPadChatField(text: Binding(get: { model.chatText[id] ?? "" }, set: { model.chatText[id] = $0 }), hostName: host.name,
+                              matchKey: matches.isEmpty ? nil : { handleMatchKey($0, matches) }) {
                     model.sendChat(id)
                 }
                 .overlay(alignment: .topLeading) {
@@ -287,14 +301,51 @@ struct IPadChat: View {
         .task(id: refreshKey) {
             model.refreshHostModels(for: session, allProviders: choosingModel && session.canChangeProvider)
         }
+        .task(id: model.hostSkillsKey(session, isChoosing: isChoosingSkill)) {
+            model.refreshHostSkills(for: session, isChoosing: isChoosingSkill)
+        }
+        .onChange(of: text) { old, new in
+            slashIndex = 0
+            if !new.slashLine.hasPrefix("/") || new.filter(\.isNewline) != old.filter(\.isNewline) { slashDismissed = false }
+        }
         .sheet(isPresented: $choosingProfile) {
             HostProfilePicker(host: host)
                 .presentationDetents([.medium, .large])
         }
     }
 
-    private var addContextButton: some View {
+    private func chooseSlashSkill(_ skill: AgentSkill) {
+        let text = model.chatText[id] ?? ""
+        model.chatText[id] = String(text.dropLast(text.slashLine.count))
+        update { $0.pinSkill(skill.name) }
+    }
+
+    /// A key pressed while skills match the `/name` being typed. False types it as usual.
+    private func handleMatchKey(_ key: IPadChatField.MatchKey, _ matches: [AgentSkill]) -> Bool {
+        let index = min(slashIndex, matches.count - 1)
+        switch key {
+        case .up: slashIndex = max(index - 1, 0)
+        case .down: slashIndex = min(index + 1, matches.count - 1)
+        case .choose: chooseSlashSkill(matches[index])
+        case .dismiss: slashDismissed = true
+        case .space:
+            // A full name followed by Space attaches that skill.
+            let name = (model.chatText[id] ?? "").slashLine.dropFirst().lowercased()
+            guard let exact = matches.first(where: { $0.key == name }) else { return false }
+            chooseSlashSkill(exact)
+        }
+        return true
+    }
+
+    private func addContextButton(_ skills: [AgentSkill]) -> some View {
         Menu {
+            if !skills.isEmpty {
+                Menu("Attach Skill", systemImage: "sparkles") {
+                    ForEach(skills) { skill in
+                        Button(skill.name) { update { $0.pinSkill(skill.name) } }
+                    }
+                }
+            }
             Section("Pin an open file") {
                 ForEach(model.buffers.keys.sorted(by: { $0.path < $1.path }), id: \.self) { url in
                     if let path = model.relativePath(for: url), let buffer = model.buffers[url] {
@@ -314,7 +365,7 @@ struct IPadChat: View {
                 .font(.title3)
         }
         .foregroundStyle(.secondary)
-        .accessibilityLabel("Add Context")
+        .accessibilityLabel("Add Context or Skill")
     }
 
     private func composerPickers(_ session: ChatSession, host: ExecutionHostProfile, profileName: String?) -> some View {

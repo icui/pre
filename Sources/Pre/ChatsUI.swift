@@ -20,11 +20,7 @@ final class ChatComposer: ObservableObject {
     @Published var slashIndex = 0
     @Published var slashDismissed = false
 
-    var slashLine: Substring {
-        let draft = text
-        let start = draft.lastIndex(where: { $0.isNewline }).map { draft.index(after: $0) }
-        return draft[(start ?? draft.startIndex)...]
-    }
+    var slashLine: Substring { text.slashLine }
     @Published var attachments: [ChatAttachment] = []
     /// Bumped to move keyboard focus into the field.
     @Published var focusRequest = 0
@@ -75,14 +71,8 @@ extension WorkspaceWindowModel {
 
     func slashMatches(for chatID: SmartEntry.ID) -> [AgentSkill] {
         let composer = chatComposer(for: chatID)
-        let line = composer.slashLine
-        guard !composer.slashDismissed, line.first == "/" else { return [] }
-        let query = line.dropFirst()
-        guard !query.contains("/"), !query.contains(where: { $0.isWhitespace }) else { return [] }
-        guard let session = chats.session(chatID) else { return [] }
-        let pinned = Set(session.pinnedSkills.map { $0.lowercased() })
-        return AgentSkill.matching(String(query),
-                                   in: skillCatalog.skills(for: session.provider).filter { !pinned.contains($0.key) })
+        guard !composer.slashDismissed, composer.slashLine.first == "/", let session = chats.session(chatID) else { return [] }
+        return session.slashMatches(in: composer.text, catalog: chatSkills(session))
     }
 
     func chooseSlashSkill(_ skill: AgentSkill, in chatID: SmartEntry.ID) {
@@ -237,14 +227,6 @@ extension WorkspaceWindowModel {
             guard let skills else { return }
             self.codexNativeSkills = skills
             self.reloadSkills()
-        }
-    }
-
-    /// The chat's pinned skill names its provider can use; skills only another CLI loads stay
-    /// pinned (shown dimmed) but aren't sent.
-    func sendableSkills(_ session: ChatSession) -> [String] {
-        session.pinnedSkills.filter { name in
-            skillCatalog.skill(named: name, for: session.provider)?.isAvailable(for: session.provider) ?? true
         }
     }
 
@@ -1408,6 +1390,7 @@ struct ChatView: View {
     @StateObject private var transcriptScroll = TranscriptScrollState()
     /// Adding or removing hosts changes the message field's prompt.
     @ObservedObject private var hosts = ExecutionHostsModel.shared
+    @ObservedObject private var hostSkills = HostSkillStore.shared
     @FocusState private var composerFocused: Bool
     @StateObject private var modelAnchor = ModelAnchorState()
     @Environment(\.isCardOpenerClone) private var isCardOpenerClone
@@ -1466,6 +1449,9 @@ struct ChatView: View {
             // Codex reports its own skills only through its process; ask once a Codex chat is shown.
             if !isCardOpenerClone, session?.provider == .codex, session.map(window.chatPlace)?.host == .thisMac { window.loadCodexSkillsIfNeeded() }
         }
+        .task(id: session.map { window.hostSkillsKey($0, isChoosing: isChoosingSkill) }) {
+            if !isCardOpenerClone, let session { window.refreshHostSkills(for: session, isChoosing: isChoosingSkill) }
+        }
         .onExitCommand { window.escape() }
         .onChange(of: composer.focusRequest) { if !isCardOpenerClone { focusComposer() } }
         .onChange(of: composerFocused) { _, focused in
@@ -1481,6 +1467,8 @@ struct ChatView: View {
             if window.imagePasteChat == chatID { window.imagePasteChat = nil }
         }
     }
+
+    private var isChoosingSkill: Bool { composer.choosingContext || composer.slashLine.hasPrefix("/") }
 
     private func focusComposer() {
         DispatchQueue.main.async { composerFocused = true }
@@ -1888,7 +1876,7 @@ struct ChatView: View {
                 HStack(spacing: 6) {
                     ForEach(pinnedSkills, id: \.self) { skillName in
                         let provider = session?.provider ?? .claude
-                        let skill = window.skillCatalog.skill(named: skillName, for: provider)
+                        let skill = session.map(window.chatSkills)?.skill(named: skillName, for: provider)
                         let owner = skill.flatMap { $0.isAvailable(for: provider) ? nil : $0.provider }
                         ChatSkillPill(name: skillName, description: skill?.description, unavailableOwner: owner) {
                             window.unpinChatSkill(skillName, from: chatID)
@@ -1939,29 +1927,7 @@ struct ChatView: View {
             let matches = window.slashMatches(for: chatID)
             let selected = matches.isEmpty ? nil : matches[min(composer.slashIndex, matches.count - 1)]
             if let selected {
-                ScrollViewReader { proxy in
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 0) {
-                            ForEach(matches) { skill in
-                                let highlighted = skill.id == selected.id
-                                Button { window.chooseSlashSkill(skill, in: chatID) } label: {
-                                    Label(skill.name, systemImage: "sparkles")
-                                        .padding(.horizontal, 6)
-                                        .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
-                                        .background(highlighted ? Color.accentColor.opacity(0.25) : .clear,
-                                                    in: RoundedRectangle(cornerRadius: 4))
-                                        .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityAddTraits(highlighted ? .isSelected : [])
-                                .help(skill.description)
-                                .id(skill.id)
-                            }
-                        }
-                    }
-                    .onChange(of: selected.id) { _, id in proxy.scrollTo(id) }
-                }
-                .frame(height: min(CGFloat(matches.count) * 24, 144))
+                ChatSkillMatches(matches: matches, selected: selected.id, rowHeight: 24) { window.chooseSlashSkill($0, in: chatID) }
             }
             ChatComposerLayout(geometry: ChatComposerGeometry(rowHeight: Self.rowHeight)) {
                 addContextButton

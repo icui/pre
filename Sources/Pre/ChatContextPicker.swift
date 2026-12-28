@@ -167,9 +167,7 @@ struct ChatContextPicker: View {
 
     private var matchingSkills: [AgentSkill] {
         guard let session = window.chats.session(chatID) else { return [] }
-        let pinned = Set(session.pinnedSkills.map { $0.lowercased() })
-        return AgentSkill.matching(state.query,
-                                   in: window.skillCatalog.skills(for: session.provider).filter { !pinned.contains($0.key) })
+        return AgentSkill.matching(state.query, in: session.attachableSkills(window.chatSkills(session)))
     }
 
     private var exactFile: QuickOpenFile? {

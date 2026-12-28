@@ -162,6 +162,16 @@ public final class RemoteChat {
             approvals[approval.id] = request
             yield(.approvalRequested(request))
         }
+        // The same for questions: an answer given just before Pre quit may never have arrived.
+        let asked = info.questions.compactMap { try? JSONDecoder().decode(AgentUserInputRequest.self, from: $0) }
+        for id in questions.keys.sorted() where !asked.contains(where: { $0.id == id }) {
+            questions[id] = nil
+            yield(.userInputResolved(id: id))
+        }
+        for request in asked where questions[request.id] == nil {
+            questions[request.id] = request
+            yield(.userInputRequested(request))
+        }
         let answers = unconfirmed
         unconfirmed = [:]
         for (operation, question) in answers {

@@ -54,7 +54,7 @@ enum KeybindingDispatch {
                 case 126: composer.slashIndex = max(index - 1, 0)
                 default:
                     let name = composer.slashLine.dropFirst().lowercased()
-                    guard let exact = matches.first(where: { $0.id == name }) else { return false }
+                    guard let exact = matches.first(where: { $0.key == name }) else { return false }
                     model.chooseSlashSkill(exact, in: id)
                 }
                 return true

@@ -82,6 +82,26 @@ public struct HostChatTurn: Codable, Equatable, Sendable {
     }
 }
 
+/// A skill a CLI has installed on a host, as that host lists it (`agentSkills`). Only its name goes
+/// back with a turn; the CLI loads it with its own files.
+public struct HostSkill: Codable, Equatable, Sendable {
+    public var name: String
+    public var description: String
+    public var plugin: String?
+
+    public init(_ skill: AgentSkill) {
+        name = skill.name
+        description = skill.description
+        plugin = skill.plugin
+    }
+
+    /// Without a file: its path is on the host.
+    public func agentSkill(for provider: ChatProvider) -> AgentSkill {
+        AgentSkill(name: name, description: description, body: "", source: provider == .codex ? .codex : .claude,
+                   provider: provider, plugin: plugin)
+    }
+}
+
 /// What a client sends into a running host turn (`chatInput`).
 public enum HostChatInput: Codable, Equatable, Sendable {
     /// Taken only while the same session and account wait for this approval.
@@ -106,7 +126,7 @@ extension ChatDraft {
     /// This message for a host whose folder matches `folder`: files inside it are named relative to
     /// it, and no other path of this device is sent. Relative paths are relative to `workspace`,
     /// which may be a folder inside it.
-    public func forHost(folder: URL, workspace: URL) -> ChatDraft {
+    public func forHost(folder: URL, workspace: URL, sentSkills: [String]? = nil) -> ChatDraft {
         let roots = [folder.standardizedFileURL.path, folder.resolvingSymlinksInPath().path].map { $0 + "/" }
         return ChatDraft(text: text, displayText: displayText, attachments: attachments.map { attachment in
             guard attachment.kind != .image, let written = attachment.path else { return attachment }
@@ -115,7 +135,7 @@ extension ChatDraft {
             var sent = attachment
             sent.path = roots.first(where: path.hasPrefix).map { String(path.dropFirst($0.count)) }
             return sent
-        }, permission: permission, skills: skills)
+        }, permission: permission, skills: sentSkills ?? skills)
     }
 }
 

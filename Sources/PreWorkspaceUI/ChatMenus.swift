@@ -626,6 +626,47 @@ public struct ChatCompactAttachmentPill: View {
     }
 }
 
+/// The skills matching a `/name` being typed, above the message field. Six rows show at once.
+public struct ChatSkillMatches: View {
+    let matches: [AgentSkill]
+    let selected: AgentSkill.ID
+    let rowHeight: CGFloat
+    let choose: (AgentSkill) -> Void
+
+    public init(matches: [AgentSkill], selected: AgentSkill.ID, rowHeight: CGFloat, choose: @escaping (AgentSkill) -> Void) {
+        self.matches = matches
+        self.selected = selected
+        self.rowHeight = rowHeight
+        self.choose = choose
+    }
+
+    public var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(matches) { skill in
+                        let highlighted = skill.id == selected
+                        Button { choose(skill) } label: {
+                            Label(skill.name, systemImage: "sparkles")
+                                .padding(.horizontal, 6)
+                                .frame(maxWidth: .infinity, minHeight: rowHeight, alignment: .leading)
+                                .background(highlighted ? Color.accentColor.opacity(0.25) : .clear,
+                                            in: RoundedRectangle(cornerRadius: 4))
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(highlighted ? .isSelected : [])
+                        .help(skill.description)
+                        .id(skill.id)
+                    }
+                }
+            }
+            .onChange(of: selected) { _, id in proxy.scrollTo(id) }
+        }
+        .frame(height: min(CGFloat(matches.count), 6) * rowHeight)
+    }
+}
+
 /// A skill attached to a chat or message.
 public struct ChatSkillPill: View {
     let name: String

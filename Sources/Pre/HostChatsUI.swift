@@ -22,6 +22,12 @@ extension WorkspaceWindowModel: RemoteChatCoordinator {
     }
 
 
+    func hostChatTarget(_ session: ChatSession) -> HostChatTarget? {
+        guard case .remote(let hostID, _) = chatPlace(session).host,
+              let host = ExecutionHostsModel.shared.list.hosts.first(where: { $0.id == hostID }) else { return nil }
+        return HostChatTarget(host: host, profile: chatProfileName(session), executable: try? hostExecutable(session.provider))
+    }
+
     // MARK: Where a chat runs
 
     /// Where the chat runs: fixed by its first message, and until then wherever Run on points.
@@ -184,7 +190,7 @@ extension WorkspaceWindowModel: RemoteChatCoordinator {
             }
             guard let session = chats.session(id) else { throw CancellationError() }
             let plan = await grantPlan(to: session, over: connection)
-            let skills = skillCatalog.pinned(named: draft.skills, for: session.provider)
+            let skills = await skillsToSend(draft.skills, in: id, over: connection)
             try await launchRemoteTurn(id, draft: draft, history: history, host: host, ready: ready,
                 account: account, executable: try hostExecutable(session.provider), help: help,
                 skills: skills, plan: plan, wanted: isWanted)

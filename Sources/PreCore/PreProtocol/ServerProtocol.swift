@@ -11,7 +11,7 @@ import Foundation
 /// Raise `version` with every other change to the wire or its meaning, optional fields included:
 /// a client works through a busy owner from another release when the versions match.
 public enum ServerProtocol {
-    public static let version = 31
+    public static let version = 32
     public static let serverVersion = "0.5.0-dev"
     /// Largest `upload` chunk, so every line stays under the owner's 4 MB limit.
     public static let maxChunk = 1024 * 1024
@@ -129,6 +129,9 @@ public struct ServerRequest: Codable, Equatable, Sendable {
         case agentModels(provider: String, executable: String? = nil, profile: String? = nil)
         /// Latest 5-hour and weekly rate-limit usage reported by the host's installed CLI for `provider` (and optional `profile`).
         case agentUsage(provider: String, executable: String? = nil, profile: String? = nil)
+        /// The skills `provider`'s CLI has installed on this host for `profile`, including those in
+        /// this workspace's synced folder.
+        case agentSkills(provider: String, executable: String? = nil, profile: String? = nil)
         /// Replace the trusted CLI profiles configured on this execution host. Refused with
         /// `agentProfilesChanged` when the host's list is no longer `replacing`, the list the edit started from.
         case saveAgentProfiles(profiles: [HostAgentProfile], replacing: [HostAgentProfile])
@@ -289,6 +292,8 @@ public struct RunInfo: Codable, Equatable, Sendable {
         case waiting, capturing, ready(CommitID), failed(String)
     }
     public let approvals: [RunApproval]
+    /// A chat turn's questions that wait for an answer, each an encoded `AgentUserInputRequest`.
+    public let questions: [Data]
     public let capture: Capture
     public let cursor: Int
     public let gap: Bool
@@ -300,12 +305,13 @@ public struct RunInfo: Codable, Equatable, Sendable {
     public let startSnapshot: CommitID?
 
     public init(run: ExecutionRun, outcome: ProcessOutcome?, capture: Capture = .waiting,
-                cursor: Int = 0, gap: Bool = false, approvals: [RunApproval] = [], terminal: TerminalState? = nil,
+                cursor: Int = 0, gap: Bool = false, approvals: [RunApproval] = [], questions: [Data] = [], terminal: TerminalState? = nil,
                 worktreePath: String? = nil, startSnapshot: CommitID? = nil) {
         self.terminal = terminal
         self.worktreePath = worktreePath
         self.startSnapshot = startSnapshot
         self.approvals = approvals
+        self.questions = questions
         self.capture = capture
         self.cursor = cursor
         self.gap = gap
@@ -395,6 +401,8 @@ public enum ServerMessage: Codable, Equatable, Sendable {
         case agentProfiles(list: [HostAgentProfile])
         case agentModels(data: Data?)
         case agentUsage(data: Data?, configFolder: String?)
+        /// Encoded `[HostSkill]`, or nil when the CLI couldn't say.
+        case agentSkills(data: Data?)
         case commits(list: [CommitID])
         case project(HostProject)
         case syncedFolder(SyncedFolder?)

@@ -15,9 +15,13 @@ public protocol RemoteChatCoordinator: AnyObject {
     var chatPlanTokens: [String: UUID] { get set }
     var plan: PlanModel { get }
     var settings: ResolvedSettings { get }
+    /// The skills on this device.
+    var skillCatalog: SkillCatalog { get }
     var chatWorkspace: URL? { get }
     var chatRoot: URL? { get }
     var chatHosts: HostsModel? { get }
+    /// The host the chat runs on, or will with its first message. Nil on this device.
+    func hostChatTarget(_ session: ChatSession) -> HostChatTarget?
     var area: MainAreaState { get }
     var chatArchive: ChatArchiveScheduler { get }
     func chatArchiveCandidate(_ session: ChatSession) -> ChatAutoArchiveTracker.Candidate
@@ -62,7 +66,8 @@ public extension RemoteChatCoordinator {
         let images = try await RemoteChat.upload(draft, over: ready.connection)
         guard wanted() else { throw CancellationError() }
         let descriptor = session.provider.descriptor
-        let request = ChatTurnRequest(history: history, message: draft.forHost(folder: ready.root, workspace: root),
+        let message = draft.forHost(folder: ready.root, workspace: root, sentSkills: skills.map(\.name))
+        let request = ChatTurnRequest(history: history, message: message,
             help: help, resumeSessionID: session.agentSessionID,
             model: AgentModelChoice.resolve(chat: session.model, setting: descriptor.modelSettingKey.map { settings.string(for: $0) }),
             effort: AgentModelChoice.resolve(chat: session.effort, setting: descriptor.effortSettingKey.map { settings.string(for: $0) }))
@@ -76,6 +81,7 @@ public extension RemoteChatCoordinator {
             throw CancellationError()
         }
         chats.update(id) {
+            $0.recordHostSkills(skills, on: host.name)
             $0.hostRun = HostChatRun(record: record, planSession: plan)
             $0.codexSandbox = provider == .codex
                 ? AgentPermissionManager.codexSandbox(for: draft.permission, configured: turn.codexSandbox) : nil

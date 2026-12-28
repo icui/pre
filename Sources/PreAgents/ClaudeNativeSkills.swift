@@ -1,14 +1,12 @@
 import Foundation
 
-/// The skills Claude Code installs for itself, read from its own files so Pre can offer them in
-/// Claude chats without starting the CLI: personal `~/.claude/skills/<name>/SKILL.md`, project
+/// The skills Claude Code installs for itself, read from its own files (on this Mac or, by
+/// Pre Server, on a host) so Pre can offer them in Claude chats without starting the CLI: personal `~/.claude/skills/<name>/SKILL.md`, project
 /// `<workspace>/.claude/skills/<name>/SKILL.md`, and the skills of every plugin that
 /// `enabledPlugins` turns on (user, project and local settings), found through
 /// `~/.claude/plugins/installed_plugins.json` (Claude Code 2.1.329).
 public enum ClaudeNativeSkills {
-    public static func scan(claudeHome: URL = URL.homeDirectory
-                                .appendingPathComponent(".claude", isDirectory: true),
-                            workspace: URL?) -> [AgentSkill] {
+    public static func scan(claudeHome: URL, workspace: URL?) -> [AgentSkill] {
         var skills: [AgentSkill] = []
         skills += skillDirectories(in: claudeHome.appendingPathComponent("skills", isDirectory: true))
             .compactMap { load($0, plugin: nil) }

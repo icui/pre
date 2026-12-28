@@ -285,7 +285,11 @@ struct IPadChatText: UIViewRepresentable {
 struct IPadChatField: UIViewRepresentable {
     @Binding var text: String
     let hostName: String
+    /// Set while skills match the `/name` being typed: gets the keys that move through and choose them.
+    var matchKey: ((MatchKey) -> Bool)?
     let send: () -> Void
+
+    enum MatchKey { case up, down, choose, dismiss, space }
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -315,6 +319,7 @@ struct IPadChatField: UIViewRepresentable {
 
     func updateUIView(_ view: Field, context: Context) {
         context.coordinator.parent = self
+        view.matchKey = matchKey
         if view.text != text { view.text = text }
         view.accessibilityLabel = ChatComposerPrompt.accessibilityLabel(hostName: hostName)
     }
@@ -329,6 +334,13 @@ struct IPadChatField: UIViewRepresentable {
 
     final class Field: UITextView {
         fileprivate var insertsNewline = false
+        fileprivate var matchKey: ((MatchKey) -> Bool)?
+
+        /// The matches follow the end of the draft, so keys go to them only while the cursor is there.
+        fileprivate func takes(_ key: MatchKey) -> Bool {
+            guard let matchKey, markedTextRange == nil, selectedRange == NSRange(location: text.utf16.count, length: 0) else { return false }
+            return matchKey(key)
+        }
 
         override var inputAssistantItem: UITextInputAssistantItem {
             let item = super.inputAssistantItem
@@ -340,8 +352,22 @@ struct IPadChatField: UIViewRepresentable {
         override var keyCommands: [UIKeyCommand]? {
             let newline = UIKeyCommand(input: "\r", modifierFlags: .shift, action: #selector(insertNewline))
             newline.wantsPriorityOverSystemBehavior = true
-            return (super.keyCommands ?? []) + [newline]
+            var commands = [newline]
+            if matchKey != nil, markedTextRange == nil, selectedRange == NSRange(location: text.utf16.count, length: 0) {
+                commands += [(UIKeyCommand.inputUpArrow, #selector(matchUp)), (UIKeyCommand.inputDownArrow, #selector(matchDown)),
+                             ("\t", #selector(chooseMatch)), (UIKeyCommand.inputEscape, #selector(dismissMatches))].map { input, action in
+                    let command = UIKeyCommand(input: input, modifierFlags: [], action: action)
+                    command.wantsPriorityOverSystemBehavior = true
+                    return command
+                }
+            }
+            return (super.keyCommands ?? []) + commands
         }
+
+        @objc private func matchUp() { _ = takes(.up) }
+        @objc private func matchDown() { _ = takes(.down) }
+        @objc private func chooseMatch() { _ = takes(.choose) }
+        @objc private func dismissMatches() { _ = takes(.dismiss) }
 
         @objc private func insertNewline() {
             insertsNewline = true
@@ -357,7 +383,10 @@ struct IPadChatField: UIViewRepresentable {
         func textViewDidChange(_ view: UITextView) { parent.text = view.text }
 
         func textView(_ view: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
-            guard text == "\n", view.markedTextRange == nil, (view as? Field)?.insertsNewline != true else { return true }
+            let field = view as? Field
+            if text == " ", field?.takes(.space) == true { return false }
+            if text == "\n", field?.insertsNewline != true, field?.takes(.choose) == true { return false }
+            guard text == "\n", view.markedTextRange == nil, field?.insertsNewline != true else { return true }
             parent.send()
             return false
         }

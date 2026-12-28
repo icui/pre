@@ -19,7 +19,7 @@ final class HostChats {
         let images: String
         var session: String?
         var approvals: [RunApproval] = []
-        var questions: Set<String> = []
+        var questions: [AgentUserInputRequest] = []
     }
 
     private struct CatalogKey: Hashable {
@@ -235,6 +235,40 @@ final class HostChats {
         return await task.value
     }
 
+    // MARK: Skills
+
+    /// The skills `provider`'s CLI loads itself, for `folder` when there is one: Claude Code's are read
+    /// from its files, and Codex is asked. Nil when Codex doesn't answer.
+    func agentSkills(provider: AgentProvider, executable: String?, profile: HostAgentProfile?, folder: String?,
+                     environment: [String: String]) async throws -> [AgentSkill]? {
+        let requested = executable?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let resolvedExecutable = requested.isEmpty ? provider.defaultExecutableName : requested
+        guard !resolvedExecutable.isEmpty, !resolvedExecutable.contains("/") else {
+            throw ServerFailure.invalidRequest(message: "The agent is looked up on the host’s PATH.")
+        }
+        let profileEnvironment = profile?.environment(for: provider.rawValue, home: home) ?? [:]
+        let workspace = folder.map { URL(fileURLWithPath: $0, isDirectory: true) }
+        switch provider {
+        case .antigravity:
+            return []
+        case .claude:
+            let config = environment.merging(profileEnvironment) { $1 }["CLAUDE_CONFIG_DIR"].flatMap { $0.isEmpty ? nil : $0 }
+            let claudeHome = URL(fileURLWithPath: config ?? home + "/.claude", isDirectory: true)
+            return await Task.detached { ClaudeNativeSkills.scan(claudeHome: claudeHome, workspace: workspace) }.value
+        case .codex:
+            let spec = AgentLaunchSpec(provider: .codex, executable: resolvedExecutable,
+                                       arguments: AgentProvider.codex.descriptor.defaultLaunchArguments,
+                                       wireProtocol: .codexAppServer, environment: profileEnvironment)
+            let root = workspace ?? URL(fileURLWithPath: home, isDirectory: true)
+            let running = processes.values.compactMap { $0.connection as? CodexAgentConnection }
+                .first { $0.spec == spec && $0.workingDirectory == root }
+            if let running { return await running.fetchSkills(timeout: 15) }
+            let transient = CodexAgentConnection(spec: spec, workingDirectory: root, environment: { environment }, idleTimeout: 0)
+            defer { transient.shutdown() }
+            return await transient.fetchSkills(timeout: 15)
+        }
+    }
+
     // MARK: Starting
 
     /// The profile `account` names, as this host has it now. Another folder under the same name is
@@ -396,8 +430,8 @@ final class HostChats {
         case .approvalResolved(let approval):
             running[id]?.approvals.removeAll { $0.id == approval }
             approvals(running[id]?.approvals ?? [])
-        case .userInputRequested(let request): running[id]?.questions.insert(request.id)
-        case .userInputResolved(let question): running[id]?.questions.remove(question)
+        case .userInputRequested(let request): running[id]?.questions.append(request)
+        case .userInputResolved(let question): running[id]?.questions.removeAll { $0.id == question }
         default: break
         }
         return event
@@ -454,12 +488,18 @@ final class HostChats {
             }
         case .userInput(let question, let response, let session, let account):
             try check(session, account)
-            guard turn.questions.contains(question), turn.control.answerUserInput(question, response) else { throw ServerFailure.staleAnswer }
+            guard turn.questions.contains(where: { $0.id == question }), turn.control.answerUserInput(question, response) else { throw ServerFailure.staleAnswer }
         case .steer(let draft, _):
             guard draft.permission == turn.control.permission else { throw ServerFailure.staleAnswer }
             let paths = try place(images, of: draft, in: turn.images)
             guard turn.control.steer(draft.placingImages(at: paths)) else { throw ServerFailure.staleAnswer }
         }
+    }
+
+    /// The questions this turn waits on, for a client that attaches: one that quit after answering
+    /// may not know its answer never arrived.
+    func waitingQuestions(_ id: ProcessRunID) -> [Data] {
+        (running[id]?.questions ?? []).compactMap { try? JSONEncoder().encode($0) }
     }
 
     // MARK: Ending processes
