@@ -43,7 +43,7 @@ extension IPadModel {
 
     /// Whether a host's version of the file at `url` can be previewed, which needs no file here.
     func canPreviewText(_ url: URL) -> Bool {
-        FilePreviewCatalog.builtIn.descriptor(for: url)?.id == "markdown" || isPatch(url)
+        FilePreviewCatalog.builtIn.canPreviewTextFile(url) || isPatch(url)
     }
 }
 
@@ -68,11 +68,7 @@ struct IPadHostFileView: View {
             }
             ReadOnlyText(text: text, range: range).id(shown?.request)
         } preview: { text in
-            if model.isPatch(url) {
-                DiffPreview(text: text, prefersSplit: prefersSplit)
-            } else {
-                MarkdownPreview(text: text)
-            }
+            TextFilePreview(url: url, text: text, root: ref.isOutside ? nil : repo.root, isRemote: true)
         } diff: {
             DiffDocumentView(document: $0, prefersSplit: prefersSplit)
         }

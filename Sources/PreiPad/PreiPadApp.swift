@@ -312,6 +312,7 @@ enum SampleFixture {
 /// open, shows README in a pane, the project folder split to its right, and the guide as a popup,
 /// so one launch shows panes, a split and a popup without tapping. `-PreiPadLayout diff` shows
 /// `Changes.patch` as a diff in one pane, `diff-narrow` adds the project folder beside it,
+/// `preview` writes sample files and previews the one `-PreiPadPreview` names (such as `page.html`),
 /// `blank` closes the right split to show the structured empty pane with Restore, and `palette`
 /// opens the floating command palette over a split. `agents` shows Settings › Agents, and `chat` a
 /// written chat with code, a table, a link and changed files. `plan` writes a sample plan and shows
@@ -322,7 +323,7 @@ enum LayoutFixture {
     @MainActor
     static func applyIfRequested(to model: IPadModel) {
         let fixture = UserDefaults.standard.string(forKey: "PreiPadLayout")
-        guard ["split", "diff", "diff-narrow", "blank", "palette", "changes", "branch-diff", "agents", "chat", "plan", "history"].contains(fixture ?? ""),
+        guard ["split", "diff", "diff-narrow", "preview", "blank", "palette", "changes", "branch-diff", "agents", "chat", "plan", "history"].contains(fixture ?? ""),
               let root = model.workspace?.root, let main = model.mainEntry else { return }
         for pane in model.area.layout.slots.map(\.pane) { model.close(pane, collapseSlot: true) }
         if let pane = model.area.layout.slots.first?.pane { model.close(pane) }
@@ -333,6 +334,7 @@ enum LayoutFixture {
             if fixture == "diff-narrow" { model.open(main, splitting: .right) }
             return
         }
+        if fixture == "preview" { return showPreview(model, root: root) }
         if fixture == "agents" { return model.showSettings(.agents) }
         if fixture == "chat" { return showChat(model) }
         if fixture == "plan" { return PlanFixture.show(in: model, root: root) }
@@ -353,6 +355,30 @@ enum LayoutFixture {
             return
         }
         model.perform(.userGuide)
+    }
+
+    @MainActor
+    private static func showPreview(_ model: IPadModel, root: URL) {
+        let folder = root.appending(path: "Previews", directoryHint: .isDirectory)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"240\" height=\"160\"><circle cx=\"120\" cy=\"80\" r=\"70\" fill=\"orange\"/></svg>"
+        let bounds = CGRect(x: 0, y: 0, width: 400, height: 500)
+        func draw() { ("Sample" as NSString).draw(at: CGPoint(x: 40, y: 40), withAttributes: [.font: UIFont.boldSystemFont(ofSize: 48), .foregroundColor: UIColor.systemBlue]) }
+        let files: [String: Data] = [
+            "drawing.svg": Data(svg.utf8),
+            "style.css": Data("h1 { color: green }".utf8),
+            "page.html": Data("<link rel=stylesheet href=style.css><h1>Green if styled</h1><img src=drawing.svg><p id=p></p><script>p.textContent = 'Script ran'</script>".utf8),
+            "table.csv": Data("Name,Note,Count\r\nOne,\"a, b\",1\r\nTwo,\"say \"\"hi\"\"\",2\r\n".utf8),
+            "types.ts": Data("export const answer: number = 42\n".utf8),
+            "letter.rtf": Data("{\\rtf1\\ansi Hello from {\\b Quick Look}.}".utf8),
+            "data.unknownformat": Data([0, 1, 2, 255, 254, 0]),
+            "image.png": UIGraphicsImageRenderer(bounds: bounds).pngData { _ in draw() },
+            "pages.pdf": UIGraphicsPDFRenderer(bounds: bounds).pdfData { pdf in for _ in 0..<3 { pdf.beginPage(); draw() } }
+        ]
+        for (name, data) in files { try? data.write(to: folder.appending(path: name)) }
+        let url = folder.appending(path: UserDefaults.standard.string(forKey: "PreiPadPreview") ?? "page.html")
+        model.open(model.entry(for: url, isDirectory: false))
+        if model.canPreviewText(url) { model.previews.insert(url) }
     }
 
     @MainActor

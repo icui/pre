@@ -146,7 +146,7 @@ Swipe right on a sidebar entry to open it as a popup (an entry open in a pane fl
 
 Drag a sidebar entry, pane header, or popup header over a pane—an accent highlight previews the center (replace/swap) or edge (split) drop zone before you let go.
 
-For Markdown, switch between **File** and **Preview** in the header or press **⇧⌘P**. Preview includes unsaved edits. Press Escape to dismiss a popup.
+For Markdown, HTML, SVG and CSV/TSV files, switch between **File** and **Preview** in the header or press **⇧⌘P**. Preview includes unsaved edits. Images, PDFs and other documents open straight in a preview (see [File previews](02-editing.md#file-previews)). Pinching a preview zooms it; once it’s zoomed all the way out, pinch in to minimize its pane. Quick Look previews keep every pinch, so tap **−** to minimize those. Press Escape to dismiss a popup.
 
 A `.diff` or `.patch` file previews as a diff, in the same Split or Unified layout as on the Mac (see [Git and worktrees](05-git.md#diff-layout-split-and-unified)). To select code, touch and hold a word and drag, or drag with a pointer. Double-tap a word, triple-tap a line, or start in the line numbers to select whole lines. Shift-click extends the selection. The menu that appears offers **Copy**, plus **Copy New Code**, **Copy Old Code** and **Copy as Diff** in Unified, and **Select All**. Tap selected code to reopen the copy menu. VoiceOver reads each line with its change type and line number. With a keyboard, **⌘C** copies, **⌘A** selects all, and Escape clears.
 

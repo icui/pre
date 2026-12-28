@@ -73,8 +73,12 @@ public struct FilePreviewCatalog: Sendable {
         }
     }
 
+    /// TypeScript files, which the system takes for MPEG transport streams.
+    private static let sourceExtensions: Set<String> = ["ts", "mts"]
+
     /// The highest-priority matching descriptor for `url`, or `nil` for plain text/source files.
     public func descriptor(for url: URL, contentType: UTType? = nil) -> FilePreviewDescriptor? {
+        guard !Self.sourceExtensions.contains(url.pathExtension.lowercased()) else { return nil }
         let resolved = contentType ?? Self.contentType(for: url)
         return descriptors.first { $0.matches(url: url, contentType: resolved) }
     }

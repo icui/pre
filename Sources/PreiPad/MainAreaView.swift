@@ -656,6 +656,11 @@ private struct MinimizePinchGesture: UIGestureRecognizerRepresentable {
         var tracker = PinchTracker()
         var target: CardPresentation.ID?
 
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            guard let pinch = gestureRecognizer as? UIPinchGestureRecognizer, let view = pinch.view else { return true }
+            return !view.previewTakesPinch(at: pinch.location(in: view), scale: pinch.scale)
+        }
+
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
                                shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
     }

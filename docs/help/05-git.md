@@ -204,7 +204,7 @@ If a remote file changed on the host after you looked at it, Pre writes nothing 
 
 When a file is different on a host, the view buttons in its pane header end in **Local** and **Remote**.
 
-- **Remote** shows the host's version, read only. The buttons before it switch between the file, its changes and, for formats Pre can preview, a preview.
+- **Remote** shows the host's version, read only. The buttons before it switch between the file, its changes and, for formats Pre can preview, a preview. An HTML preview uses the images, styles and scripts on this device, so retrieve those too if they changed.
 - **Move Here** merges the host's changes into your local file. The refresh button checks the host again.
 - **Local** goes back to your file. Pre switches to it by itself once the versions no longer differ.
 

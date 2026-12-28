@@ -162,7 +162,7 @@ private struct ExplorerRow: View {
                     model.showCommitHistory(filePath: path)
                 }
             }
-            if FilePreviewCatalog.builtIn.descriptor(for: node.url)?.id == "markdown" || model.isPatch(node.url) {
+            if model.canPreviewText(node.url) {
                 ContextMenuItem.button("Preview as Popup", systemImage: "eye") {
                     model.previewAsPopup(node.url)
                 }
@@ -258,15 +258,12 @@ struct FileContent: View {
                 }
                 Button("Try Again") { model.retry(url) }
             }
+        case .preview(let modified)?:
+            BinaryFilePreview(url: url, modified: modified)
         case .open?:
             if let buffer = model.buffers[url] {
                 if model.previews.contains(url) {
-                    if model.isPatch(url) {
-                        DiffPreview(text: buffer.text,
-                                    prefersSplit: model.settings.string(for: .editorDiffLayout) != "unified")
-                    } else {
-                        MarkdownPreview(text: buffer.text)
-                    }
+                    TextFilePreview(url: url, text: buffer.text, root: model.workspace?.root)
                 } else if buffer.canWrite {
                     TextEditor(text: model.binding(for: url), selection: $selection)
                         .scrollContentBackground(.hidden)

@@ -27,6 +27,8 @@ Pre previews both text-based documents and binary files:
 - **Images and PDFs** open directly in a native preview pane with zoom, transparency grid (for images and SVGs), page count, and an **Open in Default App** link.
 - **Other formats (including third-party software files)** open through macOS **Quick Look**, so any format supported by an installed Quick Look extension previews inside a pane or popup.
 
+On iPad, the same formats preview the same way. Quick Look there uses preview extensions from your installed iPad apps. Pinch to zoom, double-tap an image to switch between Fit and a closer view, and use the share button to open a file in another app.
+
 ### Zoom
 
 Zoom image, PDF, SVG, Markdown, and HTML previews with **View → Zoom In** (`⌘+`), **Zoom Out** (`⌘-`), and **Reset Zoom** (`⌘0`), or the magnifier buttons in the preview's status bar. Images and PDFs open fitted to the pane, and zooming starts from that fitted size. Reset Zoom returns to how the preview opened: Fit for images and PDFs, 100% for the others. Click the zoom level in the status bar to switch an image or PDF between Fit and 100%. Markdown text reflows as it grows, and each file keeps its zoom until you close the window.

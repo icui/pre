@@ -6,6 +6,7 @@ import PreHostClient
 import PreHostUI
 import PreWorkspaceUI
 import Foundation
+import QuickLook
 import SwiftUI
 import UIKit
 
@@ -34,6 +35,8 @@ enum FolderListing {
 enum FileState {
     case loading
     case open
+    /// Shown as a preview instead of text, such as an image; `modified` is the version on disk.
+    case preview(modified: Date?)
     /// Not on this device or can't be read. Nothing is written while in this state.
     case unavailable(message: String, canDownload: Bool)
 }
@@ -324,7 +327,7 @@ final class IPadModel: ObservableObject {
     var gitRefreshToken: UUID?
 
     func canPreview(_ url: URL) -> Bool {
-        buffers[url] != nil && (FilePreviewCatalog.builtIn.descriptor(for: url)?.id == "markdown" || isPatch(url))
+        buffers[url] != nil && canPreviewText(url)
     }
 
     /// `.diff` and `.patch` files preview as a diff.
@@ -1695,9 +1698,28 @@ final class IPadModel: ObservableObject {
             fileStates[url] = .unavailable(message: "“\(url.lastPathComponent)” isn’t downloaded to this iPad.", canDownload: true)
             return
         }
-        if buffers[url] == nil { fileStates[url] = .loading }
         let request = UUID()
         reads[url] = request
+        if buffers[url] == nil, FilePreviewCatalog.builtIn.isBinaryPreviewFile(url) {
+            // A refresh keeps the preview on screen, and reloads it only if the file changed.
+            if fileStates[url] == nil { fileStates[url] = .loading }
+            Task {
+                let result = await Task.detached {
+                    Result {
+                        guard try workspace.access(to: url, in: workspace.id).contains(.read) else { throw CocoaError(.fileReadNoSuchFile) }
+                        return Self.modificationDate(of: url)
+                    }
+                }.value
+                guard reads[url] == request else { return }
+                reads[url] = nil
+                switch result {
+                case .success(let modified): fileStates[url] = .preview(modified: modified)
+                case .failure(let error): fileStates[url] = .unavailable(message: error.localizedDescription, canDownload: false)
+                }
+            }
+            return
+        }
+        if buffers[url] == nil { fileStates[url] = .loading }
         let bookmark = buffers[url]?.bookmark
         Task {
             let result = await Task.detached { () -> Result<(URL, Buffer), Error> in
@@ -1742,12 +1764,22 @@ final class IPadModel: ObservableObject {
                 }
             case .failure(TextFile.ReadError.unsupportedEncoding):
                 buffers[url] = nil
+                // An installed app may preview its own format.
+                if QLPreviewController.canPreview(url as NSURL) {
+                    fileStates[url] = .preview(modified: Self.modificationDate(of: url))
+                    return
+                }
                 fileStates[url] = .unavailable(message: "“\(url.lastPathComponent)” isn’t a text file Pre can open.", canDownload: false)
             case .failure(let error):
                 buffers[url] = nil
                 fileStates[url] = .unavailable(message: error.localizedDescription, canDownload: false)
             }
         }
+    }
+
+    nonisolated private static func modificationDate(of url: URL) -> Date? {
+        // A new URL, since one that was read before can return its cached date.
+        (try? URL(filePath: url.path).resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
     }
 
     func binding(for url: URL) -> Binding<String> {

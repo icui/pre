@@ -9,25 +9,6 @@ import WebKit
 
 // MARK: - Shared Preview Chrome
 
-/// Subtle toolbar strip for preview panes (zoom, checkerboard, reload, open externally).
-private struct PreviewStatusBar<Content: View>: View {
-    @ViewBuilder let content: () -> Content
-
-    var body: some View {
-        VStack(spacing: 0) {
-            Divider()
-            HStack(spacing: 8) {
-                content()
-            }
-            .font(.caption)
-            .foregroundStyle(.paneSecondary)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 5)
-            .background(Color(nsColor: .entryCardBackground))
-        }
-    }
-}
-
 /// Zoom Out, the zoom level (click: Fit ⇄ 100%, or reset), and Zoom In for a preview pane.
 private struct PreviewZoomControls: View {
     @ObservedObject var store: PreviewZoomStore
@@ -58,36 +39,6 @@ private struct PreviewZoomControls: View {
             .accessibilityLabel("Zoom In")
         }
     }
-}
-
-/// Light/dark checkerboard pattern for inspecting transparent images and SVGs.
-private struct TransparencyCheckerboard: View {
-    @Environment(\.colorScheme) private var colorScheme
-
-    var body: some View {
-        Canvas { context, size in
-            let tile: CGFloat = 10
-            let light = colorScheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.05)
-            let dark = colorScheme == .dark ? Color.white.opacity(0.03) : Color.clear
-            let cols = Int(ceil(size.width / tile))
-            let rows = Int(ceil(size.height / tile))
-            for row in 0..<rows {
-                for col in 0..<cols {
-                    let rect = CGRect(x: CGFloat(col) * tile, y: CGFloat(row) * tile, width: tile, height: tile)
-                    context.fill(Path(rect), with: .color((row + col).isMultiple(of: 2) ? light : dark))
-                }
-            }
-        }
-    }
-}
-
-private func formatByteSize(_ bytes: Int64) -> String {
-    ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
-}
-
-private func fileByteSize(_ url: URL) -> Int64? {
-    guard let values = try? url.resourceValues(forKeys: [.fileSizeKey]), let size = values.fileSize else { return nil }
-    return Int64(size)
 }
 
 private func loadDiskText(_ url: URL, maxBytes: Int? = nil) -> String? {
@@ -626,7 +577,7 @@ private struct SVGPreviewView: View {
                     Color.clear
                 } else {
                     let svgMarkup = source.liveText ?? loadDiskText(source.url) ?? ""
-                    let wrapped = Self.wrapSVG(svgMarkup, zoom: zoom)
+                    let wrapped = SVGPreviewPage.html(svgMarkup, zoom: zoom)
                     PreviewWebView(
                         html: wrapped,
                         baseURL: source.baseURL,
@@ -657,35 +608,6 @@ private struct SVGPreviewView: View {
         }
     }
 
-    private static func wrapSVG(_ svg: String, zoom: Double) -> String {
-        """
-        <!doctype html>
-        <html>
-        <head>
-        <meta charset="utf-8">
-        <style>
-          html, body {
-            margin: 0; padding: 16px; width: 100%; height: 100%;
-            box-sizing: border-box; background: transparent;
-            display: flex; align-items: center; justify-content: center;
-            overflow: auto;
-          }
-          .svg-stage {
-            transform: scale(\(zoom));
-            transform-origin: center center;
-            display: inline-flex;
-            max-width: 100%; max-height: 100%;
-          }
-          .svg-stage svg {
-            max-width: 100%; max-height: calc(100vh - 32px);
-            height: auto; width: auto;
-          }
-        </style>
-        </head>
-        <body><div class="svg-stage">\(svg)</div></body>
-        </html>
-        """
-    }
 }
 
 // MARK: - 3. HTML Renderer (WKWebView)
@@ -737,6 +659,7 @@ private struct HTMLPreviewView: View {
             if context.presentation == .pane {
                 PreviewStatusBar {
                     Text("HTML")
+                    if source.isRemote, source.baseURL != nil { LocalPageFilesNote() }
                     Spacer()
                     Button {
                         state.reloadToken += 1
@@ -828,83 +751,6 @@ struct CSVPreviewRenderer: FilePreviewRenderer {
     }
 }
 
-private enum CSVTableParser {
-    struct Table: Equatable {
-        let headers: [String]
-        let rows: [[String]]
-        let truncated: Bool
-    }
-
-    static func parse(_ text: String, delimiter: Character, maxRows: Int = 500) -> Table {
-        var rows: [[String]] = []
-        var currentRow: [String] = []
-        var field = ""
-        var inQuotes = false
-        var truncated = false
-
-        var iterator = text.makeIterator()
-        var nextChar: Character? = iterator.next()
-
-        func finishField() {
-            currentRow.append(field)
-            field = ""
-        }
-
-        func finishRow() {
-            finishField()
-            if !(currentRow.count == 1 && currentRow[0].isEmpty && rows.isEmpty) {
-                rows.append(currentRow)
-            }
-            currentRow = []
-        }
-
-        while let ch = nextChar {
-            let peek = iterator.next()
-            if inQuotes {
-                if ch == "\"" {
-                    if peek == "\"" {
-                        field.append("\"")
-                        nextChar = iterator.next()
-                        continue
-                    } else {
-                        inQuotes = false
-                    }
-                } else {
-                    field.append(ch)
-                }
-            } else {
-                if ch == "\"" && field.isEmpty {
-                    inQuotes = true
-                } else if ch == delimiter {
-                    finishField()
-                } else if ch == "\r" || ch == "\n" {
-                    finishRow()
-                    if rows.count > maxRows {
-                        truncated = true
-                        break
-                    }
-                    if ch == "\r" && peek == "\n" {
-                        nextChar = iterator.next()
-                        continue
-                    }
-                } else {
-                    field.append(ch)
-                }
-            }
-            nextChar = peek
-        }
-
-        if !truncated && (!field.isEmpty || !currentRow.isEmpty) {
-            finishRow()
-        }
-
-        guard let header = rows.first else {
-            return Table(headers: [], rows: [], truncated: false)
-        }
-        return Table(headers: header, rows: Array(rows.dropFirst()), truncated: truncated)
-    }
-}
-
 private struct CSVPreviewView: View {
     let source: FilePreviewSource
     let context: FilePreviewContext
@@ -922,9 +768,8 @@ private struct CSVPreviewView: View {
             let key = "\(source.url.path)|\(source.revision)|\(text.hashValue)"
             guard lastKey != key else { return }
             lastKey = key
-            let delimiter: Character = source.url.pathExtension.lowercased() == "tsv" ? "\t" : ","
             let limit = presentation == .explorer ? 100 : 500
-            table = CSVTableParser.parse(text, delimiter: delimiter, maxRows: limit)
+            table = CSVTableParser.parse(text, for: source.url, maxRows: limit)
         }
     }
 
@@ -943,58 +788,12 @@ private struct CSVPreviewView: View {
                     .foregroundStyle(.paneSecondary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                ScrollView([.horizontal, .vertical]) {
-                    let colCount = max(state.table.headers.count, state.table.rows.map(\.count).max() ?? 0)
-                    Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
-                        GridRow {
-                            Text("#")
-                                .font(.caption.monospacedDigit().weight(.semibold))
-                                .foregroundStyle(.paneSecondary)
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 6)
-                                .frame(minWidth: 36, alignment: .trailing)
-                            ForEach(0..<colCount, id: \.self) { col in
-                                Text(col < state.table.headers.count ? state.table.headers[col] : "")
-                                    .font(.callout.weight(.semibold))
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 6)
-                                    .frame(minWidth: 90, alignment: .leading)
-                            }
-                        }
-                        .background(.fill.quaternary)
-
-                        Divider()
-
-                        ForEach(state.table.rows.indices, id: \.self) { rowIndex in
-                            let row = state.table.rows[rowIndex]
-                            GridRow {
-                                Text("\(rowIndex + 1)")
-                                    .font(.caption.monospacedDigit())
-                                    .foregroundStyle(.paneTertiary)
-                                    .padding(.horizontal, 8)
-                                    .padding(.vertical, 4)
-                                    .frame(minWidth: 36, alignment: .trailing)
-                                ForEach(0..<colCount, id: \.self) { col in
-                                    Text(col < row.count ? row[col] : "")
-                                        .font(.callout)
-                                        .padding(.horizontal, 10)
-                                        .padding(.vertical, 4)
-                                        .frame(minWidth: 90, alignment: .leading)
-                                }
-                            }
-                            .background(rowIndex.isMultiple(of: 2) ? Color.clear : Color.primary.opacity(0.025))
-                        }
-                    }
-                    .popupSafeTextSelection()
-                }
+                CSVTableGrid(table: state.table)
             }
 
             if context.presentation == .pane {
                 PreviewStatusBar {
-                    let isTSV = source.url.pathExtension.lowercased() == "tsv"
-                    Text(isTSV ? "TSV" : "CSV")
-                    Text("·")
-                    Text("\(state.table.rows.count)\(state.table.truncated ? "+" : "") rows, \(state.table.headers.count) columns")
+                    CSVTableSummary(table: state.table, url: source.url)
                     Spacer()
                 }
             }
