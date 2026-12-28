@@ -300,6 +300,15 @@ struct IPadChatField: UIViewRepresentable {
         view.textContainer.lineFragmentPadding = 0
         view.isScrollEnabled = false
         view.returnKeyType = .send
+        // Disable the iPadOS input assistant / shortcut bar. Clearing its bar button groups
+        // alone leaves the bar up unless autocorrection and spell checking are also off.
+        view.autocorrectionType = .no
+        view.spellCheckingType = .no
+        view.inlinePredictionType = .no
+        view.grammarCheckingType = .no
+        view.inputAccessoryView = nil
+        view.inputAssistantItem.leadingBarButtonGroups = []
+        view.inputAssistantItem.trailingBarButtonGroups = []
         view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         return view
     }
@@ -320,6 +329,13 @@ struct IPadChatField: UIViewRepresentable {
 
     final class Field: UITextView {
         fileprivate var insertsNewline = false
+
+        override var inputAssistantItem: UITextInputAssistantItem {
+            let item = super.inputAssistantItem
+            if !item.leadingBarButtonGroups.isEmpty { item.leadingBarButtonGroups = [] }
+            if !item.trailingBarButtonGroups.isEmpty { item.trailingBarButtonGroups = [] }
+            return item
+        }
 
         override var keyCommands: [UIKeyCommand]? {
             let newline = UIKeyCommand(input: "\r", modifierFlags: .shift, action: #selector(insertNewline))
