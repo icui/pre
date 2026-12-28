@@ -1325,7 +1325,7 @@ private struct FindFileGroupHeader: View {
             .onTapGesture { onToggle() }
             .onHover { hover.isHovering = $0 }
             .contextMenu {
-                Button("Open First Match") { onOpenFile(.popup) }
+                Button("Open First Match") { onOpenFile(.automatic) }
                 Button("Open in Pane") { onOpenFile(.pane) }
                 Button("Open in Background") { onOpenInBackground() }
                 Divider()
@@ -1409,7 +1409,7 @@ private struct FindMatchRow: View {
             AddToChatAction(window: window) {
                 .selection(match.previewText, path: window.chatPath(for: file.fileURL), firstLine: match.line, lastLine: match.line)
             }
-            Button("Open") { onOpen(.popup) }
+            Button("Open") { onOpen(.automatic) }
             Button("Open in Pane") { onOpen(.pane) }
             Divider()
             OpenInSplitMenuItems { edge in onOpen(.split(edge)) }

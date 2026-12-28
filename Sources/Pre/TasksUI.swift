@@ -782,7 +782,7 @@ extension WorkspaceWindowModel {
                 let display = WindowProblems.displayPath(for: link.fileURL, workspaceRoot: self.mainFolder)
                 self.confirmOpenStaleDiagnostic(fileURL: link.fileURL, displayPath: display,
                                                 line: link.line, column: link.column, taskLabel: run.title,
-                                                showsProblems: true, placement: .popup)
+                                                showsProblems: true, placement: .automatic)
             } else {
                 self.openProblemLocation(link.fileURL, line: link.line, column: link.column, showsProblems: true)
             }
@@ -965,7 +965,7 @@ extension WorkspaceWindowModel {
 
     /// `showsProblems` shows the task problems on that line in a popover after the jump.
     func openProblemLocation(_ url: URL, line: Int, column: Int? = nil, showsProblems: Bool = false,
-                             placement: LinkPlacement = .popup) {
+                             placement: LinkPlacement = .automatic) {
         let canonical = FileNode.canonical(url)
         guard FileManager.default.fileExists(atPath: canonical.path) else {
             NSSound.beep()

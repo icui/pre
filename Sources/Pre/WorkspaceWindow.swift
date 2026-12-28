@@ -1125,9 +1125,16 @@ final class WorkspaceWindowModel: ObservableObject {
     /// Opens an entry from a link or list row inside a view (a Find match, a changed file, a chat
     /// link). From a popup it stacks on the popup; from a pane it focuses an existing pane, fills
     /// another blank or provisional slot in a multi-pane layout, or opens as a popup otherwise.
-    func openLink(_ entry: SmartEntry, placement: LinkPlacement = .popup, from source: SmartEntry.ID? = nil) {
+    func openLink(_ entry: SmartEntry, placement: LinkPlacement = .automatic, from source: SmartEntry.ID? = nil) {
         switch placement {
         case .popup:
+            if area.popup == nil, area.layout.pane(containing: entry.id) != nil {
+                open(entry, asPopup: false)
+            } else {
+                presentPanePopup(entry, source, true)
+                syncSelection()
+            }
+        case .automatic:
             if area.popup == nil {
                 if area.layout.pane(containing: entry.id) != nil {
                     open(entry, asPopup: false)
@@ -2448,7 +2455,7 @@ final class WorkspaceWindowModel: ObservableObject {
 
     /// Opens a Find in Files match as a popup (or in a pane or split), jumps to the matched line/column, highlights the match,
     /// and records Back/Forward navigation.
-    func openSearchMatch(_ result: SearchFileResult, match: SearchMatch, placement: LinkPlacement = .popup) {
+    func openSearchMatch(_ result: SearchFileResult, match: SearchMatch, placement: LinkPlacement = .automatic) {
         if let departureBuffer = activeEditorBuffer ?? focusedLayoutEditorBuffer {
             let pos = departureBuffer.currentLineAndColumn
             recordNavigation(url: departureBuffer.url, line: pos.line, column: pos.column)
@@ -3102,7 +3109,9 @@ struct WorkspaceWindow: View {
                     isFocusedPane: model.area.focusedEntry == entry.id, isSplitting: edge != nil)
                 model.fileModes[entry.id] = mode == .file ? nil : mode
             }
-            if edge == nil, model.opensAsPopup(entry) {
+            // The launchers start a session, which `open` places.
+            let isLauncher = [SmartEntry.terminalLauncherID, SmartEntry.chatLauncherID].contains(entry.id)
+            if edge == nil, !isLauncher, model.opensAsPopup(entry) {
                 if !model.area.popups.contains(where: { $0.entry == entry.id }) {
                     model.closeAllPopups()
                     swipe?.clearPopup()

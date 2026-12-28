@@ -1026,9 +1026,15 @@ final class IPadModel: ObservableObject {
     /// problem, a chat link, a plan item). From a popup it stacks on the popup; from a pane it
     /// focuses an existing pane, fills another blank or provisional slot in a multi-pane layout,
     /// or opens as a popup otherwise.
-    func openLink(_ entry: SmartEntry, placement: LinkPlacement = .popup, from source: SmartEntry.ID? = nil) {
+    func openLink(_ entry: SmartEntry, placement: LinkPlacement = .automatic, from source: SmartEntry.ID? = nil) {
         switch placement {
         case .popup:
+            if area.popup == nil, area.layout.pane(containing: entry.id) != nil {
+                open(entry, asPopup: false)
+            } else {
+                showPopup(entry)
+            }
+        case .automatic:
             if area.popup == nil {
                 if area.layout.pane(containing: entry.id) != nil {
                     open(entry, asPopup: false)

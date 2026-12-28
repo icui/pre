@@ -6,7 +6,9 @@ import AppKit
 
 /// Where a link inside a view opens its entry.
 public enum LinkPlacement: Equatable {
-    /// A popup, stacked on the open one if any.
+    /// Another blank or provisional pane in a split, otherwise a popup. From a popup, stacks on it.
+    case automatic
+    /// A popup, stacked on the open one if any. An entry already in a pane is focused there.
     case popup
     /// A pane, dismissing any popups.
     case pane
@@ -20,7 +22,7 @@ public enum LinkPlacement: Equatable {
         if flags.contains(.option) { return .pane }
         if flags.contains(.command) { return .split(.right) }
         #endif
-        return .popup
+        return .automatic
     }
 }
 

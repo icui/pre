@@ -138,7 +138,7 @@ struct PlanSteps: View {
     private func list(isNarrow: Bool) -> some View {
         PlanStepList(plan: plan, document: document, showsSelection: !isNarrow || plan.isDetailOpen) { id in
             let placement = LinkPlacement.forClick
-            if placement != .popup {
+            if placement != .automatic {
                 plan.open(id, placement: placement)
             } else if isNarrow, plan.selectedStepID == id, plan.isDetailOpen {
                 setDetailOpen(false)

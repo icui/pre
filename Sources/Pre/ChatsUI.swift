@@ -893,7 +893,7 @@ extension WorkspaceWindowModel {
 
     /// Opens a changed passage in its file, recording where you were so Back (⌃⌘←) returns there.
     /// A chat on a host changed its own copy, so the file here may not be the same one.
-    func openRunChange(_ path: String, line: Int, chatID: SmartEntry.ID, placement: LinkPlacement = .popup) {
+    func openRunChange(_ path: String, line: Int, chatID: SmartEntry.ID, placement: LinkPlacement = .automatic) {
         if let session = chats.session(chatID), session.place?.host.hostID != nil {
             return openHostChange(path, line: line, in: session)
         }

@@ -84,6 +84,17 @@ import Testing
         #expect(state.activeEntry == "b")
     }
 
+    @Test func expandingAProvisionalPaneMakesItPermanent() {
+        var state = MainAreaState()
+        let a = state.open(file("a"))
+        let b = state.open(file("b"), at: .split(a, .right))
+        state.open(file("c"), at: .replace(b), provisional: true)
+        #expect(state.layout.isProvisional(b))
+        state.openPopup(file("c"))
+        #expect(state.expandPopup() == b)
+        #expect(!state.layout.isProvisional(b))
+    }
+
     @Test func solePaneEmptiesAndComesBack() {
         var state = MainAreaState()
         let a = state.open(file("a"))

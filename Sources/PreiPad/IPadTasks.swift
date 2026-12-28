@@ -587,7 +587,7 @@ extension IPadModel {
         }
     }
 
-    func openTaskProblem(_ problem: TaskProblem, placement: LinkPlacement = .popup) {
+    func openTaskProblem(_ problem: TaskProblem, placement: LinkPlacement = .automatic) {
         guard let run = taskRuns.run(problem.taskRunID) else {
             openProblem(problem.fileURL, line: problem.line, column: problem.column, placement: placement)
             return
@@ -657,7 +657,7 @@ extension IPadModel {
     }
 
     /// Opens a reported location at its line, from task output, Problems or chat links.
-    func openProblem(_ url: URL, line: Int, column: Int?, placement: LinkPlacement = .popup) {
+    func openProblem(_ url: URL, line: Int, column: Int?, placement: LinkPlacement = .automatic) {
         previews.remove(url)
         searchTarget = (url, SearchMatch(line: line, column: column ?? 1, utf16Length: 0,
                                          previewText: "", previewMatchStart: 0, previewMatchLength: 0))

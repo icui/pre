@@ -438,7 +438,7 @@ struct ProblemsView: View {
                                     }
                                     .contextMenu {
                                         Button("Open") {
-                                            window.openTaskProblem(problem, showsProblems: true, placement: .popup)
+                                            window.openTaskProblem(problem, showsProblems: true, placement: .automatic)
                                         }
                                         Button("Open in Pane") {
                                             window.openTaskProblem(problem, showsProblems: true, placement: .pane)

@@ -78,7 +78,7 @@ struct IPadChangesView: View {
                     model.openLink(diff)
                 }
                 ContextMenuItem.button("Open in Pane", systemImage: "rectangle.inset.filled") {
-                    model.open(diff)
+                    model.openLink(diff, placement: .pane)
                 }
                 ContextMenuItem.button(EditorCommand.openRight.descriptor.title, systemImage: "rectangle.righthalf.inset.filled") {
                     model.open(diff, splitting: .right)
@@ -125,7 +125,7 @@ struct IPadChangesView: View {
                 model.openLink(entry)
             }
             ContextMenuItem.button("Open in Pane", systemImage: "rectangle.inset.filled") {
-                model.open(entry)
+                model.openLink(entry, placement: .pane)
             }
             ContextMenuItem.button(EditorCommand.openRight.descriptor.title, systemImage: "rectangle.righthalf.inset.filled") {
                 model.open(entry, splitting: .right)
@@ -154,7 +154,7 @@ struct IPadChangesView: View {
                 model.openLink(commit.entry)
             }
             ContextMenuItem.button("Open in Pane", systemImage: "rectangle.inset.filled") {
-                model.open(commit.entry)
+                model.openLink(commit.entry, placement: .pane)
             }
             ContextMenuItem.button(EditorCommand.openRight.descriptor.title, systemImage: "rectangle.righthalf.inset.filled") {
                 model.open(commit.entry, splitting: .right)

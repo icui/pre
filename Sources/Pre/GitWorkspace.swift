@@ -1671,7 +1671,7 @@ struct GitContent: View {
 
     @ViewBuilder
     private func changeRowMenu(_ repo: GitWorkspace, diff: SmartEntry, change: GitChange?, group: String, isBusy: Bool) -> some View {
-        Button("Open") { model.openChanges(diff, of: change, group: group, placement: .popup) }
+        Button("Open") { model.openChanges(diff, of: change, group: group, placement: .automatic) }
         Button("Open in Pane") { model.openChanges(diff, of: change, group: group, placement: .pane) }
         Button("Open to the Right") { model.openChanges(diff, of: change, group: group, placement: .split(.right)) }
         Divider()

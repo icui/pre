@@ -165,6 +165,7 @@ public struct MainAreaState: Equatable, Sendable, Codable {
         closeAllPopups()
         if let existing = layout.pane(containing: current.entry) {
             layout.focus(existing)
+            layout.commitProvisional(existing)
             return existing
         }
         return layout.open(current.entry)

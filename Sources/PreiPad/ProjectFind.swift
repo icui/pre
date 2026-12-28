@@ -27,7 +27,7 @@ struct ProjectFind: View {
         reveal(target)
     }
 
-    private func reveal(_ target: SearchTarget, placement: LinkPlacement = .popup) {
+    private func reveal(_ target: SearchTarget, placement: LinkPlacement = .automatic) {
         let url = target.file.fileURL
         let entry = model.entry(for: url, isDirectory: false)
         selected = target.id
@@ -101,7 +101,7 @@ struct ProjectFind: View {
                         }
                         .foregroundStyle(.primary)
                         .compactContextMenu(wholeRow: true) {
-                            ContextMenuItem.button("Open", systemImage: "arrow.up.forward.square") { reveal(target, placement: .popup) }
+                            ContextMenuItem.button("Open", systemImage: "arrow.up.forward.square") { reveal(target, placement: .automatic) }
                             ContextMenuItem.button("Open in Pane", systemImage: "rectangle.inset.filled") { reveal(target, placement: .pane) }
                             ContextMenuItem.divider
                             ContextMenuItem.openInSplit { edge in reveal(target, placement: .split(edge)) }
@@ -124,7 +124,7 @@ struct ProjectFind: View {
                             if let first = file.matches.first {
                                 let target = SearchTarget(file: file, match: first)
                                 ContextMenuItem.button("Open First Match", systemImage: "arrow.up.forward.square") {
-                                    reveal(target, placement: .popup)
+                                    reveal(target, placement: .automatic)
                                 }
                                 ContextMenuItem.button("Open in Pane", systemImage: "rectangle.inset.filled") {
                                     reveal(target, placement: .pane)

@@ -1142,7 +1142,7 @@ public struct RemoteChangesSection: View {
 
 public extension LinkPlacement {
     @MainActor static var remoteChangeClick: LinkPlacement {
-        forClick == .popup ? .pane : forClick
+        forClick == .automatic ? .pane : forClick
     }
 }
 
