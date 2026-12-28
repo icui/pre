@@ -138,8 +138,8 @@ extension IPadModel: RemoteChatCoordinator {
         saveChats(includeDrafts: true)
     }
 
-    /// Removes the chats in `ids` that left the main area with nothing in them, so dismissing or
-    /// minimizing an unused New Chat leaves no row behind.
+    /// Removes the chats in `ids` that left the main area with nothing in them, so dismissing,
+    /// minimizing or closing an unused New Chat leaves no row behind.
     func removeEmptyChats(_ ids: [String]) {
         for id in ids where !area.shownEntries.contains(id) && isEmptyChat(id) {
             chats.remove(id)

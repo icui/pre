@@ -1222,6 +1222,12 @@ final class IPadModel: ObservableObject {
             terminals.remove(closedID)
             return
         }
+        if let closedID, !area.shownEntries.contains(closedID), isEmptyChat(closedID) {
+            dismissedSlots.removeValue(forKey: pane)
+            closedPaneDates[closedID] = nil
+            removeEmptyChats([closedID])
+            return
+        }
         if collapseSlot {
             dismissedSlots.removeValue(forKey: pane)
         } else if let closedID {
