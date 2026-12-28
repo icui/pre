@@ -782,6 +782,9 @@ open class TerminalView: UIScrollView, UITextInputTraits, UIKeyInput, UIScrollVi
         return result
     }
 
+    /// Pre: offered a plain tap that neither a link, the program nor the edit menu took; true if it used it.
+    public var tapHandler: ((CGPoint) -> Bool)?
+
     @objc func singleTap (_ gestureRecognizer: UITapGestureRecognizer)
     {
         if isFirstResponder {
@@ -825,7 +828,7 @@ open class TerminalView: UIScrollView, UITextInputTraits, UIKeyInput, UIScrollVi
                     let cursorRow = displayBuffer.y + displayBuffer.yBase
                     if abs (tapLoc.col-displayBuffer.x) < 4 && abs (tapLoc.row - cursorRow) < 2 {
                         showContextMenu (forRegion: makeContextMenuRegionForTap (point: location), pos: tapLoc)
-                    } else {
+                    } else if snapshot.selectionWasActive || tapHandler?(location) != true {
                         _ = terminal.handleSemanticPromptClick(
                             at: tapHit,
                             modifiers: semanticPromptModifiers(for: gestureRecognizer),

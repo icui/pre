@@ -19,6 +19,7 @@ final class IPadTerminal: NSObject, @preconcurrency TerminalViewDelegate {
     let view: IPadTerminalView
     let started = Date()
     var onUserInput: (() -> Void)?
+    var onOpenPath: ((HostPathLink) -> Void)?
     private var isFeeding = false, isReplaying = false
 
     init(_ remote: RemoteTerminal, title: String) {
@@ -31,6 +32,17 @@ final class IPadTerminal: NSObject, @preconcurrency TerminalViewDelegate {
             guard let self else { return }
             remote.resize(columns: view.getTerminal().cols, rows: view.getTerminal().rows)
             if remote.state == .detached { remote.attach() }
+        }
+        view.tapHandler = { [weak self] point in
+            guard let self else { return false }
+            // SwiftTerm opens a program's own hyperlink only under a pointer, not for a finger.
+            if let explicit = view.explicitLink(at: point) {
+                requestOpenLink(source: view, link: explicit, params: [:])
+                return true
+            }
+            guard let onOpenPath, let link = view.pathLink(at: point), link.isCertain else { return false }
+            onOpenPath(link)
+            return true
         }
         remote.onOutput = { [weak self] data, isReplay in
             guard let self else { return }
@@ -69,7 +81,9 @@ final class IPadTerminal: NSObject, @preconcurrency TerminalViewDelegate {
     func sizeChanged(source: TerminalView, newCols: Int, newRows: Int) { remote.resize(columns: newCols, rows: newRows) }
 
     func requestOpenLink(source: TerminalView, link: String, params: [String: String]) {
-        guard let url = URL(string: link), ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { return }
+        guard let url = URL(string: link), let scheme = url.scheme?.lowercased() else { return }
+        if scheme == "file" { onOpenPath?(HostPathLink(path: url.path)) }
+        guard ["http", "https"].contains(scheme) else { return }
         UIApplication.shared.open(url)
     }
 
@@ -90,6 +104,22 @@ final class IPadTerminal: NSObject, @preconcurrency TerminalViewDelegate {
 final class IPadTerminalView: TerminalView {
     var onFirstShown: (() -> Void)?
     var contextMenuBuilder: (() -> UIMenu?)?
+    /// Where the finger or pointer last was, for the menu that opens there.
+    private var lastPoint: CGPoint?
+    var pathLinkAtLastPoint: HostPathLink? { lastPoint.flatMap { pathLink(at: $0) } }
+
+    func pathLink(at point: CGPoint) -> HostPathLink? {
+        // `ls --hyperlink` says where its link leads; the text may not.
+        if let explicit = explicitLink(at: point) {
+            return URL(string: explicit).flatMap { $0.isFileURL ? HostPathLink(path: $0.path) : nil }
+        }
+        return wrappedLine(at: point).flatMap { HostPathLink.link(atColumn: $0.column, in: $0.text) }
+    }
+
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        if bounds.contains(point) { lastPoint = point }
+        return super.hitTest(point, with: event)
+    }
 
     override init(frame: CGRect, font: UIFont?) {
         super.init(frame: frame, font: font)
@@ -183,7 +213,12 @@ struct IPadTerminalPane: View {
             model?.copyToPasteboard(remotePath)
         }
 
+        let open = view.pathLinkAtLastPoint.map { link in
+            UIAction(title: "Open \(link.name)", image: UIImage(systemName: "doc.text")) { [weak terminal] _ in terminal?.onOpenPath?(link) }
+        }
+
         return UIMenu(children: [
+            UIMenu(options: .displayInline, children: open.map { [$0] } ?? []),
             UIMenu(options: .displayInline, children: [copy, paste, selectAll]),
             UIMenu(options: .displayInline, children: [clearScreen, clearScrollback]),
             UIMenu(options: .displayInline, children: [newTerminal, copyPath])
@@ -273,6 +308,10 @@ extension IPadModel {
         terminal.onUserInput = { [weak self] in
             guard let self, let pane = self.area.layout.pane(containing: id) else { return }
             self.commitProvisional(pane)
+        }
+        terminal.onOpenPath = { [weak self, weak remote] link in
+            guard let remote else { return }
+            self?.openHostPath(link, directory: remote.terminal?.directory ?? remote.record.path, in: remote.record)
         }
         hostTerminals[id] = terminal
         let hostID = remote.record.hostID

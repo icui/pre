@@ -27,6 +27,10 @@ Choose **Workspace → New Terminal with Options…** (on iPad, **Workspace (⋯
 - **Run terminal on**: **This Mac**, or a host from **Settings → Hosts**. The iPad has no local shell, so it lists hosts only.
 - **Folder**: the current workspace on **This Mac**, or on a host the **Synced Copy** that tasks there use too. **Host Home** opens your home folder on the host; `cd` from there to work in the host’s own files, which don’t include your local edits. You can also **Reattach** to a shell that's still running there.
 
+**Open a file a host terminal shows**, such as `src/app.swift:12`, `/var/log/app.log` or `~/notes.txt`: ⌘-click it on Mac, or tap it on iPad. You can also right-click or touch and hold it and choose **Open**. Relative paths start from the shell's current folder, so a path printed before you used `cd` may not be found. A path with spaces needs quotes around it, as `ls` prints on Linux. Links a program makes itself, as `ls --hyperlink` does, open where they point. Pre opens your local file when it's the same, or [the host's version](05-git.md#local-and-remote-versions), read only.
+
+On iPad, a plain name without a folder or line number, as in `ls` output, opens only from the menu. In a program that uses the mouse, such as `vim`, taps go to the program.
+
 The first time, Pre asks before sending anything to that host.
 
 The header of a host terminal notes the host's name after the title (along with **Host folder** when the shell isn't in the synced copy, and the current remote path once you `cd` out of its starting folder). On the Mac, hover over the title for the shell's current folder and running command, or right-click the header or inside the terminal for **Copy Remote Path**. If the connection drops, a bar above the terminal says why and offers **Retry**; it goes away once you're reconnected. Saved files sync to the synced copy automatically while the host is connected (on the Mac, saving connects to the workspace's host if needed); choose **Synced Copy on** the host → **Update Synced Copy** in the location button’s menu to refresh on demand.

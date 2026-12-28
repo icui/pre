@@ -515,30 +515,52 @@ extension IPadModel: RemoteChatCoordinator {
         switch ChatFileLink.fromHost(url, folder: folder, root: root) {
         case nil: return false
         case .elsewhere(let path, let line):
-            guard let root = git?.root, let hostID = syncedHost(of: session, root: root) else {
-                message = "This project no longer has a synced copy on \(host), so Pre can’t read \(path). Open a terminal there to read it."
-                return true
-            }
-            showHostFile(path, line: line, on: hostID, as: SmartEntry.RemoteDiff(host: hostID, path: path).entry)
+            openOutsideHostFile(path, line: line, on: session.place?.host.hostID, name: host)
         case .local(let link, let path):
-            openHostFile(link, path: path, in: session, host: host)
+            openHostFile(link, path: path, on: session.place?.host.hostID, name: host, editedAt: session.hostChangeDate(of: path))
         }
         return true
     }
 
-    private func openHostFile(_ link: ChatFileLink, path: String, in session: ChatSession, host: String) {
+    /// Opens a path a program printed in a terminal on a host. `directory` is the shell's current folder.
+    func openHostPath(_ link: HostPathLink, directory: String, in record: HostTerminalRecord) {
+        switch link.target(in: directory, syncedFolder: record.place == .syncedFolder ? record.path : nil) {
+        case .outside(let path):
+            openOutsideHostFile(path, line: link.line, on: record.hostID, name: record.hostName)
+        case .synced(let path):
+            guard let root = git?.root ?? workspace?.root else { return }
+            // Anything in the terminal may just have changed it, so the host's version is checked first.
+            openHostFile(ChatFileLink(fileURL: root.appending(path: path, directoryHint: .notDirectory), line: link.line), path: path,
+                         on: record.hostID, name: record.hostName, editedAt: .now)
+        }
+    }
+
+    private func openOutsideHostFile(_ path: String, line: Int?, on hostID: UUID?, name: String) {
+        guard git != nil else {
+            message = "Pre shows a host’s files only in a project with a Git repository. Read \(path) in a terminal on \(name)."
+            return
+        }
+        guard let hostID, hostSync?.host(hostID) != nil else {
+            message = "\(name) is no longer in Settings › Hosts, so Pre can’t read \(path)."
+            return
+        }
+        showHostFile(path, line: line, on: hostID, as: SmartEntry.RemoteDiff(host: hostID, path: path).entry)
+    }
+
+    private func openHostFile(_ link: ChatFileLink, path: String, on hostID: UUID?, name host: String, editedAt: Date?) {
         let isHere = FileManager.default.fileExists(atPath: link.fileURL.path)
-        guard let root = git?.root, let hostSync, let hostID = syncedHost(of: session, root: root) else {
+        guard let root = git?.root, let hostSync, let hostID,
+              hostSync.hostsWithSyncedFolder(root: root).contains(where: { $0.id == hostID }) else {
             if isHere { return openFileLink(link) }
             message = "\(path) isn’t on this iPad. It was in the synced copy on \(host), which this project no longer uses."
             return
         }
         guard isHere else { return showHostFile(path, line: link.line, on: hostID, as: SmartEntry.RemoteDiff(host: hostID, path: path).entry) }
         let entry = entry(for: link.fileURL, isDirectory: false)
-        if hostSync.record(root: root, host: hostID).mayDiffer(path, editedAt: session.hostChangeDate(of: path)) {
+        if (try? link.fileURL.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true { return openFileLink(link) }
+        if hostSync.record(root: root, host: hostID).mayDiffer(path, editedAt: editedAt) {
             return showHostFile(path, line: link.line, on: hostID, as: entry)
         }
-        if (try? link.fileURL.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true { return openFileLink(link) }
         Task {
             // Syncing never compares an ignored file, such as a build log.
             if await hostSync.isIgnored(path, root: root) {
@@ -547,11 +569,6 @@ extension IPadModel: RemoteChatCoordinator {
                 openFileLink(link)
             }
         }
-    }
-
-    private func syncedHost(of session: ChatSession, root: URL) -> UUID? {
-        guard let hostSync, let id = session.place?.host.hostID else { return nil }
-        return hostSync.hostsWithSyncedFolder(root: root).contains { $0.id == id } ? id : nil
     }
 
     private func showHostFile(_ path: String, line: Int?, on host: UUID, as entry: SmartEntry) {

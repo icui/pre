@@ -28,6 +28,10 @@ final class TerminalController: NSObject, ObservableObject, @preconcurrency Loca
     var onOpenLink: ((DetectedOutputLink) -> Void)? {
         didSet { view.onOpenLink = onOpenLink }
     }
+    /// Called when the user ⌘-clicks a path in a host terminal.
+    var onOpenHostPath: ((HostPathLink) -> Void)? {
+        didSet { view.onOpenHostPath = onOpenHostPath }
+    }
     private(set) var state: TerminalSession.State = .idle
     let started = Date()
     @Published private(set) var directory: URL?
@@ -431,6 +435,8 @@ final class PreTerminalView: LocalProcessTerminalView {
     /// Internal hook for `TerminalController` to refresh open in-page Find when output arrives.
     var onOutputReceived: (() -> Void)?
     var onOpenLink: ((DetectedOutputLink) -> Void)?
+    /// Set for a shell on a host, whose paths mean nothing here.
+    var onOpenHostPath: ((HostPathLink) -> Void)?
     var linkWorkingDirectory: URL?
     var linkPathMapping: OutputPathMapping?
     /// The selection started, changed or cleared (chat suggestions follow it).
@@ -596,7 +602,22 @@ final class PreTerminalView: LocalProcessTerminalView {
             onOpenLink?(link)
             return
         }
+        if shouldCheckLink, let link = hostLink(at: event) {
+            onOpenHostPath?(link)
+            return
+        }
         super.mouseUp(with: event)
+    }
+
+    /// A `file:` link from a host names a file there, never one on this Mac.
+    override func requestOpenLink(source: TerminalView, link: String, params: [String: String]) {
+        guard remote != nil else { return super.requestOpenLink(source: source, link: link, params: params) }
+        guard let url = URL(string: link), let scheme = url.scheme?.lowercased() else { return }
+        if scheme == "file" {
+            onOpenHostPath?(HostPathLink(path: url.path))
+        } else if ["http", "https", "mailto"].contains(scheme) {
+            super.requestOpenLink(source: source, link: link, params: params)
+        }
     }
 
     // MARK: Context menu
@@ -622,6 +643,9 @@ final class PreTerminalView: LocalProcessTerminalView {
             menu.addItem(ActionMenuItem("Open \(link.fileURL.lastPathComponent):\(link.line)\(column)") { [weak self] in
                 self?.onOpenLink?(link)
             })
+            menu.addItem(.separator())
+        } else if let link = hostLink(at: event) {
+            menu.addItem(ActionMenuItem("Open \(link.name)") { [weak self] in self?.onOpenHostPath?(link) })
             menu.addItem(.separator())
         }
 
@@ -715,7 +739,7 @@ final class PreTerminalView: LocalProcessTerminalView {
     }
 
     private func updateLinkHoverCursor(for event: NSEvent) {
-        guard let window, event.window === window, onOpenLink != nil else {
+        guard let window, event.window === window, onOpenLink != nil || onOpenHostPath != nil else {
             if isHoveringLink {
                 NSCursor.iBeam.set()
                 isHoveringLink = false
@@ -731,7 +755,7 @@ final class PreTerminalView: LocalProcessTerminalView {
             return
         }
         let active = singleClickOpensLinks || event.modifierFlags.contains(.command)
-        let hovering = active && detectedLink(at: event) != nil
+        let hovering = active && (detectedLink(at: event) != nil || hostLink(at: event) != nil)
         if hovering {
             NSCursor.pointingHand.set()
             isHoveringLink = true
@@ -742,9 +766,27 @@ final class PreTerminalView: LocalProcessTerminalView {
     }
 
     private func detectedLink(at event: NSEvent) -> DetectedOutputLink? {
-        guard onOpenLink != nil, let workingDirectory = linkWorkingDirectory, let terminal = getTerminal() as Terminal? else {
+        guard onOpenLink != nil, let workingDirectory = linkWorkingDirectory, let cell = cell(at: event),
+              let (line, column) = getTerminal().wrappedLine(atBufferRow: cell.row, column: cell.column) else {
             return nil
         }
+        return OutputLinkDetector.link(atColumn: column, in: line, workingDirectory: workingDirectory, pathMapping: linkPathMapping)
+    }
+
+    private func hostLink(at event: NSEvent) -> HostPathLink? {
+        guard onOpenHostPath != nil, let cell = cell(at: event) else { return nil }
+        let terminal: Terminal = getTerminal()
+        // A program's own hyperlink (`ls --hyperlink`) says where it leads; its text may not. SwiftTerm opens web links.
+        if let explicit = terminal.explicitLink(atBufferRow: cell.row, column: cell.column) {
+            return URL(string: explicit).flatMap { $0.isFileURL ? HostPathLink(path: $0.path) : nil }
+        }
+        guard let (line, column) = terminal.wrappedLine(atBufferRow: cell.row, column: cell.column) else { return nil }
+        return HostPathLink.link(atColumn: column, in: line)
+    }
+
+    /// The cell under the pointer, by its row in the lines still kept.
+    private func cell(at event: NSEvent) -> (row: Int, column: Int)? {
+        let terminal: Terminal = getTerminal()
         let point = convert(event.locationInWindow, from: nil)
         guard bounds.contains(point) else { return nil }
         let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
@@ -761,40 +803,7 @@ final class PreTerminalView: LocalProcessTerminalView {
         guard cellW > 0, cellH > 0 else { return nil }
         let col = min(max(0, Int(point.x / cellW)), max(0, terminal.cols - 1))
         let viewRow = min(max(0, Int((bounds.height - point.y) / cellH)), max(0, terminal.rows - 1))
-        let absRow = terminal.getTopVisibleRow() + viewRow
-        guard let (logicalLine, logicalCol) = unwrappedLogicalLine(atAbsoluteRow: absRow, column: col, in: terminal) else {
-            return nil
-        }
-        return OutputLinkDetector.link(atColumn: logicalCol, in: logicalLine,
-                                       workingDirectory: workingDirectory, pathMapping: linkPathMapping)
-    }
-
-    /// Reconstructs a wrapped logical line across adjacent `BufferLine` rows so long paths
-    /// that wrap across terminal columns still resolve and open cleanly on click.
-    private func unwrappedLogicalLine(atAbsoluteRow absRow: Int, column: Int, in terminal: Terminal) -> (String, Int)? {
-        guard let current = terminal.getScrollInvariantLine(row: absRow) else { return nil }
-        var startRow = absRow
-        var walk = current
-        while walk.isWrapped, startRow > 0, let prev = terminal.getScrollInvariantLine(row: startRow - 1) {
-            startRow -= 1
-            walk = prev
-        }
-        var endRow = absRow
-        while let next = terminal.getScrollInvariantLine(row: endRow + 1), next.isWrapped {
-            endRow += 1
-        }
-        var combined = ""
-        var logicalCol = column
-        for row in startRow...endRow {
-            guard let line = terminal.getScrollInvariantLine(row: row) else { break }
-            let isLast = row == endRow
-            let segment = line.translateToString(trimRight: isLast)
-            if row < absRow {
-                logicalCol += segment.count
-            }
-            combined += segment
-        }
-        return (combined, logicalCol)
+        return (terminal.getTopVisibleRow() + viewRow, col)
     }
 }
 

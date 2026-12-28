@@ -183,6 +183,39 @@ struct ChatSessionsTests {
         #expect(try outside("~/notes.txt#L3") == .elsewhere("~/notes.txt", line: 3))
     }
 
+    @Test func hostTerminalPathsAreReadFromTheText() {
+        /// The link under `marker`'s first character.
+        func link(_ text: String, at marker: String) -> HostPathLink? {
+            let column = text.distance(from: text.startIndex, to: text.range(of: marker)!.lowerBound)
+            return HostPathLink.link(atColumn: column, in: text)
+        }
+        #expect(link("src/App.swift:12:5: error: no", at: "App") == .init(path: "src/App.swift", line: 12, column: 5))
+        #expect(link("src/a.c:7:int main()", at: "a.c") == .init(path: "src/a.c", line: 7))
+        #expect(link("src/a.c:7:int main()", at: "int") == nil)
+        #expect(link("See (/var/log/app.log).", at: "log/") == .init(path: "/var/log/app.log"))
+        #expect(link("notes.txt  README.md", at: "README") == .init(path: "README.md", isCertain: false))
+        #expect(link("Makefile:3: *** missing", at: "Make") == .init(path: "Makefile", line: 3, isCertain: false))
+        #expect(link("cat 日\0本\0.txt:2", at: "本") == .init(path: "日本.txt", line: 2))
+        // Quotes keep spaces, but don't join a sentence or start at an apostrophe.
+        #expect(link("open \"My Project/src/App.swift:12\" now", at: "App") == .init(path: "My Project/src/App.swift", line: 12))
+        #expect(link("'a b.txt'  'c d.txt'", at: "d.txt") == .init(path: "c d.txt", isCertain: false))
+        #expect(link("don't edit src/a.c, it's old", at: "a.c") == .init(path: "src/a.c"))
+        #expect(link("'error: src/a.c:3 failed'", at: "a.c") == .init(path: "src/a.c", line: 3))
+        for (text, marker) in [("https://example.com/a.html", "example"), ("me@nuc:~/app$ ls", "app"), ("me@nuc.lan:~/app$", "nuc"),
+                               ("at 12:30:45 done", "30"), ("localhost:8080", "local"), ("127.0.0.1:80", "127"), ("v 1.2.3", "2"),
+                               ("done.", "done"), ("a  b", " ")] {
+            #expect(link(text, at: marker) == nil, "\(text)")
+        }
+
+        let folder = "/home/me/synced/app"
+        func target(_ path: String, in directory: String = folder + "/src", syncedFolder: String? = folder) -> HostPathLink.Target {
+            HostPathLink(path: path).target(in: directory, syncedFolder: syncedFolder)
+        }
+        #expect(target("a.c") == .synced("src/a.c") && target("../b.c") == .synced("b.c") && target(folder + "/x/./b.c") == .synced("x/b.c"))
+        #expect(target("../../app-2/b.c") == .outside("/home/me/synced/app-2/b.c") && target("~/n.txt") == .outside("~/n.txt"))
+        #expect(target("a.c", in: "/tmp", syncedFolder: nil) == .outside("/tmp/a.c"))
+    }
+
     @Test func fixtureStreamStopsWhenCancelled() async {
         let adapter = FixtureChatAdapter(delay: .milliseconds(20))
         let task = Task {

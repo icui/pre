@@ -665,6 +665,8 @@ public final class HostSync: ObservableObject {
     /// Where accepted host versions are remembered.
     var retrievalFolder: URL { projectsURL.deletingLastPathComponent().appendingPathComponent("Retrieval") }
 
+    public func host(_ id: UUID) -> ExecutionHostProfile? { hosts.list.hosts.first { $0.id == id } }
+
     /// Hosts that have a synced folder of the repository at `root`, for Remote Changes.
     public func hostsWithSyncedFolder(root: URL) -> [ExecutionHostProfile] {
         guard !hosts.list.hosts.isEmpty, let project = HostProjectIDs.known(for: root, in: projectsURL) else { return [] }

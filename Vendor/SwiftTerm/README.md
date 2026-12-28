@@ -13,4 +13,5 @@ remove the same files, and check `swift build`.
 Local changes (search for `Pre:`): `LocalProcess.processTerminated` waits for the child's status
 with a blocking `waitpid`, because the exit event can arrive before the child is reapable and
 `WNOHANG` then reported status 0. `LocalProcessTerminalView`'s `sizeChanged`, `clipboardCopy` and
-`clipboardRead` are `open`, for terminals whose shell runs on a host.
+`clipboardRead` are `open`, for terminals whose shell runs on a host. `PreLinks.swift` gives the
+wrapped line under a point, and the iOS view's `tapHandler` offers taps nothing else used, for file links.

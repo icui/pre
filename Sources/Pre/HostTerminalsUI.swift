@@ -253,6 +253,9 @@ extension WorkspaceWindowModel {
         controller.view.optionAsMetaKey = settings.bool(for: .terminalOptionAsMeta)
         let remote = ExecutionHostsModel.shared.terminal(record, initial: initial)
         remote.onWorkEnded = { [weak self] in self?.hostSync.noteWorkEnded(on: record.hostID) }
+        controller.onOpenHostPath = { [weak self, weak remote] link in
+            self?.openHostPath(link, directory: remote?.terminal?.directory ?? record.path, in: record)
+        }
         controller.start(on: remote)
     }
 

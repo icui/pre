@@ -65,7 +65,10 @@ public struct HostFilePane<FileText: View, Preview: View, Diff: View>: View {
         state.shownFiles[ref.path].flatMap { $0.host == ref.host ? $0 : nil }
     }
     private var request: Request { Request(host: ref.host, link: shown?.request) }
-    private var host: ExecutionHostProfile? { sync.hostsWithSyncedFolder(root: context.root).first { $0.id == ref.host } }
+    /// A file outside needs no synced copy.
+    private var host: ExecutionHostProfile? {
+        ref.isOutside ? sync.host(ref.host) : sync.hostsWithSyncedFolder(root: context.root).first { $0.id == ref.host }
+    }
     private var isCurrent: Bool { state.hasCurrentList(sync, root: context.root, host: ref.host) }
     private var isListed: Bool { isActive && state.entries.contains { $0.path == ref.path } }
     private var isActive: Bool { state.activeProfile?.id == ref.host }
@@ -125,7 +128,7 @@ public struct HostFilePane<FileText: View, Preview: View, Diff: View>: View {
             .modifier(MoveHereQuestion(state: state, context: context, hostName: host.name, pane: entryID))
         } else {
             ContentUnavailableView("Remote Version Unavailable", systemImage: "server.rack",
-                                   description: Text("This project has no synced copy on that host."))
+                                   description: Text(ref.isOutside ? "That host is no longer in Settings › Hosts." : "This project has no synced copy on that host."))
         }
     }
 
