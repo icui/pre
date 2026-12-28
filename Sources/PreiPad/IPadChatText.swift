@@ -304,15 +304,16 @@ struct IPadChatField: UIViewRepresentable {
         view.textContainer.lineFragmentPadding = 0
         view.isScrollEnabled = false
         view.returnKeyType = .send
-        // Disable the iPadOS input assistant / shortcut bar. Clearing its bar button groups
-        // alone leaves the bar up unless autocorrection and spell checking are also off.
+        // Disable the iPadOS input assistant / shortcut bar. Clearing its bar button groups (see
+        // `Field.inputAssistantItem`) alone leaves the bar up unless autocorrection and spell
+        // checking are also off. Don't touch `inputAssistantItem` here: the first use in a launch
+        // makes UIKit lay out the window while SwiftUI is still placing this pane, which leaves
+        // the pane's content half its size up and to the left.
         view.autocorrectionType = .no
         view.spellCheckingType = .no
         view.inlinePredictionType = .no
         view.grammarCheckingType = .no
         view.inputAccessoryView = nil
-        view.inputAssistantItem.leadingBarButtonGroups = []
-        view.inputAssistantItem.trailingBarButtonGroups = []
         view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         return view
     }
