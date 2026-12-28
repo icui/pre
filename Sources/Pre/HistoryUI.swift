@@ -92,18 +92,21 @@ struct HistoryView: View {
             HStack(spacing: 10) {
                 PaneSearchField(placeholder: "Filter \(state.segment.title.lowercased())…", text: $state.query,
                                 accessibilityID: "PreHistoryFilter")
+                    .frame(minWidth: 60)
 
-                CardHeaderCapsule(accessibilityLabel: "History") {
-                    ForEach(HistorySegment.allCases) { segment in
-                        ToolbarTextSegment(title: segment.title, isSelected: state.segment == segment,
-                                           helpText: "Show past " + segment.title.lowercased()) {
-                            state.segment = segment
-                        }
-                    }
+                let picker = Picker("History", selection: $state.segment) {
+                    ForEach(HistorySegment.allCases) { Text($0.title).tag($0) }
                 }
+                .labelsHidden()
+                ViewThatFits(in: .horizontal) {
+                    picker.pickerStyle(.tabs).fixedSize()
+                    picker.pickerStyle(.menu).fixedSize()
+                }
+                .layoutPriority(1)
 
                 Text(summary)
                     .font(.caption.monospacedDigit())
+                    .fixedSize()
                     .foregroundStyle(.paneSecondary)
             }
             .padding(.horizontal, 12)

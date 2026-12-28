@@ -559,22 +559,19 @@ private struct CreateWorktreeForm: View {
                 Text("New Worktree")
                     .font(.callout.weight(.semibold))
                 Spacer()
-                CardHeaderCapsule(accessibilityLabel: "Branch mode") {
-                    ForEach(WorktreeCreationState.Mode.allCases) { option in
-                        ToolbarTextSegment(
-                            title: option.rawValue,
-                            isSelected: state.mode == option,
-                            helpText: option == .newBranch
-                                ? "Create a new branch for this worktree"
-                                : "Check out an existing local branch"
-                        ) {
-                            state.mode = option
-                            if option == .existingBranch, state.existingBranch.isEmpty {
-                                state.existingBranch = freeExistingBranches.first ?? ""
-                            }
-                            state.updateDefaultDestination(mainCheckout: mainBase)
-                        }
+                let picker = Picker("Branch mode", selection: Binding(get: { state.mode }, set: { mode in
+                    state.mode = mode
+                    if mode == .existingBranch, state.existingBranch.isEmpty {
+                        state.existingBranch = freeExistingBranches.first ?? ""
                     }
+                    state.updateDefaultDestination(mainCheckout: mainBase)
+                })) {
+                    ForEach(WorktreeCreationState.Mode.allCases) { Text($0.rawValue).tag($0) }
+                }
+                .labelsHidden()
+                ViewThatFits(in: .horizontal) {
+                    picker.pickerStyle(.segmented).fixedSize()
+                    picker.pickerStyle(.menu).fixedSize()
                 }
             }
 

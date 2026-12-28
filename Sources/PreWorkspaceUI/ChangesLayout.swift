@@ -28,21 +28,14 @@ public struct GitChangesLayout<Working: View, Branch: View, History: View>: View
             let sideBySide = geometry.size.width >= 720 && geometry.size.width > geometry.size.height
             VStack(spacing: 0) {
                 HStack {
-                    CardHeaderCapsule(accessibilityLabel: "Changes") {
-                        ToolbarTextSegment(
-                            title: "Working Changes",
-                            isSelected: chosenList == .working,
-                            helpText: "Uncommitted edits in the working tree"
-                        ) {
-                            chosenList = .working
-                        }
-                        ToolbarTextSegment(
-                            title: "Branch Changes",
-                            isSelected: chosenList == .branch,
-                            helpText: "What this branch’s commits change against a base branch"
-                        ) {
-                            chosenList = .branch
-                        }
+                    let picker = Picker("Changes", selection: $chosenList) {
+                        Text("Working Changes").tag(ChangesListKind.working)
+                        Text("Branch Changes").tag(ChangesListKind.branch)
+                    }
+                    .labelsHidden()
+                    ViewThatFits(in: .horizontal) {
+                        picker.pickerStyle(.tabs).fixedSize()
+                        picker.pickerStyle(.menu)
                     }
                     Spacer()
                     let historyAction = showsHistory ? "Hide Commit History" : "Show Commit History"

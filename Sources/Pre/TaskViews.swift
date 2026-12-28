@@ -365,18 +365,21 @@ struct ProblemsView: View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
                 PaneSearchField(placeholder: "Filter problems…", text: $filter.query)
+                    .frame(minWidth: 60)
 
-                CardHeaderCapsule(accessibilityLabel: "Severity") {
-                    ForEach(ProblemsFilterState.SeverityFilter.allCases) { option in
-                        ToolbarTextSegment(title: option.rawValue, isSelected: filter.severity == option,
-                                           helpText: option == .all ? "Show all problems" : "Show " + option.rawValue.lowercased()) {
-                            filter.severity = option
-                        }
-                    }
+                let picker = Picker("Severity", selection: $filter.severity) {
+                    ForEach(ProblemsFilterState.SeverityFilter.allCases) { Text($0.rawValue).tag($0) }
                 }
+                .labelsHidden()
+                ViewThatFits(in: .horizontal) {
+                    picker.pickerStyle(.segmented).fixedSize()
+                    picker.pickerStyle(.menu).fixedSize()
+                }
+                .layoutPriority(1)
 
                 Text(summaryText)
                     .font(.caption.monospacedDigit())
+                    .fixedSize()
                     .foregroundStyle(.paneSecondary)
 
                 Button {

@@ -75,20 +75,19 @@ struct GitHubPaneView: View {
     private func header(_ gh: GitHubState) -> some View {
         let lists = self.lists
         return         HStack(spacing: 10) {
-            CardHeaderCapsule(accessibilityLabel: "GitHub") {
-                ForEach(GitHubPaneSegment.allCases) { segment in
-                    ToolbarTextSegment(
-                        title: segmentTitle(segment, gh: gh),
-                        isSelected: state.segment == segment,
-                        helpText: segment.title
-                    ) {
-                        state.segment = segment
-                    }
-                }
+            let picker = Picker("GitHub", selection: $state.segment) {
+                ForEach(GitHubPaneSegment.allCases) { Text(segmentTitle($0, gh: gh)).tag($0) }
             }
+            .labelsHidden()
+            ViewThatFits(in: .horizontal) {
+                picker.pickerStyle(.tabs).fixedSize()
+                picker.pickerStyle(.menu).fixedSize()
+            }
+            .layoutPriority(1)
 
             PaneSearchField(placeholder: state.segment.filterPlaceholder, text: $state.query,
                             accessibilityID: "PreGitHubFilter")
+                .frame(minWidth: 60)
 
             if gh.isLoading || lists.isLoading {
                 ProgressView().controlSize(.small)
