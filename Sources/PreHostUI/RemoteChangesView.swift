@@ -84,6 +84,20 @@ public struct HostWorkingChanges<Content: View>: View {
                     .onChange(of: context.localRevision) {
                         Task { await state.compare(context.drafts()) }
                     }
+                    .alert(
+                        state.confirming?.replaces == true ? "Replace Your Version?" : "Move a File That May Hold Secrets?",
+                        isPresented: Binding(get: { state.confirming != nil && !state.isApplying }, set: { if !$0 { state.confirming = nil } }),
+                        presenting: state.confirming
+                    ) { file in
+                        Button(file.replaces ? "Replace" : "Move Here", role: file.replaces ? .destructive : nil) {
+                            Task { await state.moveHere([file.path], context, confirmed: file) }
+                        }
+                        Button("Cancel", role: .cancel) {}
+                    } message: { file in
+                        Text(file.replaces
+                             ? "\(file.path) changed here and on \(host.name) in ways that can’t be merged. Moving it here discards your local edits to it."
+                             : "\(file.path) will be copied from \(host.name) to this device.")
+                    }
             }
         }
     }
@@ -200,7 +214,8 @@ public final class RemoteChangesState: ObservableObject {
         /// It may hold secrets.
         let isSecret: Bool
         /// It conflicts with the file here, which it would replace.
-        let replaces: Bool
+        let replacement: ChangeRetrieval?
+        var replaces: Bool { replacement != nil }
     }
 
     /// True from the start of a remote commit until Git has made it, while moving the branch would misplace it.
@@ -809,27 +824,37 @@ public final class RemoteChangesState: ObservableObject {
                 compared.files.merge(result.files) { $1 }
                 for file in result.omitted where file.reason != .overLimit { unreadable[file.path] = file.reason }
                 if paths.count == 1, let reason = result.omitted.first?.reason {
-                    if reason.canCopyAnyway { confirming = .init(path: paths.first!, host: target.host.id, isSecret: true, replaces: false) }
+                    if reason.canCopyAnyway { confirming = .init(path: paths.first!, host: target.host.id, isSecret: true, replacement: nil) }
                     else { throw GitSnapshot.Failure.refused("\(paths.first!) can’t be moved here: \(reason.label).") }
                 }
             }
             let drafts = context.drafts(), root = target.root, position = folder.uses.count, wanted = compared
             let key = Self.key(target.project, folder), storage = target.sync.retrievalFolder
-            let review = try await Task.detached(priority: .userInitiated) {
-                try ChangeRetrieval(result: wanted, root: root, drafts: drafts, key: key, position: position,
-                                    offersTheirs: true, approved: approved, isPartial: true, storage: storage)
-            }.value
+            // Reuse the reviewed local bytes and permissions so apply rejects a stale Replace.
+            let review: ChangeRetrieval
+            if let replacement = confirmed?.replacement {
+                // Other files on the host may have changed since, which gives the list a new revision.
+                guard replacement.result.baseline == wanted.baseline, replacement.result.files == wanted.files else {
+                    throw GitSnapshot.Failure.refused("Files changed on \(target.host.name). Check them and try again.")
+                }
+                review = replacement
+            } else {
+                review = try await Task.detached(priority: .userInitiated) {
+                    try ChangeRetrieval(result: wanted, root: root, drafts: drafts, key: key, position: position,
+                                        offersTheirs: true, approved: approved, isPartial: true, storage: storage)
+                }.value
+            }
             var chosen = Set<String>()
             for item in review.items {
                 if let warning = item.warning {
                     if paths.count == 1 { throw GitSnapshot.Failure.refused("\(item.id): \(warning)") }
                 } else if item.caution != nil, confirmed?.replaces != true {
-                    if paths.count == 1 { confirming = .init(path: item.id, host: target.host.id, isSecret: !approved.isEmpty, replaces: true) }
+                    if paths.count == 1 { confirming = .init(path: item.id, host: target.host.id, isSecret: !approved.isEmpty, replacement: review) }
                 } else {
                     chosen.insert(item.id)
                 }
             }
-            try review.apply(chosen, latest: wanted, drafts: context.drafts()) { applied[$0] = $1 }
+            try review.apply(chosen, latest: review.result, drafts: context.drafts()) { applied[$0] = $1 }
             let left = paths.count - applied.count
             if paths.count > 1, left > 0 {
                 failure = "\(left == 1 ? "1 file" : "\(left) files") stayed on \(target.host.name). Move \(left == 1 ? "it" : "them") one at a time to see why."
@@ -982,7 +1007,7 @@ public struct RemoteChangesSection: View {
                         if file.reason.canCopyAnyway {
                             Spacer(minLength: 8)
                             moveHereButton(file.path) {
-                                state.confirming = .init(path: file.path, host: host.id, isSecret: true, replaces: false)
+                                state.confirming = .init(path: file.path, host: host.id, isSecret: true, replacement: nil)
                             }
                         }
                     }
@@ -1076,20 +1101,6 @@ public struct RemoteChangesSection: View {
             .disabled(state.isApplying)
             .help("Choose a saved result, or replace the host’s versions")
             .accessibilityLabel("More remote actions")
-        }
-        .alert(
-            state.confirming?.replaces == true ? "Replace Your Version?" : "Move a File That May Hold Secrets?",
-            isPresented: Binding(get: { state.confirming != nil && !state.isApplying }, set: { if !$0 { state.confirming = nil } }),
-            presenting: state.confirming
-        ) { file in
-            Button(file.replaces ? "Replace" : "Move Here", role: file.replaces ? .destructive : nil) {
-                Task { await state.moveHere([file.path], context, confirmed: file) }
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: { file in
-            Text(file.replaces
-                 ? "\(file.path) changed here and on \(host.name) in ways that can’t be merged. Moving it here discards your local edits to it."
-                 : "\(file.path) will be copied from \(host.name) to this device.")
         }
     }
 

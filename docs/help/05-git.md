@@ -202,8 +202,8 @@ If a remote file changed on the host after you looked at it, Pre writes nothing 
 
 Moving works like staging: **+** brings a file up into your local changes, and **−** puts it back under **Remote**.
 
-- **Move Here** (**+** on a remote file) merges the host's version with your local file, which then appears under **Unstaged** or **Untracked**. If both sides changed the same lines, Pre asks before replacing your version. It also asks before copying a file that may hold secrets. **Move All Here** leaves files with conflicts or possible secrets on the host.
-- **Move to** the host (**−** on any unstaged or untracked file) leaves the edit only on the host. Your local file goes back to the last commit, and an untracked file is removed from this device. It doesn't matter where the edit was made.
+- **Move Here** (**+** on a remote file) merges the host's version with your local file, which then appears under **Unstaged** or **Untracked**. If both sides changed the same lines, Pre asks before replacing your version. If you save another edit while the prompt is open, Pre stops and keeps your new edit. Choose **Move Here** again to review it. It also asks before copying a file that may hold secrets. **Move All Here** leaves files with conflicts or possible secrets on the host.
+- **Move to** the host (**−** on any unstaged or untracked file) leaves the edit only on the host. Your local file goes back to the last commit, and an untracked file is removed from this device. Moving an untracked file sends it once and keeps your existing sync choice for that path.
 
 After a move to the host, the host has the only copy of that edit. Removing the synced copy deletes it.
 

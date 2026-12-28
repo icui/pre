@@ -878,6 +878,52 @@ import Testing
         #expect(read(s.repo.path + "/c.txt") == "more\n" && read(s.repo.path + "/.env") == "K=1\n" && read(path + "/.env") == nil)
     }
 
+    @Test func failedMovePreservesSkippedFiles() async throws {
+        let s = try await Setup(files: ["a.txt": "a\n"])
+        defer { s.end() }
+        s.answer { _ in [] }
+        try s.write("local\n", "notes.txt")
+        let path = try await s.run().path
+        #expect(s.record.skipped.contains("notes.txt"))
+        let state = RemoteChangesState()
+        s.backend.failOpen = HostConnectionError.closed("offline")
+        await state.moveToHost(try await changes(s, "notes.txt"), s.context(state), sync: s.sync, host: s.host)
+        #expect(state.failure != nil && s.record.skipped.contains("notes.txt"))
+        s.backend.failOpen = nil
+        try s.write("changed\n", "a.txt")
+        _ = try await s.run(.background)
+        #expect(read(path + "/a.txt") == "changed\n" && read(path + "/notes.txt") == nil)
+        #expect(read(s.repo.path + "/notes.txt") == "local\n")
+    }
+
+    @Test func replacingIgnoresOtherHostChangesButNotTheSameFile() async throws {
+        let s = try await Setup(files: ["a.txt": "a\n", "b.txt": "b\n"])
+        defer { s.end() }
+        s.answer { _ in [] }
+        let path = try await s.run().path
+        try s.write("there\n", "a.txt", at: path)
+        try s.write("here\n", "a.txt")
+        let state = RemoteChangesState(), context = s.context(state)
+        await state.refresh(s.sync, root: s.repo, host: s.host) { [:] }
+
+        // The reviewed file changes on the host while the prompt is open, and the list shows it.
+        await state.moveHere(["a.txt"], context)
+        let old = try #require(state.confirming)
+        state.confirming = nil
+        try s.write("there again\n", "a.txt", at: path)
+        await state.refresh(s.sync, root: s.repo, host: s.host) { [:] }
+        await state.moveHere(["a.txt"], context, confirmed: old)
+        #expect(state.failure != nil && read(s.repo.path + "/a.txt") == "here\n")
+
+        // Only another file changes there.
+        try s.write("agent\n", "b.txt", at: path)
+        await state.moveHere(["a.txt"], context)
+        let conflict = try #require(state.confirming)
+        state.confirming = nil
+        await state.moveHere(["a.txt"], context, confirmed: conflict)
+        #expect(state.failure == nil && read(s.repo.path + "/a.txt") == "there again\n")
+    }
+
     @Test func movingHereAsksBeforeReplacingOrCopyingSecrets() async throws {
         let s = try await Setup(files: ["a.txt": "a\n", "b.txt": "1\n2\n3\n"])
         defer { s.end() }
@@ -900,7 +946,14 @@ import Testing
         #expect(read(s.repo.path + "/a.txt") == "here\n")
         let conflict = try #require(state.confirming)
         #expect(conflict.replaces)
+        state.confirming = nil
+        try s.write("newer\n", "a.txt")
         await state.moveHere(["a.txt"], context, confirmed: conflict)
+        #expect(state.failure != nil && read(s.repo.path + "/a.txt") == "newer\n")
+
+        await state.moveHere(["a.txt"], context)
+        let updated = try #require(state.confirming)
+        await state.moveHere(["a.txt"], context, confirmed: updated)
         #expect(read(s.repo.path + "/a.txt") == "there\n" && state.entries.isEmpty)
 
         await state.moveHere([".env"], context)

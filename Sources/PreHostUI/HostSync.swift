@@ -361,6 +361,11 @@ public final class HostSync: ObservableObject {
     /// Once `isWanted` is false nothing more is asked or sent, and it throws `CancellationError` too.
     public func ready(for workspace: URL, on host: ExecutionHostProfile, purpose: Purpose,
                       drafts: [String: Data] = [:], isWanted: @escaping () -> Bool = { true }) async throws -> Ready {
+        try await ready(for: workspace, on: host, purpose: purpose, drafts: drafts, moving: [], isWanted: isWanted)
+    }
+
+    private func ready(for workspace: URL, on host: ExecutionHostProfile, purpose: Purpose,
+                       drafts: [String: Data], moving: Set<String>, isWanted: @escaping () -> Bool) async throws -> Ready {
         // The sheet or alert this came from may still be closing.
         if purpose != .background { lastAnswer = .now }
         return try await inTurn { [self] in
@@ -374,7 +379,7 @@ public final class HostSync: ObservableObject {
             }
             do {
                 try checkWanted()
-                return try await sync(workspace, host, purpose, drafts)
+                return try await sync(workspace, host, purpose, drafts, moving: moving)
             } catch {
                 guard let notice = Self.staleNotice(error, for: purpose), let ready = try? await asItIs(workspace, host, notice: notice) else { throw error }
                 return ready
@@ -407,7 +412,7 @@ public final class HostSync: ObservableObject {
     }
 
     private func sync(_ workspace: URL, _ host: ExecutionHostProfile, _ purpose: Purpose,
-                      _ drafts: [String: Data]) async throws -> Ready {
+                      _ drafts: [String: Data], moving: Set<String>) async throws -> Ready {
         let task = purpose.waiting
         activity[host.id] = "Reading files…"
         let root: URL
@@ -434,7 +439,7 @@ public final class HostSync: ObservableObject {
                     effectiveDrafts[path] = try await git.blob(path, baseline.snapshot, root)
                 }
             }
-            let (baseline, sentDrafts) = try await capture(workspace, project, host, purpose, effectiveDrafts)
+            let (baseline, sentDrafts) = try await capture(workspace, project, host, purpose, effectiveDrafts, moving: moving)
             try checkWanted()
             activity[host.id] = "Connecting to \(host.name)…"
             let connection = try await hosts.backend.open(host, workspace: project) { [weak self] stage in
@@ -473,7 +478,7 @@ public final class HostSync: ObservableObject {
 
     /// Record the files as they may be sent, asking about whatever isn't settled yet.
     private func capture(_ workspace: URL, _ project: Identity<Workspace>, _ host: ExecutionHostProfile, _ purpose: Purpose,
-                         _ drafts: [String: Data]) async throws -> (GitBaseline, [String: Data]) {
+                         _ drafts: [String: Data], moving: Set<String>) async throws -> (GitBaseline, [String: Data]) {
         let task = purpose.waiting
         var attempts = 0
         while true {
@@ -497,7 +502,7 @@ public final class HostSync: ObservableObject {
             let sendable = Set(preview.drafts).subtracting(held)
             let sent = drafts.filter { sendable.contains($0.key) }
             do {
-                return (try await git.capture(preview, preview.untracked.filter { !held.contains($0) }, sent), sent)
+                return (try await git.capture(preview, preview.untracked.filter { moving.contains($0) || !held.contains($0) }, sent), sent)
             } catch {
                 // A file was saved between reading and recording.
                 attempts += 1
@@ -687,13 +692,8 @@ public final class HostSync: ObservableObject {
         guard store[project, host.id].pausesSaves != true else {
             throw GitSnapshot.Failure.refused("Syncing to \(host.name) is paused. Turn off Pause Syncing first.")
         }
-        if !untracked.isEmpty {
-            try update(project, host.id) {
-                $0.allowed.formUnion(untracked)
-                $0.skipped.subtract(untracked)
-            }
-        }
-        let ready = try await ready(for: root, on: host, purpose: .background)
+        // Send these paths once without changing the person's choices for later syncs.
+        let ready = try await ready(for: root, on: host, purpose: .background, drafts: [:], moving: untracked, isWanted: { true })
         defer { ready.connection.close() }
         let conflicts = Set(ready.hostFiles).intersection(files.keys).sorted()
         guard conflicts.isEmpty else {
