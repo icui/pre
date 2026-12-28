@@ -1614,11 +1614,12 @@ struct GitContent: View {
         Divider()
         if hash == model.git?.status.oid {
             Button("Undo Commit") { model.undoHeadCommit(hash) }
-                .disabled(model.git?.operation != nil)
+                .disabled(model.git?.operation != nil || model.isCommittingRemoteChanges)
         }
         Button("Revert to This Commit") { model.revertToCommit(hash, subject: entry.title) }
-            .disabled(hash == model.git?.status.oid || model.git?.operation != nil)
+            .disabled(hash == model.git?.status.oid || model.git?.operation != nil || model.isCommittingRemoteChanges)
         Button("New Branch from Commit…") { model.newBranchFromCommit(hash) }
+            .disabled(model.isCommittingRemoteChanges)
     }
 
     private func workingChanges(_ repo: GitWorkspace) -> some View {

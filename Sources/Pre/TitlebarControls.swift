@@ -86,8 +86,10 @@ private struct TitlebarBranchControl: View {
                         ))
                     }
                 }
+                .disabled(model.isCommittingRemoteChanges)
             }
             Button("New Branch…") { model.newBranch() }
+                .disabled(model.isCommittingRemoteChanges)
             Divider()
             Button("Open Changes") { model.open(repo.changes) }
             if repo.worktrees.count > 1 {

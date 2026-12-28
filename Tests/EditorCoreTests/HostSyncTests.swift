@@ -694,6 +694,26 @@ import Testing
         #expect(try await s.git("rev-parse", "HEAD") == head)
     }
 
+    @Test func remoteChangesRefuseWhenTheBranchChangesDuringRetrieval() async throws {
+        let s = try await Setup(files: ["a.txt": "original\n"])
+        defer { s.end() }
+        s.answer { _ in [] }
+        let path = try await s.run().path
+        try s.write("host\n", "a.txt", at: path)
+        let head = try await s.git("rev-parse", "HEAD")
+        let state = RemoteChangesState()
+        await state.refresh(s.sync, root: s.repo, host: s.host) { [:] }
+
+        // The new branch has the same commit and a clean tree, so only its name differs.
+        s.backend.onNextOpen = { try await s.git("switch", "--quiet", "--create", "feature") }
+        await state.commitAll(s.context(state), message: "From host")
+        #expect(state.failure?.contains("The branch or its latest commit changed") == true)
+        #expect(state.committed == nil && !state.isApplying)
+        #expect(read(s.repo.path + "/a.txt") == "original\n")
+        #expect(try await s.git("symbolic-ref", "--short", "HEAD") == "feature")
+        #expect(try await s.git("rev-parse", "HEAD") == head)
+    }
+
     @Test func remoteChangesCommitsHereAndSyncsBack() async throws {
         let s = try await Setup(files: ["a.txt": "1\n2\n3\n", "gone.txt": "g\n", "other.txt": "o\n"])
         defer { s.end() }

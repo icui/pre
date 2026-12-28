@@ -184,7 +184,8 @@ public final class RemoteChangesState: ObservableObject {
     @Published private(set) var loading: Set<String> = []
     @Published private(set) var expanded: Set<String> = []
     @Published private(set) var isRefreshing = false
-    @Published private(set) var isApplying = false
+    /// True while remote changes are being retrieved and committed.
+    @Published public private(set) var isApplying = false
     @Published private(set) var problem: String?
     /// Why the last retrieve-and-commit didn't finish.
     @Published var failure: String?
@@ -706,7 +707,12 @@ public final class RemoteChangesState: ObservableObject {
                 throw GitSnapshot.Failure.refused("Nothing new to commit.")
             }
             // The user can edit or stage files while the host is sending contents.
-            guard try await service.status().changes.isEmpty else {
+            let now = try await service.status()
+            // A branch switched to meanwhile would get the commit instead.
+            guard now.branch == status.branch, now.oid == status.oid else {
+                throw GitServiceError.refused("The branch or its latest commit changed. Check it and commit again.")
+            }
+            guard now.changes.isEmpty else {
                 throw GitServiceError.refused("Local working changes appeared. Commit local changes or use Retrieve Changes…")
             }
             try review.apply(toApply, latest: review.result, drafts: context.drafts()) { applied[$0] = $1 }

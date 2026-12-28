@@ -164,16 +164,17 @@ struct IPadChangesView: View {
             }
             ContextMenuItem.divider
             if commit.hash == repo.status.oid {
-                ContextMenuItem.button("Undo Commit", systemImage: "arrow.uturn.backward", disabled: repo.operation != nil) {
+                ContextMenuItem.button("Undo Commit", systemImage: "arrow.uturn.backward",
+                                       disabled: repo.operation != nil || model.isCommittingRemoteChanges) {
                     model.undoHeadCommit(commit.hash)
                 }
             }
             ContextMenuItem.button("Revert to This Commit", systemImage: "clock.arrow.circlepath",
-                                   disabled: commit.hash == repo.status.oid || repo.operation != nil) {
+                                   disabled: commit.hash == repo.status.oid || repo.operation != nil || model.isCommittingRemoteChanges) {
                 model.revertToCommit(commit.hash, subject: commit.entry.title)
             }
             ContextMenuItem.button("New Branch from Commit…", systemImage: "arrow.triangle.branch",
-                                   disabled: repo.operation != nil) {
+                                   disabled: repo.operation != nil || model.isCommittingRemoteChanges) {
                 model.newBranchFromCommit(commit.hash)
             }
         }
