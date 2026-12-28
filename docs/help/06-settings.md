@@ -39,7 +39,7 @@ On Mac, select **Workspace** in **Settings → Sidebar**. On iPad, open a projec
 
 Turn on tools such as **Find**, **Settings**, or **Worktrees** (Mac Git workspaces) to pin them before you open them. Turning off an optional tool unpins it. Turning off a default entry hides it until you open it again.
 
-On Mac, drag a row by its name or handle. On iPad, drag the handle on the right. Other rows move aside as you drag. The **Chat** and **Terminal** rows control the launchers. Manage individual sessions and files directly in the sidebar.
+On Mac, drag a row by its name or handle. On iPad, drag the handle on the right. Other rows move aside as you drag. Open chats and terminals follow the position of the **Chat** and **Terminal** rows; the switches on those rows only affect the launchers. Pin or unpin individual files in the sidebar; they can't be sorted here.
 
 Use **Reset** beside a changed entry to restore its default pin, visibility and position. **Restore Default Entries** resets the listed tools and their order for this workspace. Files and sessions you pinned stay pinned.
 

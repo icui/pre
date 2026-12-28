@@ -210,7 +210,8 @@ public struct SidebarPins: Equatable, Sendable {
     }
 
     /// Applies pin/unpin and sort overrides to raw sidebar entries:
-    /// - Persistent entries in custom `order` (if set), followed by any newly persistent entries
+    /// - Persistent entries in custom `order` (if set), with open chats and terminals at their
+    ///   launcher's position, followed by any newly persistent entries
     ///   in default order (`defaultPersistent` then `pinned`).
     /// - Dynamic entries (including unpinned default-persistent entries) in original order.
     public func apply(to entries: [SmartEntry]) -> [SmartEntry] {
@@ -248,6 +249,17 @@ public struct SidebarPins: Equatable, Sendable {
         var placed: Set<SmartEntry.ID> = []
         for id in order {
             if let entry = persistentByID[id], placed.insert(id).inserted {
+                orderedPersistent.append(entry)
+            }
+            // Open chats and terminals sit where their launcher was sorted.
+            let sessionKind: SmartEntry.Kind? = switch id {
+            case SmartEntry.chatLauncherID: .chat
+            case SmartEntry.terminalLauncherID: .terminal
+            default: nil
+            }
+            guard let sessionKind else { continue }
+            for entry in defaultPersistent
+            where entry.kind == sessionKind && !order.contains(entry.id) && placed.insert(entry.id).inserted {
                 orderedPersistent.append(entry)
             }
         }

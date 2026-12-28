@@ -59,6 +59,22 @@ import Testing
         #expect(applied.map(\.id) == [SmartEntry.findID, changes.id, mainFolder.id, fileA.id])
     }
 
+    @Test func openSessionsFollowTheirSortedLauncher() {
+        let defaults = SidebarPins.settingsDefaults(folders: [mainFolder], repository: [changes], tasks: [], extras: [])
+        let chat = SmartEntry(id: "chat:1", kind: .chat, title: "Chat 1", isPersistent: true)
+        let terminal = SmartEntry(id: "terminal:1", kind: .terminal, title: "zsh", isPersistent: true)
+        let entries = [mainFolder, changes, .plan(for: nil), chat, terminal, .configureBuild()]
+        var pins = SidebarPins()
+        func move(_ id: String, before target: String) {
+            pins.reorderPersistent(id, before: target, in: pins.settingsEntries(defaults).map(\.id))
+        }
+        move(SmartEntry.planID, before: changes.id)
+        #expect(pins.apply(to: entries).map(\.id)
+            == [mainFolder.id, SmartEntry.planID, changes.id, chat.id, terminal.id, SmartEntry.configureBuildID])
+        move(SmartEntry.terminalLauncherID, before: mainFolder.id)
+        #expect(pins.apply(to: entries).first?.id == terminal.id)
+    }
+
     @Test func resetOneToolPreservesOtherPinsAndTheirRelativeOrder() {
         let defaults = [mainFolder, changes, SmartEntry.find(), .settings()]
         var pins = SidebarPins(pinned: ["find", "settings"], unpinned: [changes.id],
