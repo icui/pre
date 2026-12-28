@@ -30,6 +30,8 @@ If the repository uses a Git filter whose program isn't installed, such as Git L
 
 **Discard Changes** restores tracked files to their staged contents. Untracked files move to the Trash. If Pre can’t find or create the Trash on that volume, you can still stage untracked files, but you can’t discard them.
 
+If the project has synced copies on hosts, discarding a file or hunk also updates each copy, including edits you brought here with **Move Here** or **Retrieve Changes…**. The confirmation names the hosts. If syncing is paused or a host can’t be reached, its copy updates with the next sync. To keep an edit on the host, use [**Move to** the host](#move-changes-between-here-and-the-host) instead. A file the host changed on its own stays as it is there.
+
 ## Diff layout (Split and Unified)
 
 Diff views — working changes, file comparisons, commits, branch changes, and chat change reviews — support both a GitHub-style **Split** (side-by-side two-column) layout and a single-column **Unified** layout.
@@ -204,6 +206,8 @@ Moving works like staging: **+** brings a file up into your local changes, and *
 
 - **Move Here** (**+** on a remote file) merges the host's version with your local file, which then appears under **Unstaged** or **Untracked**. If both sides changed the same lines, Pre asks before replacing your version. If you save another edit while the prompt is open, Pre stops and keeps your new edit. Choose **Move Here** again to review it. It also asks before copying a file that may hold secrets. **Move All Here** leaves files with conflicts or possible secrets on the host.
 - **Move to** the host (**−** on any unstaged or untracked file) leaves the edit only on the host. Your local file goes back to the last commit, and an untracked file is removed from this device. Moving an untracked file sends it once and keeps your existing sync choice for that path.
+
+After **Move Here**, **Remote** keeps the source host selected for **Move to**, even if another host still has changes. To switch hosts, use the menu in the **Remote** header.
 
 After a move to the host, the host has the only copy of that edit. Removing the synced copy deletes it.
 

@@ -800,8 +800,10 @@ extension WorkspaceWindowModel {
     /// content and untracked files move to the Trash.
     func discard(_ changes: [GitChange]) {
         guard let git, git.canTrashUntracked || GitDiscard.untracked(changes).isEmpty,
-              let prompt = GitDiscard.prompt(for: changes) else { return }
+              GitDiscard.prompt(for: changes) != nil else { return }
         let root = git.root
+        let reach = discardReach(of: changes.map(\.path), untracked: GitDiscard.untracked(changes), root: root)
+        guard let prompt = reach.prompt(for: changes) else { return }
         confirmDestructive(prompt) { [weak self] in
             guard let self else { return }
             Task {
@@ -813,14 +815,25 @@ extension WorkspaceWindowModel {
                 }
                 if !failures.isEmpty { self.gitActionError = failures.joined(separator: "\n") }
                 self.refreshGit()
+                reach.sync(self.hostSync, root: root)
             }
         }
     }
 
+    private func discardReach(of paths: [String], untracked: [String] = [], root: URL) -> RemoteChangesState.DiscardReach {
+        remoteChangesState.discardReach(of: paths, untracked: untracked, root: root,
+                                        chosenHost: runDestinationPreference.host.hostID, sync: hostSync)
+    }
+
     /// Asks, then reverses one unstaged hunk in the file on disk.
     func discardHunk(_ patch: Data, file: String) {
-        confirmDestructive(GitDiscard.hunkPrompt(file: file)) { [weak self] in
-            Task { await self?.runGitWrite { try await $0.discardHunk(patch) } }
+        guard let root = git?.root else { return }
+        let reach = discardReach(of: [file], root: root)
+        confirmDestructive(reach.hunkPrompt(file: file)) { [weak self] in
+            Task {
+                guard let self, await self.runGitWrite({ try await $0.discardHunk(patch) }) != nil else { return }
+                reach.sync(self.hostSync, root: root)
+            }
         }
     }
 

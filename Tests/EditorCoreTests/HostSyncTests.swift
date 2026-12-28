@@ -665,6 +665,22 @@ import Testing
         try await s.waitUntil { readyCount > 0 }
         #expect(state.entries.map(\.path) == ["b.txt"])
         #expect(state.suggestionKey(for: s.repo)?.hostID == hostB.id)
+
+        // Discard reaches B whichever host is shown, and Move to stays with the source.
+        state.pickedHost = nil
+        await state.moveHere(["b.txt"], s.context(state))
+        #expect(state.failure == nil && read(s.repo.path + "/b.txt") == "from-B\n")
+        func reach() -> RemoteChangesState.DiscardReach {
+            state.discardReach(of: ["b.txt"], root: s.repo, chosenHost: hostB.id, sync: sync)
+        }
+        #expect(reach().shown?.id == hostB.id)
+        state.pickedHost = s.host.id
+        #expect(Set(reach().hosts.map(\.id)) == [s.host.id, hostB.id] && reach().shown?.id == s.host.id)
+        let discarded = reach()
+        try await s.context(state).service!.discard(try await changes(s, "b.txt"))
+        discarded.sync(sync, root: s.repo)
+        try await s.waitUntil { self.read(pathB + "/b.txt") == self.read(s.repo.path + "/b.txt") }
+        #expect(read(pathB + "/b.txt") != "from-B\n" && read(pathA + "/a.txt") == "from-A\n")
     }
 
     @Test func remoteChangesProtectStagingDuringRetrieval() async throws {
@@ -835,6 +851,45 @@ import Testing
             #expect(read(s.repo.path + "/gone.txt") == nil && FileManager.default.isExecutableFile(atPath: s.repo.path + "/run.sh"))
         }
         #expect(read(path + "/a.txt") == "mine\n" && s.asked.count == 1)
+    }
+
+    /// Discarding edits moved here takes them off the host too, but not the host's own.
+    @Test func discardingMovedEditsReachesTheHost() async throws {
+        let s = try await Setup(files: ["a.txt": "a\n", "b.txt": "b\n"], saveDebounce: .milliseconds(50))
+        defer { s.end() }
+        s.answer { _ in [] }
+        let path = try await s.run().path
+        try await s.connectSession()
+        try s.write("host\n", "a.txt", at: path)
+        try s.write("host\n", "new.txt", at: path)
+        try s.write("host\n", "b.txt", at: path)
+        _ = try await s.run(.background)
+        let state = RemoteChangesState(), context = s.context(state)
+        await state.refresh(s.sync, root: s.repo, host: s.host) { [:] }
+        await state.moveHere(["a.txt", "new.txt"], context)
+        #expect(state.failure == nil && read(s.repo.path + "/a.txt") == "host\n" && read(s.repo.path + "/new.txt") == "host\n")
+
+        func host(_ paths: [String], untracked: [String] = []) -> UUID? {
+            state.discardReach(of: paths, untracked: untracked, root: s.repo, chosenHost: nil, sync: s.sync).hosts.first?.id
+        }
+        #expect(host(["a.txt"]) == s.host.id && host(["new.txt"], untracked: ["new.txt"]) == s.host.id)
+        #expect(host(["b.txt"]) == nil && host(["never-sent.txt"], untracked: ["never-sent.txt"]) == nil)
+
+        // A refresh without a sync can both add and remove a host-only edit.
+        try s.write("terminal\n", "a.txt", at: path)
+        await state.refresh(s.sync, root: s.repo, host: s.host) { [:] }
+        #expect(host(["a.txt"]) == nil)
+        try s.write("host\n", "a.txt", at: path)
+        await state.refresh(s.sync, root: s.repo, host: s.host) { [:] }
+        #expect(host(["a.txt"]) == s.host.id)
+
+        try await context.service!.discard(try await changes(s, "a.txt"))
+        try FileManager.default.removeItem(at: s.repo.appending(path: "new.txt"))
+        state.discardReach(of: ["a.txt"], root: s.repo, chosenHost: nil, sync: s.sync).sync(s.sync, root: s.repo)
+        for _ in 0..<100 where read(path + "/a.txt") != "a\n" || read(path + "/new.txt") != nil {
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        #expect(read(path + "/a.txt") == "a\n" && read(path + "/new.txt") == nil && read(path + "/b.txt") == "host\n")
     }
 
     /// A move that stops, or a file saved meanwhile, leaves every version somewhere.

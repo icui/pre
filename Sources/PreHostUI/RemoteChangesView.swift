@@ -864,6 +864,9 @@ public final class RemoteChangesState: ObservableObject {
         }
         // A failure partway can leave some files written.
         if !applied.isEmpty {
+            // Moving the last edit clears this host's badge. Keep Move to pointed at the
+            // source until the person chooses another host.
+            pickedHost = target.host.id
             entries.removeAll { applied[$0.path] != nil }
             omitted.removeAll { applied[$0.path] != nil }
             context.onApply()
@@ -934,6 +937,50 @@ public final class RemoteChangesState: ObservableObject {
             context.onApply()
         }
         await finish(context, sync, root: root, host: host, failure: failure)
+    }
+
+    /// Hosts whose synced copies follow a discard here.
+    public struct DiscardReach {
+        public var hosts: [ExecutionHostProfile] = []
+        /// The host shown under Remote, which Move to uses, when it's one of them.
+        public var shown: ExecutionHostProfile?
+
+        public init() {}
+
+        public func prompt(for changes: [GitChange]) -> GitDiscard.Prompt? {
+            GitDiscard.prompt(for: changes, syncedTo: hosts.map(\.name), movable: shown?.name)
+        }
+
+        public func hunkPrompt(file: String) -> GitDiscard.Prompt { GitDiscard.hunkPrompt(file: file, syncedTo: hosts.map(\.name)) }
+
+        @MainActor public func sync(_ sync: HostSync, root: URL) {
+            for host in hosts { sync.noteSaved(in: root, savedPaths: [], on: host) }
+        }
+    }
+
+    /// Every host whose synced copy follows a discard of `paths` here, whichever one is shown. Not one
+    /// that has its own version of every path, which stays, or never got them.
+    public func discardReach(of paths: [String], untracked: [String] = [], root: URL, chosenHost: UUID?, sync: HostSync) -> DiscardReach {
+        var reach = DiscardReach()
+        let synced = sync.hostsWithSyncedFolder(root: root)
+        guard !synced.isEmpty else { return reach }
+        reach.hosts = synced.filter { host in
+            let record = sync.record(root: root, host: host.id)
+            // A terminal can change a file after the last sync. Prefer the refreshed
+            // Remote list, including omitted files, without counting retrieved versions.
+            var own = Set(record.changes?.files.map(\.path) ?? [])
+            if hasCurrentList(sync, root: root, host: host.id) {
+                if !isTruncated { own.removeAll() }
+                own.formUnion(entries.map(\.path))
+                own.formUnion(omitted.map(\.path))
+            }
+            return paths.contains { path in
+                !own.contains(path) && (!untracked.contains(path) || record.choice(for: path) == .allowed)
+            }
+        }
+        let shown = Self.activeHost(in: synced, chosenHost: chosenHost, pickedHost: pickedHost, sync: sync, root: root)
+        reach.shown = reach.hosts.first { $0.id == shown.id }
+        return reach
     }
 
     private static func isMovable(_ change: GitChange) -> Bool {

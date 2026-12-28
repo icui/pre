@@ -11,8 +11,9 @@ import PreSSH
 
 /// Confirmation prompts for destructive Git actions on iPad. Cancel is always the default.
 enum IPadGitConfirmation: Identifiable {
-    case discard([GitChange])
-    case discardHunk(path: String, patch: Data)
+    /// `reach`: the synced copies that follow the discard.
+    case discard([GitChange], reach: RemoteChangesState.DiscardReach)
+    case discardHunk(path: String, patch: Data, reach: RemoteChangesState.DiscardReach)
     case abort(GitOperation)
     case deleteBranch(name: String, force: Bool)
     case takeConflictSide(change: GitChange, choice: GitConflictChoice)
@@ -23,8 +24,8 @@ enum IPadGitConfirmation: Identifiable {
 
     var id: String {
         switch self {
-        case .discard(let changes): "discard:\(changes.map(\.path).joined(separator: ","))"
-        case .discardHunk(let path, _): "discardHunk:\(path)"
+        case .discard(let changes, _): "discard:\(changes.map(\.path).joined(separator: ","))"
+        case .discardHunk(let path, _, _): "discardHunk:\(path)"
         case .abort(let op): "abort:\(op)"
         case .deleteBranch(let name, let force): "deleteBranch:\(name):\(force)"
         case .takeConflictSide(let change, let choice): "takeSide:\(change.path):\(choice == .ours)"
@@ -37,9 +38,9 @@ enum IPadGitConfirmation: Identifiable {
     /// The same wording as the Mac's confirmation sheets.
     private var prompt: GitDiscard.Prompt {
         switch self {
-        case .discard(let changes):
-            GitDiscard.prompt(for: changes) ?? .init(message: "There is nothing to discard.", information: "", confirmTitle: "OK")
-        case .discardHunk(let path, _): GitDiscard.hunkPrompt(file: path)
+        case .discard(let changes, let reach):
+            reach.prompt(for: changes) ?? .init(message: "There is nothing to discard.", information: "", confirmTitle: "OK")
+        case .discardHunk(let path, _, let reach): reach.hunkPrompt(file: path)
         case .abort(let operation): GitPrompts.abort(operation)
         case .deleteBranch(let name, let force): GitPrompts.deleteBranch(name, unmerged: force)
         case .takeConflictSide(let change, let choice):
@@ -697,12 +698,17 @@ extension IPadModel: GitChangesModel {
     }
 
     func requestDiscardHunk(path: String, patch: Data) {
-        gitConfirmation = .discardHunk(path: path, patch: patch)
+        gitConfirmation = .discardHunk(path: path, patch: patch, reach: discardReach(of: [path]))
+    }
+
+    private func discardReach(of paths: [String], untracked: [String] = []) -> RemoteChangesState.DiscardReach {
+        guard let root = git?.root, let hostSync else { return .init() }
+        return remoteChanges.discardReach(of: paths, untracked: untracked, root: root, chosenHost: runHost?.id, sync: hostSync)
     }
 
     func discard(_ changes: [GitChange]) {
         guard !changes.isEmpty else { return }
-        gitConfirmation = .discard(changes)
+        gitConfirmation = .discard(changes, reach: discardReach(of: changes.map(\.path), untracked: GitDiscard.untracked(changes)))
     }
 
     func commit(thenPush: Bool) {
@@ -1069,7 +1075,7 @@ extension IPadModel: GitChangesModel {
     func confirmGitAction(_ confirmation: IPadGitConfirmation) {
         gitConfirmation = nil
         switch confirmation {
-        case .discard(let changes):
+        case .discard(let changes, let reach):
             let tracked = changes.filter { $0.worktree != "?" && !$0.conflicted && $0.worktree != "." }
             let untracked = changes.filter { $0.worktree == "?" }
             let root = git?.root
@@ -1094,9 +1100,14 @@ extension IPadModel: GitChangesModel {
                     refreshContents()
                     refreshGit()
                 }
+                if let root, let hostSync { reach.sync(hostSync, root: root) }
             }
-        case .discardHunk(_, let patch):
-            Task { await runGitWrite({ try await $0.discardHunk(patch) }, reloadFiles: true) }
+        case .discardHunk(_, let patch, let reach):
+            let root = git?.root
+            Task {
+                guard await runGitWrite({ try await $0.discardHunk(patch) }, reloadFiles: true) != nil else { return }
+                if let root, let hostSync { reach.sync(hostSync, root: root) }
+            }
         case .abort:
             Task {
                 guard await runGitWrite({ try await $0.abortOperation() }, reloadFiles: true) != nil else { return }
