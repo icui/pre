@@ -80,7 +80,8 @@ final class IPadModel: ObservableObject {
     /// dynamic entries.
     @Published var recent = RecentFiles() { didSet { saveLayout() } }
     @Published private(set) var settings: ResolvedSettings { didSet { noteChatActivity() } }
-    @Published var showingCommands = false
+    /// Its own object, so opening it doesn't redraw the window while the dropdown animates.
+    let commandPalette = CommandPaletteState()
     let settingsNavigation = AgentSettingsNavigation()
     @Published var isAddingHost = false
     /// Add Host was opened from the run location menu, so this project then runs on the new host.
@@ -1446,7 +1447,7 @@ final class IPadModel: ObservableObject {
         case .splitBelow: split(.bottom)
         case .resetSplitSizes:
             withAnimation(reduceMotion ? nil : Motion.spring) { area.resetAllSplitFractions() }
-        case .unifiedInput: showingCommands = true
+        case .unifiedInput: commandPalette.open()
         case .newChat: newChat()
         case .newTerminalWithOptions: showTerminalOptions()
         case .findInFiles: open(.find())
@@ -1490,7 +1491,7 @@ final class IPadModel: ObservableObject {
     private func restoreLayout(_ id: Identity<Workspace>) {
         isRestoring = true
         defer { isRestoring = false }
-        showingCommands = false
+        commandPalette.isOpen = false
         guard let workspace,
               let stored = Self.readLayout(layoutURL(id), root: FileNode.canonical(workspace.root).path) else {
             area = MainAreaState()

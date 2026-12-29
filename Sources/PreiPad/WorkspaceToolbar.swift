@@ -112,7 +112,7 @@ struct WorkspaceToolbar: ToolbarContent {
         if fit.items.contains(.host) {
             ToolbarItem(placement: .topBarLeading) { RunLocationButton(showsName: fit.named.contains(.host)) }
         }
-        ToolbarItem(placement: .primaryAction) { WorkspaceCommandBar() }
+        ToolbarItem(placement: .primaryAction) { WorkspaceCommandBar(palette: model.commandPalette) }
         centering(fit)
         status(fit)
         actions(fit)

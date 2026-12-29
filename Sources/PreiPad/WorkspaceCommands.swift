@@ -1,18 +1,51 @@
 #if os(iOS)
 import EditorCore
+import GameController
 import PreFiles
 import PreWorkspaceUI
 import SwiftUI
+
+@MainActor
+final class CommandPaletteState: ObservableObject {
+    @Published var isOpen = false
+    private var isOnScreen = false
+    private var reopens = false
+
+    /// iPadOS keeps a popover for over a second after it looks closed and ignores requests to show it again
+    /// until then, so opening it in that time waits for the old one to go.
+    func open() {
+        if isClosing { reopens = true } else { isOpen = true }
+    }
+
+    func appeared() { isOnScreen = true }
+
+    func disappeared() {
+        isOnScreen = false
+        guard reopens else { return }
+        reopens = false
+        // After the popover has reported its own closing, which sets `isOpen` to false.
+        Task { isOpen = true }
+    }
+
+    /// After a tap outside, `isOpen` stays true until the popover has gone.
+    private var isClosing: Bool {
+        guard isOnScreen else { return false }
+        return !isOpen || UIApplication.shared.connectedScenes
+            .compactMap { ($0 as? UIWindowScene)?.keyWindow?.rootViewController?.presentedViewController }
+            .contains { $0.isBeingDismissed }
+    }
+}
 
 /// Toolbar button showing the project title; tapping it or pressing ⌘L opens the command palette. A plain
 /// button in the bar's own glass, because iPadOS turns only those into the popover they open, as with a menu.
 /// The bar's centered item gets neither.
 struct WorkspaceCommandBar: View {
     @EnvironmentObject private var model: IPadModel
+    @ObservedObject var palette: CommandPaletteState
 
     var body: some View {
         Button {
-            model.showingCommands.toggle()
+            palette.open()
         } label: {
             HStack(spacing: 6) {
                 Image(systemName: "magnifyingglass")
@@ -25,10 +58,16 @@ struct WorkspaceCommandBar: View {
                     .truncationMode(.middle)
             }
             .frame(width: WorkspaceToolbarFit(model).commandBarWidth)
+            .frame(maxHeight: .infinity)
+            .contentShape(.rect)
         }
+        // Opens on touch-down, as a system menu does. The button's own action still serves VoiceOver.
+        .simultaneousGesture(DragGesture(minimumDistance: 0).onChanged { _ in
+            if !palette.isOpen { palette.open() }
+        })
         .accessibilityLabel("Command Bar, \(model.projectTitle)")
         .accessibilityHint("Opens search for files and commands.")
-        .popover(isPresented: $model.showingCommands, arrowEdge: .top) {
+        .popover(isPresented: $palette.isOpen, arrowEdge: .top) {
             CommandPalette()
                 .presentationCompactAdaptation(.popover)
         }
@@ -203,10 +242,19 @@ struct CommandPalette: View {
             }
         }
         .frame(minWidth: 280, idealWidth: 540, maxWidth: 540)
-        .onDisappear(perform: runPending)
+        .onDisappear {
+            runPending()
+            model.commandPalette.disappeared()
+        }
         .onAppear {
-            focused = true
-            Task { @MainActor in focused = true }
+            model.commandPalette.appeared()
+            // Bringing up the on-screen keyboard makes the opening animation hitch, so it follows. With a
+            // hardware keyboard the field takes keys at once.
+            if GCKeyboard.coalesced != nil { focused = true }
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(350))
+                focused = true
+            }
             if let root = model.workspace?.root { model.loadFolder(root) }
         }
         .accessibilityElement(children: .contain)
@@ -261,17 +309,25 @@ struct CommandPalette: View {
     }
 
     private func choose(_ result: Result) {
+        pending = result
+        if mayPresent(result) {
+            // A sheet or an alert is lost while the palette is still closing (over a second), so it closes at once.
+            var transaction = Transaction()
+            transaction.disablesAnimations = true
+            withTransaction(transaction) { dismiss() }
+        } else {
+            dismiss()
+            runPending()
+        }
+    }
+
+    /// Whether choosing it can show a sheet or an alert, rather than only change the panes.
+    private func mayPresent(_ result: Result) -> Bool {
         switch result {
-        case .entry(let entry) where entry.id != SmartEntry.terminalLauncherID:
-            dismiss()
-            model.open(entry)
-        case .project(let project):
-            dismiss()
-            model.openProject(project.id)
-        case .entry, .command, .task:
-            // These can show a sheet or an alert, which can't open while the palette is still closing.
-            pending = result
-            dismiss()
+        case .entry(let entry): entry.id == SmartEntry.terminalLauncherID
+        case .command(let command):
+            command == .save || command == .newTerminalWithOptions || PlanModel.menuGroups.joined().contains(command)
+        case .task, .project: true
         }
     }
 
@@ -280,13 +336,14 @@ struct CommandPalette: View {
         case .entry(let entry): model.open(entry)
         case .command(let command): model.perform(command)
         case .task(let task): model.runTask(task)
-        case .project, nil: break
+        case .project(let project): model.openProject(project.id)
+        case nil: break
         }
         pending = nil
     }
 
     private func dismiss() {
-        model.showingCommands = false
+        model.commandPalette.isOpen = false
     }
 }
 #endif

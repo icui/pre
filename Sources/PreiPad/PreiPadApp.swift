@@ -351,7 +351,11 @@ enum LayoutFixture {
             return
         }
         if fixture == "palette" {
-            model.showingCommands = true
+            // A popover can't open before its toolbar button is on screen.
+            Task {
+                try? await Task.sleep(for: .seconds(1))
+                model.commandPalette.open()
+            }
             return
         }
         model.perform(.userGuide)
