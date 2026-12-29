@@ -389,7 +389,7 @@ enum RemoteBuildProbe {
             }
             model.hostSync?.review?.finish(true)
         case "decline": model.hostSync?.review?.finish(false)
-        case "new_worktree": if let host = model.runHost { model.newHostWorktree(on: host) }
+        case "new_worktree": if let host = model.runHost { model.newHostWorktree(on: host, asksForName: false) }
         case "choose":
             guard let host = model.runHost, let root = model.git?.root else { return }
             let worktree = words.count > 1 ? model.hostSync?.worktrees(root: root, host: host.id).first { $0.branch?.name == words[1] } : nil

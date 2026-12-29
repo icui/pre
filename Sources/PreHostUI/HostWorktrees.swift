@@ -7,6 +7,7 @@ import PreHostClient
 @MainActor
 public final class HostWorktreeQuestion: Identifiable {
     public enum Kind: Equatable {
+        case name
         case delete, discard, clean, removeIdle
         case commitFirst, switchBranch, updateBranch, conflicts, merge, cancelMerge
 
@@ -14,7 +15,7 @@ public final class HostWorktreeQuestion: Identifiable {
         var isDestructive: Bool {
             switch self {
             case .delete, .discard, .clean, .removeIdle, .updateBranch, .cancelMerge: true
-            case .commitFirst, .switchBranch, .conflicts, .merge: false
+            case .name, .commitFirst, .switchBranch, .conflicts, .merge: false
             }
         }
     }
@@ -59,6 +60,9 @@ extension HostSync {
         /// Uncommitted edits here that aren't in it, in words.
         public let notice: String?
     }
+
+    /// Why the name typed for a worktree can't be used. Nothing was sent.
+    private struct NameProblem: Error { let message: String }
 
     // MARK: What there is
 
@@ -112,14 +116,20 @@ extension HostSync {
 
     /// Make a worktree on `host` at the commit checked out here, on a new branch. Asks first when nothing
     /// of this workspace may be sent there yet. That answer covers commits only: until the synced copy is
-    /// approved too, saves and syncs send nothing. `hasUnsavedEdits` is about open files.
-    public func createWorktree(for workspace: URL, on host: ExecutionHostProfile, hasUnsavedEdits: Bool) async throws -> NewWorktree {
+    /// approved too, saves and syncs send nothing. `hasUnsavedEdits` is about open files. Without a `name`
+    /// Pre picks one.
+    public func createWorktree(for workspace: URL, on host: ExecutionHostProfile, name: String? = nil, hasUnsavedEdits: Bool) async throws -> NewWorktree {
         lastAnswer = .now
         return try await inTurn { [self] in
             defer { activity[host.id] = nil }
             activity[host.id] = "Reading commits…"
             let preview = try await git.commitPreview(workspace)
             let project = try HostProjectIDs.identity(for: preview.root, in: projectsURL)
+            if let name {
+                // A worktree without commits has no branch here yet.
+                let taken = preview.branches.union((record(project, host.id).worktrees ?? []).compactMap { $0.branch?.name })
+                if let problem = HostWorktreeNames.problem(with: name, taken: taken) { throw NameProblem(message: problem) }
+            }
             if !record(project, host.id).sendsCommits {
                 let (folder, _) = try await place(.approveCommits(preview), root: preview.root, project, host, task: nil)
                 try update(project, host.id) { $0.commitsFolder = folder }
@@ -138,7 +148,7 @@ extension HostSync {
                 throw HostConnectionError.failure(.folderUnavailable(message: message))
             }
             let made = try await connection.createWorktree(host: host.id, at: preview.head,
-                                                           names: HostWorktreeNames.candidates(avoiding: preview.branches), baseBranch: preview.branch)
+                                                           names: name.map { [$0] } ?? HostWorktreeNames.candidates(avoiding: preview.branches), baseBranch: preview.branch)
             try await list(project, host, over: connection)
             let edits = preview.hasUncommittedEdits || hasUnsavedEdits
             return NewWorktree(worktree: ChosenWorktree(id: Self.id(made.worktree), branch: made.branch.name),
@@ -147,14 +157,43 @@ extension HostSync {
     }
 
     /// New Worktree in the location menu. `choose` gets what was made; then this says what stayed behind.
-    public func newWorktree(for workspace: URL, on host: ExecutionHostProfile, hasUnsavedEdits: Bool, choose: (ChosenWorktree) -> Void) async {
-        do {
-            let made = try await createWorktree(for: workspace, on: host, hasUnsavedEdits: hasUnsavedEdits)
-            choose(made.worktree)
-            if let notice = made.notice { await tell("Uncommitted Edits Left Out", notice) }
-        } catch {
-            if !Self.isDeclined(error) { await tell("Couldn’t Create a Worktree on \(host.name)", error.localizedDescription) }
+    /// With `asksForName`, asks for the branch's name first, and again while it can't be used.
+    public func newWorktree(for workspace: URL, on host: ExecutionHostProfile, asksForName: Bool, hasUnsavedEdits: Bool,
+                            choose: (ChosenWorktree) -> Void) async {
+        lastAnswer = .now
+        worktreeName = ""
+        var message = "This is also the name of its branch."
+        while true {
+            var name: String?
+            if asksForName {
+                guard let typed = await askName(message, on: host) else { return }
+                name = typed
+            }
+            do {
+                let made = try await createWorktree(for: workspace, on: host, name: name, hasUnsavedEdits: hasUnsavedEdits)
+                choose(made.worktree)
+                if let notice = made.notice { await tell("Uncommitted Edits Left Out", notice) }
+            } catch let problem as NameProblem {
+                message = problem.message
+                continue
+            } catch {
+                if !Self.isDeclined(error) { await tell("Couldn’t Create a Worktree on \(host.name)", error.localizedDescription) }
+            }
+            return
         }
+    }
+
+    /// The name typed for a new worktree, or nil when cancelled.
+    private func askName(_ message: String, on host: ExecutionHostProfile) async -> String? {
+        await afterAnswer()
+        let answer = await withCheckedContinuation { continuation in
+            worktreeNaming = HostWorktreeQuestion(.name, host: host, title: "New Worktree on \(host.name)", message: message, button: "Create") {
+                continuation.resume(returning: $0)
+            }
+        }
+        lastAnswer = .now
+        worktreeNaming = nil
+        return answer == .declined ? nil : worktreeName.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     /// The worktree this workspace's runs used is gone, so they go to the synced copy now.

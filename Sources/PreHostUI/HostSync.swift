@@ -185,6 +185,9 @@ public final class HostSync: ObservableObject {
     @Published public var removalProblem: String?
     /// A worktree the person was asked about deleting or cleaning.
     @Published public var worktreeQuestion: HostWorktreeQuestion?
+    /// New Worktree with Name, and what's typed there.
+    @Published var worktreeNaming: HostWorktreeQuestion?
+    @Published var worktreeName = ""
     /// Something to know after a worktree was made or deleted.
     @Published public var worktreeNotice: (title: String, message: String)?
     /// Worktrees no longer on a host, whoever deleted them. The window drops one it chose.

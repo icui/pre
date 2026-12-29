@@ -51,10 +51,10 @@ extension WorkspaceWindowModel {
     }
 
     /// New Worktree under Run On: runs go there from now on.
-    func newHostWorktree(on host: ExecutionHostProfile) {
+    func newHostWorktree(on host: ExecutionHostProfile, asksForName: Bool) {
         guard let mainFolder else { return }
         let hasUnsavedEdits = !unsavedDrafts(in: git?.root ?? mainFolder).isEmpty
-        Task { await hostSync.newWorktree(for: mainFolder, on: host, hasUnsavedEdits: hasUnsavedEdits) { chooseRunHost(host, worktree: $0) } }
+        Task { await hostSync.newWorktree(for: mainFolder, on: host, asksForName: asksForName, hasUnsavedEdits: hasUnsavedEdits) { chooseRunHost(host, worktree: $0) } }
     }
 
     /// Runs go to the synced copy once the worktree they used is gone.
@@ -326,7 +326,7 @@ struct MacRunLocationMenu: View {
             RunLocationMenu(hosts: hosts, sync: window.hostSync, root: root, chosen: hosts.list.hosts.first { $0.id == host.hostID },
                             worktree: place.worktree, worktreeProblem: GitTransfer.worktreeProblem(window.git?.status), problem: window.runHostProblem(host), isHeaded: isHeaded, actions: .init(
                 choose: { window.chooseRunHost($0, worktree: $1) },
-                newWorktree: { window.newHostWorktree(on: $0) },
+                newWorktree: { window.newHostWorktree(on: $0, asksForName: $1) },
                 syncNow: { window.syncNow(on: $0, showingChanges: $1) },
                 reviewFiles: { window.reviewFilesNotSent(to: $0) },
                 addHost: { window.isAddingRunHost = true },

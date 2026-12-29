@@ -9,14 +9,14 @@ public struct RunLocationMenu: View {
     public struct Actions {
         /// nil is this device (`HostsModel.localTarget`); without a worktree, the host's synced copy.
         let choose: (ExecutionHostProfile?, ChosenWorktree?) -> Void
-        let newWorktree: (ExecutionHostProfile) -> Void
+        let newWorktree: (ExecutionHostProfile, _ asksForName: Bool) -> Void
         let syncNow: (ExecutionHostProfile, _ showingChanges: Bool) -> Void
         let reviewFiles: (ExecutionHostProfile) -> Void
         let addHost: () -> Void
         let manageHosts: () -> Void
 
         public init(choose: @escaping (ExecutionHostProfile?, ChosenWorktree?) -> Void,
-                    newWorktree: @escaping (ExecutionHostProfile) -> Void, syncNow: @escaping (ExecutionHostProfile, Bool) -> Void,
+                    newWorktree: @escaping (ExecutionHostProfile, Bool) -> Void, syncNow: @escaping (ExecutionHostProfile, Bool) -> Void,
                     reviewFiles: @escaping (ExecutionHostProfile) -> Void, addHost: @escaping () -> Void, manageHosts: @escaping () -> Void) {
             self.choose = choose
             self.newWorktree = newWorktree
@@ -78,7 +78,7 @@ public struct RunLocationMenu: View {
         }
         if let chosen {
             Section {
-                Button { actions.newWorktree(chosen) } label: {
+                Button { actions.newWorktree(chosen, false) } label: {
                     Text("New Worktree")
                     if let worktreeProblem { Text(worktreeProblem) }
                     Image(systemName: "plus.square.on.square")
@@ -86,16 +86,17 @@ public struct RunLocationMenu: View {
                 .disabled(worktreeProblem != nil || sync.activity[chosen.id] != nil)
                 let worktrees = sync.worktrees(root: root, host: chosen.id)
                 let hasIdle = sync.hasIdleFolders(root: root, host: chosen.id)
-                if !worktrees.isEmpty || hasIdle {
-                    Menu("Worktrees", systemImage: "arrow.triangle.branch") {
-                        ForEach(worktrees) { status in
-                            Menu(status.branch?.name ?? status.label) { HostWorktreeActions(sync: sync, root: root, host: chosen, status: status) }
-                        }
-                        if hasIdle {
-                            if !worktrees.isEmpty { Divider() }
-                            Button("Remove Idle Folders…", role: .destructive) { Task { await sync.removeIdleFolders(root: root, on: chosen) } }
-                                .disabled(sync.activity[chosen.id] != nil)
-                        }
+                Menu("Worktrees", systemImage: "arrow.triangle.branch") {
+                    Button("New Worktree with Name…") { actions.newWorktree(chosen, true) }
+                        .disabled(worktreeProblem != nil || sync.activity[chosen.id] != nil)
+                    if !worktrees.isEmpty { Divider() }
+                    ForEach(worktrees) { status in
+                        Menu(status.branch?.name ?? status.label) { HostWorktreeActions(sync: sync, root: root, host: chosen, status: status) }
+                    }
+                    if hasIdle {
+                        Divider()
+                        Button("Remove Idle Folders…", role: .destructive) { Task { await sync.removeIdleFolders(root: root, on: chosen) } }
+                            .disabled(sync.activity[chosen.id] != nil)
                     }
                 }
                 Menu {

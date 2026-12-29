@@ -111,7 +111,7 @@ The location button in the title bar names where this workspace's tasks, termina
 The same menu has:
 
 - **Retrieve Changed Files**, when the last sync found files changed on one of your hosts. Local tasks don't include those files until you retrieve them, and Pre doesn't check for newer changes until the next sync.
-- **New Worktree**, which makes a worktree on the chosen host and switches to it, and **Worktrees**, to clean or delete the chosen host's worktrees.
+- **New Worktree**, which makes a worktree on the chosen host and switches to it, and **Worktrees**, to make one with a name you choose, or clean or delete the chosen host's worktrees.
 - **Synced Copy**: when the chosen host's copy was last updated, **Update Synced Copy**, files that weren't sent, and moving or [removing the synced copy](10-execution-hosts.md#remove-the-synced-copy).
 - **Add Host…** (when no hosts are set up yet), which adds a host and chooses it for this workspace, or **Manage Hosts…**, which opens **Settings → Hosts**.
 
@@ -153,7 +153,7 @@ Right-click (or Control-click) on Mac—or touch and hold / secondary-click on i
 The location button, beside **⋯** in the toolbar, sets the host this project’s tasks, terminals and new chats run on. It says **Choose Host** (only an icon when space is tight) until you choose one. Tap it, then tap a host. After that it’s an icon, and its menu marks the chosen host. A small ↑ on the icon means a sync is taking more than a moment; **Synced Copy** in the menu shows the current step. With a [worktree](10-execution-hosts.md#worktrees-on-a-host) chosen, it shows the host and branch, such as **nuc · quiet-harbor**. Each project remembers its own host on this iPad. Running tasks and open terminals stay where they started. If you remove the chosen host, the button says **Choose Host** again, and nothing runs until you do.
 
 - **Retrieve Changed Files** appears when the last sync found files changed on one of your hosts, even one you haven’t chosen. The button shows a dot when sync is paused on a host.
-- **New Worktree** makes a worktree on the chosen host and switches to it. **Worktrees** cleans or deletes its worktrees.
+- **New Worktree** makes a worktree on the chosen host and switches to it. **Worktrees** makes one with a name you choose, or cleans or deletes its worktrees.
 - **Synced Copy** has **Update Synced Copy**, files not sent, **Pause Syncing** (to stop sending saves until you turn it off), and moving or removing the [synced copy](10-execution-hosts.md#the-synced-copy).
 - **Add Host…** (when no hosts are set up yet) adds a host, chooses it for this project and opens **Settings → Hosts**, where you trust its key. Otherwise **Manage Hosts…** opens **Settings → Hosts** directly.
 

@@ -49,6 +49,8 @@ A worktree is a separate folder on the host with its own branch. Use one to let 
 
 Click the location button, choose the host if needed, and choose **New Worktree**. Pre makes a worktree on a new branch with a short name, starting at your latest commit, and switches **Run On** to it. New tasks, terminals and chats run there, and the button shows the host and branch, such as **nuc · quiet-harbor**. Work you already started stays where it is.
 
+To name it yourself, choose **Worktrees › New Worktree with Name…** instead. If the name can't be used, Pre says why and asks again.
+
 - **Only commits are sent**: your branch's latest commit and its history. Uncommitted edits stay here, and Pre says so when you have any. Later saves and commits here don't reach the worktree either.
 - **On a host this workspace hasn't used**, Pre asks to send its commits and where to keep its folders. This doesn't approve the synced copy, which still asks on first use.
 - The item is dimmed, with the reason, when there's no commit or no branch is checked out.

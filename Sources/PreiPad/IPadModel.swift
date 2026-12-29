@@ -235,11 +235,11 @@ final class IPadModel: ObservableObject {
     }
 
     /// New Worktree under Run On: runs go there from now on.
-    func newHostWorktree(on host: ExecutionHostProfile) {
+    func newHostWorktree(on host: ExecutionHostProfile, asksForName: Bool) {
         guard let project = selectedProject, let root = workspace?.root, let hostSync else { return }
         let hasUnsavedEdits = !unsavedDrafts(in: git?.root ?? root).isEmpty
         Task {
-            await hostSync.newWorktree(for: root, on: host, hasUnsavedEdits: hasUnsavedEdits) {
+            await hostSync.newWorktree(for: root, on: host, asksForName: asksForName, hasUnsavedEdits: hasUnsavedEdits) {
                 // Another project may have been opened meanwhile; its choice stays.
                 if selectedProject == project { chooseRunHost(host.id, worktree: $0) }
             }

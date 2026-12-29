@@ -14,7 +14,7 @@ struct IPadRunLocationMenu: View {
             RunLocationMenu(hosts: hosts, sync: sync, root: root, chosen: model.runHost, worktree: model.runWorktree,
                             worktreeProblem: GitTransfer.worktreeProblem(model.git?.status), isHeaded: isHeaded, actions: .init(
                 choose: { if let host = $0 { model.chooseRunHost(host.id, worktree: $1) } },
-                newWorktree: { model.newHostWorktree(on: $0) },
+                newWorktree: { model.newHostWorktree(on: $0, asksForName: $1) },
                 syncNow: { model.syncNow(on: $0, showingChanges: $1) },
                 reviewFiles: { model.reviewFilesNotSent(to: $0) },
                 addHost: { model.addRunHost() },

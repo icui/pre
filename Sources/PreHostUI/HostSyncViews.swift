@@ -75,6 +75,19 @@ private struct HostSyncReviewPresenter: ViewModifier {
             }
             .background {
                 Color.clear
+                    .alert(sync.worktreeNaming?.title ?? "", isPresented: Binding(get: { sync.worktreeNaming != nil }, set: { if !$0 { sync.worktreeNaming?.finish(false) } }),
+                           presenting: sync.worktreeNaming) { question in
+                        TextField("Branch name", text: $sync.worktreeName)
+                            .autocorrectionDisabled()
+                            #if os(iOS)
+                            .textInputAutocapitalization(.never)
+                            #endif
+                        Button(question.button) { question.finish(.accepted) }.keyboardShortcut(.defaultAction)
+                        Button("Cancel", role: .cancel) { question.finish(.declined) }
+                    } message: { Text($0.message) }
+            }
+            .background {
+                Color.clear
                     .alert("Couldn’t Change the Worktree", isPresented: Binding(get: { sync.worktreeProblem != nil }, set: { if !$0 { sync.worktreeProblem = nil } })) {
                         Button("OK") {}
                     } message: { Text(sync.worktreeProblem ?? "") }

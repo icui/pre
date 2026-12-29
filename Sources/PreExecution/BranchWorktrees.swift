@@ -67,7 +67,10 @@ extension ManagedWorktrees {
             let valid = await git.succeeds(["check-ref-format", "--branch", name], in: checkout)
             if valid, !(await exists(name)) { free = name }
         }
-        guard let free else { throw ManagedWorktreeError.refused("Pre couldn’t find a free branch name. Try again.") }
+        guard let free else {
+            throw ManagedWorktreeError.refused(names.count == 1 ? "The host can’t make a branch named “\(names[0])”. It may already have one. Try another name."
+                                               : "Pre couldn’t find a free branch name. Try again.")
+        }
         let branch = WorktreeBranch(name: free, base: commit, baseBranch: baseBranch)
         let tree = try await git.text(["rev-parse", "--verify", commit.value + "^{tree}"], in: checkout)
         let baseline = try await GitBaselines.commit(index: tree, working: tree, head: commit, branch: free, in: checkout, git: git)
