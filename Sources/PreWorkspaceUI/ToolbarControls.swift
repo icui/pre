@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Colors of the flat toolbar buttons and segmented capsules both apps share.
-private enum ToolbarColors {
+enum ToolbarColors {
     static let track = adaptive(dark: .black.opacity(0.22), light: .black.opacity(0.06))
     static let trackBorder = adaptive(dark: .white.opacity(0.08), light: .black.opacity(0.08))
     static let thumbBorder = adaptive(dark: .white.opacity(0.14), light: .black.opacity(0.08))

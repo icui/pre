@@ -27,7 +27,6 @@ private struct IPadSettingsContent: View {
     @State private var namePrompt: HostProfileNamePrompt?
     @State private var profileName = ""
 
-    private static let toolbarKeywords = ["toolbar", "location button", "execution", "run task"]
     private static let hostsKeywords = ["host", "hosts", "ssh", "execution", "server", "remote", "public key", "fingerprint"]
     private static let gitKeywords = ["git", "author", "name", "email", "credentials", "token", "password", "ssh key"]
     private static let profileKeywords = ["profile", "account", "work", "sign in", "config", "claude_config_dir", "codex_home"]
@@ -41,7 +40,7 @@ private struct IPadSettingsContent: View {
             SettingKey.terminalHistoryLimit.rawValue
         ]
         return [
-            SettingsCategory(.general, settings: settings(generalKeys), keywords: Self.toolbarKeywords),
+            SettingsCategory(.general, settings: settings(generalKeys)),
             SettingsCategory(.sidebar, settings: settings(SidebarSettingsSections.keys()),
                              keywords: model.workspace == nil ? [] : PinnedEntriesSection.keywords),
             SettingsCategory(.editor, settings: settings(DiffSettingsSection.keys)),
@@ -114,18 +113,6 @@ private struct IPadSettingsContent: View {
             if context.matches(.terminalHistoryLimit) {
                 Section("Terminal") {
                     SettingNumberRow(.terminalHistoryLimit, unit: ("terminal", "terminals"), context: context)
-                }
-            }
-            if context.query.matches(keywords: Self.toolbarKeywords) {
-                Section("Toolbar") {
-                    Toggle("Show Run Task Button", isOn: Binding(
-                        get: { model.showsToolbarItem(.runTask) },
-                        set: { model.setToolbarItem(.runTask, visible: $0) }
-                    ))
-                    Toggle("Show Execution Host Button", isOn: Binding(
-                        get: { model.showsToolbarItem(.host) },
-                        set: { model.setToolbarItem(.host, visible: $0) }
-                    ))
                 }
             }
         case .sidebar:

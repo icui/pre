@@ -4,11 +4,6 @@ import PreHostUI
 import PreWorkspaceUI
 import SwiftUI
 
-/// View-local popover state for title bar controls (SwiftUI `@State` is unavailable with CLT).
-final class TitlebarPopoverState: ObservableObject {
-    @Published var isOpen = false
-}
-
 /// Measured widths of the leading and trailing title bar control clusters so `UnifiedInputBox`
 /// stays centered when room permits and clamps cleanly without overlapping in narrow windows.
 final class TitlebarMetrics: ObservableObject {
@@ -39,10 +34,10 @@ struct TitlebarLeadingControls: View {
     private func controls(branch: Bool = true, pullRequest: Bool = true, hostName: Bool = true) -> some View {
         HStack(spacing: 4) {
             if branch, model.showsTitlebarItem(.branch), let repo = model.git {
-                TitlebarBranchControl(model: model, repo: repo)
+                MacBranchControl(model: model, repo: repo)
             }
             if model.showsTitlebarItem(.host), let root = model.git?.root ?? model.mainFolder {
-                TitlebarRunLocationControl(model: model, root: root, showsName: hostName, sync: model.hostSync)
+                MacRunLocationControl(model: model, root: root, showsName: hostName)
             }
             if pullRequest, model.showsTitlebarItem(.pullRequest), model.git != nil,
                let pr = model.gitHub.pullRequest, pr.state == .open {
@@ -53,137 +48,41 @@ struct TitlebarLeadingControls: View {
     }
 }
 
-private struct TitlebarBranchControl: View {
+private struct MacBranchControl: View {
     @ObservedObject var model: WorkspaceWindowModel
     let repo: GitWorkspace
     @Environment(\.openWindow) private var openWindow
 
-    private var labelText: String {
-        if repo.status.branch == "(detached)" {
-            let short = String(repo.status.oid.prefix(7))
-            return short.isEmpty ? "detached" : "detached · \(short)"
-        }
-        return repo.status.branch
-    }
-
-    private var isLinkedWorktree: Bool { repo.mainCheckout != nil }
-
     var body: some View {
-        Menu {
-            if let mainCheckout = repo.mainCheckout {
-                let name = mainCheckout.branch ?? URL(fileURLWithPath: mainCheckout.path).lastPathComponent
-                Button("Open Main Checkout (\(name))") {
-                    model.openWorktree(mainCheckout, openWindow: openWindow)
-                }
-                Divider()
-            }
-            if !repo.branches.isEmpty {
-                Section("Branches") {
-                    ForEach(repo.branches, id: \.self) { name in
-                        Toggle(name, isOn: Binding(
-                            get: { name == repo.status.branch },
-                            set: { _ in model.switchBranch(name) }
-                        ))
-                    }
-                }
-                .disabled(model.isCommittingRemoteChanges)
-            }
-            Button("New Branch…") { model.newBranch() }
-                .disabled(model.isCommittingRemoteChanges)
-            Divider()
-            Button("Open Changes") { model.open(repo.changes) }
-            if repo.worktrees.count > 1 {
-                Menu("Worktrees") {
-                    ForEach(repo.worktrees) { worktree in
-                        let folder = URL(fileURLWithPath: worktree.path).lastPathComponent
-                        let title = worktree.branch.map { "\($0) · \(folder)" } ?? folder
-                        Toggle(title, isOn: Binding(
-                            get: { worktree.id == repo.currentWorktree?.id },
-                            set: { _ in model.openWorktree(worktree, openWindow: openWindow) }
-                        ))
-                    }
-                    Divider()
-                    Button("Manage Worktrees…") { model.open(repo.worktreesEntry) }
-                }
-            } else {
-                Button("Worktrees…") { model.open(repo.worktreesEntry) }
-            }
-        } label: {
-            HStack(spacing: 4) {
-                Image(systemName: isLinkedWorktree ? "square.stack.3d.up" : "arrow.triangle.branch")
-                    .font(.system(size: 11, weight: .medium))
-                Text(labelText)
-                    .font(.system(size: 12, weight: .medium))
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .frame(maxWidth: 140, alignment: .leading)
-            }
-        }
-        .menuStyle(.button)
-        .menuIndicator(.hidden)
-        .buttonStyle(FlatToolbarButtonStyle(flexibleWidth: true, elevatesWhenPressed: true))
-        .fixedSize()
-        .help(isLinkedWorktree ? "Worktree branch: \(labelText). Click to switch branch or worktree." : "Current branch: \(labelText). Click to switch branch or worktree.")
-        .accessibilityLabel("Branch \(labelText)")
-        .accessibilityIdentifier("PreTitlebarBranchButton")
+        TitlebarBranchControl(repo: repo, isLocked: model.isCommittingRemoteChanges,
+                              worktrees: .init(open: { model.openWorktree($0, openWindow: openWindow) },
+                                               manage: { model.open(repo.worktreesEntry) }),
+                              switchBranch: { model.switchBranch($0) },
+                              newBranch: { model.newBranch() },
+                              openChanges: { model.open(repo.changes) })
     }
 }
 
-/// Run on: where this workspace's tasks, terminals and new chats run. A dot marks sync paused on any of its hosts.
-/// It doesn't say whether the host is reachable: no connection is held per workspace.
-private struct TitlebarRunLocationControl: View {
+private struct MacRunLocationControl: View {
     @ObservedObject var model: WorkspaceWindowModel
     let root: URL
     let showsName: Bool
-    @ObservedObject var sync: HostSync
     /// Observed for removed hosts and their current names.
     @ObservedObject private var hosts = ExecutionHostsModel.shared
 
-    init(model: WorkspaceWindowModel, root: URL, showsName: Bool, sync: HostSync) {
+    init(model: WorkspaceWindowModel, root: URL, showsName: Bool) {
         self.model = model
         self.root = root
         self.showsName = showsName
-        self.sync = sync
     }
 
     var body: some View {
         let host = model.runDestinationPreference.host
-        let name = hosts.list.hosts.first { $0.id == host.hostID }?.name ?? host.displayName
-        let problem = model.runHostProblem(host)
-        let notice = sync.toolbarNotice(root: root)
-        Menu {
+        RunLocationControl(sync: model.hostSync, root: root,
+                           name: hosts.list.hosts.first { $0.id == host.hostID }?.name ?? host.displayName,
+                           isLocal: host == .thisMac, problem: model.runHostProblem(host), showsName: showsName) {
             MacRunLocationMenu(window: model)
-        } label: {
-            HStack(spacing: 4) {
-                if !sync.activity.isEmpty {
-                    ProgressView().controlSize(.mini)
-                } else {
-                    Image(systemName: problem != nil ? "exclamationmark.triangle" : host == .thisMac ? "desktopcomputer" : "server.rack")
-                        .font(.system(size: 11, weight: .medium))
-                        .overlay(alignment: .topTrailing) {
-                            if notice != nil { Circle().fill(.orange).frame(width: 6, height: 6).offset(x: 3, y: -3) }
-                        }
-                }
-                if showsName {
-                    Text(name)
-                        .font(.system(size: 12, weight: .medium))
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .frame(maxWidth: 120, alignment: .leading)
-                }
-            }
-            // `.primary` keeps the button style's own color.
-            .foregroundStyle(problem != nil ? AnyShapeStyle(.orange) : host == .thisMac ? AnyShapeStyle(.primary) : AnyShapeStyle(Color.accentColor))
         }
-        .menuStyle(.button)
-        .menuIndicator(.hidden)
-        .buttonStyle(FlatToolbarButtonStyle(flexibleWidth: true, elevatesWhenPressed: true))
-        .fixedSize()
-        .help(problem ?? "Tasks, terminals and new chats run on \(name)."
-              + (notice.map { " " + $0 } ?? ""))
-        .accessibilityLabel("Run On \(name)")
-        .accessibilityValue(notice ?? "")
-        .accessibilityIdentifier("PreRunLocationButton")
     }
 }
 
@@ -367,473 +266,40 @@ struct TitlebarTrailingControls: View {
     var body: some View {
         HStack(spacing: 2) {
             if model.showsTitlebarItem(.activity) {
-                TitlebarActivityControl(model: model)
+                TitlebarActivityControl(items: WindowActivityItem.items(
+                    chats: model.chats.sessions, runningTasks: model.runningTaskRuns,
+                    backgroundTasks: { model.backgroundTasks($0).count }
+                )) { model.open($0.entry, unhide: $0.kind != .runningTask) }
             }
-            if model.showsTitlebarItem(.problems), model.problemCount > 0 {
-                TitlebarProblemsControl(model: model)
+            if model.showsTitlebarItem(.problems) {
+                TitlebarProblemsControl(errors: model.problems.errorCount + model.configurationProblems.count,
+                                        warnings: model.problems.warningCount, total: model.problemCount) { model.showProblems() }
             }
             if model.showsTitlebarItem(.runTask) {
-                TitlebarRunTaskControl(model: model)
+                let tasks = model.tasksCatalog.workspaceAndDetected
+                TitlebarRunTaskControl(
+                    tasks: tasks, selected: tasks.first { $0.label == model.selectedTitlebarTaskLabel } ?? tasks.first,
+                    running: model.runningTaskRuns,
+                    runTitle: { model.runDestinationPreference.host.title("Run \($0.label)") },
+                    run: {
+                        model.selectedTitlebarTaskLabel = $0.label
+                        model.runTask($0, preserveHidden: true)
+                    },
+                    stop: { model.stopTaskRun($0.id) },
+                    select: { model.selectedTitlebarTaskLabel = $0.label },
+                    configure: { model.showTasksEditor() })
             }
-            if model.showsTitlebarItem(.newChat) {
-                Button {
-                    model.newChat()
-                } label: {
-                    Image(systemName: "bubble.left.and.text.bubble.right")
-                        .font(.system(size: 13.5, weight: .regular))
-                }
-                .buttonStyle(FlatToolbarButtonStyle())
-                .help("New Chat")
-                .accessibilityLabel("New Chat")
-                .accessibilityIdentifier("PreTitlebarNewChatButton")
-            }
-            if model.showsTitlebarItem(.newTerminal) {
-                Button {
-                    model.newTerminal()
-                } label: {
-                    Image(systemName: "terminal")
-                        .font(.system(size: 13.5, weight: .regular))
-                }
-                .buttonStyle(FlatToolbarButtonStyle())
-                .help("New Terminal")
-                .accessibilityLabel("New Terminal")
-                .accessibilityIdentifier("PreTitlebarNewTerminalButton")
-            }
+            if model.showsTitlebarItem(.newChat) { TitlebarActionButton(.newChat) { model.newChat() } }
+            if model.showsTitlebarItem(.newTerminal) { TitlebarActionButton(.newTerminal) { model.newTerminal() } }
             if model.showsTitlebarItem(.layoutMenu) {
-                TitlebarLayoutMenuControl(model: model)
+                TitlebarLayoutMenuControl(layout: model.area.layout, actions: .init(
+                    splitRight: { model.splitBlank(.right) }, splitBelow: { model.splitBlank(.bottom) },
+                    resetSizes: { model.resetSplitSizes() }, closeSplit: { model.requestCloseSplit() },
+                    closeOthers: { model.requestCloseOtherPanes() }))
             }
-            if model.showsTitlebarItem(.splitRight) {
-                Button {
-                    model.splitBlank(.right)
-                } label: {
-                    Image(systemName: "rectangle.split.2x1")
-                        .font(.system(size: 15, weight: .regular))
-                }
-                .buttonStyle(FlatToolbarButtonStyle())
-                .help("Split Right (⌘D)")
-                .accessibilityLabel("Split Right")
-            }
-            if model.showsTitlebarItem(.splitBelow) {
-                Button {
-                    model.splitBlank(.bottom)
-                } label: {
-                    Image(systemName: "rectangle.split.1x2")
-                        .font(.system(size: 15, weight: .regular))
-                }
-                .buttonStyle(FlatToolbarButtonStyle())
-                .help("Split Below (⇧⌘D)")
-                .accessibilityLabel("Split Below")
-            }
+            if model.showsTitlebarItem(.splitRight) { TitlebarActionButton(.splitRight) { model.splitBlank(.right) } }
+            if model.showsTitlebarItem(.splitBelow) { TitlebarActionButton(.splitBelow) { model.splitBlank(.bottom) } }
         }
         .contextMenu { TitlebarItemsMenu(window: model) }
-    }
-}
-
-private struct TitlebarActivityItem: Identifiable {
-    enum Kind { case needsYou, runningChat, runningTask, background, review }
-    let id: SmartEntry.ID
-    let kind: Kind
-    let title: String
-    let subtitle: String
-    let entry: SmartEntry
-}
-
-private struct TitlebarActivityControl: View {
-    @ObservedObject var model: WorkspaceWindowModel
-    @StateObject private var popover = TitlebarPopoverState()
-
-    private var items: [TitlebarActivityItem] {
-        var needsYou: [TitlebarActivityItem] = []
-        var running: [TitlebarActivityItem] = []
-        var background: [TitlebarActivityItem] = []
-        var review: [TitlebarActivityItem] = []
-
-        for chat in model.chats.sessions where !chat.isFinished {
-            switch chat.run.badge {
-            case .needsYou:
-                needsYou.append(TitlebarActivityItem(
-                    id: chat.id, kind: .needsYou, title: chat.title,
-                    subtitle: "Needs you · \(chat.provider.shortName)", entry: chat.entry))
-            case .running:
-                running.append(TitlebarActivityItem(
-                    id: chat.id, kind: .runningChat, title: chat.title,
-                    subtitle: "Running · \(chat.provider.shortName)", entry: chat.entry))
-            case .review:
-                review.append(TitlebarActivityItem(
-                    id: chat.id, kind: .review, title: chat.title,
-                    subtitle: "Ready for review · \(chat.provider.shortName)", entry: chat.entry))
-            case .failed, .idle, .done:
-                if chat.isRunning {
-                    running.append(TitlebarActivityItem(
-                        id: chat.id, kind: .runningChat, title: chat.title,
-                        subtitle: "Running · \(chat.provider.shortName)", entry: chat.entry))
-                } else if !model.backgroundTasks(chat).isEmpty {
-                    let count = model.backgroundTasks(chat).count
-                    background.append(TitlebarActivityItem(
-                        id: chat.id, kind: .background, title: chat.title,
-                        subtitle: count == 1 ? "1 background task" : "\(count) background tasks", entry: chat.entry))
-                }
-            }
-        }
-
-        for run in model.runningTaskRuns {
-            running.append(TitlebarActivityItem(
-                id: run.id, kind: .runningTask, title: run.task.label,
-                subtitle: "Running task", entry: run.entry))
-        }
-
-        return needsYou + running + background + review
-    }
-
-    var body: some View {
-        let active = items
-        if !active.isEmpty {
-            let primary = active[0]
-            Button {
-                if active.count == 1 {
-                    model.open(primary.entry, unhide: primary.kind != .runningTask)
-                } else {
-                    popover.isOpen.toggle()
-                }
-            } label: {
-                HStack(spacing: 5) {
-                    statusGlyph(for: primary.kind)
-                    Text(pillTitle(primary: primary.kind, total: active.count))
-                        .font(.system(size: 11.5, weight: .medium))
-                        .monospacedDigit()
-                        .lineLimit(1)
-                }
-            }
-            .buttonStyle(FlatToolbarButtonStyle(flexibleWidth: true, elevatesWhenPressed: true))
-            .fixedSize()
-            .help(active.count == 1 ? "\(primary.title) — \(primary.subtitle)" : "\(active.count) active items")
-            .accessibilityLabel("Live Activity: \(pillTitle(primary: primary.kind, total: active.count))")
-            .accessibilityIdentifier("PreTitlebarActivityButton")
-            .popover(isPresented: $popover.isOpen, arrowEdge: .bottom) {
-                VStack(alignment: .leading, spacing: 2) {
-                    ForEach(active) { item in
-                        Button {
-                            popover.isOpen = false
-                            model.open(item.entry, unhide: item.kind != .runningTask)
-                        } label: {
-                            HStack(spacing: 8) {
-                                statusGlyph(for: item.kind)
-                                    .frame(width: 14)
-                                VStack(alignment: .leading, spacing: 1) {
-                                    Text(item.title)
-                                        .font(.callout.weight(.medium))
-                                        .lineLimit(1)
-                                    Text(item.subtitle)
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                        .lineLimit(1)
-                                }
-                                Spacer(minLength: 8)
-                            }
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 6)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .padding(6)
-                .frame(minWidth: 220, maxWidth: 300)
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func statusGlyph(for kind: TitlebarActivityItem.Kind) -> some View {
-        switch kind {
-        case .needsYou:
-            Image(systemName: "exclamationmark.circle.fill")
-                .font(.system(size: 11.5))
-                .foregroundStyle(.orange)
-        case .runningChat, .runningTask:
-            ProgressView()
-                .controlSize(.mini)
-        case .background:
-            Image(systemName: "clock")
-                .font(.system(size: 11.5))
-                .foregroundStyle(.secondary)
-        case .review:
-            Image(systemName: "checkmark.circle.fill")
-                .font(.system(size: 11.5))
-                .foregroundStyle(Color.accentColor)
-        }
-    }
-
-    private func pillTitle(primary: TitlebarActivityItem.Kind, total: Int) -> String {
-        switch primary {
-        case .needsYou: total > 1 ? "Needs You · \(total)" : "Needs You"
-        case .runningChat, .runningTask: total > 1 ? "\(total) Running" : "Running"
-        case .background: total > 1 ? "Background · \(total)" : "Background"
-        case .review: total > 1 ? "\(total) to Review" : "Review"
-        }
-    }
-}
-
-private struct TitlebarProblemsControl: View {
-    @ObservedObject var model: WorkspaceWindowModel
-
-    var body: some View {
-        let errors = model.problems.errorCount + model.configurationProblems.count
-        let warnings = model.problems.warningCount
-        Button {
-            model.showProblems()
-        } label: {
-            HStack(spacing: 5) {
-                if errors > 0 {
-                    HStack(spacing: 2) {
-                        Image(systemName: "xmark.circle.fill")
-                            .font(.system(size: 11))
-                            .foregroundStyle(.red)
-                        Text("\(errors)")
-                            .font(.system(size: 11.5, weight: .medium).monospacedDigit())
-                    }
-                }
-                if warnings > 0 {
-                    HStack(spacing: 2) {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                            .font(.system(size: 11))
-                            .foregroundStyle(.orange)
-                        Text("\(warnings)")
-                            .font(.system(size: 11.5, weight: .medium).monospacedDigit())
-                    }
-                }
-                if errors == 0 && warnings == 0 {
-                    HStack(spacing: 2) {
-                        Image(systemName: "exclamationmark.circle")
-                            .font(.system(size: 11))
-                        Text("\(model.problemCount)")
-                            .font(.system(size: 11.5, weight: .medium).monospacedDigit())
-                    }
-                }
-            }
-        }
-        .buttonStyle(FlatToolbarButtonStyle(flexibleWidth: true))
-        .fixedSize()
-        .help("Show Problems (\(model.problemCount))")
-        .accessibilityLabel("Problems: \(model.problemCount)")
-        .accessibilityIdentifier("PreTitlebarProblemsButton")
-    }
-}
-
-@MainActor
-private final class TitlebarSplitButtonState: ObservableObject {
-    @Published var isPrimaryHovered = false
-    @Published var isMenuHovered = false
-    @Published var isPrimaryPressed = false
-    @Published var isMenuPressed = false
-
-    var isActive: Bool {
-        isPrimaryHovered || isMenuHovered || isPrimaryPressed || isMenuPressed
-    }
-}
-
-/// Segment button style for a unified split control in the title bar: fills its half cleanly
-/// inside the parent's clipped rounded rectangle while reporting hover/press to the group.
-private struct SplitToolbarSegmentButtonStyle: ButtonStyle {
-    var leadingPadding: CGFloat = 0
-    var trailingPadding: CGFloat = 0
-    var fixedWidth: CGFloat? = nil
-    let onHoverChange: (Bool) -> Void
-    let onPressChange: (Bool) -> Void
-
-    func makeBody(configuration: Configuration) -> some View {
-        SegmentView(
-            configuration: configuration,
-            leadingPadding: leadingPadding,
-            trailingPadding: trailingPadding,
-            fixedWidth: fixedWidth,
-            onHoverChange: onHoverChange,
-            onPressChange: onPressChange
-        )
-    }
-
-    private struct SegmentView: View {
-        let configuration: ButtonStyleConfiguration
-        let leadingPadding: CGFloat
-        let trailingPadding: CGFloat
-        let fixedWidth: CGFloat?
-        let onHoverChange: (Bool) -> Void
-        let onPressChange: (Bool) -> Void
-        @Environment(\.isEnabled) private var isEnabled
-        @StateObject private var hover = HoverState()
-
-        var body: some View {
-            let isPressed = isEnabled && configuration.isPressed
-            let isHovered = isEnabled && hover.isHovering
-            configuration.label
-                .symbolRenderingMode(.monochrome)
-                .foregroundStyle(Color(nsColor: !isEnabled ? .disabledControlTextColor
-                                       : (isPressed || isHovered) ? .labelColor : .secondaryLabelColor))
-                .padding(.leading, leadingPadding)
-                .padding(.trailing, trailingPadding)
-                .frame(width: fixedWidth, height: 28)
-                .background {
-                    if isPressed {
-                        Rectangle().fill(.fill)
-                    } else if isHovered {
-                        Rectangle().fill(.fill.tertiary)
-                    }
-                }
-                .contentShape(.rect)
-                .onHover { hovering in
-                    hover.isHovering = hovering
-                    onHoverChange(hovering)
-                }
-                .onChange(of: configuration.isPressed) { _, pressed in
-                    onPressChange(pressed)
-                }
-        }
-    }
-}
-
-private struct TitlebarRunTaskControl: View {
-    @ObservedObject var model: WorkspaceWindowModel
-    @StateObject private var splitState = TitlebarSplitButtonState()
-
-    private var selectedTask: TaskDefinition? {
-        let tasks = model.tasksCatalog.workspaceAndDetected
-        guard !tasks.isEmpty else { return nil }
-        if let label = model.selectedTitlebarTaskLabel,
-           let match = tasks.first(where: { $0.label == label }) {
-            return match
-        }
-        return tasks.first
-    }
-
-    var body: some View {
-        let tasks = model.tasksCatalog.workspaceAndDetected
-        let running = model.runningTaskRuns
-        if let task = selectedTask {
-            let activeRun = running.first { $0.task.label == task.label } ?? running.first
-            let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
-            HStack(spacing: 0) {
-                Button {
-                    if let activeRun {
-                        model.stopTaskRun(activeRun.id)
-                    } else {
-                        model.selectedTitlebarTaskLabel = task.label
-                        model.runTask(task, preserveHidden: true)
-                    }
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: activeRun != nil ? "stop.fill" : "play.fill")
-                            .font(.system(size: 10.5, weight: .regular))
-                        Text(activeRun?.task.label ?? task.label)
-                            .font(.system(size: 12, weight: .medium))
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                            .frame(maxWidth: 110, alignment: .leading)
-                    }
-                }
-                .buttonStyle(SplitToolbarSegmentButtonStyle(
-                    leadingPadding: 8,
-                    trailingPadding: 7,
-                    onHoverChange: { splitState.isPrimaryHovered = $0 },
-                    onPressChange: { splitState.isPrimaryPressed = $0 }
-                ))
-                .fixedSize()
-                .overlay(alignment: .trailing) {
-                    Rectangle()
-                        .fill(Color(nsColor: .separatorColor).opacity(splitState.isActive ? 0.85 : 0.55))
-                        .frame(width: 1, height: 14)
-                        .allowsHitTesting(false)
-                }
-                .help(activeRun != nil ? "Stop \(activeRun!.task.label)" : model.runDestinationPreference.host.title("Run \(task.label)"))
-                .accessibilityLabel(activeRun != nil ? "Stop \(activeRun!.task.label)" : model.runDestinationPreference.host.title("Run \(task.label)"))
-                .accessibilityIdentifier("PreTitlebarRunTaskButton")
-
-                Menu {
-                    let configured = tasks.filter { $0.source != .detected }
-                    let detected = tasks.filter { $0.source == .detected }
-                    ForEach(configured, id: \.label) { item in
-                        Toggle(item.label, isOn: Binding(
-                            get: { item.label == task.label },
-                            set: { _ in model.selectedTitlebarTaskLabel = item.label }
-                        ))
-                    }
-                    if !detected.isEmpty {
-                        Section("Detected") {
-                            ForEach(detected, id: \.label) { item in
-                                Toggle(item.label, isOn: Binding(
-                                    get: { item.label == task.label },
-                                    set: { _ in model.selectedTitlebarTaskLabel = item.label }
-                                ))
-                            }
-                        }
-                    }
-                    Divider()
-                    Button("Configure Tasks…") { model.showTasksEditor() }
-                } label: {
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: 8.5, weight: .semibold))
-                }
-                .menuStyle(.button)
-                .menuIndicator(.hidden)
-                .buttonStyle(SplitToolbarSegmentButtonStyle(
-                    fixedWidth: 20,
-                    onHoverChange: { splitState.isMenuHovered = $0 },
-                    onPressChange: { splitState.isMenuPressed = $0 }
-                ))
-                .fixedSize()
-                .help("Select Task")
-                .accessibilityLabel("Select Task")
-                .accessibilityIdentifier("PreTitlebarSelectTaskButton")
-            }
-            .background {
-                if splitState.isActive {
-                    shape.fill(.fill.quaternary)
-                }
-            }
-            .clipShape(shape)
-        } else {
-            Button {
-                model.showTasksEditor()
-            } label: {
-                HStack(spacing: 4) {
-                    Image(systemName: "play.fill")
-                        .font(.system(size: 10.5, weight: .regular))
-                    Text("Configure Task")
-                        .font(.system(size: 12, weight: .medium))
-                        .lineLimit(1)
-                }
-            }
-            .buttonStyle(FlatToolbarButtonStyle(flexibleWidth: true))
-            .fixedSize()
-            .help("Configure Tasks…")
-            .accessibilityLabel("Configure Tasks")
-            .accessibilityIdentifier("PreTitlebarRunTaskButton")
-        }
-    }
-}
-
-private struct TitlebarLayoutMenuControl: View {
-    @ObservedObject var model: WorkspaceWindowModel
-
-    var body: some View {
-        Menu {
-            Button("Split Right") { model.splitBlank(.right) }
-            Button("Split Below") { model.splitBlank(.bottom) }
-            Divider()
-            Button("Reset Split Sizes") { model.resetSplitSizes() }
-            Button("Close Split") { model.requestCloseSplit() }
-                .disabled(model.area.layout.focusedPane == nil || model.area.layout.slots.count <= 1)
-            Button("Close Other Panes") { model.requestCloseOtherPanes() }
-                .disabled(model.area.layout.slots.count <= 1)
-        } label: {
-            Image(systemName: "rectangle.split.2x2")
-                .font(.system(size: 14, weight: .regular))
-        }
-        .menuStyle(.button)
-        .menuIndicator(.hidden)
-        .buttonStyle(FlatToolbarButtonStyle(elevatesWhenPressed: true))
-        .fixedSize()
-        .help("Layout Options")
-        .accessibilityLabel("Layout Options")
-        .accessibilityIdentifier("PreTitlebarLayoutMenuButton")
     }
 }

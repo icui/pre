@@ -10,7 +10,7 @@ To find a setting in your own words, press **⌘L**, type something like “make
 
 - **Workspace** (**Settings → General → Workspace**): configure whether `.pre/` stays out of Git, the **Default Branch** (`workspace.defaultBranch`) to compare against in **Branch Changes** and target for new pull requests, and the **Plan Folder** (`plan.folder`) for committed plans (such as `docs/plan`). Use **Move Plan…** there or in **Workspace → Plan** to move an existing plan.
 - **Where entries open** (**Settings → General → Panes**): Find in Files, Settings, and Help always open as popups by default (turn off **Open Utilities as Popups** to treat them like other entries). Everything else replaces the pane in a single-pane window, fills an empty or provisional (*italic*) slot in a split layout, and opens as a popup once every pane is permanent. An entry that is already open is simply focused; dragging to a pane edge, expanding a popup, and **View → Layout** split commands explicitly place permanent panes or splits.
-- **Title bar, pane header, and empty pane buttons**: right-click the title bar, a pane header, or an empty pane to choose what shows (**Back and Forward** pane header buttons are hidden by default on the Mac and shown on iPad).
+- **Title bar, pane header, and empty pane buttons**: right-click the title bar, a pane header, or an empty pane to choose what shows (**Back and Forward** pane header buttons are hidden by default on the Mac and shown on iPad). On iPad, use **⋯ → Customize Toolbar** for the toolbar.
 - **Editor**: adjust font, tab width, indentation detection, line numbers, word wrap, and **Diff Layout** (**Split** or **Unified**, `editor.diffLayout`).
 - **Keyboard Shortcuts**: rebind commands; shortcuts can be scoped to which pane has focus, and pane-opening commands can be set to **Default**, **Pane** (`"popup": false`), or **Popup** (`"popup": true`) in `commands.keybindings`.
 - **Intelligence** (**Settings → General → Intelligence**): turn the **On-Device Model** on or off, choose whether it predicts intent while you type and auto-generates commit messages, and pick **Draft Pull Requests With** (the on-device model or an agent CLI).
@@ -23,7 +23,7 @@ To find a setting in your own words, press **⌘L**, type something like “make
 
 Tap **Settings…** in **Workspace (⋯)**. The layout and category names match the Mac, with the categories the iPad uses. Changes apply to every project on this iPad except for **Pinned Entries**, which belongs to the open project.
 
-- **General**: whether utilities open as popups, how many closed terminals to keep, and whether the toolbar shows the location button.
+- **General**: whether utilities open as popups, and how many closed terminals to keep.
 - **Sidebar**: the open project's pinned entries, the order of entries below the divider and how many closed ones show, as described [below](#sidebar).
 - **Editor**: **Diff Layout**.
 - **Hosts**: your execution hosts, then **This iPad's SSH Key**. **Hosts…** in **Home** and **Manage Hosts…** in the location button’s menu open it directly. See *Execution hosts › On iPad*.

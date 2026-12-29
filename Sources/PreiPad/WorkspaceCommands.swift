@@ -24,7 +24,7 @@ struct WorkspaceCommandBar: View {
                     .truncationMode(.middle)
             }
             .padding(.horizontal, 14)
-            .frame(minWidth: 160, maxWidth: 360, minHeight: 34)
+            .frame(minWidth: WorkspaceToolbarFit.commandBarWidth(in: model.canvasFrame.width), maxWidth: 360, minHeight: 34)
             .background(.regularMaterial, in: Capsule())
             .overlay {
                 Capsule()

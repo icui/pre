@@ -12,7 +12,6 @@ import PreGit
 
 struct TaskMenuItems: View {
     @EnvironmentObject private var model: IPadModel
-    let selectOnly: Bool
 
     var body: some View {
         let tasks = model.tasksCatalog.workspaceAndDetected
@@ -28,45 +27,7 @@ struct TaskMenuItems: View {
 
     private func items(_ tasks: [TaskDefinition]) -> some View {
         ForEach(tasks, id: \.label) { task in
-            if selectOnly {
-                Toggle(task.label, isOn: Binding(
-                    get: { model.toolbarTask?.label == task.label },
-                    set: { _ in model.selectedTaskLabel = task.label }
-                ))
-            } else {
-                Button(task.label) { model.runTask(task) }
-            }
-        }
-    }
-}
-
-struct TaskToolbarControl: View {
-    @EnvironmentObject private var model: IPadModel
-
-    var body: some View {
-        if let task = model.toolbarTask {
-            let running = model.taskRuns.runs.filter(\.isRunning)
-            let active = running.first { $0.task.label == task.label } ?? running.first
-            HStack(spacing: 0) {
-                Button {
-                    if let active { model.stopTask(active.id) }
-                    else { model.runTask(task) }
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: active == nil ? "play.fill" : "stop.fill")
-                        Text(active?.task.label ?? task.label).lineLimit(1).frame(maxWidth: 110)
-                    }
-                }
-                .accessibilityLabel(active.map { "Stop " + $0.task.label } ?? (model.taskHost?.title("Run \(task.label)") ?? "Run \(task.label)"))
-                Menu {
-                    TaskMenuItems(selectOnly: true)
-                } label: {
-                    Image(systemName: "chevron.down").frame(minWidth: 32)
-                }
-                .accessibilityLabel("Select Task")
-            }
-        } else {
-            Button("Configure Task", systemImage: "hammer") { model.editWorkspaceTasks() }
+            Button(task.label) { model.runTask(task) }
         }
     }
 }

@@ -21,52 +21,16 @@ struct IPadRunLocationMenu: View {
     }
 }
 
-/// The toolbar button naming the host this project's tasks, terminals and new chats run on. A dot marks
-/// sync paused on any of its hosts. Its icon stays when the main area is narrow.
+/// The toolbar button naming the host this project's work runs on.
 struct RunLocationButton: View {
     @EnvironmentObject private var model: IPadModel
     /// Observed for the names of its hosts.
     @EnvironmentObject private var hosts: HostsModel
+    let showsName: Bool
 
     var body: some View {
         if let root = model.workspace?.root, let sync = model.hostSync {
-            Content(sync: sync, root: root, name: model.runHost?.name, showsName: model.canvasFrame.width >= 700)
-        }
-    }
-
-    private struct Content: View {
-        @EnvironmentObject private var model: IPadModel
-        @ObservedObject var sync: HostSync
-        let root: URL
-        let name: String?
-        let showsName: Bool
-
-        var body: some View {
-            let notice = sync.toolbarNotice(root: root)
-            Menu {
-                IPadRunLocationMenu()
-                // Touch and hold opens the same menu as a tap: iPadOS gives a menu button no other.
-                Section {
-                    Button("Hide from Toolbar", systemImage: "eye.slash") { model.setToolbarItem(.host, visible: false) }
-                }
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "server.rack")
-                        .overlay(alignment: .topTrailing) {
-                            if notice != nil { Circle().fill(.orange).frame(width: 8, height: 8).offset(x: 4, y: -4) }
-                        }
-                    if showsName {
-                        Text(name ?? "Choose Host")
-                            .font(.subheadline.weight(.medium))
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                            .frame(maxWidth: 140)
-                    }
-                }
-            }
-            .accessibilityLabel(name.map { "Run On \($0)" } ?? "Run On, Choose Host")
-            .accessibilityValue(notice ?? "")
-            .accessibilityIdentifier("PreRunLocationButton")
+            RunLocationControl(sync: sync, root: root, name: model.runHost?.name, showsName: showsName) { IPadRunLocationMenu() }
         }
     }
 }

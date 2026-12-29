@@ -238,8 +238,7 @@ final class IPadModel: ObservableObject {
 
     func showsToolbarItem(_ item: TitlebarItem) -> Bool { !hiddenToolbarItems.contains(item) }
 
-    func setToolbarItem(_ item: TitlebarItem, visible shows: Bool) {
-        guard shows != showsToolbarItem(item) else { return }
+    func toggleToolbarItem(_ item: TitlebarItem) {
         set(SettingKey<[String]>.titlebarHiddenItems.rawValue,
             to: .array(HiddenHeaderItems.toggled(item, in: hiddenToolbarItems).map(SettingValue.string)))
     }
@@ -1295,6 +1294,12 @@ final class IPadModel: ObservableObject {
 
     func setSplitFraction(_ fraction: Double, for divider: SplitGeometry.Divider.ID) {
         area.setSplitFraction(fraction, for: divider)
+    }
+
+    /// Like closing each with its ×: edited files keep their drafts in the sidebar.
+    func closeOtherPanes() {
+        guard let kept = area.layout.focusedPane else { return }
+        for pane in area.layout.slots.map(\.pane) where pane != kept { close(pane, collapseSlot: true) }
     }
 
     func resetSplitFraction(for divider: SplitGeometry.Divider.ID) {

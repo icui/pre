@@ -25,14 +25,10 @@ struct MainAreaView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) { WorkspaceCommandBar() }
-            if model.workspace != nil, model.showsToolbarItem(.runTask) {
-                ToolbarItem(placement: .primaryAction) { TaskToolbarControl() }
-            }
-            if model.workspace != nil, model.showsToolbarItem(.host) {
-                ToolbarItem(placement: .primaryAction) { RunLocationButton() }
-            }
+            if model.workspace != nil { WorkspaceToolbar(model: model) }
             ToolbarItem(placement: .primaryAction) {
                 Menu {
+                    WorkspaceToolbarOverflow()
                     if model.workspace == nil {
                         Button("Home", systemImage: SmartEntry.Kind.home.symbolName) { model.perform(.home) }
                     }
@@ -46,7 +42,7 @@ struct MainAreaView: View {
                             Button("Initialize Git Repository", systemImage: "arrow.triangle.branch") { model.initializeRepository() }
                         }
                         Button("Plan", systemImage: SmartEntry.Kind.plan.symbolName) { model.open(.plan(for: model.plan.document)) }
-                        Menu("Tasks", systemImage: "play.circle") { TaskMenuItems(selectOnly: false) }
+                        Menu("Tasks", systemImage: "play.circle") { TaskMenuItems() }
                         Button("New Chat", systemImage: "bubble.left") { model.newChat() }
                         Button("New Terminal…", systemImage: "terminal") { model.perform(.newTerminalWithOptions) }
                         Menu("Run On", systemImage: "server.rack") { IPadRunLocationMenu(isHeaded: false) }
@@ -55,6 +51,11 @@ struct MainAreaView: View {
                     if model.workspace != nil {
                         Button("Find in Files…", systemImage: "magnifyingglass") { model.perform(.findInFiles) }
                         Button("History", systemImage: SmartEntry.Kind.history.symbolName) { model.perform(.showHistory) }
+                    }
+                    if model.workspace != nil {
+                        Menu("Customize Toolbar", systemImage: "slider.horizontal.3") {
+                            TitlebarItemToggles(isShown: model.showsToolbarItem, toggle: model.toggleToolbarItem)
+                        }
                     }
                     Button("Settings…", systemImage: "gearshape") { model.perform(.settings) }
                     Button("Pre Help", systemImage: "book") { model.perform(.userGuide) }

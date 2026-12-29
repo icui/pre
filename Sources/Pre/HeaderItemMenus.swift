@@ -1,5 +1,6 @@
 import AppKit
 import EditorCore
+import PreWorkspaceUI
 import SwiftUI
 
 /// The title bar's right-click menu, as in VS Code: one checked item per title bar button.
@@ -7,12 +8,7 @@ struct TitlebarItemsMenu: View {
     @ObservedObject var window: WorkspaceWindowModel
 
     var body: some View {
-        ForEach(TitlebarItem.allCases, id: \.self) { item in
-            Toggle(item.title, isOn: Binding(
-                get: { window.showsTitlebarItem(item) },
-                set: { _ in window.toggleTitlebarItem(item) }
-            ))
-        }
+        TitlebarItemToggles(isShown: window.showsTitlebarItem, toggle: window.toggleTitlebarItem)
     }
 
     /// The same menu for AppKit views (the title bar's drag strip).
@@ -20,7 +16,7 @@ struct TitlebarItemsMenu: View {
     static func nsMenu(for window: WorkspaceWindowModel) -> NSMenu {
         let menu = NSMenu()
         menu.autoenablesItems = false
-        for item in TitlebarItem.allCases {
+        for item in TitlebarItem.available {
             let menuItem = ActionMenuItem(item.title) { [weak window] in window?.toggleTitlebarItem(item) }
             menuItem.state = window.showsTitlebarItem(item) ? .on : .off
             menu.addItem(menuItem)

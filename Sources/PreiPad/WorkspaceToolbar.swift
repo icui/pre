@@ -1,0 +1,149 @@
+#if os(iOS)
+import EditorCore
+import PreHostUI
+import PreWorkspaceUI
+import SwiftUI
+import UIKit
+
+/// Which of the chosen title bar controls fit beside the command bar. iPadOS would otherwise drop the
+/// command bar first and fold the ⋯ menu into an overflow menu of its own. Names give way first, then the
+/// least urgent controls, whose actions stay in the ⋯ menu.
+@MainActor
+struct WorkspaceToolbarFit {
+    private(set) var items: Set<TitlebarItem> = []
+    /// Shown items with room for their name too.
+    private(set) var named: Set<TitlebarItem> = []
+
+    /// Widths measured on iPadOS 27.3: an icon with the bar's spacing, and the gaps around the command bar.
+    private static let iconWidth: CGFloat = 54
+    private static let gaps: CGFloat = 32
+
+    static func commandBarWidth(in width: CGFloat) -> CGFloat { width >= 600 ? 160 : 100 }
+
+    init(_ model: IPadModel) {
+        guard model.workspace != nil else { return }
+        let width = model.canvasFrame.width
+        var room = width - Self.commandBarWidth(in: width) - Self.iconWidth - Self.gaps
+        // With the sidebar hidden, its button and the window controls share this bar.
+        if model.canvasFrame.minX < 100 { room -= 130 }
+
+        let activity = model.toolbarActivity
+        let priority: [TitlebarItem] = [.host, .branch, .activity, .problems, .runTask, .newChat, .newTerminal,
+                                        .layoutMenu, .splitRight, .splitBelow]
+        for item in priority where model.showsToolbarItem(item) {
+            var needed = Self.iconWidth
+            switch item {
+            case .host where model.hostSync == nil, .branch where model.git == nil,
+                 .activity where activity.isEmpty, .problems where model.problems.totalCount == 0:
+                continue
+            case .problems:
+                needed += model.problems.errorCount > 0 && model.problems.warningCount > 0 ? 50 : 15
+            case .runTask:
+                needed += 40 + Self.textWidth(model.toolbarTask?.label ?? "Configure Task", limit: 110)
+            default: break
+            }
+            // Whatever comes later matters less, so it doesn't jump ahead of one that didn't fit.
+            guard needed <= room else { break }
+            room -= needed
+            items.insert(item)
+        }
+        let names: [(TitlebarItem, String, CGFloat)] = [
+            (.activity, TitlebarActivityControl.title(activity), 140), (.host, model.runHost?.name ?? "Choose Host", 120),
+            (.branch, model.git.map(TitlebarBranchControl.name) ?? "", 140)
+        ]
+        for (item, name, limit) in names where items.contains(item) {
+            let needed = Self.textWidth(name, limit: limit)
+            guard needed <= room else { continue }
+            room -= needed
+            named.insert(item)
+        }
+    }
+
+    private static func textWidth(_ text: String, limit: CGFloat) -> CGFloat {
+        let size = UIFont.preferredFont(forTextStyle: .subheadline).pointSize
+        return min(limit, ceil((text as NSString).size(withAttributes: [.font: UIFont.systemFont(ofSize: size, weight: .medium)]).width)) + 5
+    }
+}
+
+extension IPadModel {
+    var toolbarActivity: [WindowActivityItem] {
+        WindowActivityItem.items(chats: chats.sessions, runningTasks: taskRuns.running)
+    }
+}
+
+/// The title bar controls the person chose, as on the Mac: where work happens on the leading side of the
+/// command bar, status and actions on the trailing side.
+struct WorkspaceToolbar: ToolbarContent {
+    @ObservedObject var model: IPadModel
+
+    var body: some ToolbarContent {
+        let fit = WorkspaceToolbarFit(model)
+        ToolbarItemGroup(placement: .topBarLeading) {
+            if fit.items.contains(.branch), let repo = model.git {
+                TitlebarBranchControl(repo: repo, isLocked: model.isCommittingRemoteChanges, showsName: fit.named.contains(.branch),
+                                      switchBranch: { model.switchBranch($0) }, newBranch: { model.newBranch() },
+                                      openChanges: { model.open(repo.changes) })
+            }
+            if fit.items.contains(.host) { RunLocationButton(showsName: fit.named.contains(.host)) }
+        }
+        ToolbarItemGroup(placement: .primaryAction) {
+            if fit.items.contains(.activity) {
+                TitlebarActivityControl(items: model.toolbarActivity, showsTitle: fit.named.contains(.activity)) {
+                    model.open($0.entry, unhide: $0.kind != .runningTask)
+                }
+            }
+            if fit.items.contains(.problems) {
+                TitlebarProblemsControl(errors: model.problems.errorCount, warnings: model.problems.warningCount,
+                                        total: model.problems.totalCount) { model.showProblems() }
+            }
+            if fit.items.contains(.runTask) {
+                TitlebarRunTaskControl(tasks: model.tasksCatalog.workspaceAndDetected, selected: model.toolbarTask,
+                                       running: model.taskRuns.running,
+                                       runTitle: { model.taskHost?.title("Run \($0.label)") ?? "Run \($0.label)" },
+                                       run: { model.runTask($0) }, stop: { model.stopTask($0.id) },
+                                       select: { model.selectedTaskLabel = $0.label }, configure: { model.editWorkspaceTasks() })
+            }
+            if fit.items.contains(.newChat) { TitlebarActionButton(.newChat) { model.newChat() } }
+            if fit.items.contains(.newTerminal) { TitlebarActionButton(.newTerminal) { model.open(.terminalLauncher) } }
+            if fit.items.contains(.layoutMenu) { TitlebarLayoutMenuControl(layout: model.area.layout, actions: model.layoutActions) }
+            if fit.items.contains(.splitRight) { TitlebarActionButton(.splitRight) { model.perform(.splitRight) } }
+            if fit.items.contains(.splitBelow) { TitlebarActionButton(.splitBelow) { model.perform(.splitBelow) } }
+        }
+    }
+}
+
+/// Chosen layout controls that don't fit the toolbar, at the top of the ⋯ menu. The menu always has the others.
+struct WorkspaceToolbarOverflow: View {
+    @EnvironmentObject private var model: IPadModel
+
+    var body: some View {
+        let fit = WorkspaceToolbarFit(model)
+        let hidden = [TitlebarItem.layoutMenu, .splitRight, .splitBelow].filter {
+            model.workspace != nil && model.showsToolbarItem($0) && !fit.items.contains($0)
+        }
+        if !hidden.isEmpty {
+            Section {
+                if hidden.contains(.layoutMenu) {
+                    Menu("Layout", systemImage: "rectangle.split.2x2") {
+                        TitlebarLayoutMenuItems(layout: model.area.layout, actions: model.layoutActions)
+                    }
+                }
+                if hidden.contains(.splitRight) {
+                    Button("Split Right", systemImage: "rectangle.split.2x1") { model.perform(.splitRight) }
+                }
+                if hidden.contains(.splitBelow) {
+                    Button("Split Below", systemImage: "rectangle.split.1x2") { model.perform(.splitBelow) }
+                }
+            }
+        }
+    }
+}
+
+private extension IPadModel {
+    var layoutActions: TitlebarLayoutMenuItems.Actions {
+        .init(splitRight: { self.perform(.splitRight) }, splitBelow: { self.perform(.splitBelow) },
+              resetSizes: { self.perform(.resetSplitSizes) }, closeSplit: { self.perform(.closeSplit) },
+              closeOthers: { self.closeOtherPanes() })
+    }
+}
+#endif

@@ -1,7 +1,7 @@
 import Foundation
 
 /// A button or status control in the window's title bar that can be shown or hidden by
-/// right-clicking the title bar (as in VS Code).
+/// right-clicking the title bar (as in VS Code), or in the iPad's ⋯ › Customize Toolbar.
 public enum TitlebarItem: String, CaseIterable, Hashable, Sendable {
     case sidebarToggle
     case branch
@@ -38,6 +38,14 @@ public enum TitlebarItem: String, CaseIterable, Hashable, Sendable {
     public static let defaultHidden: [TitlebarItem] = [
         .runTask, .newChat, .newTerminal, .layoutMenu, .splitRight, .splitBelow
     ]
+
+    /// The items this device can show, in title bar order. The iPad's system sidebar button always shows,
+    /// and it has no GitHub features.
+    #if os(iOS)
+    public static let available: [TitlebarItem] = allCases.filter { $0 != .sidebarToggle && $0 != .pullRequest }
+    #else
+    public static let available: [TitlebarItem] = allCases
+    #endif
 }
 
 /// A control in a pane or popup header that can be hidden by right-clicking the header.
