@@ -43,12 +43,10 @@ public struct HostSyncRecord: Codable, Equatable, Sendable {
 
     /// Whether `path` may still have unretrieved edits on the host from a turn that ended at `editedAt`.
     public func hasUnretrievedChange(_ path: String, editedAt: Date?) -> Bool {
-        // A retrieval can supersede the last sync's listing while saves are paused.
-        // A blocked sync, however, can report newer changes without clearing settled.
-        if settled[path] != nil {
-            return isPaused == true && changes?.files.contains(where: { $0.path == path }) == true
-        }
+        // Retrieving the current version removes it from the list. One still listed is newer than what
+        // was retrieved: that was an earlier saved result, or a blocked sync has found more since.
         if let changes, changes.files.contains(where: { $0.path == path }) { return true }
+        if settled[path] != nil { return false }
         guard let synced else { return true }
         if let editedAt, synced <= editedAt { return true }
         // Only the first files are listed.

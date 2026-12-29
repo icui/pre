@@ -19,6 +19,8 @@ final class CommandPaletteState: ObservableObject {
 
     func appeared() { isOnScreen = true }
 
+    var canFocus: Bool { isOnScreen && isOpen && !isClosing }
+
     func disappeared() {
         isOnScreen = false
         guard reopens else { return }
@@ -112,6 +114,7 @@ struct CommandPalette: View {
 
     private var results: [Result] {
         var entries = model.sidebarList(limitVisibleRows: false).visibleEntries
+        let hasUnread = entries.contains(where: \.isUnread)
         var seen = Set(entries.map(\.id))
         if !query.isEmpty {
             for listing in model.listings.values {
@@ -123,7 +126,9 @@ struct CommandPalette: View {
             }
         }
         let commands = IPadModel.menuCommands.filter {
-            model.available($0)
+            // Checking nextUnreadEntry would rank the same sidebar again.
+            if $0 == .nextUnread { return hasUnread }
+            return model.available($0)
                 && !($0 == .home && seen.contains(SmartEntry.homeID))
                 && !($0 == .settings && seen.contains(SmartEntry.settingsID))
                 && !($0 == .userGuide && seen.contains(SmartEntry.userGuide.id))
@@ -251,11 +256,13 @@ struct CommandPalette: View {
             // Bringing up the on-screen keyboard makes the opening animation hitch, so it follows. With a
             // hardware keyboard the field takes keys at once.
             if GCKeyboard.coalesced != nil { focused = true }
-            Task { @MainActor in
-                try? await Task.sleep(for: .milliseconds(350))
-                focused = true
-            }
             if let root = model.workspace?.root { model.loadFolder(root) }
+        }
+        .task {
+            do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
+            // An outside tap starts dismissal before SwiftUI cancels this view's task.
+            guard model.commandPalette.canFocus, !focused else { return }
+            focused = true
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Command Palette")

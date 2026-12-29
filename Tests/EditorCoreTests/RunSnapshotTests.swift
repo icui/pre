@@ -215,7 +215,7 @@ import Testing
         // so committing it marks a-single reviewed, leaves a-two (b.swift still pending),
         // leaves a-skipped (unnamed binary/private file), and leaves b-single (different host).
         recordA.noteRetrieved(["sub/a.swift": "100644 aaa"], copiedAnyway: [])
-        #expect(recordA.changes?.files.first?.version == "100644 older")
+        #expect(recordA.changes?.files.map(\.path) == ["sub/b.swift"])
         #expect(!recordA.hasUnretrievedChange("sub/a.swift", editedAt: turnEnded))
         #expect(recordA.hasUnretrievedChange("sub/b.swift", editedAt: turnEnded))
 
