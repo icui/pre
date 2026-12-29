@@ -45,6 +45,14 @@ extension IPadModel: RemoteChatCoordinator {
 
     func newChat(provider: ChatProvider? = nil) { openFromView(addChat(provider: provider).entry, replacingSameKind: true) }
 
+    /// A chat that runs in `place`, with the message written but not sent.
+    func newChat(in place: ChatPlace, prompt: String) {
+        let chat = addChat()
+        chats.update(chat.id) { $0.place = place }
+        chatText[chat.id] = prompt
+        openFromView(chat.entry)
+    }
+
     /// New Chat with File: the file's current text, unsaved edits included, is pinned to the chat.
     func newChat(with url: URL) {
         attachment(for: url) { model, file in
@@ -191,7 +199,7 @@ extension IPadModel: RemoteChatCoordinator {
         var snapshot = chats
         for id in chatStarts.keys { snapshot.update(id, Self.takeBackStart) }
         for chat in snapshot.sessions where chat.writeWait != nil && !chat.messages.contains(where: { $0.role == .user }) {
-            snapshot.update(chat.id) { $0.place = nil }
+            snapshot.update(chat.id) { $0.releasePlace() }
         }
         savedChats = ChatArchive.sync(snapshot, saved: savedChats, main: root, keepOutOfGit: true)
         guard includeDrafts, let selectedProject else { return }
@@ -638,7 +646,7 @@ extension IPadModel: RemoteChatCoordinator {
         chats.update(id) {
             $0.queue.removeAll()
             $0.writeWait = nil
-            if !$0.messages.contains(where: { $0.role == .user }) { $0.place = nil }
+            if !$0.messages.contains(where: { $0.role == .user }) { $0.releasePlace() }
         }
     }
 

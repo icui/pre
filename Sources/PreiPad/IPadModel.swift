@@ -151,6 +151,7 @@ final class IPadModel: ObservableObject {
             hostSync = hosts.map { HostSync(hosts: $0, git: .embedded(signature: Self.commitSignature), folder: .applicationSupportDirectory) }
             hostSync?.worktreesGone = { [weak self] in self?.leaveWorktrees($1, on: $0) }
             hostSync?.commitsReturned = { [weak self] in if $0 == self?.git?.root { self?.refreshGit() } }
+            hostSync?.openChat = { [weak self] in self?.newChat(in: $0, prompt: $1) }
             worktreeSubscription = hostSync?.followWorktrees(for: $git)
             countSubscription = hostSync?.remoteChangeCount(for: $git).sink { [weak self] in
                 self?.remoteChangeCount = $0

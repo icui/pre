@@ -24,6 +24,12 @@ extension WorkspaceWindowModel {
                 UserDefaults.standard.set(ChangesListKind.branch.rawValue, forKey: ChangesLayoutKeys.list)
             },
             onCommitError: { [weak self] in self?.gitActionError = $0 },
+            changeCheckout: { [weak self] write in
+                guard let self else { throw CancellationError() }
+                guard !isCommittingRemoteChanges else { throw GitServiceError.committingRemoteChanges }
+                defer { refreshGit(immediate: true) }
+                try await write(hostGit(at: repo.root))
+            },
             commit: { [options = commitOptions] service, hostID, paths, message, thenPush in
                 await self.commitRetrieved(paths, from: hostID, message: message, options: options, thenPush: thenPush, service: service)
             }

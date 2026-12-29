@@ -150,6 +150,7 @@ public struct ManagedWorktrees: Sendable {
         for name in names where name.hasSuffix(".json") {
             guard let record = Self.read(String(name.dropLast(5)), in: container) else { return nil }
             needed.insert(record.baseline.snapshot.value)
+            if let target = record.branch?.target { needed.insert(target.value) }
             if let pending = record.sync?.pending { needed.insert(pending.snapshot.value) }
             needed.formUnion(record.uses.compactMap { $0.approvedBaseline?.value })
         }
@@ -295,6 +296,7 @@ public struct ManagedWorktrees: Sendable {
                 status.currentBranch = await currentBranch(of: record)
                 status.tip = try? CommitID(try await git.text(["rev-parse", "--verify", "--quiet", "refs/heads/\(branch.name)^{commit}"], in: checkout))
                 status.newCommits = try await newCommits(in: record, on: branch)
+                if try await !mergeHeads(in: record).isEmpty { status.conflicts = try await unresolvedFiles(in: record) }
             }
             // Both or neither: a copy that can't be fully read is never called unchanged.
             if let saved = try? await hasSavedState(in: record), let changed = try? await uncommittedFiles(in: record) {

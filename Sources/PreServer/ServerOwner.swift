@@ -372,6 +372,22 @@ public final class ServerOwner {
                 try await self.store.commit(id, revision: revision, message: message, author: author, in: workspace)
                 return .ok
             }
+        case .checkMerge(let id, let target):
+            return try await worktreeInTurn(workspace, changing: id) {
+                try self.refuseWhileTaskRuns(in: id)
+                return .mergeCheck(try await self.store.checkMerge(id, target: target, in: workspace))
+            }
+        case .mergeBase(let id, let target, let author):
+            return try await worktreeInTurn(workspace, changing: id) {
+                try self.refuseWhileTaskRuns(in: id)
+                return .mergeCheck(try await self.store.mergeBase(id, target: target, author: author, in: workspace))
+            }
+        case .cancelMerge(let id):
+            return try await worktreeInTurn(workspace, changing: id) {
+                try self.refuseWhileTaskRuns(in: id)
+                try await self.store.cancelMerge(id, in: workspace)
+                return .ok
+            }
         case .exportCommits(let id, let commit, let haves):
             connection.clone = try await store.exportCommits(of: id, commit: commit, excluding: haves, in: workspace)
             return .ok
@@ -511,6 +527,13 @@ public final class ServerOwner {
         return try await work.value
     }
 
+    private func refuseWhileTaskRuns(in id: String) throws {
+        let isRunning = runs.values.contains {
+            $0.kind == .task && ProjectStore.worktreeID($0.worktree) == id && (try? service.result($0.id)) == nil
+        }
+        if isRunning { throw ServerFailure.git(message: "A task is running in this worktree. Try again when it’s done.") }
+    }
+
     /// A worktree that was removed takes no new runs. One that already
     /// ran keeps its entry.
     private func forgetCheckout(_ id: String) {
@@ -580,8 +603,8 @@ public final class ServerOwner {
         case .closeChat(let session):
             chats.close(session: session, in: workspace)
             return .ok
-        case .importCommit, .createWorktree, .commitWorktree, .cleanWorktree, .removeIdleFolders,
-             .exportCommits, .beginClone, .haves, .checkFolder, .importSnapshot, .syncedFolder, .syncFolder, .moveSyncedFolder, .keepOnHost, .start,
+        case .importCommit, .createWorktree, .commitWorktree, .mergeBase, .cancelMerge, .cleanWorktree, .removeIdleFolders,
+             .checkMerge, .exportCommits, .beginClone, .haves, .checkFolder, .importSnapshot, .syncedFolder, .syncFolder, .moveSyncedFolder, .keepOnHost, .start,
              .startTerminal, .startChat, .agentModels, .agentUsage, .agentSkills, .worktrees, .reviewWorktree, .listChanges, .chatChanges, .readFile, .removeWorktree:
             throw ServerFailure.invalidRequest(message: "not a synchronous operation")
         case .runs:
@@ -1067,7 +1090,7 @@ public final class ServerOwner {
 extension ServerRequest.Operation {
     var recordsOutcome: Bool {
         switch self {
-        case .upload, .importCommit, .createWorktree, .commitWorktree, .cleanWorktree, .removeIdleFolders,
+        case .upload, .importCommit, .createWorktree, .commitWorktree, .mergeBase, .cancelMerge, .cleanWorktree, .removeIdleFolders,
              .importSnapshot, .syncFolder, .moveSyncedFolder, .keepOnHost, .start, .startChat, .chatInput, .startTerminal, .startDirectoryTerminal, .stop, .removeWorktree: true
         default: false
         }
@@ -1076,8 +1099,8 @@ extension ServerRequest.Operation {
     /// Operations that run asynchronously (Git, process starts, and CLI probes).
     var isAsyncOperation: Bool {
         switch self {
-        case .importCommit, .createWorktree, .commitWorktree, .cleanWorktree, .removeIdleFolders,
-             .exportCommits, .beginClone, .haves, .checkFolder, .importSnapshot, .syncedFolder, .syncFolder, .moveSyncedFolder, .keepOnHost, .start, .startChat, .startTerminal,
+        case .importCommit, .createWorktree, .commitWorktree, .mergeBase, .cancelMerge, .cleanWorktree, .removeIdleFolders,
+             .checkMerge, .exportCommits, .beginClone, .haves, .checkFolder, .importSnapshot, .syncedFolder, .syncFolder, .moveSyncedFolder, .keepOnHost, .start, .startChat, .startTerminal,
              .agentModels, .agentUsage, .agentSkills, .worktrees, .reviewWorktree, .listChanges, .chatChanges, .readFile, .removeWorktree: true
         default: false
         }

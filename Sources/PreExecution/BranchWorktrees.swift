@@ -33,7 +33,7 @@ extension ManagedWorktrees {
     }
 
     /// Files whose staged version is neither the last commit's nor the one on disk, so only the index has it.
-    private func stagedOnly(in record: RunWorktree) async throws -> Set<String> {
+    func stagedOnly(in record: RunWorktree) async throws -> Set<String> {
         let trees = try await GitBaselines.trees(at: record.path, head: await head(of: record), untracked: .all, git: git)
         let staged = try await GitBaselines.changedPaths(from: await comparedWith(record), to: trees.index, in: record.path, git: git)
         return Set(staged).intersection(try await GitBaselines.changedPaths(from: trees.index, to: trees.working, in: record.path, git: git))
@@ -44,12 +44,12 @@ extension ManagedWorktrees {
         return String(ref.dropFirst("refs/heads/".count))
     }
 
-    /// Commits on its branch or checked out in it that the client's commit doesn't have.
+    /// Commits on its branch or checked out in it that the client's branch doesn't have, as far as it said.
     func newCommits(in record: RunWorktree, on branch: WorktreeBranch) async throws -> Int {
         var tips = [await head(of: record)?.value].compactMap { $0 }
         if await exists(branch.name) { tips.append("refs/heads/" + branch.name) }
         guard !tips.isEmpty else { return 0 }
-        return Int(try await git.text(["rev-list", "--count"] + tips + ["--not", branch.base.value], in: record.path)) ?? 0
+        return Int(try await git.text(["rev-list", "--count"] + tips + ["--not", branch.base.value] + (branch.target.map { [$0.value] } ?? []), in: record.path)) ?? 0
     }
 
     private func exists(_ branch: String) async -> Bool {
@@ -138,8 +138,12 @@ extension ManagedWorktrees {
         guard await currentBranch(of: record) == branch.name, let head = await head(of: record) else {
             throw ManagedWorktreeError.refused("This worktree isn’t on \(branch.name) any more. Switch back to it in a terminal first.")
         }
-        if let operation = try await GitBaselines.operation(at: record.path, git: git) {
+        let operation = try await GitBaselines.operation(at: record.path, git: git), merged = try await mergeHeads(in: record)
+        if let operation, operation != "merge" {
             throw ManagedWorktreeError.refused("A \(operation) is in progress in this worktree. Finish or abort it in a terminal first.")
+        }
+        if let path = try await unresolvedFiles(in: record).first {
+            throw ManagedWorktreeError.refused("\(path) still has a conflict. Resolve it, then commit. If it’s resolved, stage it with git add (or git rm) in a terminal there.")
         }
         guard !author.name.isEmpty, !author.email.isEmpty, !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw ManagedWorktreeError.refused("A commit needs a message, a name and an email address.")
@@ -150,18 +154,20 @@ extension ManagedWorktrees {
         }
         // Files shown as changed are committed as they are on disk. One that's only staged isn't shown.
         let shown = Set(try await GitBaselines.changedPaths(from: head.value, to: tree, in: record.path, git: git))
-        if let path = try await stagedOnly(in: record).subtracting(shown).sorted().first {
+        // Git can't say what's staged until every conflict is.
+        let hasUnmerged = try await !git.data(["ls-files", "--unmerged", "-z"], in: record.path).isEmpty
+        if !hasUnmerged, let path = try await stagedOnly(in: record).subtracting(shown).sorted().first {
             throw ManagedWorktreeError.refused("\(path) has a staged version that differs from the file. Commit or unstage it in a terminal there first.")
         }
-        guard try await git.text(["rev-parse", head.value + "^{tree}"], in: record.path) != tree else {
+        // A merge can end with the files as they were.
+        if merged.isEmpty, try await git.text(["rev-parse", head.value + "^{tree}"], in: record.path) == tree {
             throw ManagedWorktreeError.refused("There’s nothing to commit.")
         }
-        let made = try CommitID(try await git.text(["commit-tree", tree, "-p", head.value, "-F", "-"], in: record.path, environment: [
-            "GIT_AUTHOR_NAME": author.name, "GIT_AUTHOR_EMAIL": author.email,
-            "GIT_COMMITTER_NAME": author.name, "GIT_COMMITTER_EMAIL": author.email
-        ], stdin: Data((message + "\n").utf8)))
+        let made = try CommitID(try await git.text(["commit-tree", tree] + ([head.value] + merged).flatMap { ["-p", $0] } + ["-F", "-"], in: record.path,
+                                                   environment: author.environment, stdin: Data((message + "\n").utf8)))
         try await GitBaselines.retryingLock { [git] in _ = try await git.data(["read-tree", "--reset", tree], in: record.path) }
         _ = try await git.data(["update-ref", "-m", "commit", "refs/heads/" + branch.name, made.value, head.value], in: record.path)
+        if !merged.isEmpty { _ = try await git.data(["merge", "--quit"], in: record.path) }
         _ = try? await git.data(["update-index", "-q", "--refresh"], in: record.path)
         return made
     }
@@ -172,6 +178,7 @@ extension ManagedWorktrees {
     private func work(in record: RunWorktree, on branch: WorktreeBranch) async throws -> String? {
         var found: [String] = []
         if await currentBranch(of: record) != branch.name { found.append("another branch or commit checked out") }
+        if let operation = try await GitBaselines.operation(at: record.path, git: git) { return "an unfinished \(operation)" }
         guard let changed = try? await uncommittedFiles(in: record), let staged = try? await stagedOnly(in: record).subtracting(changed) else {
             return "changes that can’t be read"
         }
@@ -187,6 +194,8 @@ extension ManagedWorktrees {
     /// Delete a worktree and its branch, keeping its folder idle unless there are enough. `endingWork` runs
     /// once nothing else can use it and before anything goes.
     public func delete(_ id: String, discardingWork: Bool, endingWork: @Sendable () async -> Void) async throws {
+        // Reading its changes holds it for a moment.
+        if let found = record(id) { _ = await isInUse(found) }
         let (record, lease) = try takeAlone(id)
         defer { withExtendedLifetime(lease) {} }
         guard let branch = record.branch else { throw ManagedWorktreeError.unknown(id) }

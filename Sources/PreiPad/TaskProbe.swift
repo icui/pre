@@ -146,7 +146,7 @@ enum TaskProbe {
 /// `confirm_stale`, `rerun <label>`, `stop <label>`, `sync`, `accept [path]`, `decline`,
 /// `remove_hosts`), and writes state to `build.json`. `scripts/verify-ipad-worktrees.sh` also uses
 /// `new_worktree`, `choose [branch]`, `delete <branch>`, `clean <branch>`, `remove_idle`, `answer yes|no`,
-/// `commit <branch> <message>`, `terminal`, `close_terminals`, `refresh`, `changes_pane`, `open|diff <branch> <path>`, `refresh_section <branch>`, `dismiss`.
+/// `commit <branch> <message>`, `merge|merge_delete|update|cancel_merge <branch>`, `terminal`, `close_terminals`, `refresh`, `changes_pane`, `open|diff <branch> <path>`, `refresh_section <branch>`, `dismiss`.
 @MainActor
 enum RemoteBuildProbe {
     struct Status: Encodable {
@@ -175,10 +175,15 @@ enum RemoteBuildProbe {
             var changed: Int?
             var newCommits: Int
             var isElsewhere: Bool
+            /// nil without a merge in progress.
+            var conflicts: [String]?
         }
         /// Where runs go, as the toolbar names it.
         var place: String?
         var worktrees: [Worktree]
+        /// A message written in a chat but not sent, and the chat's worktree.
+        var chatDraft: String?
+        var chatPlace: String?
         var hasIdle: Bool
         /// The question, notice or problem about a worktree, and why the last commit wasn't made.
         var question: String?
@@ -241,14 +246,17 @@ enum RemoteBuildProbe {
                 }
                 let repo = model.git?.root, chosenHost = model.runHost
                 let listed = repo.flatMap { root in chosenHost.map { model.hostSync?.worktrees(root: root, host: $0.id) ?? [] } } ?? []
+                let draft = model.chats.sessions.first { model.chatText[$0.id]?.isEmpty == false }
                 let status = Status(
                     runs: runs,
                     prompt: prompt,
                     stalePrompt: stalePrompt,
                     place: model.runPlace?.title,
                     worktrees: listed.map {
-                        .init(branch: $0.branch?.name ?? $0.label, path: $0.path, changed: $0.changedFiles, newCommits: $0.newCommits, isElsewhere: $0.isOnOtherBranch)
+                        .init(branch: $0.branch?.name ?? $0.label, path: $0.path, changed: $0.changedFiles, newCommits: $0.newCommits, isElsewhere: $0.isOnOtherBranch, conflicts: $0.conflicts)
                     },
+                    chatDraft: draft.flatMap { model.chatText[$0.id] },
+                    chatPlace: draft?.place?.worktree?.branch,
                     hasIdle: repo.flatMap { root in chosenHost.map { model.hostSync?.hasIdleFolders(root: root, host: $0.id) ?? false } } ?? false,
                     question: model.hostSync?.worktreeQuestion.map { "\($0.title) \($0.message)" },
                     notice: model.hostSync?.worktreeNotice.map { "\($0.title): \($0.message)" },
@@ -386,13 +394,18 @@ enum RemoteBuildProbe {
             guard let host = model.runHost, let root = model.git?.root else { return }
             let worktree = words.count > 1 ? model.hostSync?.worktrees(root: root, host: host.id).first { $0.branch?.name == words[1] } : nil
             model.chooseRunHost(host.id, worktree: worktree.map { ChosenWorktree(id: $0.id, branch: words[1]) })
-        case "delete", "clean", "commit", "open", "diff", "refresh_section":
+        case "delete", "clean", "commit", "open", "diff", "refresh_section", "merge", "merge_delete", "update", "cancel_merge":
             guard let host = model.runHost, let root = model.git?.root, let sync = model.hostSync,
                   let status = sync.worktrees(root: root, host: host.id).first(where: { $0.branch?.name == words[1] }) else { return }
             switch words[0] {
             // The question is answered by the next command.
             case "delete": Task { _ = await sync.deleteWorktree(status, root: root, on: host) }
             case "clean": Task { await sync.cleanWorktree(status, root: root, on: host) }
+            case "merge", "merge_delete":
+                guard let repo = model.git else { return }
+                Task { await sync.mergeWorktree(status.id, deleting: words[0] == "merge_delete", on: host, context: model.remoteChangesContext(repo)) }
+            case "update": Task { await sync.updateWorktree(status.id, root: root, on: host) }
+            case "cancel_merge": Task { await sync.cancelMerge(status, root: root, on: host) }
             case "refresh_section": await model.remoteChanges.worktrees.refresh(status.id, sync: sync, root: root, host: host)
             case "diff": model.openLink(SmartEntry.RemoteDiff(host: host.id, path: words[2], worktree: status.id).entry)
             case "commit":

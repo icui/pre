@@ -204,7 +204,7 @@ If a remote file changed on the host after you looked at it, Pre writes nothing 
 
 ### Changes in a host worktree
 
-Each [worktree on a host](10-execution-hosts.md#worktrees-on-a-host) with uncommitted changes or unmerged commits has its own section in **Working Changes**, named after its branch and host. Click or tap a file to see its diff.
+Each [worktree on a host](10-execution-hosts.md#worktrees-on-a-host) with uncommitted changes or unmerged commits has its own section in **Working Changes**, named after its branch and host. One whose commits are all merged stays listed until you delete it. Click or tap a file to see its diff.
 
 Enter a message and choose **Commit** in that section to commit all its files to the worktree's branch, on the host. The commit has your Git name and email, but your commit signing and hooks don't run there.
 
@@ -219,9 +219,36 @@ The section shows how many commits aren't merged yet and whether they're all **O
 Pre only adds new commits to the end of the local branch. It leaves the branch alone, and the section says why, when:
 
 - **It's checked out here.** Switch to another branch.
-- **It has commits of its own, or its history was rewritten on the host.** To get the host's version, rename the local branch, then choose **Bring Branch Back**.
+- **Its history was rewritten on the host.** [**Merge**](#merge-a-host-worktree) offers to update it. You can also rename the local branch, then choose **Bring Branch Back**.
+- **It has commits of its own.** To get the host's version, rename the local branch, then choose **Bring Branch Back**.
 - **You deleted or renamed it.** Choose **Bring Branch Back** to create it again.
 - **Another branch already had that name.** Rename that branch.
+
+#### Merge a host worktree
+
+Choose **Merge into** the branch the worktree started from, for example **Merge into main…**. **Merge and Delete…** also deletes the worktree and its branch, on the host and on this device, once everything is merged.
+
+Pre asks before each step it needs:
+
+1. Commit the worktree's uncommitted changes.
+2. Switch to the target branch, if it isn't checked out on this device.
+3. Merge. Pre checks for conflicts on the host first, without changing anything, and shows the result.
+
+The merge happens on this device and isn't pushed. If either branch gets a new commit while the question is open, Pre checks again. If your uncommitted edits are in the way, Pre names the files and changes nothing.
+
+An open terminal or anything else running in the worktree blocks deleting, so Pre offers to merge without it. If the connection drops after the merge, the worktree stays and its section says **Merged into main**. Choose **Delete…** there to finish.
+
+To bring the target's latest commits into the worktree without finishing it, choose **Update from main** in the **…** menu.
+
+#### Resolve a worktree's conflicts
+
+When there are conflicts, Pre lists the files. **Resolve with Chat** merges the target branch into the worktree on the host and opens a new chat there, with a prompt for you to read and send. You can also resolve the files in a terminal there.
+
+A text file counts as resolved once its conflict markers are gone. Stage a binary file, or one that a side deleted, with `git add` or `git rm`. When nothing is left, choose **Commit** in the section, then merge again.
+
+**Cancel Merge…** puts the worktree back to its last commit and drops what was done to resolve the conflicts.
+
+Checking for conflicts needs Git 2.38 or later on the host.
 
 The **…** menu has [**Clean Folder…** and **Delete Worktree…**](10-execution-hosts.md#delete-or-clean-a-worktree). Files opened from a worktree are read only and have no **Apply Locally**.
 

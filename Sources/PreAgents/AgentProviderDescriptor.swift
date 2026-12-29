@@ -116,7 +116,7 @@ public struct AgentProviderDescriptor: Equatable, Sendable {
         codexSandbox: CodexSandboxMode = .workspaceWrite,
         host: String? = nil
     ) -> String {
-        let place = host.map { "on \($0), in this workspace’s synced copy," } ?? "in this window's main folder"
+        let place = host.map { "on \($0)" } ?? "in this window's main folder"
         let references = host == nil ? " and can also read the reference folders" : ""
         switch provider {
         case .fixture:

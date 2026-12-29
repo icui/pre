@@ -24,6 +24,12 @@ extension IPadModel {
                 UserDefaults.standard.set(ChangesListKind.branch.rawValue, forKey: ChangesLayoutKeys.list)
             },
             onCommitError: { [weak self] in self?.gitActionError = $0 },
+            changeCheckout: { [weak self] write in
+                guard let self, git?.root == repo.root, let service = gitService else { throw CancellationError() }
+                guard !isCommittingRemoteChanges else { throw GitServiceError.committingRemoteChanges }
+                defer { refreshContents() }
+                try await write(service)
+            },
             commit: { [options = commitOptions] service, hostID, paths, message, thenPush in
                 await self.commitRetrieved(paths, from: hostID, message: message, options: options, thenPush: thenPush, service: service)
             }

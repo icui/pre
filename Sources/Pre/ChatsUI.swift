@@ -361,15 +361,18 @@ extension WorkspaceWindowModel {
 
     /// Workspace › New Chat (⌘K): opens a chat, auto-attaching only explicit focus context (active selection,
     /// or focused Find/Problems). Other open panes appear as dashed opt-in suggestions.
-    /// `prompt` fills the composer; `send` sends it straight away.
+    /// `prompt` fills the composer; `send` sends it straight away. With a `place`, the chat runs there and not where Run On points.
     func newChat(prompt: String = "", attachments: [ChatAttachment]? = nil, permission: AgentPermissionLevel? = nil,
                  skills: [String] = [], stepID: String? = nil, send: Bool = false,
                  splitting edge: MainAreaLayout.Edge? = nil, asPopup: Bool? = nil,
-                 provider chosenProvider: ChatProvider? = nil, model: String? = nil, effort: String? = nil) {
-        let provider = chosenProvider ?? defaultChatProvider
+                 provider chosenProvider: ChatProvider? = nil, model: String? = nil, effort: String? = nil, place: ChatPlace? = nil) {
+        var provider = chosenProvider ?? defaultChatProvider
+        // The on-device model can't work on a host.
+        if place?.host.hostID != nil, provider.agentProvider == nil { provider = .claude }
         let chosenPermission = permission ?? defaultPermissionLevel
         let session = chats.add(provider: provider, permission: chosenPermission, pinnedSkills: skills, stepID: stepID)
         if model != nil || effort != nil { chats.update(session.id) { $0.model = model; $0.effort = effort } }
+        if let place { chats.update(session.id) { $0.place = place } }
         let composer = chatComposer(for: session.id)
         composer.text = prompt
         let explicitContext = (attachments == nil && !send) ? explicitNewChatContext() : nil
@@ -1253,8 +1256,7 @@ extension WorkspaceWindowModel {
             chats.update(id) {
                 $0.queue.removeAll()
                 $0.writeWait = nil
-                // Nothing was sent yet, so it follows Run on again.
-                if $0.messages.isEmpty { $0.place = nil }
+                if $0.messages.isEmpty { $0.releasePlace() }
             }
         }
         restoreToComposer(queued, in: id)

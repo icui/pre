@@ -713,8 +713,14 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
         streamingMessageID = nil
         guard !messages.contains(where: { $0.role == .user }) else { return }
         title = "New Chat"
-        place = nil
+        releasePlace()
         accountBinding = nil
+    }
+
+    /// Nothing was sent, so the chat follows Run On again. One in a worktree stays: sent again, a prompt
+    /// about that branch must not edit another folder.
+    public mutating func releasePlace() {
+        if place?.worktree == nil { place = nil }
     }
 
     /// Adds a message the running turn took mid-reply (steering). The reply continues in a new

@@ -26,7 +26,7 @@ extension HostSync {
 
     /// Whether every commit on the worktree's branch is here, as far as its host said last.
     func hasAllCommits(of status: ManagedWorktreeStatus, root: URL, host: UUID) -> Bool {
-        status.tip == status.branch?.base || status.tip == returned(status.id, root: root, host: host)?.commit
+        status.tip == status.branch?.base || status.tip == status.branch?.target || status.tip == returned(status.id, root: root, host: host)?.commit
     }
 
     /// A worktree's branch for Branch Changes, once some of its commits are here.
@@ -51,8 +51,8 @@ extension HostSync {
         for status in all {
             guard let branch = status.branch, status.problem == nil, !status.isOnOtherBranch, let commit = status.head else { continue }
             var here = record(project, host).branches?[status.id] ?? ReturnedBranch(name: branch.name)
-            // The branch appears with the first commit.
-            guard commit != branch.base || here.commit != nil else { continue }
+            // The branch appears with the first commit of its own.
+            guard (commit != branch.base && commit != branch.target) || here.commit != nil else { continue }
             let before = here
             defer { tellReturned(status.id, since: before, project, root, host) }
             do {
@@ -117,6 +117,20 @@ extension HostSync {
                 }
             }
         }
+    }
+
+    /// Take the history a host rewrote, once the person agreed to lose the earlier commits on the local branch.
+    func takeRewritten(_ worktree: String, _ commit: CommitID, root: URL, host: UUID) async throws {
+        let project = try HostProjectIDs.identity(for: root, in: projectsURL)
+        var problem: (any Error)?
+        await returnInTurn(project, host) { [self] in
+            guard var here = record(project, host).branches?[worktree], here.commit == commit, let left = here.left else { return }
+            do { try await git.branches.replace(here.name, left, commit, root) } catch { return problem = error }
+            (here.left, here.hold, here.problem) = (commit, nil, nil)
+            save(here, of: worktree, project, host)
+            commitsReturned?(root)
+        }
+        if let problem { throw problem }
     }
 
     /// Whether a worktree's latest commit here isn't on its local branch, as that may not move.

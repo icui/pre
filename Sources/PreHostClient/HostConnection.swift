@@ -488,6 +488,22 @@ public final class HostConnection {
         try await confirm(.commitWorktree(worktree: id, revision: revision, message: message, author: author))
     }
 
+    /// Whether the worktree merges cleanly with a sent commit of the branch it started from.
+    public func checkMerge(_ id: String, target: CommitID) async throws -> HostMergeCheck {
+        guard case .mergeCheck(let check) = try await call(.checkMerge(worktree: id, target: target)) else { throw HostConnectionError.unexpected("checkMerge") }
+        return check
+    }
+
+    /// Merge a sent commit into the worktree. Conflicts stay there to resolve.
+    public func mergeBase(into id: String, target: CommitID, author: GitIdentity) async throws -> HostMergeCheck {
+        guard case .mergeCheck(let check) = try await performOnce(.mergeBase(worktree: id, target: target, author: author)) else {
+            throw HostConnectionError.unexpected("mergeBase")
+        }
+        return check
+    }
+
+    public func cancelMerge(in id: String) async throws { try await confirm(.cancelMerge(worktree: id)) }
+
     /// Write a bundle of `commit` on the worktree's own branch to `destination`, without what's reachable from `haves`.
     public func downloadCommits(of worktree: String, at commit: CommitID, excluding haves: [CommitID], to destination: URL) async throws {
         guard case .ok = try await call(.exportCommits(worktree: worktree, commit: commit, haves: haves)) else { throw HostConnectionError.unexpected("exportCommits") }

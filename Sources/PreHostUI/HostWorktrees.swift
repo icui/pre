@@ -6,29 +6,48 @@ import PreHostClient
 /// Something to agree to before a worktree or the idle folders on a host lose files.
 @MainActor
 public final class HostWorktreeQuestion: Identifiable {
-    public enum Kind: Equatable { case delete, discard, clean, removeIdle }
+    public enum Kind: Equatable {
+        case delete, discard, clean, removeIdle
+        case commitFirst, switchBranch, updateBranch, conflicts, merge, cancelMerge
+
+        /// Whether agreeing loses something.
+        var isDestructive: Bool {
+            switch self {
+            case .delete, .discard, .clean, .removeIdle, .updateBranch, .cancelMerge: true
+            case .commitFirst, .switchBranch, .conflicts, .merge: false
+            }
+        }
+    }
+
+    public enum Answer: Equatable, Sendable { case declined, accepted, alternative }
 
     public let kind: Kind
     public let host: ExecutionHostProfile
     public let title: String
     public let message: String
     public let button: String
-    private var answer: ((Bool) -> Void)?
+    /// Another way to agree.
+    public let alternative: String?
+    private var answer: ((Answer) -> Void)?
 
-    init(_ kind: Kind, host: ExecutionHostProfile, title: String, message: String, button: String, answer: @escaping (Bool) -> Void) {
+    init(_ kind: Kind, host: ExecutionHostProfile, title: String, message: String, button: String, alternative: String? = nil,
+         answer: @escaping (Answer) -> Void) {
         self.kind = kind
         self.host = host
         self.title = title
         self.message = message
         self.button = button
+        self.alternative = alternative
         self.answer = answer
     }
 
     /// Once: closing the question any other way declines.
-    public func finish(_ accepted: Bool) {
-        answer?(accepted)
-        answer = nil
+    public func finish(_ answer: Answer) {
+        self.answer?(answer)
+        self.answer = nil
     }
+
+    public func finish(_ accepted: Bool) { finish(accepted ? .accepted : .declined) }
 }
 
 /// Worktrees on a host's own branches. Each starts at this device's latest commit and never gets
@@ -74,7 +93,7 @@ extension HostSync {
     }
 
     @discardableResult
-    private func list(_ project: Identity<Workspace>, _ host: ExecutionHostProfile, over connection: HostConnection) async throws -> [ManagedWorktreeStatus] {
+    func list(_ project: Identity<Workspace>, _ host: ExecutionHostProfile, over connection: HostConnection) async throws -> [ManagedWorktreeStatus] {
         let all = try await connection.worktrees()
         note(all, project, host)
         return all
@@ -145,7 +164,7 @@ extension HostSync {
         }
     }
 
-    private func tell(_ title: String, _ message: String) async {
+    func tell(_ title: String, _ message: String) async {
         await afterAnswer()
         worktreeNotice = (title, message)
     }
@@ -194,7 +213,7 @@ extension HostSync {
     // MARK: Changing
 
     private func change(_ worktree: String?, root: URL, on host: ExecutionHostProfile, _ doing: String,
-                        _ body: (HostConnection) async throws -> Void) async throws {
+                        _ body: @MainActor (HostConnection) async throws -> Void) async throws {
         activity[host.id] = doing
         defer { activity[host.id] = nil }
         let project = try HostProjectIDs.identity(for: root, in: projectsURL)
@@ -220,14 +239,21 @@ extension HostSync {
         await refreshWorktrees(root: root, on: host)
     }
 
-    private func ask(_ kind: HostWorktreeQuestion.Kind, host: ExecutionHostProfile, title: String, message: String, button: String) async -> Bool {
+    func ask(_ kind: HostWorktreeQuestion.Kind, host: ExecutionHostProfile, title: String, message: String, button: String) async -> Bool {
+        await ask(kind, host: host, title: title, message: message, button: button, alternative: nil) != .declined
+    }
+
+    func ask(_ kind: HostWorktreeQuestion.Kind, host: ExecutionHostProfile, title: String, message: String, button: String,
+             alternative: String?) async -> HostWorktreeQuestion.Answer {
         await afterAnswer()
-        let accepted = await withCheckedContinuation { continuation in
-            worktreeQuestion = HostWorktreeQuestion(kind, host: host, title: title, message: message, button: button) { continuation.resume(returning: $0) }
+        let answer = await withCheckedContinuation { continuation in
+            worktreeQuestion = HostWorktreeQuestion(kind, host: host, title: title, message: message, button: button, alternative: alternative) {
+                continuation.resume(returning: $0)
+            }
         }
         lastAnswer = .now
         worktreeQuestion = nil
-        return accepted
+        return answer
     }
 
     /// Delete Worktree. The host refuses while anything runs there, and says what would be lost, which is then
@@ -235,17 +261,30 @@ extension HostSync {
     public func deleteWorktree(_ worktree: ManagedWorktreeStatus, root: URL, on host: ExecutionHostProfile) async -> Bool {
         lastAnswer = .now
         let branch = worktree.branch?.name ?? worktree.label
-        guard await ask(.delete, host: host, title: "Delete “\(branch)” from \(host.name)?",
-                        message: "The worktree and its branch are deleted there. Chats that ran in it stay readable but can’t continue.",
-                        button: "Delete Worktree") else { return false }
+        let local = await localBranch(of: worktree, root: root, host: host.id)
+        let answer = await ask(.delete, host: host, title: "Delete “\(branch)” from \(host.name)?",
+                               message: "The worktree and its branch are deleted there. Chats that ran in it stay readable but can’t continue."
+                                   + (local.map { " " + $0.explanation(branch, base: worktree.branch?.baseBranch ?? "") } ?? ""),
+                               button: "Delete Worktree", alternative: local == nil ? nil : "Delete with Local Branch")
+        guard answer != .declined else { return false }
         func delete(discarding: Bool) async throws {
-            try await change(worktree.id, root: root, on: host, "Deleting “\(branch)”…") { try await $0.removeWorktree(worktree.id, discardingChanges: discarding) }
+            try await change(worktree.id, root: root, on: host, "Deleting “\(branch)”…") {
+                // The host then knows its commits aren't only there.
+                if let target = local?.mergedInto { _ = try? await sendTarget(target, to: worktree.id, root: root, on: host, over: $0) }
+                try await $0.removeWorktree(worktree.id, discardingChanges: discarding)
+            }
         }
         do {
             do { try await delete(discarding: false) } catch HostConnectionError.failure(.worktreeHasWork(let work)) {
                 let kept = hasHeldCommits(worktree.id, root: root, host: host.id) ? " Commits already on this device are kept in a local branch." : ""
                 guard await ask(.discard, host: host, title: "Discard Work in “\(branch)”?", message: work + kept, button: "Delete and Discard") else { return false }
                 try await delete(discarding: true)
+            }
+            if answer == .alternative, let local {
+                do {
+                    try await git.branches.replace(branch, local.tip, nil, root)
+                    commitsReturned?(root)
+                } catch { await tell("The Local Branch Was Kept", error.localizedDescription) }
             }
             return true
         } catch {

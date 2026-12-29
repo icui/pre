@@ -166,6 +166,10 @@ struct HostWorktreeActions: View {
     var body: some View {
         Text(status.summary)
         Group {
+            if status.conflicts == nil, let base = status.branch?.baseBranch {
+                Button("Update from \(base)") { Task { await sync.updateWorktree(status.id, root: root, on: host) } }
+                    .disabled(status.isOnOtherBranch || status.problem != nil)
+            }
             Button("Clean Folder…") { Task { await sync.cleanWorktree(status, root: root, on: host) } }
             Button("Delete Worktree…", role: .destructive) { Task { _ = await sync.deleteWorktree(status, root: root, on: host) } }
         }

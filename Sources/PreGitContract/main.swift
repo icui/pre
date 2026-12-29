@@ -116,6 +116,9 @@ func returnCommits(_ steps: [ReturnStep], _ backend: any GitContractBackend, _ r
     var left: CommitID?, values: [String] = []
 
     func refs() async -> [String] { await Observer.state(repo).filter { $0.hasPrefix("ref ") } }
+    func commit(_ name: String, in folder: URL) async throws -> CommitID {
+        try CommitID(await HostGit.run(["rev-parse", name], in: folder).stdoutText.trimmingCharacters(in: .newlines))
+    }
     func bring(cut: Bool = false) async throws {
         let tip = try CommitID(await HostGit.run(["rev-parse", "HEAD"], in: host).stdoutText.trimmingCharacters(in: .newlines))
         let known = try await branches.known(tip, repo)
@@ -160,6 +163,21 @@ func returnCommits(_ steps: [ReturnStep], _ backend: any GitContractBackend, _ r
         case .here(let args): try await hostGit(args, in: repo)
         case .bring: try await bring()
         case .bringCut: try await bring(cut: true)
+        case .compare:
+            let tip = try await commit("HEAD", in: host), head = try await commit("HEAD", in: repo)
+            values.append("branch \(try await branches.tip("quiet-harbor", repo)?.value ?? "none")")
+            values.append("contained \(try await branches.contains(tip, head, repo))")
+            if try await branches.known(tip, repo).isHere { values.append("clean \(try await branches.mergesCleanly(tip, repo))") }
+        case .takeRewritten, .deleteBranch:
+            var new: CommitID?
+            if case .takeRewritten = step { new = try await commit("HEAD", in: host) }
+            do {
+                guard let old = left else { throw ContractError.failed("nothing was brought yet") }
+                try await branches.replace("quiet-harbor", old, new, repo)
+                if new != nil { left = new }
+                values.append("replaced")
+            } catch { values.append("refused") }
+            values += await refs().filter { $0.hasPrefix("ref refs/heads/quiet-harbor ") }
         }
     }
     return values

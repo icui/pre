@@ -18,6 +18,8 @@ public enum GitProcess {
         public let message: String
         /// What Git exited with, if it ran.
         public var status: Int32?
+        /// What it printed before that. Some commands answer with a failing status.
+        public var output = Data()
         public var errorDescription: String? { message }
     }
 
@@ -83,7 +85,7 @@ public enum GitProcess {
             let stderr = String(decoding: (try? Data(contentsOf: URL(fileURLWithPath: errors))) ?? Data(), as: UTF8.self)
                 .trimmingCharacters(in: .whitespacesAndNewlines)
             let command = argv.dropFirst(7).first ?? "git"
-            throw Failure(message: "git \(command): " + (stderr.isEmpty ? "exit status \(status)" : stderr), status: (status >> 8) & 0xff)
+            throw Failure(message: "git \(command): " + (stderr.isEmpty ? "exit status \(status)" : stderr), status: (status >> 8) & 0xff, output: stdout)
         }
         return stdout
     }

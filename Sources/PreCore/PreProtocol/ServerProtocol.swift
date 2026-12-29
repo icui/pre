@@ -11,7 +11,7 @@ import Foundation
 /// Raise `version` with every other change to the wire or its meaning, optional fields included:
 /// a client works through a busy owner from another release when the versions match.
 public enum ServerProtocol {
-    public static let version = 37
+    public static let version = 38
     public static let serverVersion = "0.5.0-dev"
     /// Largest `upload` chunk, so every line stays under the owner's 4 MB limit.
     public static let maxChunk = 1024 * 1024
@@ -136,6 +136,15 @@ public struct ServerRequest: Codable, Equatable, Sendable {
         /// `refs/pre/commits/<commit>`, without what the client has in `haves`. Refused once another branch or none
         /// is checked out there. `readClone` then returns it in pieces (reply `ok`).
         case exportCommits(worktree: String, commit: CommitID, haves: [CommitID])
+        /// Whether the worktree's latest commit merges cleanly with `target`, an imported commit of the client's branch
+        /// it started from. Changes no file or branch. Refused with `folderHeld` while a chat turn that may edit runs
+        /// there, and while a task runs or another branch is checked out (reply `mergeCheck`).
+        case checkMerge(worktree: String, target: CommitID)
+        /// Merge `target` into the worktree, which must have nothing uncommitted. Conflicts stay there in a merge in
+        /// progress. Refused as `checkMerge` is (reply `mergeCheck`).
+        case mergeBase(worktree: String, target: CommitID, author: GitIdentity)
+        /// Drop a merge in progress there with everything done to resolve it.
+        case cancelMerge(worktree: String)
         /// Delete a worktree's ignored files, such as build caches, but nothing in `.pre`. Refused while it's in use.
         case cleanWorktree(worktree: String)
         /// Delete this workspace's idle worktree folders.
@@ -456,6 +465,7 @@ public enum ServerMessage: Codable, Equatable, Sendable {
         case project(HostProject)
         case syncedFolder(SyncedFolder?)
         case hostWorktree(HostWorktree)
+        case mergeCheck(HostMergeCheck)
         case worktrees(list: [ManagedWorktreeStatus])
         case worktreeChanges(WorktreeChanges)
         case changeList(HostChangeList)

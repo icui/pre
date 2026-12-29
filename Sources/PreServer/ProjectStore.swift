@@ -360,6 +360,18 @@ final class ProjectStore {
         try await mapped { _ = try await manager(workspace).commit(id, revision: revision, message: message, author: author) }
     }
 
+    func checkMerge(_ id: String, target: CommitID, in workspace: Identity<Workspace>) async throws -> HostMergeCheck {
+        try await mapped { try await manager(workspace).checkMerge(id, target: target) }
+    }
+
+    func mergeBase(_ id: String, target: CommitID, author: GitIdentity, in workspace: Identity<Workspace>) async throws -> HostMergeCheck {
+        try await mapped { try await manager(workspace).mergeBase(id, target: target, author: author) }
+    }
+
+    func cancelMerge(_ id: String, in workspace: Identity<Workspace>) async throws {
+        try await mapped { try await manager(workspace).cancelMerge(id) }
+    }
+
     /// A bundle of `commit` and its history without what's reachable from those of `haves` the host has too, open to
     /// read and gone once closed. Only while the worktree is on its own branch, which must hold the commit.
     func exportCommits(of id: String, commit: CommitID, excluding haves: [CommitID], in workspace: Identity<Workspace>) async throws -> FileHandle {

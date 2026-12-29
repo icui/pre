@@ -12,6 +12,7 @@ public final class HostWorktreeChanges: ObservableObject {
         let worktree: ManagedWorktreeStatus.ID
         let changed: Int?
         let head: CommitID?
+        let conflicts: [String]?
         let ended: Int
     }
 
@@ -72,6 +73,12 @@ public final class HostWorktreeChanges: ObservableObject {
     /// Commits on the worktree's branch that the branch it started from doesn't have here, as far as is known.
     func unmergedCommits(_ status: ManagedWorktreeStatus, isHere: Bool) -> Int {
         isHere ? branches[status.id]?.commitCount ?? status.newCommits : status.newCommits
+    }
+
+    /// Everything it committed is on the branch it started from here, as last compared. False before its first commit.
+    func isMerged(_ status: ManagedWorktreeStatus, sync: HostSync, root: URL, host: UUID) -> Bool {
+        status.changedFiles == 0 && status.conflicts == nil && !status.isOnOtherBranch && branches[status.id]?.commitCount == 0
+            && sync.hasAllCommits(of: status, root: root, host: host)
     }
 
     public func refresh(_ worktree: String, sync: HostSync, root: URL, host: ExecutionHostProfile) async {
@@ -158,7 +165,8 @@ public struct HostWorktreeSections: View {
         sync.hostsWithWorktrees(root: context.root).flatMap { host in
             sync.worktrees(root: context.root, host: host.id)
                 .filter {
-                    $0.changedFiles != 0 || $0.isOnOtherBranch || $0.problem != nil
+                    $0.changedFiles != 0 || $0.isOnOtherBranch || $0.problem != nil || $0.conflicts != nil
+                        || state.isMerged($0, sync: sync, root: context.root, host: host.id)
                         || state.unmergedCommits($0, isHere: sync.hasAllCommits(of: $0, root: context.root, host: host.id)) > 0
                 }.map { Row(host: host, status: $0) }
         }
@@ -192,16 +200,17 @@ private struct HostWorktreeSection: View {
                         .foregroundStyle(.orange)
                 }
                 commits
+                merging
                 ForEach(entries) { row($0) }
                 if let list = state.lists[status.id], list.count > list.entries.count {
                     Text("Showing the first \(list.entries.count) of \(list.count) changed files. Commit includes all of them.")
                         .font(.caption).foregroundStyle(.paneSecondary)
                 }
-                if !entries.isEmpty, !status.isOnOtherBranch, status.problem == nil { commitBox }
+                if !entries.isEmpty || status.conflicts != nil, !status.isOnOtherBranch, status.problem == nil { commitBox }
             }
             .listRowBackground(Color.clear)
         } header: { header }
-        .task(id: HostWorktreeChanges.Key(worktree: status.id, changed: status.changedFiles, head: status.head, ended: sync.workEnded[host.id] ?? 0)) {
+        .task(id: HostWorktreeChanges.Key(worktree: status.id, changed: status.changedFiles, head: status.head, conflicts: status.conflicts, ended: sync.workEnded[host.id] ?? 0)) {
             await refresh()
         }
     }
@@ -277,6 +286,50 @@ private struct HostWorktreeSection: View {
         }
     }
 
+    /// Merging it into the branch it started from, or the merge in progress there.
+    @ViewBuilder private var merging: some View {
+        if status.problem == nil, !status.isOnOtherBranch, let base = status.branch?.baseBranch {
+            if let conflicts = status.conflicts {
+                Label(conflicts.isEmpty ? "Merging \(base) · No conflicts left. Commit to finish." : "Merging \(base) · \(conflicts.count == 1 ? "1 file" : "\(conflicts.count) files") to resolve",
+                      systemImage: conflicts.isEmpty ? "checkmark.circle" : "exclamationmark.triangle")
+                    .foregroundStyle(conflicts.isEmpty ? AnyShapeStyle(.primary) : AnyShapeStyle(.orange))
+                    .help(conflicts.joined(separator: "\n"))
+                    .accessibilityIdentifier("PreWorktreeConflicts")
+                buttons {
+                    if !conflicts.isEmpty {
+                        Button("Resolve with Chat") { sync.openResolvingChat(status, conflicts, on: host) }
+                            .help("Open a new chat in this worktree with a prompt to send")
+                    }
+                    Button("Cancel Merge…") { Task { await sync.cancelMerge(status, root: context.root, on: host) } }
+                }
+            } else if state.isMerged(status, sync: sync, root: context.root, host: host.id) {
+                HStack(spacing: 6) {
+                    Label("Merged into \(base)", systemImage: "checkmark.circle").accessibilityIdentifier("PreWorktreeMerged")
+                    Spacer(minLength: 8)
+                    Button("Delete…") { Task { _ = await sync.deleteWorktree(status, root: context.root, on: host) } }.disabled(isBusy)
+                }
+            } else {
+                buttons {
+                    Button("Merge into \(base)…") { merge(deleting: false) }.accessibilityIdentifier("PreWorktreeMerge")
+                    Button("Merge and Delete…") { merge(deleting: true) }.accessibilityIdentifier("PreWorktreeMergeAndDelete")
+                }
+            }
+        }
+    }
+
+    /// Side by side where they fit.
+    private func buttons(@ViewBuilder _ content: () -> some View) -> some View {
+        let content = content().lineLimit(1).buttonStyle(.bordered).controlSize(.small).disabled(isBusy)
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) { content }
+            VStack(alignment: .leading, spacing: 6) { content }
+        }
+    }
+
+    private func merge(deleting: Bool) {
+        Task { await sync.mergeWorktree(status.id, deleting: deleting, on: host, context: context) }
+    }
+
     private func row(_ entry: HostChangeList.Entry) -> some View {
         let diff = SmartEntry.RemoteDiff(host: host.id, path: entry.path, worktree: status.id).entry
         return Button { context.openDiff(diff, .forClick) } label: {
@@ -296,7 +349,9 @@ private struct HostWorktreeSection: View {
     }
 
     private var commitBox: some View {
-        let message = Binding(get: { state.messages[status.id] ?? "" }, set: { state.messages[status.id] = $0 })
+        // As Git would name the merge.
+        let written = status.conflicts == nil ? "" : "Merge branch '\(status.branch?.baseBranch ?? "")' into \(branch)"
+        let message = Binding(get: { state.messages[status.id] ?? written }, set: { state.messages[status.id] = $0 })
         return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
                 TextField("Commit message", text: message, axis: .vertical)
@@ -310,11 +365,14 @@ private struct HostWorktreeSection: View {
                     .textFieldStyle(.roundedBorder)
                     #endif
                     .accessibilityIdentifier("PreWorktreeCommitMessage")
-                Button("Commit") { Task { await state.commit(status.id, sync: sync, root: context.root, host: host) } }
-                    .disabled(isBusy || state.refreshing.contains(status.id) || message.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                Button("Commit") { Task {
+                    state.messages[status.id] = message.wrappedValue
+                    await state.commit(status.id, sync: sync, root: context.root, host: host)
+                } }
+                    .disabled(isBusy || status.conflicts?.isEmpty == false || state.refreshing.contains(status.id) || message.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     .accessibilityIdentifier("PreWorktreeCommit")
             }
-            Text("Commits every file above to \(branch) on \(host.name), with your name and email. Your commit signing and hooks don’t run there.")
+            Text(status.conflicts?.isEmpty == false ? "Resolve the conflicts to commit." : "Commits every file above to \(branch) on \(host.name), with your name and email. Your commit signing and hooks don’t run there.")
                 .font(.caption).foregroundStyle(.paneSecondary).fixedSize(horizontal: false, vertical: true)
             if let failure = state.failures[status.id] { Text(failure).font(.caption).foregroundStyle(.orange) }
         }

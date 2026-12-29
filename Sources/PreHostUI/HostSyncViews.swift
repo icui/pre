@@ -63,8 +63,14 @@ private struct HostSyncReviewPresenter: ViewModifier {
                 Color.clear
                     .alert(sync.worktreeQuestion?.title ?? "", isPresented: Binding(get: { sync.worktreeQuestion != nil }, set: { if !$0 { sync.worktreeQuestion?.finish(false) } }),
                            presenting: sync.worktreeQuestion) { question in
-                        Button(question.button, role: .destructive) { question.finish(true) }
-                        Button("Cancel", role: .cancel) { question.finish(false) }.keyboardShortcut(.defaultAction)
+                        if question.kind.isDestructive {
+                            Button(question.button, role: .destructive) { question.finish(.accepted) }
+                            if let alternative = question.alternative { Button(alternative, role: .destructive) { question.finish(.alternative) } }
+                            Button("Cancel", role: .cancel) { question.finish(.declined) }.keyboardShortcut(.defaultAction)
+                        } else {
+                            Button(question.button) { question.finish(.accepted) }.keyboardShortcut(.defaultAction)
+                            Button("Cancel", role: .cancel) { question.finish(.declined) }
+                        }
                     } message: { Text($0.message) }
             }
             .background {

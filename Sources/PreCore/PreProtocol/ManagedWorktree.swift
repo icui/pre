@@ -23,6 +23,8 @@ public struct WorktreeBranch: Codable, Equatable, Hashable, Sendable {
     /// The client's commit it started from, and the branch that was checked out there.
     public let base: CommitID
     public let baseBranch: String
+    /// That branch's latest commit on the client, as last sent for a merge.
+    public var target: CommitID?
 
     public init(name: String, base: CommitID, baseBranch: String) {
         self.name = name
@@ -53,6 +55,22 @@ public struct HostWorktree: Codable, Equatable, Sendable {
         self.worktree = worktree
         self.path = path
         self.branch = branch
+    }
+}
+
+/// What merging a worktree with the client's branch it started from does.
+public struct HostMergeCheck: Codable, Equatable, Sendable {
+    /// The worktree's latest commit, which was checked.
+    public let commit: CommitID
+    /// Files that conflict. Empty when it merges cleanly.
+    public let conflicts: [String]
+    /// Something, such as an open terminal, keeps the worktree from being deleted.
+    public let isInUse: Bool
+
+    public init(commit: CommitID, conflicts: [String], isInUse: Bool) {
+        self.commit = commit
+        self.conflicts = conflicts
+        self.isInUse = isInUse
     }
 }
 
@@ -93,8 +111,10 @@ public struct ManagedWorktreeStatus: Codable, Equatable, Sendable, Identifiable 
     public var head: CommitID?
     /// Its own branch's last commit, whatever is checked out. Only read with `branch`.
     public var tip: CommitID?
-    /// Commits made there since the branch began.
+    /// Commits there that neither its starting commit nor the client's branch, as last sent, has.
     public var newCommits = 0
+    /// Files still to resolve in a merge in progress there, or nil without one.
+    public var conflicts: [String]?
     /// An emptied folder kept for the next worktree.
     public var isIdle = false
     /// Why Pre can't vouch that it owns this copy. It is then never changed or removed.
@@ -136,6 +156,7 @@ public struct ManagedWorktreeStatus: Codable, Equatable, Sendable, Identifiable 
         if hasSavedState { parts.append("Saved chats or settings") }
         if branch != nil {
             if newCommits > 0 { parts.append(newCommits == 1 ? "1 new commit" : "\(newCommits) new commits") }
+            if conflicts != nil { parts.append("Merge in progress") }
             if isOnOtherBranch { parts.append(currentBranch.map { "Now on \($0)" } ?? "On no branch") }
         } else if headMoved { parts.append("HEAD moved") }
         return parts.joined(separator: " · ")

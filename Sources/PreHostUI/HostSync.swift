@@ -191,6 +191,8 @@ public final class HostSync: ObservableObject {
     public var worktreesGone: ((ExecutionHostProfile, [ManagedWorktreeStatus]) -> Void)?
     /// Worktrees' commits came to the repository at this root, or local branches moved to them.
     public var commitsReturned: ((URL) -> Void)?
+    /// Opens a new chat in a place with this written in it, and sends nothing.
+    public var openChat: ((ChatPlace, String) -> Void)?
     /// Worktrees whose commits are being copied here now.
     @Published var returning: Set<String> = []
     /// What went wrong with a worktree.

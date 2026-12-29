@@ -2,7 +2,7 @@
 # iPad simulator check of worktrees on an execution host (-PreiPadBuildProbe) on an SSH alias
 # (PRE_LIVE_ALIAS, default nuc): makes one before the workspace ever synced, runs a task and a terminal
 # in it, commits there, gets the commits back as a local branch, changes its branch in a terminal, deletes
-# it and reuses its folder, and checks that uncommitted files never leave the iPad and the synced copy still asks first.
+# it and reuses its folder, merges one after a conflict and deletes it, and checks that uncommitted files never leave the iPad and the synced copy still asks first.
 set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 export DEVELOPER_DIR="${PRE_XCODE_DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
@@ -221,3 +221,55 @@ until_ "removing idle folders asks" "s.get('question')"
 tell "answer yes"
 until_ "idle folders are gone" "not s['hasIdle']"
 check "the folder is gone and the synced copy stayed" "! test -e '$TREE' && test -f ~/pre-ipad-probe/README.md"
+
+# 8. Merge one back: commit first, a conflict that's cancelled, then resolved, and Merge and Delete.
+BASE="$(SGIT symbolic-ref --short HEAD)"
+tell "new_worktree"
+until_ "a worktree to merge" "len(s['worktrees']) == 1 and s.get('place') == 'probe · ' + s['worktrees'][0]['branch']"
+C="$(value 's["worktrees"][0]["branch"]')"; TREE="$(value 's["worktrees"][0]["path"]')"
+HGIT="git -C '$TREE' -c user.name=Host -c user.email=host@pre.local"
+tell "dismiss"
+on "echo host-line > '$TREE/README.md' && echo host-only > '$TREE/host.txt'"
+echo local-line > "$SAMPLE/README.md"; SGIT commit -qm "local readme" README.md
+LOCAL_TIP="$(SGIT rev-parse HEAD)"; EDITS="$(SGIT status --porcelain=v1)"
+tell "refresh"
+until_ "its changes are counted" "s['worktrees'][0]['changed'] == 2"
+tell "merge_delete $C"
+until_ "it offers to commit first" "'Commit Changes in' in (s.get('question') or '')"
+tell "answer yes"
+until_ "conflicts are listed" "'Conflicts with $BASE' in (s.get('question') or '') and 'README.md' in s['question'] and 'host.txt' not in s['question']"
+shot conflicts; tell "answer no"
+until_ "declining closes it" "s.get('question') is None"
+check "the check left the worktree as it was" "test -z \"\$(git -C '$TREE' status --porcelain)\" && ! test -e \"\$(git -C '$TREE' rev-parse --path-format=absolute --git-path MERGE_HEAD)\""
+HOST_TIP="$(on "git -C '$TREE' rev-parse HEAD")"
+tell "merge $C"
+until_ "conflicts are listed again" "'Conflicts with $BASE' in (s.get('question') or '')"
+tell "answer yes"
+until_ "a chat there has a prompt that isn't sent" "s['worktrees'][0].get('conflicts') == ['README.md'] and s.get('chatPlace') == '$C' and '- README.md' in (s.get('chatDraft') or '')"
+sleep 1; shot resolve-chat
+tell "changes_pane"; sleep 4; shot merging
+tell "cancel_merge $C"
+until_ "cancelling asks" "'Cancel the Merge' in (s.get('question') or '')"
+tell "answer yes"
+until_ "the merge is cancelled" "s.get('question') is None and s['worktrees'][0].get('conflicts') is None"
+check "the worktree is back at its commit" "test \$(git -C '$TREE' rev-parse HEAD) = $HOST_TIP && test -z \"\$(git -C '$TREE' status --porcelain)\" && grep -qx host-line '$TREE/README.md'"
+tell "update $C"
+until_ "updating finds the same conflict" "'Conflicts with $BASE' in (s.get('question') or '')"
+tell "answer yes"
+until_ "the merge is in progress again" "s['worktrees'][0].get('conflicts') == ['README.md']"
+on "echo both-lines > '$TREE/README.md'"
+tell "refresh"
+until_ "nothing is left to resolve" "s['worktrees'][0].get('conflicts') == []"
+tell "commit $C resolved"
+until_ "the merge is committed" "s['worktrees'][0].get('conflicts') is None and s['worktrees'][0]['changed'] == 0"
+check "with both parents" "test \$(git -C '$TREE' rev-parse HEAD^2) = $LOCAL_TIP"
+[ "$(SGIT rev-parse "$BASE")" = "$LOCAL_TIP" ] && echo "PASS nothing merged here yet" || { echo "FAIL $BASE moved early"; exit 1; }
+sleep 2; shot ready-to-merge
+tell "merge_delete $C"
+until_ "the result is shown first" "'There are no conflicts' in (s.get('question') or '')"
+shot merge-question; tell "answer yes"
+until_ "it is merged and deleted" "not s['worktrees'] and s['hasIdle'] and s.get('question') is None"
+[ "$(SGIT show "$BASE:README.md")" = both-lines ] && [ "$(SGIT show "$BASE:host.txt")" = host-only ] && [ "$EDITS" = "$(SGIT status --porcelain=v1)" ] \
+    && ! SGIT show-ref --verify -q "refs/heads/$C" && SGIT fsck --strict >/dev/null 2>&1 \
+    && echo "PASS $BASE has both sides, its uncommitted edits stayed and the local branch is gone" || { echo "FAIL the local merge"; SGIT status; exit 1; }
+check "its branch is gone there" "! git -C ~/pre-ipad-probe show-ref --verify -q 'refs/heads/$C'"

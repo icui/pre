@@ -116,9 +116,12 @@ public struct RemoteChangesContext {
     let isHostBusy: (UUID) -> Bool
     /// Called after background prefetch populates diffs, so auto commit messages can run.
     let onPrefetchReady: () -> Void
+    /// Runs a Git write that moves the branch or files here, and then shows the result.
+    let changeCheckout: CheckoutChange
     /// Commits the files at these paths retrieved from `host` through `service`, optionally pushing afterward, also when the window has another project open by then.
     let commit: (any GitService, UUID, Set<String>, String, Bool) async -> CommitResult
 
+    public typealias CheckoutChange = @MainActor (_ write: @escaping @Sendable (any GitService) async throws -> Void) async throws -> Void
     public enum CommitResult: Sendable { case made(String), failed(String) }
 
     public init(root: URL, chosenHost: UUID?, localRevision: Int, state: RemoteChangesState, service: (any GitService)?,
@@ -129,7 +132,9 @@ public struct RemoteChangesContext {
                 openDiff: @escaping (SmartEntry, LinkPlacement) -> Void = { _, _ in },
                 showBranch: @escaping (String) -> Void = { _ in },
                 onCommitError: @escaping (String) -> Void = { _ in },
+                changeCheckout: CheckoutChange? = nil,
                 commit: @escaping (any GitService, UUID, Set<String>, String, Bool) async -> CommitResult) {
+        self.changeCheckout = changeCheckout ?? { write in if let service { try await write(service) } }
         self.state = state
         self.service = service
         self.prefetchPolicy = prefetchPolicy

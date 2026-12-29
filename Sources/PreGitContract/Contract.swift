@@ -97,6 +97,12 @@ enum ReturnStep: Sendable {
     case bring
     /// The same with only part of the transfer, which must fail and leave every ref as it was.
     case bringCut
+    /// How the worktree's commit and local branch stand against HEAD here, before a merge.
+    case compare
+    /// Points the local branch to the worktree's rewritten commit.
+    case takeRewritten
+    /// Deletes the local branch, as after a merge.
+    case deleteBranch
 }
 
 enum Action: Sendable {
@@ -420,6 +426,15 @@ let contractCases: [ContractCase] = [
         .here(["branch", "quiet-harbor", "refs/heads/two"]), .commit("a.txt", "1\n"), .bring]))),
     .init("return.merges-known-history", "branches", .write(.returnCommits([
         .commit("a.txt", "1\n"), .bring, .host(["merge", "-q", "--no-edit", "origin/two"]), .bring]))),
+    .init("return.take-rewritten", "branches", .write(.returnCommits([
+        .commit("a.txt", "1\n"), .bring, .host(["reset", "-q", "--hard", "HEAD~1"]), .commit("a.txt", "2\n"), .bring,
+        .here(["stash", "-q"]), .here(["switch", "-q", "quiet-harbor"]), .takeRewritten, .here(["switch", "-q", "main"]), .takeRewritten, .bring,
+        .here(["update-ref", "refs/heads/quiet-harbor", "refs/heads/two"]), .deleteBranch]))),
+    .init("return.merge-and-delete", "branches", .write(.returnCommits([
+        .commit("a.txt", "1\n"), .compare, .bring, .here(["stash", "-q"]), .here(["commit", "-q", "--allow-empty", "-m", "later"]), .compare,
+        .here(["merge", "-q", "--no-edit", "quiet-harbor"]), .compare,
+        .here(["worktree", "add", "-q", "../linked", "quiet-harbor"]), .deleteBranch,
+        .here(["worktree", "remove", "../linked"]), .deleteBranch, .compare]))),
 
     .init("remote.clone-bundle", "remote", .write(.cloneBundle)),
     .init("remote.fetch", "remote", .write(.sequence([

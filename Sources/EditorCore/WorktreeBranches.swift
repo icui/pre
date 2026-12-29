@@ -49,6 +49,10 @@ public struct ReturnedBranch: Codable, Equatable, Sendable {
     /// What a host calls `commit` in a bundle.
     public static func bundled(_ commit: CommitID) -> String { "refs/pre/commits/\(commit)" }
 
+    public static func isCheckedOut(_ branch: String) -> GitSnapshot.Failure {
+        .refused("The branch \(branch) is checked out on this device. Switch to another branch here first.")
+    }
+
     static func mismatch(_ commit: CommitID) -> GitSnapshot.Failure { .git("The transfer doesn’t hold commit \(commit.value.prefix(9)).") }
 }
 
@@ -72,20 +76,42 @@ public struct WorktreeBranchGit: Sendable {
     public let receive: @Sendable (_ bundle: URL?, _ commit: CommitID, _ worktree: String, _ root: URL) async throws -> Void
     /// Bring the local branch to a received commit if `ReturnedBranch.move` allows, or say why not.
     public let move: @Sendable (_ branch: String, _ commit: CommitID, _ left: CommitID?, _ root: URL) async throws -> ReturnedBranch.Hold?
+    /// A local branch's latest commit, or nil without that branch.
+    public let tip: @Sendable (_ branch: String, _ root: URL) async throws -> CommitID?
+    /// Whether `commit` is here and in the history of `other`.
+    public let contains: @Sendable (_ commit: CommitID, _ other: CommitID, _ root: URL) async throws -> Bool
+    /// Whether this Git merges `commit` into HEAD without conflicts. Nothing changes.
+    public let mergesCleanly: @Sendable (_ commit: CommitID, _ root: URL) async throws -> Bool
+    /// Point a local branch that's still at `old` to a commit that's here, or delete it with nil. Refused while it's checked out.
+    public let replace: @Sendable (_ branch: String, _ old: CommitID, _ commit: CommitID?, _ root: URL) async throws -> Void
     /// Drop the private ref of a worktree that's gone. The local branch stays.
     public let forget: @Sendable (_ worktree: String, _ root: URL) async -> Void
 
     public init(known: @escaping @Sendable (CommitID, URL) async throws -> Known,
                 receive: @escaping @Sendable (URL?, CommitID, String, URL) async throws -> Void,
                 move: @escaping @Sendable (String, CommitID, CommitID?, URL) async throws -> ReturnedBranch.Hold?,
+                tip: @escaping @Sendable (String, URL) async throws -> CommitID?,
+                contains: @escaping @Sendable (CommitID, CommitID, URL) async throws -> Bool,
+                mergesCleanly: @escaping @Sendable (CommitID, URL) async throws -> Bool,
+                replace: @escaping @Sendable (String, CommitID, CommitID?, URL) async throws -> Void,
                 forget: @escaping @Sendable (String, URL) async -> Void) {
         self.known = known
         self.receive = receive
         self.move = move
+        self.tip = tip
+        self.contains = contains
+        self.mergesCleanly = mergesCleanly
+        self.replace = replace
         self.forget = forget
     }
 
     #if os(macOS)
+    private static func found(_ ref: String, _ root: URL) async throws -> (commit: CommitID, isCheckedOut: Bool)? {
+        let fields = try await GitSnapshot.runner.text(["for-each-ref", "--format=%(refname)%00%(objectname)%00%(worktreepath)", ref], in: root.path)
+            .split(separator: "\n").map { $0.split(separator: "\0", omittingEmptySubsequences: false).map(String.init) }.first { $0.first == ref }
+        return try fields.map { (try CommitID($0[1]), !$0[2].isEmpty) }
+    }
+
     public static let system = WorktreeBranchGit(
         known: { commit, root in
             let git = GitSnapshot.runner
@@ -109,11 +135,9 @@ public struct WorktreeBranchGit: Sendable {
         },
         move: { branch, commit, left, root in
             let git = GitSnapshot.runner, ref = "refs/heads/" + branch
-            let found = try await git.text(["for-each-ref", "--format=%(refname)%00%(objectname)%00%(worktreepath)", ref], in: root.path)
-                .split(separator: "\n").map { $0.split(separator: "\0", omittingEmptySubsequences: false).map(String.init) }.first { $0.first == ref }
-            let local = try found.map { try CommitID($0[1]) }
+            let found = try await found(ref, root), local = found?.commit
             let follows = if let left, left != commit { await git.succeeds(["merge-base", "--is-ancestor", left.value, commit.value], in: root.path) } else { true }
-            switch ReturnedBranch.move(from: local, left: left, to: commit, isCheckedOut: found?[2].isEmpty == false, followsLeft: follows) {
+            switch ReturnedBranch.move(from: local, left: left, to: commit, isCheckedOut: found?.isCheckedOut == true, followsLeft: follows) {
             case .none: return nil
             case .hold(let hold): return hold
             case .create, .fastForward:
@@ -121,6 +145,16 @@ public struct WorktreeBranchGit: Sendable {
                 _ = try await git.data(["update-ref", "-m", "pre: commits from a host", ref, commit.value, local?.value ?? String(repeating: "0", count: 40)], in: root.path)
                 return nil
             }
+        },
+        tip: { branch, root in try await found("refs/heads/" + branch, root)?.commit },
+        contains: { commit, other, root in await GitSnapshot.runner.succeeds(["merge-base", "--is-ancestor", commit.value, other.value], in: root.path) },
+        // The host checked with the same merge.
+        mergesCleanly: { _, _ in true },
+        replace: { branch, old, commit, root in
+            let ref = "refs/heads/" + branch
+            guard try await found(ref, root)?.isCheckedOut != true else { throw ReturnedBranch.isCheckedOut(branch) }
+            _ = try await GitSnapshot.runner.data(["update-ref"] + (commit.map { ["-m", "pre: rewritten on a host", ref, $0.value, old.value] } ?? ["-d", ref, old.value]),
+                                                  in: root.path)
         },
         forget: { worktree, root in _ = try? await GitSnapshot.runner.data(["update-ref", "-d", ReturnedBranch.ref(worktree)], in: root.path) })
     #endif

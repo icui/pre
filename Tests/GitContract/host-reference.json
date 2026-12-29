@@ -3500,6 +3500,46 @@
         "ref refs/heads/quiet-harbor bc47320649c7144b3af9d2b71990b9f022ed8204"
       ]
     },
+    "return.merge-and-delete" : {
+      "detail" : "",
+      "state" : [
+        "HEAD -> refs/heads/main",
+        "ref refs/heads/feature/one 0586cbdb8528777587bbd19049b1572cb7999567",
+        "ref refs/heads/main 8df20e3a954e376f78e9c7528f35f56ff5b1fd83",
+        "ref refs/heads/two bc47320649c7144b3af9d2b71990b9f022ed8204",
+        "ref refs/pre/worktrees/one efe3771fcaf538ca67a0276f4a0c8977270ecbe0",
+        "ref refs/stash ecba519933c70d9cefb63be7c18b9fea7cf8e63f",
+        "ref refs/tags/two 0586cbdb8528777587bbd19049b1572cb7999567",
+        "index 100644 d00491fd7e5bb6fa28c517a0bb32b8b506539d4d 0 a.txt",
+        "index 100644 ba2906d0666cf726c7eaadd2cd3db615dedfdf3a 0 main.txt",
+        "index 100644 df967b96a579e45a18b8251732d16804b2e56a55 0 shared.txt",
+        "file a.txt file 4355a46b19d348dc",
+        "file main.txt file 6403203dd5a0867e",
+        "file shared.txt file f34848ca92665c34",
+        "operation none",
+        "fsck ok"
+      ],
+      "status" : "pass",
+      "value" : [
+        "branch none",
+        "contained false",
+        "here false",
+        "hold none",
+        "ref refs/heads/quiet-harbor efe3771fcaf538ca67a0276f4a0c8977270ecbe0",
+        "branch efe3771fcaf538ca67a0276f4a0c8977270ecbe0",
+        "contained false",
+        "clean true",
+        "branch efe3771fcaf538ca67a0276f4a0c8977270ecbe0",
+        "contained true",
+        "clean true",
+        "refused",
+        "ref refs/heads/quiet-harbor efe3771fcaf538ca67a0276f4a0c8977270ecbe0",
+        "replaced",
+        "branch none",
+        "contained true",
+        "clean true"
+      ]
+    },
     "return.merges-known-history" : {
       "detail" : "",
       "state" : [
@@ -3576,6 +3616,43 @@
         "here false",
         "hold rewritten",
         "ref refs/heads/quiet-harbor efe3771fcaf538ca67a0276f4a0c8977270ecbe0"
+      ]
+    },
+    "return.take-rewritten" : {
+      "detail" : "",
+      "state" : [
+        "HEAD -> refs/heads/main",
+        "ref refs/heads/feature/one 0586cbdb8528777587bbd19049b1572cb7999567",
+        "ref refs/heads/main 65acb76a3cd782b884c53e2fa4ba1052d7739125",
+        "ref refs/heads/quiet-harbor bc47320649c7144b3af9d2b71990b9f022ed8204",
+        "ref refs/heads/two bc47320649c7144b3af9d2b71990b9f022ed8204",
+        "ref refs/pre/worktrees/one bb5221cbf68279dd8b3ac8198e40a8733082288c",
+        "ref refs/stash ecba519933c70d9cefb63be7c18b9fea7cf8e63f",
+        "ref refs/tags/two 0586cbdb8528777587bbd19049b1572cb7999567",
+        "index 100644 ba2906d0666cf726c7eaadd2cd3db615dedfdf3a 0 main.txt",
+        "index 100644 df967b96a579e45a18b8251732d16804b2e56a55 0 shared.txt",
+        "file main.txt file 6403203dd5a0867e",
+        "file shared.txt file f34848ca92665c34",
+        "operation none",
+        "fsck ok"
+      ],
+      "status" : "pass",
+      "value" : [
+        "here false",
+        "hold none",
+        "ref refs/heads/quiet-harbor efe3771fcaf538ca67a0276f4a0c8977270ecbe0",
+        "here false",
+        "hold rewritten",
+        "ref refs/heads/quiet-harbor efe3771fcaf538ca67a0276f4a0c8977270ecbe0",
+        "refused",
+        "ref refs/heads/quiet-harbor efe3771fcaf538ca67a0276f4a0c8977270ecbe0",
+        "replaced",
+        "ref refs/heads/quiet-harbor bb5221cbf68279dd8b3ac8198e40a8733082288c",
+        "here true",
+        "hold none",
+        "ref refs/heads/quiet-harbor bb5221cbf68279dd8b3ac8198e40a8733082288c",
+        "refused",
+        "ref refs/heads/quiet-harbor bc47320649c7144b3af9d2b71990b9f022ed8204"
       ]
     },
     "sha256.stage-commit" : {
