@@ -129,7 +129,7 @@ private struct TitlebarBranchControl: View {
     }
 }
 
-/// Run on: where this workspace's tasks, terminals and new chats run. A dot marks files changed on any of its hosts.
+/// Run on: where this workspace's tasks, terminals and new chats run. A dot marks sync paused on any of its hosts.
 /// It doesn't say whether the host is reachable: no connection is held per workspace.
 private struct TitlebarRunLocationControl: View {
     @ObservedObject var model: WorkspaceWindowModel

@@ -19,6 +19,8 @@ public struct HostSyncRecord: Codable, Equatable, Sendable {
     public var synced: Date?
     /// Saves stay here until the person turns Pause Syncing off.
     public var pausesSaves: Bool?
+    /// Sync paused at the last attempt until host changes are settled.
+    public var isPaused: Bool?
     /// Why the folder isn't up to date, after a sync that stopped.
     public var pending: String?
     /// What the host had of its own at the last sync.

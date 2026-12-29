@@ -109,11 +109,11 @@ The location button in the title bar names where this workspace's tasks, termina
 
 The same menu has:
 
-- **Retrieve Changed Files**, when the last sync found files changed on one of your hosts. The button shows a dot, even while you're on **This Mac**. Local tasks don't include those files until you retrieve them, and Pre doesn't check for newer changes until the next sync.
+- **Retrieve Changed Files**, when the last sync found files changed on one of your hosts. Local tasks don't include those files until you retrieve them, and Pre doesn't check for newer changes until the next sync.
 - **Synced Copy on** the chosen host: when it was last updated, **Update Synced Copy**, files that weren't sent, and moving or [removing the synced copy](10-execution-hosts.md#remove-the-synced-copy).
 - **Add Host…**, which adds a host and chooses it for this workspace, and **Manage Hosts…**, which opens **Settings → Hosts**.
 
-The button marks where work runs, not whether the host is reachable right now, and shows progress while files are sent. In a narrow window it shows only its icon. To hide it, right-click the title bar and turn off **Execution Host**. The same choices are always under **Workspace → Run On** and when you right-click **Terminal** in the sidebar.
+The button marks where work runs, not whether the host is reachable right now, shows progress while files are sent, and shows a dot when sync is paused on a host (even while you're on **This Mac**). In a narrow window it shows only its icon. To hide it, right-click the title bar and turn off **Execution Host**. The same choices are always under **Workspace → Run On** and when you right-click **Terminal** in the sidebar.
 
 You can switch back and forth. Running tasks, open terminals and chats you’ve started stay where they are, and the synced copy is kept. Files you save while on **This Mac** aren't sent. When you switch back to a host you already sync to, Pre updates its synced copy in the background, or once it reconnects.
 
@@ -150,7 +150,7 @@ Right-click (or Control-click) on Mac—or touch and hold / secondary-click on i
 
 The location button in the toolbar names the host this project’s tasks, terminals and new chats run on, or says **Choose Host**. When space is tight it shows only its icon. Tap it, then tap a host. Each project remembers its own host on this iPad. Running tasks and open terminals stay where they started. If you remove the chosen host, the button says **Choose Host** again, and nothing runs until you do.
 
-- **Retrieve Changed Files** appears, and the button shows a dot, when the last sync found files changed on one of your hosts, even one you haven’t chosen.
+- **Retrieve Changed Files** appears when the last sync found files changed on one of your hosts, even one you haven’t chosen. The button shows a dot when sync is paused on a host.
 - **Synced Copy on** the host has **Update Synced Copy**, files not sent, and moving or removing the [synced copy](10-execution-hosts.md#the-synced-copy).
 - **Pause Syncing** stops sending saves until you turn it off.
 - **Add Host…** adds a host, chooses it for this project and opens **Settings → Hosts**, where you trust its key. **Manage Hosts…** opens **Settings → Hosts** directly.

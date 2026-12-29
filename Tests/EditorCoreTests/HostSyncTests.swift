@@ -229,7 +229,7 @@ import Testing
         try s.write("host\n", "a.txt", at: path)
         _ = try await s.run()
         #expect(s.record.changes?.retrievableCount == 1)
-        #expect(s.sync.toolbarNotice(root: s.repo) == "Files to retrieve from Scratch.")
+        #expect(s.sync.toolbarNotice(root: s.repo) == nil)
     }
 
     @Test func filesChangedOnlyOnTheHostStay() async throws {
@@ -319,6 +319,7 @@ import Testing
         // The task doesn't run, neither side is lost and the other file goes.
         #expect(try await s.isPaused())
         #expect(s.asked.last == "host a.txt!" && s.record.pending == nil)
+        #expect(s.sync.toolbarNotice(root: s.repo) == nil)
         #expect(read(path + "/a.txt") == "host\n" && read(path + "/b.txt") == "b2\n")
         #expect(try String(contentsOf: s.repo.appending(path: "a.txt"), encoding: .utf8) == "mine\n")
 
@@ -339,6 +340,7 @@ import Testing
         keepingHostChanges(s)
         #expect(try await s.isPaused())
         #expect(s.asked.last == "host a.txt! paused" && s.record.pending != nil && read(path + "/b.txt") == "b3\n")
+        #expect(s.sync.toolbarNotice(root: s.repo) == "Sync paused on Scratch.")
 
         // Replacing is refused for a version nobody saw.
         var shown = 0
@@ -350,6 +352,7 @@ import Testing
         }
         _ = try await s.run()
         #expect(shown == 2 && s.record.changes == nil && s.record.pending == nil)
+        #expect(s.sync.toolbarNotice(root: s.repo) == nil)
         #expect(read(path + "/a.txt") == "mine\n" && read(path + "/b.txt") == "b4\n")
         #expect(try await s.git("rev-parse", "HEAD", at: path) == s.git("rev-parse", "HEAD"))
     }
@@ -1240,7 +1243,8 @@ import Testing
         await s.sync.noteRetrieved([".env": version], copiedAnyway: [".env"], for: s.repo, from: s.host)
         #expect(s.record.changes?.files.map(\.path) == ["a.txt"])
         #expect(s.record.changes?.retrievableCount == 1)
-        #expect(s.sync.toolbarNotice(root: s.repo) != nil)
+        #expect(s.sync.hostsWithChanges(root: s.repo).map(\.id) == [s.host.id])
+        #expect(s.sync.toolbarNotice(root: s.repo) == nil)
     }
 
     @Test func aRetrievedSecretIsNotDeletedOnTheHost() async throws {

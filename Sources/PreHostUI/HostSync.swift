@@ -323,14 +323,8 @@ public final class HostSync: ObservableObject {
 
     public func toolbarNotice(root: URL) -> String? {
         guard !hosts.list.hosts.isEmpty, let project = HostProjectIDs.known(for: root, in: projectsURL) else { return nil }
-        var notices: [String] = []
-        for host in hosts.list.hosts {
-            guard let changes = store[project, host.id].changes else { continue }
-            if changes.needsWholeReplacement {
-                notices.append("Sync paused on \(host.name).")
-            } else if changes.retrievableCount > 0 {
-                notices.append("Files to retrieve from \(host.name).")
-            }
+        let notices = hosts.list.hosts.compactMap { host in
+            store[project, host.id].isPaused == true ? "Sync paused on \(host.name)." : nil
         }
         return notices.isEmpty ? nil : notices.joined(separator: " ")
     }
@@ -495,7 +489,12 @@ public final class HostSync: ObservableObject {
             // Files saved before it still go, as they would have without it.
             if replacedSave == key, !isWanted() { noteSaved(in: workspace, root: root, savedPaths: [], on: host) }
             // What's waiting stays visible in the host menu. A dropped connection is just retried.
-            if let paused = error as? Paused { try? update(project, host.id) { $0.pending = paused.reason } }
+            if let paused = error as? Paused {
+                try? update(project, host.id) {
+                    $0.isPaused = true
+                    $0.pending = paused.reason
+                }
+            }
             // Something else took the place since. The next sync asks for another.
             if case HostConnectionError.failure(.folderUnavailable) = error { try? update(project, host.id) { $0.folder = nil } }
             throw error
@@ -603,6 +602,7 @@ public final class HostSync: ObservableObject {
             let previous = store[project, host.id].baseline
             try update(project, host.id) {
                 $0.changes = folder.changes
+                $0.isPaused = folder.isPaused ? true : nil
                 $0.pending = folder.isPaused ? Self.pausedReason(folder) : nil
                 guard !folder.isPaused else { return }
                 $0.baseline = baseline

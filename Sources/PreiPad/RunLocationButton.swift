@@ -22,7 +22,7 @@ struct IPadRunLocationMenu: View {
 }
 
 /// The toolbar button naming the host this project's tasks, terminals and new chats run on. A dot marks
-/// files changed on any of its hosts. Its icon stays when the main area is narrow.
+/// sync paused on any of its hosts. Its icon stays when the main area is narrow.
 struct RunLocationButton: View {
     @EnvironmentObject private var model: IPadModel
     /// Observed for the names of its hosts.
