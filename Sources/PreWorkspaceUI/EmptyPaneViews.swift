@@ -150,3 +150,96 @@ public struct EmptyPaneTile: View {
         .accessibilityLabel(tooltip)
     }
 }
+
+/// The **Active** list shown beneath shortcut tiles in an empty pane when live sessions or
+/// unsaved files exist outside the currently visible panes.
+public struct EmptyPaneActiveSection: View {
+    let entries: [SmartEntry]
+    let onSelect: (SmartEntry) -> Void
+
+    public init(entries: [SmartEntry], onSelect: @escaping (SmartEntry) -> Void) {
+        self.entries = entries
+        self.onSelect = onSelect
+    }
+
+    public var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Active")
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.paneTertiary)
+                .padding(.horizontal, 6)
+            VStack(alignment: .leading, spacing: 2) {
+                ForEach(entries) { entry in
+                    EmptyPaneActiveRow(entry: entry) { onSelect(entry) }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+private struct EmptyPaneActiveRow: View {
+    let entry: SmartEntry
+    let action: () -> Void
+    @StateObject private var hover = HoverState()
+
+    #if canImport(AppKit)
+    private static let iconSize: CGFloat = 13
+    private static let iconWidth: CGFloat = 18
+    private static let titleSize: CGFloat = 12.5
+    private static let detailSize: CGFloat = 11.5
+    private static let height: CGFloat = 26
+    private static let horizontalPadding: CGFloat = 7
+    private static let cornerRadius: CGFloat = 6
+    #else
+    private static let iconSize: CGFloat = 14
+    private static let iconWidth: CGFloat = 20
+    private static let titleSize: CGFloat = 13
+    private static let detailSize: CGFloat = 12
+    private static let height: CGFloat = 30
+    private static let horizontalPadding: CGFloat = 8
+    private static let cornerRadius: CGFloat = 7
+    #endif
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 7) {
+                EntryIconView(entry: entry, isInPane: false, size: Self.iconSize)
+                    .foregroundStyle(.paneSecondary)
+                    .frame(width: Self.iconWidth, alignment: .center)
+                Text(entry.title)
+                    .font(.system(size: Self.titleSize))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .layoutPriority(1)
+                if entry.isUnread {
+                    Circle()
+                        .fill(Color.accentColor)
+                        .frame(width: 6, height: 6)
+                        .fixedSize()
+                }
+                if let detail = entry.detail, !detail.isEmpty {
+                    Text(detail)
+                        .font(.system(size: Self.detailSize))
+                        .foregroundStyle(.paneTertiary)
+                        .lineLimit(1)
+                        .truncationMode(entry.kind == .file ? .head : .tail)
+                }
+                Spacer(minLength: 4)
+                SmartEntryBadgeSlot(badge: entry.badge, emphasized: false)
+            }
+            .padding(.horizontal, Self.horizontalPadding)
+            .frame(height: Self.height)
+            .background {
+                RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)
+                    .fill(hover.isHovering ? AnyShapeStyle(.fill.tertiary) : AnyShapeStyle(.clear))
+            }
+            .contentShape(RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .onHover { hover.isHovering = $0 }
+        .help(entry.helpText(modeLabel: nil, outsideLocation: nil, rankingReason: nil))
+        .accessibilityLabel(entry.accessibilityLabel(modeLabel: nil, outsideLocation: nil, rankingReason: nil))
+    }
+}

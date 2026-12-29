@@ -1203,7 +1203,7 @@ private struct LayoutMenu: View {
 }
 
 /// Structured empty slot matching Mac's `BlankSlotLeaf`: top utility bar (Restore last closed,
-/// layout menu, Remove Empty Pane) plus centered launcher tile grid and Recent entries list.
+/// layout menu, Remove Empty Pane) plus centered launcher tile grid and Active entries list.
 private struct BlankPane: View {
     @EnvironmentObject private var model: IPadModel
     @Environment(\.iconPack) private var iconPack
@@ -1255,7 +1255,7 @@ private struct BlankPane: View {
 
     var body: some View {
         let restore = pane.flatMap { model.restorableEntry(for: $0) }
-        let recent = model.blankSlotRecentEntries(restorableID: restore?.entry.id, limit: 8)
+        let active = model.blankSlotActiveEntries(limit: 8)
         let canRemove = pane != nil && model.area.layout.slots.count > 1
         let shortcuts = model.emptyPaneShortcuts
         let pinnedFolders = model.emptyPanePinnedFolders
@@ -1265,7 +1265,7 @@ private struct BlankPane: View {
         GeometryReader { proxy in
             let size = proxy.size
             let showLauncher = size.width >= 180 && size.height >= 150
-            let showRecent = !recent.isEmpty && size.width >= 220 && size.height >= 220
+            let showActive = !active.isEmpty && size.width >= 220 && size.height >= 220
             let compactTiles = size.width < 240
             let tileSpacing: CGFloat = 8
             let minTileWidth: CGFloat = compactTiles ? 44 : 74
@@ -1332,7 +1332,7 @@ private struct BlankPane: View {
                         .frame(height: PopupMetrics.headerHeight)
                     }
 
-                    // Zone B: Centered launcher tile grid + Recent entries
+                    // Zone B: Centered launcher tile grid + Active entries
                     Spacer(minLength: 8)
                     VStack(spacing: 16) {
                         if showLauncher, totalTiles > 0 {
@@ -1367,40 +1367,11 @@ private struct BlankPane: View {
                             }
                         }
 
-                        if showRecent {
+                        if showActive {
                             let maxCount = size.height >= 420 ? 8 : (size.height >= 320 ? 5 : 3)
-                            let visibleRecent = Array(recent.prefix(maxCount))
-                            VStack(alignment: .leading, spacing: 6) {
-                                Text("Recent")
-                                    .font(.caption.weight(.medium))
-                                    .foregroundStyle(.paneTertiary)
-                                    .padding(.horizontal, 6)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    ForEach(visibleRecent) { entry in
-                                        Button {
-                                            model.openInBlankSlot(entry, pane: pane)
-                                        } label: {
-                                            HStack(spacing: 8) {
-                                                Image(systemName: entry.kind.symbolName)
-                                                    .font(.system(size: 13))
-                                                    .foregroundStyle(.paneSecondary)
-                                                    .frame(width: 18, alignment: .center)
-                                                Text(entry.title)
-                                                    .font(.system(size: 13))
-                                                    .foregroundStyle(.primary)
-                                                    .lineLimit(1)
-                                                    .truncationMode(.middle)
-                                                Spacer(minLength: 0)
-                                            }
-                                            .padding(.horizontal, 8)
-                                            .frame(height: 30)
-                                            .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
-                                        }
-                                        .buttonStyle(.plain)
-                                    }
-                                }
+                            EmptyPaneActiveSection(entries: Array(active.prefix(maxCount))) { entry in
+                                model.openInBlankSlot(entry, pane: pane)
                             }
-                            .frame(maxWidth: .infinity, alignment: .leading)
                         }
                     }
                     .frame(maxWidth: maxLauncherWidth)

@@ -391,7 +391,7 @@ private struct BlankSlotLeaf: View {
         let isFocused = model.hasFocusBorder(pane: pane, controller: controller)
         let borderColor: Color = Color(nsColor: .separatorColor).opacity(0.85)
         let restore = model.restorableEntry(for: pane)
-        let recent = model.blankSlotRecentEntries(restorableID: restore?.entry.id, limit: 8)
+        let active = model.blankSlotActiveEntries(limit: 8)
         let canResetSplits = !model.layout.splitFractions.isEmpty
         let shortcuts = model.emptyPaneShortcuts
         let pinnedFolders = model.emptyPanePinnedFolders
@@ -400,7 +400,7 @@ private struct BlankSlotLeaf: View {
         GeometryReader { proxy in
             let size = proxy.size
             let showQuickCreate = size.width >= 180 && size.height >= 150
-            let showRecent = !recent.isEmpty && size.width >= 240 && size.height >= 230
+            let showActive = !active.isEmpty && size.width >= 240 && size.height >= 230
             let compactTiles = size.width < 220
             let tileSpacing: CGFloat = 8
             let activeColumns = min(configuredColumns, max(1, totalTiles))
@@ -496,7 +496,7 @@ private struct BlankSlotLeaf: View {
                     .padding(.horizontal, PopupMetrics.titleInset)
                     .frame(height: PopupMetrics.headerHeight)
 
-                    // Zone B: Centered launcher (Quick Create + Recent)
+                    // Zone B: Centered launcher (Quick Create + Active)
                     Spacer(minLength: 8)
                     VStack(spacing: 16) {
                         if showQuickCreate, totalTiles > 0 {
@@ -536,17 +536,10 @@ private struct BlankSlotLeaf: View {
                             }
                         }
 
-                        if showRecent {
-                            BlankSlotSection(title: "Recent") {
-                                let maxCount = size.height >= 420 ? 8 : (size.height >= 320 ? 5 : 3)
-                                let visibleRecent = Array(recent.prefix(maxCount))
-                                VStack(alignment: .leading, spacing: 2) {
-                                    ForEach(visibleRecent) { entry in
-                                        BlankSlotEntryRow(entry: entry) {
-                                            model.openInBlankSlot(entry, pane: pane)
-                                        }
-                                    }
-                                }
+                        if showActive {
+                            let maxCount = size.height >= 420 ? 8 : (size.height >= 320 ? 5 : 3)
+                            EmptyPaneActiveSection(entries: Array(active.prefix(maxCount))) { entry in
+                                model.openInBlankSlot(entry, pane: pane)
                             }
                         }
                     }
@@ -580,7 +573,7 @@ private struct BlankSlotLeaf: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Empty pane")
-        .accessibilityHint("Restore the previous pane, choose a recent entry, or adjust the layout.")
+        .accessibilityHint("Restore the previous pane, open an active item, or adjust the layout.")
     }
 
     /// Which tiles the pane shows and in how many columns, saved to the global settings.
@@ -601,55 +594,6 @@ private struct BlankSlotLeaf: View {
             return "Reopen \(restore.entry.title) (⇧⌘T)"
         }
         return "Reopen \(restore.entry.title)"
-    }
-}
-
-private struct BlankSlotSection<Content: View>: View {
-    let title: String
-    @ViewBuilder let content: () -> Content
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(title)
-                .font(.caption.weight(.medium))
-                .foregroundStyle(.tertiary)
-                .padding(.horizontal, 6)
-            content()
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
-
-private struct BlankSlotEntryRow: View {
-    let entry: SmartEntry
-    let action: () -> Void
-    @StateObject private var hover = HoverState()
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 7) {
-                Image(systemName: entry.kind.symbolName)
-                    .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 16, alignment: .center)
-                Text(entry.title)
-                    .font(.system(size: 12.5))
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 7)
-            .frame(height: 26)
-            .background {
-                RoundedRectangle(cornerRadius: 6)
-                    .fill(hover.isHovering ? AnyShapeStyle(.fill.tertiary) : AnyShapeStyle(.clear))
-            }
-            .contentShape(RoundedRectangle(cornerRadius: 6))
-        }
-        .buttonStyle(.plain)
-        .onHover { hover.isHovering = $0 }
-        .help(entry.title)
     }
 }
 

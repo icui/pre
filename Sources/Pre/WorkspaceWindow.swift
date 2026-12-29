@@ -1855,27 +1855,24 @@ final class WorkspaceWindowModel: ObservableObject {
         }
     }
 
-    /// Recent entries (recently closed panes first, then recent sidebar entries) not currently shown.
-    func blankSlotRecentEntries(restorableID: SmartEntry.ID?, limit: Int = 8) -> [SmartEntry] {
-        let list = sidebarList(source: SidebarSource.workspace)
-        var seen = area.shownEntries
-        if let restorableID { seen.insert(restorableID) }
-        seen.formUnion([SmartEntry.terminalLauncherID, SmartEntry.chatLauncherID, SmartEntry.homeID])
-
-        var result: [SmartEntry] = []
-        for closed in closedPanes.reversed() where !seen.contains(closed.entryID) {
-            if let entry = entry(id: closed.entryID) {
-                seen.insert(entry.id)
-                result.append(entry)
-                if result.count >= limit { return result }
+    /// Active sessions (chats, tasks, terminals) and unsaved files not currently shown.
+    func blankSlotActiveEntries(limit: Int = 8) -> [SmartEntry] {
+        let unsavedFiles: [SmartEntry] = unsavedBuffers.map { buffer in
+            if let existing = entry(id: buffer.entryID) { return existing }
+            if let untitledID = buffer.untitledID {
+                return SmartEntry(id: untitledID, kind: .file, title: buffer.displayName, badge: .unsaved)
             }
+            return SmartEntry.file(buffer.url, relativeTo: containingFolder(of: buffer.url))
         }
-        for entry in list.recent where !seen.contains(entry.id) {
-            seen.insert(entry.id)
-            result.append(entry)
-            if result.count >= limit { return result }
-        }
-        return result
+        return EmptyPaneActiveEntries.entries(
+            chats: chats.active,
+            terminals: terminals.sessions,
+            taskRuns: taskRuns.runs,
+            unsavedFiles: unsavedFiles,
+            shownEntryIDs: area.shownEntries,
+            backgroundTasks: { self.backgroundTasks($0).count },
+            limit: limit
+        )
     }
 
     func closePane(_ pane: MainAreaLayout.PaneID? = nil, collapseSlot: Bool = false) {

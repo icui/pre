@@ -1261,25 +1261,20 @@ final class IPadModel: ObservableObject {
         area.open(entry, provisional: false)
     }
 
-    /// Recent entries suitable for the empty pane's Recent list.
-    func blankSlotRecentEntries(restorableID: SmartEntry.ID?, limit: Int = 8) -> [SmartEntry] {
-        var result: [SmartEntry] = []
-        var seen: Set<SmartEntry.ID> = []
-        if let restorableID { seen.insert(restorableID) }
-        seen.formUnion([SmartEntry.terminalLauncherID, SmartEntry.chatLauncherID, SmartEntry.configureBuildID, SmartEntry.homeID])
-        for entry in recent.entries where !area.shownEntries.contains(entry.id) {
-            if seen.insert(entry.id).inserted {
-                result.append(entry)
-                if result.count >= limit { return result }
-            }
-        }
-        for entry in sidebar.recent where !area.shownEntries.contains(entry.id) {
-            if seen.insert(entry.id).inserted {
-                result.append(entry)
-                if result.count >= limit { return result }
-            }
-        }
-        return result
+    /// Active sessions (chats, tasks, terminals) and unsaved files not currently shown.
+    func blankSlotActiveEntries(limit: Int = 8) -> [SmartEntry] {
+        let unsavedFiles: [SmartEntry] = buffers
+            .filter { $0.value.isEdited }
+            .map { decorated(entry(for: $0.key, isDirectory: false)) }
+            .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+        return EmptyPaneActiveEntries.entries(
+            chats: chats.active,
+            terminals: terminals.sessions,
+            taskRuns: taskRuns.runs,
+            unsavedFiles: unsavedFiles,
+            shownEntryIDs: area.shownEntries,
+            limit: limit
+        )
     }
 
     func split(_ edge: MainAreaLayout.Edge) {

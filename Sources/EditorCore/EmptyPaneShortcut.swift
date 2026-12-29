@@ -139,3 +139,86 @@ public enum EmptyPanePinnedFolders {
         return resolved.map { storedPath(for: $0, mainFolder: mainFolder) }
     }
 }
+
+/// Builds the **Active** list for an empty pane: live chats, running or finished tasks,
+/// open terminals, and unsaved files not currently visible in another pane or popup.
+public enum EmptyPaneActiveEntries {
+    public static func entries(
+        chats: [ChatSession],
+        terminals: [TerminalSession],
+        taskRuns: [TaskRun],
+        unsavedFiles: [SmartEntry],
+        shownEntryIDs: Set<SmartEntry.ID>,
+        backgroundTasks: (ChatSession) -> Int = { _ in 0 },
+        limit: Int = 8
+    ) -> [SmartEntry] {
+        guard limit > 0 else { return [] }
+        var seen = shownEntryIDs
+        var candidates: [(priority: Int, order: Int, entry: SmartEntry)] = []
+        var order = 0
+
+        func add(_ entry: SmartEntry, priority: Int) {
+            guard seen.insert(entry.id).inserted else { return }
+            candidates.append((priority, order, entry))
+            order += 1
+        }
+
+        for chat in chats where !chat.isFinished {
+            var entry = chat.entry
+            if entry.badge == nil, backgroundTasks(chat) > 0 {
+                entry.badge = .backgroundWork
+            }
+            let priority: Int = switch entry.badge {
+            case .needsYou: 0
+            case .failed: 1
+            case .review: 2
+            case .running: 4
+            case .backgroundWork: 6
+            default:
+                if chat.isRunning { 4 }
+                else if chat.isUnread { 3 }
+                else { 7 }
+            }
+            add(entry, priority: priority)
+        }
+
+        for run in taskRuns {
+            let entry = run.entry
+            let priority: Int = switch run.state {
+            case .exited(let code) where code != 0: 1
+            case .running: 5
+            case .exited, .stopped: 9
+            }
+            add(entry, priority: priority)
+        }
+
+        for terminal in terminals {
+            let entry = terminal.entry
+            let priority: Int
+            if terminal.starting?.failure != nil {
+                priority = 1
+            } else if terminal.starting != nil {
+                priority = 5
+            } else {
+                switch terminal.state {
+                case .exited(let code) where code != 0: priority = 1
+                case .busy: priority = 5
+                case .idle, .exited: priority = 8
+                }
+            }
+            add(entry, priority: priority)
+        }
+
+        for file in unsavedFiles {
+            var entry = file
+            entry.badge = .unsaved
+            add(entry, priority: 10)
+        }
+
+        candidates.sort { lhs, rhs in
+            if lhs.priority != rhs.priority { return lhs.priority < rhs.priority }
+            return lhs.order < rhs.order
+        }
+        return Array(candidates.prefix(limit).map(\.entry))
+    }
+}
