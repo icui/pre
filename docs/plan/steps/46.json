@@ -12,8 +12,8 @@
   "order" : 170,
   "priority" : "low",
   "schemaVersion" : 1,
-  "status" : "deferred",
+  "status" : "done",
   "title" : "Physical iPad · Confirm subscription eligibility and tool access",
-  "updatedAt" : "2026-12-19T01:43:39.869Z",
-  "updatedBy" : "agent:codex"
+  "updatedAt" : "2026-12-29T15:09:06.962Z",
+  "updatedBy" : "human"
 }

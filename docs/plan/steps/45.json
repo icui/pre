@@ -15,8 +15,8 @@
   "order" : 160,
   "priority" : "normal",
   "schemaVersion" : 1,
-  "status" : "deferred",
+  "status" : "done",
   "title" : "Physical iPad · Verify terminals, chats and release workflows",
-  "updatedAt" : "2026-12-19T01:43:39.556Z",
-  "updatedBy" : "agent:codex"
+  "updatedAt" : "2026-12-29T15:09:05.054Z",
+  "updatedBy" : "human"
 }

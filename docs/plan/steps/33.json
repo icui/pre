@@ -12,8 +12,8 @@
   "order" : 83,
   "priority" : "normal",
   "schemaVersion" : 1,
-  "status" : "todo",
+  "status" : "done",
   "title" : "Run subscription CLI agents remotely and bring changes back",
-  "updatedAt" : "2026-12-25T20:48:37.069Z",
-  "updatedBy" : "agent:antigravity"
+  "updatedAt" : "2026-12-29T15:10:34.718Z",
+  "updatedBy" : "human"
 }

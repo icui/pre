@@ -14,8 +14,8 @@
   "order" : 82,
   "priority" : "normal",
   "schemaVersion" : 1,
-  "status" : "todo",
+  "status" : "done",
   "title" : "[Deep] Connect shared change sets to per-turn Changed Files review",
-  "updatedAt" : "2026-12-25T19:17:18.840Z",
-  "updatedBy" : "agent:claude"
+  "updatedAt" : "2026-12-29T15:10:44.631Z",
+  "updatedBy" : "human"
 }

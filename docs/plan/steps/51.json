@@ -1,5 +1,5 @@
 {
-  "archived" : false,
+  "archived" : true,
   "blockerNote" : "",
   "blockerStepIDs" : [
     "7",
@@ -14,6 +14,6 @@
   "schemaVersion" : 1,
   "status" : "deferred",
   "title" : "[Deep] Run local Mac chats in their own worktree",
-  "updatedAt" : "2026-12-25T19:08:06.528Z",
-  "updatedBy" : "agent:claude"
+  "updatedAt" : "2026-12-29T15:09:58.563Z",
+  "updatedBy" : "human"
 }

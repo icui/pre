@@ -12,8 +12,8 @@
   "order" : 120,
   "priority" : "normal",
   "schemaVersion" : 1,
-  "status" : "deferred",
+  "status" : "done",
   "title" : "Physical iPad · Measure the TextKit 2 prototype",
-  "updatedAt" : "2026-12-20T03:47:53.849Z",
-  "updatedBy" : "agent:codex"
+  "updatedAt" : "2026-12-29T15:08:53.528Z",
+  "updatedBy" : "human"
 }
