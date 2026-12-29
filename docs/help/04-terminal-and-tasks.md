@@ -115,7 +115,7 @@ The same menu has:
 - **Synced Copy**: when the chosen host's copy was last updated, **Update Synced Copy**, files that weren't sent, and moving or [removing the synced copy](10-execution-hosts.md#remove-the-synced-copy).
 - **Add Host…** (when no hosts are set up yet), which adds a host and chooses it for this workspace, or **Manage Hosts…**, which opens **Settings → Hosts**.
 
-The button marks where work runs, not whether the host is reachable right now, shows progress while files are sent, and shows a dot when sync is paused on a host (even while you're on **This Mac**). In a narrow window it shows only its icon. To hide it, right-click the title bar and turn off **Execution Host**. The same choices are always under **Workspace → Run On** and when you right-click **Terminal** in the sidebar.
+The button marks where work runs, not whether the host is reachable right now, adds a small ↑ to its icon when a sync takes more than a moment, and shows an orange dot when sync is paused on a host (even while you're on **This Mac**). Hover over it to see the current step, which **Synced Copy** in its menu also shows. In a narrow window it shows only its icon. To hide it, right-click the title bar and turn off **Execution Host**. The same choices are always under **Workspace → Run On** and when you right-click **Terminal** in the sidebar.
 
 You can switch back and forth. Running tasks, open terminals and chats you’ve started stay where they are, and the synced copy is kept. Files you save while on **This Mac** aren't sent. When you switch back to a host you already sync to, Pre updates its synced copy in the background, or once it reconnects.
 
@@ -150,7 +150,7 @@ Right-click (or Control-click) on Mac—or touch and hold / secondary-click on i
 
 ## Choose a host on iPad
 
-The location button, beside **⋯** in the toolbar, sets the host this project’s tasks, terminals and new chats run on. It says **Choose Host** (only an icon when space is tight) until you choose one. Tap it, then tap a host. After that it’s an icon, and its menu marks the chosen host. With a [worktree](10-execution-hosts.md#worktrees-on-a-host) chosen, it shows the host and branch, such as **nuc · quiet-harbor**. Each project remembers its own host on this iPad. Running tasks and open terminals stay where they started. If you remove the chosen host, the button says **Choose Host** again, and nothing runs until you do.
+The location button, beside **⋯** in the toolbar, sets the host this project’s tasks, terminals and new chats run on. It says **Choose Host** (only an icon when space is tight) until you choose one. Tap it, then tap a host. After that it’s an icon, and its menu marks the chosen host. A small ↑ on the icon means a sync is taking more than a moment; **Synced Copy** in the menu shows the current step. With a [worktree](10-execution-hosts.md#worktrees-on-a-host) chosen, it shows the host and branch, such as **nuc · quiet-harbor**. Each project remembers its own host on this iPad. Running tasks and open terminals stay where they started. If you remove the chosen host, the button says **Choose Host** again, and nothing runs until you do.
 
 - **Retrieve Changed Files** appears when the last sync found files changed on one of your hosts, even one you haven’t chosen. The button shows a dot when sync is paused on a host.
 - **New Worktree** makes a worktree on the chosen host and switches to it. **Worktrees** cleans or deletes its worktrees.

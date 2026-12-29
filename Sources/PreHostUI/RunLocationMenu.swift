@@ -98,10 +98,14 @@ public struct RunLocationMenu: View {
                         }
                     }
                 }
-                Menu("Synced Copy", systemImage: "arrow.triangle.2.circlepath") {
+                Menu {
                     HostSyncMenu(sync: sync, root: root, host: chosen, omitsKnownChanges: true,
                                  syncNow: { actions.syncNow(chosen, false) }, showChanges: { actions.syncNow(chosen, true) },
                                  reviewFiles: { actions.reviewFiles(chosen) })
+                } label: {
+                    Text("Synced Copy")
+                    if let step = sync.activity[chosen.id] { Text(step) }
+                    Image(systemName: "arrow.triangle.2.circlepath")
                 }
             }
         }
