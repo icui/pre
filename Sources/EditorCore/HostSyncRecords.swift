@@ -41,6 +41,20 @@ public struct HostSyncRecord: Codable, Equatable, Sendable {
         return changes.map { $0.count > $0.files.count } ?? false
     }
 
+    /// Whether `path` may still have unretrieved edits on the host from a turn that ended at `editedAt`.
+    public func hasUnretrievedChange(_ path: String, editedAt: Date?) -> Bool {
+        // A retrieval can supersede the last sync's listing while saves are paused.
+        // A blocked sync, however, can report newer changes without clearing settled.
+        if settled[path] != nil {
+            return isPaused == true && changes?.files.contains(where: { $0.path == path }) == true
+        }
+        if let changes, changes.files.contains(where: { $0.path == path }) { return true }
+        guard let synced else { return true }
+        if let editedAt, synced <= editedAt { return true }
+        // Only the first files are listed.
+        return changes.map { $0.count > $0.files.count } ?? false
+    }
+
     public enum Choice: Sendable { case allowed, skipped, undecided }
 
     public func choice(for path: String) -> Choice {
@@ -57,12 +71,18 @@ public struct HostSyncRecord: Codable, Equatable, Sendable {
 
     /// `files` were retrieved from the synced folder, so they're this workspace's now and go back
     /// with the next sync. Keep likely secrets in the untracked picker until allowed or staged.
-    public mutating func noteRetrieved(_ files: [String: String], copiedAnyway: Set<String>) {
+    /// Pass `isCurrent: false` when retrieving an earlier saved run result so newer cached host
+    /// versions aren't retired.
+    public mutating func noteRetrieved(_ files: [String: String], copiedAnyway: Set<String>, isCurrent: Bool = true) {
         settled.merge(files) { $1 }
-        // The next sync may be paused. Retire only the exact host versions brought back here.
+        // The next sync may be paused. Retire cached entries whose live version was just retrieved,
+        // or only exact version matches for saved run results.
         if var remaining = changes {
-            let retrieved = remaining.files.filter { files[$0.path] == $0.version }
-            remaining.files.removeAll { files[$0.path] == $0.version }
+            let matches: (HostFile) -> Bool = {
+                isCurrent ? files[$0.path] != nil : files[$0.path] == $0.version
+            }
+            let retrieved = remaining.files.filter(matches)
+            remaining.files.removeAll(where: matches)
             remaining.count -= retrieved.count
             remaining.conflicts -= retrieved.count(where: \.isConflict)
             // Copy Anyway files were omitted from the host's text preview count.

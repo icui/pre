@@ -733,13 +733,16 @@ extension IPadModel: GitChangesModel {
             amendPrefill = nil
             mergePrefill = nil
             lastCommit = MadeCommit(hash: newHash, previous: previous, message: messageText, amended: request.amend)
+            if let service = gitService {
+                await markCommittedChatReviews(in: repo.root, service: service, amendedFrom: request.amend ? previous : nil)
+            }
             if thenPush { push() }
         }
     }
 
     /// Commits files Remote Changes just wrote, always in the repository they're in. The window's own state changes
     /// only while that project is still open. After a failure the files stay under Working Changes, with the message.
-    func commitRetrieved(_ paths: Set<String>, message: String, options: CommitOptions, thenPush: Bool, service: any GitService) async -> RemoteChangesContext.CommitResult {
+    func commitRetrieved(_ paths: Set<String>, from hostID: UUID, message: String, options: CommitOptions, thenPush: Bool, service: any GitService) async -> RemoteChangesContext.CommitResult {
         var isOpen: Bool { git?.root == service.root }
         guard !isOpen || !isCommitting else { return .failed("Another commit is running.") }
         let previous = git?.status.oid
@@ -761,9 +764,61 @@ extension IPadModel: GitChangesModel {
             if commitMessage == message { commitMessage = "" }
             clearAutoCommitMessage()
             lastCommit = MadeCommit(hash: made, previous: previous == "(initial)" ? nil : previous, message: message, amended: false)
+            await markCommittedChatReviews(in: service.root, service: service, amendedFrom: nil, retrievedFrom: (hostID, paths))
             if thenPush { push() }
         }
         return .made(made)
+    }
+
+    /// Marks unreviewed agent runs as reviewed when their non-reverted files were included in
+    /// the commit just made and have no remaining uncommitted changes or unretrieved host changes.
+    private func markCommittedChatReviews(
+        in root: URL,
+        service: any GitService,
+        amendedFrom: String?,
+        retrievedFrom: (host: UUID, paths: Set<String>)? = nil
+    ) async {
+        guard chats.sessions.contains(where: { $0.reviews.contains(where: { !$0.isReviewed }) }) else { return }
+        let source: GitSummarySource = if let amendedFrom, !amendedFrom.isEmpty {
+            .commits(from: amendedFrom, to: "HEAD")
+        } else {
+            .commit("HEAD")
+        }
+        guard let committed = try? await service.summary(source), let status = try? await service.status() else { return }
+
+        let resolvedRoot = root.resolvingSymlinksInPath()
+        let canonical = { (base: URL, relative: String) in
+            base.appending(path: relative, directoryHint: .notDirectory).standardizedFileURL.path
+        }
+
+        let committedPaths = Set(committed.files.flatMap { [$0.path] + ($0.original.map { [$0] } ?? []) }
+            .map { canonical(resolvedRoot, $0) })
+        guard !committedPaths.isEmpty else { return }
+
+        var dirtyPaths: Set<String> = []
+        for change in status.changes {
+            dirtyPaths.insert(canonical(resolvedRoot, change.path))
+            if let original = change.original {
+                dirtyPaths.insert(canonical(resolvedRoot, original))
+            }
+        }
+
+        var updated = chats
+        if updated.markReviewedForCommit(
+            committedPaths: committedPaths,
+            dirtyPaths: dirtyPaths,
+            normalize: { canonical(resolvedRoot, $0) },
+            normalizeHostPath: { canonical(resolvedRoot, $0) },
+            isPendingOnHost: { [hostSync] hostID, path, editedAt in
+                if let retrievedFrom, retrievedFrom.host == hostID, retrievedFrom.paths.contains(path) {
+                    return false
+                }
+                return hostSync?.isPendingOnHost(hostID, path: path, editedAt: editedAt, in: root, retrievedFrom: retrievedFrom) ?? true
+            }
+        ) > 0 {
+            chats = updated
+            saveChats()
+        }
     }
 
     /// Turning on Amend fills an empty field with the last commit's message; turning it off

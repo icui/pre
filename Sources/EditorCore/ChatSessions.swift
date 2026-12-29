@@ -592,23 +592,37 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
     }
 
     /// Marks any unreviewed run whose non-reverted files were included in a user commit and have
-    /// no remaining uncommitted changes. Returns true if at least one run changed state.
+    /// no remaining uncommitted changes (or unretrieved changes on its host). Returns true if at
+    /// least one run changed state.
     @discardableResult
     public mutating func markReviewedForCommit(
         committedPaths: Set<String>,
         dirtyPaths: Set<String>,
-        normalize: (String) -> String = { $0 }
+        normalize: (String) -> String = { $0 },
+        normalizeHostPath: ((String) -> String)? = nil,
+        isPendingOnHost: (UUID, String, Date?) -> Bool = { _, _, _ in true }
     ) -> Bool {
-        // A chat on a host edited its synced copy, not the files committed here.
-        guard !committedPaths.isEmpty, place?.host.hostID == nil else { return false }
+        guard !committedPaths.isEmpty else { return false }
+        let hostID = place?.host.hostID
         var changed = false
         for index in reviews.indices where !reviews[index].isReviewed {
-            let active = reviews[index].changes
-                .filter { !reviews[index].revertedPaths.contains($0.path) }
-                .map { normalize($0.path) }
-            guard !active.isEmpty else { continue }
+            let review = reviews[index]
+            // Unnamed binary/large/private files on a host weren't retrieved for this commit.
+            if hostID != nil, review.skipped != nil { continue }
+            let activeRaw = review.changes
+                .filter { !review.revertedPaths.contains($0.path) }
+                .map(\.path)
+            guard !activeRaw.isEmpty else { continue }
+            let active = activeRaw.map { path in
+                if hostID != nil, let normalizeHostPath { return normalizeHostPath(path) }
+                return normalize(path)
+            }
             guard active.contains(where: committedPaths.contains),
                   active.allSatisfy({ !dirtyPaths.contains($0) }) else { continue }
+            if let hostID {
+                let editedAt = review.hostTurnEnded.map { Date(timeIntervalSince1970: $0) }
+                guard activeRaw.allSatisfy({ !isPendingOnHost(hostID, $0, editedAt) }) else { continue }
+            }
             reviews[index].isReviewed = true
             changed = true
         }
@@ -836,14 +850,18 @@ public struct ChatSessions: Equatable, Sendable {
     public mutating func markReviewedForCommit(
         committedPaths: Set<String>,
         dirtyPaths: Set<String>,
-        normalize: (String) -> String = { $0 }
+        normalize: (String) -> String = { $0 },
+        normalizeHostPath: ((String) -> String)? = nil,
+        isPendingOnHost: (UUID, String, Date?) -> Bool = { _, _, _ in true }
     ) -> Int {
         var count = 0
         for index in sessions.indices {
             if sessions[index].markReviewedForCommit(
                 committedPaths: committedPaths,
                 dirtyPaths: dirtyPaths,
-                normalize: normalize
+                normalize: normalize,
+                normalizeHostPath: normalizeHostPath,
+                isPendingOnHost: isPendingOnHost
             ) {
                 count += 1
             }

@@ -253,6 +253,16 @@ public final class HostSync: ObservableObject {
         HostProjectIDs.known(for: root, in: projectsURL).map { store[$0, host] } ?? HostSyncRecord()
     }
 
+    /// Whether `path` may still have unretrieved edits on `host` from a turn that ended at `editedAt`,
+    /// excluding paths just retrieved from that host for the current commit.
+    public func isPendingOnHost(_ host: UUID, path: String, editedAt: Date?, in root: URL,
+                                retrievedFrom: (host: UUID, paths: Set<String>)? = nil) -> Bool {
+        if let retrievedFrom, retrievedFrom.host == host, retrievedFrom.paths.contains(path) {
+            return false
+        }
+        return record(root: root, host: host).hasUnretrievedChange(path, editedAt: editedAt)
+    }
+
     // A list read after a command can be newer than the last sync. Keep its count
     // separate from the persisted versions used to authorize file replacement.
     private struct ListedCount: Equatable {
@@ -704,18 +714,18 @@ public final class HostSync: ObservableObject {
 
     /// Files were retrieved from the synced folder on `host`. They count as synced from here on, so
     /// send them back as they are now. If that can't happen yet, the next sync does it.
-    public func noteRetrieved(_ files: [String: String], copiedAnyway: Set<String> = [],
+    public func noteRetrieved(_ files: [String: String], copiedAnyway: Set<String> = [], isCurrent: Bool = true,
                               for workspace: URL, from host: ExecutionHostProfile) async {
         guard !files.isEmpty, let root = try? await git.repositoryRoot(workspace),
               let project = HostProjectIDs.known(for: root, in: projectsURL) else { return }
         // A file ignored here is never sent, so counting it as synced would delete it there.
         guard let ignored = try? await git.ignored(Set(files.keys), root) else { return }
         try? update(project, host.id) {
-            $0.noteRetrieved(files.filter { !ignored.contains($0.key) }, copiedAnyway: copiedAnyway)
+            $0.noteRetrieved(files.filter { !ignored.contains($0.key) }, copiedAnyway: copiedAnyway, isCurrent: isCurrent)
         }
         // While syncing is paused, nothing else makes the listed count out of date.
         let target = TargetKey(project: project, host: host.id)
-        if let listed = listedCounts[target] {
+        if isCurrent, let listed = listedCounts[target] {
             let left = max(0, listed.count - files.keys.count { !copiedAnyway.contains($0) })
             listedCounts[target] = ListedCount(synced: listed.synced, revision: listed.revision, count: left)
         }

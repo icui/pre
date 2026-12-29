@@ -106,7 +106,7 @@ import Testing
                 await ProcessRunner.shared.run(ProcessRequest(executable: "/usr/bin/git", arguments: arguments, workingDirectory: repo,
                                                               environmentAdditions: environment.merging(identity) { $1 }, stdin: stdin))
             }
-            return RemoteChangesContext(root: repo, chosenHost: nil, localRevision: 0, state: state, service: service, drafts: { [:] }, onApply: {}) { service, paths, message, _ in
+            return RemoteChangesContext(root: repo, chosenHost: nil, localRevision: 0, state: state, service: service, drafts: { [:] }, onApply: {}) { service, _, paths, message, _ in
                 await before()
                 do { return .made(try await service.commit(paths: paths, message: message, signOff: false, skipHooks: false)) } catch { return .failed(error.localizedDescription) }
             }
@@ -940,7 +940,7 @@ import Testing
         }
         var fails = true
         let state = RemoteChangesState()
-        let context = RemoteChangesContext(root: s.repo, chosenHost: nil, localRevision: 0, state: state, service: service, drafts: { [:] }, onApply: {}) { service, paths, message, _ in
+        let context = RemoteChangesContext(root: s.repo, chosenHost: nil, localRevision: 0, state: state, service: service, drafts: { [:] }, onApply: {}) { service, _, paths, message, _ in
             if fails { return .failed("hook") }
             do { return .made(try await service.commit(paths: paths, message: message, signOff: false, skipHooks: false)) } catch { return .failed("\(error)") }
         }

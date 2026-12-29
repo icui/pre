@@ -107,8 +107,8 @@ public struct RemoteChangesContext {
     let isHostBusy: (UUID) -> Bool
     /// Called after background prefetch populates diffs, so auto commit messages can run.
     let onPrefetchReady: () -> Void
-    /// Commits the files at these paths through `service`, optionally pushing afterward, also when the window has another project open by then.
-    let commit: (any GitService, Set<String>, String, Bool) async -> CommitResult
+    /// Commits the files at these paths retrieved from `host` through `service`, optionally pushing afterward, also when the window has another project open by then.
+    let commit: (any GitService, UUID, Set<String>, String, Bool) async -> CommitResult
 
     public enum CommitResult: Sendable { case made(String), failed(String) }
 
@@ -119,7 +119,7 @@ public struct RemoteChangesContext {
                 drafts: @escaping () -> [String: Data], onApply: @escaping () -> Void,
                 openDiff: @escaping (SmartEntry, LinkPlacement) -> Void = { _, _ in },
                 onCommitError: @escaping (String) -> Void = { _ in },
-                commit: @escaping (any GitService, Set<String>, String, Bool) async -> CommitResult) {
+                commit: @escaping (any GitService, UUID, Set<String>, String, Bool) async -> CommitResult) {
         self.state = state
         self.service = service
         self.prefetchPolicy = prefetchPolicy
@@ -910,7 +910,7 @@ public final class RemoteChangesState: ObservableObject {
         if !applied.isEmpty {
             context.onApply()
             if failure == nil {
-                switch await context.commit(service, Set(applied.keys), message, thenPush) {
+                switch await context.commit(service, target.host.id, Set(applied.keys), message, thenPush) {
                 case .made(let hash):
                     committed = hash
                 case .failed(let reason):

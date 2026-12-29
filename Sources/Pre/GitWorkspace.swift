@@ -435,7 +435,7 @@ extension WorkspaceWindowModel {
 
     /// Commits files Remote Changes just wrote, always in the repository they're in. The window's own state changes
     /// only while that project is still open. After a failure the files stay under Working Changes, with the message.
-    func commitRetrieved(_ paths: Set<String>, message: String, options: CommitOptions, thenPush: Bool, service: any GitService) async -> RemoteChangesContext.CommitResult {
+    func commitRetrieved(_ paths: Set<String>, from hostID: UUID, message: String, options: CommitOptions, thenPush: Bool, service: any GitService) async -> RemoteChangesContext.CommitResult {
         var isOpen: Bool { git?.root == service.root }
         guard !isOpen || !isCommitting else { return .failed("Another commit is running.") }
         let previous = git?.status.oid
@@ -458,15 +458,20 @@ extension WorkspaceWindowModel {
             if commitMessage == message { commitMessage = "" }
             clearAutoCommitMessage()
             lastCommit = MadeCommit(hash: made, previous: previous == "(initial)" ? nil : previous, message: message, amended: false)
-            await markCommittedChatReviews(in: service.root, amendedFrom: nil)
+            await markCommittedChatReviews(in: service.root, amendedFrom: nil, retrievedFrom: (hostID, paths))
             if thenPush { await pushNow() }
         }
         return .made(made)
     }
 
     /// Marks unreviewed agent runs as reviewed when their non-reverted files were included in
-    /// the commit just made and have no remaining uncommitted changes.
-    private func markCommittedChatReviews(in root: URL, amendedFrom: String?) async {
+    /// the commit just made and have no remaining uncommitted changes (or unretrieved changes on
+    /// their host).
+    private func markCommittedChatReviews(
+        in root: URL,
+        amendedFrom: String?,
+        retrievedFrom: (host: UUID, paths: Set<String>)? = nil
+    ) async {
         guard let mainFolder,
               chats.sessions.contains(where: { $0.reviews.contains(where: { !$0.isReviewed }) }) else { return }
         let service = hostGit(at: root)
@@ -499,7 +504,11 @@ extension WorkspaceWindowModel {
         if updated.markReviewedForCommit(
             committedPaths: committedPaths,
             dirtyPaths: dirtyPaths,
-            normalize: { canonical(resolvedMain, $0) }
+            normalize: { canonical(resolvedMain, $0) },
+            normalizeHostPath: { canonical(resolvedRoot, $0) },
+            isPendingOnHost: { [hostSync] hostID, path, editedAt in
+                hostSync.isPendingOnHost(hostID, path: path, editedAt: editedAt, in: root, retrievedFrom: retrievedFrom)
+            }
         ) > 0 {
             chats = updated
         }

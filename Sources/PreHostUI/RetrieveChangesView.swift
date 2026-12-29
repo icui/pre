@@ -199,7 +199,7 @@ struct RetrieveSheet: View {
     let hasKnownChanges: Bool
     /// Goes on to choose host versions to discard, after this closes. Nil when that's where this came from.
     let replace: (() -> Void)?
-    let onApply: ([String: String], Set<String>) -> Void
+    let onApply: ([String: String], Set<String>, Bool) -> Void
     @Environment(\.dismiss) private var dismiss
     @StateObject private var state = Selection()
     private final class Selection: ObservableObject {
@@ -305,13 +305,14 @@ struct RetrieveSheet: View {
                 Button("Apply Selected (\(state.selected.count))") {
                     guard let review = state.review else { return }
                     state.applying = true
+                    let isCurrent = state.request.run == nil
                     Task {
                         defer { state.applying = false }
                         do {
                             let latest = try await source.changes(worktree.id, run: state.request.run, approved: state.request.approved)
                             // A failure partway can leave some files written.
                             var applied: [String: String] = [:]
-                            defer { onApply(applied, state.request.approved) }
+                            defer { onApply(applied, state.request.approved, isCurrent) }
                             try review.apply(state.selected, latest: latest, drafts: drafts()) { applied[$0] = $1 }
                             dismiss()
                         } catch { state.problem = error.localizedDescription }
