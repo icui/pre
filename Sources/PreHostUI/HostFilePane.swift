@@ -133,7 +133,7 @@ public struct HostFilePane<FileText: View, Preview: View, BinaryPreview: View, D
                 // Only a file known to be the same is shown from here; a failed read says why instead.
                 if !Task.isCancelled, isSame, isIgnored, read?.matchesLocal == true { whenSame?() }
             }
-            .modifier(MoveHereQuestion(state: state, context: context, hostName: host.name, pane: entryID))
+            .modifier(ApplyLocallyQuestion(state: state, context: context, hostName: host.name, pane: entryID))
         } else {
             ContentUnavailableView("Remote Version Unavailable", systemImage: "server.rack",
                                    description: Text(ref.isOutside ? "That host is no longer in Settings › Hosts." : "This project has no synced copy on that host."))
@@ -157,9 +157,9 @@ public struct HostFilePane<FileText: View, Preview: View, BinaryPreview: View, D
                 Spacer(minLength: 8)
                 if ref.isOutside ? read?.isLoading == true : state.isRefreshing || (needsRead && read?.isLoading == true) { ProgressView().controlSize(.small) }
                 if isListed {
-                    Button("Move Here") { Task { await state.moveHere([ref.path], context, pane: entryID) } }
+                    Button("Apply Locally") { Task { await state.applyLocally([ref.path], context, pane: entryID) } }
                         .disabled(state.isApplying || !isCurrent)
-                        .help("Bring \(host.name)’s changes into your local file")
+                        .help("Apply \(host.name)’s changes to your local file")
                 }
                 Button("Refresh", systemImage: "arrow.clockwise") { refresh(host) }
                     .labelStyle(.iconOnly)

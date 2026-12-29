@@ -93,7 +93,7 @@ Changes made on the host never come back by themselves, and Pre never writes ove
 
 To settle them:
 
-- **Move Here** under **Remote** in **Changes** brings one file or all of them here (see [Move changes between here and the host](05-git.md#move-changes-between-here-and-the-host)).
+- **Apply Locally** under **Remote** in **Changes** merges one file or all of them into your local files (see [Apply locally and move to a host](05-git.md#apply-locally-and-move-to-a-host)).
 - **Retrieve Changes…** brings the host's versions here (see [Retrieve Changes](05-git.md#retrieve-changes)). Those files then count as synced. Under **Settings → Hosts → Remote Changes**, **Prefetch Remote Changes** (enabled by default, up to 300 files and 16 MB) keeps changed text files ready in memory once remote work settles so diffs, remote commits and drafted commit messages are ready without modifying your local folder.
 - **Replace with Local…** in the Retrieve Changes sheet lists the files changed on the host. **Replace with Local** there discards the host's version of the selected files. A file that isn't on this device is deleted there.
 - **Replace Synced Copy with Local** discards all the host's edits, new files and unbranched commits. Ignored files stay, except where this device sends a file with the same path.

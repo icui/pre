@@ -725,7 +725,7 @@ import Testing
 
         // Discard reaches B whichever host is shown, and Move to stays with the source.
         state.pickedHost = nil
-        await state.moveHere(["b.txt"], s.context(state))
+        await state.applyLocally(["b.txt"], s.context(state))
         #expect(state.failure == nil && read(s.repo.path + "/b.txt") == "from-B\n")
         func reach() -> RemoteChangesState.DiscardReach {
             state.discardReach(of: ["b.txt"], root: s.repo, chosenHost: hostB.id, sync: sync)
@@ -760,10 +760,10 @@ import Testing
 
         // A conflicting move asks in the pane that started it, and Local is all that's left afterwards.
         try s.write("here\n2\n3\n", "a.txt")
-        await state.moveHere(["a.txt"], s.context(state), pane: "file")
+        await state.applyLocally(["a.txt"], s.context(state), pane: "file")
         let question = try #require(state.confirming)
         #expect(question.pane == "file" && question.replaces)
-        await state.moveHere(["a.txt"], s.context(state), confirmed: question, pane: "file")
+        await state.applyLocally(["a.txt"], s.context(state), confirmed: question, pane: "file")
         #expect(state.failure == nil && read(s.repo.path + "/a.txt") == "host\n2\n3\n")
         #expect(differing("a.txt") == nil && differing("new.txt") == s.host.id)
 
@@ -1024,7 +1024,7 @@ import Testing
             await state.refresh(s.sync, root: s.repo, host: s.host) { [:] }
             #expect(state.entries.map(\.path) == ["a.txt", "dir/new.txt", "gone.txt", "run.sh"])
 
-            await state.moveHere(Set(state.entries.map(\.path)), context)
+            await state.applyLocally(Set(state.entries.map(\.path)), context)
             #expect(state.failure == nil && state.entries.isEmpty && s.record.changes == nil)
             #expect(read(s.repo.path + "/a.txt") == "mine\n" && read(s.repo.path + "/dir/new.txt") == "new\n")
             #expect(read(s.repo.path + "/gone.txt") == nil && FileManager.default.isExecutableFile(atPath: s.repo.path + "/run.sh"))
@@ -1032,7 +1032,7 @@ import Testing
         #expect(read(path + "/a.txt") == "mine\n" && s.asked.count == 1)
     }
 
-    /// Discarding edits moved here takes them off the host too, but not the host's own.
+    /// Discarding edits applied locally takes them off the host too, but not the host's own.
     @Test func discardingMovedEditsReachesTheHost() async throws {
         let s = try await Setup(files: ["a.txt": "a\n", "b.txt": "b\n"], saveDebounce: .milliseconds(50))
         defer { s.end() }
@@ -1045,7 +1045,7 @@ import Testing
         _ = try await s.run(.background)
         let state = RemoteChangesState(), context = s.context(state)
         await state.refresh(s.sync, root: s.repo, host: s.host) { [:] }
-        await state.moveHere(["a.txt", "new.txt"], context)
+        await state.applyLocally(["a.txt", "new.txt"], context)
         #expect(state.failure == nil && read(s.repo.path + "/a.txt") == "host\n" && read(s.repo.path + "/new.txt") == "host\n")
 
         func host(_ paths: [String], untracked: [String] = []) -> UUID? {
@@ -1141,24 +1141,24 @@ import Testing
         await state.refresh(s.sync, root: s.repo, host: s.host) { [:] }
 
         // The reviewed file changes on the host while the prompt is open, and the list shows it.
-        await state.moveHere(["a.txt"], context)
+        await state.applyLocally(["a.txt"], context)
         let old = try #require(state.confirming)
         state.confirming = nil
         try s.write("there again\n", "a.txt", at: path)
         await state.refresh(s.sync, root: s.repo, host: s.host) { [:] }
-        await state.moveHere(["a.txt"], context, confirmed: old)
+        await state.applyLocally(["a.txt"], context, confirmed: old)
         #expect(state.failure != nil && read(s.repo.path + "/a.txt") == "here\n")
 
         // Only another file changes there.
         try s.write("agent\n", "b.txt", at: path)
-        await state.moveHere(["a.txt"], context)
+        await state.applyLocally(["a.txt"], context)
         let conflict = try #require(state.confirming)
         state.confirming = nil
-        await state.moveHere(["a.txt"], context, confirmed: conflict)
+        await state.applyLocally(["a.txt"], context, confirmed: conflict)
         #expect(state.failure == nil && read(s.repo.path + "/a.txt") == "there again\n")
     }
 
-    @Test func movingHereAsksBeforeReplacingOrCopyingSecrets() async throws {
+    @Test func applyingLocallyAsksBeforeReplacingOrCopyingSecrets() async throws {
         let s = try await Setup(files: ["a.txt": "a\n", "b.txt": "1\n2\n3\n"])
         defer { s.end() }
         s.answer { _ in [] }
@@ -1172,29 +1172,29 @@ import Testing
         await state.refresh(s.sync, root: s.repo, host: s.host) { [:] }
 
         // All: the one that merges comes, the conflict stays.
-        await state.moveHere(Set(state.entries.map(\.path)), context)
+        await state.applyLocally(Set(state.entries.map(\.path)), context)
         #expect(read(s.repo.path + "/b.txt") == "there\n2\nhere\n" && read(s.repo.path + "/a.txt") == "here\n")
         #expect(state.confirming == nil && state.failure?.contains("1 file stayed") == true && state.entries.map(\.path) == ["a.txt"])
 
-        await state.moveHere(["a.txt"], context)
+        await state.applyLocally(["a.txt"], context)
         #expect(read(s.repo.path + "/a.txt") == "here\n")
         let conflict = try #require(state.confirming)
         #expect(conflict.replaces)
         state.confirming = nil
         try s.write("newer\n", "a.txt")
-        await state.moveHere(["a.txt"], context, confirmed: conflict)
+        await state.applyLocally(["a.txt"], context, confirmed: conflict)
         #expect(state.failure != nil && read(s.repo.path + "/a.txt") == "newer\n")
 
-        await state.moveHere(["a.txt"], context)
+        await state.applyLocally(["a.txt"], context)
         let updated = try #require(state.confirming)
-        await state.moveHere(["a.txt"], context, confirmed: updated)
+        await state.applyLocally(["a.txt"], context, confirmed: updated)
         #expect(read(s.repo.path + "/a.txt") == "there\n" && state.entries.isEmpty)
 
-        await state.moveHere([".env"], context)
+        await state.applyLocally([".env"], context)
         #expect(read(s.repo.path + "/.env") == nil)
         let secret = try #require(state.confirming)
         #expect(secret.isSecret && !secret.replaces)
-        await state.moveHere([".env"], context, confirmed: secret)
+        await state.applyLocally([".env"], context, confirmed: secret)
         #expect(read(s.repo.path + "/.env") == "K=1\n" && read(path + "/.env") == "K=1\n")
     }
 

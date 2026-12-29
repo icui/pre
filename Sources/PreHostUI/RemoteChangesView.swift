@@ -80,7 +80,7 @@ public struct HostWorkingChanges<Content: View>: View {
                     .onChange(of: context.localRevision) {
                         Task { await state.compare(context.drafts()) }
                     }
-                    .modifier(MoveHereQuestion(state: state, context: context, hostName: host.name))
+                    .modifier(ApplyLocallyQuestion(state: state, context: context, hostName: host.name))
             }
         }
     }
@@ -136,9 +136,9 @@ public struct RemoteChangesContext {
     }
 }
 
-/// Asks before a move that would replace local edits or copy a possible secret. Only the view that
-/// started the move (`pane`, or the Remote section) asks.
-struct MoveHereQuestion: ViewModifier {
+/// Asks before applying a change locally that would replace local edits or copy a possible secret.
+/// Only the view that started it (`pane`, or the Remote section) asks.
+struct ApplyLocallyQuestion: ViewModifier {
     @ObservedObject var state: RemoteChangesState
     let context: RemoteChangesContext
     let hostName: String
@@ -146,18 +146,18 @@ struct MoveHereQuestion: ViewModifier {
 
     func body(content: Content) -> some View {
         content.alert(
-            state.confirming?.replaces == true ? "Replace Your Version?" : "Move a File That May Hold Secrets?",
+            state.confirming?.replaces == true ? "Replace Your Version?" : "Apply a File That May Hold Secrets?",
             isPresented: Binding(get: { state.confirming.map { $0.pane == pane } == true && !state.isApplying },
                                  set: { if !$0 { state.confirming = nil } }),
             presenting: state.confirming
         ) { file in
-            Button(file.replaces ? "Replace" : "Move Here", role: file.replaces ? .destructive : nil) {
-                Task { await state.moveHere([file.path], context, confirmed: file, pane: pane) }
+            Button(file.replaces ? "Replace" : "Apply Locally", role: file.replaces ? .destructive : nil) {
+                Task { await state.applyLocally([file.path], context, confirmed: file, pane: pane) }
             }
             Button("Cancel", role: .cancel) {}
         } message: { file in
             Text(file.replaces
-                 ? "\(file.path) changed here and on \(hostName) in ways that can’t be merged. Moving it here discards your local edits to it."
+                 ? "\(file.path) changed here and on \(hostName) in ways that can’t be merged. Applying it locally discards your local edits to it."
                  : "\(file.path) will be copied from \(hostName) to this device.")
         }
     }
@@ -222,7 +222,7 @@ public final class RemoteChangesState: ObservableObject {
     @Published private(set) var isApplying = false
     /// What `isApplying` is for, shown under the commit box.
     @Published private(set) var activity: String?
-    /// A file whose move here waits for an answer.
+    /// A file whose local apply waits for an answer.
     @Published var confirming: Confirmation?
 
     struct Confirmation {
@@ -941,16 +941,16 @@ public final class RemoteChangesState: ObservableObject {
         }
     }
 
-    /// Bring the host's version of `paths` into the files here, merged with local edits. One file that
+    /// Apply the host's version of `paths` to the local files, merged with local edits. One file that
     /// conflicts or may hold secrets asks first (`confirming`), and `confirmed` is the answer. Among
     /// several, those stay on the host.
-    func moveHere(_ paths: Set<String>, _ context: RemoteChangesContext, confirmed: Confirmation? = nil, pane: String? = nil) async {
+    func applyLocally(_ paths: Set<String>, _ context: RemoteChangesContext, confirmed: Confirmation? = nil, pane: String? = nil) async {
         guard !paths.isEmpty, !isApplying, let target, let list, let folder else { return }
         if let confirmed, confirmed.host != target.host.id { return }
         prefetchTask?.cancel()
         prefetchTask = nil
         isApplying = true
-        activity = "Moving \(paths.count == 1 ? "1 file" : "\(paths.count) files") here from \(target.host.name)…"
+        activity = "Applying \(paths.count == 1 ? "1 file" : "\(paths.count) files") locally from \(target.host.name)…"
         (problem, failure, committed) = (nil, nil, nil)
         // Loads still on their way would change what's being applied.
         generation += 1
@@ -975,7 +975,7 @@ public final class RemoteChangesState: ObservableObject {
                 for file in result.omitted where file.reason != .overLimit { unreadable[file.path] = file.reason }
                 if paths.count == 1, let reason = result.omitted.first?.reason {
                     if reason.canCopyAnyway { confirming = .init(path: paths.first!, host: target.host.id, isSecret: true, replacement: nil, pane: pane) }
-                    else { throw GitSnapshot.Failure.refused("\(paths.first!) can’t be moved here: \(reason.label).") }
+                    else { throw GitSnapshot.Failure.refused("\(paths.first!) can’t be applied locally: \(reason.label).") }
                 }
             }
             let drafts = context.drafts(), root = target.root, position = folder.uses.count, wanted = compared
@@ -1007,7 +1007,7 @@ public final class RemoteChangesState: ObservableObject {
             try review.apply(chosen, latest: review.result, drafts: context.drafts()) { applied[$0] = $1 }
             let left = paths.count - applied.count
             if paths.count > 1, left > 0 {
-                failure = "\(left == 1 ? "1 file" : "\(left) files") stayed on \(target.host.name). Move \(left == 1 ? "it" : "them") one at a time to see why."
+                failure = "\(left == 1 ? "1 file" : "\(left) files") stayed on \(target.host.name). Apply \(left == 1 ? "it" : "them") one at a time to see why."
             }
         } catch {
             failure = error.localizedDescription
@@ -1198,7 +1198,7 @@ public struct RemoteChangesSection: View {
                         }
                         if file.reason.canCopyAnyway {
                             Spacer(minLength: 8)
-                            moveHereButton(file.path) {
+                            applyLocallyButton(file.path) {
                                 state.confirming = .init(path: file.path, host: host.id, isSecret: true, replacement: nil)
                             }
                         }
@@ -1272,13 +1272,13 @@ public struct RemoteChangesSection: View {
                 .accessibilityLabel("Refresh remote changes")
             }
             if !state.entries.isEmpty {
-                Button("Move All Here") {
-                    Task { await state.moveHere(Set(state.entries.map(\.path)), context) }
+                Button("Apply All Locally") {
+                    Task { await state.applyLocally(Set(state.entries.map(\.path)), context) }
                 }
                 .buttonStyle(.borderless)
                 .font(.caption)
                 .disabled(state.isApplying)
-                .help("Move these changes from \(host.name) into your files here")
+                .help("Apply these changes from \(host.name) to your local files")
             }
             Menu {
                 Button("Retrieve Changes…") { openRetrieve() }
@@ -1296,12 +1296,12 @@ public struct RemoteChangesSection: View {
         }
     }
 
-    private func moveHereButton(_ path: String, action: @escaping () -> Void) -> some View {
+    private func applyLocallyButton(_ path: String, action: @escaping () -> Void) -> some View {
         Button(action: action) { Image(systemName: "plus.circle") }
             .buttonStyle(.borderless)
             .disabled(state.isApplying)
-            .help("Move Here")
-            .accessibilityLabel("Move \(path) Here")
+            .help("Apply Locally")
+            .accessibilityLabel("Apply \(path) Locally")
     }
 
     private func row(_ entry: HostChangeList.Entry) -> some View {
@@ -1321,12 +1321,12 @@ public struct RemoteChangesSection: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                moveHereButton(path) { Task { await state.moveHere([path], context) } }
+                applyLocallyButton(path) { Task { await state.applyLocally([path], context) } }
             }
             .contextMenu { ChangeOpenMenu { context.openDiff(diff, $0) } }
             if let warning = item?.warning { Text(warning).font(.caption).foregroundStyle(.orange) }
             if let caution = item?.caution {
-                Text(caution + " Moving it here asks before replacing your version.").font(.caption).foregroundStyle(.orange)
+                Text(caution + " Applying it locally asks before replacing your version.").font(.caption).foregroundStyle(.orange)
             }
         }
     }
