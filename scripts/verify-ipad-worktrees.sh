@@ -56,7 +56,7 @@ eval "$(ssh -G -- "$ALIAS" | awk '$1=="user"{print "U="$2} $1=="hostname"{print 
 
 # Start clean in Sample so git state is deterministic.
 rm -rf "$SAMPLE" "$APPSUP/HostTasks.json" "$PROBE/build-command.txt" "$PROBE/build.json" "$APPSUP/HostTerminals.json"
-launch() { rm -f "$PROBE/build.json"; xcrun simctl launch booted "$ID" -PreiPadFixture sample -PreiPadBuildProbe YES >/dev/null; }
+launch() { rm -f "$PROBE/build.json"; xcrun simctl launch booted "$ID" -PreiPadFixture sample -PreiPadBuildProbe YES -PreGitAuthorName Probe -PreGitAuthorEmail probe@pre.local >/dev/null; }
 tell() { printf '%s' "$1" > "$PROBE/build-command.txt"; }
 until_() {
     for _ in $(seq 50); do
@@ -86,7 +86,6 @@ shot() { "$ROOT_DIR/scripts/capture-ipad-sim.sh" "$ROOT_DIR/build/screenshots/wo
 # 1. New Worktree on a host that never got this workspace, with tracked and new files uncommitted.
 printf 'cache/\n.env\n.venv/\n' > "$SAMPLE/.gitignore"
 SGIT add .gitignore; SGIT commit -qm ignores
-SGIT config user.name Probe; SGIT config user.email probe@pre.local
 HEAD_BEFORE="$(SGIT rev-parse HEAD)"
 echo '// uncommitted-tracked' >> "$SAMPLE/Sources/App.swift"
 echo 'uncommitted-new' > "$SAMPLE/Undecided.txt"
@@ -137,6 +136,10 @@ on "echo host-work >> '$TREE/README.md'"
 tell "refresh"
 until_ "its change is counted" "s['worktrees'][0]['changed'] == 1"
 tell "changes_pane"; sleep 4; shot changes
+# An open diff shows the new contents after its section is refreshed (compare the two captures).
+tell "diff $A README.md"; sleep 4; shot diff
+on "echo second-edit >> '$TREE/README.md'"
+tell "refresh_section $A"; sleep 4; shot diff-refreshed
 tell "open $A README.md"
 until_ "its file opens from the worktree" "'README.md' in (s.get('activeEntry') or '')"
 tell "commit $A probe-commit"

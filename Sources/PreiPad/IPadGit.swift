@@ -90,8 +90,8 @@ struct GitCredentialRequest: Identifiable {
 }
 
 extension IPadModel: GitChangesModel {
-    static let authorNameKey = "PreGitAuthorName"
-    static let authorEmailKey = "PreGitAuthorEmail"
+    nonisolated static let authorNameKey = "PreGitAuthorName"
+    nonisolated static let authorEmailKey = "PreGitAuthorEmail"
 
     var gitAuthorName: String {
         get { UserDefaults.standard.string(forKey: Self.authorNameKey) ?? "" }
@@ -118,22 +118,26 @@ extension IPadModel: GitChangesModel {
     var gitService: (any GitService)? {
         #if canImport(PreGit)
         guard let root = git?.root else { return nil }
-        let fallbackName = gitAuthorName.trimmingCharacters(in: .whitespacesAndNewlines)
-        let fallbackEmail = gitAuthorEmail.trimmingCharacters(in: .whitespacesAndNewlines)
-        return EmbeddedGitService(root: root, signature: { repository in
-            let configName = (try? repository.configString("user.name"))?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            let configEmail = (try? repository.configString("user.email"))?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            let name = configName.isEmpty ? fallbackName : configName
-            let email = configEmail.isEmpty ? fallbackEmail : configEmail
-            guard !name.isEmpty, !email.isEmpty else {
-                throw GitServiceError.failed("Set your author name and email in Settings › Git before committing.")
-            }
-            return GitSignature(name: name, email: email)
-        }, credentials: gitCredentials, ssh: Self.gitSSH)
+        return EmbeddedGitService(root: root, signature: Self.commitSignature, credentials: gitCredentials, ssh: Self.gitSSH)
         #else
         return nil
         #endif
     }
+
+    #if canImport(PreGit)
+    /// Who commits are by, here and in a host's worktree: the repository's own setting, then Settings › Git.
+    nonisolated static let commitSignature: EmbeddedGitService.Signature = { repository in
+        func value(_ config: String, _ setting: String) -> String {
+            let own = (try? repository.configString(config))?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            return own.isEmpty ? (UserDefaults.standard.string(forKey: setting) ?? "").trimmingCharacters(in: .whitespacesAndNewlines) : own
+        }
+        let name = value("user.name", authorNameKey), email = value("user.email", authorEmailKey)
+        guard !name.isEmpty, !email.isEmpty else {
+            throw GitServiceError.failed("Set your author name and email in Settings › Git before committing.")
+        }
+        return GitSignature(name: name, email: email)
+    }
+    #endif
 
     // MARK: Repository lifecycle & refresh
 

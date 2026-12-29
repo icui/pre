@@ -204,6 +204,52 @@ extension HostSyncTests {
         #expect(exists(one.path))
     }
 
+    /// Another repository put where an idle folder was is left alone.
+    @Test func aReplacedIdleFolderIsLeftAlone() async throws {
+        let s = try await Setup(files: ["a.txt": "a\n"])
+        defer { s.end() }
+        s.answer { _ in [] }
+        let person = Person(s.sync)
+        let old = try await make(s)
+        #expect(try await delete(s, old.chosen))
+        #expect(person.asked.map(\.kind) == [.delete])
+        try FileManager.default.removeItem(atPath: old.path)
+        try s.write("theirs\n", "b.txt", at: old.path)
+        for arguments in [["init", "--quiet"], ["add", "b.txt"], ["-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "--quiet", "-m", "theirs"]] {
+            _ = try await GitSnapshot.runner.data(arguments, in: old.path)
+        }
+        try s.write("unsaved work\n", "b.txt", at: old.path)
+        let made = try await make(s)
+        #expect(made.path != old.path && read(made.path + "/a.txt") == "a\n")
+        #expect(read(old.path + "/b.txt") == "unsaved work\n")
+    }
+
+    /// A version only the index has is work too.
+    @Test func stagedOnlyWorkIsKept() async throws {
+        let s = try await Setup(files: ["a.txt": "a\n", "b.txt": "b\n"])
+        defer { s.end() }
+        s.answer { _ in [] }
+        let person = Person(s.sync)
+        try await s.git("config", "user.name", "T")
+        try await s.git("config", "user.email", "t@example.com")
+        let one = try await make(s)
+        try s.write("staged\n", "a.txt", at: one.path)
+        _ = try await GitSnapshot.runner.data(["add", "a.txt"], in: one.path)
+        try s.write("a\n", "a.txt", at: one.path)
+        try s.write("edit\n", "b.txt", at: one.path)
+        let list = try await s.sync.changesSource(root: s.repo, host: s.host).source.changeList(of: one.chosen.id)
+        #expect(list.entries.map(\.path) == ["b.txt"])
+        await #expect(throws: (any Error).self) {
+            try await s.sync.commit(one.chosen.id, revision: list.revision, message: "Work", root: s.repo, on: s.host)
+        }
+        #expect(try await s.git("show", ":a.txt", at: one.path) == "staged")
+        try s.write("b\n", "b.txt", at: one.path)
+        person.accepts = { $0 != .discard }
+        #expect(try await !delete(s, one.chosen))
+        #expect(person.asked.last?.message.contains("1 file with changes only staged") == true)
+        #expect(try await s.git("show", ":a.txt", at: one.path) == "staged")
+    }
+
     @Test func nothingIsDeletedWhileSomethingRunsThere() async throws {
         let s = try await Setup(files: ["a.txt": "a\n"])
         defer { s.end() }

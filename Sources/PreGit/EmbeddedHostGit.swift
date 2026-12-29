@@ -3,8 +3,8 @@ import Foundation
 import PreCore
 
 extension HostGit {
-    /// The iPad's Git, off the main thread.
-    public static let embedded = HostGit(
+    /// The iPad's Git, off the main thread. `signature` says who commits are by.
+    public static func embedded(signature: @escaping EmbeddedGitService.Signature) -> HostGit { HostGit(
         repositoryRoot: { folder in try await work { try EmbeddedGitTransfer.repositoryRoot(folder) } },
         initialize: { folder in try await work { try EmbeddedGitTransfer.initialize(folder) } },
         preview: { workspace, drafts in try await work { try EmbeddedGitTransfer.preview(workspace: workspace, drafts: drafts) } },
@@ -33,14 +33,11 @@ extension HostGit {
         commitBundle: { commit, haves, root in try await work { try EmbeddedGitTransfer.bundle(commit: commit, excluding: haves, root: root) } },
         identity: { root in
             try await work {
-                let repository = try GitRepository.open(at: root)
-                guard let name = try repository.configString("user.name"), !name.isEmpty,
-                      let email = try repository.configString("user.email"), !email.isEmpty else {
-                    throw GitSnapshot.Failure.refused("Set your name and email for commits first.")
-                }
-                return GitIdentity(name: name, email: email)
+                let author = try signature(try GitRepository.open(at: root))
+                return GitIdentity(name: author.name, email: author.email)
             }
         })
+    }
 
     private static func work<T: Sendable>(_ body: @escaping @Sendable () throws -> T) async throws -> T {
         try await Task.detached(operation: body).value

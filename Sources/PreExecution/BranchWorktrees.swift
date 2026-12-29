@@ -32,6 +32,13 @@ extension ManagedWorktrees {
         return try await GitBaselines.changedPaths(from: await comparedWith(record), to: tree, in: record.path, git: git)
     }
 
+    /// Files whose staged version is neither the last commit's nor the one on disk, so only the index has it.
+    private func stagedOnly(in record: RunWorktree) async throws -> Set<String> {
+        let trees = try await GitBaselines.trees(at: record.path, head: await head(of: record), untracked: .all, git: git)
+        let staged = try await GitBaselines.changedPaths(from: await comparedWith(record), to: trees.index, in: record.path, git: git)
+        return Set(staged).intersection(try await GitBaselines.changedPaths(from: trees.index, to: trees.working, in: record.path, git: git))
+    }
+
     func currentBranch(of record: RunWorktree) async -> String? {
         guard let ref = try? await git.text(["symbolic-ref", "--quiet", "HEAD"], in: record.path), ref.hasPrefix("refs/heads/") else { return nil }
         return String(ref.dropFirst("refs/heads/".count))
@@ -73,8 +80,12 @@ extension ManagedWorktrees {
         for idle in records() where idle.isIdle {
             guard let (found, lease) = try? takeAlone(idle.id) else { continue }
             defer { withExtendedLifetime(lease) {} }
+            guard (try? await verify(found)) != nil else {
+                // Something else may be there now, so only a folder that's gone is forgotten.
+                if !WorktreeFiles.exists(found.path) { try? await deleteFolder(found) }
+                continue
+            }
             do {
-                try await verify(found)
                 try await reuse(found.path, for: branch, baseline: baseline)
                 let made = record(at: found.path)
                 try add(made)
@@ -137,6 +148,11 @@ extension ManagedWorktrees {
         guard tree == revision.value else {
             throw ManagedWorktreeError.refused("Files in this worktree changed since you looked. Check them, then commit again.")
         }
+        // Files shown as changed are committed as they are on disk. One that's only staged isn't shown.
+        let shown = Set(try await GitBaselines.changedPaths(from: head.value, to: tree, in: record.path, git: git))
+        if let path = try await stagedOnly(in: record).subtracting(shown).sorted().first {
+            throw ManagedWorktreeError.refused("\(path) has a staged version that differs from the file. Commit or unstage it in a terminal there first.")
+        }
         guard try await git.text(["rev-parse", head.value + "^{tree}"], in: record.path) != tree else {
             throw ManagedWorktreeError.refused("There’s nothing to commit.")
         }
@@ -156,8 +172,11 @@ extension ManagedWorktrees {
     private func work(in record: RunWorktree, on branch: WorktreeBranch) async throws -> String? {
         var found: [String] = []
         if await currentBranch(of: record) != branch.name { found.append("another branch or commit checked out") }
-        guard let changed = try? await uncommittedFiles(in: record) else { return "changes that can’t be read" }
+        guard let changed = try? await uncommittedFiles(in: record), let staged = try? await stagedOnly(in: record).subtracting(changed) else {
+            return "changes that can’t be read"
+        }
         if !changed.isEmpty { found.append(changed.count == 1 ? "1 uncommitted file" : "\(changed.count) uncommitted files") }
+        if !staged.isEmpty { found.append(staged.count == 1 ? "1 file with changes only staged" : "\(staged.count) files with changes only staged") }
         let commits = try await newCommits(in: record, on: branch)
         if commits > 0 { found.append(commits == 1 ? "1 commit made there" : "\(commits) commits made there") }
         if try await hasSavedState(in: record) { found.append("saved chats, tasks or settings") }

@@ -266,6 +266,12 @@ struct HostWorktreeFilePane<FileText: View, Preview: View, BinaryPreview: View, 
         let ended: Int
     }
 
+    /// Refreshing anywhere can drop the contents shown, so they're read again after each refresh.
+    private struct ContentsKey: Hashable {
+        let isWaiting: Bool
+        let revision: CommitID?
+    }
+
     private var status: ManagedWorktreeStatus? { sync.status(of: worktree, root: root, host: ref.host) }
     private var shown: RemoteChangesState.ShownFile? { state.shownFiles[ref.entry.id] }
     private var read: RemoteChangesState.FileRead? { state.fileRead(ref, root: root) }
@@ -294,10 +300,13 @@ struct HostWorktreeFilePane<FileText: View, Preview: View, BinaryPreview: View, 
             .task(id: LoadKey(isDiff: mode == .hostChanges, requests: requests, link: shown?.request, ended: sync.workEnded[ref.host] ?? 0)) {
                 if mode == .hostChanges {
                     await worktrees.refresh(worktree, sync: sync, root: root, host: host)
-                    await worktrees.load(ref.path, in: worktree, sync: sync, root: root, host: host)
                 } else {
                     await state.readFile(ref, sync: sync, root: root, host: host, drafts: { [:] })
                 }
+            }
+            .task(id: ContentsKey(isWaiting: mode != .hostChanges || worktrees.refreshing.contains(worktree), revision: worktrees.lists[worktree]?.revision)) {
+                guard mode == .hostChanges, !worktrees.refreshing.contains(worktree) else { return }
+                await worktrees.load(ref.path, in: worktree, sync: sync, root: root, host: host)
             }
         } else {
             ContentUnavailableView("Worktree Unavailable", systemImage: "arrow.triangle.branch",

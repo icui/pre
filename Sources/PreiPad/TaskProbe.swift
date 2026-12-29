@@ -146,7 +146,7 @@ enum TaskProbe {
 /// `confirm_stale`, `rerun <label>`, `stop <label>`, `sync`, `accept [path]`, `decline`,
 /// `remove_hosts`), and writes state to `build.json`. `scripts/verify-ipad-worktrees.sh` also uses
 /// `new_worktree`, `choose [branch]`, `delete <branch>`, `clean <branch>`, `remove_idle`, `answer yes|no`,
-/// `commit <branch> <message>`, `terminal`, `close_terminals`, `refresh`, `changes_pane`, `open <branch> <path>`, `dismiss`.
+/// `commit <branch> <message>`, `terminal`, `close_terminals`, `refresh`, `changes_pane`, `open|diff <branch> <path>`, `refresh_section <branch>`, `dismiss`.
 @MainActor
 enum RemoteBuildProbe {
     struct Status: Encodable {
@@ -386,13 +386,15 @@ enum RemoteBuildProbe {
             guard let host = model.runHost, let root = model.git?.root else { return }
             let worktree = words.count > 1 ? model.hostSync?.worktrees(root: root, host: host.id).first { $0.branch?.name == words[1] } : nil
             model.chooseRunHost(host.id, worktree: worktree.map { ChosenWorktree(id: $0.id, branch: words[1]) })
-        case "delete", "clean", "commit", "open":
+        case "delete", "clean", "commit", "open", "diff", "refresh_section":
             guard let host = model.runHost, let root = model.git?.root, let sync = model.hostSync,
                   let status = sync.worktrees(root: root, host: host.id).first(where: { $0.branch?.name == words[1] }) else { return }
             switch words[0] {
             // The question is answered by the next command.
             case "delete": Task { _ = await sync.deleteWorktree(status, root: root, on: host) }
             case "clean": Task { await sync.cleanWorktree(status, root: root, on: host) }
+            case "refresh_section": await model.remoteChanges.worktrees.refresh(status.id, sync: sync, root: root, host: host)
+            case "diff": model.openLink(SmartEntry.RemoteDiff(host: host.id, path: words[2], worktree: status.id).entry)
             case "commit":
                 let changes = model.remoteChanges.worktrees
                 await changes.refresh(status.id, sync: sync, root: root, host: host)

@@ -148,7 +148,7 @@ final class IPadModel: ObservableObject {
     weak var hosts: HostsModel? {
         didSet {
             #if canImport(PreGit)
-            hostSync = hosts.map { HostSync(hosts: $0, git: .embedded, folder: .applicationSupportDirectory) }
+            hostSync = hosts.map { HostSync(hosts: $0, git: .embedded(signature: Self.commitSignature), folder: .applicationSupportDirectory) }
             hostSync?.worktreesGone = { [weak self] in self?.leaveWorktrees($1, on: $0) }
             countSubscription = hostSync?.remoteChangeCount(for: $git).sink { [weak self] in
                 self?.remoteChangeCount = $0

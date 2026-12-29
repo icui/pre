@@ -84,12 +84,13 @@ struct IPadChat: View {
                 itemReviews(item, in: session)
             }
             if session.isRunning { status(hostName: host?.name ?? session.place?.host.displayName ?? "the host", session: session) }
-            if session.run.lastFailure?.kind == .missingLogin, !session.isRunning, let host {
+            if session.run.lastFailure?.kind == .missingLogin, !session.isRunning, let host,
+               model.runProblem(.init(host: .remote(id: host.id, name: host.name), worktree: session.place?.worktree)) == nil {
                 HStack(spacing: 8) {
                     Label("\(session.provider.displayName) can’t sign in on \(host.name)",
                           systemImage: "person.crop.circle.badge.exclamationmark")
                     Spacer()
-                    Button("Open Terminal") { model.newHostTerminal(on: host) }
+                    Button("Open Terminal") { model.newHostTerminal(on: host, worktree: session.place?.worktree) }
                 }
                 .font(.callout)
                 .padding(10)
