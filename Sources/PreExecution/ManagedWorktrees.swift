@@ -293,6 +293,7 @@ public struct ManagedWorktrees: Sendable {
             if let branch = record.branch {
                 status.head = head
                 status.currentBranch = await currentBranch(of: record)
+                status.tip = try? CommitID(try await git.text(["rev-parse", "--verify", "--quiet", "refs/heads/\(branch.name)^{commit}"], in: checkout))
                 status.newCommits = try await newCommits(in: record, on: branch)
             }
             // Both or neither: a copy that can't be fully read is never called unchanged.

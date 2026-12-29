@@ -96,19 +96,19 @@ extension WorkspaceWindowModel {
         }
 
         if isBranchDiff {
-            if branchChangesState.base(for: git.status.branch) == nil {
-                await branchChangesState.refresh(branchChangesContext)
-            }
-            guard let base = branchChangesState.base(for: git.status.branch) else {
+            let worktree = SmartEntry.branchDiffWorktree(entry.id)
+            let context = branchChangesContext.showing(worktree), state = branchChangesState.state(for: worktree)
+            if state.base(for: context.branch) == nil { await state.refresh(context) }
+            guard worktree == nil || context.target != nil, let base = state.base(for: context.branch) else {
                 return ChatAttachment(kind: .changes, title: title,
-                                      text: "Branch: \(git.status.branch)\nFile: \(entry.title)\nNo base branch selected in Changes › Branch Changes.",
+                                      text: "Branch: \(context.branch)\nFile: \(entry.title)\nNo base branch selected in Changes › Branch Changes.",
                                       path: entry.title)
             }
-            let file = branchChangesState.snapshot?.files.first { $0.path == entry.title }
+            let file = state.snapshot?.files.first { $0.path == entry.title }
                 ?? GitBranchDiff.File(path: entry.title, status: "M")
-            var text = "Branch: \(git.status.branch)\nBase: \(GitBranchDiff.displayName(base))\nFile: \(entry.title) [\(file.status)]"
+            var text = "Branch: \(context.branch)\nBase: \(GitBranchDiff.displayName(base))\nFile: \(entry.title) [\(file.status)]"
             do {
-                let patch = try await hostGit(at: git.root).displayPatch(.branch(file.path, original: file.original, base: base))
+                let patch = try await hostGit(at: git.root).displayPatch(.branch(file.path, original: file.original, base: base, branch: context.tip))
                 text += patch.isEmpty
                     ? "\n\nNo committed changes to this file since \(GitBranchDiff.displayName(base))."
                     : "\n\nDiff:\n" + CommitDiffBudgeter.budget(String(decoding: patch, as: UTF8.self), maxTotalChars: 8000)

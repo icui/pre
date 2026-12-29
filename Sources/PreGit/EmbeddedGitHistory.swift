@@ -129,10 +129,10 @@ extension GitRepository {
             }
             defer { if parentTree != nil { git_tree_free(parentTree) } }
             try GitError.check(git_diff_tree_to_tree(&diff, pointer, parentTree, tree, &options))
-        case .branch(let path, let original, let base):
+        case .branch(let path, let original, let base, let branch):
             renames = false  // branchDiff detects them
             try withPaths(paths(path, original)) {
-                diff = try branchDiff(base: base, options: &options).diff
+                diff = try branchDiff(base: base, branch: branch, options: &options).diff
             }
         }
         defer { git_diff_free(diff) }
@@ -273,11 +273,11 @@ extension GitRepository {
         return git_reference_symbolic_target(ref).map { String(cString: $0) }
     }
 
-    /// Branch Changes against `base`, as `git diff -M base...HEAD` and `git rev-list --count base..HEAD`.
-    public func compareBranch(base: String) throws -> GitBranchComparison {
+    /// Branch Changes of `branch` against `base`, as `git diff -M base...branch` and `git rev-list --count base..branch`.
+    public func compareBranch(base: String, branch: String) throws -> GitBranchComparison {
         var options = git_diff_options()
         try GitError.check(git_diff_options_init(&options, UInt32(GIT_DIFF_OPTIONS_VERSION)))
-        let (diff, baseID) = try branchDiff(base: base, options: &options)
+        let (diff, baseID, tip) = try branchDiff(base: base, branch: branch, options: &options)
         defer { git_diff_free(diff) }
         var files: [GitBranchDiff.File] = []
         var stats: [String: GitLineStat] = [:]
@@ -306,8 +306,8 @@ extension GitRepository {
         var walk: OpaquePointer?
         try GitError.check(git_revwalk_new(&walk, pointer))
         defer { git_revwalk_free(walk) }
-        try GitError.check(git_revwalk_push_head(walk))
-        var hidden = baseID
+        var hidden = baseID, shown = tip
+        try GitError.check(git_revwalk_push(walk, &shown))
         try GitError.check(git_revwalk_hide(walk, &hidden))
         var count = 0
         var oid = git_oid()
@@ -316,8 +316,8 @@ extension GitRepository {
         return GitBranchComparison(baseCommit: Self.hex(baseID), files: files, stats: stats, commitCount: count)
     }
 
-    /// The diff from HEAD's merge base with `base` to HEAD, renames detected, and the base's commit.
-    private func branchDiff(base: String, options: inout git_diff_options) throws -> (diff: OpaquePointer?, base: git_oid) {
+    /// The diff from `branch`'s merge base with `base` to `branch`, renames detected, and the commits of both.
+    private func branchDiff(base: String, branch: String, options: inout git_diff_options) throws -> (diff: OpaquePointer?, base: git_oid, tip: git_oid) {
         var object: OpaquePointer?
         try GitError.check(git_revparse_single(&object, pointer, try GitName.checked(base, "base")))
         defer { git_object_free(object) }
@@ -325,12 +325,12 @@ extension GitRepository {
         try GitError.check(git_object_peel(&baseCommit, object, GIT_OBJECT_COMMIT))
         defer { git_object_free(baseCommit) }
         let baseID = git_commit_id(baseCommit).pointee
-        guard let head = try headCommitObject() else { throw GitServiceError.failed("No commits yet.") }
+        guard let head = branch == "HEAD" ? try headCommitObject() : try commitObject(branch) else { throw GitServiceError.failed("No commits yet.") }
         defer { git_commit_free(head) }
         var mergeBase = git_oid()
         var one = baseID, two = git_commit_id(head).pointee
         let code = git_merge_base(&mergeBase, pointer, &one, &two)
-        if code == GIT_ENOTFOUND.rawValue { throw GitServiceError.failed("\(base)...HEAD: no merge base") }
+        if code == GIT_ENOTFOUND.rawValue { throw GitServiceError.failed("\(base)...\(branch): no merge base") }
         try GitError.check(code)
         var baseTreeCommit: OpaquePointer?
         try GitError.check(git_commit_lookup(&baseTreeCommit, pointer, &mergeBase))
@@ -346,7 +346,7 @@ extension GitRepository {
         try GitError.check(git_diff_find_options_init(&find, UInt32(GIT_DIFF_FIND_OPTIONS_VERSION)))
         find.flags = GIT_DIFF_FIND_RENAMES.rawValue
         do { try GitError.check(git_diff_find_similar(diff, &find)) } catch { git_diff_free(diff); throw error }
-        return (diff, baseID)
+        return (diff, baseID, git_commit_id(head).pointee)
     }
 
     /// `git show --pretty=medium` up to the end of the message: commit, merge parents, author,

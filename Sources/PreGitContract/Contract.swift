@@ -16,7 +16,7 @@ enum ReadKind: Equatable, Sendable {
     /// What diff and commit panes show, one patch after another.
     case displayPatches([GitPatchSource])
     /// Branch refs, the remote's default branch and Branch Changes against `base`.
-    case branchComparison(remote: String?, base: String)
+    case branchComparison(remote: String?, base: String, branch: String = "HEAD")
     /// Whole change sets for chat context and commit-message drafting.
     case summaries([GitSummarySource])
 }
@@ -73,6 +73,8 @@ indirect enum WriteOp: Sendable {
     case originCommit(path: String, text: String, message: String)
     /// The origin's refs, as a value.
     case originRefs
+    /// A host's worktree on branch `quiet-harbor` that starts at this repository's HEAD, and its commits coming back here.
+    case returnCommits([ReturnStep])
     case sequence([WriteOp])
 
     var isSnapshot: Bool {
@@ -80,6 +82,21 @@ indirect enum WriteOp: Sendable {
         if case .sequence(let ops) = self { return ops.contains { $0.isSnapshot } }
         return false
     }
+}
+
+enum ReturnStep: Sendable {
+    /// Commits `text` as `path` in the worktree.
+    case commit(String, String)
+    /// Commits a file of this many bytes that can't be compressed.
+    case commitBinary(String, Int)
+    /// Host Git in the worktree.
+    case host([String])
+    /// Host Git here.
+    case here([String])
+    /// Brings the worktree's commit here, as `HostSync` does after a list.
+    case bring
+    /// The same with only part of the transfer, which must fail and leave every ref as it was.
+    case bringCut
 }
 
 enum Action: Sendable {
@@ -220,6 +237,7 @@ let contractCases: [ContractCase] = [
 
     // Branch Changes.
     .init("branch-diff.compare", "branch-diff", .read(.branchComparison(remote: nil, base: "refs/heads/main"))),
+    .init("branch-diff.compare-other", "branch-diff", .read(.branchComparison(remote: nil, base: "refs/heads/feature~1", branch: "refs/heads/main"))),
     .init("remote.compare", "remote", .read(.branchComparison(remote: "origin", base: "refs/remotes/origin/main"))),
     .init("remote.compare-ahead", "remote", .read(.branchComparison(remote: nil, base: "refs/heads/feature"))),
     .init("detached.compare", "detached", .read(.branchComparison(remote: nil, base: "refs/heads/main"))),
@@ -383,6 +401,26 @@ let contractCases: [ContractCase] = [
 
     // Remotes over a local bare origin. Authentication, server identity and lost replies need a
     // network server: scripts/verify-ipad-git-remotes.sh checks those in the iPad simulator.
+    .init("return.incremental", "branches", .write(.returnCommits([
+        .commit("shared.txt", "host 1\n"), .bring, .commit("shared.txt", "host 1\nhost 2\n"), .commitBinary("big.bin", 3_000_000), .bring, .bring]))),
+    .init("return.interrupted", "branches", .write(.returnCommits([
+        .commit("shared.txt", "host 1\n"), .bring, .commitBinary("big.bin", 200_000), .bringCut, .bring]))),
+    .init("return.local-commits", "branches", .write(.returnCommits([
+        .commit("a.txt", "1\n"), .bring, .here(["update-ref", "refs/heads/quiet-harbor", "refs/heads/two"]), .bring, .commit("a.txt", "2\n"), .bring]))),
+    .init("return.rewritten", "branches", .write(.returnCommits([
+        .commit("a.txt", "1\n"), .bring, .host(["reset", "-q", "--hard", "HEAD~1"]), .commit("a.txt", "2\n"), .bring]))),
+    .init("return.checked-out", "branches", .write(.returnCommits([
+        .commit("a.txt", "1\n"), .bring, .here(["stash", "-q"]), .here(["switch", "-q", "quiet-harbor"]), .commit("a.txt", "2\n"), .bring,
+        .here(["switch", "-q", "main"]), .bring]))),
+    .init("return.checked-out-elsewhere", "branches", .write(.returnCommits([
+        .commit("a.txt", "1\n"), .bring, .here(["worktree", "add", "-q", "../linked", "quiet-harbor"]), .commit("a.txt", "2\n"), .bring]))),
+    .init("return.deleted-here", "branches", .write(.returnCommits([
+        .commit("a.txt", "1\n"), .bring, .here(["branch", "-D", "quiet-harbor"]), .bring, .commit("a.txt", "2\n"), .bring]))),
+    .init("return.name-taken", "branches", .write(.returnCommits([
+        .here(["branch", "quiet-harbor", "refs/heads/two"]), .commit("a.txt", "1\n"), .bring]))),
+    .init("return.merges-known-history", "branches", .write(.returnCommits([
+        .commit("a.txt", "1\n"), .bring, .host(["merge", "-q", "--no-edit", "origin/two"]), .bring]))),
+
     .init("remote.clone-bundle", "remote", .write(.cloneBundle)),
     .init("remote.fetch", "remote", .write(.sequence([
         .originCommit(path: "file.txt", text: "one\ntwo\nthree\nfour\n", message: "Upstream 4"), .fetch, .originRefs]))),

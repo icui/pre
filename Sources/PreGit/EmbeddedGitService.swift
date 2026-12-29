@@ -97,8 +97,8 @@ public struct EmbeddedGitService: GitService {
         try withRepository { try $0.remoteHead(remote) }
     }
 
-    public func compareBranch(base: String) async throws -> GitBranchComparison {
-        try withRepository { try $0.compareBranch(base: base) }
+    public func compareBranch(base: String, branch: String) async throws -> GitBranchComparison {
+        try withRepository { try $0.compareBranch(base: base, branch: branch) }
     }
 
     public func commitDetail(_ id: String) async throws -> GitCommitDetail {

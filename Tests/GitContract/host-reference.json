@@ -35,11 +35,22 @@
         "M shared.txt +1 -1"
       ]
     },
+    "branch-diff.compare-other" : {
+      "detail" : "",
+      "status" : "pass",
+      "value" : [
+        "ref refs/heads/feature 50a9aac9d13ffa45abfb11bd7c6131e4ef6343c4",
+        "ref refs/heads/main 7c6cb4057ec795f710b58433f12a6d4b8b526965",
+        "base bbd22b569c452226e11e6e6834ab156b7afc3975 commits 1",
+        "A main.txt +1 -0",
+        "M shared.txt +1 -1"
+      ]
+    },
     "branch-diff.display" : {
       "detail" : "",
       "status" : "pass",
       "value" : [
-        "patch branch(\"new-name.txt\", original: Optional(\"old-name.txt\"), base: \"refs/heads/main\")",
+        "patch branch(\"new-name.txt\", original: Optional(\"old-name.txt\"), base: \"refs/heads/main\", branch: \"HEAD\")",
         "diff --git a/old-name.txt b/new-name.txt",
         "similarity index …",
         "rename from old-name.txt",
@@ -53,7 +64,7 @@
         " line 10",
         "+line 11",
         "",
-        "patch branch(\"shared.txt\", original: nil, base: \"refs/heads/main\")",
+        "patch branch(\"shared.txt\", original: nil, base: \"refs/heads/main\", branch: \"HEAD\")",
         "diff --git a/shared.txt b/shared.txt",
         "index f985857..20179cb 100644",
         "--- a/shared.txt",
@@ -66,7 +77,7 @@
         "+line 5 feature",
         " line 6",
         "",
-        "patch branch(\"gone.txt\", original: nil, base: \"refs/heads/main\")",
+        "patch branch(\"gone.txt\", original: nil, base: \"refs/heads/main\", branch: \"HEAD\")",
         "diff --git a/gone.txt b/gone.txt",
         "deleted file mode 100644",
         "index 286c5f5..0000000",
@@ -75,7 +86,7 @@
         "@@ -1 +0,0 @@",
         "-gone",
         "",
-        "patch branch(\"added file.txt\", original: nil, base: \"refs/heads/main\")",
+        "patch branch(\"added file.txt\", original: nil, base: \"refs/heads/main\", branch: \"HEAD\")",
         "diff --git a/added file.txt b/added file.txt",
         "new file mode 100644",
         "index 0000000..d5f7fc3",
@@ -84,7 +95,7 @@
         "@@ -0,0 +1 @@",
         "+added",
         "",
-        "patch branch(\"main.txt\", original: nil, base: \"refs/heads/main\")",
+        "patch branch(\"main.txt\", original: nil, base: \"refs/heads/main\", branch: \"HEAD\")",
         ""
       ]
     },
@@ -3313,6 +3324,258 @@
         " line 11",
         " line 12",
         "+line 13"
+      ]
+    },
+    "return.checked-out" : {
+      "detail" : "",
+      "state" : [
+        "HEAD -> refs/heads/main",
+        "ref refs/heads/feature/one 0586cbdb8528777587bbd19049b1572cb7999567",
+        "ref refs/heads/main 65acb76a3cd782b884c53e2fa4ba1052d7739125",
+        "ref refs/heads/quiet-harbor 717f4c998c87751dd6d4b378fef1b2312f1cbb8a",
+        "ref refs/heads/two bc47320649c7144b3af9d2b71990b9f022ed8204",
+        "ref refs/pre/worktrees/one 717f4c998c87751dd6d4b378fef1b2312f1cbb8a",
+        "ref refs/stash ecba519933c70d9cefb63be7c18b9fea7cf8e63f",
+        "ref refs/tags/two 0586cbdb8528777587bbd19049b1572cb7999567",
+        "index 100644 ba2906d0666cf726c7eaadd2cd3db615dedfdf3a 0 main.txt",
+        "index 100644 df967b96a579e45a18b8251732d16804b2e56a55 0 shared.txt",
+        "file main.txt file 6403203dd5a0867e",
+        "file shared.txt file f34848ca92665c34",
+        "operation none",
+        "fsck ok"
+      ],
+      "status" : "pass",
+      "value" : [
+        "here false",
+        "hold none",
+        "ref refs/heads/quiet-harbor efe3771fcaf538ca67a0276f4a0c8977270ecbe0",
+        "here false",
+        "hold checkedOut",
+        "ref refs/heads/quiet-harbor efe3771fcaf538ca67a0276f4a0c8977270ecbe0",
+        "here true",
+        "hold none",
+        "ref refs/heads/quiet-harbor 717f4c998c87751dd6d4b378fef1b2312f1cbb8a"
+      ]
+    },
+    "return.checked-out-elsewhere" : {
+      "detail" : "",
+      "state" : [
+        "HEAD -> refs/heads/main",
+        "ref refs/heads/feature/one 0586cbdb8528777587bbd19049b1572cb7999567",
+        "ref refs/heads/main 65acb76a3cd782b884c53e2fa4ba1052d7739125",
+        "ref refs/heads/quiet-harbor efe3771fcaf538ca67a0276f4a0c8977270ecbe0",
+        "ref refs/heads/two bc47320649c7144b3af9d2b71990b9f022ed8204",
+        "ref refs/pre/worktrees/one 717f4c998c87751dd6d4b378fef1b2312f1cbb8a",
+        "ref refs/tags/two 0586cbdb8528777587bbd19049b1572cb7999567",
+        "index 100644 ba2906d0666cf726c7eaadd2cd3db615dedfdf3a 0 main.txt",
+        "index 100644 df967b96a579e45a18b8251732d16804b2e56a55 0 shared.txt",
+        "file main.txt file 6403203dd5a0867e",
+        "file shared.txt file c217e2622e47f719",
+        "operation none",
+        "fsck ok"
+      ],
+      "status" : "pass",
+      "value" : [
+        "here false",
+        "hold none",
+        "ref refs/heads/quiet-harbor efe3771fcaf538ca67a0276f4a0c8977270ecbe0",
+        "here false",
+        "hold checkedOut",
+        "ref refs/heads/quiet-harbor efe3771fcaf538ca67a0276f4a0c8977270ecbe0"
+      ]
+    },
+    "return.deleted-here" : {
+      "detail" : "",
+      "state" : [
+        "HEAD -> refs/heads/main",
+        "ref refs/heads/feature/one 0586cbdb8528777587bbd19049b1572cb7999567",
+        "ref refs/heads/main 65acb76a3cd782b884c53e2fa4ba1052d7739125",
+        "ref refs/heads/two bc47320649c7144b3af9d2b71990b9f022ed8204",
+        "ref refs/pre/worktrees/one 717f4c998c87751dd6d4b378fef1b2312f1cbb8a",
+        "ref refs/tags/two 0586cbdb8528777587bbd19049b1572cb7999567",
+        "index 100644 ba2906d0666cf726c7eaadd2cd3db615dedfdf3a 0 main.txt",
+        "index 100644 df967b96a579e45a18b8251732d16804b2e56a55 0 shared.txt",
+        "file main.txt file 6403203dd5a0867e",
+        "file shared.txt file c217e2622e47f719",
+        "operation none",
+        "fsck ok"
+      ],
+      "status" : "pass",
+      "value" : [
+        "here false",
+        "hold none",
+        "ref refs/heads/quiet-harbor efe3771fcaf538ca67a0276f4a0c8977270ecbe0",
+        "here true",
+        "hold deletedHere",
+        "here false",
+        "hold deletedHere"
+      ]
+    },
+    "return.incremental" : {
+      "detail" : "",
+      "state" : [
+        "HEAD -> refs/heads/main",
+        "ref refs/heads/feature/one 0586cbdb8528777587bbd19049b1572cb7999567",
+        "ref refs/heads/main 65acb76a3cd782b884c53e2fa4ba1052d7739125",
+        "ref refs/heads/quiet-harbor c4573974d19d3a987b40fecc5c213a54c928b208",
+        "ref refs/heads/two bc47320649c7144b3af9d2b71990b9f022ed8204",
+        "ref refs/pre/worktrees/one c4573974d19d3a987b40fecc5c213a54c928b208",
+        "ref refs/tags/two 0586cbdb8528777587bbd19049b1572cb7999567",
+        "index 100644 ba2906d0666cf726c7eaadd2cd3db615dedfdf3a 0 main.txt",
+        "index 100644 df967b96a579e45a18b8251732d16804b2e56a55 0 shared.txt",
+        "file main.txt file 6403203dd5a0867e",
+        "file shared.txt file c217e2622e47f719",
+        "operation none",
+        "fsck ok"
+      ],
+      "status" : "pass",
+      "value" : [
+        "here false",
+        "hold none",
+        "ref refs/heads/quiet-harbor 93834cfe299eabc6fdb570e36e45a9962c1b0d59",
+        "here false",
+        "hold none",
+        "ref refs/heads/quiet-harbor c4573974d19d3a987b40fecc5c213a54c928b208",
+        "here true",
+        "hold none",
+        "ref refs/heads/quiet-harbor c4573974d19d3a987b40fecc5c213a54c928b208"
+      ]
+    },
+    "return.interrupted" : {
+      "detail" : "",
+      "state" : [
+        "HEAD -> refs/heads/main",
+        "ref refs/heads/feature/one 0586cbdb8528777587bbd19049b1572cb7999567",
+        "ref refs/heads/main 65acb76a3cd782b884c53e2fa4ba1052d7739125",
+        "ref refs/heads/quiet-harbor df5f063f76b0e7ac90a59dd108a5eae18e60e34b",
+        "ref refs/heads/two bc47320649c7144b3af9d2b71990b9f022ed8204",
+        "ref refs/pre/worktrees/one df5f063f76b0e7ac90a59dd108a5eae18e60e34b",
+        "ref refs/tags/two 0586cbdb8528777587bbd19049b1572cb7999567",
+        "index 100644 ba2906d0666cf726c7eaadd2cd3db615dedfdf3a 0 main.txt",
+        "index 100644 df967b96a579e45a18b8251732d16804b2e56a55 0 shared.txt",
+        "file main.txt file 6403203dd5a0867e",
+        "file shared.txt file c217e2622e47f719",
+        "operation none",
+        "fsck ok"
+      ],
+      "status" : "pass",
+      "value" : [
+        "here false",
+        "hold none",
+        "ref refs/heads/quiet-harbor 93834cfe299eabc6fdb570e36e45a9962c1b0d59",
+        "here false",
+        "cut refused, refs unchanged",
+        "here false",
+        "hold none",
+        "ref refs/heads/quiet-harbor df5f063f76b0e7ac90a59dd108a5eae18e60e34b"
+      ]
+    },
+    "return.local-commits" : {
+      "detail" : "",
+      "state" : [
+        "HEAD -> refs/heads/main",
+        "ref refs/heads/feature/one 0586cbdb8528777587bbd19049b1572cb7999567",
+        "ref refs/heads/main 65acb76a3cd782b884c53e2fa4ba1052d7739125",
+        "ref refs/heads/quiet-harbor bc47320649c7144b3af9d2b71990b9f022ed8204",
+        "ref refs/heads/two bc47320649c7144b3af9d2b71990b9f022ed8204",
+        "ref refs/pre/worktrees/one 717f4c998c87751dd6d4b378fef1b2312f1cbb8a",
+        "ref refs/tags/two 0586cbdb8528777587bbd19049b1572cb7999567",
+        "index 100644 ba2906d0666cf726c7eaadd2cd3db615dedfdf3a 0 main.txt",
+        "index 100644 df967b96a579e45a18b8251732d16804b2e56a55 0 shared.txt",
+        "file main.txt file 6403203dd5a0867e",
+        "file shared.txt file c217e2622e47f719",
+        "operation none",
+        "fsck ok"
+      ],
+      "status" : "pass",
+      "value" : [
+        "here false",
+        "hold none",
+        "ref refs/heads/quiet-harbor efe3771fcaf538ca67a0276f4a0c8977270ecbe0",
+        "here true",
+        "hold none",
+        "ref refs/heads/quiet-harbor bc47320649c7144b3af9d2b71990b9f022ed8204",
+        "here false",
+        "hold changedHere",
+        "ref refs/heads/quiet-harbor bc47320649c7144b3af9d2b71990b9f022ed8204"
+      ]
+    },
+    "return.merges-known-history" : {
+      "detail" : "",
+      "state" : [
+        "HEAD -> refs/heads/main",
+        "ref refs/heads/feature/one 0586cbdb8528777587bbd19049b1572cb7999567",
+        "ref refs/heads/main 65acb76a3cd782b884c53e2fa4ba1052d7739125",
+        "ref refs/heads/quiet-harbor 9c7593e832d43a8aaa7a53aaf8356632f0596338",
+        "ref refs/heads/two bc47320649c7144b3af9d2b71990b9f022ed8204",
+        "ref refs/pre/worktrees/one 9c7593e832d43a8aaa7a53aaf8356632f0596338",
+        "ref refs/tags/two 0586cbdb8528777587bbd19049b1572cb7999567",
+        "index 100644 ba2906d0666cf726c7eaadd2cd3db615dedfdf3a 0 main.txt",
+        "index 100644 df967b96a579e45a18b8251732d16804b2e56a55 0 shared.txt",
+        "file main.txt file 6403203dd5a0867e",
+        "file shared.txt file c217e2622e47f719",
+        "operation none",
+        "fsck ok"
+      ],
+      "status" : "pass",
+      "value" : [
+        "here false",
+        "hold none",
+        "ref refs/heads/quiet-harbor efe3771fcaf538ca67a0276f4a0c8977270ecbe0",
+        "here false",
+        "hold none",
+        "ref refs/heads/quiet-harbor 9c7593e832d43a8aaa7a53aaf8356632f0596338"
+      ]
+    },
+    "return.name-taken" : {
+      "detail" : "",
+      "state" : [
+        "HEAD -> refs/heads/main",
+        "ref refs/heads/feature/one 0586cbdb8528777587bbd19049b1572cb7999567",
+        "ref refs/heads/main 65acb76a3cd782b884c53e2fa4ba1052d7739125",
+        "ref refs/heads/quiet-harbor bc47320649c7144b3af9d2b71990b9f022ed8204",
+        "ref refs/heads/two bc47320649c7144b3af9d2b71990b9f022ed8204",
+        "ref refs/pre/worktrees/one efe3771fcaf538ca67a0276f4a0c8977270ecbe0",
+        "ref refs/tags/two 0586cbdb8528777587bbd19049b1572cb7999567",
+        "index 100644 ba2906d0666cf726c7eaadd2cd3db615dedfdf3a 0 main.txt",
+        "index 100644 df967b96a579e45a18b8251732d16804b2e56a55 0 shared.txt",
+        "file main.txt file 6403203dd5a0867e",
+        "file shared.txt file c217e2622e47f719",
+        "operation none",
+        "fsck ok"
+      ],
+      "status" : "pass",
+      "value" : [
+        "here false",
+        "hold nameTaken",
+        "ref refs/heads/quiet-harbor bc47320649c7144b3af9d2b71990b9f022ed8204"
+      ]
+    },
+    "return.rewritten" : {
+      "detail" : "",
+      "state" : [
+        "HEAD -> refs/heads/main",
+        "ref refs/heads/feature/one 0586cbdb8528777587bbd19049b1572cb7999567",
+        "ref refs/heads/main 65acb76a3cd782b884c53e2fa4ba1052d7739125",
+        "ref refs/heads/quiet-harbor efe3771fcaf538ca67a0276f4a0c8977270ecbe0",
+        "ref refs/heads/two bc47320649c7144b3af9d2b71990b9f022ed8204",
+        "ref refs/pre/worktrees/one bb5221cbf68279dd8b3ac8198e40a8733082288c",
+        "ref refs/tags/two 0586cbdb8528777587bbd19049b1572cb7999567",
+        "index 100644 ba2906d0666cf726c7eaadd2cd3db615dedfdf3a 0 main.txt",
+        "index 100644 df967b96a579e45a18b8251732d16804b2e56a55 0 shared.txt",
+        "file main.txt file 6403203dd5a0867e",
+        "file shared.txt file c217e2622e47f719",
+        "operation none",
+        "fsck ok"
+      ],
+      "status" : "pass",
+      "value" : [
+        "here false",
+        "hold none",
+        "ref refs/heads/quiet-harbor efe3771fcaf538ca67a0276f4a0c8977270ecbe0",
+        "here false",
+        "hold rewritten",
+        "ref refs/heads/quiet-harbor efe3771fcaf538ca67a0276f4a0c8977270ecbe0"
       ]
     },
     "sha256.stage-commit" : {

@@ -1,4 +1,5 @@
 import EditorCore
+import PreHostUI
 import PreWorkspaceUI
 import SwiftUI
 
@@ -6,7 +7,12 @@ extension WorkspaceWindowModel {
     var branchChangesContext: BranchChangesContext {
         BranchChangesContext(git: git, service: gitService, revision: gitRevision,
                              pullRequestBase: gitHub.branch == git?.status.branch ? gitHub.pullRequest?.baseRefName : nil,
-                             defaultBranch: configuredDefaultBranch)
+                             defaultBranch: configuredDefaultBranch,
+                             targets: { [weak self] in self?.branchTarget($0) })
+    }
+
+    private func branchTarget(_ worktree: String) -> BranchChangesTarget? {
+        git.flatMap { hostSync.branchTarget(worktree, root: $0.root) }
     }
 }
 
@@ -25,9 +31,10 @@ struct BranchFileDiffView: View {
     }
 
     var body: some View {
-        let base = model.git.flatMap { state.base(for: $0.status.branch) }
+        let context = model.branchChangesContext.showing(SmartEntry.branchDiffWorktree(entry.id))
+        let base = state.base(for: context.branch)
         VStack(spacing: 0) {
-            BranchDiffCaption(base: base)
+            BranchDiffCaption(base: base, context: context)
             Divider()
             DiffPatchView(
                 document: content.splitDocument,
@@ -37,10 +44,10 @@ struct BranchFileDiffView: View {
                 window: model
             )
         }
-        .task(id: state.patchKey(model.branchChangesContext)) {
-            guard content.loadedKey != state.patchKey(model.branchChangesContext) else { return }
-            guard let patch = await state.patchText(for: entry.title, model.branchChangesContext) else { return }
-            content.loadedKey = state.patchKey(model.branchChangesContext)
+        .task(id: state.patchKey(context)) {
+            guard content.loadedKey != state.patchKey(context) else { return }
+            guard let patch = await state.patchText(for: entry.title, context) else { return }
+            content.loadedKey = state.patchKey(context)
             content.text = GitColors.patch(patch)
             content.splitDocument = SplitDiffDocument.parse(patch)
         }

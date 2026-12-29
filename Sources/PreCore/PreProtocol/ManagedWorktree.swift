@@ -91,6 +91,8 @@ public struct ManagedWorktreeStatus: Codable, Equatable, Sendable, Identifiable 
     /// The branch checked out in it now, or nil when HEAD is detached. Only read with `branch`.
     public var currentBranch: String?
     public var head: CommitID?
+    /// Its own branch's last commit, whatever is checked out. Only read with `branch`.
+    public var tip: CommitID?
     /// Commits made there since the branch began.
     public var newCommits = 0
     /// An emptied folder kept for the next worktree.

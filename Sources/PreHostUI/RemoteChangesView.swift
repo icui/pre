@@ -86,6 +86,9 @@ public struct HostWorkingChanges<Content: View>: View {
             }
             }
             .task(id: context.root) { await sync.refreshAllWorktrees(root: context.root) }
+            .task(id: HostWorktreeChanges.BranchesKey(sync, root: context.root, localRevision: context.localRevision)) {
+                await state.worktrees.compareBranches(sync, root: context.root, service: context.service)
+            }
         }
     }
 }
@@ -100,6 +103,8 @@ public struct RemoteChangesContext {
     let drafts: () -> [String: Data]
     let openDiff: (SmartEntry, LinkPlacement) -> Void
     let onApply: () -> Void
+    /// Opens Branch Changes on a worktree's branch.
+    let showBranch: (String) -> Void
     /// Surfaces a retrieve-and-commit failure in the shared Changes error banner.
     let onCommitError: (String) -> Void
     /// Kept by the window, so cached diffs outlive pane switches.
@@ -122,6 +127,7 @@ public struct RemoteChangesContext {
                 onPrefetchReady: @escaping () -> Void = {},
                 drafts: @escaping () -> [String: Data], onApply: @escaping () -> Void,
                 openDiff: @escaping (SmartEntry, LinkPlacement) -> Void = { _, _ in },
+                showBranch: @escaping (String) -> Void = { _ in },
                 onCommitError: @escaping (String) -> Void = { _ in },
                 commit: @escaping (any GitService, UUID, Set<String>, String, Bool) async -> CommitResult) {
         self.state = state
@@ -136,6 +142,7 @@ public struct RemoteChangesContext {
         self.drafts = drafts
         self.openDiff = openDiff
         self.onApply = onApply
+        self.showBranch = showBranch
         self.onCommitError = onCommitError
     }
 }

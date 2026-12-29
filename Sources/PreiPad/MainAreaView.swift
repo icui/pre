@@ -1405,7 +1405,7 @@ private struct EntryContent: View {
                 } else if let ref = SmartEntry.parseRunDiff(entry.id) {
                     IPadRunDiff(ref: ref, entryID: entry.id).id(entry.id)
                 } else if entry.detail == SmartEntry.branchDiffDetail {
-                    IPadBranchDiffView(entry: entry, state: model.branchChanges).id(entry.id)
+                    IPadBranchDiffView(entry: entry, state: model.branchChanges.state(for: SmartEntry.branchDiffWorktree(entry.id))).id(entry.id)
                 } else {
                     IPadGitDiffView(entry: entry)
                 }

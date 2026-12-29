@@ -1514,7 +1514,7 @@ struct GitContent: View {
             if entry.kind == .changes {
                 changesLayout(repo)
             } else if entry.detail == SmartEntry.branchDiffDetail {
-                BranchFileDiffView(entry: entry, model: model, state: model.branchChangesState)
+                BranchFileDiffView(entry: entry, model: model, state: model.branchChangesState.state(for: SmartEntry.branchDiffWorktree(entry.id)))
             } else if showsConflictResolver, entry.detail == "Conflicts",
                       let change = repo.status.changes.first(where: { $0.path == entry.title && $0.conflicted }) {
                 GitConflictView(model: model, change: change, buffer: model.buffer(for: repo.root.appendingPathComponent(change.path)),

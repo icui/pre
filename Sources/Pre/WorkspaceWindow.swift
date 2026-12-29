@@ -313,6 +313,8 @@ final class WorkspaceWindowModel: ObservableObject {
         plan.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }.store(in: &subscriptions)
         $chats.map(PlanStepChat.linked).removeDuplicates().sink { [plan] in plan.stepChats = $0 }.store(in: &subscriptions)
         hostSync.worktreesGone = { [weak self] in self?.leaveWorktrees($1, on: $0) }
+        hostSync.commitsReturned = { [weak self] in if $0 == self?.git?.root { self?.refreshGit() } }
+        hostSync.followWorktrees(for: $git).store(in: &subscriptions)
         hostSync.remoteChangeCount(for: $git).assign(to: &$remoteChangeCount)
         remoteChangesState.$isCommitting.removeDuplicates().assign(to: &$isCommittingRemoteChanges)
         hostSync.remoteActivity(for: $git).sink { [weak self] _ in
@@ -2300,7 +2302,7 @@ final class WorkspaceWindowModel: ObservableObject {
 
     static func isGitEntryID(_ id: String) -> Bool {
         id == "persistent.changes" || id == SmartEntry.worktreesID || id == SmartEntry.githubID || id.hasPrefix("git-commit/") || id.hasPrefix("git-diff/")
-            || id.hasPrefix(SmartEntry.branchDiffPrefix)
+            || id.hasPrefix(SmartEntry.branchDiffPrefix) || id.hasPrefix(SmartEntry.worktreeBranchDiffPrefix)
     }
 
     func pruneUnavailableGitEntries() {

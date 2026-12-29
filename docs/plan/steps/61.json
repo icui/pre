@@ -11,8 +11,8 @@
   "order" : 88,
   "priority" : "normal",
   "schemaVersion" : 1,
-  "status" : "todo",
+  "status" : "started",
   "title" : "[Deep] Bring a host worktree's commits back as a local branch",
-  "updatedAt" : "2026-12-29T16:25:11.605Z",
-  "updatedBy" : "agent:antigravity"
+  "updatedAt" : "2026-12-29T18:28:39.563Z",
+  "updatedBy" : "human"
 }

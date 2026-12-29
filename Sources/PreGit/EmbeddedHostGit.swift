@@ -36,7 +36,8 @@ extension HostGit {
                 let author = try signature(try GitRepository.open(at: root))
                 return GitIdentity(name: author.name, email: author.email)
             }
-        })
+        },
+        branches: .embedded)
     }
 
     private static func work<T: Sendable>(_ body: @escaping @Sendable () throws -> T) async throws -> T {

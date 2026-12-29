@@ -189,6 +189,10 @@ public final class HostSync: ObservableObject {
     @Published public var worktreeNotice: (title: String, message: String)?
     /// Worktrees no longer on a host, whoever deleted them. The window drops one it chose.
     public var worktreesGone: ((ExecutionHostProfile, [ManagedWorktreeStatus]) -> Void)?
+    /// Worktrees' commits came to the repository at this root, or local branches moved to them.
+    public var commitsReturned: ((URL) -> Void)?
+    /// Worktrees whose commits are being copied here now.
+    @Published var returning: Set<String> = []
     /// What went wrong with a worktree.
     @Published public var worktreeProblem: String?
     /// Why the synced folder couldn't be moved.
@@ -327,6 +331,24 @@ public final class HostSync: ObservableObject {
                 return root
             }
             .eraseToAnyPublisher()
+    }
+
+    /// Bring worktrees' commits here whenever a host with some connects, now included. Work can have ended there meanwhile.
+    public func followWorktrees(for git: Published<GitWorkspace?>.Publisher) -> AnyCancellable {
+        git.map { $0?.root }.removeDuplicates()
+            .combineLatest(hosts.$list)
+            .map { [weak self] root, list -> AnyPublisher<(URL, ExecutionHostProfile), Never> in
+                guard let self, let root else { return Empty().eraseToAnyPublisher() }
+                return Publishers.MergeMany(list.hosts.map { host in
+                    self.hosts.session(host).$state.map { $0 == .connected }.removeDuplicates().filter { $0 }.map { _ in (root, host) }
+                }).eraseToAnyPublisher()
+            }
+            .switchToLatest()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] root, host in
+                guard let self, !worktrees(root: root, host: host.id).isEmpty else { return }
+                Task { await self.refreshWorktrees(root: root, on: host) }
+            }
     }
 
     /// True when this device currently holds a live session to `host`.

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # iPad simulator check of worktrees on an execution host (-PreiPadBuildProbe) on an SSH alias
 # (PRE_LIVE_ALIAS, default nuc): makes one before the workspace ever synced, runs a task and a terminal
-# in it, commits there, changes its branch in a terminal, deletes it and reuses its folder, and checks
-# that uncommitted files never leave the iPad and the synced copy still asks first.
+# in it, commits there, gets the commits back as a local branch, changes its branch in a terminal, deletes
+# it and reuses its folder, and checks that uncommitted files never leave the iPad and the synced copy still asks first.
 set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 export DEVELOPER_DIR="${PRE_XCODE_DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
@@ -81,6 +81,16 @@ PROJECT_ID="$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))
 check() { if on "$2"; then echo "PASS $1"; else echo "FAIL $1"; exit 1; fi; }
 SGIT() { git -C "$SAMPLE" -c user.name=Probe -c user.email=probe@pre.local "$@"; }
 value() { python3 -I -c 'import json,sys; s=json.load(open(sys.argv[1])); print(eval(sys.argv[2]))' "$PROBE/build.json" "$1"; }
+# The local branch $1 comes to the worktree's commit, and nothing checked out here changes.
+returned() {
+    local want; want="$(on "git -C '$TREE' rev-parse 'refs/heads/$1'")"
+    for _ in $(seq 40); do
+        [ "$(SGIT rev-parse -q --verify "refs/heads/$1" || true)" = "$want" ] && break; sleep 0.5
+    done
+    [ "$(SGIT rev-parse -q --verify "refs/heads/$1" || true)" = "$want" ] && [ "$CHECKOUT" = "$(checkout)" ] \
+        && echo "PASS $2" || { echo "FAIL $2"; exit 1; }
+}
+checkout() { SGIT symbolic-ref HEAD; SGIT rev-parse HEAD; SGIT status --porcelain=v1; }
 shot() { "$ROOT_DIR/scripts/capture-ipad-sim.sh" "$ROOT_DIR/build/screenshots/worktrees-$1.png" >/dev/null 2>&1 || true; }
 
 # 1. New Worktree on a host that never got this workspace, with tracked and new files uncommitted.
@@ -142,12 +152,20 @@ on "echo second-edit >> '$TREE/README.md'"
 tell "refresh_section $A"; sleep 4; shot diff-refreshed
 tell "open $A README.md"
 until_ "its file opens from the worktree" "'README.md' in (s.get('activeEntry') or '')"
+CHECKOUT="$(checkout)"
 tell "commit $A probe-commit"
 until_ "the commit is on its branch" "s['worktrees'][0]['newCommits'] == 1 and s['worktrees'][0]['changed'] == 0"
 check "it was made by this device" "test \"\$(git -C '$TREE' log -1 --format=%s)\" = probe-commit && test \"\$(git -C '$TREE' log -1 --format='%an %ae')\" = 'Probe probe@pre.local'"
-on "git -C '$TREE' switch -q --detach"
+returned "$A" "the commit came back as a local branch"
+HGIT="git -C '$TREE' -c user.name=Host -c user.email=host@pre.local"
+on "$HGIT commit -q --allow-empty -m host-commit"
+tell "refresh"
+returned "$A" "a commit made there fast-forwards it"
+sleep 1; shot returned
+on "git -C '$TREE' switch -q --detach && $HGIT commit -q --allow-empty -m detached-commit"
 tell "refresh"
 until_ "a detached HEAD is flagged" "s['worktrees'][0]['isElsewhere']"
+returned "$A" "a commit on no branch doesn't move it"
 tell "delete $A"
 until_ "deleting asks" "'Delete' in (s.get('question') or '')"
 tell "answer yes"

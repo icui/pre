@@ -12,6 +12,7 @@ struct ServiceBackend: GitContractBackend {
     let name: String
     let service: @Sendable (URL) -> any GitService
     let snapshot: @Sendable (URL) async throws -> [String]
+    let branches: WorktreeBranchGit
 
     func limitations(_ repo: URL) async -> [String] {
         await service(repo).limitations()
@@ -51,10 +52,10 @@ struct ServiceBackend: GitContractBackend {
                         .split(separator: "\n", omittingEmptySubsequences: false)
                         .map { $0.hasPrefix("similarity index ") ? "similarity index …" : String($0) }
                 }
-            case .branchComparison(let remote, let base):
+            case .branchComparison(let remote, let base, let branch):
                 var lines = try await git.branchRefs().map { "ref \($0.name) \($0.commit)" }
                 if let remote { lines.append("remote head \(try await git.remoteHead(remote) ?? "(none)")") }
-                let comparison = try await git.compareBranch(base: base)
+                let comparison = try await git.compareBranch(base: base, branch: branch)
                 lines.append("base \(comparison.baseCommit) commits \(comparison.commitCount)")
                 return lines + comparison.files.map { file in
                     "\(file.status) \(escaped(file.path))" + (file.original.map { " <- \(escaped($0))" } ?? "")
@@ -182,7 +183,7 @@ struct ServiceBackend: GitContractBackend {
             case .mustFail(let op):
                 do { _ = try await perform(op, repo) } catch { return ["refused"] }
                 throw ContractError.failed("\(op) succeeded but must be refused")
-            case .writeFile, .removeFile, .repoGit, .originGit, .originCommit, .originRefs, .sequence:
+            case .writeFile, .removeFile, .repoGit, .originGit, .originCommit, .originRefs, .returnCommits, .sequence:
                 preconditionFailure("The runner performs \(op) itself")
             }
             return []
@@ -234,7 +235,7 @@ extension ServiceBackend {
     }, snapshot: { repo in
         let baseline = try await GitTransfer.capture(try await GitTransfer.preview(workspace: repo))
         return ["snapshot \(baseline.snapshot.value)", "index \(baseline.index.value)", "staged-tree \(try await stagedTree(repo))"]
-    })
+    }, branches: .system)
 
     /// The live index's tree, written from a copy of the index so the live file isn't touched.
     private static func stagedTree(_ repo: URL) async throws -> String {
@@ -262,7 +263,7 @@ extension ServiceBackend {
             } catch let error as GitError {
                 throw ContractError.failed(error.description)
             }
-        })
+        }, branches: .embedded)
     }
 #endif
 }

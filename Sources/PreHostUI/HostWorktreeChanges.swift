@@ -15,6 +15,24 @@ public final class HostWorktreeChanges: ObservableObject {
         let ended: Int
     }
 
+    /// Read again when a worktree's commits or anything in the repository here changes.
+    struct BranchesKey: Hashable {
+        let root: URL
+        let localRevision: Int
+        let commits: [String]
+
+        @MainActor init(_ sync: HostSync, root: URL, localRevision: Int) {
+            (self.root, self.localRevision) = (root, localRevision)
+            commits = sync.hostsWithWorktrees(root: root).flatMap { host in
+                sync.worktrees(root: root, host: host.id).map { "\($0.id) \(sync.returned($0.id, root: root, host: host.id)?.commit?.value ?? "")" }
+            }
+        }
+    }
+
+    /// What each worktree's branch has, as far as it's here, that the branch it started from doesn't.
+    @Published private(set) var branches: [String: GitBranchComparison] = [:]
+    /// The commits and bases compared in `branches`.
+    private var compared: [String: String] = [:]
     @Published public private(set) var lists: [String: HostChangeList] = [:]
     @Published private(set) var problems: [String: String] = [:]
     @Published private(set) var refreshing: Set<String> = []
@@ -33,6 +51,27 @@ public final class HostWorktreeChanges: ObservableObject {
 
     func reset() {
         (lists, problems, failures, messages, changes, omitted) = ([:], [:], [:], [:], [:], [:])
+        (branches, compared) = ([:], [:])
+    }
+
+    func compareBranches(_ sync: HostSync, root: URL, service: (any GitService)?) async {
+        let hosts = sync.hostsWithWorktrees(root: root)
+        for host in hosts { await sync.settleBranches(root: root, host: host.id) }
+        let targets = hosts.flatMap { sync.worktrees(root: root, host: $0.id) }.compactMap { sync.branchTarget($0.id, root: root) }
+        guard let service, !targets.isEmpty, let refs = try? await service.branchRefs() else { return }
+        for target in targets {
+            let base = target.base(in: refs.map(\.name))
+            let key = "\(target.commit) \(refs.first { $0.name == base }?.commit ?? base)"
+            guard compared[target.worktree] != key else { continue }
+            let comparison = try? await service.compareBranch(base: base, branch: target.commit)
+            guard !Task.isCancelled else { return }
+            (branches[target.worktree], compared[target.worktree]) = (comparison, comparison == nil ? nil : key)
+        }
+    }
+
+    /// Commits on the worktree's branch that the branch it started from doesn't have here, as far as is known.
+    func unmergedCommits(_ status: ManagedWorktreeStatus, isHere: Bool) -> Int {
+        isHere ? branches[status.id]?.commitCount ?? status.newCommits : status.newCommits
     }
 
     public func refresh(_ worktree: String, sync: HostSync, root: URL, host: ExecutionHostProfile) async {
@@ -114,11 +153,14 @@ public struct HostWorktreeSections: View {
         var id: String { status.id }
     }
 
-    /// Those with something to commit, or that need a look.
+    /// Those with something to commit or merge, or that need a look.
     private var rows: [Row] {
         sync.hostsWithWorktrees(root: context.root).flatMap { host in
             sync.worktrees(root: context.root, host: host.id)
-                .filter { $0.changedFiles != 0 || $0.isOnOtherBranch || $0.problem != nil }.map { Row(host: host, status: $0) }
+                .filter {
+                    $0.changedFiles != 0 || $0.isOnOtherBranch || $0.problem != nil
+                        || state.unmergedCommits($0, isHere: sync.hasAllCommits(of: $0, root: context.root, host: host.id)) > 0
+                }.map { Row(host: host, status: $0) }
         }
     }
 
@@ -145,10 +187,11 @@ private struct HostWorktreeSection: View {
                     Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.red)
                 }
                 if status.isOnOtherBranch {
-                    Label("\(status.currentBranch.map { "This worktree is now on \($0)" } ?? "This worktree is on no branch"), not \(branch). To commit here, switch back to \(branch) in a terminal there.",
+                    Label("\(status.currentBranch.map { "This worktree is now on \($0)" } ?? "This worktree is on no branch"), not \(branch). To commit here and get new commits on this device, switch back to \(branch) in a terminal there.",
                           systemImage: "exclamationmark.triangle")
                         .foregroundStyle(.orange)
                 }
+                commits
                 ForEach(entries) { row($0) }
                 if let list = state.lists[status.id], list.count > list.entries.count {
                     Text("Showing the first \(list.entries.count) of \(list.count) changed files. Commit includes all of them.")
@@ -199,6 +242,41 @@ private struct HostWorktreeSection: View {
         .accessibilityIdentifier("PreWorktreeSection")
     }
 
+    /// What's committed there, whether it's here, and how the local branch stands.
+    @ViewBuilder private var commits: some View {
+        let here = sync.returned(status.id, root: context.root, host: host.id)
+        let hasAll = sync.hasAllCommits(of: status, root: context.root, host: host.id)
+        let count = state.unmergedCommits(status, isHere: hasAll)
+        if count > 0 {
+            HStack(spacing: 6) {
+                Label((count == 1 ? "1 commit" : "\(count) commits") + (hasAll ? " · On this device" : " · Not all on this device yet"),
+                      systemImage: hasAll ? "checkmark.circle" : "arrow.down.circle")
+                    .accessibilityIdentifier("PreWorktreeCommits")
+                Spacer(minLength: 8)
+                if sync.returning.contains(status.id) { ProgressView().controlSize(.small) }
+                if here?.commit != nil {
+                    Button("Branch Changes") { context.showBranch(status.id) }
+                        .buttonStyle(.borderless)
+                        .help("Show everything committed on \(branch)")
+                        .accessibilityIdentifier("PreWorktreeBranchChanges")
+                }
+            }
+        }
+        if count > 0, let hold = here?.hold {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Label(hold.explanation(branch: branch, host: host.name), systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+                if hold == .deletedHere {
+                    Spacer(minLength: 0)
+                    Button("Bring Branch Back") { Task { await sync.settleBranches(root: context.root, host: host.id, restoring: status.id) } }
+                        .buttonStyle(.borderless)
+                }
+            }
+        }
+        if let problem = here?.problem {
+            Label("Couldn’t bring the commits to this device: \(problem)", systemImage: "exclamationmark.triangle").foregroundStyle(.red)
+        }
+    }
+
     private func row(_ entry: HostChangeList.Entry) -> some View {
         let diff = SmartEntry.RemoteDiff(host: host.id, path: entry.path, worktree: status.id).entry
         return Button { context.openDiff(diff, .forClick) } label: {
@@ -239,6 +317,19 @@ private struct HostWorktreeSection: View {
             Text("Commits every file above to \(branch) on \(host.name), with your name and email. Your commit signing and hooks don’t run there.")
                 .font(.caption).foregroundStyle(.paneSecondary).fixedSize(horizontal: false, vertical: true)
             if let failure = state.failures[status.id] { Text(failure).font(.caption).foregroundStyle(.orange) }
+        }
+    }
+}
+
+extension ReturnedBranch.Hold {
+    /// Why the local branch isn't updated.
+    func explanation(branch: String, host: String) -> String {
+        switch self {
+        case .deletedHere: "The branch \(branch) was deleted or renamed on this device, so Pre doesn’t update it."
+        case .nameTaken: "This device already has another branch named \(branch), so Pre left it alone. Rename it to get this worktree’s branch."
+        case .changedHere: "The branch \(branch) on this device has commits of its own or was moved, so Pre doesn’t update it. To get the version on \(host), rename the local branch first."
+        case .rewritten: "The history of \(branch) was rewritten on \(host), so the branch on this device keeps the earlier commits. To get the new version, rename the local branch first."
+        case .checkedOut: "The branch \(branch) is checked out on this device, so Pre doesn’t update it. Switch to another branch here first."
         }
     }
 }

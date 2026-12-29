@@ -59,6 +59,7 @@ extension WorkspaceWindowModel {
 
     /// Runs go to the synced copy once the worktree they used is gone.
     func leaveWorktrees(_ gone: [ManagedWorktreeStatus], on host: ExecutionHostProfile) {
+        if gone.contains(where: { $0.id == branchChangesState.worktree }) { branchChangesState.worktree = nil }
         let place = runDestinationPreference
         guard place.host.hostID == host.id, let worktree = place.worktree, gone.contains(where: { $0.id == worktree.id }) else { return }
         chooseRunHost(host)

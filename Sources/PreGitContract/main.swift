@@ -99,9 +99,70 @@ func performAll(_ op: WriteOp, _ backend: any GitContractBackend, _ repo: URL) a
     case .originRefs:
         let refs = await HostGit.run(["for-each-ref", "--format=%(refname) %(objectname)%00"], in: origin(of: repo))
         return Observer.records(refs.stdout).map { "origin \($0)" }
+    case .returnCommits(let steps):
+        return try await returnCommits(steps, backend, repo)
     default:
         return try await backend.perform(op, repo)
     }
+}
+
+/// The host's side is host Git for every backend, as Pre Server makes its bundles.
+func returnCommits(_ steps: [ReturnStep], _ backend: any GitContractBackend, _ repo: URL) async throws -> [String] {
+    guard let branches = (backend as? ServiceBackend)?.branches else { throw ContractError.notImplemented("returning commits") }
+    let host = repo.deletingLastPathComponent().appending(path: "worktree", directoryHint: .isDirectory)
+    let bundle = repo.deletingLastPathComponent().appending(path: "return.bundle")
+    try await hostGit(["clone", "-q", repo.path, host.path], in: repo.deletingLastPathComponent())
+    try await hostGit(["switch", "-q", "-c", "quiet-harbor"], in: host)
+    var left: CommitID?, values: [String] = []
+
+    func refs() async -> [String] { await Observer.state(repo).filter { $0.hasPrefix("ref ") } }
+    func bring(cut: Bool = false) async throws {
+        let tip = try CommitID(await HostGit.run(["rev-parse", "HEAD"], in: host).stdoutText.trimmingCharacters(in: .newlines))
+        let known = try await branches.known(tip, repo)
+        values.append("here \(known.isHere)")
+        if !known.isHere {
+            var range = [ReturnedBranch.bundled(tip)]
+            for have in known.tips where await HostGit.run(["cat-file", "-e", have.value], in: host).outcome.isSuccess { range.append("^\(have)") }
+            try await hostGit(["update-ref", ReturnedBranch.bundled(tip), tip.value], in: host)
+            let made = await HostGit.run(["bundle", "create", "--quiet", bundle.path, "--stdin"], in: host, stdin: Data((range.joined(separator: "\n") + "\n").utf8))
+            guard made.outcome.isSuccess else { throw ContractError.failed("harness bundle: \(HostGit.message(made))") }
+            if cut {
+                let data = try Data(contentsOf: bundle)
+                try data.prefix(data.count / 2).write(to: bundle)
+                let before = await refs()
+                do { try await branches.receive(bundle, tip, "one", repo) } catch {
+                    values.append("cut refused, refs \(sameLines(before, await refs()) ? "unchanged" : "changed")")
+                    return
+                }
+                throw ContractError.failed("accepted part of a transfer")
+            }
+        }
+        try await branches.receive(known.isHere ? nil : bundle, tip, "one", repo)
+        let hold = try await branches.move("quiet-harbor", tip, left, repo)
+        if hold == nil { left = tip }
+        values.append("hold \(hold?.rawValue ?? "none")")
+        values += await refs().filter { $0.hasPrefix("ref refs/heads/quiet-harbor ") }
+    }
+
+    for step in steps {
+        switch step {
+        case .commit(let path, let text):
+            try Data(text.utf8).write(to: host.appending(path: path))
+            try await hostGit(["add", "--", path], in: host)
+            try await hostGit(["commit", "-q", "-m", path], in: host)
+        case .commitBinary(let path, let size):
+            var seed: UInt64 = 42
+            let bytes = (0..<size).map { _ in seed = seed &* 6364136223846793005 &+ 1442695040888963407; return UInt8(truncatingIfNeeded: seed >> 33) }
+            try Data(bytes).write(to: host.appending(path: path))
+            try await hostGit(["add", "--", path], in: host)
+            try await hostGit(["commit", "-q", "-m", path], in: host)
+        case .host(let args): try await hostGit(args, in: host)
+        case .here(let args): try await hostGit(args, in: repo)
+        case .bring: try await bring()
+        case .bringCut: try await bring(cut: true)
+        }
+    }
+    return values
 }
 
 /// The bare remote the fixture script made beside a `remote` scenario.

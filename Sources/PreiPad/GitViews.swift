@@ -258,8 +258,9 @@ struct IPadBranchDiffView: View {
     @State private var loadedKey: String?
 
     var body: some View {
+        let context = model.branchChangesContext.showing(SmartEntry.branchDiffWorktree(entry.id))
         VStack(spacing: 0) {
-            BranchDiffCaption(base: model.git.flatMap { state.base(for: $0.status.branch) })
+            BranchDiffCaption(base: state.base(for: context.branch), context: context)
             Divider()
             if let document {
                 DiffDocumentView(document: document, prefersSplit: model.settings.string(for: .editorDiffLayout) != "unified")
@@ -268,14 +269,14 @@ struct IPadBranchDiffView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .task(id: state.patchKey(model.branchChangesContext)) {
+        .task(id: state.patchKey(context)) {
             // A restored pane shows before the project's first Git refresh.
             guard model.git != nil || model.gitRepositoryError != nil,
-                  loadedKey != state.patchKey(model.branchChangesContext),
-                  let patch = await state.patchText(for: entry.title, model.branchChangesContext) else { return }
+                  loadedKey != state.patchKey(context),
+                  let patch = await state.patchText(for: entry.title, context) else { return }
             let parsed = await Task.detached { SplitDiffDocument.parse(patch) }.value
             guard !Task.isCancelled else { return }
-            loadedKey = state.patchKey(model.branchChangesContext)
+            loadedKey = state.patchKey(context)
             document = parsed
         }
     }

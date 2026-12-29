@@ -18,7 +18,9 @@ public enum GitBranchDiff {
     }
 
     /// `main` for `refs/heads/main`, `origin/main` for `refs/remotes/origin/main`.
+    /// A commit's ID is shortened.
     public static func displayName(_ ref: String) -> String {
+        if ref.count == 40, ref.allSatisfy(\.isHexDigit) { return String(ref.prefix(9)) }
         if ref.hasPrefix("refs/heads/") { return String(ref.dropFirst("refs/heads/".count)) }
         if ref.hasPrefix("refs/remotes/") { return String(ref.dropFirst("refs/remotes/".count)) }
         return ref
@@ -28,6 +30,8 @@ public enum GitBranchDiff {
     public enum Source: Equatable, Sendable {
         case pullRequest
         case defaultBranch
+        /// The branch a host's worktree started from.
+        case startingBranch
     }
 
     /// Normalizes a configured default branch (`develop`, `origin/develop`, `refs/heads/develop`,
@@ -91,20 +95,20 @@ public enum GitBranchDiff {
         return nil
     }
 
-    /// `git diff --name-status -z -M <base>...HEAD`, so renames pair their paths.
-    public static func nameStatusArguments(base: String) -> [String] {
-        ["diff", "--name-status", "-z", "-M", "--no-relative", "--no-ext-diff", base + "...HEAD", "--"]
+    /// `git diff --name-status -z -M <base>...<branch>`, so renames pair their paths.
+    public static func nameStatusArguments(base: String, branch: String = "HEAD") -> [String] {
+        ["diff", "--name-status", "-z", "-M", "--no-relative", "--no-ext-diff", base + "..." + branch, "--"]
     }
 
-    /// `git diff --numstat -z -M <base>...HEAD`, keyed by new path through `GitLineStat.parse`.
-    public static func numstatArguments(base: String) -> [String] {
-        ["diff", "--numstat", "-z", "-M", "--no-relative", "--no-ext-diff", base + "...HEAD", "--"]
+    /// `git diff --numstat -z -M <base>...<branch>`, keyed by new path through `GitLineStat.parse`.
+    public static func numstatArguments(base: String, branch: String = "HEAD") -> [String] {
+        ["diff", "--numstat", "-z", "-M", "--no-relative", "--no-ext-diff", base + "..." + branch, "--"]
     }
 
     /// One file's combined diff over the branch, old path included for a rename.
-    public static func patchArguments(base: String, file: File) -> [String] {
+    public static func patchArguments(base: String, branch: String = "HEAD", file: File) -> [String] {
         ["diff", "-M", "--src-prefix=a/", "--dst-prefix=b/", "--no-relative", "--unified=3",
-         "--no-color", "--no-ext-diff", "--no-textconv", base + "...HEAD", "--"]
+         "--no-color", "--no-ext-diff", "--no-textconv", base + "..." + branch, "--"]
             + [file.original, file.path].compactMap { $0 }
     }
 
@@ -143,15 +147,27 @@ public enum GitBranchDiff {
 
 extension SmartEntry {
     public static let branchDiffPrefix = "git-branch-diff/"
+    public static let worktreeBranchDiffPrefix = "git-worktree-diff/"
     public static let branchDiffDetail = "Branch Changes"
 
     /// One file's committed changes on the current branch against the Branch Changes base.
-    public static func branchDiff(path: String) -> SmartEntry {
-        SmartEntry(id: branchDiffPrefix + path, kind: .diff, title: path, detail: branchDiffDetail)
+    /// With `worktree`, on the branch that host worktree returned instead.
+    public static func branchDiff(path: String, worktree: String? = nil) -> SmartEntry {
+        SmartEntry(id: worktree.map { worktreeBranchDiffPrefix + $0 + "/" + path } ?? branchDiffPrefix + path, kind: .diff, title: path, detail: branchDiffDetail)
+    }
+
+    /// The host worktree whose branch a `branchDiff` entry is about, or nil for the current branch.
+    public static func branchDiffWorktree(_ id: SmartEntry.ID) -> String? {
+        guard id.hasPrefix(worktreeBranchDiffPrefix) else { return nil }
+        return id.dropFirst(worktreeBranchDiffPrefix.count).split(separator: "/", maxSplits: 1).first.map(String.init)
     }
 
     /// The entry a `branchDiff` ID names, or nil for any other ID.
     public static func branchDiff(id: SmartEntry.ID) -> SmartEntry? {
+        if let worktree = branchDiffWorktree(id) {
+            let path = id.dropFirst(worktreeBranchDiffPrefix.count + worktree.count + 1)
+            return path.isEmpty ? nil : branchDiff(path: String(path), worktree: worktree)
+        }
         guard id.hasPrefix(branchDiffPrefix), id.count > branchDiffPrefix.count else { return nil }
         return branchDiff(path: String(id.dropFirst(branchDiffPrefix.count)))
     }

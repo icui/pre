@@ -55,13 +55,13 @@ Click the location button and choose **New Worktree on** the host under **Run On
 
 To switch, choose a branch or the host's synced copy under **Run On**.
 
-Review and commit a worktree's changes in [**Changes**](05-git.md#changes-in-a-host-worktree).
+Review and commit a worktree's changes in [**Changes**](05-git.md#changes-in-a-host-worktree). Its commits [come back as a local branch](05-git.md#get-its-commits-on-this-device) with the same name.
 
 ### Delete or clean a worktree
 
 Choose **Worktrees on** the host in the location button's menu, then the branch:
 
-- **Delete Worktree…** deletes the worktree and its branch on the host. Stop its tasks, terminals and replies first. If uncommitted changes, commits that aren't on this device or Pre's own files there would be lost, or it's on another branch, Pre says so and asks again. If you were running there, **Run On** goes back to the synced copy.
+- **Delete Worktree…** deletes the worktree and its branch on the host. Stop its tasks, terminals and replies first. If it has uncommitted changes, commits or Pre's own files, or it's on another branch, Pre says so and asks again. Commits already on this device stay here. If the local branch couldn't be updated to include them, Pre keeps them in another local branch, such as `quiet-harbor-2`. If you were running there, **Run On** goes back to the synced copy.
 - **Clean Folder…** deletes the files Git ignores, such as build output, dependencies and `.env`. Use it when a build seems to pick up old files.
 
 After a delete, Pre keeps the folder with its ignored files so the next worktree builds faster, but removes likely secrets such as `.env`. Files inside a wholly ignored folder, such as `node_modules` or `.venv`, stay. Pre keeps up to two such folders per workspace and host. **Remove Idle Folders…** deletes them.

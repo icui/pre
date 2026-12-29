@@ -77,6 +77,8 @@ Click **Branch Changes** (beside **Working Changes**) at the top of **Changes** 
 
 **Compared with** shows the base. Pre compares from the point where your branch left the base (its merge base), so new commits on the base don't show up as yours. By default the base is your pull request's base branch when the branch has one, otherwise **Settings → General → Workspace → Default Branch** (`workspace.defaultBranch`) if set, otherwise the remote's default branch (such as `origin/main`), or a local `main` or `master`. Pick any other local or remote branch from the menu; Pre remembers the choice for each branch until you close the window or, on iPad, leave the project. This works without the GitHub CLI.
 
+To review a host worktree's branch without checking it out, choose **Branch Changes** in [its section](#changes-in-a-host-worktree).
+
 Branch Changes works the same on iPad, except that Pre doesn't read pull requests there, so the default base starts from **Settings → General → Workspace → Default Branch**.
 
 ## Drafted commit messages
@@ -202,11 +204,24 @@ If a remote file changed on the host after you looked at it, Pre writes nothing 
 
 ### Changes in a host worktree
 
-Each [worktree on a host](10-execution-hosts.md#worktrees-on-a-host) with uncommitted changes has its own section in **Working Changes**, named after its branch and host. Click or tap a file to see its diff.
+Each [worktree on a host](10-execution-hosts.md#worktrees-on-a-host) with uncommitted changes or unmerged commits has its own section in **Working Changes**, named after its branch and host. Click or tap a file to see its diff.
 
-Enter a message and choose **Commit** in that section to commit all its files to the worktree's branch, on the host. The commit has your Git name and email, but your commit signing and hooks don't run there. It stays on the host.
+Enter a message and choose **Commit** in that section to commit all its files to the worktree's branch, on the host. The commit has your Git name and email, but your commit signing and hooks don't run there.
 
-If someone switched branches or detached HEAD in a terminal there, the section says so and you can't commit. Switch back to the worktree's branch to go on.
+If someone switched branches or detached HEAD in a terminal there, the section says so. You can't commit, and new commits don't come to this device, until you switch back to the worktree's branch.
+
+#### Get its commits on this device
+
+Pre keeps a local branch with the same name in step with the worktree's commits. It appears with the first commit, and you can merge, push or check it out like any other branch. Pre updates it after you commit, when a reply, task or terminal command there ends, when the host reconnects, and when you refresh the section. It never switches your branch, changes your files or pushes. Uncommitted changes stay on the host.
+
+The section shows how many commits aren't merged yet and whether they're all **On this device**. Choose **Branch Changes** there to review everything committed since the worktree left its base branch. **Show Current Branch** goes back to your own branch.
+
+Pre only adds new commits to the end of the local branch. It leaves the branch alone, and the section says why, when:
+
+- **It's checked out here.** Switch to another branch.
+- **It has commits of its own, or its history was rewritten on the host.** To get the host's version, rename the local branch, then choose **Bring Branch Back**.
+- **You deleted or renamed it.** Choose **Bring Branch Back** to create it again.
+- **Another branch already had that name.** Rename that branch.
 
 The **…** menu has [**Clean Folder…** and **Delete Worktree…**](10-execution-hosts.md#delete-or-clean-a-worktree). Files opened from a worktree are read only and have no **Apply Locally**.
 

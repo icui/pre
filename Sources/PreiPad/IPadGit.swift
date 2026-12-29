@@ -436,7 +436,8 @@ extension IPadModel: GitChangesModel {
     }
 
     var branchChangesContext: BranchChangesContext {
-        BranchChangesContext(git: git, service: gitService, revision: gitRevision, defaultBranch: settings.configuredDefaultBranch)
+        BranchChangesContext(git: git, service: gitService, revision: gitRevision, defaultBranch: settings.configuredDefaultBranch,
+                             targets: { [weak self] worktree in self?.git.flatMap { self?.hostSync?.branchTarget(worktree, root: $0.root) } })
     }
 
     func scheduleAutoCommitMessageIfNeeded() {

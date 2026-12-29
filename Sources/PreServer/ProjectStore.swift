@@ -360,6 +360,37 @@ final class ProjectStore {
         try await mapped { _ = try await manager(workspace).commit(id, revision: revision, message: message, author: author) }
     }
 
+    /// A bundle of `commit` and its history without what's reachable from those of `haves` the host has too, open to
+    /// read and gone once closed. Only while the worktree is on its own branch, which must hold the commit.
+    func exportCommits(of id: String, commit: CommitID, excluding haves: [CommitID], in workspace: Identity<Workspace>) async throws -> FileHandle {
+        try await mapped {
+            let manager = try manager(workspace), checkout = try requireCheckout(workspace)
+            guard let record = manager.record(id), let branch = record.branch else { throw ManagedWorktreeError.unknown(id) }
+            try await manager.verify(record)
+            guard await manager.currentBranch(of: record) == branch.name else {
+                throw ServerFailure.git(message: "This worktree isn’t on \(branch.name) any more.")
+            }
+            guard await git.succeeds(["merge-base", "--is-ancestor", commit.value, "refs/heads/" + branch.name], in: checkout) else {
+                throw ServerFailure.git(message: "\(branch.name) no longer has commit \(commit.value.prefix(9)).")
+            }
+            var known: [String] = []
+            if !haves.isEmpty {
+                let query = Data(haves.map { $0.value + "^{commit}" }.joined(separator: "\n").utf8 + [0x0A])
+                known = try await git.text(["cat-file", "--batch-check=%(objectname) %(objecttype)"], in: checkout, stdin: query)
+                    .split(separator: "\n").filter { $0.hasSuffix(" commit") }.map { "^" + $0.prefix { $0 != " " } }
+            }
+            // A bundle names refs, not bare commits. This one goes once it's unused for a while.
+            let ref = Self.commitRef(commit)
+            _ = try await git.data(["update-ref", ref, commit.value], in: checkout)
+            try noteUse(of: commit, workspace)
+            let file = try incoming(workspace, UUID())
+            defer { unlink(file) }
+            _ = try await git.data(["--no-replace-objects", "bundle", "create", "--quiet", "--version=2", file, "--stdin"], in: checkout,
+                                   stdin: Data(([ref] + known).joined(separator: "\n").utf8 + [0x0A]))
+            return try FileHandle(forReadingFrom: URL(fileURLWithPath: file))
+        }
+    }
+
     func clean(_ id: String, in workspace: Identity<Workspace>) async throws {
         try await mapped { try await manager(workspace).clean(id) }
     }

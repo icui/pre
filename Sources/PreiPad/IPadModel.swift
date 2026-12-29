@@ -150,6 +150,8 @@ final class IPadModel: ObservableObject {
             #if canImport(PreGit)
             hostSync = hosts.map { HostSync(hosts: $0, git: .embedded(signature: Self.commitSignature), folder: .applicationSupportDirectory) }
             hostSync?.worktreesGone = { [weak self] in self?.leaveWorktrees($1, on: $0) }
+            hostSync?.commitsReturned = { [weak self] in if $0 == self?.git?.root { self?.refreshGit() } }
+            worktreeSubscription = hostSync?.followWorktrees(for: $git)
             countSubscription = hostSync?.remoteChangeCount(for: $git).sink { [weak self] in
                 self?.remoteChangeCount = $0
             }
@@ -165,6 +167,7 @@ final class IPadModel: ObservableObject {
     /// While remote changes are retrieved and committed, whatever moves the branch is disabled and refused.
     @Published private(set) var isCommittingRemoteChanges = false
     private var countSubscription: AnyCancellable?
+    private var worktreeSubscription: AnyCancellable?
     private var activitySubscription: AnyCancellable?
     private var memoryWarningSubscription: AnyCancellable?
     /// Nil until remote builds: runs end with an explanation (`PendingHostRunner`).
@@ -244,6 +247,7 @@ final class IPadModel: ObservableObject {
 
     /// Runs go to the synced copy once the worktree they used is gone.
     func leaveWorktrees(_ gone: [ManagedWorktreeStatus], on host: ExecutionHostProfile) {
+        if gone.contains(where: { $0.id == branchChanges.worktree }) { branchChanges.worktree = nil }
         guard runHost?.id == host.id, let worktree = runWorktree, gone.contains(where: { $0.id == worktree.id }) else { return }
         chooseRunHost(host.id)
         hostSync?.tellSwitched(from: worktree, on: host.name)

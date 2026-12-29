@@ -204,6 +204,175 @@ extension HostSyncTests {
         #expect(exists(one.path))
     }
 
+    private final class Repository { @Published var git: GitWorkspace? }
+
+    private func service(_ s: Setup) -> HostGitService {
+        HostGitService(root: s.repo) { [repo = s.repo] arguments, stdin, environment in
+            await ProcessRunner.shared.run(ProcessRequest(executable: "/usr/bin/git", arguments: arguments, workingDirectory: repo,
+                                                          environmentAdditions: environment, stdin: stdin))
+        }
+    }
+
+    /// HEAD, the index and files here, which bringing commits back must never change.
+    private func checkout(_ s: Setup) async throws -> [String] {
+        [try await s.git("symbolic-ref", "HEAD"), try await s.git("rev-parse", "HEAD"), try await s.git("ls-files", "--stage"),
+         try await s.git("status", "--porcelain"), try await s.git("worktree", "list", "--porcelain")]
+    }
+
+    @Test func commitsComeBackAsALocalBranch() async throws {
+        let s = try await Setup(files: ["a.txt": "a\n"])
+        defer { s.end() }
+        s.answer { _ in [] }
+        try await s.git("config", "user.name", "T")
+        try await s.git("config", "user.email", "t@example.com")
+        let one = try await make(s), id = one.chosen.id, branch = one.chosen.branch
+        try s.write("staged here\n", "a.txt")
+        try await s.git("add", "a.txt")
+        try s.write("edited here\n", "a.txt")
+        let before = try await checkout(s)
+        func local() async throws -> String { try await s.git("rev-parse", "refs/heads/" + branch) }
+        func host() async throws -> String { try await s.git("rev-parse", "HEAD", at: one.path) }
+        func held() -> ReturnedBranch.Hold? { s.sync.returned(id, root: s.repo, host: s.host.id)?.hold }
+
+        // From Changes.
+        try s.write("one\n", "one.txt", at: one.path)
+        let list = try await s.sync.changesSource(root: s.repo, host: s.host).source.changeList(of: id)
+        try await s.sync.commit(id, revision: list.revision, message: "One", root: s.repo, on: s.host)
+        #expect(try await local() == host())
+
+        // In a terminal, with a large binary file. Two turns ending at once bring it once.
+        let binary = Data((0..<2_500_000).map { _ in UInt8.random(in: 0...255) })
+        try binary.write(to: URL(fileURLWithPath: one.path + "/big.bin"))
+        try await s.git("add", "-A", at: one.path)
+        try await s.git("commit", "--quiet", "-m", "Two", at: one.path)
+        var returns = 0
+        s.sync.commitsReturned = { _ in returns += 1 }
+        async let first: Void = s.sync.refreshWorktrees(root: s.repo, on: s.host)
+        async let second: Void = s.sync.refreshWorktrees(root: s.repo, on: s.host)
+        _ = await (first, second)
+        #expect(try await local() == host() && returns == 1)
+        let blob = try await GitSnapshot.runner.data(["cat-file", "blob", "\(branch):big.bin"], in: s.repo.path)
+        #expect(blob == binary)
+        #expect(try await checkout(s) == before)
+
+        // Its diff is what's committed there since main, also after new commits on main.
+        let git = service(s), target = try #require(s.sync.branchTarget(id, root: s.repo))
+        try await s.git("commit", "--quiet", "-am", "Main moves on")
+        let compared = try await git.compareBranch(base: target.base(in: git.branchRefs().map(\.name)), branch: target.commit)
+        #expect(compared.files.map(\.path) == ["big.bin", "one.txt"] && compared.commitCount == 2)
+
+        // Another branch, then none: nothing moves here.
+        let kept = try await local()
+        for arguments in [["checkout", "--quiet", "-b", "elsewhere"], ["checkout", "--quiet", "--detach"]] {
+            _ = try await GitSnapshot.runner.data(arguments, in: one.path)
+            try await s.git("commit", "--quiet", "--allow-empty", "-m", "Elsewhere", at: one.path)
+            await s.sync.refreshWorktrees(root: s.repo, on: s.host)
+            #expect(try await local() == kept && status(s, one.chosen)?.isOnOtherBranch == true)
+            #expect(s.sync.returned(id, root: s.repo, host: s.host.id)?.commit?.value == kept)
+        }
+        _ = try await GitSnapshot.runner.data(["checkout", "--quiet", branch], in: one.path)
+
+        // Committed on its branch, then back at the base before Pre looked: not all here.
+        func hasAll() throws -> Bool { s.sync.hasAllCommits(of: try #require(status(s, one.chosen)), root: s.repo, host: s.host.id) }
+        try await s.git("commit", "--quiet", "--allow-empty", "-m", "Unseen", at: one.path)
+        _ = try await GitSnapshot.runner.data(["checkout", "--quiet", "--detach", try #require(status(s, one.chosen)?.branch).base.value], in: one.path)
+        await s.sync.refreshWorktrees(root: s.repo, on: s.host)
+        #expect(try await local() == kept)
+        #expect(try !hasAll())
+        _ = try await GitSnapshot.runner.data(["checkout", "--quiet", branch], in: one.path)
+        await s.sync.refreshWorktrees(root: s.repo, on: s.host)
+        #expect(try await local() == host())
+        #expect(try hasAll())
+        let shown = try await local()
+
+        // Checked out here: held, then moved once it isn't, without asking the host.
+        try await s.git("switch", "--quiet", branch)
+        try await s.git("commit", "--quiet", "--allow-empty", "-m", "Three", at: one.path)
+        await s.sync.refreshWorktrees(root: s.repo, on: s.host)
+        #expect(try await local() == shown && held() == .checkedOut)
+        try await s.git("switch", "--quiet", "main")
+        let opens = s.backend.opens
+        await s.sync.settleBranches(root: s.repo, host: s.host.id)
+        #expect(try await local() == host() && held() == nil && s.backend.opens == opens)
+
+        // Commits on both sides: both stay.
+        let mine = try await s.git("commit-tree", "-p", branch, "-m", "Mine", branch + "^{tree}")
+        try await s.git("update-ref", "refs/heads/" + branch, mine)
+        try await s.git("commit", "--quiet", "--allow-empty", "-m", "Four", at: one.path)
+        await s.sync.refreshWorktrees(root: s.repo, on: s.host)
+        #expect(try await local() == mine && held() == .changedHere)
+        #expect(try await s.git("rev-parse", ReturnedBranch.ref(id)) == host())
+
+        // Renaming it away and asking for it again takes the host's.
+        try await s.git("branch", "-m", branch, "mine")
+        await s.sync.settleBranches(root: s.repo, host: s.host.id)
+        #expect(held() == .deletedHere)
+        await s.sync.settleBranches(root: s.repo, host: s.host.id, restoring: id)
+        #expect(try await local() == host() && held() == nil)
+
+        // Deleted here and brought back at the same commit: Git is read again.
+        try await s.git("branch", "-D", branch)
+        await s.sync.refreshWorktrees(root: s.repo, on: s.host)
+        #expect(held() == .deletedHere)
+        returns = 0
+        await s.sync.settleBranches(root: s.repo, host: s.host.id, restoring: id)
+        #expect(try await local() == host() && returns == 1)
+
+        // A deleted worktree leaves only the local branch.
+        let person = Person(s.sync), last = try await local()
+        #expect(try await delete(s, one.chosen))
+        #expect(person.asked.map(\.kind) == [.delete, .discard])
+        #expect(try await local() == last && s.sync.returned(id, root: s.repo, host: s.host.id) == nil)
+        #expect(try await s.git("for-each-ref", "refs/pre/worktrees/") == "")
+    }
+
+    /// Commits that couldn't move the local branch outlive the worktree.
+    @Test func deletingAWorktreeKeepsHeldCommits() async throws {
+        let s = try await Setup(files: ["a.txt": "a\n"])
+        defer { s.end() }
+        s.answer { _ in [] }
+        let person = Person(s.sync), one = try await make(s), branch = one.chosen.branch
+        func commit(_ message: String) async throws -> String {
+            try await s.git("commit", "--quiet", "--allow-empty", "-m", message, at: one.path)
+            await s.sync.refreshWorktrees(root: s.repo, on: s.host)
+            return try await s.git("rev-parse", "HEAD", at: one.path)
+        }
+        let first = try await commit("One")
+        try await s.git("switch", "--quiet", branch)
+        // The name Pre would take first is someone's.
+        try await s.git("branch", branch + "-2", "main")
+        let second = try await commit("Two")
+        #expect(s.sync.returned(one.chosen.id, root: s.repo, host: s.host.id)?.hold == .checkedOut)
+        #expect(try await delete(s, one.chosen))
+        #expect(person.asked.last?.message.contains("kept in a local branch") == true)
+        #expect(try await s.git("rev-parse", "refs/heads/" + branch) == first)
+        #expect(try await s.git("rev-parse", "refs/heads/" + branch + "-3") == second)
+        #expect(try await s.git("status", "--porcelain") == "")
+        #expect(try await s.git("symbolic-ref", "--short", "HEAD") == branch)
+        #expect(try await s.git("for-each-ref", "refs/pre/worktrees/") == "")
+    }
+
+    @Test func reconnectingBringsCommitsMadeMeanwhile() async throws {
+        let s = try await Setup(files: ["a.txt": "a\n"])
+        defer { s.end() }
+        s.answer { _ in [] }
+        let one = try await make(s), repository = Repository()
+        repository.git = GitWorkspace(root: s.repo, status: GitStatus(porcelain: Data()), canTrashUntracked: true, commits: [])
+        let following = s.sync.followWorktrees(for: repository.$git)
+        defer { following.cancel() }
+        try await s.git("commit", "--quiet", "--allow-empty", "-m", "Offline", at: one.path)
+        let tip = try await s.git("rev-parse", "HEAD", at: one.path)
+
+        #expect((try? await s.git("rev-parse", "--verify", "--quiet", "refs/heads/" + one.chosen.branch)) == nil)
+        var returns = 0
+        s.sync.commitsReturned = { _ in returns += 1 }
+        try await s.connectSession()
+        try await s.waitUntil { returns > 0 }
+        #expect(try await s.git("rev-parse", "refs/heads/" + one.chosen.branch) == tip)
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(returns == 1)
+    }
+
     /// Another repository put where an idle folder was is left alone.
     @Test func aReplacedIdleFolderIsLeftAlone() async throws {
         let s = try await Setup(files: ["a.txt": "a\n"])

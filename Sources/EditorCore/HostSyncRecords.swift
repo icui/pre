@@ -12,6 +12,8 @@ public struct HostSyncRecord: Codable, Equatable, Sendable {
     public var sendsCommits: Bool { approved || commitsFolder != nil }
     /// The worktrees and idle folders on the host, as last listed.
     public var worktrees: [ManagedWorktreeStatus]?
+    /// How each worktree's commits stand here, by its ID.
+    public var branches: [String: ReturnedBranch]?
     /// Files chosen while untracked, which may be sent as they change.
     public var allowed: Set<String> = []
     /// Untracked files someone chose not to send. They aren't asked about again.
@@ -65,6 +67,7 @@ public struct HostSyncRecord: Codable, Equatable, Sendable {
         guard worktrees?.isEmpty == false else { return record }
         record.worktrees = worktrees?.filter { !$0.isSyncedFolder }
         record.commitsFolder = commitsFolder ?? folder
+        record.branches = branches
         return record
     }
 
@@ -166,6 +169,7 @@ public struct HostGit: Sendable {
     /// A bundle of one commit with its history and nothing else.
     public let commitBundle: @Sendable (_ commit: CommitID, _ haves: [CommitID], _ root: URL) async throws -> Data?
     public let identity: @Sendable (_ root: URL) async throws -> GitIdentity
+    public let branches: WorktreeBranchGit
 
     public init(repositoryRoot: @escaping @Sendable (URL) async throws -> URL,
                 initialize: @escaping @Sendable (URL) async throws -> Void,
@@ -179,7 +183,8 @@ public struct HostGit: Sendable {
                 release: @escaping @Sendable (GitBaseline, URL) async -> Void,
                 commitPreview: @escaping @Sendable (URL) async throws -> GitTransfer.CommitPreview,
                 commitBundle: @escaping @Sendable (CommitID, [CommitID], URL) async throws -> Data?,
-                identity: @escaping @Sendable (URL) async throws -> GitIdentity) {
+                identity: @escaping @Sendable (URL) async throws -> GitIdentity,
+                branches: WorktreeBranchGit) {
         self.repositoryRoot = repositoryRoot
         self.initialize = initialize
         self.preview = preview
@@ -193,6 +198,7 @@ public struct HostGit: Sendable {
         self.commitPreview = commitPreview
         self.commitBundle = commitBundle
         self.identity = identity
+        self.branches = branches
     }
 
     #if os(macOS)
@@ -215,6 +221,7 @@ public struct HostGit: Sendable {
         release: { await GitTransfer.release($0, root: $1) },
         commitPreview: { try await GitTransfer.commitPreview(workspace: $0) },
         commitBundle: { try await GitTransfer.bundle(commit: $0, excluding: $1, root: $2) },
-        identity: { try await GitTransfer.identity(root: $0) })
+        identity: { try await GitTransfer.identity(root: $0) },
+        branches: .system)
     #endif
 }

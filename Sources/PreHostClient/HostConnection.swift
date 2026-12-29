@@ -488,6 +488,20 @@ public final class HostConnection {
         try await confirm(.commitWorktree(worktree: id, revision: revision, message: message, author: author))
     }
 
+    /// Write a bundle of `commit` on the worktree's own branch to `destination`, without what's reachable from `haves`.
+    public func downloadCommits(of worktree: String, at commit: CommitID, excluding haves: [CommitID], to destination: URL) async throws {
+        guard case .ok = try await call(.exportCommits(worktree: worktree, commit: commit, haves: haves)) else { throw HostConnectionError.unexpected("exportCommits") }
+        try Data().write(to: destination)
+        let file = try FileHandle(forWritingTo: destination)
+        defer { try? file.close() }
+        while true {
+            try Task.checkCancellation()
+            guard case .cloneChunk(let data) = try await call(.readClone) else { throw HostConnectionError.unexpected("commits") }
+            if data.isEmpty { return }
+            try file.write(contentsOf: data)
+        }
+    }
+
     /// Delete a worktree's ignored files.
     public func cleanWorktree(_ id: String) async throws { try await confirm(.cleanWorktree(worktree: id)) }
 

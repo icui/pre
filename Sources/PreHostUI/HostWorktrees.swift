@@ -62,12 +62,15 @@ extension HostSync {
         hosts.list.hosts.filter { !worktrees(root: root, host: $0.id).isEmpty }
     }
 
-    /// Read them again. A host that can't be reached keeps the last list.
+    /// Read them again and bring their new commits here. A host that can't be reached keeps the last list.
     public func refreshWorktrees(root: URL, on host: ExecutionHostProfile) async {
-        guard let project = HostProjectIDs.known(for: root, in: projectsURL), record(project, host.id).sendsCommits,
-              let connection = try? await hosts.backend.open(host, workspace: project, progress: { _ in }) else { return }
-        defer { connection.close() }
-        try? await list(project, host, over: connection)
+        guard let project = HostProjectIDs.known(for: root, in: projectsURL), record(project, host.id).sendsCommits else { return }
+        await returnInTurn(project, host.id) { [self] in
+            guard let connection = try? await hosts.backend.open(host, workspace: project, progress: { _ in }) else { return }
+            defer { connection.close() }
+            guard let all = try? await list(project, host, over: connection) else { return }
+            await returnCommits(of: all, project, root, over: connection, host.id)
+        }
     }
 
     @discardableResult
@@ -204,7 +207,8 @@ extension HostSync {
             }
             throw error
         }
-        _ = try? await list(project, host, over: connection)
+        guard (try? await list(project, host, over: connection)) != nil else { return }
+        await returnInTurn(project, host.id) { [self] in await forgetBranches(project, root, host.id) }
     }
 
     /// Commit what was shown at `revision`, on the host with this device's name and email.
@@ -213,6 +217,7 @@ extension HostSync {
         try await change(worktree, root: root, on: host, "Committing on \(host.name)…") {
             try await $0.commitWorktree(worktree, revision: revision, message: message, author: author)
         }
+        await refreshWorktrees(root: root, on: host)
     }
 
     private func ask(_ kind: HostWorktreeQuestion.Kind, host: ExecutionHostProfile, title: String, message: String, button: String) async -> Bool {
@@ -238,7 +243,8 @@ extension HostSync {
         }
         do {
             do { try await delete(discarding: false) } catch HostConnectionError.failure(.worktreeHasWork(let work)) {
-                guard await ask(.discard, host: host, title: "Discard Work in “\(branch)”?", message: work, button: "Delete and Discard") else { return false }
+                let kept = hasHeldCommits(worktree.id, root: root, host: host.id) ? " Commits already on this device are kept in a local branch." : ""
+                guard await ask(.discard, host: host, title: "Discard Work in “\(branch)”?", message: work + kept, button: "Delete and Discard") else { return false }
                 try await delete(discarding: true)
             }
             return true

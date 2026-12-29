@@ -8,7 +8,7 @@ public enum ChangesListKind: String, Sendable { case working, branch }
 /// arrangement, the chosen list and whether history shows are remembered.
 public struct GitChangesLayout<Working: View, Branch: View, History: View>: View {
     @AppStorage(ChangesLayoutKeys.showsHistory) private var showsHistory = true
-    @AppStorage("changes.list") private var chosenList = ChangesListKind.working
+    @AppStorage(ChangesLayoutKeys.list) private var chosenList = ChangesListKind.working
     @AppStorage("changes.sideBySideFraction") private var sideBySideFraction = 0.6
     @AppStorage("changes.stackedFraction") private var stackedFraction = 0.6
 
@@ -115,6 +115,8 @@ public struct GitChangesLayout<Working: View, Branch: View, History: View>: View
 
 /// Defaults keys other code sets, such as Show Commit History in Changes.
 public enum ChangesLayoutKeys {
+    /// A `ChangesListKind`.
+    public static let list = "changes.list"
     public static let showsHistory = "changes.showCommitHistory"
 }
 

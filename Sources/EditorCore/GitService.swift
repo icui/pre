@@ -38,8 +38,8 @@ public enum GitPatchSource: Equatable, Sendable {
     /// A commit's header, message and changes against its first parent.
     case commit(String)
     /// One file's committed changes on the branch since its merge base with `base`, a full
-    /// refname (`git diff base...HEAD`).
-    case branch(String, original: String?, base: String)
+    /// refname (`git diff base...HEAD`), or on `branch`, any commit or ref, instead of HEAD.
+    case branch(String, original: String?, base: String, branch: String = "HEAD")
 }
 
 /// A local or remote-tracking branch as a full refname, with the commit it points to.
@@ -282,8 +282,8 @@ public protocol GitService: Sendable {
     func branchRefs() async throws -> [GitBranchRef]
     /// The full refname `refs/remotes/<remote>/HEAD` points to, if it exists.
     func remoteHead(_ remote: String) async throws -> String?
-    /// Branch Changes against `base`, a full refname.
-    func compareBranch(base: String) async throws -> GitBranchComparison
+    /// Branch Changes of `branch`, `HEAD` or any commit or ref, against `base`, a full refname or a commit.
+    func compareBranch(base: String, branch: String) async throws -> GitBranchComparison
     /// A commit's parents, author and message; `id` may be any revision, such as `HEAD`.
     func commitDetail(_ id: String) async throws -> GitCommitDetail
     /// A whole change set's files and compact patch, for chat context and drafting.

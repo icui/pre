@@ -11,7 +11,7 @@ import Foundation
 /// Raise `version` with every other change to the wire or its meaning, optional fields included:
 /// a client works through a busy owner from another release when the versions match.
 public enum ServerProtocol {
-    public static let version = 36
+    public static let version = 37
     public static let serverVersion = "0.5.0-dev"
     /// Largest `upload` chunk, so every line stays under the owner's 4 MB limit.
     public static let maxChunk = 1024 * 1024
@@ -132,6 +132,10 @@ public struct ServerRequest: Codable, Equatable, Sendable {
         /// Commit everything `listChanges` showed at `revision`. Refused with `folderHeld` while a chat turn
         /// that may edit runs there, and when files changed since or another branch is checked out.
         case commitWorktree(worktree: String, revision: CommitID, message: String, author: GitIdentity)
+        /// Bundle `commit`, on the branch the worktree was made with, and its history as
+        /// `refs/pre/commits/<commit>`, without what the client has in `haves`. Refused once another branch or none
+        /// is checked out there. `readClone` then returns it in pieces (reply `ok`).
+        case exportCommits(worktree: String, commit: CommitID, haves: [CommitID])
         /// Delete a worktree's ignored files, such as build caches, but nothing in `.pre`. Refused while it's in use.
         case cleanWorktree(worktree: String)
         /// Delete this workspace's idle worktree folders.
@@ -185,6 +189,7 @@ public struct ServerRequest: Codable, Equatable, Sendable {
         case stop(run: ProcessRunID, discardResult: Bool = false)
         case previewClone(path: String)
         case beginClone(source: CloneSource)
+        /// The next piece of what `beginClone` or `exportCommits` made, empty at the end.
         case readClone
         /// This workspace's managed worktrees, with the runs that used each and what holds it.
         case worktrees

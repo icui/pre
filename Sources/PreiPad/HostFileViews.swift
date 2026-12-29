@@ -19,6 +19,10 @@ extension IPadModel {
                 self?.hostModes[$0.id] = nil
                 self?.openLink($0, placement: $1)
             },
+            showBranch: { [weak self] in
+                self?.branchChanges.worktree = $0
+                UserDefaults.standard.set(ChangesListKind.branch.rawValue, forKey: ChangesLayoutKeys.list)
+            },
             onCommitError: { [weak self] in self?.gitActionError = $0 },
             commit: { [options = commitOptions] service, hostID, paths, message, thenPush in
                 await self.commitRetrieved(paths, from: hostID, message: message, options: options, thenPush: thenPush, service: service)

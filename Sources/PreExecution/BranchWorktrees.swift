@@ -39,7 +39,7 @@ extension ManagedWorktrees {
         return Set(staged).intersection(try await GitBaselines.changedPaths(from: trees.index, to: trees.working, in: record.path, git: git))
     }
 
-    func currentBranch(of record: RunWorktree) async -> String? {
+    public func currentBranch(of record: RunWorktree) async -> String? {
         guard let ref = try? await git.text(["symbolic-ref", "--quiet", "HEAD"], in: record.path), ref.hasPrefix("refs/heads/") else { return nil }
         return String(ref.dropFirst("refs/heads/".count))
     }

@@ -138,8 +138,8 @@ public struct HostGitService: GitService, GitWorktrees {
             return try await read(["diff", "--no-relative", "--unified=3"] + options + ["HEAD", "--"] + [original, path].compactMap { $0 })
         case .commit(let id):
             return try await read(["show", "--pretty=medium", "--date=default"] + options + [try GitName.checked(id, "commit"), "--"])
-        case .branch(let path, let original, let base):
-            return try await read(GitBranchDiff.patchArguments(base: try GitName.checked(base, "base"),
+        case .branch(let path, let original, let base, let branch):
+            return try await read(GitBranchDiff.patchArguments(base: try GitName.checked(base, "base"), branch: try GitName.checked(branch, "branch"),
                                                                file: .init(path: path, original: original, status: "M")))
         }
     }
@@ -182,13 +182,13 @@ public struct HostGitService: GitService, GitWorktrees {
         return output.outcome.isSuccess && !target.isEmpty ? target : nil
     }
 
-    public func compareBranch(base: String) async throws -> GitBranchComparison {
-        let base = try GitName.checked(base, "base")
+    public func compareBranch(base: String, branch: String) async throws -> GitBranchComparison {
+        let base = try GitName.checked(base, "base"), branch = try GitName.checked(branch, "branch")
         let baseCommit = String(decoding: try await read(["rev-parse", "--verify", "-q", base + "^{commit}"]), as: UTF8.self)
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        let files = GitBranchDiff.parseNameStatus(try await read(GitBranchDiff.nameStatusArguments(base: base)))
-        let stats = GitLineStat.parse(numstatZ: try await read(GitBranchDiff.numstatArguments(base: base)))
-        let count = String(decoding: try await read(["rev-list", "--count", base + "..HEAD", "--"]), as: UTF8.self)
+        let files = GitBranchDiff.parseNameStatus(try await read(GitBranchDiff.nameStatusArguments(base: base, branch: branch)))
+        let stats = GitLineStat.parse(numstatZ: try await read(GitBranchDiff.numstatArguments(base: base, branch: branch)))
+        let count = String(decoding: try await read(["rev-list", "--count", base + ".." + branch, "--"]), as: UTF8.self)
         return GitBranchComparison(baseCommit: baseCommit, files: files, stats: stats,
                                    commitCount: Int(count.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0)
     }

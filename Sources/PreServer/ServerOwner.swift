@@ -285,7 +285,7 @@ public final class ServerOwner {
                 }
             }
             switch request.op {
-            case .beginClone, .readClone, .upload: connection.lastTransfer = .now
+            case .beginClone, .exportCommits, .readClone, .upload: connection.lastTransfer = .now
             // These use what was uploaded.
             case .importSnapshot, .startChat, .chatInput: connection.lastTransfer = nil
             default: break
@@ -372,6 +372,9 @@ public final class ServerOwner {
                 try await self.store.commit(id, revision: revision, message: message, author: author, in: workspace)
                 return .ok
             }
+        case .exportCommits(let id, let commit, let haves):
+            connection.clone = try await store.exportCommits(of: id, commit: commit, excluding: haves, in: workspace)
+            return .ok
         case .cleanWorktree(let id):
             return try await worktreeInTurn(workspace, changing: id) {
                 try await self.store.clean(id, in: workspace)
@@ -552,7 +555,7 @@ public final class ServerOwner {
         case .previewClone(let path):
             return .cloneSource(source: try HostClone().preview(path))
         case .readClone:
-            guard let file = connection.clone else { throw ServerFailure.invalidRequest(message: "No clone in progress") }
+            guard let file = connection.clone else { throw ServerFailure.invalidRequest(message: "Nothing to read") }
             let data = try file.read(upToCount: ServerProtocol.maxChunk) ?? Data()
             if data.isEmpty {
                 connection.clone = nil
@@ -578,7 +581,7 @@ public final class ServerOwner {
             chats.close(session: session, in: workspace)
             return .ok
         case .importCommit, .createWorktree, .commitWorktree, .cleanWorktree, .removeIdleFolders,
-             .beginClone, .haves, .checkFolder, .importSnapshot, .syncedFolder, .syncFolder, .moveSyncedFolder, .keepOnHost, .start,
+             .exportCommits, .beginClone, .haves, .checkFolder, .importSnapshot, .syncedFolder, .syncFolder, .moveSyncedFolder, .keepOnHost, .start,
              .startTerminal, .startChat, .agentModels, .agentUsage, .agentSkills, .worktrees, .reviewWorktree, .listChanges, .chatChanges, .readFile, .removeWorktree:
             throw ServerFailure.invalidRequest(message: "not a synchronous operation")
         case .runs:
@@ -1074,7 +1077,7 @@ extension ServerRequest.Operation {
     var isAsyncOperation: Bool {
         switch self {
         case .importCommit, .createWorktree, .commitWorktree, .cleanWorktree, .removeIdleFolders,
-             .beginClone, .haves, .checkFolder, .importSnapshot, .syncedFolder, .syncFolder, .moveSyncedFolder, .keepOnHost, .start, .startChat, .startTerminal,
+             .exportCommits, .beginClone, .haves, .checkFolder, .importSnapshot, .syncedFolder, .syncFolder, .moveSyncedFolder, .keepOnHost, .start, .startChat, .startTerminal,
              .agentModels, .agentUsage, .agentSkills, .worktrees, .reviewWorktree, .listChanges, .chatChanges, .readFile, .removeWorktree: true
         default: false
         }
