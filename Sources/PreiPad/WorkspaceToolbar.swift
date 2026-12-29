@@ -21,14 +21,26 @@ struct WorkspaceToolbarFit {
     static let newItems: Set<TitlebarItem> = [.newChat, .newTerminal]
     static let layoutItems: Set<TitlebarItem> = [.layoutMenu, .splitRight, .splitBelow]
 
-    static func commandBarWidth(in width: CGFloat) -> CGFloat { width >= 600 ? 160 : 100 }
+    /// Fills the middle of the bar, up to 360 points.
+    private(set) var commandBarWidth: CGFloat = 0
+    /// Empty space after the command bar that keeps it centered once it is at its widest.
+    private(set) var centeringWidth: CGFloat = 0
 
     init(_ model: IPadModel) {
-        guard model.workspace != nil else { return }
         let width = model.canvasFrame.width
-        var room = width - Self.commandBarWidth(in: width) - Self.iconWidth - Self.gaps
+        let minimum: CGFloat = width >= 600 ? 160 : 100
+        var room = width - minimum - Self.iconWidth - Self.gaps
+        var trailing = Self.iconWidth
+        defer {
+            let bar = min(360, minimum + max(0, room))
+            // The button's own padding is around this.
+            commandBarWidth = bar - 24
+            let spare = max(0, minimum + room - bar)
+            centeringWidth = min(spare, max(0, (width - bar) / 2 - trailing))
+        }
         // With the sidebar hidden, its button and the window controls share this bar.
         if model.canvasFrame.minX < 100 { room -= 130 }
+        guard model.workspace != nil else { return }
 
         let activity = model.toolbarActivity
         let priority: [TitlebarItem] = [.host, .branch, .activity, .problems, .runTask, .newChat, .newTerminal,
@@ -54,6 +66,7 @@ struct WorkspaceToolbarFit {
             // Whatever comes later matters less, so it doesn't jump ahead of one that didn't fit.
             guard needed <= room else { break }
             room -= needed
+            if item != .host, item != .branch { trailing += needed }
             items.insert(item)
         }
         let names: [(TitlebarItem, String, CGFloat)] = [
@@ -64,6 +77,7 @@ struct WorkspaceToolbarFit {
             let needed = Self.textWidth(name, limit: limit)
             guard needed <= room else { continue }
             room -= needed
+            if item == .activity { trailing += needed }
             named.insert(item)
         }
     }
@@ -80,7 +94,7 @@ extension IPadModel {
     }
 }
 
-/// The title bar controls the person chose, as on the Mac: where work happens on the leading side of the
+/// The command bar, and the title bar controls the person chose, as on the Mac: where work happens on the leading side of the
 /// command bar, status and actions on the trailing side.
 struct WorkspaceToolbar: ToolbarContent {
     @ObservedObject var model: IPadModel
@@ -98,8 +112,25 @@ struct WorkspaceToolbar: ToolbarContent {
         if fit.items.contains(.host) {
             ToolbarItem(placement: .topBarLeading) { RunLocationButton(showsName: fit.named.contains(.host)) }
         }
+        ToolbarItem(placement: .primaryAction) { WorkspaceCommandBar() }
+        centering(fit)
         status(fit)
         actions(fit)
+    }
+
+    /// The navigation bar pushes these items to its trailing edge and ignores a flexible spacer between them.
+    @ToolbarContentBuilder private func centering(_ fit: WorkspaceToolbarFit) -> some ToolbarContent {
+        ToolbarSpacer(.fixed, placement: .primaryAction)
+        // An item is at least this wide with its padding.
+        if fit.centeringWidth > 40 {
+            ToolbarItem(placement: .primaryAction) {
+                Color.clear
+                    .frame(width: fit.centeringWidth - 32, height: 1)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+            .sharedBackgroundVisibility(.hidden)
+        }
     }
 
     /// Flat, as on the Mac, so what is going on doesn't look like part of an action.

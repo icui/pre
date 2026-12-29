@@ -7,7 +7,7 @@ import UIKit
 import UniformTypeIdentifiers
 
 /// The main area: panes in the shared split layout, draggable dividers, stacked popup cards,
-/// and the top-center Spotlight-style command palette. Frames come from `SplitGeometry`. Cards
+/// and the toolbar with the command bar. Frames come from `SplitGeometry`. Cards
 /// that cross the sidebar divider move in `CardPresenter`'s layer above the split view.
 struct MainAreaView: View {
     @EnvironmentObject private var model: IPadModel
@@ -16,16 +16,10 @@ struct MainAreaView: View {
         ZStack(alignment: .top) {
             MainAreaCanvas(cards: model.cards)
                 .background(PaneColors.canvasBackground)
-
-            if model.showingCommands {
-                CommandPaletteOverlay()
-                    .zIndex(10)
-            }
         }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .principal) { WorkspaceCommandBar() }
-            if model.workspace != nil { WorkspaceToolbar(model: model) }
+            WorkspaceToolbar(model: model)
             ToolbarItem(placement: .primaryAction) {
                 Menu {
                     WorkspaceToolbarOverflow()

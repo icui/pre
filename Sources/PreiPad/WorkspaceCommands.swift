@@ -4,14 +4,15 @@ import PreFiles
 import PreWorkspaceUI
 import SwiftUI
 
-/// Centered toolbar capsule showing the project title when idle; tapping it or pressing ⌘L
-/// opens the animated Spotlight-style floating command palette anchored at top-center.
+/// Toolbar button showing the project title; tapping it or pressing ⌘L opens the command palette. A plain
+/// button in the bar's own glass, because iPadOS turns only those into the popover they open, as with a menu.
+/// The bar's centered item gets neither.
 struct WorkspaceCommandBar: View {
     @EnvironmentObject private var model: IPadModel
 
     var body: some View {
         Button {
-            model.setShowingCommands(!model.showingCommands)
+            model.showingCommands.toggle()
         } label: {
             HStack(spacing: 6) {
                 Image(systemName: "magnifyingglass")
@@ -23,26 +24,26 @@ struct WorkspaceCommandBar: View {
                     .lineLimit(1)
                     .truncationMode(.middle)
             }
-            .padding(.horizontal, 14)
-            .frame(minWidth: WorkspaceToolbarFit.commandBarWidth(in: model.canvasFrame.width), maxWidth: 360, minHeight: 44)
-            // The navigation bar adds glass to its buttons, but not to its centered item.
-            .contentShape(.capsule)
-            .glassEffect(.regular.interactive(), in: .capsule)
+            .frame(width: WorkspaceToolbarFit(model).commandBarWidth)
         }
-        .buttonStyle(.plain)
         .accessibilityLabel("Command Bar, \(model.projectTitle)")
         .accessibilityHint("Opens search for files and commands.")
+        .popover(isPresented: $model.showingCommands, arrowEdge: .top) {
+            CommandPalette()
+                .presentationCompactAdaptation(.popover)
+        }
     }
 }
 
-/// Spotlight-style floating command palette anchored at top-center over the main area,
-/// auto-focused on appear and dismissible via Escape or tapping outside.
-struct CommandPaletteOverlay: View {
+/// Searches entries, projects, files, commands and tasks. The field has focus from the start, so ↑, ↓,
+/// Return and Esc work while typing.
+struct CommandPalette: View {
     @EnvironmentObject private var model: IPadModel
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var focused: Bool
     @State private var query = ""
     @State private var selection = 0
+    /// Runs once the palette has closed.
+    @State private var pending: Result?
     private static let rowHeight: CGFloat = 44
 
     private enum Result: Identifiable {
@@ -108,114 +109,101 @@ struct CommandPaletteOverlay: View {
 
     var body: some View {
         let matches = results
-        ZStack(alignment: .top) {
-            Color.black.opacity(0.14)
-                .ignoresSafeArea()
-                .contentShape(.rect)
-                .onTapGesture { dismiss() }
-                .accessibilityLabel("Dismiss command palette")
-                .accessibilityAddTraits(.isButton)
-
-            VStack(spacing: 0) {
-                HStack(spacing: 10) {
-                    Image(systemName: "magnifyingglass")
-                        .font(.body.weight(.medium))
-                        .foregroundStyle(.paneSecondary)
-                    TextField("Search files and commands", text: $query)
-                        .focused($focused)
-                        .autocorrectionDisabled()
-                        .textInputAutocapitalization(.never)
-                        .submitLabel(.go)
-                        .onChange(of: query) { selection = 0 }
-                        .onKeyPress(.downArrow) {
-                            selection = min(selection + 1, max(0, matches.count - 1))
-                            return .handled
-                        }
-                        .onKeyPress(.upArrow) {
-                            selection = max(0, selection - 1)
-                            return .handled
-                        }
-                        .onKeyPress(.escape) {
-                            dismiss()
-                            return .handled
-                        }
-                        .onSubmit {
-                            if matches.indices.contains(selection) { choose(matches[selection]) }
-                        }
-                    if !query.isEmpty {
-                        Button {
-                            query = ""
-                        } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .foregroundStyle(.paneTertiary)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Clear search")
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                Image(systemName: "magnifyingglass")
+                    .font(.body.weight(.medium))
+                    .foregroundStyle(.paneSecondary)
+                TextField("Search files and commands", text: $query)
+                    .focused($focused)
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+                    .submitLabel(.go)
+                    .onChange(of: query) { selection = 0 }
+                    .onKeyPress(.downArrow) {
+                        selection = min(selection + 1, max(0, matches.count - 1))
+                        return .handled
                     }
-                    Button {
+                    .onKeyPress(.upArrow) {
+                        selection = max(0, selection - 1)
+                        return .handled
+                    }
+                    .onKeyPress(.escape) {
                         dismiss()
+                        return .handled
+                    }
+                    .onSubmit {
+                        if matches.indices.contains(selection) { choose(matches[selection]) }
+                    }
+                if !query.isEmpty {
+                    Button {
+                        query = ""
                     } label: {
-                        Image(systemName: "xmark")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.paneSecondary)
-                            .frame(width: 24, height: 24)
-                            .background(Color.secondary.opacity(0.12), in: Circle())
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundStyle(.paneTertiary)
                     }
                     .buttonStyle(.plain)
-                    .keyboardShortcut(.cancelAction)
-                    .accessibilityLabel("Close")
+                    .accessibilityLabel("Clear search")
                 }
-                .padding(.horizontal, 14)
-                .frame(height: 48)
+                Button {
+                    dismiss()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.paneSecondary)
+                        .frame(width: 24, height: 24)
+                        .background(Color.secondary.opacity(0.12), in: Circle())
+                }
+                .buttonStyle(.plain)
+                .keyboardShortcut(.cancelAction)
+                .accessibilityLabel("Close")
+            }
+            .padding(.horizontal, 14)
+            .frame(height: 48)
 
-                Divider()
+            Divider()
 
-                if matches.isEmpty {
-                    ContentUnavailableView.search(text: query)
-                        .frame(height: 180)
-                } else {
-                    ScrollViewReader { proxy in
-                        List {
-                            ForEach(Array(matches.enumerated()), id: \.element.id) { index, match in
-                                Button {
-                                    choose(match)
-                                } label: {
-                                    row(for: match)
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                        .contentShape(.rect)
-                                }
-                                .foregroundStyle(.primary)
-                                .accessibilityAddTraits(index == selection ? .isSelected : [])
-                                .listRowInsets(EdgeInsets(top: 0, leading: 18, bottom: 0, trailing: 18))
-                                .listRowSeparator(.hidden)
-                                .listRowBackground(
-                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                        .fill(index == selection ? Color.accentColor.opacity(0.18) : .clear)
-                                        .padding(.horizontal, 8)
-                                )
-                                .id(match.id)
+            if matches.isEmpty {
+                ContentUnavailableView.search(text: query)
+                    .frame(height: 180)
+            } else {
+                ScrollViewReader { proxy in
+                    List {
+                        ForEach(Array(matches.enumerated()), id: \.element.id) { index, match in
+                            Button {
+                                choose(match)
+                            } label: {
+                                row(for: match)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .contentShape(.rect)
                             }
+                            .foregroundStyle(.primary)
+                            .accessibilityAddTraits(index == selection ? .isSelected : [])
+                            .listRowInsets(EdgeInsets(top: 0, leading: 18, bottom: 0, trailing: 18))
+                            .listRowSeparator(.hidden)
+                            .listRowBackground(
+                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .fill(index == selection ? Color.accentColor.opacity(0.18) : .clear)
+                                    .padding(.horizontal, 8)
+                            )
+                            .id(match.id)
                         }
-                        .listStyle(.plain)
-                        .scrollContentBackground(.hidden)
-                        .environment(\.defaultMinListRowHeight, Self.rowHeight)
-                        .contentMargins(.vertical, 8, for: .scrollContent)
-                        .frame(height: min(CGFloat(matches.count) * Self.rowHeight + 16, 376))
-                        .onChange(of: selection) {
-                            if matches.indices.contains(selection) {
-                                proxy.scrollTo(matches[selection].id, anchor: .center)
-                            }
+                    }
+                    .listStyle(.plain)
+                    .scrollContentBackground(.hidden)
+                    .environment(\.defaultMinListRowHeight, Self.rowHeight)
+                    .contentMargins(.vertical, 8, for: .scrollContent)
+                    .frame(idealHeight: min(CGFloat(matches.count) * Self.rowHeight + 16, 376), maxHeight: 376)
+                    .onChange(of: selection) {
+                        if matches.indices.contains(selection) {
+                            proxy.scrollTo(matches[selection].id, anchor: .center)
                         }
                     }
                 }
             }
-            .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
-            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
-            .frame(maxWidth: 540)
-            .padding(.horizontal, 20)
-            .padding(.top, 14)
-            .transition(reduceMotion ? .opacity : .scale(scale: Motion.inPlacePopupScale, anchor: .top).combined(with: .opacity))
         }
+        .frame(minWidth: 280, idealWidth: 540, maxWidth: 540)
+        .onDisappear(perform: runPending)
         .onAppear {
             focused = true
             Task { @MainActor in focused = true }
@@ -273,17 +261,32 @@ struct CommandPaletteOverlay: View {
     }
 
     private func choose(_ result: Result) {
-        dismiss()
         switch result {
-        case .entry(let entry): model.open(entry)
-        case .command(let command): model.perform(command)
-        case .task(let task): model.runTask(task)
-        case .project(let project): model.openProject(project.id)
+        case .entry(let entry) where entry.id != SmartEntry.terminalLauncherID:
+            dismiss()
+            model.open(entry)
+        case .project(let project):
+            dismiss()
+            model.openProject(project.id)
+        case .entry, .command, .task:
+            // These can show a sheet or an alert, which can't open while the palette is still closing.
+            pending = result
+            dismiss()
         }
     }
 
+    private func runPending() {
+        switch pending {
+        case .entry(let entry): model.open(entry)
+        case .command(let command): model.perform(command)
+        case .task(let task): model.runTask(task)
+        case .project, nil: break
+        }
+        pending = nil
+    }
+
     private func dismiss() {
-        model.setShowingCommands(false)
+        model.showingCommands = false
     }
 }
 #endif

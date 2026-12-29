@@ -351,7 +351,7 @@ enum LayoutFixture {
             return
         }
         if fixture == "palette" {
-            model.setShowingCommands(true)
+            model.showingCommands = true
             return
         }
         model.perform(.userGuide)

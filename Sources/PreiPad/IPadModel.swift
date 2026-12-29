@@ -558,13 +558,6 @@ final class IPadModel: ObservableObject {
         selectedProject.flatMap { library.project($0)?.name } ?? workspace?.root.lastPathComponent ?? "Pre"
     }
 
-    func setShowingCommands(_ show: Bool) {
-        guard showingCommands != show else { return }
-        withAnimation(reduceMotion ? nil : Motion.spring) {
-            showingCommands = show
-        }
-    }
-
     // MARK: Projects
 
     @Published private(set) var revision = 0
@@ -1453,7 +1446,7 @@ final class IPadModel: ObservableObject {
         case .splitBelow: split(.bottom)
         case .resetSplitSizes:
             withAnimation(reduceMotion ? nil : Motion.spring) { area.resetAllSplitFractions() }
-        case .unifiedInput: setShowingCommands(true)
+        case .unifiedInput: showingCommands = true
         case .newChat: newChat()
         case .newTerminalWithOptions: showTerminalOptions()
         case .findInFiles: open(.find())
