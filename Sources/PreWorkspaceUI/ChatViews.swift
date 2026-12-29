@@ -1,6 +1,48 @@
 import EditorCore
 import SwiftUI
 
+/// Keep the destination visible while typing when Run On points elsewhere.
+public struct ChatDestinationIndicator: View {
+    private let place: ChatPlace
+    private let runOn: RunDestinationPreference?
+    @State private var showingDetails = false
+
+    public init(place: ChatPlace, runOn: RunDestinationPreference?) {
+        self.place = place
+        self.runOn = runOn
+    }
+
+    public var body: some View {
+        if runOn == nil || place.host.hostID != runOn?.host.hostID || place.worktree?.id != runOn?.worktree?.id {
+            Button { showingDetails.toggle() } label: {
+                Label(place.title, systemImage: place.worktree != nil ? "arrow.triangle.branch" :
+                        (place.host == .thisMac ? "desktopcomputer" : "server.rack"))
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Chat destination, \(place.title)")
+            .help("Show where this chat and new chats run")
+            .popover(isPresented: $showingDetails) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("This chat stays on \(place.title).")
+                    if let runOn {
+                        Text("New chats run on \(runOn.title).")
+                    } else {
+                        Text("Choose a host in Run On for new chats.")
+                    }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(idealWidth: 260, maxWidth: 300, alignment: .leading)
+                .padding()
+                .presentationCompactAdaptation(.popover)
+            }
+        }
+    }
+}
+
 @MainActor @ViewBuilder
 public func chatTranscript<Plain: View, Reply: View, Images: View, Attachments: View, After: View>(
     _ session: ChatSession, expanded: Binding<Set<UUID>>,

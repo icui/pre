@@ -263,6 +263,9 @@ struct IPadChat: View {
         let isChoosingSkill = text.slashLine.hasPrefix("/")
         let refreshKey = "\(choosingModel)|\(host.id.uuidString)|\(profileName ?? "")|\(session.provider.rawValue)"
         return VStack(alignment: .leading, spacing: 8) {
+            if let place = session.place {
+                ChatDestinationIndicator(place: place, runOn: model.runPlace)
+            }
             if !session.pinnedContext.isEmpty || !session.pinnedSkills.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {

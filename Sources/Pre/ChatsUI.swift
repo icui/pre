@@ -1394,6 +1394,7 @@ struct ChatView: View {
     @StateObject private var transcriptScroll = TranscriptScrollState()
     /// Adding or removing hosts changes the message field's prompt.
     @ObservedObject private var hosts = ExecutionHostsModel.shared
+    @ObservedObject private var destinations = RunDestinations.shared
     @ObservedObject private var hostSkills = HostSkillStore.shared
     @FocusState private var composerFocused: Bool
     @StateObject private var modelAnchor = ModelAnchorState()
@@ -1926,6 +1927,8 @@ struct ChatView: View {
                     .foregroundStyle(.orange)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
+            } else if let place = session?.place {
+                ChatDestinationIndicator(place: place, runOn: window.runDestinationPreference)
             }
             contextBar
             let matches = window.slashMatches(for: chatID)

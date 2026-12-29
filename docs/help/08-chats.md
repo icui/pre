@@ -80,6 +80,8 @@ Press Return to send. While a reply is streaming, anything you send is queued an
 
 A new chat runs where **Run On** points in the [location button's menu](04-terminal-and-tasks.md#choose-where-work-runs): this Mac or a host. Its header and empty message field name the host. Until you send the first message, the chat follows changes to that choice. After that it stays where it started, and changing the choice affects only new chats.
 
+When the chat’s host or worktree differs from **Run On**, its destination appears above the message field. Click or tap it to see where this chat and new chats run.
+
 On a host, the agent works in the workspace's [synced copy](10-execution-hosts.md#the-synced-copy). It uses the CLI installed there and that CLI's own sign-in, or the [host profile](#remote-host-profiles) you chose for the project. Pre brings the folder up to date before every message and asks to approve syncing the first time.
 
 To keep a chat apart from the synced copy, choose or make a [worktree](10-execution-hosts.md#worktrees-on-a-host) first. The agent then works on that branch and your files here aren't sent. The card below a reply has **Show in Changes** instead of **Retrieve Changes…**. If the worktree is deleted, the chat stays readable but can't continue. When merging a worktree finds conflicts, [**Resolve with Chat**](05-git.md#resolve-a-worktrees-conflicts) opens a chat there for you.
