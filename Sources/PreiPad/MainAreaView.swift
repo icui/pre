@@ -799,7 +799,7 @@ struct IPadEntryDragSource: UIViewRepresentable {
 }
 
 /// The iPad's pane and popup header. Its controls and sizes come from `PreWorkspaceUI`, as on the
-/// Mac; the title drag, swipe, layout menu and narrow-pane menu are its own.
+/// Mac; the title drag, swipe and narrow-pane menu are its own.
 private struct PaneHeader: View {
     @EnvironmentObject private var model: IPadModel
     let entry: SmartEntry?
@@ -1007,7 +1007,6 @@ private struct PaneHeader: View {
     }
 
     @ViewBuilder private var cardControls: some View {
-        if let pane { LayoutMenu(pane: pane) }
         PaneHeaderCardControls(
             isPopup: isPopup,
             shows: model.showsPaneHeaderItem,
@@ -1173,36 +1172,6 @@ private enum IPadPaneHeaderContextMenu {
                 model.openFolder(item.folder)
             }
         }
-    }
-}
-
-private struct LayoutMenu: View {
-    @EnvironmentObject private var model: IPadModel
-    let pane: MainAreaLayout.PaneID
-
-    var body: some View {
-        Menu {
-            Button("Split Right", systemImage: "rectangle.righthalf.inset.filled") { split(.right) }
-            Button("Split Left", systemImage: "rectangle.lefthalf.inset.filled") { split(.left) }
-            Button("Split Above", systemImage: "rectangle.tophalf.inset.filled") { split(.top) }
-            Button("Split Below", systemImage: "rectangle.bottomhalf.inset.filled") { split(.bottom) }
-            if !model.area.layout.splitFractions.isEmpty {
-                Divider()
-                Button("Reset Split Sizes", systemImage: "equal.square") { model.perform(.resetSplitSizes) }
-            }
-            if model.area.layout.slots.count > 1 {
-                Divider()
-                Button("Close Split", systemImage: "xmark.rectangle") { model.requestClose(pane, collapseSlot: true) }
-            }
-        } label: {
-            Label("Layout", systemImage: "ellipsis")
-        }
-        .menuStyle(.button)
-    }
-
-    private func split(_ edge: MainAreaLayout.Edge) {
-        model.focus(pane)
-        model.split(edge)
     }
 }
 
