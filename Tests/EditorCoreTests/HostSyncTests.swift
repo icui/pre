@@ -573,6 +573,60 @@ import Testing
         #expect(state.items["a.txt"] != nil)
     }
 
+    @Test func terminalUpdatesBadgeWithoutPrefetchOrSync() async throws {
+        final class Window { @Published var git: GitWorkspace? }
+        let s = try await Setup(files: ["a.txt": "original\n"])
+        defer { s.end() }
+        s.answer { _ in [] }
+        _ = try await s.run()
+        let ready = try await s.sync.ready(for: s.repo, on: s.host, purpose: .terminal)
+        let record = try await RemoteTerminal.start(in: ready.worktree, path: ready.path, place: .syncedFolder,
+                                                    host: s.host, over: ready.connection)
+        let terminal = s.hosts.terminal(record, initial: ready.connection)
+        terminal.onWorkEnded = { s.sync.noteWorkEnded(on: s.host.id) }
+        terminal.attach()
+        try await s.waitUntil { terminal.state == .attached }
+        let window = Window(), state = RemoteChangesState()
+        window.git = GitWorkspace(root: s.repo, status: GitStatus(porcelain: Data()), canTrashUntracked: true, commits: [])
+        var counts: [Int] = []
+        let badge = s.sync.remoteChangeCount(for: window.$git).sink { counts.append($0) }
+        let activity = s.sync.remoteActivity(for: window.$git).sink { root in
+            state.scheduleBackgroundPrefetch(sync: s.sync, root: root, chosenHost: s.host.id, drafts: { [:] },
+                                             policy: RemotePrefetchPolicy(enabled: false, settleDelay: .zero),
+                                             isHostBusy: { _ in false })
+        }
+        defer { badge.cancel(); activity.cancel() }
+        terminal.send(Data("echo changed > a.txt\r".utf8))
+        try await s.waitUntil { counts.last == 1 }
+        #expect(state.entries.map(\.path) == ["a.txt"])
+        #expect(!state.hasLoadedDiffs)
+        terminal.send(Data("echo original > a.txt\r".utf8))
+        try await s.waitUntil { counts.count == 3 }
+        #expect(counts == [0, 1, 0])
+        _ = await terminal.end(confirmed: true)
+    }
+
+    @Test func retrievingWhilePausedLowersTheListedCount() async throws {
+        final class Window { @Published var git: GitWorkspace? }
+        let s = try await Setup(files: ["a.txt": "a\n", "b.txt": "b\n"])
+        defer { s.end() }
+        s.answer { _ in [] }
+        let path = try await s.run().path
+        s.sync.setPaused(true, for: s.repo, on: s.host)
+        for file in ["a.txt", "b.txt", ".env"] { try s.write("K=1\n", file, at: path) }
+        let window = Window(), state = RemoteChangesState()
+        window.git = GitWorkspace(root: s.repo, status: GitStatus(porcelain: Data()), canTrashUntracked: true, commits: [])
+        var counts: [Int] = []
+        let badge = s.sync.remoteChangeCount(for: window.$git).sink { counts.append($0) }
+        defer { badge.cancel() }
+        await state.refresh(s.sync, root: s.repo, host: s.host) { [:] }
+        #expect(counts == [0, 2])
+        await s.sync.noteRetrieved([".env": "v"], copiedAnyway: [".env"], for: s.repo, from: s.host)
+        #expect(counts == [0, 2])
+        await s.sync.noteRetrieved(["a.txt": "v"], for: s.repo, from: s.host)
+        #expect(counts == [0, 2, 1])
+    }
+
     @Test func backgroundPrefetchLeavesAVisibleRefreshAlone() async throws {
         let s = try await Setup(files: ["a.txt": "original\n"])
         defer { s.end() }

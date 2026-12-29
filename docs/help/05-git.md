@@ -184,7 +184,7 @@ If a server's key later changes, Pre stops before sending anything. Tap **Forget
 
 ## Remote Changes
 
-The **Changes** sidebar badge adds local changes to the files available to retrieve from each host at its last sync. Files that require **Copy Anyway** are excluded from the remote count. After a remote commit syncs back, the badge and the title bar host menu show what remains.
+The **Changes** sidebar badge adds local changes to the files available to retrieve from each host. On Mac and iPad, the count updates after a terminal command or task in the synced copy, while the host is connected or a terminal in its synced copy is open. Files that require **Copy Anyway** are excluded from the remote count. After a remote commit syncs back, the badge and the title bar host menu show what remains.
 
 Once a project has a [synced copy](10-execution-hosts.md#the-synced-copy) on a host, **Working Changes** shows a **Remote** section below your local changes, on Mac and iPad. It lists the text files changed on the host, with line counts, plus any omitted files below. With several hosts, pick one from the host menu in the section header.
 

@@ -107,6 +107,15 @@ public final class HostsModel: ObservableObject {
         wakes.send()
     }
 
+    // Terminals have their own connections, independent of the session in Settings.
+    private let terminals = NSHashTable<RemoteTerminal>.weakObjects()
+
+    func hasAttachedTerminal(on host: UUID) -> Bool {
+        terminals.allObjects.contains {
+            $0.record.hostID == host && $0.record.place == .syncedFolder && $0.state == .attached
+        }
+    }
+
     /// This device's end of a host terminal, reaching the host as it's set up in Settings now.
     public func terminal(_ record: HostTerminalRecord, initial: HostConnection? = nil) -> RemoteTerminal {
         let terminal = RemoteTerminal(record, initial: initial) { [weak self] in
@@ -114,6 +123,7 @@ public final class HostsModel: ObservableObject {
             return try await backend.open(host, workspace: record.run.worktree.workspace) { _ in }
         }
         terminal.wakes = wakes.sink { [weak terminal] in terminal?.noteWake() }
+        terminals.add(terminal)
         return terminal
     }
 

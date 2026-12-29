@@ -253,14 +253,40 @@ public final class HostSync: ObservableObject {
         HostProjectIDs.known(for: root, in: projectsURL).map { store[$0, host] } ?? HostSyncRecord()
     }
 
+    // A list read after a command can be newer than the last sync. Keep its count
+    // separate from the persisted versions used to authorize file replacement.
+    private struct ListedCount: Equatable {
+        let synced: Date?
+        let revision: String?
+        let count: Int
+
+        func matches(_ record: HostSyncRecord) -> Bool {
+            synced == record.synced && revision == record.changes?.revision
+        }
+    }
+    @Published private var listedCounts: [TargetKey: ListedCount] = [:]
+
+    func noteListedCount(_ count: Int, project: Identity<Workspace>, key: RemoteChangesState.RefreshKey) {
+        let target = TargetKey(project: project, host: key.host)
+        let value = ListedCount(synced: key.synced, revision: key.changes, count: count)
+        guard value.matches(store[project, key.host]), listedCounts[target] != value else { return }
+        listedCounts[target] = value
+    }
+
     /// Count each host separately. A path edited on two hosts has two diffs to review.
     public func remoteChangeCount(for git: Published<GitWorkspace?>.Publisher) -> AnyPublisher<Int, Never> {
         git.map { $0?.root }.removeDuplicates()
-            .combineLatest($store, hosts.$list)
-            .map { [projectsURL] root, store, list in
+            .combineLatest($store, hosts.$list, $listedCounts)
+            .map { [projectsURL] root, store, list, counts in
                 guard let root, !list.hosts.isEmpty,
                       let project = HostProjectIDs.known(for: root, in: projectsURL) else { return 0 }
-                return list.hosts.reduce(0) { $0 + (store[project, $1.id].changes?.retrievableCount ?? 0) }
+                return list.hosts.reduce(0) { total, host in
+                    let record = store[project, host.id]
+                    if let listed = counts[TargetKey(project: project, host: host.id)], listed.matches(record) {
+                        return total + listed.count
+                    }
+                    return total + (record.changes?.retrievableCount ?? 0)
+                }
             }
             .removeDuplicates()
             .eraseToAnyPublisher()
@@ -281,7 +307,7 @@ public final class HostSync: ObservableObject {
 
     /// True when this device currently holds a live session to `host`.
     public func isConnected(_ host: ExecutionHostProfile) -> Bool {
-        hosts.session(host).state == .connected
+        hosts.session(host).state == .connected || hosts.hasAttachedTerminal(on: host.id)
     }
 
     /// True when the active network path is constrained (Low Data Mode).
@@ -686,6 +712,12 @@ public final class HostSync: ObservableObject {
         guard let ignored = try? await git.ignored(Set(files.keys), root) else { return }
         try? update(project, host.id) {
             $0.noteRetrieved(files.filter { !ignored.contains($0.key) }, copiedAnyway: copiedAnyway)
+        }
+        // While syncing is paused, nothing else makes the listed count out of date.
+        let target = TargetKey(project: project, host: host.id)
+        if let listed = listedCounts[target] {
+            let left = max(0, listed.count - files.keys.count { !copiedAnyway.contains($0) })
+            listedCounts[target] = ListedCount(synced: listed.synced, revision: listed.revision, count: left)
         }
         try? await ready(for: workspace, on: host, purpose: .background).connection.close()
     }

@@ -556,7 +556,7 @@ public final class RemoteChangesState: ObservableObject {
                                            isHostBusy: @escaping (UUID) -> Bool,
                                            requireConnected: Bool = true,
                                            onReady: @escaping () -> Void = {}) {
-        guard policy.enabled, !ProcessInfo.processInfo.isLowPowerModeEnabled,
+        guard !ProcessInfo.processInfo.isLowPowerModeEnabled,
               !sync.isNetworkConstrained, !isApplying else {
             prefetchTask?.cancel()
             prefetchTask = nil
@@ -572,12 +572,14 @@ public final class RemoteChangesState: ObservableObject {
         }
         let record = sync.record(root: root, host: host.id)
         let knownCount = record.changes?.retrievableCount ?? 0
-        guard knownCount <= policy.maxFiles else {
+        let key = RefreshKey(sync, root: root, host: host.id)
+        // Finished commands need a fresh file count even with content prefetch off.
+        let canPrefetch = policy.enabled && knownCount <= policy.maxFiles
+        guard canPrefetch || (key.workEnded > 0 && lastRefreshKey != key) else {
             prefetchTask?.cancel()
             prefetchTask = nil
             return
         }
-        let key = RefreshKey(sync, root: root, host: host.id)
         let hasSignal = knownCount > 0 || key.workEnded > 0
         guard hasSignal else { return }
         if lastRefreshKey == key, hasCurrentList(sync, root: root, host: host.id) {
@@ -594,7 +596,7 @@ public final class RemoteChangesState: ObservableObject {
             if policy.settleDelay > .zero {
                 try? await Task.sleep(for: policy.settleDelay)
             }
-            guard !Task.isCancelled, !isApplying, policy.enabled,
+            guard !Task.isCancelled, !isApplying,
                   !ProcessInfo.processInfo.isLowPowerModeEnabled,
                   !sync.isNetworkConstrained,
                   !isHostBusy(host.id),
@@ -755,6 +757,9 @@ public final class RemoteChangesState: ObservableObject {
         }
         self.entries = entries
         self.omitted = omitted
+        if let target, let lastRefreshKey, !isTruncated {
+            target.sync.noteListedCount(entries.count, project: target.project, key: lastRefreshKey)
+        }
     }
 
     private static func key(_ project: Identity<Workspace>, _ folder: ManagedWorktreeStatus) -> String { key(project, folder.id) }
