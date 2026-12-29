@@ -25,11 +25,15 @@ public struct RunWorktree: Codable, Equatable, Hashable, Sendable, Identifiable 
     public let label: String
     /// Set for the workspace's synced folder, which follows the client's files.
     public var sync: Sync?
+    /// Set for a worktree on a branch of its own, made from one of the client's commits.
+    public var branch: WorktreeBranch?
+    /// An emptied folder waiting for the next worktree. Nothing runs in it.
+    public var isIdle = false
     /// Runs that worked here, oldest first.
     public var uses: [WorktreeUse] = []
 
     public init(id: String, project: UUID, path: String, state: String, baseline: GitBaseline,
-                created: Date, label: String, sync: Sync? = nil) {
+                created: Date, label: String, sync: Sync? = nil, branch: WorktreeBranch? = nil, isIdle: Bool = false) {
         self.id = id
         self.project = project
         self.path = path
@@ -38,6 +42,8 @@ public struct RunWorktree: Codable, Equatable, Hashable, Sendable, Identifiable 
         self.created = created
         self.label = label
         self.sync = sync
+        self.branch = branch
+        self.isIdle = isIdle
     }
 
     public struct Sync: Codable, Equatable, Hashable, Sendable {
@@ -60,8 +66,8 @@ public enum ManagedWorktreeError: Error, LocalizedError, Equatable {
 
     public var errorDescription: String? {
         switch self {
-        case .unknown(let id): "Worktree \(id) no longer exists."
-        case .inUse(let id): "Worktree \(id) is in use. Stop its runs and close its shells first."
+        case .unknown: "That worktree no longer exists."
+        case .inUse: "Something is still running in this folder. Stop its tasks and replies and close its terminals first."
         case .needsConfirmation(let message), .refused(let message): message
         }
     }
@@ -101,7 +107,8 @@ public final class WorktreeLease: @unchecked Sendable {
     }
 }
 
-/// The managed worktrees of one project on a host: its synced folder. Ownership comes from a record naming this project and the worktree's ID,
+/// The managed worktrees of one project on a host: its synced folder, and worktrees on branches of
+/// their own with the idle folders they left. Ownership comes from a record naming this project and the worktree's ID,
 /// confirmed by Git's own list for the repository. A path or folder name alone never makes
 /// something Pre's to delete, and anything missing or unreadable means it's left alone.
 public struct ManagedWorktrees: Sendable {
@@ -110,7 +117,7 @@ public struct ManagedWorktrees: Sendable {
     public let checkout: String
     /// The folder that holds the records.
     public let container: String
-    private let git: GitRunner
+    let git: GitRunner
 
     public init(project: UUID, checkout: String, container: String, git: GitRunner) {
         self.project = project
@@ -206,7 +213,7 @@ public struct ManagedWorktrees: Sendable {
 
     /// Take a lease for a run and note the run in the record, before it starts.
     public func begin(_ run: ProcessRunID, label: String, in id: String) throws -> WorktreeLease {
-        guard let record = record(id) else { throw ManagedWorktreeError.unknown(id) }
+        guard let record = record(id), !record.isIdle else { throw ManagedWorktreeError.unknown(id) }
         guard let lease = WorktreeLease.take(on: record.state) else { throw ManagedWorktreeError.inUse(id) }
         try update(id) { record in
             var use = WorktreeUse(run: run, label: label, started: Self.now())
@@ -264,7 +271,7 @@ public struct ManagedWorktrees: Sendable {
         return false
     }
 
-    private func head(of record: RunWorktree) async -> CommitID? {
+    func head(of record: RunWorktree) async -> CommitID? {
         try? CommitID(try await git.text(["rev-parse", "--verify", "--quiet", "HEAD^{commit}"], in: record.path))
     }
 
@@ -272,6 +279,8 @@ public struct ManagedWorktrees: Sendable {
         var status = ManagedWorktreeStatus(id: record.id, path: record.path, label: record.label, created: record.created,
                                            uses: record.uses, inUse: WorktreeLease.isHeld(on: record.state))
         status.isSyncedFolder = record.sync != nil
+        status.branch = record.branch
+        status.isIdle = record.isIdle
         do {
             try await verify(record)
             if status.uses.contains(where: { $0.ended != nil }) {
@@ -279,9 +288,15 @@ public struct ManagedWorktrees: Sendable {
                 let available = Set(refs.split(separator: "\n").map(String.init))
                 status.savedResults = status.uses.map(\.run).filter { available.contains("refs/pre/results/\($0)") }
             }
-            status.headMoved = await head(of: record) != record.baseline.head
+            let head = await head(of: record)
+            status.headMoved = head != record.baseline.head
+            if let branch = record.branch {
+                status.head = head
+                status.currentBranch = await currentBranch(of: record)
+                status.newCommits = try await newCommits(in: record, on: branch)
+            }
             // Both or neither: a copy that can't be fully read is never called unchanged.
-            if let saved = try? await hasSavedState(in: record), let changed = try? await changedFiles(in: record) {
+            if let saved = try? await hasSavedState(in: record), let changed = try? await uncommittedFiles(in: record) {
                 status.hasSavedState = saved
                 status.changedFiles = changed.count
             }
@@ -359,7 +374,7 @@ public struct ManagedWorktrees: Sendable {
     }
 
     /// The record, read again once nothing else can use the worktree.
-    private func takeAlone(_ id: String) throws -> (RunWorktree, WorktreeLease) {
+    func takeAlone(_ id: String) throws -> (RunWorktree, WorktreeLease) {
         guard let found = record(id) else { throw ManagedWorktreeError.unknown(id) }
         guard let lease = WorktreeLease.take(on: found.state, exclusive: true) else { throw ManagedWorktreeError.inUse(id) }
         guard let record = record(id) else { throw ManagedWorktreeError.unknown(id) }
@@ -371,7 +386,7 @@ public struct ManagedWorktrees: Sendable {
     }
 
     /// Drop the record and what only it needed.
-    private func forget(_ record: RunWorktree) async {
+    func forget(_ record: RunWorktree) async {
         await dropResults(of: record.uses.map(\.run))
         unlink(record.state + ".json")
         unlink(record.state + ".lock")
@@ -445,7 +460,7 @@ extension ManagedWorktrees {
         defer { withExtendedLifetime(lease) {} }
         try await verify(record)
         let tree = try await GitBaselines.workingTree(at: record.path, head: await head(of: record), untracked: .all, git: git)
-        return try await GitBaselines.changeList(from: record.baseline.snapshot.value, to: tree, in: checkout, git: git)
+        return try await GitBaselines.changeList(from: await comparedWith(record), to: tree, in: checkout, git: git)
     }
 
     /// Later batches read the tree the first one captured, whatever was edited since.
@@ -456,7 +471,7 @@ extension ManagedWorktrees {
         }
         defer { withExtendedLifetime(lease) {} }
         try await verify(record)
-        var base = record.baseline.snapshot.value
+        var base = await comparedWith(record)
         let tree: String
         if let run {
             guard let approved = record.uses.first(where: { $0.run == run })?.approvedBaseline else {

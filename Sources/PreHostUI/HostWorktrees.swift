@@ -1,0 +1,277 @@
+import EditorCore
+import Foundation
+import PreCore
+import PreHostClient
+
+/// Something to agree to before a worktree or the idle folders on a host lose files.
+@MainActor
+public final class HostWorktreeQuestion: Identifiable {
+    public enum Kind: Equatable { case delete, discard, clean, removeIdle }
+
+    public let kind: Kind
+    public let host: ExecutionHostProfile
+    public let title: String
+    public let message: String
+    public let button: String
+    private var answer: ((Bool) -> Void)?
+
+    init(_ kind: Kind, host: ExecutionHostProfile, title: String, message: String, button: String, answer: @escaping (Bool) -> Void) {
+        self.kind = kind
+        self.host = host
+        self.title = title
+        self.message = message
+        self.button = button
+        self.answer = answer
+    }
+
+    /// Once: closing the question any other way declines.
+    public func finish(_ accepted: Bool) {
+        answer?(accepted)
+        answer = nil
+    }
+}
+
+/// Worktrees on a host's own branches. Each starts at this device's latest commit and never gets
+/// files as they are here.
+extension HostSync {
+    /// What New Worktree made.
+    public struct NewWorktree: Sendable {
+        public let worktree: ChosenWorktree
+        /// Uncommitted edits here that aren't in it, in words.
+        public let notice: String?
+    }
+
+    // MARK: What there is
+
+    /// The worktrees on `host` for the repository at `root`, newest first, as last listed.
+    public func worktrees(root: URL, host: UUID) -> [ManagedWorktreeStatus] {
+        (record(root: root, host: host).worktrees ?? []).filter { $0.branch != nil }
+    }
+
+    /// Whether there are idle folders on `host`.
+    public func hasIdleFolders(root: URL, host: UUID) -> Bool {
+        record(root: root, host: host).worktrees?.contains(where: \.isIdle) ?? false
+    }
+
+    public func status(of worktree: String, root: URL, host: UUID) -> ManagedWorktreeStatus? {
+        worktrees(root: root, host: host).first { $0.id == worktree }
+    }
+
+    /// Hosts to look for worktrees on.
+    public func hostsWithWorktrees(root: URL) -> [ExecutionHostProfile] {
+        hosts.list.hosts.filter { !worktrees(root: root, host: $0.id).isEmpty }
+    }
+
+    /// Read them again. A host that can't be reached keeps the last list.
+    public func refreshWorktrees(root: URL, on host: ExecutionHostProfile) async {
+        guard let project = HostProjectIDs.known(for: root, in: projectsURL), record(project, host.id).sendsCommits,
+              let connection = try? await hosts.backend.open(host, workspace: project, progress: { _ in }) else { return }
+        defer { connection.close() }
+        try? await list(project, host, over: connection)
+    }
+
+    @discardableResult
+    private func list(_ project: Identity<Workspace>, _ host: ExecutionHostProfile, over connection: HostConnection) async throws -> [ManagedWorktreeStatus] {
+        let all = try await connection.worktrees()
+        note(all, project, host)
+        return all
+    }
+
+    func note(_ all: [ManagedWorktreeStatus], _ project: Identity<Workspace>, _ host: ExecutionHostProfile) {
+        let kept = all.filter { $0.branch != nil || $0.isIdle }
+        let last = record(project, host.id).worktrees ?? []
+        guard kept != last else { return }
+        try? update(project, host.id) { $0.worktrees = kept.isEmpty ? nil : kept }
+        let gone = last.filter { old in old.branch != nil && !kept.contains { $0.id == old.id } }
+        if !gone.isEmpty { worktreesGone?(host, gone) }
+    }
+
+    // MARK: Creating and opening
+
+    /// Make a worktree on `host` at the commit checked out here, on a new branch. Asks first when nothing
+    /// of this workspace may be sent there yet. That answer covers commits only: until the synced copy is
+    /// approved too, saves and syncs send nothing. `hasUnsavedEdits` is about open files.
+    public func createWorktree(for workspace: URL, on host: ExecutionHostProfile, hasUnsavedEdits: Bool) async throws -> NewWorktree {
+        lastAnswer = .now
+        return try await inTurn { [self] in
+            defer { activity[host.id] = nil }
+            activity[host.id] = "Reading commits…"
+            let preview = try await git.commitPreview(workspace)
+            let project = try HostProjectIDs.identity(for: preview.root, in: projectsURL)
+            if !record(project, host.id).sendsCommits {
+                let (folder, _) = try await place(.approveCommits(preview), root: preview.root, project, host, task: nil)
+                try update(project, host.id) { $0.commitsFolder = folder }
+            }
+            let agreed = record(project, host.id)
+            activity[host.id] = "Creating a worktree on \(host.name)…"
+            let connection = try await hosts.backend.open(host, workspace: project) { _ in }
+            defer { connection.close() }
+            do {
+                _ = try await connection.send(commit: preview.head, folder: agreed.folder ?? agreed.commitsFolder ?? "") { [git] haves in
+                    try await git.commitBundle(preview.head, haves, preview.root)
+                }
+            } catch HostConnectionError.failure(.folderUnavailable(let message)) {
+                // Something else took the place since. Creating again asks for another.
+                if !agreed.approved { try? update(project, host.id) { $0.commitsFolder = nil } }
+                throw HostConnectionError.failure(.folderUnavailable(message: message))
+            }
+            let made = try await connection.createWorktree(host: host.id, at: preview.head,
+                                                           names: HostWorktreeNames.candidates(avoiding: preview.branches), baseBranch: preview.branch)
+            try await list(project, host, over: connection)
+            let edits = preview.hasUncommittedEdits || hasUnsavedEdits
+            return NewWorktree(worktree: ChosenWorktree(id: Self.id(made.worktree), branch: made.branch.name),
+                               notice: edits ? "“\(made.branch.name)” starts from the latest commit on \(preview.branch). Your uncommitted edits stay on this device." : nil)
+        }
+    }
+
+    /// New Worktree in the location menu. `choose` gets what was made; then this says what stayed behind.
+    public func newWorktree(for workspace: URL, on host: ExecutionHostProfile, hasUnsavedEdits: Bool, choose: (ChosenWorktree) -> Void) async {
+        do {
+            let made = try await createWorktree(for: workspace, on: host, hasUnsavedEdits: hasUnsavedEdits)
+            choose(made.worktree)
+            if let notice = made.notice { await tell("Uncommitted Edits Left Out", notice) }
+        } catch {
+            if !Self.isDeclined(error) { await tell("Couldn’t Create a Worktree on \(host.name)", error.localizedDescription) }
+        }
+    }
+
+    /// The worktree this workspace's runs used is gone, so they go to the synced copy now.
+    public func tellSwitched(from worktree: ChosenWorktree, on host: String) {
+        Task {
+            await tell("Now Running on \(host)", "The worktree “\(worktree.branch)” was deleted. New tasks, terminals and chats use the synced copy on \(host).")
+        }
+    }
+
+    private func tell(_ title: String, _ message: String) async {
+        await afterAnswer()
+        worktreeNotice = (title, message)
+    }
+
+    /// The sheet, alert or menu this came from may still be closing, and an alert shown then is lost.
+    private func afterAnswer() async {
+        let wait = .milliseconds(600) - (ContinuousClock.now - lastAnswer)
+        if wait > .zero { try? await Task.sleep(for: wait) }
+    }
+
+    static func id(_ worktree: Worktree) -> String { worktree.id.value.uuidString.lowercased() }
+
+    /// The worktree as it is, ready for a run.
+    func open(_ worktree: ChosenWorktree, for workspace: URL, on host: ExecutionHostProfile, isWanted: () -> Bool) async throws -> Ready {
+        let root = try await git.repositoryRoot(workspace)
+        let project = try HostProjectIDs.identity(for: root, in: projectsURL)
+        let connection = try await hosts.backend.open(host, workspace: project) { _ in }
+        do {
+            let all = try await connection.worktrees()
+            note(all, project, host)
+            guard isWanted() else { throw CancellationError() }
+            guard let status = all.first(where: { $0.id == worktree.id }), status.branch != nil, let id = UUID(uuidString: status.id) else {
+                throw GitSnapshot.Failure.refused(Self.isGone(worktree, on: host.name))
+            }
+            if let problem = status.problem { throw GitSnapshot.Failure.refused(problem) }
+            return Ready(connection: connection, worktree: Worktree(id: Identity(id), workspace: project, host: Identity(host.id)), path: status.path,
+                         baseline: nil, root: root, hostFiles: [], notice: nil)
+        } catch {
+            connection.close()
+            throw error
+        }
+    }
+
+    /// Why nothing can start in `place`, as far as its host said last: its worktree was deleted.
+    public func worktreeProblem(_ place: RunDestinationPreference, root: URL) -> String? {
+        guard let worktree = place.worktree, let host = place.host.hostID, HostProjectIDs.known(for: root, in: projectsURL) != nil,
+              status(of: worktree.id, root: root, host: host) == nil else { return nil }
+        return Self.isGone(worktree, on: place.host.displayName)
+    }
+
+    /// Why a chat or run can't go on in a worktree that was deleted.
+    public static func isGone(_ worktree: ChosenWorktree, on host: String) -> String {
+        "The worktree “\(worktree.branch)” was deleted from \(host), so this can’t continue there. Start a new one in another place."
+    }
+
+    // MARK: Changing
+
+    private func change(_ worktree: String?, root: URL, on host: ExecutionHostProfile, _ doing: String,
+                        _ body: (HostConnection) async throws -> Void) async throws {
+        activity[host.id] = doing
+        defer { activity[host.id] = nil }
+        let project = try HostProjectIDs.identity(for: root, in: projectsURL)
+        let connection = try await hosts.backend.open(host, workspace: project) { _ in }
+        defer { connection.close() }
+        do { try await body(connection) } catch {
+            _ = try? await list(project, host, over: connection)
+            if case HostConnectionError.failure(.folderHeld) = error {
+                throw GitSnapshot.Failure.refused("An agent is editing files in this worktree. Try again when it’s done.")
+            }
+            throw error
+        }
+        _ = try? await list(project, host, over: connection)
+    }
+
+    /// Commit what was shown at `revision`, on the host with this device's name and email.
+    public func commit(_ worktree: String, revision: CommitID, message: String, root: URL, on host: ExecutionHostProfile) async throws {
+        let author = try await git.identity(root)
+        try await change(worktree, root: root, on: host, "Committing on \(host.name)…") {
+            try await $0.commitWorktree(worktree, revision: revision, message: message, author: author)
+        }
+    }
+
+    private func ask(_ kind: HostWorktreeQuestion.Kind, host: ExecutionHostProfile, title: String, message: String, button: String) async -> Bool {
+        await afterAnswer()
+        let accepted = await withCheckedContinuation { continuation in
+            worktreeQuestion = HostWorktreeQuestion(kind, host: host, title: title, message: message, button: button) { continuation.resume(returning: $0) }
+        }
+        lastAnswer = .now
+        worktreeQuestion = nil
+        return accepted
+    }
+
+    /// Delete Worktree. The host refuses while anything runs there, and says what would be lost, which is then
+    /// asked about. True once it's gone.
+    public func deleteWorktree(_ worktree: ManagedWorktreeStatus, root: URL, on host: ExecutionHostProfile) async -> Bool {
+        lastAnswer = .now
+        let branch = worktree.branch?.name ?? worktree.label
+        guard await ask(.delete, host: host, title: "Delete “\(branch)” from \(host.name)?",
+                        message: "The worktree and its branch are deleted there. Chats that ran in it stay readable but can’t continue.",
+                        button: "Delete Worktree") else { return false }
+        func delete(discarding: Bool) async throws {
+            try await change(worktree.id, root: root, on: host, "Deleting “\(branch)”…") { try await $0.removeWorktree(worktree.id, discardingChanges: discarding) }
+        }
+        do {
+            do { try await delete(discarding: false) } catch HostConnectionError.failure(.worktreeHasWork(let work)) {
+                guard await ask(.discard, host: host, title: "Discard Work in “\(branch)”?", message: work, button: "Delete and Discard") else { return false }
+                try await delete(discarding: true)
+            }
+            return true
+        } catch {
+            await afterAnswer()
+            worktreeProblem = error.localizedDescription
+            // Someone else may have deleted it.
+            return self.status(of: worktree.id, root: root, host: host.id) == nil
+        }
+    }
+
+    public func cleanWorktree(_ worktree: ManagedWorktreeStatus, root: URL, on host: ExecutionHostProfile) async {
+        lastAnswer = .now
+        let branch = worktree.branch?.name ?? worktree.label
+        guard await ask(.clean, host: host, title: "Clean “\(branch)”?",
+                        message: "Files Git ignores there, such as build output, dependencies and .env files, are deleted. Changes, commits and Pre’s own files stay.",
+                        button: "Clean Folder") else { return }
+        do { try await change(worktree.id, root: root, on: host, "Cleaning “\(branch)”…") { try await $0.cleanWorktree(worktree.id) } }
+        catch {
+            await afterAnswer()
+            worktreeProblem = error.localizedDescription
+        }
+    }
+
+    public func removeIdleFolders(root: URL, on host: ExecutionHostProfile) async {
+        lastAnswer = .now
+        guard await ask(.removeIdle, host: host, title: "Remove Idle Folders on \(host.name)?",
+                        message: "Folders of deleted worktrees, kept with their build caches for new ones, are deleted.",
+                        button: "Remove Idle Folders") else { return }
+        do { try await change(nil, root: root, on: host, "Removing idle folders…") { try await $0.removeIdleFolders() } }
+        catch {
+            await afterAnswer()
+            worktreeProblem = error.localizedDescription
+        }
+    }
+}

@@ -316,14 +316,14 @@ private struct SidebarEntryRow: View {
                         if run.isRunning {
                             Button("Stop", systemImage: "stop.fill") { model.stopTask(entry.id) }
                         } else {
-                            Button(run.host.title("Rerun"), systemImage: "arrow.clockwise") { model.rerunTask(entry.id) }
+                            Button(run.place.title("Rerun"), systemImage: "arrow.clockwise") { model.rerunTask(entry.id) }
                                 .disabled(model.startingRemoteReruns.contains(entry.id))
                         }
                         if run.problemCount > 0 {
                             Button("Show Problems", systemImage: "exclamationmark.triangle") { model.showProblems() }
                         }
                     } else if let task = configuredTask {
-                        Button(model.taskHost?.title("Run") ?? "Run", systemImage: "play.fill") { model.runTask(task) }
+                        Button(model.taskPlace?.title("Run") ?? "Run", systemImage: "play.fill") { model.runTask(task) }
                     }
                     if let task = configuredTask, task.source == .workspace, let root = model.workspace?.root {
                         let tasksURL = TasksFile.workspaceURL(mainFolder: root)
@@ -359,7 +359,7 @@ private struct SidebarEntryRow: View {
                 let remotePath = remote.terminal?.directory ?? remote.record.path
                 let newTitle = remote.record.place == .hostFolder
                     ? "New Terminal Here"
-                    : "New Terminal on \(remote.record.hostName)"
+                    : "New Terminal on \(remote.record.placeTitle)"
                 Button(newTitle, systemImage: "terminal") {
                     model.newHostTerminal(like: remote.record, remotePath: remotePath)
                 }
@@ -434,7 +434,7 @@ private struct SidebarEntryRow: View {
         if entry.kind == .build, SmartEntry.isConfiguredTaskID(entry.id) {
             let run = model.taskRuns.run(entry.id)
             let isRunning = run?.isRunning == true
-            let host = run?.host ?? model.taskHost
+            let place = run?.place ?? model.taskPlace
             Button { model.stopOrRunConfiguredTask(entry.id) } label: {
                 Image(systemName: isRunning ? "stop.fill" : "play.fill")
                     .font(.system(size: 13, weight: .semibold))
@@ -445,7 +445,7 @@ private struct SidebarEntryRow: View {
             }
             .buttonStyle(.borderless)
             .disabled(model.startingRemoteReruns.contains(entry.id))
-            .accessibilityLabel(isRunning ? "Stop \(entry.title)" : host?.title("Run \(entry.title)") ?? "Run \(entry.title)")
+            .accessibilityLabel(isRunning ? "Stop \(entry.title)" : place?.title("Run \(entry.title)") ?? "Run \(entry.title)")
         } else if case .git? = decorated.badge, let url = entry.url, let diff = model.gitDiffEntry(for: url) {
             Button { model.open(diff) } label: {
                 Color.clear

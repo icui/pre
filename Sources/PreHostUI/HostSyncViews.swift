@@ -59,6 +59,27 @@ private struct HostSyncReviewPresenter: ViewModifier {
                         Button("OK") {}
                     } message: { Text(sync.moveProblem ?? "") }
             }
+            .background {
+                Color.clear
+                    .alert(sync.worktreeQuestion?.title ?? "", isPresented: Binding(get: { sync.worktreeQuestion != nil }, set: { if !$0 { sync.worktreeQuestion?.finish(false) } }),
+                           presenting: sync.worktreeQuestion) { question in
+                        Button(question.button, role: .destructive) { question.finish(true) }
+                        Button("Cancel", role: .cancel) { question.finish(false) }.keyboardShortcut(.defaultAction)
+                    } message: { Text($0.message) }
+            }
+            .background {
+                Color.clear
+                    .alert("Couldn’t Change the Worktree", isPresented: Binding(get: { sync.worktreeProblem != nil }, set: { if !$0 { sync.worktreeProblem = nil } })) {
+                        Button("OK") {}
+                    } message: { Text(sync.worktreeProblem ?? "") }
+            }
+            .background {
+                Color.clear
+                    .alert(sync.worktreeNotice?.title ?? "", isPresented: Binding(get: { sync.worktreeNotice != nil }, set: { if !$0 { sync.worktreeNotice = nil } }),
+                           presenting: sync.worktreeNotice) { _ in
+                        Button("OK") {}
+                    } message: { Text($0.message) }
+            }
     }
 }
 
@@ -108,6 +129,7 @@ struct HostSyncReviewSheet: View {
         switch review.kind {
         case .initialize(let folder): "\(folder.lastPathComponent) Isn’t a Git Repository"
         case .approve(let preview, _): "Keep \(preview.root.lastPathComponent) Synced to \(review.host)?"
+        case .approveCommits(let preview): "Send \(preview.root.lastPathComponent)’s Commits to \(review.host)?"
         case .files: "New Files Not Sent to \(review.host)"
         case .hostChanges: "Files Changed on \(review.host)"
         case .move: "Move the Synced Copy on \(review.host)"
@@ -123,6 +145,7 @@ struct HostSyncReviewSheet: View {
         switch review.kind {
         case .initialize: "Initialize Git"
         case .approve: "Sync"
+        case .approveCommits: "Create Worktree"
         case .files where review.isChat: review.selected.isEmpty ? "Skip and Send" : "Sync Selected and Send"
         case .files where review.task != nil: review.selected.isEmpty ? "Skip and Run" : "Send Selected and Run"
         case .files: "Allow Selected"
@@ -139,6 +162,7 @@ struct HostSyncReviewSheet: View {
     private var canContinue: Bool {
         if case .files = review.kind, review.task == nil { return !review.selected.isEmpty }
         if case .approve = review.kind { return review.chosenFolder != nil }
+        if case .approveCommits = review.kind { return review.chosenFolder != nil }
         if case .move(let path, let typed) = review.kind { return review.chosenFolder.map { $0 != path && $0 != typed } ?? false }
         return true
     }
@@ -148,6 +172,7 @@ struct HostSyncReviewSheet: View {
         case .initialize:
             text("Hosts get Git copies of a project, never folders. Initialize Git here to continue. Nothing is committed.")
         case .approve(let preview, let summary): approval(preview, summary)
+        case .approveCommits(let preview): commitsApproval(preview)
         case .move(let path, _): move(from: path)
         case .files(let files):
             text(review.task.map { "“\($0)” won’t see these files unless you allow them. Selected files keep syncing as they change. You can allow skipped files later under Synced Copy on \(review.host) in the location button’s menu." }
@@ -189,6 +214,17 @@ struct HostSyncReviewSheet: View {
         if !preview.untracked.isEmpty {
             text("Choose untracked files to sync now and as they change.")
             FilePicks(review: review, files: preview.untracked)
+        }
+    }
+
+    @ViewBuilder private func commitsApproval(_ preview: GitTransfer.CommitPreview) -> some View {
+        text("A worktree is a separate folder on \(review.host) with its own branch, starting from your latest commit on \(preview.branch). Uncommitted edits stay on this device, and later saves aren’t sent to it.")
+        folderChoice
+        text("Worktrees go beside this folder. The folder itself is for a synced copy of your files, which isn’t made until you use one and agree to it.")
+        text("Sends \(preview.commits == 1 ? "1 commit" : "\(preview.commits) commits")\(preview.unpushed > 0 && preview.hasRemotes ? ", \(preview.unpushed) not pushed" : ""), and new commits when you create more worktrees.")
+        ForEach(GitTransfer.Summary(commits: preview.commits, unpushed: preview.unpushed, hasRemotes: preview.hasRemotes, changedFiles: 0, externalLinks: [])
+            .warnings(isOnlyPartOf: preview.isOnlyPartOfRepository ? preview.workspace.lastPathComponent : nil), id: \.self) { warning in
+            Label(warning, systemImage: "exclamationmark.triangle").foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
         }
     }
 

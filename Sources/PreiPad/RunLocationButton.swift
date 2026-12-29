@@ -11,8 +11,10 @@ struct IPadRunLocationMenu: View {
 
     var body: some View {
         if let root = model.workspace?.root, let sync = model.hostSync {
-            RunLocationMenu(hosts: hosts, sync: sync, root: root, chosen: model.runHost, isHeaded: isHeaded, actions: .init(
-                choose: { if let host = $0 { model.chooseRunHost(host.id) } },
+            RunLocationMenu(hosts: hosts, sync: sync, root: root, chosen: model.runHost, worktree: model.runWorktree,
+                            worktreeProblem: GitTransfer.worktreeProblem(model.git?.status), isHeaded: isHeaded, actions: .init(
+                choose: { if let host = $0 { model.chooseRunHost(host.id, worktree: $1) } },
+                newWorktree: { model.newHostWorktree(on: $0) },
                 syncNow: { model.syncNow(on: $0, showingChanges: $1) },
                 reviewFiles: { model.reviewFilesNotSent(to: $0) },
                 addHost: { model.addRunHost() },
@@ -30,7 +32,7 @@ struct RunLocationButton: View {
 
     var body: some View {
         if let root = model.workspace?.root, let sync = model.hostSync {
-            RunLocationControl(sync: sync, root: root, name: model.runHost?.name, showsName: showsName) { IPadRunLocationMenu() }
+            RunLocationControl(sync: sync, root: root, name: model.runPlace?.title, isWorktree: model.runWorktree != nil, showsName: showsName) { IPadRunLocationMenu() }
         }
     }
 }

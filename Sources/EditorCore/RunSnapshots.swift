@@ -197,6 +197,12 @@ public struct RunFileChange: Identifiable, Equatable, Codable, Sendable {
 /// review state is separate from whether a run is going: a stopped or failed run keeps its
 /// changes until the person marks them reviewed. Saved with the chat (step 20e).
 public struct RunReview: Identifiable, Equatable, Codable, Sendable {
+    /// What to do when a host couldn't say what a turn changed.
+    public static func unavailable(on host: String, worktree: ChosenWorktree?) -> String {
+        "Pre couldn’t get this turn’s changes from \(host). " + (worktree.map { "Changes shows what’s in the worktree \($0.branch)." }
+            ?? "Retrieve Changes shows what’s in the synced copy.")
+    }
+
     public let id: UUID
     /// The transcript message the run ended after; the review card shows below it.
     public let afterMessageID: UUID?

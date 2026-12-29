@@ -7,11 +7,14 @@ public struct HostChatTarget {
     public let host: ExecutionHostProfile
     public let profile: String?
     public let executable: String?
+    /// The worktree it runs in, or nil for the synced copy.
+    public let worktree: ChosenWorktree?
 
-    public init(host: ExecutionHostProfile, profile: String?, executable: String?) {
+    public init(host: ExecutionHostProfile, profile: String?, executable: String?, worktree: ChosenWorktree?) {
         self.host = host
         self.profile = profile
         self.executable = executable
+        self.worktree = worktree
     }
 }
 
@@ -26,6 +29,8 @@ public final class HostSkillStore: ObservableObject {
         let hostID: UUID
         let profile: String?
         let provider: ChatProvider
+        /// A branch may have skills of its own.
+        let worktree: String?
     }
 
     struct Listed {
@@ -42,7 +47,7 @@ public final class HostSkillStore: ObservableObject {
     func catalog(_ catalog: SkillCatalog, folder: URL, target: HostChatTarget) -> SkillCatalog {
         var catalog = catalog
         for provider in [ChatProvider.claude, .codex] {
-            let key = Key(folder: folder, hostID: target.host.id, profile: target.profile, provider: provider)
+            let key = Key(folder: folder, hostID: target.host.id, profile: target.profile, provider: provider, worktree: target.worktree?.id)
             catalog.setNativeSkills(lists[key]?.skills ?? [], for: provider)
         }
         return catalog
@@ -61,7 +66,7 @@ public final class HostSkillStore: ObservableObject {
         loading.insert(key)
         defer { loading.remove(key) }
         guard let connection = try? await open(),
-              let found = try? await connection.agentSkills(for: provider, executable: executable, profile: key.profile) else { return nil }
+              let found = try? await connection.agentSkills(for: provider, executable: executable, profile: key.profile, in: key.worktree) else { return nil }
         let skills = found.map { $0.agentSkill(for: key.provider) }
         lists[key] = Listed(skills: skills, loaded: Date(), hasProject: hasProject)
         return skills
@@ -110,14 +115,14 @@ public extension RemoteChatCoordinator {
     /// first sync, or a skill being looked up.
     func hostSkillsKey(_ session: ChatSession, isChoosing: Bool) -> String {
         guard let target = hostChatTarget(session) else { return "" }
-        return [target.host.id.uuidString, target.profile ?? "", session.provider.rawValue, session.place?.folder ?? "", "\(isChoosing)"]
+        return [target.host.id.uuidString, target.worktree?.id ?? "", target.profile ?? "", session.provider.rawValue, session.place?.folder ?? "", "\(isChoosing)"]
             .joined(separator: "|")
     }
 
     /// Asks the chat's host for its CLI's skills, unless it said recently.
     func refreshHostSkills(for session: ChatSession, isChoosing: Bool) {
         guard let (key, target) = hostSkills(session), let hosts = chatHosts else { return }
-        let store = HostSkillStore.shared, hasProject = session.place?.folder != nil
+        let store = HostSkillStore.shared, hasProject = session.place?.folder != nil || target.worktree != nil
         guard store.isStale(key, maxAge: isChoosing ? 30 : 300, needsProject: hasProject) else { return }
         let project = chatRoot.flatMap { try? HostProjectIDs.identity(for: $0) } ?? hosts.list.device
         // Not tied to the view that asked: closing it shouldn't drop the answer.
@@ -141,6 +146,6 @@ public extension RemoteChatCoordinator {
         // Antigravity can't list its own, so its chats offer only Pre's skills.
         guard anyProvider || [.claude, .codex].contains(session.provider),
               let target = hostChatTarget(session), let folder = chatWorkspace else { return nil }
-        return (HostSkillStore.Key(folder: folder, hostID: target.host.id, profile: target.profile, provider: session.provider), target)
+        return (HostSkillStore.Key(folder: folder, hostID: target.host.id, profile: target.profile, provider: session.provider, worktree: target.worktree?.id), target)
     }
 }

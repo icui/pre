@@ -9,7 +9,7 @@ import PreExecution
 final class HostChats {
     /// A turn that may edit without asking holds updates to its folder until it ends.
     private struct Running {
-        let workspace: Identity<Workspace>
+        let worktree: Identity<Worktree>
         let provider: AgentProvider
         let executable: String
         let account: AgentAccountBinding
@@ -58,8 +58,8 @@ final class HostChats {
         try? FileManager.default.removeItem(atPath: home + "/.pre/server/chat-images")
     }
 
-    func isEditing(_ workspace: Identity<Workspace>) -> Bool {
-        running.values.contains { $0.editing && $0.workspace == workspace }
+    func isEditing(_ worktree: Identity<Worktree>) -> Bool {
+        running.values.contains { $0.editing && $0.worktree == worktree }
     }
 
     // MARK: Model catalogs
@@ -342,11 +342,12 @@ final class HostChats {
         return Prepared(stream: stream, control: control, connection: connection, images: folder, turn: turn)
     }
 
-    /// The process for this folder, account and command line, made the first time.
+    /// The process for this worktree, account and command line, made the first time. Another worktree may
+    /// use the same folder later.
     private func process<Connection: AgentProcessConnection>(_ spec: AgentLaunchSpec, _ worktree: Worktree, _ path: String,
                                                              make: () -> Connection) -> Connection {
         let environment = spec.environment.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }
-        let key = ([path, spec.provider.rawValue, spec.executable] + spec.arguments + ["\0"] + environment).joined(separator: "\0")
+        let key = ([worktree.id.value.uuidString, path, spec.provider.rawValue, spec.executable] + spec.arguments + ["\0"] + environment).joined(separator: "\0")
         if let found = processes[key]?.connection as? Connection { return found }
         let made = make()
         processes[key] = Process(worktree: worktree.id, workspace: worktree.workspace, connection: made)
@@ -374,7 +375,7 @@ final class HostChats {
     func start(_ id: ProcessRunID, _ prepared: Prepared, in worktree: Worktree, account: AgentAccountBinding,
                emit: @escaping @MainActor @Sendable (AgentEvent) -> Void, approvals: @escaping @MainActor @Sendable ([RunApproval]) -> Void,
                finish: @escaping @MainActor @Sendable (ProcessOutcome) -> Void) -> ExecutionService.Stop {
-        running[id] = Running(workspace: worktree.workspace, provider: prepared.turn.provider,
+        running[id] = Running(worktree: worktree.id, provider: prepared.turn.provider,
                               executable: prepared.turn.executable, account: account, control: prepared.control,
                               connection: ObjectIdentifier(prepared.connection), editing: prepared.turn.message.permission.writesWithoutAsking,
                               images: prepared.images)

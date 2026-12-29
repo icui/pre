@@ -17,6 +17,56 @@ public struct WorktreeUse: Codable, Equatable, Hashable, Sendable {
     }
 }
 
+/// The branch a worktree was made with, and where it began.
+public struct WorktreeBranch: Codable, Equatable, Hashable, Sendable {
+    public let name: String
+    /// The client's commit it started from, and the branch that was checked out there.
+    public let base: CommitID
+    public let baseBranch: String
+
+    public init(name: String, base: CommitID, baseBranch: String) {
+        self.name = name
+        self.base = base
+        self.baseBranch = baseBranch
+    }
+}
+
+/// A worktree on a host that runs go to, by the branch it was made with.
+public struct ChosenWorktree: Codable, Hashable, Sendable {
+    /// The host's record, new for every worktree.
+    public let id: String
+    public let branch: String
+
+    public init(id: String, branch: String) {
+        self.id = id
+        self.branch = branch
+    }
+}
+
+/// A worktree made for a branch, ready for runs.
+public struct HostWorktree: Codable, Equatable, Sendable {
+    public let worktree: Worktree
+    public let path: String
+    public let branch: WorktreeBranch
+
+    public init(worktree: Worktree, path: String, branch: WorktreeBranch) {
+        self.worktree = worktree
+        self.path = path
+        self.branch = branch
+    }
+}
+
+/// Who a commit made on a host is by.
+public struct GitIdentity: Codable, Equatable, Sendable {
+    public let name: String
+    public let email: String
+
+    public init(name: String, email: String) {
+        self.name = name
+        self.email = email
+    }
+}
+
 /// A host's managed worktree as the host sees it now.
 public struct ManagedWorktreeStatus: Codable, Equatable, Sendable, Identifiable {
     public let id: String
@@ -27,7 +77,8 @@ public struct ManagedWorktreeStatus: Codable, Equatable, Sendable, Identifiable 
     public var uses: [WorktreeUse]
     /// A run or a shell holds a lease on it.
     public var inUse: Bool
-    /// Files that differ from the approved baseline, or nil when they couldn't be read.
+    /// Files that differ from the approved baseline (from the last commit there, for a worktree on
+    /// its own branch), or nil when they couldn't be read.
     public var changedFiles: Int?
     /// Chats, tasks or settings someone saved in its `.pre/`.
     public var hasSavedState = false
@@ -35,6 +86,15 @@ public struct ManagedWorktreeStatus: Codable, Equatable, Sendable, Identifiable 
     public var headMoved: Bool
     /// The workspace's synced folder, which follows the client's files.
     public var isSyncedFolder = false
+    /// The branch it was made with, or nil for the synced folder and idle folders.
+    public var branch: WorktreeBranch?
+    /// The branch checked out in it now, or nil when HEAD is detached. Only read with `branch`.
+    public var currentBranch: String?
+    public var head: CommitID?
+    /// Commits made there since the branch began.
+    public var newCommits = 0
+    /// An emptied folder kept for the next worktree.
+    public var isIdle = false
     /// Why Pre can't vouch that it owns this copy. It is then never changed or removed.
     public var problem: String?
 
@@ -51,6 +111,9 @@ public struct ManagedWorktreeStatus: Codable, Equatable, Sendable, Identifiable 
         self.headMoved = headMoved
         self.problem = problem
     }
+
+    /// Someone checked out something else in it. Commits and deleting wait until that's settled.
+    public var isOnOtherBranch: Bool { branch != nil && problem == nil && currentBranch != branch?.name }
 
     /// Nothing in it would be missed: no changes, nobody using it.
     public var isDisposable: Bool {
@@ -69,7 +132,10 @@ public struct ManagedWorktreeStatus: Codable, Equatable, Sendable, Identifiable 
         case let count?: parts.append("\(count) changed files")
         }
         if hasSavedState { parts.append("Saved chats or settings") }
-        if headMoved { parts.append("HEAD moved") }
+        if branch != nil {
+            if newCommits > 0 { parts.append(newCommits == 1 ? "1 new commit" : "\(newCommits) new commits") }
+            if isOnOtherBranch { parts.append(currentBranch.map { "Now on \($0)" } ?? "On no branch") }
+        } else if headMoved { parts.append("HEAD moved") }
         return parts.joined(separator: " · ")
     }
 }

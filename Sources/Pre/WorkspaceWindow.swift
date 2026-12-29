@@ -312,6 +312,7 @@ final class WorkspaceWindowModel: ObservableObject {
         plan.host = self
         plan.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }.store(in: &subscriptions)
         $chats.map(PlanStepChat.linked).removeDuplicates().sink { [plan] in plan.stepChats = $0 }.store(in: &subscriptions)
+        hostSync.worktreesGone = { [weak self] in self?.leaveWorktrees($1, on: $0) }
         hostSync.remoteChangeCount(for: $git).assign(to: &$remoteChangeCount)
         remoteChangesState.$isCommitting.removeDuplicates().assign(to: &$isCommittingRemoteChanges)
         hostSync.remoteActivity(for: $git).sink { [weak self] _ in

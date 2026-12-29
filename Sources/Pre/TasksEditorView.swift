@@ -975,7 +975,7 @@ struct TasksEditorView: View {
                 Button {
                     window.runTask(task)
                 } label: {
-                    Label(window.runDestinationPreference.host.title("Run"), systemImage: "play.fill")
+                    Label(window.runDestinationPreference.title("Run"), systemImage: "play.fill")
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
@@ -994,7 +994,7 @@ struct TasksEditorView: View {
                         window.runTask(def)
                     }
                 } label: {
-                    Label(window.runDestinationPreference.host.title("Run"), systemImage: "play.fill")
+                    Label(window.runDestinationPreference.title("Run"), systemImage: "play.fill")
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)

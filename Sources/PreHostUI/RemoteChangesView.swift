@@ -9,10 +9,10 @@ import SwiftUI
 public struct HostWorkingChanges<Content: View>: View {
     private let sync: HostSync?
     private let context: RemoteChangesContext
-    private let content: (GitRemoteChangesInfo?, RemoteChangesSection?) -> Content
+    private let content: (GitRemoteChangesInfo?, HostChangesSections?) -> Content
 
     public init(sync: HostSync?, context: RemoteChangesContext,
-                @ViewBuilder content: @escaping (GitRemoteChangesInfo?, RemoteChangesSection?) -> Content) {
+                @ViewBuilder content: @escaping (GitRemoteChangesInfo?, HostChangesSections?) -> Content) {
         self.sync = sync
         self.context = context
         self.content = content
@@ -30,7 +30,7 @@ public struct HostWorkingChanges<Content: View>: View {
         @ObservedObject var sync: HostSync
         let context: RemoteChangesContext
         @ObservedObject var state: RemoteChangesState
-        let content: (GitRemoteChangesInfo?, RemoteChangesSection?) -> Content
+        let content: (GitRemoteChangesInfo?, HostChangesSections?) -> Content
 
         private func activeHost(in hosts: [ExecutionHostProfile]) -> ExecutionHostProfile {
             RemoteChangesState.activeHost(in: hosts, chosenHost: context.chosenHost, pickedHost: state.pickedHost, sync: sync, root: context.root)
@@ -38,8 +38,10 @@ public struct HostWorkingChanges<Content: View>: View {
 
         var body: some View {
             let hosts = sync.hostsWithSyncedFolder(root: context.root)
+            let worktrees = HostWorktreeSections(sync: sync, context: context, state: state.worktrees)
+            Group {
             if hosts.isEmpty {
-                content(nil, nil)
+                content(nil, HostChangesSections(remote: nil, worktrees: worktrees))
             } else {
                 let host = activeHost(in: hosts)
                 let refreshKey = RemoteChangesState.RefreshKey(sync, root: context.root, host: host.id)
@@ -68,7 +70,7 @@ public struct HostWorkingChanges<Content: View>: View {
                     sync: sync, context: context, state: state, host: host, hosts: hosts,
                     refreshKey: refreshKey, pickedHost: $state.pickedHost, openRetrieve: openRetrieve
                 )
-                content(info, section)
+                content(info, HostChangesSections(remote: section, worktrees: worktrees))
                     .task(id: refreshKey) {
                         await state.refresh(
                             sync, root: context.root, host: host, drafts: context.drafts,
@@ -82,6 +84,8 @@ public struct HostWorkingChanges<Content: View>: View {
                     }
                     .modifier(ApplyLocallyQuestion(state: state, context: context, hostName: host.name))
             }
+            }
+            .task(id: context.root) { await sync.refreshAllWorktrees(root: context.root) }
         }
     }
 }
@@ -211,6 +215,8 @@ public final class RemoteChangesState: ObservableObject {
     /// Host manually picked in the Remote Changes header, shared so background prefetch respects it.
     @Published var pickedHost: UUID?
     @Published private(set) var contentRevision = 0
+    /// What worktrees on their own branches changed, apart from the synced folder.
+    public let worktrees = HostWorktreeChanges()
     @Published private(set) var list: HostChangeList?
     /// Files with something left to retrieve, and those that can't be.
     @Published private(set) var entries: [HostChangeList.Entry] = []
@@ -257,6 +263,7 @@ public final class RemoteChangesState: ObservableObject {
     }
 
     public func cachedChange(for ref: SmartEntry.RemoteDiff) -> RunFileChange? {
+        if let worktree = ref.worktree { return worktrees.change(ref.path, in: worktree) }
         guard target?.host.id == ref.host else { return nil }
         return items[ref.path]?.change
     }
@@ -307,6 +314,13 @@ public final class RemoteChangesState: ObservableObject {
         public let request = UUID()
     }
 
+    /// Go to a line of a file in a worktree or outside, reading it again.
+    public func showFile(_ ref: SmartEntry.RemoteDiff, line: Int? = nil, root: URL) {
+        guard ref.worktree != nil else { return showFile(ref.path, on: ref.host, line: line) }
+        reads[key(ref, root)] = nil
+        shownFiles[ref.entry.id] = ShownFile(host: ref.host, line: line)
+    }
+
     /// The list is read again for it: a chat that is still running may have edited the file since.
     public func showFile(_ path: String, on host: UUID, line: Int? = nil) {
         lastRefreshKey = nil
@@ -333,6 +347,11 @@ public final class RemoteChangesState: ObservableObject {
         let root: URL
         let host: UUID
         let path: String
+        var worktree: String?
+    }
+
+    private func key(_ ref: SmartEntry.RemoteDiff, _ root: URL) -> FileKey {
+        FileKey(root: root, host: ref.host, path: ref.path, worktree: ref.worktree)
     }
 
     /// The files read last. In memory only.
@@ -340,16 +359,16 @@ public final class RemoteChangesState: ObservableObject {
     private var readOrder: [FileKey] = []
     private static let readsKept = 10
 
-    func fileRead(_ ref: SmartEntry.RemoteDiff, root: URL) -> FileRead? { reads[FileKey(root: root, host: ref.host, path: ref.path)] }
+    func fileRead(_ ref: SmartEntry.RemoteDiff, root: URL) -> FileRead? { reads[key(ref, root)] }
     /// The text of a file opened by itself, for a chat's context.
     public func readText(of ref: SmartEntry.RemoteDiff, root: URL) -> String? { fileRead(ref, root: root)?.text }
     /// Where a binary file opened by itself was downloaded, if it's still kept.
     public func readCopy(of ref: SmartEntry.RemoteDiff, root: URL) -> URL? { fileRead(ref, root: root)?.copy?.url }
-    func forgetRead(_ ref: SmartEntry.RemoteDiff, root: URL) { reads[FileKey(root: root, host: ref.host, path: ref.path)] = nil }
+    func forgetRead(_ ref: SmartEntry.RemoteDiff, root: URL) { reads[key(ref, root)] = nil }
 
     /// Read `ref` from the host again, keeping what was shown meanwhile.
     func readFile(_ ref: SmartEntry.RemoteDiff, sync: HostSync, root: URL, host: ExecutionHostProfile, drafts: () -> [String: Data]) async {
-        let key = FileKey(root: root, host: ref.host, path: ref.path)
+        let key = key(ref, root)
         readOrder.removeAll { $0 == key }
         readOrder.append(key)
         while readOrder.count > Self.readsKept { reads[readOrder.removeFirst()] = nil }
@@ -359,21 +378,21 @@ public final class RemoteChangesState: ObservableObject {
             let source = try sync.changesSource(root: root, host: host).source
             if ref.isBinaryPreview {
                 let copy = try HostFileCopy(name: (ref.path as NSString).lastPathComponent)
-                try await source.downloadFile(ref.path, to: copy.url) { reads[key]?.progress = $0 }
+                try await source.downloadFile(ref.path, in: ref.worktree, to: copy.url) { reads[key]?.progress = $0 }
                 result.copy = copy
-                if !ref.isOutside {
+                if !ref.isApart {
                     let url = ref.url(in: root)
                     result.matchesLocal = await Task.detached { FileManager.default.contentsEqual(atPath: url.path, andPath: copy.url.path) }.value
                 }
             } else {
-                let file = try await source.readFile(ref.path)
+                let file = try await source.readFile(ref.path, in: ref.worktree)
                 result.isTruncated = file.isTruncated
                 if file.data.contains(0) {
                     result.problem = "It isn’t a text file."
                 } else {
                     result.text = String(decoding: file.data, as: UTF8.self)
                 }
-                if !ref.isOutside, !file.isTruncated {
+                if !ref.isApart, !file.isTruncated {
                     let draft = drafts()[ref.path], url = ref.url(in: root)
                     result.matchesLocal = await Task.detached {
                         // One byte more than the host sends, so a longer file here doesn't match.
@@ -493,6 +512,7 @@ public final class RemoteChangesState: ObservableObject {
     /// Clears all state (e.g. when leaving a project).
     public func reset() {
         clear()
+        worktrees.reset()
         shownFiles = [:]
         (reads, readOrder) = ([:], [])
         pickedHost = nil
@@ -1346,11 +1366,15 @@ public struct ChangeOpenMenu: View {
 public extension SmartEntry {
     struct RemoteDiff {
         public let host: UUID
-        /// In the synced folder, or `/…` or `~/…` for a file elsewhere on the host.
+        /// In `worktree` or the synced folder, or `/…` or `~/…` for a file elsewhere on the host.
         public let path: String
+        /// The worktree it's in, by ID; nil for the synced folder.
+        public let worktree: String?
 
         /// Outside the synced folder, so there is no version here and nothing to compare.
         public var isOutside: Bool { path.hasPrefix("/") || path.hasPrefix("~/") }
+        /// Not a version of the file here: relative links in it mean nothing here.
+        public var isApart: Bool { isOutside || worktree != nil }
         public var defaultMode: FileViewMode { isOutside ? .hostFile : .hostChanges }
 
         /// The file here that this one goes with; for a file outside, only its name and type mean anything.
@@ -1359,12 +1383,19 @@ public extension SmartEntry {
                 : root.appending(path: path, directoryHint: .notDirectory)
         }
 
-        public init(host: UUID, path: String) {
+        public init(host: UUID, path: String, worktree: String? = nil) {
             self.host = host
             self.path = path
+            self.worktree = path.hasPrefix("/") || path.hasPrefix("~/") ? nil : worktree
         }
 
         public init?(_ id: String) {
+            if id.hasPrefix("worktree-diff/") {
+                let parts = id.split(separator: "/", maxSplits: 3, omittingEmptySubsequences: false)
+                guard parts.count == 4, let host = UUID(uuidString: String(parts[1])) else { return nil }
+                self.init(host: host, path: String(parts[3]), worktree: String(parts[2]))
+                return
+            }
             guard id.hasPrefix("remote-diff/") else { return nil }
             let parts = id.split(separator: "/", maxSplits: 2, omittingEmptySubsequences: false)
             guard parts.count == 3, let host = UUID(uuidString: String(parts[1])) else { return nil }
@@ -1372,7 +1403,8 @@ public extension SmartEntry {
         }
 
         public var entry: SmartEntry {
-            SmartEntry(id: "remote-diff/\(host)/\(path)", kind: .diff, title: path, detail: isOutside ? "Remote File" : "Remote Changes")
+            if let worktree { return SmartEntry(id: "worktree-diff/\(host)/\(worktree)/\(path)", kind: .diff, title: path, detail: "Worktree Changes") }
+            return SmartEntry(id: "remote-diff/\(host)/\(path)", kind: .diff, title: path, detail: isOutside ? "Remote File" : "Remote Changes")
         }
     }
 }

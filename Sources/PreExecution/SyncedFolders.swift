@@ -99,11 +99,7 @@ extension GitBaselines {
         if !staged.isEmpty {
             problems.append("\(staged.sorted().prefix(3).joined(separator: ", ")) \(staged.count == 1 ? "has" : "have") staged changes that aren’t in the files.")
         }
-        for (marker, name) in [("MERGE_HEAD", "merge"), ("CHERRY_PICK_HEAD", "cherry-pick"), ("REVERT_HEAD", "revert"),
-                               ("rebase-merge", "rebase"), ("rebase-apply", "rebase")] {
-            let file = try await git.text(["rev-parse", "--path-format=absolute", "--git-path", marker], in: path)
-            if WorktreeFiles.exists(file) { problems.append("A \(name) is in progress on the host."); break }
-        }
+        if let name = try await operation(at: path, git: git) { problems.append("A \(name) is in progress on the host.") }
 
         var moved: String?
         let attached = state.ref != nil && state.ref != "refs/heads/" + unbornBranch
@@ -255,6 +251,16 @@ extension GitBaselines {
         return touched.count
     }
 
+    /// The merge, rebase, cherry-pick or revert in progress there, if any.
+    static func operation(at path: String, git: GitRunner) async throws -> String? {
+        for (marker, name) in [("MERGE_HEAD", "merge"), ("CHERRY_PICK_HEAD", "cherry-pick"), ("REVERT_HEAD", "revert"),
+                               ("rebase-merge", "rebase"), ("rebase-apply", "rebase")] {
+            let file = try await git.text(["rev-parse", "--path-format=absolute", "--git-path", marker], in: path)
+            if WorktreeFiles.exists(file) { return name }
+        }
+        return nil
+    }
+
     /// Drop a merge, rebase, cherry-pick or revert in progress, with any unresolved conflicts, so
     /// the folder can be read and replaced. Files stay as they are.
     public static func abandonOperation(at path: String, git: GitRunner) async throws {
@@ -264,12 +270,12 @@ extension GitBaselines {
     }
 
     /// Another Git command (a prompt's `git status`, say) can hold the index for a moment.
-    private static func retryingLock(_ body: () async throws -> Void) async throws {
+    static func retryingLock(_ body: () async throws -> Void) async throws {
         for attempt in 0... {
             do { return try await body() } catch {
                 guard error.localizedDescription.contains(".lock") else { throw error }
                 guard attempt < 8 else {
-                    throw GitBaselineError.refused("Another Git command is running in the synced copy. Try again when it’s done.")
+                    throw GitBaselineError.refused("Another Git command is running in this folder. Try again when it’s done.")
                 }
                 try await Task.sleep(for: .milliseconds(250))
             }
@@ -278,15 +284,15 @@ extension GitBaselines {
 }
 
 extension ManagedWorktrees {
-    /// Runs a synced folder's record remembers. It lives on, so older ones and their results go.
-    static let syncedRunsKept = 20
+    /// Runs a record remembers. Folders live on, so older ones and their results go.
+    static let runsKept = 20
 
     public var syncedFolder: RunWorktree? { records().first { $0.sync != nil } }
 
-    /// Forget all but the synced folder's latest runs.
+    /// Forget all but the folder's latest runs.
     public func trimRuns(in id: String) async {
-        guard let record = record(id), record.sync != nil, record.uses.count > Self.syncedRunsKept else { return }
-        let old = record.uses.dropLast(Self.syncedRunsKept).filter { $0.ended != nil }.map(\.run)
+        guard let record = record(id), record.uses.count > Self.runsKept else { return }
+        let old = record.uses.dropLast(Self.runsKept).filter { $0.ended != nil }.map(\.run)
         guard !old.isEmpty else { return }
         _ = try? update(id) { $0.uses.removeAll { old.contains($0.run) } }
         await dropResults(of: old)

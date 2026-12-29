@@ -16,6 +16,8 @@ import PreCore
 public enum GitProcess {
     public struct Failure: Error, LocalizedError, Equatable {
         public let message: String
+        /// What Git exited with, if it ran.
+        public var status: Int32?
         public var errorDescription: String? { message }
     }
 
@@ -81,7 +83,7 @@ public enum GitProcess {
             let stderr = String(decoding: (try? Data(contentsOf: URL(fileURLWithPath: errors))) ?? Data(), as: UTF8.self)
                 .trimmingCharacters(in: .whitespacesAndNewlines)
             let command = argv.dropFirst(7).first ?? "git"
-            throw Failure(message: "git \(command): " + (stderr.isEmpty ? "exit status \(status)" : stderr))
+            throw Failure(message: "git \(command): " + (stderr.isEmpty ? "exit status \(status)" : stderr), status: (status >> 8) & 0xff)
         }
         return stdout
     }

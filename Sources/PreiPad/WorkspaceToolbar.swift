@@ -74,11 +74,11 @@ struct WorkspaceToolbarFit {
             items.insert(item)
         }
         let names: [(TitlebarItem, String, CGFloat)] = [
-            (.activity, TitlebarActivityControl.title(activity), 140), (.host, "Choose Host", 120),
+            (.activity, TitlebarActivityControl.title(activity), 140), (.host, model.runPlace?.title ?? "Choose Host", model.runWorktree == nil ? 120 : 200),
             (.branch, model.git.map(TitlebarBranchControl.name) ?? "", 140)
         ]
-        // A chosen host's name is in its menu.
-        for (item, name, limit) in names where items.contains(item) && (item != .host || model.runHost == nil) {
+        // A chosen host's name is in its menu. A worktree says so, as work there isn't on the files here.
+        for (item, name, limit) in names where items.contains(item) && (item != .host || model.runHost == nil || model.runWorktree != nil) {
             let needed = Self.textWidth(name, limit: limit)
             guard needed <= room else { continue }
             room -= needed
@@ -173,7 +173,7 @@ struct WorkspaceToolbar: ToolbarContent {
             ToolbarItem(placement: .primaryAction) {
                 TitlebarRunTaskControl(tasks: model.tasksCatalog.workspaceAndDetected, selected: model.toolbarTask,
                                        running: model.taskRuns.running,
-                                       runTitle: { model.taskHost?.title("Run \($0.label)") ?? "Run \($0.label)" },
+                                       runTitle: { model.taskPlace?.title("Run \($0.label)") ?? "Run \($0.label)" },
                                        run: { model.runTask($0) }, stop: { model.stopTask($0.id) },
                                        select: { model.selectedTaskLabel = $0.label }, configure: { model.editWorkspaceTasks() })
             }

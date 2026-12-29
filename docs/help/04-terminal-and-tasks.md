@@ -106,10 +106,12 @@ The location button in the title bar names where this workspace's tasks, termina
 
 - **This Mac** runs in your folder and works without Git.
 - **A host** runs in the workspace’s [synced copy](10-execution-hosts.md#the-synced-copy) there. Tasks, terminals and chats share it. See [Chat on a host](08-chats.md#chat-on-a-host).
+- **A branch** listed under a host runs in that [worktree](10-execution-hosts.md#worktrees-on-a-host), apart from the synced copy. **New Worktree on** the host makes one and switches to it.
 
 The same menu has:
 
 - **Retrieve Changed Files**, when the last sync found files changed on one of your hosts. Local tasks don't include those files until you retrieve them, and Pre doesn't check for newer changes until the next sync.
+- **Worktrees on** a host: clean or delete its worktrees.
 - **Synced Copy on** the chosen host: when it was last updated, **Update Synced Copy**, files that weren't sent, and moving or [removing the synced copy](10-execution-hosts.md#remove-the-synced-copy).
 - **Add Host…**, which adds a host and chooses it for this workspace, and **Manage Hosts…**, which opens **Settings → Hosts**.
 
@@ -127,7 +129,7 @@ To change it for one run, choose **Run Task with Options…**. Pick the task and
 
 ### Remote builds on a host
 
-When you run a task on a remote host (macOS or Linux):
+When you run a task on a remote host (macOS or Linux), it uses the synced copy. In a [worktree](10-execution-hosts.md#worktrees-on-a-host), it runs on that branch as it is, nothing is sent first, and the approval names the branch.
 
 - **Trust review**: Pre shows the host and command before the first run, and asks again if the task definition changes or you pick a different host.
 - **Up to date first**: Pre brings the synced copy up to date with your saved files, staged changes and commits, then starts the task. The task’s pane or popup opens right away and shows the progress; **Stop** cancels the start and stops the update at its next step (a step the host has already started finishes). If the task can’t start, its output says why. Only files that differ are written, and ignored files stay, so build caches keep working. If the update fails or stops for a question, the task doesn't start. If a file changed both here and on the host, Pre asks first (see [Files changed on the host](10-execution-hosts.md#files-changed-on-the-host)). Saving and running again while a build is going can change files under it, as it does locally.
@@ -148,9 +150,10 @@ Right-click (or Control-click) on Mac—or touch and hold / secondary-click on i
 
 ## Choose a host on iPad
 
-The location button, beside **⋯** in the toolbar, sets the host this project’s tasks, terminals and new chats run on. It says **Choose Host** (only an icon when space is tight) until you choose one. Tap it, then tap a host. After that it’s an icon, and its menu marks the chosen host. Each project remembers its own host on this iPad. Running tasks and open terminals stay where they started. If you remove the chosen host, the button says **Choose Host** again, and nothing runs until you do.
+The location button, beside **⋯** in the toolbar, sets the host this project’s tasks, terminals and new chats run on. It says **Choose Host** (only an icon when space is tight) until you choose one. Tap it, then tap a host. After that it’s an icon, and its menu marks the chosen host. With a [worktree](10-execution-hosts.md#worktrees-on-a-host) chosen, it shows the host and branch, such as **nuc · quiet-harbor**. Each project remembers its own host on this iPad. Running tasks and open terminals stay where they started. If you remove the chosen host, the button says **Choose Host** again, and nothing runs until you do.
 
 - **Retrieve Changed Files** appears when the last sync found files changed on one of your hosts, even one you haven’t chosen. The button shows a dot when sync is paused on a host.
+- **New Worktree on** a host makes a worktree and switches to it. **Worktrees on** the host cleans or deletes them.
 - **Synced Copy on** the host has **Update Synced Copy**, files not sent, and moving or removing the [synced copy](10-execution-hosts.md#the-synced-copy).
 - **Pause Syncing** stops sending saves until you turn it off.
 - **Add Host…** adds a host, chooses it for this project and opens **Settings → Hosts**, where you trust its key. **Manage Hosts…** opens **Settings → Hosts** directly.

@@ -111,7 +111,7 @@ enum TaskProbe {
         }
         let trusted = model.workspace.flatMap { workspace in
             model.tasksCatalog.workspace.tasks.first.flatMap { task in
-                model.taskHost.map { model.taskTrust.isTrusted(task, executable: nil, host: $0, workspaceRoot: workspace.root) }
+                model.taskPlace.map { model.taskTrust.isTrusted(task, executable: nil, host: $0.host, workspaceRoot: workspace.root) }
             }
         } ?? false
         return Snapshot(
@@ -144,7 +144,9 @@ enum TaskProbe {
 /// `Library/Application Support/HostProbe/build-command.txt` through the same model calls as the
 /// task controls (`setup <host> <user> <port>`, `run <label>`, `approve`, `open_problem`,
 /// `confirm_stale`, `rerun <label>`, `stop <label>`, `sync`, `accept [path]`, `decline`,
-/// `remove_hosts`), and writes state to `build.json`.
+/// `remove_hosts`), and writes state to `build.json`. `scripts/verify-ipad-worktrees.sh` also uses
+/// `new_worktree`, `choose [branch]`, `delete <branch>`, `clean <branch>`, `remove_idle`, `answer yes|no`,
+/// `commit <branch> <message>`, `terminal`, `close_terminals`, `refresh`, `changes_pane`, `open <branch> <path>`, `dismiss`.
 @MainActor
 enum RemoteBuildProbe {
     struct Status: Encodable {
@@ -167,6 +169,22 @@ enum RemoteBuildProbe {
         var runs: [Run]
         var prompt: String?
         var stalePrompt: String?
+        struct Worktree: Encodable {
+            var branch: String
+            var path: String
+            var changed: Int?
+            var newCommits: Int
+            var isElsewhere: Bool
+        }
+        /// Where runs go, as the toolbar names it.
+        var place: String?
+        var worktrees: [Worktree]
+        var hasIdle: Bool
+        /// The question, notice or problem about a worktree, and why the last commit wasn't made.
+        var question: String?
+        var notice: String?
+        var worktreeProblem: String?
+        var terminals: [String]
         /// What a sync is asking, and the files it names.
         var review: String?
         var syncState: String?
@@ -221,10 +239,21 @@ enum RemoteBuildProbe {
                 } else {
                     hostProjectID = nil
                 }
+                let repo = model.git?.root, chosenHost = model.runHost
+                let listed = repo.flatMap { root in chosenHost.map { model.hostSync?.worktrees(root: root, host: $0.id) ?? [] } } ?? []
                 let status = Status(
                     runs: runs,
                     prompt: prompt,
                     stalePrompt: stalePrompt,
+                    place: model.runPlace?.title,
+                    worktrees: listed.map {
+                        .init(branch: $0.branch?.name ?? $0.label, path: $0.path, changed: $0.changedFiles, newCommits: $0.newCommits, isElsewhere: $0.isOnOtherBranch)
+                    },
+                    hasIdle: repo.flatMap { root in chosenHost.map { model.hostSync?.hasIdleFolders(root: root, host: $0.id) ?? false } } ?? false,
+                    question: model.hostSync?.worktreeQuestion.map { "\($0.title) \($0.message)" },
+                    notice: model.hostSync?.worktreeNotice.map { "\($0.title): \($0.message)" },
+                    worktreeProblem: model.hostSync?.worktreeProblem ?? model.remoteChanges.worktrees.failures.values.first,
+                    terminals: model.terminals.sessions.map { "\($0.entry.title)|\($0.entry.detail ?? "")|\($0.host?.path ?? "")" },
                     review: model.hostSync?.review.map(describe),
                     syncState: model.hostSync.flatMap { sync in
                         guard let root = model.workspace?.root, let host = model.runHost else { return nil }
@@ -249,6 +278,7 @@ enum RemoteBuildProbe {
         switch review.kind {
         case .initialize: "initialize"
         case .approve(let preview, _): "approve:" + preview.untracked.joined(separator: ",")
+        case .approveCommits(let preview): "approveCommits:" + preview.branch
         case .files(let files): "files:" + files.joined(separator: ",")
         case .move(let path, _): "move:" + path
         case .hostChanges(let changes, _, let isPaused):
@@ -344,12 +374,42 @@ enum RemoteBuildProbe {
         case "accept":
             // `accept` alone agrees, choosing no files; `accept <path>` also chooses that one.
             model.hostSync?.review?.selected = Set(words.dropFirst())
-            if let review = model.hostSync?.review, case .approve = review.kind {
+            let asksForFolder = switch model.hostSync?.review?.kind { case .approve, .approveCommits: true; default: false }
+            if asksForFolder, let review = model.hostSync?.review {
                 review.folder = review.asksForLocation ? "~" : "~/pre-ipad-probe"
                 review.folderName = "pre-ipad-probe"
             }
             model.hostSync?.review?.finish(true)
         case "decline": model.hostSync?.review?.finish(false)
+        case "new_worktree": if let host = model.runHost { model.newHostWorktree(on: host) }
+        case "choose":
+            guard let host = model.runHost, let root = model.git?.root else { return }
+            let worktree = words.count > 1 ? model.hostSync?.worktrees(root: root, host: host.id).first { $0.branch?.name == words[1] } : nil
+            model.chooseRunHost(host.id, worktree: worktree.map { ChosenWorktree(id: $0.id, branch: words[1]) })
+        case "delete", "clean", "commit", "open":
+            guard let host = model.runHost, let root = model.git?.root, let sync = model.hostSync,
+                  let status = sync.worktrees(root: root, host: host.id).first(where: { $0.branch?.name == words[1] }) else { return }
+            switch words[0] {
+            // The question is answered by the next command.
+            case "delete": Task { _ = await sync.deleteWorktree(status, root: root, on: host) }
+            case "clean": Task { await sync.cleanWorktree(status, root: root, on: host) }
+            case "commit":
+                let changes = model.remoteChanges.worktrees
+                await changes.refresh(status.id, sync: sync, root: root, host: host)
+                changes.messages[status.id] = words[2]
+                await changes.commit(status.id, sync: sync, root: root, host: host)
+            default: model.openWorktreeFile(words[2], line: 1, in: ChosenWorktree(id: status.id, branch: words[1]), on: host.id)
+            }
+        case "remove_idle":
+            if let host = model.runHost, let root = model.git?.root, let sync = model.hostSync { Task { await sync.removeIdleFolders(root: root, on: host) } }
+        case "answer": model.hostSync?.worktreeQuestion?.finish(words[1] == "yes")
+        case "dismiss":
+            model.hostSync?.worktreeNotice = nil
+            model.hostSync?.worktreeProblem = nil
+        case "terminal": if let host = model.runHost { model.newHostTerminal(on: host, worktree: model.runWorktree) }
+        case "close_terminals": for session in model.terminals.sessions { model.closeEntry(session.id, confirmed: true) }
+        case "refresh": if let host = model.runHost, let root = model.git?.root { await model.hostSync?.refreshWorktrees(root: root, on: host) }
+        case "changes_pane": if let repo = model.git { model.openLink(repo.changes(remoteCount: model.remoteChangeCount)) }
         case "remove_hosts":
             for old in hosts.list.hosts { hosts.remove(old.id) }
             model.refreshGit()

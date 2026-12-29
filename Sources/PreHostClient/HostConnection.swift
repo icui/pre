@@ -375,9 +375,10 @@ public final class HostConnection {
     }
 
     /// Lists the skills `provider`'s CLI has installed on this host, or `nil` when it couldn't say.
-    public func agentSkills(for provider: AgentProvider, executable: String? = nil, profile: String? = nil) async throws -> [HostSkill]? {
+    public func agentSkills(for provider: AgentProvider, executable: String? = nil, profile: String? = nil,
+                            in worktree: String? = nil) async throws -> [HostSkill]? {
         guard case .agentSkills(let data) = try await call(
-            .agentSkills(provider: provider.rawValue, executable: executable, profile: profile)
+            .agentSkills(provider: provider.rawValue, executable: executable, profile: profile, worktree: worktree)
         ) else {
             throw HostConnectionError.unexpected("agentSkills")
         }
@@ -445,6 +446,17 @@ public final class HostConnection {
     /// before each step on the host and can stop there by throwing.
     public func send(_ baseline: GitBaseline, folder: String, check: () throws -> Void = {},
                      makeBundle: ([CommitID]) async throws -> Data?) async throws -> HostTransferReport {
+        try await send(check: check, makeBundle: makeBundle) { .importSnapshot(transfer: $0, baseline: baseline, size: $1, folder: folder) }
+    }
+
+    /// Send one commit with its history, for worktrees to start from. No file as it is here goes with it.
+    public func send(commit: CommitID, folder: String, check: () throws -> Void = {},
+                     makeBundle: ([CommitID]) async throws -> Data?) async throws -> HostTransferReport {
+        try await send(check: check, makeBundle: makeBundle) { .importCommit(transfer: $0, commit: commit, size: $1, folder: folder) }
+    }
+
+    private func send(check: () throws -> Void, makeBundle: ([CommitID]) async throws -> Data?,
+                      importing: (UUID, Int) -> ServerRequest.Operation) async throws -> HostTransferReport {
         guard case .commits(let haves) = try await call(.haves) else { throw HostConnectionError.unexpected("haves") }
         let bundle = try await makeBundle(haves) ?? Data()
         let transfer = UUID()
@@ -456,11 +468,37 @@ public final class HostConnection {
             offset = end
         }
         try check()
-        guard case .project(let host) = try await performOnce(.importSnapshot(transfer: transfer, baseline: baseline, size: bundle.count,
-                                                                       folder: folder)) else {
-            throw HostConnectionError.unexpected("importSnapshot")
-        }
+        guard case .project(let host) = try await performOnce(importing(transfer, bundle.count)) else { throw HostConnectionError.unexpected("import") }
         return HostTransferReport(bytes: bundle.count, project: host)
+    }
+
+    // MARK: Worktrees
+
+    /// Make a worktree at a sent commit on the first of `names` that's free on the host.
+    public func createWorktree(host: UUID, at commit: CommitID, names: [String], baseBranch: String) async throws -> HostWorktree {
+        guard case .hostWorktree(let made) = try await performOnce(.createWorktree(host: Identity(host), commit: commit, names: names,
+                                                                                  baseBranch: baseBranch)) else {
+            throw HostConnectionError.unexpected("createWorktree")
+        }
+        return made
+    }
+
+    /// Commit what `listChanges` showed at `revision` on the worktree's branch.
+    public func commitWorktree(_ id: String, revision: CommitID, message: String, author: GitIdentity) async throws {
+        try await confirm(.commitWorktree(worktree: id, revision: revision, message: message, author: author))
+    }
+
+    /// Delete a worktree's ignored files.
+    public func cleanWorktree(_ id: String) async throws { try await confirm(.cleanWorktree(worktree: id)) }
+
+    public func removeWorktree(_ id: String, discardingChanges: Bool) async throws {
+        try await confirm(.removeWorktree(worktree: id, discardingChanges: discardingChanges))
+    }
+
+    public func removeIdleFolders() async throws { try await confirm(.removeIdleFolders) }
+
+    private func confirm(_ op: ServerRequest.Operation) async throws {
+        guard case .ok = try await performOnce(op) else { throw HostConnectionError.unexpected("worktree") }
     }
 
     /// Whether this workspace's synced folder can be `path`, or be moved there.
@@ -469,22 +507,23 @@ public final class HostConnection {
         return check
     }
 
-    /// The start of a file on the host a person opened: `/…`, `~/…`, or a path in the synced folder.
-    public func readFile(_ path: String) async throws -> (data: Data, isTruncated: Bool) {
-        guard case .file(let data, let isTruncated, _) = try await call(.readFile(path: path)) else { throw HostConnectionError.unexpected("readFile") }
+    /// The start of a file on the host a person opened: `/…`, `~/…`, or a path in `worktree`, or in the
+    /// synced folder without one.
+    public func readFile(_ path: String, in worktree: String? = nil) async throws -> (data: Data, isTruncated: Bool) {
+        guard case .file(let data, let isTruncated, _) = try await call(.readFile(path: path, worktree: worktree)) else { throw HostConnectionError.unexpected("readFile") }
         return (data, isTruncated)
     }
 
     /// Write all of a file on the host to `destination`, a piece at a time, or throw when it's larger
     /// than `limit` or changes meanwhile. `progress` hears the part received, from 0 to 1.
-    public func downloadFile(_ path: String, to destination: URL, limit: Int64 = ServerProtocol.maxFileDownload,
+    public func downloadFile(_ path: String, in worktree: String? = nil, to destination: URL, limit: Int64 = ServerProtocol.maxFileDownload,
                              progress: (Double) -> Void) async throws {
         let file = try FileHandle(forWritingTo: destination)
         defer { try? file.close() }
         var received: Int64 = 0, first: HostFileStamp?
         while true {
             try Task.checkCancellation()
-            guard case .file(let data, let isTruncated, let stamp) = try await call(.readFile(path: path, offset: received)) else {
+            guard case .file(let data, let isTruncated, let stamp) = try await call(.readFile(path: path, worktree: worktree, offset: received)) else {
                 throw HostConnectionError.unexpected("readFile")
             }
             guard stamp == first ?? stamp else { throw HostFileDownloadError.changed }

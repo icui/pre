@@ -61,14 +61,14 @@ struct IPadHostFileView: View {
         let prefersSplit = model.settings.string(for: .editorDiffLayout) != "unified"
         HostFilePane(ref, entryID: entry.id, mode: mode, state: model.remoteChanges, sync: sync,
                      context: model.remoteChangesContext(repo), whenSame: entry.kind == .file ? { showLocal(url) } : nil,
-                     openLocal: !ref.isOutside && FileManager.default.fileExists(atPath: url.path) ? { model.openFileLink(ChatFileLink(fileURL: url, line: nil)) } : nil) { text, shown in
+                     openLocal: !ref.isApart && FileManager.default.fileExists(atPath: url.path) ? { model.openFileLink(ChatFileLink(fileURL: url, line: nil)) } : nil) { text, shown in
             let range = shown?.line.map { line in
                 let text = text as NSString
                 return LineIndex(text).contentRange(forLine: line, in: text)
             }
             ReadOnlyText(text: text, range: range).id(shown?.request)
         } preview: { text in
-            TextFilePreview(url: url, text: text, root: ref.isOutside ? nil : repo.root, isRemote: true)
+            TextFilePreview(url: url, text: text, root: ref.isApart ? nil : repo.root, isRemote: true)
         } binaryPreview: { copy in
             BinaryFilePreview(url: copy, modified: nil)
         } diff: {

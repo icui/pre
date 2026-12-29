@@ -264,7 +264,7 @@ struct EntryCardContent: View {
                         }
                         TaskHeaderControls(
                             run: run,
-                            runTitle: window.runDestinationPreference.host.title("Run Task"),
+                            runTitle: window.runDestinationPreference.title("Run Task"),
                             editTitle: "Edit Task…",
                             shows: window.showsPaneHeaderItem,
                             start: configuredTask.map { task in { window.runTask(task) } },

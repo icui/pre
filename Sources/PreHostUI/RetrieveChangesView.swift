@@ -33,12 +33,12 @@ public final class HostWorktreeSource {
         try await connected { try await review(id, run: run, approved: approved, over: $0) }
     }
 
-    func readFile(_ path: String) async throws -> (data: Data, isTruncated: Bool) {
-        try await connected { try await $0.readFile(path) }
+    func readFile(_ path: String, in worktree: String? = nil) async throws -> (data: Data, isTruncated: Bool) {
+        try await connected { try await $0.readFile(path, in: worktree) }
     }
 
-    func downloadFile(_ path: String, to destination: URL, progress: (Double) -> Void) async throws {
-        try await connected { try await $0.downloadFile(path, to: destination, progress: progress) }
+    func downloadFile(_ path: String, in worktree: String? = nil, to destination: URL, progress: (Double) -> Void) async throws {
+        try await connected { try await $0.downloadFile(path, in: worktree, to: destination, progress: progress) }
     }
 
     /// The synced folder and what it changed, without contents.
@@ -51,6 +51,14 @@ public final class HostWorktreeSource {
                 throw HostConnectionError.unexpected("changeList")
             }
             return (folder, list)
+        }
+    }
+
+    /// What a worktree on its own branch has that its last commit doesn't, without contents.
+    func changeList(of worktree: String) async throws -> HostChangeList {
+        try await connected {
+            guard case .changeList(let list) = try await $0.call(.listChanges(worktree: worktree)) else { throw HostConnectionError.unexpected("changeList") }
+            return list
         }
     }
 

@@ -12,6 +12,8 @@ public final class HostSyncReview: ObservableObject, Identifiable {
         case initialize(URL)
         /// First sync of this workspace to this host.
         case approve(GitTransfer.Preview, GitTransfer.Summary)
+        /// First worktree on a host this workspace was never sent to: its commits, and no file as it is here.
+        case approveCommits(GitTransfer.CommitPreview)
         /// Untracked files nobody decided about, or (from the host menu) all that aren't sent.
         case files([String])
         /// `isPaused`: nothing is synced until these are replaced.
@@ -181,27 +183,35 @@ public final class HostSync: ObservableObject {
     @Published public var removal: HostSyncRemoval?
     /// Why the synced folder couldn't be removed.
     @Published public var removalProblem: String?
+    /// A worktree the person was asked about deleting or cleaning.
+    @Published public var worktreeQuestion: HostWorktreeQuestion?
+    /// Something to know after a worktree was made or deleted.
+    @Published public var worktreeNotice: (title: String, message: String)?
+    /// Worktrees no longer on a host, whoever deleted them. The window drops one it chose.
+    public var worktreesGone: ((ExecutionHostProfile, [ManagedWorktreeStatus]) -> Void)?
+    /// What went wrong with a worktree.
+    @Published public var worktreeProblem: String?
     /// Why the synced folder couldn't be moved.
     @Published public var moveProblem: String?
     /// What's happening now, by host.
-    @Published public private(set) var activity: [UUID: String] = [:]
-    @Published private var store: HostSyncStore
+    @Published public internal(set) var activity: [UUID: String] = [:]
+    @Published var store: HostSyncStore
     /// Tasks finished on each host while this window watched.
     @Published private(set) var workEnded: [UUID: Int] = [:]
     /// Every window has its own `HostSync`, and two can show the same repository.
     private static let saves = PassthroughSubject<(url: URL, store: HostSyncStore), Never>()
     private var otherSaves: AnyCancellable?
     private let storeURL: URL
-    private let projectsURL: URL
-    private let hosts: HostsModel
-    private let git: HostGit
+    let projectsURL: URL
+    let hosts: HostsModel
+    let git: HostGit
     /// Syncs run one at a time, as each may ask something.
     private var last: Task<Void, Never>?
     /// The sync that's running is for a chat's message.
     private var asksForChat = false
-    private var lastAnswer = ContinuousClock.now - .seconds(1)
+    var lastAnswer = ContinuousClock.now - .seconds(1)
     /// Whether whoever asked for the sync that's running still wants it.
-    private var isWanted: () -> Bool = { true }
+    var isWanted: () -> Bool = { true }
     /// The pending save that sync took over. It's scheduled again if the sync is abandoned, unless
     /// it was cancelled meanwhile.
     private var replacedSave: TargetKey?
@@ -253,6 +263,9 @@ public final class HostSync: ObservableObject {
         HostProjectIDs.known(for: root, in: projectsURL).map { store[$0, host] } ?? HostSyncRecord()
     }
 
+    /// How the project a host knows as `project` stands there.
+    func record(_ project: Identity<Workspace>, _ host: UUID) -> HostSyncRecord { store[project, host] }
+
     /// Whether `path` may still have unretrieved edits on `host` from a turn that ended at `editedAt`,
     /// excluding paths just retrieved from that host for the current commit.
     public func isPendingOnHost(_ host: UUID, path: String, editedAt: Date?, in root: URL,
@@ -292,6 +305,7 @@ public final class HostSync: ObservableObject {
                       let project = HostProjectIDs.known(for: root, in: projectsURL) else { return 0 }
                 return list.hosts.reduce(0) { total, host in
                     let record = store[project, host.id]
+                    let total = total + (record.worktrees ?? []).reduce(0) { $0 + ($1.branch == nil ? 0 : $1.changedFiles ?? 0) }
                     if let listed = counts[TargetKey(project: project, host: host.id)], listed.matches(record) {
                         return total + listed.count
                     }
@@ -339,14 +353,14 @@ public final class HostSync: ObservableObject {
         return notices.isEmpty ? nil : notices.joined(separator: " ")
     }
 
-    private func update(_ project: Identity<Workspace>, _ host: UUID, _ change: (inout HostSyncRecord) -> Void) throws {
+    func update(_ project: Identity<Workspace>, _ host: UUID, _ change: (inout HostSyncRecord) -> Void) throws {
         // Read again: another window keeps its own workspace's records in the same file.
         var fresh = HostSyncStore.load(from: storeURL)
         change(&fresh[project, host])
         try save(fresh)
     }
 
-    private func ask(_ kind: HostSyncReview.Kind, host: String, task: String?, retrieve: (() -> Void)? = nil,
+    func ask(_ kind: HostSyncReview.Kind, host: String, task: String?, retrieve: (() -> Void)? = nil,
                      prepare: (HostSyncReview) -> Void = { _ in }) async throws -> HostSyncReview {
         // A sheet shown while the one before is still closing would be dropped.
         let wait = .milliseconds(600) - (ContinuousClock.now - lastAnswer)
@@ -366,12 +380,12 @@ public final class HostSync: ObservableObject {
     }
 
     /// Between steps, never during one: what the host was already asked to do finishes.
-    private func checkWanted() throws {
+    func checkWanted() throws {
         guard isWanted() else { throw CancellationError() }
     }
 
     /// Runs `body` after every sync before it.
-    private func inTurn<T: Sendable>(_ body: @escaping () async throws -> T) async throws -> T {
+    func inTurn<T: Sendable>(_ body: @escaping () async throws -> T) async throws -> T {
         let previous = last
         let work = Task { () async throws -> T in
             await previous?.value
@@ -389,9 +403,11 @@ public final class HostSync: ObservableObject {
     /// When it can't be updated, a terminal still gets an existing synced folder as it is, with the
     /// reason in `notice`. So does a task or chat while an agent edits there, and a chat while syncing is paused.
     /// Once `isWanted` is false nothing more is asked or sent, and it throws `CancellationError` too.
-    public func ready(for workspace: URL, on host: ExecutionHostProfile, purpose: Purpose,
+    /// In `worktree` nothing is synced or asked: it's used as it is.
+    public func ready(for workspace: URL, on host: ExecutionHostProfile, worktree: ChosenWorktree? = nil, purpose: Purpose,
                       drafts: [String: Data] = [:], isWanted: @escaping () -> Bool = { true }) async throws -> Ready {
-        try await ready(for: workspace, on: host, purpose: purpose, drafts: drafts, moving: [], isWanted: isWanted)
+        if let worktree { return try await open(worktree, for: workspace, on: host, isWanted: isWanted) }
+        return try await ready(for: workspace, on: host, purpose: purpose, drafts: drafts, moving: [], isWanted: isWanted)
     }
 
     private func ready(for workspace: URL, on host: ExecutionHostProfile, purpose: Purpose,
@@ -563,14 +579,24 @@ public final class HostSync: ObservableObject {
     /// Ask to sync this workspace to `host`, and where. The host checks the folder before anything is
     /// agreed or sent; one it refuses is asked about again.
     private func approve(_ preview: GitTransfer.Preview, _ project: Identity<Workspace>, _ host: ExecutionHostProfile, task: String?) async throws {
-        var name = Self.folderName(for: preview.root)
         let summary = try await git.summary(preview)
-        let location = hosts.syncedFolders(on: host.id)
-        var asksForLocation = location == nil
-        var shown = location.map { $0 + "/" + name } ?? hosts.suggestedSyncedFolders ?? ""
+        let (folder, selected) = try await place(.approve(preview, summary), root: preview.root, project, host, task: task)
+        try update(project, host.id) {
+            $0.folder = folder
+            $0.choose(selected, of: preview.untracked)
+        }
+    }
+
+    /// Ask `kind`, and where this project goes on `host`, until the host accepts the folder.
+    func place(_ kind: HostSyncReview.Kind, root: URL, _ project: Identity<Workspace>, _ host: ExecutionHostProfile,
+               task: String?) async throws -> (folder: String, selected: Set<String>) {
+        var name = Self.folderName(for: root)
+        let location = hosts.syncedFolders(on: host.id), agreed = store[project, host.id].commitsFolder
+        var asksForLocation = location == nil && agreed == nil
+        var shown = agreed ?? location.map { $0 + "/" + name } ?? hosts.suggestedSyncedFolders ?? ""
         var problem: String?, selected: Set<String> = []
         while true {
-            let review = try await ask(.approve(preview, summary), host: host.name, task: task, prepare: {
+            let review = try await ask(kind, host: host.name, task: task, prepare: {
                 $0.folder = shown
                 $0.folderName = name
                 $0.asksForLocation = asksForLocation
@@ -595,11 +621,7 @@ public final class HostSync: ObservableObject {
                 if let suggestion = check.suggestion { shown = suggestion }
                 continue
             }
-            try update(project, host.id) {
-                $0.folder = folder
-                $0.choose(selected, of: preview.untracked)
-            }
-            return
+            return (folder, selected)
         }
     }
 
@@ -682,7 +704,7 @@ public final class HostSync: ObservableObject {
         } catch { retrievalProblem = error.localizedDescription }
     }
 
-    private func source(for project: Identity<Workspace>, at root: URL, on host: ExecutionHostProfile) -> HostWorktreeSource {
+    func source(for project: Identity<Workspace>, at root: URL, on host: ExecutionHostProfile) -> HostWorktreeSource {
         let git = git
         return HostWorktreeSource(host: host, backend: hosts.backend, localBlobs: { try await git.blobs($0, root) }) { project }
     }
@@ -711,6 +733,15 @@ public final class HostSync: ObservableObject {
 
     /// A task or terminal command on `host` finished, so its files may have changed.
     public func noteWorkEnded(on host: UUID) { workEnded[host, default: 0] += 1 }
+
+    /// The same for work in a worktree on its own branch, which is read again. The synced folder had no part in it.
+    public func noteWorktreeWorkEnded(root: URL?, on host: UUID) {
+        guard let root, let profile = self.host(host) else { return noteWorkEnded(on: host) }
+        Task {
+            await refreshWorktrees(root: root, on: profile)
+            noteWorkEnded(on: host)
+        }
+    }
 
     /// Files were retrieved from the synced folder on `host`. They count as synced from here on, so
     /// send them back as they are now. If that can't happen yet, the next sync does it.
@@ -859,7 +890,8 @@ public final class HostSync: ObservableObject {
         let key = TargetKey(project: project, host: host.id)
         clearPendingSave(for: key)
         var fresh = HostSyncStore.load(from: storeURL)
-        fresh.forget(project, host.id)
+        // Worktrees beside it stay, with what was agreed for them.
+        fresh[project, host.id] = fresh[project, host.id].withoutSyncedFolder
         try save(fresh)
     }
 

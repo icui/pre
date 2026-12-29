@@ -213,16 +213,16 @@ struct IPadTerminalHistoryPane: View {
                 Spacer(minLength: 8)
                 if let host = matchingHost {
                     let isHostFolder = history.hostPlace == .hostFolder
-                    Button(isHostFolder ? "New Terminal Here" : "New Terminal on \(host.name)") {
-                        model.newHostTerminal(on: host, directory: isHostFolder ? history.directory.path : nil)
+                    Button(isHostFolder ? "New Terminal Here" : "New Terminal on \(RunDestinationPreference(host: .remote(id: host.id, name: host.name), worktree: history.hostWorktree).title)") {
+                        model.newHostTerminal(on: host, directory: isHostFolder ? history.directory.path : nil, worktree: history.hostWorktree)
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.small)
                     .lineLimit(1)
                     .fixedSize()
                 } else if let host = model.runHost {
-                    Button("New Terminal on \(host.name)") {
-                        model.newHostTerminal(on: host)
+                    Button("New Terminal on \(model.runPlace?.title ?? host.name)") {
+                        model.newHostTerminal(on: host, worktree: model.runWorktree)
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.small)

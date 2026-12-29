@@ -428,7 +428,7 @@ struct HostTransferTests {
         guard case .failure(.git(let gone))? = try await client.call(.reviewWorktree(worktree: "gone", run: nil)) else {
             Issue.record("reviewed a missing worktree"); return
         }
-        #expect(gone == "Worktree gone no longer exists.")
+        #expect(gone == "That worktree no longer exists.")
 
         // Without the project's own metadata nothing is cleaned up, whatever its age.
         let project = (checkout as NSString).deletingLastPathComponent

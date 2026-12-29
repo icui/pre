@@ -13,7 +13,7 @@ import Testing
 /// on both sides. `answer` stands in for the person at the review sheet.
 @MainActor
 @Suite(.serialized) struct HostSyncTests {
-    @MainActor private final class Backend: HostBackend {
+    @MainActor final class Backend: HostBackend {
         let line: SocketTransport
         var onNextOpen: (() async throws -> Void)?
         var opens = 0
@@ -40,7 +40,7 @@ import Testing
         let hostKeyHint = ""
     }
 
-    @MainActor private final class Setup {
+    @MainActor final class Setup {
         let home: String, repo: URL, owner: ServerOwner, hosts: HostsModel, backend: Backend, sync: HostSync
         let host = ExecutionHostProfile(name: "Scratch", address: .manual(user: "u", host: "h", port: 22, identityFile: "/k"))
         /// What was asked, in order.
@@ -143,6 +143,7 @@ import Testing
             switch kind {
             case .initialize: "initialize"
             case .approve(let preview, _): "approve " + preview.untracked.joined(separator: " ")
+            case .approveCommits: "commits"
             case .move: "move"
             case .files(let files): "files " + files.joined(separator: " ")
             case .hostChanges(let changes, _, let isPaused):
@@ -180,9 +181,9 @@ import Testing
         }
     }
 
-    private func read(_ path: String) -> String? { try? String(contentsOfFile: path, encoding: .utf8) }
+    func read(_ path: String) -> String? { try? String(contentsOfFile: path, encoding: .utf8) }
 
-    private func date(_ path: String) -> [Int]? {
+    func date(_ path: String) -> [Int]? {
         var info = stat()
         return lstat(path, &info) == 0 ? [info.st_mtimespec.tv_sec, info.st_mtimespec.tv_nsec] : nil
     }

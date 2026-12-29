@@ -63,6 +63,17 @@ public enum EmbeddedGitTransfer {
         return try repo.bundle(baseline, excluding: haves)
     }
 
+    /// The iPad's `GitTransfer.commitPreview`.
+    public static func commitPreview(workspace: URL) throws -> GitTransfer.CommitPreview {
+        let root = try repositoryRoot(workspace)
+        return try GitRepository.open(at: root).commitPreview(workspace: workspace, root: root)
+    }
+
+    /// The iPad's `GitTransfer.bundle(commit:excluding:root:)`.
+    public static func bundle(commit: CommitID, excluding haves: [CommitID], root: URL) throws -> Data? {
+        try GitRepository.open(at: root).bundle(commit, named: "refs/pre/commits/\(commit)", excluding: haves)
+    }
+
     /// Drop the local ref of a baseline no longer needed.
     public static func release(_ baseline: GitBaseline, root: URL) {
         guard let repo = try? GitRepository.open(at: root) else { return }
@@ -84,13 +95,15 @@ public enum EmbeddedGitTransfer {
 }
 
 extension GitRepository {
-    /// Check each outgoing commit against its first parent, including merges.
-    private func checkPrivateFiles(_ walk: OpaquePointer?) throws {
+    /// Check each outgoing commit against its first parent, including merges. Returns how many there are.
+    private func checkPrivateFiles(_ walk: OpaquePointer?) throws -> Int {
+        var count = 0
         while true {
             var oid = git_oid()
             let next = git_revwalk_next(&oid, walk)
-            if next == GIT_ITEROVER.rawValue { return }
+            if next == GIT_ITEROVER.rawValue { return count }
             try GitError.check(next)
+            count += 1
             var commit: OpaquePointer?
             try GitError.check(git_commit_lookup(&commit, pointer, &oid))
             defer { git_commit_free(commit) }
@@ -209,6 +222,29 @@ extension GitRepository {
         )
     }
 
+    func commitPreview(workspace: URL, root: URL) throws -> GitTransfer.CommitPreview {
+        let status = try self.status()
+        let head = try status.head.map { try CommitID($0) }
+        if let problem = GitTransfer.worktreeProblem(hasCommit: head != nil, branch: status.branch) { throw GitSnapshot.Failure.refused(problem) }
+        guard let head, let branch = status.branch else { throw GitSnapshot.Failure.refused("Check out a branch to create worktrees.") }
+        if git_repository_is_shallow(pointer) == 1 {
+            throw GitSnapshot.Failure.refused("This is a shallow clone, so part of its history isn’t on this device. Fetch the full history first.")
+        }
+        for limitation in try limitations() {
+            switch limitation {
+            case .submodules(let paths):
+                throw GitSnapshot.Failure.refused("Submodules (\(paths.prefix(3).joined(separator: ", "))) can’t be sent yet.")
+            case .unsupportedRepository(let message): throw GitSnapshot.Failure.refused(message)
+            // No file is read, so filters have nothing to do.
+            case .filters, .hooks, .staleLocks: break
+            }
+        }
+        let (commits, unpushed) = try commitCounts(head: head)
+        return GitTransfer.CommitPreview(root: root, workspace: workspace, head: head, branch: branch,
+                                         hasUncommittedEdits: status.entries.contains { !Self.isPrivate($0.path) },
+                                         branches: Set(try branches().map(\.name)), commits: commits, unpushed: unpushed, hasRemotes: try hasRemotes())
+    }
+
     func transferSummary(_ preview: GitTransfer.Preview) throws -> GitTransfer.Summary {
         func tree(_ hex: String) throws -> OpaquePointer? {
             var oid = git_oid(), tree: OpaquePointer?
@@ -258,9 +294,14 @@ extension GitRepository {
     /// Build a v2 Git bundle containing `baseline.snapshot` and every object it needs that isn't
     /// reachable from `haves`. Returns nil when `haves` already contains `baseline.snapshot`.
     func bundle(_ baseline: GitBaseline, excluding haves: [CommitID]) throws -> Data? {
-        if haves.contains(baseline.snapshot) { return nil }
+        try bundle(baseline.snapshot, named: GitBaseline.snapshotRef(baseline.snapshot), excluding: haves)
+    }
+
+    /// The same for any commit, called `ref` in the bundle.
+    func bundle(_ tip: CommitID, named ref: String, excluding haves: [CommitID]) throws -> Data? {
+        if haves.contains(tip) { return nil }
         var snapshotOID = git_oid()
-        try GitError.check(git_oid_fromstr(&snapshotOID, baseline.snapshot.value))
+        try GitError.check(git_oid_fromstr(&snapshotOID, tip.value))
 
         // Only haves that exist as commits in this repository can be hidden in the revwalk
         // and listed as prerequisites.
@@ -285,7 +326,7 @@ extension GitRepository {
             }
         }
         try startWalk()
-        try checkPrivateFiles(walk)
+        guard try checkPrivateFiles(walk) > 0 else { return nil }
         // libgit2 resets a completed walk. Pack the same range we just checked.
         try startWalk()
 
@@ -302,7 +343,7 @@ extension GitRepository {
         for (have, _) in knownHaves {
             header += "-\(have.value) pre\n"
         }
-        header += "\(baseline.snapshot.value) \(GitBaseline.snapshotRef(baseline.snapshot))\n\n"
+        header += "\(tip.value) \(ref)\n\n"
 
         var data = Data(header.utf8)
         if let ptr = packBuf.ptr, packBuf.size > 0 {

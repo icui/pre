@@ -27,7 +27,11 @@ struct IPadChat: View {
             VStack(spacing: 0) {
                 transcript(session, host: host)
                 Divider()
-                if let host {
+                if let host, let problem = model.runProblem(.init(host: .remote(id: host.id, name: host.name), worktree: model.chatWorktree(session))) {
+                    Text(problem)
+                        .foregroundStyle(.paneSecondary)
+                        .padding(16)
+                } else if let host {
                     composer(session, host)
                 } else if session.place == nil {
                     VStack(spacing: 8) {
@@ -211,10 +215,10 @@ struct IPadChat: View {
                 permission: session.permission,
                 interactiveApprovals: model.settings.bool(for: .agentClaudeInteractiveApprovals),
                 codexSandbox: model.settings.codexSandbox,
-                hostName: host?.name ?? session.place?.host.displayName
+                hostName: model.chatPlaceTitle(session)
             )
             if let hostName = host?.name ?? session.place?.host.displayName {
-                Text("It uses the CLI and account set up on \(hostName). Your saved files are sent before each message.")
+                Text(ChatPlace.explanation(host: hostName, worktree: model.chatWorktree(session)))
                     .foregroundStyle(.paneSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -289,13 +293,13 @@ struct IPadChat: View {
                             model.commitProvisional(pane)
                         }
                     }
-                ), hostName: host.name,
+                ), hostName: model.chatPlaceTitle(session) ?? host.name,
                               matchKey: matches.isEmpty ? nil : { handleMatchKey($0, matches) }) {
                     model.sendChat(id)
                 }
                 .overlay(alignment: .topLeading) {
                     if (model.chatText[id] ?? "").isEmpty {
-                        Text(ChatComposerPrompt.text(isRunning: session.isRunning, willSteer: model.willSteerChat(session), hostName: host.name))
+                        Text(ChatComposerPrompt.text(isRunning: session.isRunning, willSteer: model.willSteerChat(session), hostName: model.chatPlaceTitle(session)))
                             .lineLimit(1)
                             .foregroundStyle(.paneTertiary).allowsHitTesting(false).accessibilityHidden(true)
                     }

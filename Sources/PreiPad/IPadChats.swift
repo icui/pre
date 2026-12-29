@@ -12,7 +12,8 @@ extension IPadModel: RemoteChatCoordinator {
     func hostChatTarget(_ session: ChatSession) -> HostChatTarget? {
         chatHost(session).map { host in
             HostChatTarget(host: host, profile: chatProfileName(for: host),
-                           executable: session.provider.agentProvider.map { Self.hostExecutable($0, settings) })
+                           executable: session.provider.agentProvider.map { Self.hostExecutable($0, settings) },
+                           worktree: chatWorktree(session))
         }
     }
     func checkpointChats() { saveChats(includeDrafts: true) }
@@ -250,6 +251,15 @@ extension IPadModel: RemoteChatCoordinator {
         }
     }
 
+    /// The worktree the chat runs in, or will with its first message.
+    func chatWorktree(_ session: ChatSession) -> ChosenWorktree? { session.place == nil ? runWorktree : session.place?.worktree }
+
+    /// "nuc", or "nuc · quiet-harbor" in a worktree.
+    func chatPlaceTitle(_ session: ChatSession) -> String? {
+        guard let host = chatHost(session) else { return session.place?.title }
+        return RunDestinationPreference(host: .remote(id: host.id, name: host.name), worktree: chatWorktree(session)).title
+    }
+
     func chatHost(_ session: ChatSession) -> ExecutionHostProfile? {
         guard let place = session.place else { return runHost }
         return hosts?.list.hosts.first { $0.id == place.host.hostID }
@@ -359,7 +369,7 @@ extension IPadModel: RemoteChatCoordinator {
         let id = session.id
         if sendRemoteFollowUp(draft, in: session, account: chatAccount(session.provider.agentProvider, on: host)) { return }
         chats.update(id) {
-            if $0.place == nil { $0.place = ChatPlace(host: .remote(id: host.id, name: host.name)) }
+            if $0.place == nil { $0.place = ChatPlace(host: .remote(id: host.id, name: host.name), worktree: runWorktree) }
             $0.finished = nil
             $0.queue.append(draft)
         }
@@ -402,7 +412,7 @@ extension IPadModel: RemoteChatCoordinator {
             var connection: HostConnection?
             defer { connection?.close() }
             do {
-                let ready = try await hostSync.ready(for: root, on: host, purpose: .chat(session.title),
+                let ready = try await hostSync.ready(for: root, on: host, worktree: session.place?.worktree, purpose: .chat(session.title),
                                                      drafts: unsavedDrafts(in: root), isWanted: wanted)
                 connection = ready.connection
                 let trusted = try await ready.connection.agentProfiles()
@@ -487,8 +497,13 @@ extension IPadModel: RemoteChatCoordinator {
                 return
             }
             if let root = workspace?.root, let host = chatHost(session) {
-                hostSync?.noteSaved(in: root, root: git?.root ?? root, savedPaths: [], on: host)
-                scheduleRemotePrefetch()
+                if session.place?.worktree != nil {
+                    // The synced copy had no part in it.
+                    hostSync?.noteWorktreeWorkEnded(root: git?.root ?? root, on: host.id)
+                } else {
+                    hostSync?.noteSaved(in: root, root: git?.root ?? root, savedPaths: [], on: host)
+                    scheduleRemotePrefetch()
+                }
             }
             let receivedUsage = AgentUsageStore.shared.receivedUpdate(for: session.provider, account: remote.account, since: startedAt)
             refreshHostUsage(for: session.provider, account: remote.account, trigger: .turnFinished(receivedUsageDuringTurn: receivedUsage))
@@ -516,6 +531,8 @@ extension IPadModel: RemoteChatCoordinator {
         case nil: return false
         case .elsewhere(let path, let line):
             openOutsideHostFile(path, line: line, on: session.place?.host.hostID, name: host)
+        case .local(let link, let path) where session.place?.worktree != nil:
+            openWorktreeFile(path, line: link.line, in: session.place?.worktree, on: session.place?.host.hostID)
         case .local(let link, let path):
             openHostFile(link, path: path, on: session.place?.host.hostID, name: host, editedAt: session.hostChangeDate(of: path))
         }
@@ -524,9 +541,11 @@ extension IPadModel: RemoteChatCoordinator {
 
     /// Opens a path a program printed in a terminal on a host. `directory` is the shell's current folder.
     func openHostPath(_ link: HostPathLink, directory: String, in record: HostTerminalRecord) {
-        switch link.target(in: directory, syncedFolder: record.place == .syncedFolder ? record.path : nil) {
+        switch link.target(in: directory, syncedFolder: record.place == .hostFolder ? nil : record.path) {
         case .outside(let path):
             openOutsideHostFile(path, line: link.line, on: record.hostID, name: record.hostName)
+        case .synced(let path) where record.worktree != nil:
+            openWorktreeFile(path, line: link.line, in: record.worktree, on: record.hostID)
         case .synced(let path):
             guard let root = git?.root ?? workspace?.root else { return }
             // Anything in the terminal may just have changed it, so the host's version is checked first.
@@ -569,6 +588,15 @@ extension IPadModel: RemoteChatCoordinator {
                 openFileLink(link)
             }
         }
+    }
+
+    /// Opens a worktree's version of a file. The one here is on another branch.
+    func openWorktreeFile(_ path: String, line: Int?, in worktree: ChosenWorktree?, on hostID: UUID?) {
+        guard let root = git?.root, let worktree, let hostID, !path.isEmpty else { return }
+        let ref = SmartEntry.RemoteDiff(host: hostID, path: path, worktree: worktree.id)
+        remoteChanges.showFile(ref, line: line, root: root)
+        hostModes[ref.entry.id] = .hostFile
+        openLink(ref.entry)
     }
 
     private func showHostFile(_ path: String, line: Int?, on host: UUID, as entry: SmartEntry) {

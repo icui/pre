@@ -665,7 +665,7 @@ final class PreTerminalView: LocalProcessTerminalView {
             if run.isRunning {
                 menu.addItem(ActionMenuItem("Stop Task") { model.stopTaskRun(id) })
             } else {
-                menu.addItem(ActionMenuItem(run.host.title("Rerun Task")) { model.rerunTaskRun(id) })
+                menu.addItem(ActionMenuItem(run.place.title("Rerun Task")) { model.rerunTaskRun(id) })
             }
             if run.problemCount > 0 {
                 menu.addItem(ActionMenuItem("Show Problems") { model.showProblems() })
@@ -687,9 +687,9 @@ final class PreTerminalView: LocalProcessTerminalView {
                     menu.addItem(ActionMenuItem("New Terminal Here") {
                         model.openHostDirectoryTerminal(hostID: record.hostID, directory: remotePath)
                     })
-                case .syncedFolder:
-                    menu.addItem(ActionMenuItem("New Terminal on \(record.hostName)") {
-                        model.newRemoteTerminal(on: record.hostID, hostName: record.hostName)
+                case .syncedFolder, .worktree:
+                    menu.addItem(ActionMenuItem("New Terminal on \(record.placeTitle)") {
+                        model.newRemoteTerminal(on: record.hostID, hostName: record.hostName, worktree: record.worktree)
                     })
                 }
                 menu.addItem(ActionMenuItem("Copy Remote Path") {

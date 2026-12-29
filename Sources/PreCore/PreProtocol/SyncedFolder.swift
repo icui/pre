@@ -107,4 +107,6 @@ public enum HostPlace: String, Codable, Equatable, Hashable, Sendable {
     case syncedFolder
     /// One of the host's own folders. Local files aren't sent to it.
     case hostFolder
+    /// A worktree on a branch of its own. Local files aren't sent to it.
+    case worktree
 }

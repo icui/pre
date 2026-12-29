@@ -97,6 +97,15 @@ public struct HostFilePane<FileText: View, Preview: View, BinaryPreview: View, D
     private var read: RemoteChangesState.FileRead? { state.fileRead(ref, root: context.root) }
 
     public var body: some View {
+        if let worktree = ref.worktree {
+            HostWorktreeFilePane(ref: ref, worktree: worktree, mode: mode, state: state, worktrees: state.worktrees, sync: sync, root: context.root,
+                                 text: text, preview: preview, binaryPreview: binaryPreview, diff: diff)
+        } else {
+            syncedBody
+        }
+    }
+
+    @ViewBuilder private var syncedBody: some View {
         if let host {
             let key = LoadKey(request: request, refresh: .init(sync, root: context.root, host: host.id))
             VStack(spacing: 0) {

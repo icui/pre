@@ -82,6 +82,8 @@ A new chat runs where **Run On** points in the [location button's menu](04-termi
 
 On a host, the agent works in the workspace's [synced copy](10-execution-hosts.md#the-synced-copy). It uses the CLI installed there and that CLI's own sign-in, or the [host profile](#remote-host-profiles) you chose for the project. Pre brings the folder up to date before every message and asks to approve syncing the first time.
 
+To keep a chat apart from the synced copy, choose or make a [worktree](10-execution-hosts.md#worktrees-on-a-host) first. The agent then works on that branch and your files here aren't sent. The card below a reply has **Show in Changes** instead of **Retrieve Changes…**. If the worktree is deleted, the chat stays readable but can't continue.
+
 - **While you're away.** Replies keep running if the connection drops or you quit Pre. When you're back, the chat catches up and shows any approval or question still waiting. Pre never answers one for you or sends a message twice. A message that didn't reach the host goes back to the message field.
 - **Follow-ups on Mac and iPad.** If you change the account, permission level or effective Codex sandbox during a reply, your next message waits for a new turn. If you leave before the host confirms a follow-up, Pre puts it back in the message field when you return. Check the reply before sending it again.
 - **Stopping a reply.** If the host can’t confirm Stop, the chat stays active. Reconnect and try Stop again before closing it.
@@ -265,7 +267,7 @@ Only one chat at a time edits a folder without asking (Accept Edits, Auto or Ful
 - **Cancel** stops waiting and puts the message back in the message field.
 - If you finish or close a chat while it’s waiting, it moves to past chats with the queued messages back in the message field. Send them before quitting Pre or deleting the past chat.
 
-Chats on this Mac and chats on a host use different folders, so they don't wait for each other. Plan and Ask chats never wait, because they ask before each edit. While the first message waits, its provider is locked. Cancel it to choose another provider. In a step-linked chat, Mark Step Done becomes available after queued work finishes. On Mac, a waiting message isn’t kept if Pre quits.
+Chats on this Mac, in a host's synced copy and in each worktree there use different folders, so they don't wait for each other. Plan and Ask chats never wait, because they ask before each edit. While the first message waits, its provider is locked. Cancel it to choose another provider. In a step-linked chat, Mark Step Done becomes available after queued work finishes. On Mac, a waiting message isn’t kept if Pre quits.
 
 ## Revert a run's changes
 

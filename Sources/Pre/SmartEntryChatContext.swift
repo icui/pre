@@ -60,7 +60,8 @@ extension WorkspaceWindowModel {
         guard let change = remoteChangesState.cachedChange(for: ref) else {
             if let root = git?.root, let text = remoteChangesState.readText(of: ref, root: root) {
                 let host = ExecutionHostsModel.shared.list.hosts.first { $0.id == ref.host }?.name ?? "the host"
-                return ChatAttachment(kind: .changes, title: title, text: ChatAttachment.bounded("File on \(host): \(ref.path)\n\n\(text)"), path: ref.path)
+                let branch = ref.worktree.flatMap { hostSync.status(of: $0, root: root, host: ref.host)?.branch?.name }.map { " (worktree on branch \($0))" } ?? ""
+                return ChatAttachment(kind: .changes, title: title, text: ChatAttachment.bounded("File on \(host)\(branch): \(ref.path)\n\n\(text)"), path: ref.path)
             }
             return ChatAttachment(kind: .changes, title: title, text: "Remote diff for \(ref.path) is unavailable.", path: ref.path)
         }

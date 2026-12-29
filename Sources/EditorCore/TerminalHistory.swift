@@ -15,10 +15,11 @@ public struct TerminalHistory: Codable, Equatable, Identifiable, Sendable {
     public let hostID: UUID?
     public let hostName: String?
     public let hostPlace: HostPlace?
+    public let hostWorktree: ChosenWorktree?
 
     public init(id: String = TerminalHistory.idPrefix + UUID().uuidString, title: String, command: String?, shell: String, directory: URL, started: Date,
                 closed: Date = Date(), exitCode: Int32?, buffer: Data,
-                hostID: UUID? = nil, hostName: String? = nil, hostPlace: HostPlace? = nil) {
+                hostID: UUID? = nil, hostName: String? = nil, hostPlace: HostPlace? = nil, hostWorktree: ChosenWorktree? = nil) {
         self.id = id
         self.title = title
         self.command = command
@@ -32,6 +33,7 @@ public struct TerminalHistory: Codable, Equatable, Identifiable, Sendable {
         self.hostID = hostID
         self.hostName = hostName
         self.hostPlace = hostPlace
+        self.hostWorktree = hostWorktree
     }
 
     public var entry: SmartEntry {

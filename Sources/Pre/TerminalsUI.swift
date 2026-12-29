@@ -10,9 +10,9 @@ extension WorkspaceWindowModel {
         guard mainFolder != nil else { return [] }
         let entries = terminals.sidebarEntries.map { entry -> SmartEntry in
             guard entry.id == SmartEntry.terminalLauncherID,
-                  case .remote(_, let hostName) = runDestinationPreference.host else { return entry }
+                  runDestinationPreference.host != .thisMac else { return entry }
             var copy = entry
-            copy.detail = hostName
+            copy.detail = runDestinationPreference.title
             return copy
         }
         return entries + terminalHistory.map(\.entry)
@@ -20,7 +20,7 @@ extension WorkspaceWindowModel {
 
     func newTerminal(in directory: URL? = nil, splitting edge: MainAreaLayout.Edge? = nil, asPopup: Bool? = nil) {
         if directory == nil, case .remote(let hostID, let hostName) = runDestinationPreference.host {
-            newRemoteTerminal(on: hostID, hostName: hostName, splitting: edge, asPopup: asPopup)
+            newRemoteTerminal(on: hostID, hostName: hostName, worktree: runDestinationPreference.worktree, splitting: edge, asPopup: asPopup)
             return
         }
         newLocalTerminal(in: directory, splitting: edge, asPopup: asPopup)

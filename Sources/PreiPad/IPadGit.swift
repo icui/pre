@@ -320,9 +320,9 @@ extension IPadModel: GitChangesModel {
     // MARK: Remote Prefetch & On-Device Commit Messages
 
     func isHostBusy(_ hostID: UUID) -> Bool {
-        chats.sessions.contains { $0.isRunning && $0.place?.host.hostID == hostID }
+        chats.sessions.contains { $0.isRunning && $0.place?.host.hostID == hostID && $0.place?.worktree == nil }
             || remoteTasks.contains { id, remote in
-                remote.record.hostID == hostID && taskRuns.run(id)?.isRunning == true
+                remote.record.hostID == hostID && remote.record.worktree == nil && taskRuns.run(id)?.isRunning == true
             }
     }
 

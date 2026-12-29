@@ -121,7 +121,7 @@ struct IPadTaskView: View {
                     .truncationMode(.middle)
                     .textSelection(.enabled)
                 HStack(spacing: 6) {
-                    Text("\(run.host.displayName) · \(WindowProblems.displayPath(for: run.workingDirectory, workspaceRoot: model.workspace?.root))")
+                    Text("\(run.place.title) · \(WindowProblems.displayPath(for: run.workingDirectory, workspaceRoot: model.workspace?.root))")
                 }
                 .font(.caption)
                 .foregroundStyle(.paneSecondary)
@@ -247,7 +247,7 @@ struct IPadTaskView: View {
     }
 
     private func ready(_ task: TaskDefinition) -> some View {
-        let host = model.taskHost
+        let place = model.taskPlace
         return VStack(spacing: 14) {
             Image(systemName: "hammer")
                 .font(.system(size: 34))
@@ -258,8 +258,8 @@ struct IPadTaskView: View {
                 .foregroundStyle(.paneSecondary)
                 .multilineTextAlignment(.center)
                 .textSelection(.enabled)
-            if let host {
-                Button { model.runTask(task) } label: { Label(host.title("Run"), systemImage: "play.fill") }
+            if let place {
+                Button { model.runTask(task) } label: { Label(place.title("Run"), systemImage: "play.fill") }
                     .buttonStyle(.borderedProminent)
                     .accessibilityIdentifier("PreTaskRun")
             } else {
@@ -513,7 +513,7 @@ struct IPadTaskPromptModifier: ViewModifier {
                       presenting: model.taskPrompt) { prompt in
             switch prompt {
             case .approve(let approval):
-                Button(approval.host.title("Run")) { model.approve(approval) }
+                Button(approval.place.title("Run")) { model.approve(approval) }
                 Button("Cancel", role: .cancel) {}
             case .includeDrafts(let approval, _):
                 Button("Include Unsaved Changes") { model.confirmDrafts(approval, include: true) }

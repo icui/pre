@@ -52,7 +52,7 @@ public final class ServerOwner {
     private var runWorktreePaths: [ProcessRunID: String] = [:]
     private var runStartSnapshots: [ProcessRunID: CommitID] = [:]
     /// Finished chat turns whose result is still being saved.
-    private var savingChats: [ProcessRunID: (workspace: Identity<Workspace>, task: Task<Void, Never>)] = [:]
+    private var savingChats: [ProcessRunID: (worktree: Identity<Worktree>, task: Task<Void, Never>)] = [:]
     /// Cached login-shell environment for the host account.
     private var hostEnvironment: [String: String]?
     private var envCaptureTask: Task<[String: String], Never>?
@@ -77,6 +77,10 @@ public final class ServerOwner {
     private var checkouts: [Identity<Worktree>: Checkout] = [:]
     /// The latest sync of each workspace's synced folder, while it runs.
     private var syncing: [Identity<Workspace>: Task<SyncedFolder, Error>] = [:]
+    /// The latest worktree being made, committed, cleaned or deleted in each workspace, while it runs.
+    private var worktreeWork: [Identity<Workspace>: Task<ServerMessage.Reply, Error>] = [:]
+    /// Worktrees whose files Pre itself is changing now. Chats there wait.
+    private var changing: [Identity<Worktree>: Task<ServerMessage.Reply, Error>] = [:]
     private let log: (String) -> Void
 
     private struct Checkout {
@@ -334,9 +338,7 @@ public final class ServerOwner {
             return .syncedFolder(try await store.syncedFolder(host: host, in: workspace))
         case .syncFolder(let host, let snapshot, let branch, let replacing):
             let folder = try await inTurn(workspace) {
-                guard !self.chats.isEditing(workspace) else { throw ServerFailure.folderHeld }
-                await self.waitForSavedChats(in: workspace)
-                guard !self.chats.isEditing(workspace) else { throw ServerFailure.folderHeld }
+                try await self.waitToChangeSyncedFolder(of: workspace)
                 return try await self.store.sync(snapshot, branch: branch, host: host, replacing: replacing, in: workspace)
             }
             // A task in a folder with host changes starts from those too, so it's captured then.
@@ -353,12 +355,33 @@ public final class ServerOwner {
             return .syncedFolder(folder)
         case .keepOnHost(let host, let files):
             let folder = try await inTurn(workspace) {
-                guard !self.chats.isEditing(workspace) else { throw ServerFailure.folderHeld }
+                try await self.waitToChangeSyncedFolder(of: workspace)
                 return try await self.store.keepOnHost(files, host: host, in: workspace)
             }
             // The folder now has changes of its own, so the next task captures it.
             checkouts[folder.worktree.id] = nil
             return .syncedFolder(folder)
+        case .importCommit(let transfer, let commit, let size, let folder):
+            return .project(try await store.importCommit(transfer, commit: commit, size: size, folder: folder, in: workspace))
+        case .createWorktree(let host, let commit, let names, let baseBranch):
+            return try await worktreeInTurn(workspace) {
+                .hostWorktree(try await self.store.createWorktree(at: commit, names: names, baseBranch: baseBranch, host: host, in: workspace))
+            }
+        case .commitWorktree(let id, let revision, let message, let author):
+            return try await worktreeInTurn(workspace, changing: id) {
+                try await self.store.commit(id, revision: revision, message: message, author: author, in: workspace)
+                return .ok
+            }
+        case .cleanWorktree(let id):
+            return try await worktreeInTurn(workspace, changing: id) {
+                try await self.store.clean(id, in: workspace)
+                return .ok
+            }
+        case .removeIdleFolders:
+            return try await worktreeInTurn(workspace) {
+                try await self.store.removeIdleFolders(in: workspace)
+                return .ok
+            }
         case .start(let worktree, let task):
             guard worktree.workspace == workspace else { throw ServerFailure.wrongWorkspace }
             return .run(info: try await startTask(worktree, task: task))
@@ -400,25 +423,25 @@ public final class ServerOwner {
                                                       profile: resolved, environment: environment)
             return .agentUsage(data: try snapshot.map { try JSONEncoder().encode($0) },
                                configFolder: resolved?.rawConfigFolder(for: rawProvider))
-        case .agentSkills(let rawProvider, let executable, let profile):
+        case .agentSkills(let rawProvider, let executable, let profile, let worktree):
             guard let provider = AgentProvider(rawValue: rawProvider) else {
                 throw ServerFailure.invalidRequest(message: "Unknown agent provider: \(rawProvider)")
             }
             let environment = await resolvedHostEnvironment()
             let resolved = try HostAgentProfiles.resolve(name: profile, home: store.home)
             // Without a synced folder yet, only the account's own skills.
-            let folder = try? await store.syncedFolder(host: Identity<ExecutionHost>(), in: workspace)?.path
+            let folder = try? await store.folder(of: worktree, in: workspace)
             let skills = try await chats.agentSkills(provider: provider, executable: executable, profile: resolved,
                                                      folder: folder, environment: environment)
             return .agentSkills(data: try skills.map { try JSONEncoder().encode($0.map(HostSkill.init)) })
-        case .readFile(let requested, let offset):
+        case .readFile(let requested, let worktree, let offset):
             let path: String
             if requested.hasPrefix("/") {
                 path = requested
             } else if requested.hasPrefix("~/") {
                 path = store.home + requested.dropFirst()
             } else {
-                guard let folder = try await store.syncedFolder(host: Identity<ExecutionHost>(), in: workspace)?.path else {
+                guard let folder = try await store.folder(of: worktree, in: workspace) else {
                     throw ServerFailure.invalidRequest(message: "There’s no synced copy on the host.")
                 }
                 path = folder + "/" + requested
@@ -426,10 +449,15 @@ public final class ServerOwner {
             let file = try await Task.detached { try HostFileReader.read(path, name: requested, offset: offset) }.value
             return .file(data: file.data, isTruncated: file.isTruncated, stamp: file.stamp)
         case .removeWorktree(let id, let discardingChanges):
-            try await store.remove(id, discardingChanges: discardingChanges, in: workspace)
-            forgetCheckout(id)
-            if let removed = UUID(uuidString: id) { chats.endProcesses(in: Identity(removed)) }
-            return .ok
+            let removed = UUID(uuidString: id).map { Identity<Worktree>($0) }
+            return try await worktreeInTurn(workspace, changing: id) {
+                try await self.store.remove(id, discardingChanges: discardingChanges, in: workspace) { [chats = self.chats] in
+                    if let removed { await chats.endProcesses(in: removed) }
+                }
+                self.forgetCheckout(id)
+                if let removed { self.chats.endProcesses(in: removed) }
+                return .ok
+            }
         default:
             throw ServerFailure.invalidRequest(message: "not a Git operation")
         }
@@ -445,6 +473,38 @@ public final class ServerOwner {
         }
         syncing[workspace] = work
         defer { if syncing[workspace] == work { syncing[workspace] = nil } }
+        return try await work.value
+    }
+
+    /// Only what works in the synced folder holds it. Worktrees are apart from it.
+    private func waitToChangeSyncedFolder(of workspace: Identity<Workspace>) async throws {
+        guard let folder = store.syncedWorktree(workspace) else { return }
+        guard !chats.isEditing(folder) else { throw ServerFailure.folderHeld }
+        await waitForSavedChats(in: folder)
+        guard !chats.isEditing(folder) else { throw ServerFailure.folderHeld }
+    }
+
+    /// Make or change a workspace's worktrees one request at a time. `changing` names the one whose files
+    /// change, which no editing chat may be using.
+    private func worktreeInTurn(_ workspace: Identity<Workspace>, changing id: String? = nil,
+                                _ body: @escaping () async throws -> ServerMessage.Reply) async throws -> ServerMessage.Reply {
+        let previous = worktreeWork[workspace]
+        let worktree = id.flatMap { UUID(uuidString: $0) }.map { Identity<Worktree>($0) }
+        let work = Task {
+            _ = await previous?.result
+            if let worktree {
+                guard !self.chats.isEditing(worktree) else { throw ServerFailure.folderHeld }
+                await self.waitForSavedChats(in: worktree)
+                guard !self.chats.isEditing(worktree) else { throw ServerFailure.folderHeld }
+            }
+            return try await body()
+        }
+        worktreeWork[workspace] = work
+        if let worktree { changing[worktree] = work }
+        defer {
+            if worktreeWork[workspace] == work { worktreeWork[workspace] = nil }
+            if let worktree, changing[worktree] == work { changing[worktree] = nil }
+        }
         return try await work.value
     }
 
@@ -517,7 +577,8 @@ public final class ServerOwner {
         case .closeChat(let session):
             chats.close(session: session, in: workspace)
             return .ok
-        case .beginClone, .haves, .checkFolder, .importSnapshot, .syncedFolder, .syncFolder, .moveSyncedFolder, .keepOnHost, .start,
+        case .importCommit, .createWorktree, .commitWorktree, .cleanWorktree, .removeIdleFolders,
+             .beginClone, .haves, .checkFolder, .importSnapshot, .syncedFolder, .syncFolder, .moveSyncedFolder, .keepOnHost, .start,
              .startTerminal, .startChat, .agentModels, .agentUsage, .agentSkills, .worktrees, .reviewWorktree, .listChanges, .chatChanges, .readFile, .removeWorktree:
             throw ServerFailure.invalidRequest(message: "not a synchronous operation")
         case .runs:
@@ -825,18 +886,22 @@ public final class ServerOwner {
         let environment = await resolvedHostEnvironment()
         var path: String
         var start: CommitID?
+        // Only the synced folder waits for syncs, and a worktree for Pre's own work in it.
+        func isChanging() -> Bool {
+            changing[worktree.id] != nil || (syncing[workspace] != nil && store.syncedWorktree(workspace) == worktree.id)
+        }
         repeat {
-            // A sync that already began finishes first. From here on an editing turn holds the next one.
-            while let sync = syncing[workspace] {
-                _ = await sync.result
+            // One that already began finishes first. From here on an editing turn holds the next one.
+            while isChanging() {
+                if let work = changing[worktree.id] { _ = await work.result } else { _ = await syncing[workspace]?.result }
                 await Task.yield()
             }
-            await waitForSavedChats(in: workspace)
+            await waitForSavedChats(in: worktree.id)
             path = try await store.verifiedPath(worktree)
             // What the turn is compared with afterwards, so earlier turns' edits aren't counted as its own.
             // A folder that can't be captured doesn't hold up the message; its changes are then unavailable.
             start = try? await store.captureFiles(at: path, in: workspace)
-        } while syncing[workspace] != nil
+        } while isChanging()
         let id = ProcessRunID()
         let lease = try store.begin(id, label: "Chat", in: worktree)
         let prepared: HostChats.Prepared
@@ -857,7 +922,7 @@ public final class ServerOwner {
                 guard let self else { return }
                 checkouts[worktree.id] = nil
                 pendingWork += 1
-                savingChats[id] = (workspace, Task {
+                savingChats[id] = (worktree.id, Task {
                     if let start {
                         _ = try? await self.store.capture(checkout: path, snapshot: start, run: id, in: workspace)
                     }
@@ -876,10 +941,10 @@ public final class ServerOwner {
         return snapshot(run)
     }
 
-    /// Wait until finished chat turns in `workspace` have captured their files, so a sync or the
+    /// Wait until finished chat turns in `worktree` have captured their files, so a sync or the
     /// next turn doesn't change the folder while they read it.
-    private func waitForSavedChats(in workspace: Identity<Workspace>) async {
-        while let pending = savingChats.values.first(where: { $0.workspace == workspace })?.task {
+    private func waitForSavedChats(in worktree: Identity<Worktree>) async {
+        while let pending = savingChats.values.first(where: { $0.worktree == worktree })?.task {
             await pending.value
         }
     }
@@ -999,7 +1064,8 @@ public final class ServerOwner {
 extension ServerRequest.Operation {
     var recordsOutcome: Bool {
         switch self {
-        case .upload, .importSnapshot, .syncFolder, .moveSyncedFolder, .keepOnHost, .start, .startChat, .chatInput, .startTerminal, .startDirectoryTerminal, .stop, .removeWorktree: true
+        case .upload, .importCommit, .createWorktree, .commitWorktree, .cleanWorktree, .removeIdleFolders,
+             .importSnapshot, .syncFolder, .moveSyncedFolder, .keepOnHost, .start, .startChat, .chatInput, .startTerminal, .startDirectoryTerminal, .stop, .removeWorktree: true
         default: false
         }
     }
@@ -1007,7 +1073,8 @@ extension ServerRequest.Operation {
     /// Operations that run asynchronously (Git, process starts, and CLI probes).
     var isAsyncOperation: Bool {
         switch self {
-        case .beginClone, .haves, .checkFolder, .importSnapshot, .syncedFolder, .syncFolder, .moveSyncedFolder, .keepOnHost, .start, .startChat, .startTerminal,
+        case .importCommit, .createWorktree, .commitWorktree, .cleanWorktree, .removeIdleFolders,
+             .beginClone, .haves, .checkFolder, .importSnapshot, .syncedFolder, .syncFolder, .moveSyncedFolder, .keepOnHost, .start, .startChat, .startTerminal,
              .agentModels, .agentUsage, .agentSkills, .worktrees, .reviewWorktree, .listChanges, .chatChanges, .readFile, .removeWorktree: true
         default: false
         }

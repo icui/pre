@@ -54,12 +54,12 @@ struct HostFileView: View {
         let url = ref.url(in: repo.root)
         HostFilePane(ref, entryID: entry.id, mode: mode, state: window.remoteChangesState, sync: window.hostSync,
                      context: window.remoteChangesContext(repo), whenSame: entry.kind == .file ? { showLocal(url) } : nil,
-                     openLocal: !ref.isOutside && FileManager.default.fileExists(atPath: url.path) ? { window.openFileLink(ChatFileLink(fileURL: url, line: nil)) } : nil) { text, shown in
+                     openLocal: !ref.isApart && FileManager.default.fileExists(atPath: url.path) ? { window.openFileLink(ChatFileLink(fileURL: url, line: nil)) } : nil) { text, shown in
             HostTextPane(text: text, url: url, shown: shown, entryID: entry.id, window: window)
         } preview: { text in
             FilePreviewRegistry.shared.renderer(for: url, presentation: .pane).makeView(
                 source: FilePreviewSource(url: url, contentType: FilePreviewCatalog.contentType(for: url), liveText: text, revision: text.hashValue,
-                                          isRemote: true, baseURL: ref.isOutside ? nil : url.deletingLastPathComponent()),
+                                          isRemote: true, baseURL: ref.isApart ? nil : url.deletingLastPathComponent()),
                 context: FilePreviewContext(presentation: .pane, window: window, deferNativeView: false, entryID: entry.id)
             )
         } binaryPreview: { copy in

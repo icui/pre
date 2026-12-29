@@ -115,9 +115,9 @@ extension WorkspaceWindowModel {
     /// Runs a user-defined task. Workspace tasks reuse their persistent `task:<label>` entry in
     /// place (unless already running, in which case an extra concurrent `build:N` run is added).
     /// Global tasks run in ad-hoc `build:N` entries.
-    /// `host` overrides the workspace's choice for this run only; `includeDrafts` answers in
+    /// `place` overrides the workspace's choice for this run only; `includeDrafts` answers in
     /// advance whether a host gets unsaved edits.
-    func runTask(_ task: TaskDefinition, preserveHidden: Bool = false, host: TaskHost? = nil, includeDrafts: Bool? = nil) {
+    func runTask(_ task: TaskDefinition, preserveHidden: Bool = false, on place: RunDestinationPreference? = nil, includeDrafts: Bool? = nil) {
         if tasksCatalog.workspaceAndDetected.contains(where: { $0.label == task.label }) {
             selectedTitlebarTaskLabel = task.label
         }
@@ -125,8 +125,8 @@ extension WorkspaceWindowModel {
             NSSound.beep()
             return
         }
-        let host = host ?? runDestinationPreference.host
-        if let problem = runHostProblem(host) {
+        let place = place ?? runDestinationPreference, host = place.host
+        if let problem = runProblem(place) {
             presentTaskError(title: "Couldn’t Run “\(task.label)”", message: problem + " Nothing was started. " + Self.chooseRunHostHint)
             return
         }
@@ -145,11 +145,11 @@ extension WorkspaceWindowModel {
         }
 
         let start = { [weak self] in
-            self?.startRun(task, variables: variables, resolved: resolved, host: host,
+            self?.startRun(task, variables: variables, resolved: resolved, place: place,
                            includeDrafts: includeDrafts, preserveHidden: preserveHidden)
         }
         if task.source.requiresTrust, !TasksManager.shared.isTrusted(task, resolved: resolved, host: host, workspaceRoot: mainFolder) {
-            confirmWorkspaceTask(task, resolved: resolved, host: host, workspaceRoot: mainFolder) {
+            confirmWorkspaceTask(task, resolved: resolved, place: place, workspaceRoot: mainFolder) {
                 TasksManager.shared.trust(task, resolved: resolved, host: host, workspaceRoot: mainFolder)
                 start()
             }
@@ -158,18 +158,18 @@ extension WorkspaceWindowModel {
         start()
     }
 
-    /// Starts an approved task on `host`. An unavailable one stops here with
+    /// Starts an approved task in `place`. An unavailable one stops here with
     /// an error: the run never moves somewhere else.
     private func startRun(_ task: TaskDefinition, variables: TaskVariables, resolved: ResolvedTaskLaunch,
-                          host: TaskHost, includeDrafts: Bool?, preserveHidden: Bool) {
-        if let problem = runHostProblem(host) {
+                          place: RunDestinationPreference, includeDrafts: Bool?, preserveHidden: Bool) {
+        if let problem = runProblem(place) {
             presentTaskError(title: "Couldn’t Run “\(task.label)”", message: problem + " Nothing was started.")
             return
         }
-        guard case .remote(let hostID, _) = host else {
+        guard case .remote(let hostID, _) = place.host else {
             return launchTask(task, resolved: resolved, preserveHidden: preserveHidden)
         }
-        startRemoteRun(task, variables: variables, resolved: resolved, hostID: hostID, includeDrafts: includeDrafts,
+        startRemoteRun(task, variables: variables, resolved: resolved, hostID: hostID, worktree: place.worktree, includeDrafts: includeDrafts,
                        reusingEntryID: nil, preserveHidden: preserveHidden)
     }
 
@@ -304,7 +304,7 @@ extension WorkspaceWindowModel {
             selectedTitlebarTaskLabel = taskToRun.label
         }
 
-        // Remote rerun: in the synced folder, brought up to date.
+        // Remote rerun: in its worktree, or the synced folder, brought up to date.
         if case .remote(let hostID, _) = run.host {
             guard let variables = currentTaskVariables() else { NSSound.beep(); return }
             let resolved: ResolvedTaskLaunch
@@ -326,12 +326,12 @@ extension WorkspaceWindowModel {
                 return
             }
             let proceed = { [weak self] in
-                self?.startRemoteRun(taskToRun, variables: variables, resolved: resolved, hostID: hostID, includeDrafts: nil,
+                self?.startRemoteRun(taskToRun, variables: variables, resolved: resolved, hostID: hostID, worktree: run.worktree, includeDrafts: nil,
                                      reusingEntryID: id, preserveHidden: false)
             }
             if taskToRun.source.requiresTrust,
                !TasksManager.shared.isTrusted(taskToRun, resolved: resolved, host: run.host, workspaceRoot: mainFolder) {
-                confirmWorkspaceTask(taskToRun, resolved: resolved, host: run.host, workspaceRoot: mainFolder) {
+                confirmWorkspaceTask(taskToRun, resolved: resolved, place: run.place, workspaceRoot: mainFolder) {
                     TasksManager.shared.trust(taskToRun, resolved: resolved, host: run.host, workspaceRoot: mainFolder)
                     proceed()
                 }
@@ -446,9 +446,9 @@ extension WorkspaceWindowModel {
         }
     }
 
-    /// Starts a remote build on `hostID`, in the synced folder once it's up to date.
+    /// Starts a remote build on `hostID`: in `worktree` as it is, or in the synced folder once it's up to date.
     private func startRemoteRun(_ task: TaskDefinition, variables: TaskVariables, resolved: ResolvedTaskLaunch,
-                                hostID: UUID, includeDrafts: Bool?,
+                                hostID: UUID, worktree: ChosenWorktree?, includeDrafts: Bool?,
                                 reusingEntryID: SmartEntry.ID?, preserveHidden: Bool) {
         let fail = { [weak self] (message: String) in
             self?.presentTaskError(title: "Couldn’t Run “\(task.label)”", message: message + " Nothing was started.")
@@ -468,22 +468,22 @@ extension WorkspaceWindowModel {
             var pending: TaskRun?
             do {
                 var drafts: [String: Data] = [:]
-                if includeDrafts != false, let gitRoot = self.git?.root {
+                if includeDrafts != false, worktree == nil, let gitRoot = self.git?.root {
                     drafts = await self.sendableDrafts(in: gitRoot)
                     if includeDrafts == nil, !drafts.isEmpty {
                         self.askToIncludeDrafts(drafts.count, for: "“\(task.label)” on \(host.name)") { [weak self] include in
-                            self?.startRemoteRun(task, variables: variables, resolved: resolved, hostID: hostID, includeDrafts: include,
+                            self?.startRemoteRun(task, variables: variables, resolved: resolved, hostID: hostID, worktree: nil, includeDrafts: include,
                                                  reusingEntryID: reusingEntryID, preserveHidden: preserveHidden)
                         }
                         return
                     }
                 }
-                let run = self.showStartingRemoteRun(task, resolved: resolved, host: host,
+                let run = self.showStartingRemoteRun(task, resolved: resolved, host: host, worktree: worktree,
                                                      reusingEntryID: reusingEntryID, preserveHidden: preserveHidden)
                 pending = run
                 // From here the entry itself says it's running.
                 if let reusingEntryID { self.startingRemoteReruns.remove(reusingEntryID) }
-                let ready = try await self.hostSync.ready(for: mainFolder, on: host, purpose: .task(task.label), drafts: drafts,
+                let ready = try await self.hostSync.ready(for: mainFolder, on: host, worktree: worktree, purpose: .task(task.label), drafts: drafts,
                                                           isWanted: { [weak self] in self?.taskRuns.entry(for: run.runID)?.isRunning == true })
                 connection = ready.connection
                 if self.git == nil { self.refreshGit(immediate: true) }
@@ -491,7 +491,7 @@ extension WorkspaceWindowModel {
                 guard self.taskRuns.entry(for: run.runID)?.isRunning == true else { return ready.connection.close() }
                 let spec = try TaskResolver.remoteSpec(task, variables: variables, repositoryRoot: ready.root, remoteWorktreePath: ready.path)
                 let record = try await RemoteTask.start(
-                    in: ready.worktree, path: ready.path, spec: spec, command: resolved.displayCommand,
+                    in: ready.worktree, chosen: worktree, path: ready.path, spec: spec, command: resolved.displayCommand,
                     host: host, baselineSnapshot: ready.baseline?.snapshot, hostFiles: ready.hostFiles, over: ready.connection
                 )
                 guard self.taskRuns.entry(for: run.runID)?.isRunning == true else {
@@ -537,7 +537,7 @@ extension WorkspaceWindowModel {
 
     /// Shows a remote build's pane or popup right away; `attachRemoteTask` takes it over once the
     /// host has started the task.
-    private func showStartingRemoteRun(_ task: TaskDefinition, resolved: ResolvedTaskLaunch, host: ExecutionHostProfile,
+    private func showStartingRemoteRun(_ task: TaskDefinition, resolved: ResolvedTaskLaunch, host: ExecutionHostProfile, worktree: ChosenWorktree?,
                                        reusingEntryID: SmartEntry.ID?, preserveHidden: Bool) -> TaskRun {
         let runID = ProcessRunID()
         let taskHost = TaskHost.remote(id: host.id, name: host.name)
@@ -548,9 +548,9 @@ extension WorkspaceWindowModel {
             closeTaskController(targetID)
         }
         let run = targetID.flatMap {
-            taskRuns.prepareRerun($0, runID: runID, host: taskHost, task: task,
+            taskRuns.prepareRerun($0, runID: runID, host: taskHost, worktree: worktree, task: task,
                                   resolvedCommand: resolved.displayCommand, workingDirectory: resolved.workingDirectory)
-        } ?? taskRuns.add(id: targetID, runID: runID, host: taskHost, task: task,
+        } ?? taskRuns.add(id: targetID, runID: runID, host: taskHost, worktree: worktree, task: task,
                           resolvedCommand: resolved.displayCommand, workingDirectory: resolved.workingDirectory)
         problems.resetRun(run.id)
         taskLaunches[run.id] = resolved
@@ -625,21 +625,21 @@ extension WorkspaceWindowModel {
             closeTaskController(targetID)
             problems.resetRun(targetID)
             if let updated = taskRuns.prepareRerun(
-                targetID, runID: runID, host: host, task: task,
+                targetID, runID: runID, host: host, worktree: record.worktree, task: task,
                 resolvedCommand: record.command, workingDirectory: resolved.workingDirectory,
                 baselineSnapshot: record.baselineSnapshot, hostFiles: record.hostFiles
             ) {
                 run = updated
             } else {
                 run = taskRuns.add(
-                    id: targetID, runID: runID, host: host, task: task,
+                    id: targetID, runID: runID, host: host, worktree: record.worktree, task: task,
                     resolvedCommand: record.command, workingDirectory: resolved.workingDirectory,
                     baselineSnapshot: record.baselineSnapshot, hostFiles: record.hostFiles
                 )
             }
         } else {
             run = taskRuns.add(
-                runID: runID, host: host, task: task,
+                runID: runID, host: host, worktree: record.worktree, task: task,
                 resolvedCommand: record.command, workingDirectory: resolved.workingDirectory,
                 baselineSnapshot: record.baselineSnapshot, hostFiles: record.hostFiles
             )
@@ -680,7 +680,7 @@ extension WorkspaceWindowModel {
             case .agent, .finished: break
             }
             self.receiveTaskEvent(event, runID: runID)
-            if case .finished = event { self.hostSync.noteWorkEnded(on: record.hostID) }
+            if case .finished = event { self.noteHostWorkEnded(on: record.hostID, in: record.worktree) }
         }
         remote.attach()
         if revealsPane { showTaskRun(run.id, unhide: !preserveHidden) } else if hadFocus { focusTaskTerminal(run.id) }
@@ -740,6 +740,7 @@ extension WorkspaceWindowModel {
     /// changed since the build's baseline so a stale line is
     /// never applied silently.
     func openTaskProblem(_ problem: TaskProblem, showsProblems: Bool = true, placement: LinkPlacement = .forClick) {
+        if openWorktreeProblem(problem.fileURL, line: problem.line, in: problem.taskRunID) { return }
         guard let run = taskRuns.run(problem.taskRunID) else {
             openProblemLocation(problem.fileURL, line: problem.line, column: problem.column,
                                 showsProblems: showsProblems, placement: placement)
@@ -765,7 +766,16 @@ extension WorkspaceWindowModel {
         }
     }
 
+    /// A run in a worktree names files there, which aren't the ones here.
+    private func openWorktreeProblem(_ url: URL, line: Int, in entryID: SmartEntry.ID) -> Bool {
+        guard let run = taskRuns.run(entryID), let worktree = run.worktree, let root = git?.root,
+              let path = FileNode.relativePath(of: FileNode.canonical(url), from: FileNode.canonical(root)) else { return false }
+        openWorktreeFile(path, line: line, in: worktree, on: run.host.hostID)
+        return true
+    }
+
     private func openOutputLink(_ link: DetectedOutputLink, fromRunID entryID: SmartEntry.ID) {
+        if openWorktreeProblem(link.fileURL, line: link.line, in: entryID) { return }
         guard let run = taskRuns.run(entryID) else {
             openProblemLocation(link.fileURL, line: link.line, column: link.column, showsProblems: true)
             return
@@ -1223,7 +1233,7 @@ extension WorkspaceWindowModel {
     private func confirmWorkspaceTask(
         _ task: TaskDefinition,
         resolved: ResolvedTaskLaunch,
-        host: TaskHost = .thisMac,
+        place: RunDestinationPreference = .init(),
         workspaceRoot: URL,
         onConfirm: @escaping () -> Void
     ) {
@@ -1241,13 +1251,13 @@ extension WorkspaceWindowModel {
         Command:
         \(resolved.displayCommand)
 
-        Host: \(host.displayName)
+        Host: \(place.host.displayName)\(place.worktree.map { "\nBranch: \($0.branch) (worktree on \(place.host.displayName))" } ?? "")
         Directory: \(cwdDisplay)
         \(modeNote) · \(origin)
 
         Pre remembers your approval for this task in this project on this host until its definition or the program it runs changes.
         """
-        alert.addButton(withTitle: host.title("Run"))
+        alert.addButton(withTitle: place.title("Run"))
         alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
         if let window {
             alert.beginSheetModal(for: window) { response in

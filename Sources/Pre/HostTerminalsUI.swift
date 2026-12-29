@@ -29,6 +29,7 @@ extension WorkspaceWindowModel {
         terminalOptions = TerminalOptionsModel(
             hosts: hosts,
             hostID: isMissing ? nil : preferred.hostID,
+            worktree: runDestinationPreference.worktree,
             missingHost: isMissing ? preferred.displayName : nil,
             runsLocally: true,
             shown: Set(terminals.sessions.compactMap { $0.host?.run.id }),
@@ -41,25 +42,25 @@ extension WorkspaceWindowModel {
         terminalOptions = nil
         switch choice {
         case .local: newLocalTerminal()
-        case .newOnHost(let host): newRemoteTerminal(on: host.id, hostName: host.name)
+        case .newOnHost(let host, let worktree): newRemoteTerminal(on: host.id, hostName: host.name, worktree: worktree)
         case .attach(let record, let connection): openHostTerminal(record, over: connection)
         }
     }
 
-    /// Opens a terminal on a host in this workspace's synced folder, brought up to date first.
-    func newRemoteTerminal(on hostID: UUID, hostName: String,
+    /// Opens a terminal on a host in `worktree`, or in this workspace's synced folder, brought up to date first.
+    func newRemoteTerminal(on hostID: UUID, hostName: String, worktree: ChosenWorktree? = nil,
                            splitting edge: MainAreaLayout.Edge? = nil, asPopup: Bool? = nil) {
-        startHostTerminal(on: hostID, hostName: hostName, directory: nil, splitting: edge, asPopup: asPopup)
+        startHostTerminal(on: hostID, hostName: hostName, directory: nil, worktree: worktree, splitting: edge, asPopup: asPopup)
     }
 
     /// Opens a login shell directly in `directory` on `hostID` (nothing is synced).
     func openHostDirectoryTerminal(hostID: UUID, directory: String,
                                    splitting edge: MainAreaLayout.Edge? = nil, asPopup: Bool? = nil) {
-        startHostTerminal(on: hostID, hostName: "Host", directory: directory, splitting: edge, asPopup: asPopup)
+        startHostTerminal(on: hostID, hostName: "Host", directory: directory, worktree: nil, splitting: edge, asPopup: asPopup)
     }
 
     /// Shows the terminal's pane or popup right away; the shell takes it over once it runs.
-    private func startHostTerminal(on hostID: UUID, hostName: String, directory: String?,
+    private func startHostTerminal(on hostID: UUID, hostName: String, directory: String?, worktree: ChosenWorktree?,
                                    splitting edge: MainAreaLayout.Edge?, asPopup: Bool?) {
         guard let mainFolder else { NSSound.beep(); return }
         guard let host = ExecutionHostsModel.shared.list.hosts.first(where: { $0.id == hostID }) else {
@@ -68,7 +69,7 @@ extension WorkspaceWindowModel {
         }
         let size = estimatedTerminalSize(splitting: edge, asPopup: asPopup)
         let before = area
-        let session = terminals.add(startingOn: host.id, hostName: host.name, directory: directory, workingDirectory: mainFolder)
+        let session = terminals.add(startingOn: host.id, hostName: host.name, directory: directory, worktree: worktree, workingDirectory: mainFolder)
         show(session.id, splitting: edge, asPopup: asPopup)
         // Nothing takes typing yet, and it mustn't land in the editor shown before.
         window?.makeFirstResponder(nil)
@@ -101,7 +102,7 @@ extension WorkspaceWindowModel {
                     let workspaceID = (try? HostProjectIDs.identity(for: git?.root ?? mainFolder)) ?? hosts.list.device
                     connection = try await hosts.backend.open(host, workspace: workspaceID) { _ in }
                 } else {
-                    let synced = try await hostSync.ready(for: mainFolder, on: host, purpose: .terminal,
+                    let synced = try await hostSync.ready(for: mainFolder, on: host, worktree: start.worktree, purpose: .terminal,
                                                                 isWanted: { [weak self] in self?.terminals.session(id) != nil })
                     if git == nil { refreshGit(immediate: true) }
                     connection = synced.connection
@@ -112,7 +113,7 @@ extension WorkspaceWindowModel {
                 let record: HostTerminalRecord
                 do {
                     if let ready {
-                        record = try await RemoteTerminal.start(in: ready.worktree, path: ready.path, place: .syncedFolder,
+                        record = try await RemoteTerminal.start(in: ready.worktree, path: ready.path, place: .syncedFolder, chosen: start.worktree,
                                                                 host: host, over: connection,
                                                                 columns: size.columns, rows: size.rows)
                     } else {
@@ -252,7 +253,7 @@ extension WorkspaceWindowModel {
         observeChatSelection(controller)
         controller.view.optionAsMetaKey = settings.bool(for: .terminalOptionAsMeta)
         let remote = ExecutionHostsModel.shared.terminal(record, initial: initial)
-        remote.onWorkEnded = { [weak self] in self?.hostSync.noteWorkEnded(on: record.hostID) }
+        remote.onWorkEnded = { [weak self] in self?.noteHostWorkEnded(on: record.hostID, in: record.worktree) }
         controller.onOpenHostPath = { [weak self, weak remote] link in
             self?.openHostPath(link, directory: remote?.terminal?.directory ?? record.path, in: record)
         }
@@ -311,7 +312,8 @@ extension WorkspaceWindowModel {
                 buffer: controller.view.getTerminal().getBufferAsData(),
                 hostID: record.hostID,
                 hostName: record.hostName,
-                hostPlace: record.place
+                hostPlace: record.place,
+                hostWorktree: record.worktree
             )
             sidebarActivity.transfer(from: id, to: history.id)
             heldSidebarOrder = heldSidebarOrder?.map { $0 == id ? history.id : $0 }

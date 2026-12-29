@@ -283,16 +283,28 @@ public struct ChatPlace: Codable, Equatable, Sendable {
     /// The folder there: the synced folder's path on a host. Nil on this Mac for the workspace's own
     /// folder, so moving the workspace doesn't strand its chats.
     public var folder: String?
+    /// The worktree on the host, or nil for the synced copy.
+    public var worktree: ChosenWorktree?
 
-    public init(host: TaskHost, folder: String? = nil) {
+    public init(host: TaskHost, folder: String? = nil, worktree: ChosenWorktree? = nil) {
         self.host = host
         self.folder = folder
+        self.worktree = worktree
+    }
+
+    /// "nuc", or "nuc · quiet-harbor" in a worktree.
+    public var title: String { RunDestinationPreference(host: host, worktree: worktree).title }
+
+    /// What a chat on `host` works with, before its first message.
+    public static func explanation(host: String, worktree: ChosenWorktree?) -> String {
+        "It uses the CLI and account set up on \(host). " + (worktree.map { "It works on the branch \($0.branch) there, and your files here aren’t sent." }
+            ?? "Your saved files are sent before each message.")
     }
 
     /// Whether both work on the same files, so only one of them edits at a time. A host has one
-    /// synced folder per workspace.
+    /// synced folder per workspace, and its worktrees are apart from it.
     public func sharesFiles(with other: ChatPlace) -> Bool {
-        if let id = host.hostID { return id == other.host.hostID }
+        if let id = host.hostID { return id == other.host.hostID && worktree?.id == other.worktree?.id }
         return other.host == .thisMac && folder == other.folder
     }
 }
@@ -602,7 +614,8 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
         normalizeHostPath: ((String) -> String)? = nil,
         isPendingOnHost: (UUID, String, Date?) -> Bool = { _, _, _ in true }
     ) -> Bool {
-        guard !committedPaths.isEmpty else { return false }
+        // A worktree's changes aren't in a commit made here.
+        guard !committedPaths.isEmpty, place?.worktree == nil else { return false }
         let hostID = place?.host.hostID
         var changed = false
         for index in reviews.indices where !reviews[index].isReviewed {

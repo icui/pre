@@ -113,12 +113,12 @@ struct MainArea: View {
                     Spacer()
                     if let hostID = history.hostID {
                         let hostName = history.hostName ?? "Host"
-                        let title = history.hostPlace == .hostFolder ? "New Terminal Here" : "New Terminal on \(hostName)"
+                        let title = history.hostPlace == .hostFolder ? "New Terminal Here" : "New Terminal on \(RunDestinationPreference(host: .remote(id: hostID, name: hostName), worktree: history.hostWorktree).title)"
                         Button(title) {
                             if history.hostPlace == .hostFolder {
                                 model.openHostDirectoryTerminal(hostID: hostID, directory: history.directory.path)
                             } else {
-                                model.newRemoteTerminal(on: hostID, hostName: hostName)
+                                model.newRemoteTerminal(on: hostID, hostName: hostName, worktree: history.hostWorktree)
                             }
                         }
                     } else {

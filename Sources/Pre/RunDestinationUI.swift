@@ -44,14 +44,37 @@ extension WorkspaceWindowModel {
         }
     }
 
-    /// Run this workspace's tasks, terminals and new chats on `host` (nil: This Mac) from now on.
-    func chooseRunHost(_ host: ExecutionHostProfile?) {
-        runDestinationPreference.host = host.map { .remote(id: $0.id, name: $0.name) } ?? .thisMac
+    /// Run this workspace's tasks, terminals and new chats on `host` (nil: This Mac) from now on, in
+    /// `worktree` or its synced copy.
+    func chooseRunHost(_ host: ExecutionHostProfile?, worktree: ChosenWorktree? = nil) {
+        runDestinationPreference = RunDestinationPreference(host: host.map { .remote(id: $0.id, name: $0.name) } ?? .thisMac, worktree: worktree)
     }
 
-    /// The hosts a run can name: This Mac and Settings › Hosts.
-    var runHosts: [TaskHost] {
-        [.thisMac] + ExecutionHostsModel.shared.list.hosts.map { .remote(id: $0.id, name: $0.name) }
+    /// New Worktree under Run On: runs go there from now on.
+    func newHostWorktree(on host: ExecutionHostProfile) {
+        guard let mainFolder else { return }
+        let hasUnsavedEdits = !unsavedDrafts(in: git?.root ?? mainFolder).isEmpty
+        Task { await hostSync.newWorktree(for: mainFolder, on: host, hasUnsavedEdits: hasUnsavedEdits) { chooseRunHost(host, worktree: $0) } }
+    }
+
+    /// Runs go to the synced copy once the worktree they used is gone.
+    func leaveWorktrees(_ gone: [ManagedWorktreeStatus], on host: ExecutionHostProfile) {
+        let place = runDestinationPreference
+        guard place.host.hostID == host.id, let worktree = place.worktree, gone.contains(where: { $0.id == worktree.id }) else { return }
+        chooseRunHost(host)
+        hostSync.tellSwitched(from: worktree, on: host.name)
+    }
+
+    /// The places a run can name: This Mac, and each host's synced copy and worktrees.
+    var runPlaces: [RunDestinationPreference] {
+        let root = git?.root ?? mainFolder
+        return [RunDestinationPreference()] + ExecutionHostsModel.shared.list.hosts.flatMap { profile in
+            let host = TaskHost.remote(id: profile.id, name: profile.name)
+            let worktrees = root.map { hostSync.worktrees(root: $0, host: profile.id) } ?? []
+            return [RunDestinationPreference(host: host)] + worktrees.map {
+                RunDestinationPreference(host: host, worktree: ChosenWorktree(id: $0.id, branch: $0.branch?.name ?? $0.label))
+            }
+        }
     }
 
     /// How to replace a workspace's host that was removed, for alerts.
@@ -66,9 +89,15 @@ extension WorkspaceWindowModel {
         return nil
     }
 
-    /// "nuc · Synced copy": where runs on `host` work.
-    func runPlace(on host: TaskHost) -> String {
-        "\(host.displayName) · \(host == .thisMac ? mainFolder?.lastPathComponent ?? "This window" : "Synced copy")"
+    /// Why nothing can start in `place`: its host is gone, or its worktree.
+    func runProblem(_ place: RunDestinationPreference) -> String? {
+        runHostProblem(place.host) ?? (git?.root ?? mainFolder).flatMap { hostSync.worktreeProblem(place, root: $0) }
+    }
+
+    /// "nuc · Synced copy": where runs in `place` work.
+    func runPlace(_ place: RunDestinationPreference) -> String {
+        if let worktree = place.worktree { return "\(place.host.displayName) · Worktree \(worktree.branch)" }
+        return "\(place.host.displayName) · \(place.host == .thisMac ? mainFolder?.lastPathComponent ?? "This window" : "Synced copy")"
     }
 
     /// Unsaved text of files inside the repository, by repository-relative path, as it would be saved.
@@ -145,6 +174,11 @@ extension WorkspaceWindowModel {
         }
     }
 
+    /// A task or terminal command finished, so files where it ran may have changed.
+    func noteHostWorkEnded(on host: UUID, in worktree: ChosenWorktree?) {
+        if worktree == nil { hostSync.noteWorkEnded(on: host) } else { hostSync.noteWorktreeWorkEnded(root: git?.root ?? mainFolder, on: host) }
+    }
+
     func presentRunError(title: String, message: String) {
         let alert = NSAlert()
         alert.alertStyle = .warning
@@ -155,19 +189,19 @@ extension WorkspaceWindowModel {
     }
 }
 
-/// Run with Options: one run's task and host, without changing the workspace's choice.
+/// Run with Options: one run's task and place, without changing the workspace's choice.
 @MainActor
 final class RunOptionsController: ObservableObject, Identifiable {
     weak var window: WorkspaceWindowModel?
     @Published var taskLabel: String
-    @Published var host: TaskHost
+    @Published var place: RunDestinationPreference
     @Published var includeDrafts = true
     @Published private(set) var draftPaths: [String] = []
 
     init(window: WorkspaceWindowModel, task: TaskDefinition) {
         self.window = window
         taskLabel = task.label
-        host = window.runDestinationPreference.host
+        place = window.runDestinationPreference
         guard let root = window.git?.root else { return }
         Task { [weak self] in
             // Ignored files' unsaved edits are never sent, so they aren't offered or counted.
@@ -180,13 +214,13 @@ final class RunOptionsController: ObservableObject, Identifiable {
 
     var problem: String? {
         guard let window else { return "The window closed." }
-        return window.runHostProblem(host)
+        return window.runProblem(place)
     }
 
     func run() {
         guard let window, let task = tasks.first(where: { $0.label == taskLabel }) else { return }
         window.runOptions = nil
-        window.runTask(task, host: host, includeDrafts: draftPaths.isEmpty ? nil : includeDrafts)
+        window.runTask(task, on: place, includeDrafts: draftPaths.isEmpty ? nil : includeDrafts)
     }
 }
 
@@ -205,8 +239,8 @@ struct RunOptionsSheet: View {
                 Picker("Task", selection: $options.taskLabel) {
                     ForEach(options.tasks, id: \.label) { Text($0.label).tag($0.label) }
                 }
-                Picker("Run task on", selection: $options.host) {
-                    ForEach(options.window?.runHosts ?? [.thisMac], id: \.self) { Text($0.displayName).tag($0) }
+                Picker("Run task on", selection: $options.place) {
+                    ForEach(options.window?.runPlaces ?? [.init()], id: \.self) { Text($0.title).tag($0) }
                 }
             }
             .formStyle(.columns)
@@ -216,7 +250,7 @@ struct RunOptionsSheet: View {
                     .font(.caption).foregroundStyle(.secondary)
                 Spacer()
                 Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
-                Button(options.host.title("Run")) { options.run() }
+                Button(options.place.title("Run")) { options.run() }
                     .keyboardShortcut(.defaultAction)
                     .disabled(options.problem != nil)
             }
@@ -232,12 +266,13 @@ struct RunOptionsSheet: View {
                 Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.red)
                     .accessibilityIdentifier("PreRunDestination")
             } else {
-                Label(options.window?.runPlace(on: options.host) ?? "", systemImage: "arrow.right.circle")
+                Label(options.window?.runPlace(options.place) ?? "", systemImage: "arrow.right.circle")
                     .accessibilityIdentifier("PreRunDestination")
-                Text(options.host == .thisMac ? "Runs directly in the workspace folder and can change its files."
-                     : "Your files on \(options.host.displayName), updated before the task starts. Terminals and chats there share it, and build caches stay.")
+                Text(options.place.host == .thisMac ? "Runs directly in the workspace folder and can change its files."
+                     : options.place.worktree.map { "Uses the files of the branch \($0.branch) there, not your files here. Nothing is sent." }
+                     ?? "Your files on \(options.place.host.displayName), updated before the task starts. Terminals and chats there share it, and build caches stay.")
                     .foregroundStyle(.secondary)
-                if options.host != .thisMac, !options.draftPaths.isEmpty {
+                if options.place.host != .thisMac, options.place.worktree == nil, !options.draftPaths.isEmpty {
                     Toggle("Include unsaved changes in \(options.draftPaths.count == 1 ? "1 file" : "\(options.draftPaths.count) files")",
                            isOn: $options.includeDrafts)
                         .toggleStyle(.switch)
@@ -286,10 +321,11 @@ struct MacRunLocationMenu: View {
 
     var body: some View {
         if let root = window.git?.root ?? window.mainFolder {
-            let host = window.runDestinationPreference.host
+            let place = window.runDestinationPreference, host = place.host
             RunLocationMenu(hosts: hosts, sync: window.hostSync, root: root, chosen: hosts.list.hosts.first { $0.id == host.hostID },
-                            problem: window.runHostProblem(host), isHeaded: isHeaded, actions: .init(
-                choose: { window.chooseRunHost($0) },
+                            worktree: place.worktree, worktreeProblem: GitTransfer.worktreeProblem(window.git?.status), problem: window.runHostProblem(host), isHeaded: isHeaded, actions: .init(
+                choose: { window.chooseRunHost($0, worktree: $1) },
+                newWorktree: { window.newHostWorktree(on: $0) },
                 syncNow: { window.syncNow(on: $0, showingChanges: $1) },
                 reviewFiles: { window.reviewFilesNotSent(to: $0) },
                 addHost: { window.isAddingRunHost = true },
@@ -315,8 +351,8 @@ private struct RunDestinationMenusItems: View {
 
     var body: some View {
         if window.mainFolder != nil {
-            let host = window.runDestinationPreference.host
-            Text(window.runHostProblem(host) ?? "Runs on \(window.runPlace(on: host))")
+            let place = window.runDestinationPreference
+            Text(window.runProblem(place) ?? "Runs on \(window.runPlace(place))")
             Button("Run Task with Options…") { window.showRunOptions() }
                 .disabled(window.tasksCatalog.tasks.isEmpty)
         }

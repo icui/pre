@@ -11,7 +11,7 @@ import Foundation
 /// Raise `version` with every other change to the wire or its meaning, optional fields included:
 /// a client works through a busy owner from another release when the versions match.
 public enum ServerProtocol {
-    public static let version = 35
+    public static let version = 36
     public static let serverVersion = "0.5.0-dev"
     /// Largest `upload` chunk, so every line stays under the owner's 4 MB limit.
     public static let maxChunk = 1024 * 1024
@@ -122,6 +122,20 @@ public struct ServerRequest: Codable, Equatable, Sendable {
         /// files, and changes nothing unless every file matches and could be retrieved again.
         /// Refused with `folderHeld` as `syncFolder` is (reply `syncedFolder`).
         case keepOnHost(host: Identity<ExecutionHost>, files: [String: String])
+        /// Check a finished transfer's `size` and import the one commit it names, with its history, for a
+        /// worktree to start from. Makes the repository as `importSnapshot` does and keeps `folder` as
+        /// the synced folder's place, but makes nothing there (reply `project`).
+        case importCommit(transfer: UUID, commit: CommitID, size: Int, folder: String)
+        /// Make a worktree at an imported commit on the first of `names` that's free here, in an idle
+        /// folder when there is one. `baseBranch` is the client's branch it starts from (reply `hostWorktree`).
+        case createWorktree(host: Identity<ExecutionHost>, commit: CommitID, names: [String], baseBranch: String)
+        /// Commit everything `listChanges` showed at `revision`. Refused with `folderHeld` while a chat turn
+        /// that may edit runs there, and when files changed since or another branch is checked out.
+        case commitWorktree(worktree: String, revision: CommitID, message: String, author: GitIdentity)
+        /// Delete a worktree's ignored files, such as build caches, but nothing in `.pre`. Refused while it's in use.
+        case cleanWorktree(worktree: String)
+        /// Delete this workspace's idle worktree folders.
+        case removeIdleFolders
         /// Start a noninteractive task in a verified managed worktree. Unless it was just synced,
         /// the host captures its current state as the starting revision.
         case start(worktree: Worktree, task: RemoteTaskSpec)
@@ -154,8 +168,8 @@ public struct ServerRequest: Codable, Equatable, Sendable {
         /// Latest 5-hour and weekly rate-limit usage reported by the host's installed CLI for `provider` (and optional `profile`).
         case agentUsage(provider: String, executable: String? = nil, profile: String? = nil)
         /// The skills `provider`'s CLI has installed on this host for `profile`, including those in
-        /// this workspace's synced folder.
-        case agentSkills(provider: String, executable: String? = nil, profile: String? = nil)
+        /// `worktree`, or in this workspace's synced folder without one.
+        case agentSkills(provider: String, executable: String? = nil, profile: String? = nil, worktree: String? = nil)
         /// Replace the trusted CLI profiles configured on this execution host. Refused with
         /// `agentProfilesChanged` when the host's list is no longer `replacing`, the list the edit started from.
         case saveAgentProfiles(profiles: [HostAgentProfile], replacing: [HostAgentProfile])
@@ -183,11 +197,13 @@ public struct ServerRequest: Codable, Equatable, Sendable {
         /// What changed between a finished chat turn's start and its end. Waits for its result to be saved.
         case chatChanges(worktree: String, run: ProcessRunID, after: WorktreeChanges.Cursor? = nil)
         /// Read a piece, from `offset`, of one regular file the account can read, anywhere on the host, because a
-        /// person opened it: `/…`, `~/…`, or a path in this workspace's synced folder. Never reachable
+        /// person opened it: `/…`, `~/…`, or a path in `worktree`, or in this workspace's synced folder without one. Never reachable
         /// by an agent: its plan connection doesn't greet.
-        case readFile(path: String, offset: Int64 = 0)
+        case readFile(path: String, worktree: String? = nil, offset: Int64 = 0)
         /// Delete a worktree and its files. Refused while it's in use and, unless
-        /// `discardingChanges`, when it holds anything worth keeping (`worktreeHasWork`).
+        /// `discardingChanges`, when it holds anything worth keeping (`worktreeHasWork`). One made with a
+        /// branch loses that too, and its folder is kept idle with its other ignored files while
+        /// fewer than two are.
         case removeWorktree(worktree: String, discardingChanges: Bool)
     }
 
@@ -399,7 +415,7 @@ public enum ServerFailure: Error, Codable, Equatable, Sendable {
     case worktreeHasWork(message: String)
     /// The synced folder can't be where it was meant to go. Nothing was made.
     case folderUnavailable(message: String)
-    /// An agent is editing the synced folder, so it can't be updated until its turn ends.
+    /// An agent is editing the folder, so it can't be updated or committed until its turn ends.
     case folderHeld
     /// The approval, question or turn this answers is over, or belongs to another session or account.
     case staleAnswer
@@ -434,6 +450,7 @@ public enum ServerMessage: Codable, Equatable, Sendable {
         case commits(list: [CommitID])
         case project(HostProject)
         case syncedFolder(SyncedFolder?)
+        case hostWorktree(HostWorktree)
         case worktrees(list: [ManagedWorktreeStatus])
         case worktreeChanges(WorktreeChanges)
         case changeList(HostChangeList)

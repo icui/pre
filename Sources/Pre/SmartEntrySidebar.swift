@@ -356,11 +356,11 @@ struct SidebarEntryRow: View {
         swipe.refreshHoverAfterLayout()
     }
 
-    /// A finished task reruns on the host it ran on.
+    /// A finished task reruns where it ran.
     private func buildActionTitle(isRunning: Bool) -> String {
         if isRunning { return "Stop \(entry.title)" }
-        let host = window.taskRuns.run(entry.id)?.host ?? window.runDestinationPreference.host
-        return host.title("Run \(entry.title)")
+        let place = window.taskRuns.run(entry.id)?.place ?? window.runDestinationPreference
+        return place.title("Run \(entry.title)")
     }
 
     private func toggleConfiguredBuild() {
@@ -584,13 +584,13 @@ struct SidebarEntryRow: View {
                             if run.isRunning {
                                 Button("Stop") { window.stopTaskRun(entry.id) }
                             } else {
-                                Button(run.host.title("Rerun")) { window.rerunTaskRun(entry.id) }
+                                Button(run.place.title("Rerun")) { window.rerunTaskRun(entry.id) }
                             }
                             if run.problemCount > 0 {
                                 Button("Show Problems") { window.showProblems() }
                             }
                         } else if let task = configuredTask {
-                            Button(window.runDestinationPreference.host.title("Run")) { window.runTask(task) }
+                            Button(window.runDestinationPreference.title("Run")) { window.runTask(task) }
                         }
                         if let task = configuredTask {
                             Button("Edit Task…") {

@@ -10,7 +10,9 @@ public struct HostTaskRecord: Codable, Equatable, Sendable, Identifiable {
     /// The server process that owns this run.
     public let instance: UUID
     public let run: ExecutionRun
-    /// The synced folder's path on the host, used to map compiler output paths back to the local workspace.
+    /// The worktree it runs in, or nil for the synced folder.
+    public let worktree: ChosenWorktree?
+    /// The folder's path on the host, used to map compiler output paths back to the local workspace.
     public let worktreePath: String
     /// The task label and command shown in the UI.
     public let label: String
@@ -24,13 +26,14 @@ public struct HostTaskRecord: Codable, Equatable, Sendable, Identifiable {
     public let hostFiles: [String]
     public let startedAt: Date
 
-    public init(hostID: UUID, hostName: String, instance: UUID, run: ExecutionRun, worktreePath: String,
+    public init(hostID: UUID, hostName: String, instance: UUID, run: ExecutionRun, worktree: ChosenWorktree? = nil, worktreePath: String,
                 label: String, command: String, relativeCWD: String? = nil,
                 baselineSnapshot: CommitID? = nil, hostFiles: [String] = [], startedAt: Date = Date()) {
         self.hostID = hostID
         self.hostName = hostName
         self.instance = instance
         self.run = run
+        self.worktree = worktree
         self.worktreePath = worktreePath
         self.label = label
         self.command = command
@@ -127,16 +130,17 @@ public final class RemoteTask: ObservableObject {
     }
 
     /// Start a task on the host over `connection`. A lost reply is reconciled via `lookup`, never duplicated.
-    public static func start(in worktree: Worktree, path: String, spec: RemoteTaskSpec, command: String,
+    /// `chosen` is set in a worktree on a branch of its own.
+    public static func start(in worktree: Worktree, chosen: ChosenWorktree? = nil, path: String, spec: RemoteTaskSpec, command: String,
                              host: ExecutionHostProfile, baselineSnapshot: CommitID? = nil,
                              hostFiles: [String] = [],
                              over connection: HostConnection) async throws -> HostTaskRecord {
         let info = try await connection.startTask(worktree, task: spec)
-        return try record(info, path: path, spec: spec, command: command, host: host, baselineSnapshot: baselineSnapshot,
+        return try record(info, worktree: chosen, path: path, spec: spec, command: command, host: host, baselineSnapshot: baselineSnapshot,
                           hostFiles: hostFiles, over: connection)
     }
 
-    private static func record(_ info: RunInfo, path: String, spec: RemoteTaskSpec, command: String, host: ExecutionHostProfile,
+    private static func record(_ info: RunInfo, worktree: ChosenWorktree?, path: String, spec: RemoteTaskSpec, command: String, host: ExecutionHostProfile,
                                baselineSnapshot: CommitID?, hostFiles: [String], over connection: HostConnection) throws -> HostTaskRecord {
         guard let instance = connection.info?.instance else { throw HostConnectionError.unexpected("start") }
         return HostTaskRecord(
@@ -144,6 +148,7 @@ public final class RemoteTask: ObservableObject {
             hostName: host.name,
             instance: instance,
             run: info.run,
+            worktree: worktree,
             worktreePath: info.worktreePath ?? path,
             label: spec.label,
             command: command,

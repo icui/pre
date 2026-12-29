@@ -6,6 +6,12 @@ public struct HostSyncRecord: Codable, Equatable, Sendable {
     /// Where the person agreed to keep the synced folder on the host, as typed. Until then nothing is sent.
     public var folder: String?
     public var approved: Bool { folder != nil }
+    /// Where the person agreed to put this project when they only agreed to send its commits, for
+    /// worktrees. It doesn't allow sending any file as it is here.
+    public var commitsFolder: String?
+    public var sendsCommits: Bool { approved || commitsFolder != nil }
+    /// The worktrees and idle folders on the host, as last listed.
+    public var worktrees: [ManagedWorktreeStatus]?
     /// Files chosen while untracked, which may be sent as they change.
     public var allowed: Set<String> = []
     /// Untracked files someone chose not to send. They aren't asked about again.
@@ -51,6 +57,15 @@ public struct HostSyncRecord: Codable, Equatable, Sendable {
         if let editedAt, synced <= editedAt { return true }
         // Only the first files are listed.
         return changes.map { $0.count > $0.files.count } ?? false
+    }
+
+    /// What stays true once the synced folder is gone: its worktrees don't go with it.
+    public var withoutSyncedFolder: HostSyncRecord {
+        var record = HostSyncRecord()
+        guard worktrees?.isEmpty == false else { return record }
+        record.worktrees = worktrees?.filter { !$0.isSyncedFolder }
+        record.commitsFolder = commitsFolder ?? folder
+        return record
     }
 
     public enum Choice: Sendable { case allowed, skipped, undecided }
@@ -126,11 +141,9 @@ public struct HostSyncStore: Codable, Equatable, Sendable {
         }
     }
 
-    public mutating func forget(_ project: Identity<Workspace>, _ host: UUID) { records["\(project.value)/\(host)"] = nil }
-
     public subscript(project: Identity<Workspace>, host: UUID) -> HostSyncRecord {
         get { records["\(project.value)/\(host)"] ?? HostSyncRecord() }
-        set { records["\(project.value)/\(host)"] = newValue }
+        set { records["\(project.value)/\(host)"] = newValue == HostSyncRecord() ? nil : newValue }
     }
 }
 
@@ -148,6 +161,11 @@ public struct HostGit: Sendable {
     public let ignored: @Sendable (_ paths: Set<String>, _ root: URL) async throws -> Set<String>
     public let bundle: @Sendable (_ baseline: GitBaseline, _ haves: [CommitID], _ root: URL) async throws -> Data?
     public let release: @Sendable (_ baseline: GitBaseline, _ root: URL) async -> Void
+    /// The commit a worktree would start from. Throws why there can't be one.
+    public let commitPreview: @Sendable (_ workspace: URL) async throws -> GitTransfer.CommitPreview
+    /// A bundle of one commit with its history and nothing else.
+    public let commitBundle: @Sendable (_ commit: CommitID, _ haves: [CommitID], _ root: URL) async throws -> Data?
+    public let identity: @Sendable (_ root: URL) async throws -> GitIdentity
 
     public init(repositoryRoot: @escaping @Sendable (URL) async throws -> URL,
                 initialize: @escaping @Sendable (URL) async throws -> Void,
@@ -158,7 +176,10 @@ public struct HostGit: Sendable {
                 blobs: @escaping @Sendable (Set<String>, URL) async throws -> [String: Data],
                 ignored: @escaping @Sendable (Set<String>, URL) async throws -> Set<String>,
                 bundle: @escaping @Sendable (GitBaseline, [CommitID], URL) async throws -> Data?,
-                release: @escaping @Sendable (GitBaseline, URL) async -> Void) {
+                release: @escaping @Sendable (GitBaseline, URL) async -> Void,
+                commitPreview: @escaping @Sendable (URL) async throws -> GitTransfer.CommitPreview,
+                commitBundle: @escaping @Sendable (CommitID, [CommitID], URL) async throws -> Data?,
+                identity: @escaping @Sendable (URL) async throws -> GitIdentity) {
         self.repositoryRoot = repositoryRoot
         self.initialize = initialize
         self.preview = preview
@@ -169,6 +190,9 @@ public struct HostGit: Sendable {
         self.ignored = ignored
         self.bundle = bundle
         self.release = release
+        self.commitPreview = commitPreview
+        self.commitBundle = commitBundle
+        self.identity = identity
     }
 
     #if os(macOS)
@@ -188,6 +212,9 @@ public struct HostGit: Sendable {
             return Set(output.split(separator: 0).map { String(decoding: $0, as: UTF8.self) })
         },
         bundle: { try await GitTransfer.bundle($0, excluding: $1, root: $2) },
-        release: { await GitTransfer.release($0, root: $1) })
+        release: { await GitTransfer.release($0, root: $1) },
+        commitPreview: { try await GitTransfer.commitPreview(workspace: $0) },
+        commitBundle: { try await GitTransfer.bundle(commit: $0, excluding: $1, root: $2) },
+        identity: { try await GitTransfer.identity(root: $0) })
     #endif
 }

@@ -1,0 +1,202 @@
+#!/usr/bin/env bash
+# iPad simulator check of worktrees on an execution host (-PreiPadBuildProbe) on an SSH alias
+# (PRE_LIVE_ALIAS, default nuc): makes one before the workspace ever synced, runs a task and a terminal
+# in it, commits there, changes its branch in a terminal, deletes it and reuses its folder, and checks
+# that uncommitted files never leave the iPad and the synced copy still asks first.
+set -euo pipefail
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+export DEVELOPER_DIR="${PRE_XCODE_DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
+APP_DIR="$ROOT_DIR/build/PreiPad.app"
+ALIAS="${PRE_LIVE_ALIAS:-nuc}"
+MARK="pre-ipad-simulator-worktrees"
+ID="$(plutil -extract CFBundleIdentifier raw "$APP_DIR/Info.plist")"
+on() { ssh -o BatchMode=yes -- "$ALIAS" "$@"; }
+PROJECT_ID=""
+APPSUP=""
+BACKUP_DIR=""
+STATE_FILES=(execution-hosts.json known_hosts trusted-tasks.json HostTasks.json HostProjects.json HostSync.json)
+
+cleanup() {
+    xcrun simctl terminate booted "$ID" >/dev/null 2>&1 || true
+    if [ -n "$BACKUP_DIR" ] && [ -n "$APPSUP" ]; then
+        for f in "${STATE_FILES[@]}"; do
+            if [ -f "$BACKUP_DIR/$f" ]; then
+                cp -p "$BACKUP_DIR/$f" "$APPSUP/$f"
+            else
+                rm -f "$APPSUP/$f"
+            fi
+        done
+        rm -rf "$BACKUP_DIR"
+    fi
+    on "sed -i.pre-bak '/ $MARK\$/d' ~/.ssh/authorized_keys && rm -f ~/.ssh/authorized_keys.pre-bak" || true
+    # ~/pre-ipad-probe is this check's own folder, named by the probe's `accept`.
+    if [ -n "$PROJECT_ID" ]; then
+        on "rm -rf ~/pre-ipad-probe ~/pre-ipad-probe-worktrees ~/.pre/projects/$(tr A-Z a-z <<<"$PROJECT_ID")" || true
+    fi
+}
+trap cleanup EXIT
+
+"$ROOT_DIR/scripts/launch-ipad-sim.sh" "$APP_DIR" -PreiPadHostProbe key >/dev/null
+DATA="$(xcrun simctl get_app_container booted "$ID" data)"
+APPSUP="$DATA/Library/Application Support"
+PROBE="$APPSUP/HostProbe"
+SAMPLE="$DATA/Documents/Sample"
+for _ in $(seq 40); do [ -s "$PROBE/device_key.pub" ] && break; sleep 0.5; done
+xcrun simctl terminate booted "$ID" >/dev/null 2>&1 || true
+
+# Preserve existing simulator hosts, approvals and run records so verification never clobbers them.
+BACKUP_DIR="$(mktemp -d)"
+for f in "${STATE_FILES[@]}"; do
+    [ -f "$APPSUP/$f" ] && cp -p "$APPSUP/$f" "$BACKUP_DIR/$f"
+done
+
+IP="$(on 'echo ${SSH_CLIENT%% *}')"
+printf 'restrict,from="%s" %s %s\n' "$IP" "$(cat "$PROBE/device_key.pub")" "$MARK" | on 'cat >> ~/.ssh/authorized_keys'
+eval "$(ssh -G -- "$ALIAS" | awk '$1=="user"{print "U="$2} $1=="hostname"{print "H="$2} $1=="port"{print "P="$2}')"
+
+# Start clean in Sample so git state is deterministic.
+rm -rf "$SAMPLE" "$APPSUP/HostTasks.json" "$PROBE/build-command.txt" "$PROBE/build.json" "$APPSUP/HostTerminals.json"
+launch() { rm -f "$PROBE/build.json"; xcrun simctl launch booted "$ID" -PreiPadFixture sample -PreiPadBuildProbe YES >/dev/null; }
+tell() { printf '%s' "$1" > "$PROBE/build-command.txt"; }
+until_() {
+    for _ in $(seq 50); do
+        if python3 -I - "$PROBE/build.json" "$2" 2>/dev/null <<'PY'
+import json, sys
+s = json.load(open(sys.argv[1]))
+r = {x['entry']: x for x in s.get('runs', [])}
+sys.exit(0 if eval(sys.argv[2]) else 1)
+PY
+        then echo "PASS $1"; return; fi
+        sleep 0.5
+    done
+    echo "FAIL $1"; cat "$PROBE/build.json" 2>/dev/null || true; exit 1
+}
+
+launch; sleep 2
+tell "setup $H $U $P"
+until_ "setup initialized Git and tasks" "s.get('gitHead') is not None and s.get('hostProjectID') is not None"
+HEAD_BEFORE="$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["gitHead"])' "$PROBE/build.json")"
+PROJECT_ID="$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["hostProjectID"])' "$PROBE/build.json")"
+
+check() { if on "$2"; then echo "PASS $1"; else echo "FAIL $1"; exit 1; fi; }
+SGIT() { git -C "$SAMPLE" -c user.name=Probe -c user.email=probe@pre.local "$@"; }
+value() { python3 -I -c 'import json,sys; s=json.load(open(sys.argv[1])); print(eval(sys.argv[2]))' "$PROBE/build.json" "$1"; }
+shot() { "$ROOT_DIR/scripts/capture-ipad-sim.sh" "$ROOT_DIR/build/screenshots/worktrees-$1.png" >/dev/null 2>&1 || true; }
+
+# 1. New Worktree on a host that never got this workspace, with tracked and new files uncommitted.
+printf 'cache/\n.env\n.venv/\n' > "$SAMPLE/.gitignore"
+SGIT add .gitignore; SGIT commit -qm ignores
+SGIT config user.name Probe; SGIT config user.email probe@pre.local
+HEAD_BEFORE="$(SGIT rev-parse HEAD)"
+echo '// uncommitted-tracked' >> "$SAMPLE/Sources/App.swift"
+echo 'uncommitted-new' > "$SAMPLE/Undecided.txt"
+LOCAL="$(SGIT status --porcelain=v1; SGIT branch --list; shasum "$SAMPLE/Sources/App.swift" "$SAMPLE/Undecided.txt")"
+tell "new_worktree"
+until_ "sending commits asks first" "(s.get('review') or '').startswith('approveCommits:')"
+tell "accept"
+until_ "the worktree is the Run on choice" "len(s['worktrees']) == 1 and s.get('place') == 'probe · ' + s['worktrees'][0]['branch']"
+until_ "it says the edits were left out" "'Uncommitted Edits Left Out' in (s.get('notice') or '')"
+A="$(value 's["worktrees"][0]["branch"]')"; TREE="$(value 's["worktrees"][0]["path"]')"
+shot notice; tell "dismiss"
+check "it's on its own branch at the local commit" "test \$(git -C '$TREE' rev-parse HEAD) = $HEAD_BEFORE && test \$(git -C '$TREE' symbolic-ref --short HEAD) = '$A'"
+check "nothing uncommitted reached the host" "! grep -rqs 'uncommitted-' '$TREE' && ! test -e '$TREE/Undecided.txt' && for o in \$(git -C '$TREE' rev-list --all --objects | cut -d' ' -f1); do git -C '$TREE' cat-file -p \$o; done | { ! grep -aq 'uncommitted-'; }"
+[ "$LOCAL" = "$(SGIT status --porcelain=v1; SGIT branch --list; shasum "$SAMPLE/Sources/App.swift" "$SAMPLE/Undecided.txt")" ] && echo "PASS the local branch, index and files are unchanged" || { echo "FAIL the local checkout changed"; exit 1; }
+sleep 1; shot toolbar
+
+# 2. A task and a terminal run in the worktree. The synced copy isn't made.
+tell "run Check"
+until_ "the task asks for approval" "s.get('prompt') == 'approve:Check'"
+tell "approve"
+until_ "it ran in the worktree without a sync question" "s.get('review') is None and 'task:Check' in r and r['task:Check']['state'] == 'exited(0)' and r['task:Check']['folder'] == '$TREE'"
+tell "terminal"
+until_ "the terminal is in the worktree" "any('$TREE' in t for t in s['terminals'])"
+check "the synced copy wasn't made" "! test -e ~/pre-ipad-probe"
+tell "delete $A"
+until_ "deleting asks" "'Delete' in (s.get('question') or '')"
+tell "answer yes"
+until_ "deleting is refused while the terminal runs" "s.get('worktreeProblem') and s.get('question') is None"
+echo "     $(value 's["worktreeProblem"]')"
+tell "dismiss"; sleep 1; tell "close_terminals"
+until_ "the terminal closed" "not s['terminals']"
+
+# 3. First use of the synced copy still asks, and saves go there only after that.
+tell "choose"
+until_ "the synced copy is chosen" "s.get('place') == 'probe'"
+tell "sync"
+until_ "the synced copy asks on first use" "(s.get('review') or '').startswith('approve:')"
+tell "decline"; sleep 1
+check "declining sends nothing" "! test -e ~/pre-ipad-probe && ! grep -rqs 'uncommitted-' '$TREE'"
+tell "sync"
+until_ "it asks again" "(s.get('review') or '').startswith('approve:')"
+tell "accept"
+until_ "the synced copy is up to date" "s.get('review') is None and 'updated' in (s.get('syncState') or '')"
+check "edits reach the synced copy and not the worktree" "grep -q uncommitted-tracked ~/pre-ipad-probe/Sources/App.swift && ! grep -q uncommitted-tracked '$TREE/Sources/App.swift'"
+
+# 4. Changes there, a commit with this iPad's name and email, and a switched branch.
+on "echo host-work >> '$TREE/README.md'"
+tell "refresh"
+until_ "its change is counted" "s['worktrees'][0]['changed'] == 1"
+tell "changes_pane"; sleep 4; shot changes
+tell "open $A README.md"
+until_ "its file opens from the worktree" "'README.md' in (s.get('activeEntry') or '')"
+tell "commit $A probe-commit"
+until_ "the commit is on its branch" "s['worktrees'][0]['newCommits'] == 1 and s['worktrees'][0]['changed'] == 0"
+check "it was made by this device" "test \"\$(git -C '$TREE' log -1 --format=%s)\" = probe-commit && test \"\$(git -C '$TREE' log -1 --format='%an %ae')\" = 'Probe probe@pre.local'"
+on "git -C '$TREE' switch -q --detach"
+tell "refresh"
+until_ "a detached HEAD is flagged" "s['worktrees'][0]['isElsewhere']"
+tell "delete $A"
+until_ "deleting asks" "'Delete' in (s.get('question') or '')"
+tell "answer yes"
+until_ "it asks about the detached work" "'Discard Work' in (s.get('question') or '')"
+echo "     $(value 's["question"]')"
+tell "answer no"
+until_ "cancelling keeps it" "s.get('question') is None and len(s['worktrees']) == 1"
+
+# 5. Delete it with secrets, caches and .pre there, then make another in the same folder.
+on "cd '$TREE' && mkdir -p cache .venv/lib .pre && echo built > cache/out.o && echo KEY=1 > .env && echo pem > .venv/lib/cacert.pem && echo x > .pre/state && echo left > untracked.txt"
+tell "choose $A"
+until_ "it is chosen" "s.get('place') == 'probe · $A'"
+tell "delete $A"
+until_ "deleting asks" "'Delete' in (s.get('question') or '')"
+tell "answer yes"
+until_ "deleting asks about the work" "'Discard Work' in (s.get('question') or '')"
+echo "     $(value 's["question"]')"
+tell "answer yes"
+until_ "it is gone and runs go to the synced copy" "not s['worktrees'] and s['hasIdle'] and s.get('place') == 'probe' and 'was deleted' in (s.get('notice') or '')"
+tell "dismiss"
+check "ignored files stayed, and its work and secrets went" "cd '$TREE' && test -f cache/out.o && test -f .venv/lib/cacert.pem && ! test -e .env && ! test -e .pre && ! test -e untracked.txt && ! grep -q host-work README.md"
+check "its branch is gone" "! git -C ~/pre-ipad-probe show-ref --verify -q 'refs/heads/$A'"
+# The next branch no longer ignores cache/.
+printf '.env\n.venv/\n' > "$SAMPLE/.gitignore"; SGIT commit -qm "stop ignoring cache" .gitignore
+tell "new_worktree"
+until_ "a second worktree needs no approval" "len(s['worktrees']) == 1 and s.get('review') is None and s.get('place') == 'probe · ' + s['worktrees'][0]['branch']"
+B="$(value 's["worktrees"][0]["branch"]')"
+until_ "it reused the folder" "s['worktrees'][0]['path'] == '$TREE'"
+check "what's no longer ignored is gone and .venv stayed" "cd '$TREE' && ! test -e cache && test -f .venv/lib/cacert.pem && test -z \"\$(git status --porcelain)\" && test -f README.md"
+tell "dismiss"
+
+# 6. Clean Folder deletes ignored files only.
+on "echo keep > '$TREE/keep.txt'"
+tell "clean $B"
+until_ "cleaning asks" "s.get('question')"
+tell "answer yes"
+for _ in $(seq 40); do on "! test -e '$TREE/.venv'" && break; sleep 0.5; done
+check "only ignored files went" "! test -e '$TREE/.venv' && test -f '$TREE/keep.txt' && test -f '$TREE/README.md'"
+
+# 7. The choice and list survive a relaunch.
+xcrun simctl terminate booted "$ID"
+launch
+until_ "the choice came back" "s.get('place') == 'probe · $B' and [w['branch'] for w in s['worktrees']] == ['$B']"
+tell "refresh"; sleep 2
+tell "delete $B"
+until_ "deleting asks after a relaunch" "'Delete' in (s.get('question') or '')"
+tell "answer yes"
+until_ "deleting asks about keep.txt" "'Discard Work' in (s.get('question') or '')"
+tell "answer yes"
+until_ "deleted" "not s['worktrees'] and s['hasIdle']"
+tell "dismiss"; sleep 1; tell "remove_idle"
+until_ "removing idle folders asks" "s.get('question')"
+tell "answer yes"
+until_ "idle folders are gone" "not s['hasIdle']"
+check "the folder is gone and the synced copy stayed" "! test -e '$TREE' && test -f ~/pre-ipad-probe/README.md"

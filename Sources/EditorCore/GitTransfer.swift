@@ -63,12 +63,17 @@ public enum GitTransfer {
 
         /// Cautions shown above the approval of `preview`.
         public func warnings(for preview: Preview) -> [String] {
+            warnings(isOnlyPartOf: preview.isOnlyPartOfRepository ? preview.workspace.lastPathComponent : nil)
+        }
+
+        /// `folder` is the workspace, when the repository holds more than it.
+        public func warnings(isOnlyPartOf folder: String?) -> [String] {
             var warnings: [String] = []
             if commits > 0 {
                 warnings.append("The whole history reachable from HEAD is sent. Old commits can hold files that were deleted later, such as passwords or keys.")
             }
-            if preview.isOnlyPartOfRepository {
-                warnings.append("This workspace is part of a larger repository. Files outside \(preview.workspace.lastPathComponent) are sent too.")
+            if let folder {
+                warnings.append("This workspace is part of a larger repository. Files outside \(folder) are sent too.")
             }
             if !externalLinks.isEmpty {
                 let names = externalLinks.prefix(3).joined(separator: ", ") + (externalLinks.count > 3 ? "…" : "")
@@ -76,6 +81,48 @@ public enum GitTransfer {
             }
             return warnings
         }
+    }
+
+    /// The commit a new worktree on a host starts from. Only it and its history are sent, never files
+    /// as they are here.
+    public struct CommitPreview: Equatable, Sendable {
+        public let root: URL
+        public let workspace: URL
+        public let head: CommitID
+        public let branch: String
+        /// Whether files differ from the commit, tracked or not. They stay here.
+        public let hasUncommittedEdits: Bool
+        /// Names of the local branches.
+        public let branches: Set<String>
+        public let commits: Int
+        public let unpushed: Int
+        public let hasRemotes: Bool
+
+        public init(root: URL, workspace: URL, head: CommitID, branch: String, hasUncommittedEdits: Bool, branches: Set<String>,
+                    commits: Int, unpushed: Int, hasRemotes: Bool) {
+            self.root = root
+            self.workspace = workspace
+            self.head = head
+            self.branch = branch
+            self.hasUncommittedEdits = hasUncommittedEdits
+            self.branches = branches
+            self.commits = commits
+            self.unpushed = unpushed
+            self.hasRemotes = hasRemotes
+        }
+
+        public var isOnlyPartOfRepository: Bool { FileNode.canonical(workspace).path != FileNode.canonical(root).path }
+    }
+
+    /// Why no worktree can start from here, or nil when one can.
+    public static func worktreeProblem(hasCommit: Bool, branch: String?) -> String? {
+        if !hasCommit { return "Make a first commit to create worktrees." }
+        return branch == nil ? "Check out a branch to create worktrees." : nil
+    }
+
+    /// As above, from the status shown; nil without a repository.
+    public static func worktreeProblem(_ status: GitStatus?) -> String? {
+        worktreeProblem(hasCommit: status.map { $0.oid != "(initial)" } ?? false, branch: status.flatMap { $0.branch == "(detached)" ? nil : $0.branch })
     }
 
     public typealias Failure = GitSnapshot.Failure
@@ -127,17 +174,7 @@ public enum GitTransfer {
         let r = root.path
         let git = GitSnapshot.runner
 
-        var problems: [String] = []
-        if try await git.text(["rev-parse", "--is-shallow-repository"], in: r) == "true" {
-            problems.append("This is a shallow clone, so part of its history isn’t on this Mac. Fetch the full history (git fetch --unshallow) first.")
-        }
-        if let format = try? await git.text(["rev-parse", "--show-object-format"], in: r), format != "sha1" {
-            problems.append("Repositories using \(format) object names can’t be sent yet.")
-        }
-        let promisor = (try? await git.text(["config", "--get-regexp", "^(extensions\\.partialclone|remote\\..*\\.promisor)$"], in: r)) ?? ""
-        if !promisor.isEmpty {
-            problems.append("This is a partial clone, so some objects aren’t on this Mac. Fetch them first.")
-        }
+        var problems = try await historyProblems(root)
         let unmerged = Set(try await git.text(["ls-files", "--unmerged", "-z"], in: r).split(separator: "\0")
             .compactMap { $0.split(separator: "\t", maxSplits: 1).last.map(String.init) })
         if !unmerged.isEmpty {
@@ -151,11 +188,7 @@ public enum GitTransfer {
                 break
             }
         }
-        let gitlinks = try await git.text(["ls-files", "--stage", "-z"], in: r).split(separator: "\0")
-            .filter { $0.hasPrefix("160000 ") }.compactMap { $0.split(separator: "\t", maxSplits: 1).last.map(String.init) }
-        if !gitlinks.isEmpty {
-            problems.append("Submodules (\(gitlinks.prefix(3).joined(separator: ", "))) can’t be sent yet.")
-        }
+        if let submodules = try await submoduleProblem(root) { problems.append(submodules) }
 
         var index = "", tracked = ""
         if unmerged.isEmpty {
@@ -168,6 +201,29 @@ public enum GitTransfer {
         return Preview(root: root, workspace: workspace, head: head, branch: await GitSnapshot.branch(root),
                        untracked: untracked, drafts: await GitSnapshot.sendableDrafts(drafts, root: root).sorted(),
                        problems: problems, index: index, tracked: tracked)
+    }
+
+    /// Why this repository's history can't be sent.
+    private static func historyProblems(_ root: URL) async throws -> [String] {
+        let r = root.path, git = GitSnapshot.runner
+        var problems: [String] = []
+        if try await git.text(["rev-parse", "--is-shallow-repository"], in: r) == "true" {
+            problems.append("This is a shallow clone, so part of its history isn’t on this Mac. Fetch the full history (git fetch --unshallow) first.")
+        }
+        if let format = try? await git.text(["rev-parse", "--show-object-format"], in: r), format != "sha1" {
+            problems.append("Repositories using \(format) object names can’t be sent yet.")
+        }
+        let promisor = (try? await git.text(["config", "--get-regexp", "^(extensions\\.partialclone|remote\\..*\\.promisor)$"], in: r)) ?? ""
+        if !promisor.isEmpty {
+            problems.append("This is a partial clone, so some objects aren’t on this Mac. Fetch them first.")
+        }
+        return problems
+    }
+
+    private static func submoduleProblem(_ root: URL) async throws -> String? {
+        let gitlinks = try await GitSnapshot.runner.text(["ls-files", "--stage", "-z"], in: root.path).split(separator: "\0")
+            .filter { $0.hasPrefix("160000 ") }.compactMap { $0.split(separator: "\t", maxSplits: 1).last.map(String.init) }
+        return gitlinks.isEmpty ? nil : "Submodules (\(gitlinks.prefix(3).joined(separator: ", "))) can’t be sent yet."
     }
 
     /// What the first approval shows about `preview`, which has no problems.
@@ -238,6 +294,58 @@ public enum GitTransfer {
         try await checkPrivateFiles(revisions, in: r)
         _ = try await git.data(["--no-replace-objects", "bundle", "create", "--quiet", file.path, "--stdin"], in: r, stdin: revisions)
         return try Data(contentsOf: file)
+    }
+
+    /// The commit checked out in the repository containing `workspace`, for a new worktree. Unlike `preview`,
+    /// conflicts and undecided files don't matter: no file is read.
+    public static func commitPreview(workspace: URL) async throws -> CommitPreview {
+        let root = try await repositoryRoot(workspace), r = root.path, git = GitSnapshot.runner
+        let head = try await GitSnapshot.head(root), branch = await GitSnapshot.branch(root)
+        if let problem = worktreeProblem(hasCommit: head != nil, branch: branch) { throw Failure.refused(problem) }
+        guard let head, let branch else { throw Failure.refused("Check out a branch to create worktrees.") }
+        var problems = try await historyProblems(root)
+        if let submodules = try await submoduleProblem(root) { problems.append(submodules) }
+        if let problem = problems.first { throw Failure.refused(problem) }
+        let changed = try await git.text(["status", "--porcelain", "-z", "--no-renames", "--untracked-files=all"], in: r)
+            .split(separator: "\0").contains { !GitSnapshot.isPrivate(String($0.dropFirst(3))) }
+        let branches = try await git.text(["for-each-ref", "--format=%(refname)", "refs/heads/"], in: r)
+            .split(separator: "\n").map { String($0.dropFirst("refs/heads/".count)) }
+        return CommitPreview(root: root, workspace: workspace, head: head, branch: branch, hasUncommittedEdits: changed, branches: Set(branches),
+                             commits: Int(try await git.text(["rev-list", "--count", head.value], in: r)) ?? 0,
+                             unpushed: Int(try await git.text(["rev-list", "--count", head.value, "--not", "--remotes"], in: r)) ?? 0,
+                             hasRemotes: try await !git.text(["remote"], in: r).isEmpty)
+    }
+
+    /// A bundle of `commit` and its history without what's reachable from `haves`, or nil when that's
+    /// everything. No other ref or file is in it.
+    public static func bundle(commit: CommitID, excluding haves: [CommitID], root: URL) async throws -> Data? {
+        let r = root.path, git = GitSnapshot.runner
+        let known = try await knownCommits(haves, root: root).map { "^" + $0 }
+        let range = Data(([commit.value] + known).joined(separator: "\n").utf8 + [0x0A])
+        guard try await git.text(["rev-list", "--count", "--stdin"], in: r, stdin: range) != "0" else { return nil }
+        try await checkPrivateFiles(range, in: r)
+        // A bundle names refs, not bare commits.
+        let ref = "refs/pre/outgoing/\(UUID().uuidString.lowercased())"
+        let file = FileManager.default.temporaryDirectory.appending(path: "pre-\(UUID().uuidString).bundle")
+        _ = try await git.data(["update-ref", ref, commit.value], in: r)
+        let made = await Result {
+            _ = try await git.data(["--no-replace-objects", "bundle", "create", "--quiet", file.path, "--stdin"], in: r,
+                                   stdin: Data(([ref] + known).joined(separator: "\n").utf8 + [0x0A]))
+            return try Data(contentsOf: file)
+        }
+        try? FileManager.default.removeItem(at: file)
+        _ = try? await git.data(["update-ref", "-d", ref], in: r)
+        return try made.get()
+    }
+
+    /// Who commits made here are by, for one made on a host.
+    public static func identity(root: URL) async throws -> GitIdentity {
+        func value(_ key: String) async -> String { ((try? await GitSnapshot.runner.text(["config", "--get", key], in: root.path)) ?? "") }
+        let identity = GitIdentity(name: await value("user.name"), email: await value("user.email"))
+        guard !identity.name.isEmpty, !identity.email.isEmpty else {
+            throw Failure.refused("Set your name and email for commits (user.name and user.email) first.")
+        }
+        return identity
     }
 
     /// Drop the local ref of a baseline no longer needed (sent and finished with, or abandoned).

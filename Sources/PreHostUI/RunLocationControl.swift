@@ -9,17 +9,19 @@ public struct RunLocationControl<Choices: View>: View {
     let root: URL
     let name: String?
     let isLocal: Bool
+    let isWorktree: Bool
     let problem: String?
     let showsName: Bool
     let choices: Choices
 
     /// `name` is nil until a host is chosen on a device that can't run work itself.
-    public init(sync: HostSync, root: URL, name: String?, isLocal: Bool = false, problem: String? = nil,
+    public init(sync: HostSync, root: URL, name: String?, isLocal: Bool = false, isWorktree: Bool = false, problem: String? = nil,
                 showsName: Bool, @ViewBuilder choices: () -> Choices) {
         self.sync = sync
         self.root = root
         self.name = name
         self.isLocal = isLocal
+        self.isWorktree = isWorktree
         self.problem = problem
         self.showsName = showsName
         self.choices = choices()
@@ -34,7 +36,7 @@ public struct RunLocationControl<Choices: View>: View {
                 if !sync.activity.isEmpty {
                     ProgressView().controlSize(.mini).allowsHitTesting(false)
                 } else {
-                    Image(systemName: problem != nil ? "exclamationmark.triangle" : isLocal ? "desktopcomputer" : "server.rack")
+                    Image(systemName: problem != nil ? "exclamationmark.triangle" : isLocal ? "desktopcomputer" : isWorktree ? "arrow.triangle.branch" : "server.rack")
                         .font(.titlebarSymbol(11, weight: .medium))
                         .overlay(alignment: .topTrailing) {
                             if notice != nil { Circle().fill(.orange).frame(width: 6, height: 6).offset(x: 3, y: -3) }
@@ -45,7 +47,7 @@ public struct RunLocationControl<Choices: View>: View {
                         .font(.titlebarText())
                         .lineLimit(1)
                         .truncationMode(.middle)
-                        .frame(maxWidth: 120, alignment: .leading)
+                        .frame(maxWidth: isWorktree ? 200 : 120, alignment: .leading)
                 }
             }
             .foregroundStyle(tint)

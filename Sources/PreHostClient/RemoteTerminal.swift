@@ -14,15 +14,22 @@ public struct HostTerminalRecord: Codable, Equatable, Sendable, Identifiable {
     /// The folder it was opened in.
     public let path: String
     public let place: HostPlace
+    /// Set in a worktree.
+    public let worktree: ChosenWorktree?
 
-    public init(hostID: UUID, hostName: String, instance: UUID, run: ExecutionRun, path: String, place: HostPlace) {
+    /// With a `worktree`, `place` is that.
+    public init(hostID: UUID, hostName: String, instance: UUID, run: ExecutionRun, path: String, place: HostPlace, worktree: ChosenWorktree? = nil) {
         self.hostID = hostID
         self.hostName = hostName
         self.instance = instance
         self.run = run
         self.path = path
-        self.place = place
+        self.place = worktree == nil ? place : .worktree
+        self.worktree = worktree
     }
+
+    /// "nuc", or "nuc · quiet-harbor" in a worktree.
+    public var placeTitle: String { worktree.map { "\(hostName) · \($0.branch)" } ?? hostName }
 
     public var id: String { Self.idPrefix + run.id.rawValue.uuidString }
 }
@@ -123,11 +130,11 @@ public final class RemoteTerminal: ObservableObject {
     }
 
     /// Open a shell in `worktree` (the synced folder is one to the host) over `connection`. A lost reply is looked up, never repeated.
-    public static func start(in worktree: Worktree, path: String, place: HostPlace, host: ExecutionHostProfile, over connection: HostConnection,
+    public static func start(in worktree: Worktree, path: String, place: HostPlace, chosen: ChosenWorktree? = nil, host: ExecutionHostProfile, over connection: HostConnection,
                              columns: Int = 80, rows: Int = 24) async throws -> HostTerminalRecord {
         guard case .run(let info) = try await connection.performOnce(.startTerminal(worktree: worktree, columns: columns, rows: rows)),
               let instance = connection.info?.instance else { throw HostConnectionError.unexpected("startTerminal") }
-        return HostTerminalRecord(hostID: host.id, hostName: host.name, instance: instance, run: info.run, path: path, place: place)
+        return HostTerminalRecord(hostID: host.id, hostName: host.name, instance: instance, run: info.run, path: path, place: place, worktree: chosen)
     }
 
     /// Open a shell directly in `directory` on `host` (empty string uses `$HOME`).

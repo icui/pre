@@ -15,6 +15,8 @@ public struct Project: Identifiable, Hashable, Codable, Sendable {
     public var location: ProjectLocation
     /// The execution host this device runs the project's tasks and terminals on.
     public var runHost: UUID?
+    /// The worktree on `runHost` they use, or nil for the synced copy.
+    public var runWorktree: ChosenWorktree?
 
     public var isAppManaged: Bool {
         if case .appManaged = location { return true }
@@ -152,9 +154,10 @@ public struct ProjectLibrary: Sendable {
         sort()
     }
 
-    public mutating func setRunHost(_ host: UUID?, for id: Identity<Workspace>) {
+    public mutating func setRunHost(_ host: UUID?, worktree: ChosenWorktree? = nil, for id: Identity<Workspace>) {
         guard let index = projects.firstIndex(where: { $0.id == id }) else { return }
         projects[index].runHost = host
+        projects[index].runWorktree = worktree
     }
 
     /// Removes a Files folder from the list; its contents are untouched.

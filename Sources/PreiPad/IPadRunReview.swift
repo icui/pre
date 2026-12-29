@@ -4,7 +4,7 @@ import PreHostUI
 import PreWorkspaceUI
 import SwiftUI
 
-/// The files one reply changed in the synced copy on its host, below the message it ended with.
+/// The files one reply changed on its host, below the message it ended with.
 struct IPadRunReviewCard: View {
     @EnvironmentObject private var model: IPadModel
     let review: RunReview
@@ -20,7 +20,7 @@ struct IPadRunReviewCard: View {
                         : review.isReviewed ? "checkmark.circle" : "plus.forwardslash.minus")
                     .font(.callout.weight(.medium))
                 Group {
-                    Text("on \(hostName)")
+                    Text("on \(session.place?.title ?? hostName)")
                     if review.isReviewed { Text("Reviewed") }
                 }
                 .font(.caption).foregroundStyle(.paneSecondary)
@@ -33,14 +33,16 @@ struct IPadRunReviewCard: View {
                     .contextMenu { ChangeOpenMenu { model.openLink(diff, placement: $0, from: session.id) } }
             }
             if review.changesUnavailable {
-                Text("Pre couldn’t get this turn’s changes from \(hostName). Retrieve Changes shows what’s in the synced copy.")
+                Text(RunReview.unavailable(on: hostName, worktree: session.place?.worktree))
                     .font(.caption).foregroundStyle(.paneSecondary)
             } else if let skipped = review.skipped {
                 Text("\(skipped) changed \(skipped == 1 ? "file isn’t" : "files aren’t") shown: binary, large or private.")
                     .font(.caption).foregroundStyle(.paneSecondary)
             }
             HStack(spacing: 8) {
-                if model.chatHost(session) != nil {
+                if session.place?.worktree != nil {
+                    if let repo = model.git { Button("Show in Changes") { model.openLink(repo.changes(remoteCount: model.remoteChangeCount), from: session.id) } }
+                } else if model.chatHost(session) != nil {
                     Button("Retrieve Changes…") { model.retrieveChanges(of: session) }
                 }
                 if !review.isReviewed {

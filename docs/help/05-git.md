@@ -200,6 +200,16 @@ The single **Commit** box at the top of **Working Changes** handles both local a
 
 If a remote file changed on the host after you looked at it, Pre writes nothing and refreshes the list. If the commit fails after retrieving, the retrieved files and commit message stay under **Working Changes**. The list refreshes after a sync, a chat reply, a task, or a command in a Pre terminal on that host. Use the refresh button in the section header after a background job, a save in an editor that is still open in the terminal, or edits made outside Pre.
 
+### Changes in a host worktree
+
+Each [worktree on a host](10-execution-hosts.md#worktrees-on-a-host) with uncommitted changes has its own section in **Working Changes**, named after its branch and host. Click or tap a file to see its diff.
+
+Enter a message and choose **Commit** in that section to commit all its files to the worktree's branch, on the host. The commit has your Git name and email, but your commit signing and hooks don't run there. It stays on the host.
+
+If someone switched branches or detached HEAD in a terminal there, the section says so and you can't commit. Switch back to the worktree's branch to go on.
+
+The **…** menu has [**Clean Folder…** and **Delete Worktree…**](10-execution-hosts.md#delete-or-clean-a-worktree). Files opened from a worktree are read only and have no **Apply Locally**.
+
 ### Local and remote versions
 
 When a file is different on a host, the view buttons in its pane header end in **Local** and **Remote**.

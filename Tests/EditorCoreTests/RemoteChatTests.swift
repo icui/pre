@@ -202,7 +202,7 @@ import Testing
         let body = Data("---\nname: work\ndescription: About work\n---\n\nBody.\n".utf8)
         try body.write(to: file)
         let store = HostSkillStore()
-        let key = HostSkillStore.Key(folder: s.repo, hostID: s.host.id, profile: "Work", provider: .claude)
+        let key = HostSkillStore.Key(folder: s.repo, hostID: s.host.id, profile: "Work", provider: .claude, worktree: nil)
         let draft = ChatDraft(text: "Continue", skills: ["work"])
         var chat = ChatSession(id: "chat", title: "Test", provider: .claude, pinnedSkills: draft.skills)
         func resolve() async -> [AgentSkill] {
@@ -241,6 +241,48 @@ import Testing
         try await until("replied again") { after.isOver }
         // One process did all of it.
         #expect(after.text.hasPrefix("Reply 3 from") && s.launches.components(separatedBy: "launch ").count == 2)
+    }
+
+    /// Each folder is held by itself: the synced one, and every worktree.
+    @Test func worktreesAndTheSyncedFolderHoldOnlyThemselves() async throws {
+        let s = try await Setup()
+        defer { s.end() }
+        let head = try await GitSnapshot.head(s.repo)
+        // The repository has no commit yet, so its files become the first one.
+        #expect(head == nil)
+        for arguments in [["add", "-A"], ["-c", "user.name=T", "-c", "user.email=t@t", "commit", "--quiet", "-m", "first"]] {
+            _ = try await GitSnapshot.runner.data(arguments, in: s.repo.path)
+        }
+        let commit = try #require(try await GitSnapshot.head(s.repo))
+        _ = try await s.connection.send(commit: commit, folder: "~/synced/src") { haves in
+            try await GitTransfer.bundle(commit: commit, excluding: haves, root: s.repo)
+        }
+        func make(_ name: String) async throws -> HostWorktree {
+            try await s.connection.createWorktree(host: s.host.id, at: commit, names: [name], baseBranch: "main")
+        }
+        let one = try await make("one"), two = try await make("two")
+        func id(_ made: HostWorktree) -> String { made.worktree.id.value.uuidString.lowercased() }
+        func edit(_ made: HostWorktree, _ text: String) async throws -> Turn {
+            let request = ChatTurnRequest(history: [], message: ChatDraft(text: text, permission: .acceptEdits), resumeSessionID: nil)
+            return s.follow(try await RemoteChat.start(HostChatTurn(provider: .claude, executable: "fake-claude-server.sh", request: request),
+                                                       in: made.worktree, path: made.path, account: s.account, host: s.host, over: s.connection), permission: .acceptEdits)
+        }
+
+        let first = try await edit(one, "wait"), second = try await edit(two, "edit files")
+        try await until("both ran") { first.text.contains("Waiting") && second.isOver }
+        // The synced folder and the other worktree go on; the one being edited waits.
+        try Data("one\ntwo\nthree\nfour\n".utf8).write(to: s.repo.appending(path: "notes.txt"))
+        let baseline = try await Setup.baseline(s.repo)
+        _ = try await s.connection.send(baseline, folder: "~/synced/src", root: s.repo)
+        #expect(try await s.connection.syncFolder(host: s.host.id, to: baseline).updated == 1)
+        await #expect(throws: HostConnectionError.failure(.folderHeld)) { try await s.connection.cleanWorktree(id(one)) }
+        try await s.connection.cleanWorktree(id(two))
+        #expect(try String(contentsOfFile: two.path + "/notes.txt", encoding: .utf8) != String(contentsOfFile: one.path + "/notes.txt", encoding: .utf8))
+        #expect(try String(contentsOfFile: one.path + "/notes.txt", encoding: .utf8) == "one\ntwo\nthree\n")
+        #expect(try String(contentsOfFile: s.folder.path + "/notes.txt", encoding: .utf8) == "one\ntwo\nthree\nfour\n")
+        #expect(await first.chat.run.stop() == nil)
+        try await until("stopped") { first.isOver }
+        try await s.connection.cleanWorktree(id(one))
     }
 
     @Test func anEditingTurnHoldsUpdatesAndAskingOnesDoNot() async throws {

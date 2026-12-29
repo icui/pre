@@ -1005,7 +1005,8 @@ extension WorkspaceWindowModel {
         let session = chats.session(chatID)
         var attachment = ChatAttachment.runChanges(review, replies: session?.finalReplies(for: review) ?? [])
         if case .remote(_, let host) = session?.place?.host {
-            attachment.text = "These changes were made in the workspace’s synced copy on “\(host)”. The files on this Mac may not include them, so rely on the diffs below.\n\n" + attachment.text
+            let folder = session?.place?.worktree.map { "the worktree “\($0.branch)”" } ?? "the workspace’s synced copy"
+            attachment.text = "These changes were made in \(folder) on “\(host)”. The files on this Mac may not include them, so rely on the diffs below.\n\n" + attachment.text
         }
         return attachment
     }
@@ -1769,13 +1770,13 @@ struct ChatView: View {
                 permission: session.permission,
                 interactiveApprovals: window.settings.bool(for: .agentClaudeInteractiveApprovals),
                 codexSandbox: window.configuredCodexSandbox,
-                hostName: window.chatPlace(session).host == .thisMac ? nil : window.chatPlace(session).host.displayName
+                hostName: window.chatPlace(session).host == .thisMac ? nil : window.chatPlace(session).title
             )
             if window.mainFolder == nil, let prompt = session.provider.descriptor.openFolderPrompt {
                 Text(prompt).foregroundStyle(.paneSecondary)
             } else if case .remote(_, let host) = window.chatPlace(session).host {
                 if window.chatPlaceProblem(session) == nil {
-                    Text("It uses the CLI and account set up on \(host). Your saved files are sent before each message.")
+                    Text(ChatPlace.explanation(host: host, worktree: window.chatPlace(session).worktree))
                         .foregroundStyle(.paneSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -1830,7 +1831,7 @@ struct ChatView: View {
                 HStack(spacing: 8) {
                     Label("\(session.provider.displayName) can’t sign in on \(host)", systemImage: "person.crop.circle.badge.exclamationmark")
                     Spacer()
-                    Button("Open Terminal") { window.newRemoteTerminal(on: hostID, hostName: host) }
+                    Button("Open Terminal") { window.newRemoteTerminal(on: hostID, hostName: host, worktree: session.place?.worktree) }
                         .help("Opens a terminal on \(host). Follow the steps above there, then send your message again.")
                 }
                 .font(.callout)
@@ -2119,6 +2120,9 @@ private struct RunReviewCard: View {
         return nil
     }
 
+    /// The worktree on it, with its own section in Changes.
+    private var worktree: ChosenWorktree? { window.chats.session(chatID)?.place?.worktree }
+
     private final class CardState: ObservableObject {
         @Published var revert: RunRevertRequest?
         @Published var showCommitPopover = false
@@ -2135,7 +2139,7 @@ private struct RunReviewCard: View {
                     .font(.callout.weight(.medium))
                     .lineLimit(1)
                 if let hostName {
-                    Text("on \(hostName)")
+                    Text("on \(window.chats.session(chatID)?.place?.title ?? hostName)")
                         .font(.caption)
                         .foregroundStyle(.paneSecondary)
                         .lineLimit(1)
@@ -2152,7 +2156,7 @@ private struct RunReviewCard: View {
                 fileRow(change)
             }
             if review.changesUnavailable {
-                Text(hostName.map { "Pre couldn’t get this turn’s changes from \($0). Retrieve Changes shows what’s in the synced copy." }
+                Text(hostName.map { RunReview.unavailable(on: $0, worktree: worktree) }
                      ?? "Pre couldn’t compare the workspace after this turn. Check your files for edits.")
                     .font(.caption).foregroundStyle(.paneSecondary)
             } else if review.isTruncated {
@@ -2201,7 +2205,12 @@ private struct RunReviewCard: View {
                     .disabled(review.agentReview?.status == .running || previous.agentReview?.status == .running)
                     .help("Merge the previous run’s changes into this card, so both runs are reviewed, reverted and committed together")
                 }
-                if let hostName {
+                if let worktree, let hostName, let repo = window.git {
+                    Button("Show in Changes") { window.openLink(repo.changes(remoteCount: window.remoteChangeCount)) }
+                        .controlSize(.small)
+                        .fixedSize()
+                        .help("Review and commit this worktree’s changes under \(worktree.branch) · \(hostName) in Changes")
+                } else if let hostName, worktree == nil {
                     Button("Retrieve Changes…") {
                         if let session = window.chats.session(chatID) { window.retrieveHostChanges(of: session) }
                     }
@@ -3084,7 +3093,7 @@ private struct ChatModelPicker: View {
 
     var body: some View {
         let current = window.chatModel(session)
-        let refreshKey = "\(composer.choosingModel)|\(window.chatPlace(session).host)|\(window.chatProfileName(session) ?? "")"
+        let refreshKey = "\(composer.choosingModel)|\(window.chatPlace(session).title)|\(window.chatProfileName(session) ?? "")"
         Button(action: onToggle) {
             // Sized for the widest effort of this model, so dragging the slider changes only the
             // text and doesn't jitter the message field.

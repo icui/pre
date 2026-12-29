@@ -78,7 +78,7 @@ struct ConfiguredTaskReadyView: View {
                     Button {
                         window.runTask(task)
                     } label: {
-                        Label(window.runDestinationPreference.host.title("Run"), systemImage: "play.fill")
+                        Label(window.runDestinationPreference.title("Run"), systemImage: "play.fill")
                     }
                     .buttonStyle(.borderedProminent)
                     .keyboardShortcut(.return, modifiers: .command)
@@ -152,7 +152,7 @@ struct TaskRunView: View {
                     .help("\(run.resolvedCommand)\n\(run.workingDirectory.path)")
                 Spacer(minLength: 8)
                 if run.host != .thisMac {
-                    Label(run.host.displayName, systemImage: "server.rack")
+                    Label(run.place.title, systemImage: run.worktree == nil ? "server.rack" : "arrow.triangle.branch")
                         .font(.caption)
                         .foregroundStyle(.paneSecondary)
                 } else {

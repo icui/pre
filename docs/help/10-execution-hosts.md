@@ -43,6 +43,29 @@ Jump hosts (`ProxyJump`) are checked by your own SSH configuration, which may ad
 
 Losing a connection never affects editing.
 
+## Worktrees on a host
+
+A worktree is a separate folder on the host with its own branch. Use one to let an agent or a build work without touching the synced copy or your files here.
+
+Click the location button and choose **New Worktree on** the host under **Run On**. Pre makes a worktree on a new branch with a short name, starting at your latest commit, and switches **Run On** to it. New tasks, terminals and chats run there, and the button shows the host and branch, such as **nuc · quiet-harbor**. Work you already started stays where it is.
+
+- **Only commits are sent**: your branch's latest commit and its history. Uncommitted edits stay here, and Pre says so when you have any. Later saves and commits here don't reach the worktree either.
+- **On a host this workspace hasn't used**, Pre asks to send its commits and where to keep its folders. This doesn't approve the synced copy, which still asks on first use.
+- The item is dimmed, with the reason, when there's no commit or no branch is checked out.
+
+To switch, choose a branch or the host's synced copy under **Run On**.
+
+Review and commit a worktree's changes in [**Changes**](05-git.md#changes-in-a-host-worktree).
+
+### Delete or clean a worktree
+
+Choose **Worktrees on** the host in the location button's menu, then the branch:
+
+- **Delete Worktree…** deletes the worktree and its branch on the host. Stop its tasks, terminals and replies first. If uncommitted changes, commits that aren't on this device or Pre's own files there would be lost, or it's on another branch, Pre says so and asks again. If you were running there, **Run On** goes back to the synced copy.
+- **Clean Folder…** deletes the files Git ignores, such as build output, dependencies and `.env`. Use it when a build seems to pick up old files.
+
+After a delete, Pre keeps the folder with its ignored files so the next worktree builds faster, but removes likely secrets such as `.env`. Files inside a wholly ignored folder, such as `node_modules` or `.venv`, stay. Pre keeps up to two such folders per workspace and host. **Remove Idle Folders…** deletes them.
+
 ## On iPad
 
 Tap **Hosts…** in **Home** or **Workspace (⋯)**, or **Manage Hosts…** in the location button’s menu, to open **Settings → Hosts**. You don’t need an open project. Execution hosts on iPad work the same way, with these differences from the Mac:
@@ -63,7 +86,7 @@ Tap **Hosts…** in **Home** or **Workspace (⋯)**, or **Manage Hosts…** in t
 
 Syncing goes one way, from this device to the host. Use [**Remote Changes**](05-git.md#remote-changes) in **Changes** or [**Retrieve Changes…**](05-git.md#retrieve-changes) to bring host edits back.
 
-Each workspace gets a synced copy on each host it uses: one folder there that follows your files. Tasks, terminals and chats there share it. Pre brings it up to date as you save while connected (combining rapid saves, waiting quietly while offline and sending the current state once on reconnect; on the Mac, saving connects to the workspace's host if needed), before each task and each chat message, when you open a terminal, and when you choose **Synced Copy on** the host → **Update Synced Copy** in the location button’s menu. It updates files under shells that are already open, writes only what differs and leaves ignored files such as build caches alone. If another Git command holds a lock in the synced copy, Pre retries briefly and marks sync pending under **Synced Copy on** the host if it is still busy.
+Each workspace gets a synced copy on each host it uses: one folder there that follows your files. Tasks, terminals and chats there share it, except those in a [worktree](#worktrees-on-a-host). Pre brings it up to date as you save while connected (combining rapid saves, waiting quietly while offline and sending the current state once on reconnect; on the Mac, saving connects to the workspace's host if needed), before each task and each chat message, when you open a terminal, and when you choose **Synced Copy on** the host → **Update Synced Copy** in the location button’s menu. It updates files under shells that are already open, writes only what differs and leaves ignored files such as build caches alone. If another Git command holds a lock in the synced copy, Pre retries briefly and marks sync pending under **Synced Copy on** the host if it is still busy.
 
 While a chat that can edit without asking (**Accept Edits**, **Auto** or **Full Access**) is replying, updates to the folder wait until its reply ends. A task, terminal or chat you start meanwhile uses the folder as it is and says so.
 
@@ -102,7 +125,7 @@ A terminal still opens while sync is paused, in the folder as it is.
 
 ### What is sent
 
-Approving sync for a workspace and host covers its synced copy.
+Approving sync for a workspace and host covers its synced copy. A [worktree](#worktrees-on-a-host) gets commits only.
 
 - **Git history** includes all commits reachable from HEAD, including unpushed commits and files deleted later. The host receives any secrets in that history without a separate prompt.
 - **Tracked changes and staged files** sync automatically. Staging a skipped file such as `.env` includes it in the next transfer.
@@ -120,6 +143,7 @@ Pre refuses, with the reason, a repository it can't send faithfully: unresolved 
 ### On the host
 
 - `~/synced/app/` is the synced copy, in the place you chose. It stays until you remove it.
+- `~/synced/app-worktrees/` holds this workspace's [worktrees](#worktrees-on-a-host).
 - `~/.pre/projects/` holds the Git data behind them. Leave it alone. A version nothing uses is removed after a week.
 
 The folder is a detached, locked checkout, so your branch names stay free. If you delete the synced copy, the next sync makes it again.

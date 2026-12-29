@@ -84,10 +84,11 @@ private struct MacRunLocationControl: View {
     }
 
     var body: some View {
-        let host = model.runDestinationPreference.host
+        let place = model.runDestinationPreference, host = place.host
+        let name = hosts.list.hosts.first { $0.id == host.hostID }?.name ?? host.displayName
         RunLocationControl(sync: model.hostSync, root: root,
-                           name: hosts.list.hosts.first { $0.id == host.hostID }?.name ?? host.displayName,
-                           isLocal: host == .thisMac, problem: model.runHostProblem(host), showsName: showsName) {
+                           name: place.worktree.map { "\(name) · \($0.branch)" } ?? name,
+                           isLocal: host == .thisMac, isWorktree: place.worktree != nil, problem: model.runHostProblem(host), showsName: showsName) {
             MacRunLocationMenu(window: model)
         }
     }
@@ -287,7 +288,7 @@ struct TitlebarTrailingControls: View {
                 TitlebarRunTaskControl(
                     tasks: tasks, selected: tasks.first { $0.label == model.selectedTitlebarTaskLabel } ?? tasks.first,
                     running: model.runningTaskRuns,
-                    runTitle: { model.runDestinationPreference.host.title("Run \($0.label)") },
+                    runTitle: { model.runDestinationPreference.title("Run \($0.label)") },
                     run: {
                         model.selectedTitlebarTaskLabel = $0.label
                         model.runTask($0, preserveHidden: true)

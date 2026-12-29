@@ -119,7 +119,7 @@ public struct TaskHeaderControls: View {
                     PaneHeaderButton("Stop Task", systemImage: "stop.fill", action: stop)
                         .accessibilityIdentifier("PreTaskStopButton")
                 } else {
-                    PaneHeaderButton(run.host.title("Rerun Task"), systemImage: "arrow.clockwise", action: rerun)
+                    PaneHeaderButton(run.place.title("Rerun Task"), systemImage: "arrow.clockwise", action: rerun)
                         .disabled(!canRerun)
                         .accessibilityIdentifier("PreTaskRerunButton")
                 }

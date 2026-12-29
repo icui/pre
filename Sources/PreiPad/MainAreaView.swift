@@ -990,10 +990,10 @@ private struct PaneHeader: View {
         } else if let entry, entry.kind == .build {
             let task = model.configuredTask(for: entry.id)
             // Without a host, the pane itself asks for one.
-            let start: (() -> Void)? = if let task, model.taskHost != nil { { model.runTask(task) } } else { nil }
+            let start: (() -> Void)? = if let task, model.taskPlace != nil { { model.runTask(task) } } else { nil }
             TaskHeaderControls(
                 run: model.taskRuns.run(entry.id),
-                runTitle: model.taskHost?.title("Run Task") ?? "Run Task",
+                runTitle: model.taskPlace?.title("Run Task") ?? "Run Task",
                 editTitle: "Edit tasks.json",
                 canRerun: !model.startingRemoteReruns.contains(entry.id),
                 shows: model.showsPaneHeaderItem,

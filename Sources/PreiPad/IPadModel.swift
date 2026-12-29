@@ -149,6 +149,7 @@ final class IPadModel: ObservableObject {
         didSet {
             #if canImport(PreGit)
             hostSync = hosts.map { HostSync(hosts: $0, git: .embedded, folder: .applicationSupportDirectory) }
+            hostSync?.worktreesGone = { [weak self] in self?.leaveWorktrees($1, on: $0) }
             countSubscription = hostSync?.remoteChangeCount(for: $git).sink { [weak self] in
                 self?.remoteChangeCount = $0
             }
@@ -221,14 +222,51 @@ final class IPadModel: ObservableObject {
         return hosts?.list.hosts.first { $0.id == id }
     }
 
-    /// Run this project's tasks, terminals and new chats on `id` from now on. Work already running, other
+    /// The worktree on `runHost` they use, or nil for the synced copy.
+    var runWorktree: ChosenWorktree? { runHost == nil ? nil : selectedProject.flatMap { library.project($0)?.runWorktree } }
+
+    /// Where they run, by host and worktree.
+    var runPlace: RunDestinationPreference? {
+        runHost.map { RunDestinationPreference(host: .remote(id: $0.id, name: $0.name), worktree: runWorktree) }
+    }
+
+    /// New Worktree under Run On: runs go there from now on.
+    func newHostWorktree(on host: ExecutionHostProfile) {
+        guard let project = selectedProject, let root = workspace?.root, let hostSync else { return }
+        let hasUnsavedEdits = !unsavedDrafts(in: git?.root ?? root).isEmpty
+        Task {
+            await hostSync.newWorktree(for: root, on: host, hasUnsavedEdits: hasUnsavedEdits) {
+                // Another project may have been opened meanwhile; its choice stays.
+                if selectedProject == project { chooseRunHost(host.id, worktree: $0) }
+            }
+        }
+    }
+
+    /// Runs go to the synced copy once the worktree they used is gone.
+    func leaveWorktrees(_ gone: [ManagedWorktreeStatus], on host: ExecutionHostProfile) {
+        guard runHost?.id == host.id, let worktree = runWorktree, gone.contains(where: { $0.id == worktree.id }) else { return }
+        chooseRunHost(host.id)
+        hostSync?.tellSwitched(from: worktree, on: host.name)
+    }
+
+    /// Why nothing can start in `place`: its worktree was deleted.
+    func runProblem(_ place: RunDestinationPreference) -> String? {
+        (git?.root ?? workspace?.root).flatMap { hostSync?.worktreeProblem(place, root: $0) }
+    }
+
+    /// A task or terminal command finished, so files where it ran may have changed.
+    func noteHostWorkEnded(on host: UUID, in worktree: ChosenWorktree?) {
+        if worktree == nil { hostSync?.noteWorkEnded(on: host) } else { hostSync?.noteWorktreeWorkEnded(root: git?.root ?? workspace?.root, on: host) }
+    }
+
+    /// Run this project's tasks, terminals and new chats on `id` from now on, in `worktree` or its synced copy. Work already running, other
     /// projects and the connection to the host before stay as they are.
-    func chooseRunHost(_ id: UUID) {
+    func chooseRunHost(_ id: UUID, worktree: ChosenWorktree? = nil) {
         guard let project = selectedProject, let root = workspace?.root else { return }
         let previous = library.project(project)?.runHost
-        if previous != id {
-            if let previous { hostSync?.cancelPendingSave(for: root, on: previous) }
-            projects.library.setRunHost(id, for: project)
+        if previous != id || runWorktree != worktree {
+            if let previous, previous != id { hostSync?.cancelPendingSave(for: root, on: previous) }
+            projects.library.setRunHost(id, worktree: worktree, for: project)
             persist()
         }
         connectRunHost()
@@ -902,9 +940,9 @@ final class IPadModel: ObservableObject {
     var terminalSidebarEntries: [SmartEntry] {
         guard workspace != nil else { return [] }
         let entries = terminals.sidebarEntries.map { entry in
-            guard entry.id == SmartEntry.terminalLauncherID, let host = runHost else { return entry }
+            guard entry.id == SmartEntry.terminalLauncherID, let place = runPlace else { return entry }
             var copy = entry
-            copy.detail = host.name
+            copy.detail = place.title
             return copy
         }
         return entries + terminalHistory.map(\.entry)
@@ -922,7 +960,7 @@ final class IPadModel: ObservableObject {
         }
         if id == SmartEntry.terminalLauncherID, workspace != nil {
             var entry = SmartEntry.terminalLauncher
-            entry.detail = runHost?.name
+            entry.detail = runPlace?.title
             return entry
         }
         if let history = terminalHistory.first(where: { $0.id == id }) { return history.entry }
@@ -998,7 +1036,7 @@ final class IPadModel: ObservableObject {
         if entry.id == SmartEntry.terminalLauncherID {
             guard let host = runHost else { showTerminalOptions(); return }
             let openAsPopup = edge == nil && (asPopup ?? opensAsPopup(entry))
-            newHostTerminal(on: host, splitting: edge, asPopup: openAsPopup, fromSidebar: fromSidebar,
+            newHostTerminal(on: host, worktree: runWorktree, splitting: edge, asPopup: openAsPopup, fromSidebar: fromSidebar,
                             sourceEntryID: SmartEntry.terminalLauncherID)
             return
         }
@@ -1106,7 +1144,7 @@ final class IPadModel: ObservableObject {
     func showPopup(_ entry: SmartEntry, fromSidebar: Bool = false, sourceEntryID: SmartEntry.ID? = nil) {
         if entry.id == SmartEntry.terminalLauncherID {
             guard let host = runHost else { showTerminalOptions(); return }
-            newHostTerminal(on: host, asPopup: true, fromSidebar: fromSidebar,
+            newHostTerminal(on: host, worktree: runWorktree, asPopup: true, fromSidebar: fromSidebar,
                             sourceEntryID: SmartEntry.terminalLauncherID)
             return
         }
@@ -1137,7 +1175,7 @@ final class IPadModel: ObservableObject {
             guard let host = runHost else { showTerminalOptions(); return false }
             guard let root = workspace?.root else { return false }
             let before = area
-            let session = terminals.add(startingOn: host.id, hostName: host.name, directory: nil, workingDirectory: root)
+            let session = terminals.add(startingOn: host.id, hostName: host.name, directory: nil, worktree: runWorktree, workingDirectory: root)
             if case .replace = zone, let pane { dismissedSlots.removeValue(forKey: pane) }
             area.drop(session.entry, on: pane, zone: zone)
             connectStartingTerminal(session.id, undo: (before, area))

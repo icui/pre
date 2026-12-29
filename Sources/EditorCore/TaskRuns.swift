@@ -736,6 +736,8 @@ public struct TaskRun: Identifiable, Equatable, Sendable {
     public let id: SmartEntry.ID
     public var runID: ProcessRunID
     public var host: TaskHost
+    /// The worktree on `host` it runs in, or nil for the synced copy.
+    public var worktree: ChosenWorktree?
     public var task: TaskDefinition
     public var title: String
     public var resolvedCommand: String
@@ -748,6 +750,9 @@ public struct TaskRun: Identifiable, Equatable, Sendable {
     public var problemCount: Int
 
     public var isRunning: Bool { state == .running }
+
+    /// Where it runs. A rerun goes there too.
+    public var place: RunDestinationPreference { RunDestinationPreference(host: host, worktree: worktree) }
 
     public var entry: SmartEntry {
         let badge: SmartEntry.Badge = switch state {
@@ -762,7 +767,7 @@ public struct TaskRun: Identifiable, Equatable, Sendable {
         case .stopped: "Stopped"
         }
         var detail = statusText
-        if host != .thisMac { detail += " · \(host.displayName)" }
+        if host != .thisMac { detail += " · \(place.title)" }
         if problemCount > 0 {
             let noun = problemCount == 1 ? "problem" : "problems"
             detail += " · \(problemCount) \(noun)"
@@ -811,6 +816,7 @@ public struct TaskRuns: Equatable, Sendable {
         id explicitID: SmartEntry.ID? = nil,
         runID: ProcessRunID,
         host: TaskHost,
+        worktree: ChosenWorktree? = nil,
         task: TaskDefinition,
         resolvedCommand: String,
         workingDirectory: URL,
@@ -837,6 +843,7 @@ public struct TaskRuns: Equatable, Sendable {
             id: entryID,
             runID: runID,
             host: host,
+            worktree: worktree,
             task: task,
             title: title,
             resolvedCommand: resolvedCommand,
@@ -856,6 +863,7 @@ public struct TaskRuns: Equatable, Sendable {
         _ id: SmartEntry.ID,
         runID: ProcessRunID,
         host: TaskHost,
+        worktree: ChosenWorktree? = nil,
         task: TaskDefinition? = nil,
         resolvedCommand: String,
         workingDirectory: URL,
@@ -866,6 +874,7 @@ public struct TaskRuns: Equatable, Sendable {
         if let task { runs[index].task = task }
         runs[index].runID = runID
         runs[index].host = host
+        runs[index].worktree = worktree
         runs[index].resolvedCommand = resolvedCommand
         runs[index].workingDirectory = FileNode.canonical(workingDirectory)
         runs[index].baselineSnapshot = baselineSnapshot
