@@ -1304,7 +1304,7 @@ public struct RemoteChangesSection: View {
         let diff = SmartEntry.RemoteDiff(host: host.id, path: path).entry
         return VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Button { context.openDiff(diff, .remoteChangeClick) } label: {
+                Button { context.openDiff(diff, .forClick) } label: {
                     HStack(spacing: 6) {
                         GitStatusLabel(code: entry.code, compact: true)
                         Text(path).lineLimit(1).truncationMode(.middle)
@@ -1324,12 +1324,6 @@ public struct RemoteChangesSection: View {
                 Text(caution + " Moving it here asks before replacing your version.").font(.caption).foregroundStyle(.orange)
             }
         }
-    }
-}
-
-public extension LinkPlacement {
-    @MainActor static var remoteChangeClick: LinkPlacement {
-        forClick == .automatic ? .pane : forClick
     }
 }
 

@@ -2459,7 +2459,7 @@ private struct RunReviewCard: View {
     private func fileRow(_ change: RunFileChange) -> some View {
         let diffEntry = SmartEntry.runDiff(chatID: chatID, reviewID: review.id, path: change.path)
         Button {
-            window.openLink(diffEntry, placement: hostName == nil ? .forClick : .remoteChangeClick, from: chatID)
+            window.openLink(diffEntry, placement: .forClick, from: chatID)
         } label: {
             HStack(spacing: 6) {
                 GitStatusLabel(code: "." + change.kind.code, compact: true)

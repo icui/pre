@@ -28,9 +28,9 @@ struct IPadRunReviewCard: View {
             .lineLimit(1)
             ForEach(review.changes) { change in
                 let diff = SmartEntry.runDiff(chatID: session.id, reviewID: review.id, path: change.path)
-                Button { model.openLink(diff, placement: .pane) } label: { row(change) }
+                Button { model.openLink(diff, from: session.id) } label: { row(change) }
                     .buttonStyle(.plain)
-                    .contextMenu { ChangeOpenMenu { model.openLink(diff, placement: $0) } }
+                    .contextMenu { ChangeOpenMenu { model.openLink(diff, placement: $0, from: session.id) } }
             }
             if review.changesUnavailable {
                 Text("Pre couldn’t get this turn’s changes from \(hostName). Retrieve Changes shows what’s in the synced copy.")
