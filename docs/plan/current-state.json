@@ -2,9 +2,9 @@
   "needsHumanCheck" : [
 
   ],
-  "next" : "Start step 60. First make server holds and client folder lookups work per folder, then add New Worktree and switching under Run On, then folder reuse. Before step 61, prove importing new commits into an existing repository on iPad. Step 9 follows step 62.",
+  "next" : "",
   "schemaVersion" : 1,
   "summary" : "Mac and iPad share workspace navigation, gestures, task controls, Settings, the chat UI and the run location button. Local editing and Git, server deployment, synced folders, host terminals, remote builds, remote chats on both clients (steps 8 and 59), Changed Files for remote turns (step 29) and bringing chat changes back (step 33) are done. The physical iPad steps (39–46) are marked done. Step 14 stays deferred pending a separate decision.\n\nThe next feature is quick worktrees on execution hosts (steps 60–62): one click under Run On creates and switches to a worktree, its commits return as a local branch, and it can be merged and deleted from Changes. Its folder is kept for the next worktree, so build caches survive. The editor stays on the local files. Tasks, terminals and chats otherwise share one synced folder per workspace and host.\n\nWorktree chats that run locally on Mac (step 51) are archived. Step 52 depended on it and is still deferred.\n\nRemote recovery evidence, direct Linux timings and incremental cache reuse are in docs/remote-recovery-validation.md.",
-  "updatedAt" : "2026-12-29T16:03:08.138Z",
-  "updatedBy" : "agent:claude"
+  "updatedAt" : "2026-12-29T21:30:32.795Z",
+  "updatedBy" : "human"
 }
