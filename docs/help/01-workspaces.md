@@ -8,6 +8,8 @@ Use **View → Entry** to open the selected sidebar entry in a pane, a split or 
 
 Choose **View → Enter Full Screen** to expand the workspace. The sidebar and main area extend behind the title bar. The unified input box and your selected controls stay above the panes. Hover over the upper-left corner to reveal the window buttons, even with the sidebar hidden. Click green to exit full screen, or press ⌃⌘F.
 
+On Mac and iPad, the sidebar is translucent in a window and a solid, darker color in full screen.
+
 ## Open folders and files
 
 On iPad, touch and hold anywhere on a file or folder row in Explorer. The row shades in place as its menu opens. Slide to scroll before the menu opens to cancel.
@@ -94,7 +96,7 @@ Reopening a utility already in the popup stack brings its card to the front.
 
 Links and rows inside a view—Find matches, History, Changes, Problems, and file links in chats and terminals—open in another blank or provisional pane in a split layout, or as a popup when no other slot is available (including in a single-pane window). If the item is already in another pane, Pre goes there instead. In lists, **⌥-click** opens a permanent pane and **⌘-click** opens a split to the right. In Changes, Branch Changes, and History, the context menu also offers **Open to the Right**.
 
-**× (Close / ⌘W)** ends what the pane shows—a terminal exits, an active chat finishes, a running task stops and clears its output, and utilities (Projects, Changes, Find, Settings, Help) start fresh next time. Unsaved files and running work ask first. **− (Minimize)** puts the pane away without stopping or resetting anything. Closing a popup only dismisses it.
+**× (Close / ⌘W)** ends what the pane shows—a terminal exits, an active chat finishes, a running task stops and clears its output, and utilities (Projects, Changes, Find, Settings, Help) start fresh next time. Unsaved files and running work ask first. On iPad, closing a pane keeps a file’s unsaved edits and a utility’s state. **− (Minimize)** puts the pane away without stopping or resetting anything. Closing a popup only dismisses it.
 
 In a file, chat, or terminal popup, **⌘N** replaces the top popup with a new entry of the same type. The panes underneath stay in place. Use **Expand Popup to Pane** (⌘Return) to move the popup into a pane. If the replaced popup came from a pane, the new entry expands into that pane.
 

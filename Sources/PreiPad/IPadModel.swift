@@ -177,6 +177,8 @@ final class IPadModel: ObservableObject {
     @Published var chatText: [String: String] = [:]
     /// A chat with a running reply being closed or finished, while Pre asks whether to stop it.
     @Published var closingChat: ClosingChat?
+    /// Panes whose running work the person is being asked about before they close.
+    @Published var closingPanes: [ClosingPane] = []
     /// A file on a host that a reply linked, when this iPad has no copy or a different one.
     let chatArchive = ChatArchiveScheduler()
     /// Host profiles and which one each project uses, shared by every window.
@@ -1205,6 +1207,96 @@ final class IPadModel: ObservableObject {
         area.commitProvisional(pane)
     }
 
+    struct ClosingPane {
+        let pane: MainAreaLayout.PaneID
+        let entry: SmartEntry
+        let action: PaneCloseAction
+        let collapseSlot: Bool
+    }
+
+    /// Closes a pane (×, ⌘W, Close Split) and ends the terminal, chat or task it shows, as on the
+    /// Mac (`PaneCloseAction`). − (Minimize to Sidebar) is the way to keep it running. Edited files
+    /// keep their drafts in the sidebar, so they don't ask.
+    func requestClose(_ pane: MainAreaLayout.PaneID, collapseSlot: Bool = false) {
+        requestClose([pane], collapseSlot: collapseSlot)
+    }
+
+    private func requestClose(_ panes: [MainAreaLayout.PaneID], collapseSlot: Bool) {
+        var asking: [ClosingPane] = []
+        for pane in panes {
+            guard let id = area.layout.entry(in: pane), let entry = entry(id: id) else {
+                close(pane, collapseSlot: collapseSlot)
+                continue
+            }
+            let context = paneCloseContext(id)
+            let closing = ClosingPane(pane: pane, entry: entry, action: .for(entry, context), collapseSlot: collapseSlot)
+            if context.isLive, context.isBusy { asking.append(closing) } else { finishClosing(closing) }
+        }
+        if !asking.isEmpty { closingPanes = asking }
+    }
+
+    private func paneCloseContext(_ id: SmartEntry.ID) -> PaneCloseAction.Context {
+        if let session = terminals.session(id) {
+            // Closing a terminal that is still launching cancels the launch (`close`).
+            if let start = session.starting, start.failure == nil { return .init() }
+            return .init(isBusy: session.state == .busy, isLive: true)
+        }
+        if let chat = chats.session(id) {
+            // One with nothing in it just goes away (`close`).
+            return .init(isBusy: chat.isRunning, isLive: !chat.isFinished && !isEmptyChat(id))
+        }
+        if let run = taskRuns.run(id) { return .init(isBusy: run.isRunning, isLive: true) }
+        return .init()
+    }
+
+    /// Ends what the pane shows, then closes it. Work the person was asked about is confirmed.
+    func finishClosing(_ closing: ClosingPane, confirmed: Bool = false) {
+        let id = closing.entry.id
+        switch closing.action {
+        case .endTerminal:
+            closeHostTerminal(id, confirmed: confirmed, closing: closing)
+        case .finishChat:
+            // Its reply may have ended, or the chat been finished, while the alert was up.
+            guard chats.session(id)?.isFinished == false else { return closePane(of: closing) }
+            finishChat(id) { [weak self] in self?.closePane(of: closing) }
+        case .resetTask, .endTaskRun:
+            afterTaskStop(id) { [weak self] in
+                self?.closePane(of: closing)
+                self?.forgetTaskRun(id)
+            }
+        case .closePane, .saveOrDiscard, .reset:
+            closePane(of: closing)
+        }
+    }
+
+    /// Closes the pane unless it has come to show something else. `reopening` is what its restore
+    /// button brings back when the entry itself is gone (a terminal's transcript).
+    func closePane(of closing: ClosingPane, reopening: SmartEntry.ID? = nil) {
+        let shown = area.layout.entry(in: closing.pane)
+        if shown == closing.entry.id || (shown == nil && closing.collapseSlot && area.layout.isBlank(closing.pane)) {
+            close(closing.pane, collapseSlot: closing.collapseSlot)
+        }
+        if let reopening, area.layout.isBlank(closing.pane) {
+            dismissedSlots[closing.pane] = DismissedSlotEntry(entryID: reopening, wasMinimized: false)
+        }
+    }
+
+    /// Runs `close` once a task on a host has stopped, or right away if it isn't running there.
+    private func afterTaskStop(_ id: SmartEntry.ID, then close: @escaping () -> Void) {
+        guard let remote = remoteTasks[id], taskRuns.run(id)?.isRunning == true else { return close() }
+        Task { [weak self] in
+            let error = await remote.stop(discardResult: true)
+            guard let self, self.remoteTasks[id] === remote else { return }
+            if let error, !remote.isOver {
+                self.remoteTaskNotices[id] = error
+                self.taskPrompt = .unconfirmedStop(remote.record)
+                return
+            }
+            close()
+        }
+    }
+
+    /// Takes a pane's entry out of the layout without ending it.
     func close(_ pane: MainAreaLayout.PaneID, collapseSlot: Bool = false) {
         let closedID = area.layout.entry(in: pane)
         area.close(pane, collapseSlot: collapseSlot)
@@ -1285,10 +1377,10 @@ final class IPadModel: ObservableObject {
         area.setSplitFraction(fraction, for: divider)
     }
 
-    /// Like closing each with its ×: edited files keep their drafts in the sidebar.
+    /// Like closing each with its ×; one alert covers all that are running something.
     func closeOtherPanes() {
         guard let kept = area.layout.focusedPane else { return }
-        for pane in area.layout.slots.map(\.pane) where pane != kept { close(pane, collapseSlot: true) }
+        requestClose(area.layout.slots.map(\.pane).filter { $0 != kept }, collapseSlot: true)
     }
 
     func resetSplitFraction(for divider: SplitGeometry.Divider.ID) {
@@ -1340,20 +1432,7 @@ final class IPadModel: ObservableObject {
         }
         if let url = entry(id: id)?.url { previews.remove(url) }
         hostModes[id] = nil
-        if let remote = remoteTasks[id], taskRuns.run(id)?.isRunning == true {
-            Task { [weak self] in
-                let error = await remote.stop(discardResult: true)
-                guard let self, self.remoteTasks[id] === remote else { return }
-                if let error, !remote.isOver {
-                    self.remoteTaskNotices[id] = error
-                    self.taskPrompt = .unconfirmedStop(remote.record)
-                    return
-                }
-                self.closeInSidebar(id)
-            }
-            return
-        }
-        closeInSidebar(id)
+        afterTaskStop(id) { [weak self] in self?.closeInSidebar(id) }
     }
 
     /// `entry` takes over the pane, popup and pin of `id`.
@@ -1432,9 +1511,9 @@ final class IPadModel: ObservableObject {
         case .save:
             if let id = area.activeEntry, let url = entry(id: id)?.url { save(url) }
         case .close:
-            if area.popup != nil { closePopup() } else if let pane = area.layout.focusedPane { close(pane) }
+            if area.popup != nil { closePopup() } else if let pane = area.layout.focusedPane { requestClose(pane) }
         case .closeSplit:
-            if let pane = area.layout.focusedPane { close(pane, collapseSlot: true) }
+            if let pane = area.layout.focusedPane { requestClose(pane, collapseSlot: true) }
         case .expandPopup: expandPopup()
         case .splitRight: split(.right)
         case .splitLeft: split(.left)

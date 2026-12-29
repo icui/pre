@@ -187,6 +187,17 @@ private struct WindowSceneBridge: UIViewRepresentable {
             configure(scene, title: model.projectTitle, hasEdits: model.buffers.values.contains(where: \.isEdited))
         }
 
+        /// `UIWindowScene.isFullScreen` works only in Mac Catalyst, so compare sizes. Every
+        /// window resize lays this view out.
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            guard let window, let screen = window.windowScene?.screen, let cardWindow = model?.cards.window else { return }
+            let isFullScreen = window.bounds.size == screen.bounds.size
+            guard cardWindow.isFullScreen != isFullScreen else { return }
+            // Not during layout: the sidebar reads this.
+            DispatchQueue.main.async { cardWindow.isFullScreen = isFullScreen }
+        }
+
         func configure(_ scene: UIWindowScene, title: String, hasEdits: Bool) {
             if scene.title != title { scene.title = title }
             guard (scene.closureConfirmation != nil) != hasEdits else { return }

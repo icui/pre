@@ -48,6 +48,11 @@ extension UIColor {
         dark: UIColor(red: 0.1569, green: 0.1569, blue: 0.1569, alpha: 1),
         light: .systemGroupedBackground
     )
+    /// The full-screen sidebar, one step darker than the canvas like the Mac's.
+    public static let paneSidebarBackground = paneAdaptive(
+        dark: UIColor(red: 0.1176, green: 0.1176, blue: 0.1176, alpha: 1),
+        light: UIColor(red: 0.922, green: 0.922, blue: 0.937, alpha: 1)
+    )
     public static let entryCardBackground = paneAdaptive(
         dark: UIColor(red: 0.2085, green: 0.2085, blue: 0.2085, alpha: 1),
         light: .secondarySystemGroupedBackground
@@ -97,6 +102,7 @@ public enum PaneColors {
     })
     #else
     public static var canvasBackground: Color { Color(uiColor: .paneCanvasBackground) }
+    public static var sidebarBackground: Color { Color(uiColor: .paneSidebarBackground) }
     public static var cardBackground: Color { Color(uiColor: .entryCardBackground) }
     public static var secondary: Color { Color(uiColor: .paneSecondaryLabel) }
     public static var tertiary: Color { Color(uiColor: .paneTertiaryLabel) }

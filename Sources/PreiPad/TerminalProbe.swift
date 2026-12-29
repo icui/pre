@@ -12,6 +12,7 @@ import PreGit
 /// scripts/verify-ipad-terminal.sh: runs the commands the script leaves in
 /// `Library/Application Support/HostProbe/terminal-command.txt` through the same model calls as
 /// the buttons (`send <host> <user> <port>`, `options`, `hide`, `close`, `end` to confirm, `interrupt`,
+/// `new`, `show`, `minimize`, `closePane`, `split`, `closeSplit`, `endPanes` to confirm, `keepPanes` to cancel,
 /// or `type <text>`), and writes
 /// what the terminals show to `terminal.json` twice a second.
 @MainActor
@@ -26,6 +27,10 @@ enum TerminalProbe {
         var problem: String?
         /// The question on screen about ending a terminal.
         var alert: String?
+        /// The panes asked about before closing, and what the focused empty pane can restore.
+        var closing: [String]
+        var restores: String?
+        var slots: Int
     }
 
     static func runIfRequested(_ model: IPadModel, _ hosts: HostsModel) {
@@ -45,11 +50,21 @@ enum TerminalProbe {
                                         .trimmingCharacters(in: .whitespacesAndNewlines))
                 }
                 let status = Status(terminals: terminals, listed: model.terminals.sessions.count, shown: model.area.activeEntry,
-                                    problem: problem ?? model.message, alert: model.terminalAlert?.title)
+                                    problem: problem ?? model.message, alert: model.terminalAlert?.title,
+                                    closing: model.closingPanes.map(\.entry.id),
+                                    restores: model.area.layout.focusedPane.flatMap { model.restorableEntry(for: $0)?.entry.id },
+                                    slots: model.area.layout.slots.count)
                 try? JSONEncoder().encode(status).write(to: HostProbe.folder.appending(path: "terminal.json"), options: .atomic)
                 try? await Task.sleep(for: .milliseconds(500))
             }
         }
+    }
+
+    /// The alert's confirm button.
+    static func endPanes(_ model: IPadModel) {
+        let panes = model.closingPanes
+        model.closingPanes = []
+        for closing in panes { model.finishClosing(closing, confirmed: true) }
     }
 
     private static func perform(_ command: String, _ model: IPadModel, _ hosts: HostsModel) async throws {
@@ -83,6 +98,16 @@ enum TerminalProbe {
             model.terminalAlert = nil
             model.closeHostTerminal(id, confirmed: true)
         case "close": if let id = model.terminals.sessions.first?.id { model.closeEntry(id) }
+        case "new":
+            model.terminalAlert = nil
+            if let host = hosts.list.hosts.first { model.newHostTerminal(on: host) }
+        case "show": if let entry = model.terminals.sessions.first?.entry { model.open(entry) }
+        case "minimize": if let pane = model.area.layout.focusedPane { model.minimizePane(pane) }
+        case "closePane": model.perform(.close)
+        case "split": model.split(.left); model.open(.settings(), splitting: .left)
+        case "closeSplit": if let id = model.terminals.sessions.first?.id, let pane = model.area.layout.pane(containing: id) { model.requestClose(pane, collapseSlot: true) }
+        case "endPanes": endPanes(model)
+        case "keepPanes": model.closingPanes = []
         default: break
         }
     }

@@ -14,6 +14,8 @@ final class CardWindow {
     @ObservationIgnored weak var canvas: UIView?
     @ObservationIgnored weak var overlay: UIView?
     @ObservationIgnored let sidebarRows = NSMapTable<NSString, UIView>.strongToWeakObjects()
+    /// The window covers its screen, so its sidebar is solid instead of translucent.
+    var isFullScreen = true
 }
 
 /// Moves cards between the main area and the sidebar. The workspace's `MainAreaState` decides

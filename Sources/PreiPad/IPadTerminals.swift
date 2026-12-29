@@ -21,6 +21,8 @@ final class IPadTerminal: NSObject, @preconcurrency TerminalViewDelegate {
     let view: IPadTerminalView
     let started = Date()
     var onUserInput: (() -> Void)?
+    /// The pane being closed while the shell ends. Whichever learns of the end first closes it.
+    var closing: IPadModel.ClosingPane?
     var onOpenPath: ((HostPathLink) -> Void)?
     private var isFeeding = false, isReplaying = false
 
@@ -542,17 +544,19 @@ extension IPadModel {
 
     // MARK: Closing
 
-    /// Close on a terminal's row. A busy one asks first; one whose host can't be reached stays
+    /// Close on a terminal's row, or on its pane (`closing`). A busy one asks first; one whose host can't be reached stays
     /// until the person removes it.
-    func closeHostTerminal(_ id: SmartEntry.ID, confirmed: Bool = false) {
-        guard let terminal = hostTerminal(id) else { return forgetHostTerminal(id) }
+    func closeHostTerminal(_ id: SmartEntry.ID, confirmed: Bool = false, closing: ClosingPane? = nil) {
+        guard let terminal = hostTerminal(id) else { return forgetHostTerminal(id, closing: closing) }
         let host = terminal.remote.record.hostName
         if !confirmed, let command = terminal.remote.terminal?.foreground, !terminal.remote.isOver {
             terminalAlert = .busy(id, command: command, host: host)
             return
         }
+        terminal.closing = closing
         Task { [weak self] in
             let result = await terminal.remote.end(confirmed: confirmed)
+            if case .ended = result {} else { terminal.closing = nil }
             guard let self, terminals.session(id) != nil else { return }
             switch result {
             case .ended: forgetHostTerminal(id)
@@ -562,7 +566,8 @@ extension IPadModel {
         }
     }
 
-    func forgetHostTerminal(_ id: SmartEntry.ID) {
+    func forgetHostTerminal(_ id: SmartEntry.ID, closing: ClosingPane? = nil) {
+        var archivedID: SmartEntry.ID?
         if let session = terminals.session(id), let record = session.host,
            settings.int(for: .terminalHistoryLimit) > 0 {
             let terminal = hostTerminals[id]
@@ -584,7 +589,9 @@ extension IPadModel {
             sidebarActivity.transfer(from: id, to: history.id)
             heldSidebarOrder = heldSidebarOrder?.map { $0 == id ? history.id : $0 }
             updateTerminalHistory(adding: history)
+            archivedID = history.id
         }
+        if let closing = closing ?? hostTerminals[id]?.closing { closePane(of: closing, reopening: archivedID) }
         hostTerminals.removeValue(forKey: id)?.remote.detach()
         updateHostTerminals { $0.remove(id, for: $1) }
         terminals.remove(id)

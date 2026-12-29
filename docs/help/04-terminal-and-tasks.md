@@ -37,7 +37,7 @@ The header of a host terminal notes the host's name after the title (along with 
 
 - **The shell belongs to the host.** Closing the window, quitting Pre, sleep and a lost connection only detach. Pre reconnects and continues after the last output you saw. Nothing typed while disconnected is sent later. If the connection drops while you type, Pre says your last input may not have arrived and doesn't repeat it.
 - **Long output.** The host keeps the last 2 MB for reattaching. A bar above the terminal says so when earlier output is missing.
-- **Ending it.** Type `exit`, or close the terminal on the Mac (on iPad, choose **Close** on its sidebar row; closing its pane only hides it). Pre asks first if a command is still running, also for a terminal you haven’t opened since launch. If the host can't be reached, you can keep the terminal listed or remove it from Pre.
+- **Ending it.** Type `exit`, or close the terminal with **×**, `⌘W` or **Close** on its sidebar row. To keep it running, minimize it (**−**) instead. Pre asks first if a command is still running, also for a terminal you haven’t opened since launch. If the host can't be reached, you can keep the terminal listed or remove it from Pre.
 - **Its files stay.** Edits made on a host are never copied into your workspace by themselves; use [Retrieve Changes](05-git.md#retrieve-changes).
 
 A terminal uses your account on that computer. The folder is where it starts, not a limit on what it can change.

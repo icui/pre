@@ -79,6 +79,7 @@ struct RootView: View {
         .modifier(IPadTaskPromptModifier())
         .modifier(IPadCloseUnsavedModifier())
         .modifier(IPadCloseChatModifier())
+        .modifier(IPadClosePanesModifier())
         .modifier(IPadDeleteHistoryModifier())
         .background { PlanDialogs(plan: model.plan) }
         .sheet(isPresented: $model.isCloning) {
@@ -122,6 +123,7 @@ private struct EntrySidebar: View {
     @EnvironmentObject private var model: IPadModel
     /// Observed for the names of its hosts (shown on the Terminal launcher row).
     @EnvironmentObject private var hosts: HostsModel
+    @Environment(CardWindow.self) private var window
 
     var body: some View {
         let list = model.sidebar
@@ -140,7 +142,11 @@ private struct EntrySidebar: View {
         }
         .listStyle(.sidebar)
         .scrollContentBackground(.hidden)
-        .background(PaneColors.canvasBackground)
+        // As on the Mac: a window shows the system's translucent sidebar material, which
+        // the split view draws behind this list, and full screen a solid darker color.
+        .background {
+            if window.isFullScreen { PaneColors.sidebarBackground.ignoresSafeArea() }
+        }
         .environment(\.defaultMinListRowHeight, 8)
         .navigationBarTitleDisplayMode(.inline)
         .background(SidebarOverflowHost())
@@ -159,6 +165,7 @@ private struct SidebarEntryRow: View {
 
     private struct RowStyle: ButtonStyle {
         let selected: Bool
+        let isFullScreen: Bool
 
         func makeBody(configuration: Configuration) -> some View {
             configuration.label
@@ -166,9 +173,10 @@ private struct SidebarEntryRow: View {
                 .padding(.vertical, 10)
                 .contentShape(Rectangle())
                 // The menu lifts the button without the list row background. Keep the
-                // lifted surface opaque so its shadow stays outside the rounded edge.
+                // lifted surface opaque so its shadow stays outside the rounded edge. In a
+                // window that would cover the translucent sidebar.
                 .background {
-                    shape.fill(PaneColors.canvasBackground)
+                    if isFullScreen { shape.fill(PaneColors.sidebarBackground) }
                     shape.fill(Color.secondary.opacity(selected ? 0.16 : 0))
                 }
                 .contentShape([.contextMenuPreview, .dragPreview], shape)
@@ -207,7 +215,7 @@ private struct SidebarEntryRow: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel(decorated.accessibilityLabel(modeLabel: nil, outsideLocation: nil, rankingReason: entry.isPersistent ? nil : model.rankingReasons[entry.id]))
         }
-        .buttonStyle(RowStyle(selected: selected))
+        .buttonStyle(RowStyle(selected: selected, isFullScreen: window.isFullScreen))
         .overlay(alignment: .trailing) { trailingButton(decorated) }
         .listRowInsets(EdgeInsets())
         .background {

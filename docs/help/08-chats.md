@@ -22,7 +22,7 @@ Tap a file link in a reply to open the file. If it was changed or added on the h
 
 Pre saves unsent text on this iPad when you leave the project window or move Pre to the background. If you reopen the project or iPadOS relaunches Pre, messages still connecting and queued follow-ups appear before any text you were typing. Review the draft and tap **Send** when ready.
 
-Tap a chat in the sidebar to reopen it, drag it into a pane or touch and hold to peek. Choose **Finish Chat** from the sidebar menu to move it to past chats and leave it open, or **Close Chat** to also take it out of the main area. Pre asks first if a reply is running. A chat with nothing in it disappears when you dismiss its popup, or minimize or close its pane. Saved messages remain readable offline. Pre reconnects to a running reply when you return.
+Tap a chat in the sidebar to reopen it, drag it into a pane or touch and hold to peek. Choose **Finish Chat** from the sidebar menu to move it to past chats and leave it open, or **Close Chat** (or close its pane with **×** or **⌘W**) to also take it out of the main area. Minimize the pane (**−**) to keep the chat active. Pre asks first if a reply is running. A chat with nothing in it disappears when you dismiss its popup, or minimize or close its pane. Saved messages remain readable offline. Pre reconnects to a running reply when you return.
 
 ## Start a chat on Mac
 

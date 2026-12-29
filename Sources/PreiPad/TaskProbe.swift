@@ -14,7 +14,7 @@ import PreGit
 /// buttons, since the simulator has no UI automation, and writes the run state after each step
 /// to `Library/Application Support/TaskProbe.json`. It clears saved task approvals first. Steps: `run` (the first workspace task),
 /// `approve`, `cancel`, `stop`, `rerun`, `link` (open the current run's first problem),
-/// `problems` (open Problems), `wait <seconds>`.
+/// `problems` (open Problems), `closePane`, `endPanes` (confirm), `closeSplit`, `wait <seconds>`.
 @MainActor
 enum TaskProbe {
     struct Snapshot: Encodable {
@@ -34,6 +34,10 @@ enum TaskProbe {
         var runs: [Run]
         var windowProblems: Int
         var activeEntry: String?
+        var closing: [String]
+        var chats: [String]
+        var restores: String?
+        var slots: Int
         var trusted: Bool
         /// `${file}`, `${line}`, `${column}` and `${selection}` as a task run now would see them.
         var variables: String
@@ -83,6 +87,9 @@ enum TaskProbe {
             if let current, let problem = model.problems.problems(for: current).first {
                 model.openProblem(problem.fileURL, line: problem.line, column: problem.column, placement: .pane)
             }
+        case "closePane": model.perform(.close)
+        case "closeSplit": model.perform(.closeSplit)
+        case "endPanes": TerminalProbe.endPanes(model)
         case "problems":
             model.open(.problems(count: model.problems.totalCount))
         case "wait":
@@ -120,6 +127,10 @@ enum TaskProbe {
             },
             windowProblems: model.problems.totalCount,
             activeEntry: model.area.activeEntry,
+            closing: model.closingPanes.map(\.entry.id),
+            chats: model.chats.sessions.map { "\($0.id) \($0.isFinished ? "past" : "active")" },
+            restores: model.area.layout.focusedPane.flatMap { model.restorableEntry(for: $0)?.entry.id },
+            slots: model.area.layout.slots.count,
             trusted: trusted,
             variables: model.workspace.map { workspace in
                 let v = model.taskVariables(root: workspace.root)

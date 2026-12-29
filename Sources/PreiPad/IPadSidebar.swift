@@ -241,6 +241,38 @@ struct IPadCloseChatModifier: ViewModifier {
     }
 }
 
+/// Asks before closing panes ends the terminal commands, replies or tasks running in them.
+struct IPadClosePanesModifier: ViewModifier {
+    @EnvironmentObject private var model: IPadModel
+
+    func body(content: Content) -> some View {
+        content.alert(title, isPresented: Binding(get: { !model.closingPanes.isEmpty }, set: { if !$0 { model.closingPanes = [] } }),
+                      presenting: model.closingPanes.isEmpty ? nil : model.closingPanes) { panes in
+            Button(panes.allSatisfy(Self.isChat) ? "Stop" : "Terminate", role: .destructive) {
+                for closing in panes { model.finishClosing(closing, confirmed: true) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { panes in
+            if panes.count > 1 {
+                Text("Closing these panes ends what is running in them:\n" + panes.map(\.entry.title).joined(separator: "\n"))
+            } else if panes.allSatisfy(Self.isChat) {
+                Text("Closing the chat stops the running reply. The chat moves to past chats.")
+            } else {
+                Text("Closing it ends the running command. To keep it running, use Minimize to Sidebar.")
+            }
+        }
+    }
+
+    private static func isChat(_ closing: IPadModel.ClosingPane) -> Bool { closing.entry.kind == .chat }
+
+    private var title: String {
+        guard let first = model.closingPanes.first else { return "" }
+        if model.closingPanes.count > 1 { return "Stop running work in \(model.closingPanes.count) panes?" }
+        return Self.isChat(first) ? "Stop the reply in “\(first.entry.title)”?"
+            : "Terminate the running process in “\(first.entry.title)”?"
+    }
+}
+
 /// Asks whether to save an edited file that is being closed from the sidebar.
 struct IPadCloseUnsavedModifier: ViewModifier {
     @EnvironmentObject private var model: IPadModel

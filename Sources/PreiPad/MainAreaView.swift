@@ -1009,7 +1009,7 @@ private struct PaneHeader: View {
             shows: model.showsPaneHeaderItem,
             minimize: pane.map { pane in { model.minimizePane(pane) } },
             expand: isPopup ? { model.expandPopup() } : nil,
-            close: { if isPopup { model.closePopup() } else if let pane { model.close(pane) } }
+            close: { if isPopup { model.closePopup() } else if let pane { model.requestClose(pane) } }
         )
     }
 }
@@ -1132,7 +1132,7 @@ private enum IPadPaneHeaderContextMenu {
         let expandAction: (@MainActor () -> Void)? = isPopup ? { @MainActor in model.expandPopup() } : nil
         let canPin = model.canTogglePin(decorated)
         let togglePinAction: (@MainActor () -> Void)? = canPin ? { @MainActor in model.togglePin(decorated) } : nil
-        let closeSplitAction: (@MainActor () -> Void)? = (!isPopup && pane != nil) ? { @MainActor in if let pane { model.close(pane, collapseSlot: true) } } : nil
+        let closeSplitAction: (@MainActor () -> Void)? = (!isPopup && pane != nil) ? { @MainActor in if let pane { model.requestClose(pane, collapseSlot: true) } } : nil
 
         let emptyPanePinURL = entry.kind.showsExplorer && model.workspace != nil ? entry.url : nil
         result.append(contentsOf: ContextMenuItem.paneControls(
@@ -1146,7 +1146,7 @@ private enum IPadPaneHeaderContextMenu {
             toggleEmptyPanePin: emptyPanePinURL.map { url in { @MainActor in model.toggleEmptyPanePinnedFolder(url) } },
             close: {
                 if isPopup { model.closePopup() }
-                else if let pane { model.close(pane) }
+                else if let pane { model.requestClose(pane) }
             },
             canCloseSplit: model.area.layout.slots.count > 1,
             closeSplit: closeSplitAction
@@ -1188,7 +1188,7 @@ private struct LayoutMenu: View {
             }
             if model.area.layout.slots.count > 1 {
                 Divider()
-                Button("Close Split", systemImage: "xmark.rectangle") { model.close(pane, collapseSlot: true) }
+                Button("Close Split", systemImage: "xmark.rectangle") { model.requestClose(pane, collapseSlot: true) }
             }
         } label: {
             Label("Layout", systemImage: "ellipsis")
@@ -1231,7 +1231,7 @@ private struct BlankPane: View {
                 canResetSplits: !model.area.layout.splitFractions.isEmpty,
                 onResetSplits: { model.perform(.resetSplitSizes) },
                 canRemove: canRemove,
-                onRemove: { model.close(pane, collapseSlot: true) }
+                onRemove: { model.requestClose(pane, collapseSlot: true) }
             ) {
                 Divider()
                 EmptyPaneShortcutsMenu(
@@ -1322,7 +1322,7 @@ private struct BlankPane: View {
                                 layoutMenu(pane, canRemove: canRemove)
                                 if canRemove {
                                     PaneHeaderButton("Remove Empty Pane", systemImage: "xmark") {
-                                        model.close(pane, collapseSlot: true)
+                                        model.requestClose(pane, collapseSlot: true)
                                     }
                                 }
                             }
@@ -1390,7 +1390,7 @@ private struct BlankPane: View {
                     canResetSplits: !model.area.layout.splitFractions.isEmpty,
                     onResetSplits: { model.perform(.resetSplitSizes) },
                     canRemove: canRemove,
-                    onRemove: { model.close(pane, collapseSlot: true) },
+                    onRemove: { model.requestClose(pane, collapseSlot: true) },
                     shortcuts: shortcutItem()
                 )
             } else {
