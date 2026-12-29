@@ -676,29 +676,52 @@ extension UIView {
 /// touch-and-hold and pointer drags start cleanly and always notify `onEndDrag` even when
 /// cancelled (keeping `draggingEntryID` and dragged popups from getting stuck).
 struct IPadEntryDragSource: UIViewRepresentable {
-    let entryID: SmartEntry.ID
-    var sidebarPreview: ((UIView) -> UIDragPreview?)?
+    @Environment(\.self) private var environment
+    let entry: SmartEntry
+    let isInPane: Bool
+    let inSidebar: Bool
     let onBeginDrag: () -> Void
     let onEndDrag: () -> Void
+
+    private func preview(for host: UIView) -> UIDragPreview? {
+        // The context menu can hide the live source before UIKit snapshots it.
+        let preview = HStack(spacing: 5) {
+            SmartEntryIcon(entry: entry, isInPane: isInPane, emphasized: false)
+            Text(entry.title)
+                .font(.callout)
+                .lineLimit(1)
+                .truncationMode(.middle)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .frame(maxWidth: min(240, host.bounds.width))
+        .foregroundStyle(.primary)
+        .environment(\.colorScheme, environment.colorScheme)
+        .environment(\.dynamicTypeSize, environment.dynamicTypeSize)
+        .environment(\.iconPack, environment.iconPack)
+        let renderer = ImageRenderer(content: preview)
+        renderer.scale = environment.displayScale
+        guard let image = renderer.uiImage else { return nil }
+        let parameters = UIDragPreviewParameters()
+        parameters.visiblePath = UIBezierPath(roundedRect: CGRect(origin: .zero, size: image.size),
+                                              cornerRadius: CardWindow.sidebarRowRadius)
+        return UIDragPreview(view: UIImageView(image: image), parameters: parameters)
+    }
 
     func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
 
     func makeUIView(context: Context) -> AnchorView {
         let view = AnchorView()
-        view.onAttach = { [weak coordinator = context.coordinator] anchor, host in
-            coordinator?.attach(anchor: anchor, to: host)
+        view.isUserInteractionEnabled = !inSidebar
+        view.onAttach = { [weak coordinator = context.coordinator] anchor in
+            coordinator?.attach(to: anchor)
         }
         return view
     }
 
     func updateUIView(_ uiView: AnchorView, context: Context) {
         context.coordinator.parent = self
-        uiView.onAttach = { [weak coordinator = context.coordinator] anchor, host in
-            coordinator?.attach(anchor: anchor, to: host)
-        }
-        if let host = uiView.superview {
-            context.coordinator.attach(anchor: uiView, to: host)
-        }
+        if uiView.window != nil { context.coordinator.attach(to: uiView) }
     }
 
     static func dismantleUIView(_ uiView: AnchorView, coordinator: Coordinator) {
@@ -706,29 +729,17 @@ struct IPadEntryDragSource: UIViewRepresentable {
     }
 
     final class AnchorView: UIView {
-        var onAttach: ((UIView, UIView) -> Void)?
-
-        override init(frame: CGRect) {
-            super.init(frame: frame)
-            isUserInteractionEnabled = false
-            backgroundColor = .clear
-        }
-
-        @available(*, unavailable)
-        required init?(coder: NSCoder) { fatalError() }
+        var onAttach: ((UIView) -> Void)?
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
-            if window != nil, let host = superview {
-                onAttach?(self, host)
-            }
+            if window != nil { onAttach?(self) }
         }
     }
 
     @MainActor
     final class Coordinator: NSObject, UIDragInteractionDelegate {
         var parent: IPadEntryDragSource
-        private weak var anchorView: UIView?
         private weak var hostView: UIView?
         private lazy var interaction: UIDragInteraction = {
             let drag = UIDragInteraction(delegate: self)
@@ -740,15 +751,14 @@ struct IPadEntryDragSource: UIViewRepresentable {
             self.parent = parent
         }
 
-        func attach(anchor: UIView, to host: UIView) {
-            // SwiftUI hosts the list context menu on the cell. Share its hit area
-            // so a held row can transition from the menu into a native drag.
-            let host = parent.sidebarPreview != nil ? (anchor.enclosingCell ?? host) : host
-            anchorView = parent.sidebarPreview != nil ? host : anchor
+        func attach(to anchor: UIView) {
+            // Share the menu's hit target. A list owns a cell per row, but SwiftUI can
+            // share one superview across many headers, so each title hosts its own drag.
+            let host = parent.inSidebar ? (anchor.enclosingCell ?? anchor) : anchor
             guard hostView !== host else { return }
             detach()
             host.addInteraction(interaction)
-            if parent.sidebarPreview == nil {
+            if !parent.inSidebar {
                 CompactMenuPresenter.attachCoordinatedInteraction(to: host)
             }
             hostView = host
@@ -762,25 +772,19 @@ struct IPadEntryDragSource: UIViewRepresentable {
         }
 
         func dragInteraction(_ interaction: UIDragInteraction, itemsForBeginning session: UIDragSession) -> [UIDragItem] {
-            if let anchorView, let hostView {
-                let hitRect = anchorView.convert(anchorView.bounds, to: hostView)
-                if !hitRect.contains(session.location(in: hostView)) {
-                    return []
-                }
-            }
-            let item = UIDragItem(itemProvider: PaneDrag.itemProvider(for: parent.entryID))
-            item.localObject = parent.entryID
+            let item = UIDragItem(itemProvider: PaneDrag.itemProvider(for: parent.entry.id))
+            item.localObject = parent.entry.id
             return [item]
         }
 
         func dragInteraction(_ interaction: UIDragInteraction, previewForLifting item: UIDragItem,
                              session: UIDragSession) -> UITargetedDragPreview? {
-            guard let cell = hostView else { return nil }
-            guard let preview = parent.sidebarPreview?(cell) else {
-                return UITargetedDragPreview(view: cell)
+            guard let host = hostView else { return nil }
+            guard let preview = parent.preview(for: host) else {
+                return UITargetedDragPreview(view: host)
             }
             // Use the compact label from lift onward, including the handoff from the menu.
-            let target = UIDragPreviewTarget(container: cell, center: session.location(in: cell))
+            let target = UIDragPreviewTarget(container: host, center: session.location(in: host))
             return UITargetedDragPreview(view: preview.view, parameters: preview.parameters, target: target)
         }
 
@@ -868,10 +872,10 @@ private struct PaneHeader: View {
         .foregroundStyle(.primary)
         .frame(maxWidth: .infinity, minHeight: PopupMetrics.headerHeight, alignment: .leading)
         .contentShape(Rectangle())
-        .background {
+        .overlay {
             if let entry {
                 IPadEntryDragSource(
-                    entryID: entry.id,
+                    entry: entry, isInPane: !isPopup, inSidebar: false,
                     onBeginDrag: { model.beginDrag(entry.id, isPopup: isPopup) },
                     onEndDrag: { model.endDrag() }
                 )

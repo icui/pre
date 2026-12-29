@@ -194,7 +194,6 @@ private struct SidebarEntryRow: View {
         }
     }
 
-    @Environment(\.self) private var environment
     @EnvironmentObject private var model: IPadModel
     @Environment(CardWindow.self) private var window
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -240,31 +239,7 @@ private struct SidebarEntryRow: View {
                 onPeek: { model.showPopup(decorated, fromSidebar: true) }
             )
             IPadEntryDragSource(
-                entryID: entry.id,
-                sidebarPreview: { cell in
-                    // The context menu can hide the live cell before UIKit snapshots it.
-                    let preview = HStack(spacing: 5) {
-                        SmartEntryIcon(entry: decorated, isInPane: isInPane, emphasized: false)
-                        Text(decorated.title)
-                            .font(.callout)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                    }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 8)
-                    .frame(maxWidth: min(240, cell.bounds.width))
-                    .foregroundStyle(.primary)
-                    .environment(\.colorScheme, environment.colorScheme)
-                    .environment(\.dynamicTypeSize, environment.dynamicTypeSize)
-                    .environment(\.iconPack, environment.iconPack)
-                    let renderer = ImageRenderer(content: preview)
-                    renderer.scale = environment.displayScale
-                    guard let image = renderer.uiImage else { return nil }
-                    let parameters = UIDragPreviewParameters()
-                    parameters.visiblePath = UIBezierPath(roundedRect: CGRect(origin: .zero, size: image.size),
-                                                          cornerRadius: Self.cornerRadius)
-                    return UIDragPreview(view: UIImageView(image: image), parameters: parameters)
-                },
+                entry: decorated, isInPane: isInPane, inSidebar: true,
                 onBeginDrag: { model.beginDrag(entry.id, isPopup: false) },
                 onEndDrag: { model.endDrag() }
             )
