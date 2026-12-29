@@ -148,7 +148,7 @@ Right-click (or Control-click) on Mac—or touch and hold / secondary-click on i
 
 ## Choose a host on iPad
 
-The location button in the toolbar names the host this project’s tasks, terminals and new chats run on, or says **Choose Host**. When space is tight it shows only its icon. Tap it, then tap a host. Each project remembers its own host on this iPad. Running tasks and open terminals stay where they started. If you remove the chosen host, the button says **Choose Host** again, and nothing runs until you do.
+The location button, beside **⋯** in the toolbar, sets the host this project’s tasks, terminals and new chats run on. It says **Choose Host** (only an icon when space is tight) until you choose one. Tap it, then tap a host. After that it’s an icon, and its menu marks the chosen host. Each project remembers its own host on this iPad. Running tasks and open terminals stay where they started. If you remove the chosen host, the button says **Choose Host** again, and nothing runs until you do.
 
 - **Retrieve Changed Files** appears when the last sync found files changed on one of your hosts, even one you haven’t chosen. The button shows a dot when sync is paused on a host.
 - **Synced Copy on** the host has **Update Synced Copy**, files not sent, and moving or removing the [synced copy](10-execution-hosts.md#the-synced-copy).

@@ -70,18 +70,19 @@ struct WorkspaceToolbarFit {
             // Whatever comes later matters less, so it doesn't jump ahead of one that didn't fit.
             guard needed <= room else { break }
             room -= needed
-            if item != .host, item != .branch, item != .changes { trailing += needed }
+            if !Self.gitItems.contains(item) { trailing += needed }
             items.insert(item)
         }
         let names: [(TitlebarItem, String, CGFloat)] = [
-            (.activity, TitlebarActivityControl.title(activity), 140), (.host, model.runHost?.name ?? "Choose Host", 120),
+            (.activity, TitlebarActivityControl.title(activity), 140), (.host, "Choose Host", 120),
             (.branch, model.git.map(TitlebarBranchControl.name) ?? "", 140)
         ]
-        for (item, name, limit) in names where items.contains(item) {
+        // A chosen host's name is in its menu.
+        for (item, name, limit) in names where items.contains(item) && (item != .host || model.runHost == nil) {
             let needed = Self.textWidth(name, limit: limit)
             guard needed <= room else { continue }
             room -= needed
-            if item == .activity { trailing += needed }
+            if item != .branch { trailing += needed }
             named.insert(item)
         }
     }
@@ -103,8 +104,8 @@ extension IPadModel {
     }
 }
 
-/// The command bar, and the title bar controls the person chose, as on the Mac: where work happens on the leading side of the
-/// command bar, status and actions on the trailing side.
+/// The command bar, and the title bar controls the person chose: Git on the leading side of the command bar, status and
+/// actions on the trailing side. Unlike on the Mac, the host is there too, beside the ⋯ menu.
 struct WorkspaceToolbar: ToolbarContent {
     @ObservedObject var model: IPadModel
 
@@ -123,15 +124,12 @@ struct WorkspaceToolbar: ToolbarContent {
                     }
                 }
             }
-            ToolbarSpacer(.fixed, placement: .topBarLeading)
-        }
-        if fit.items.contains(.host) {
-            ToolbarItem(placement: .topBarLeading) { RunLocationButton(showsName: fit.named.contains(.host)) }
         }
         ToolbarItem(placement: .primaryAction) { WorkspaceCommandBar(palette: model.commandPalette) }
         centering(fit)
         status(fit)
         actions(fit)
+        host(fit)
     }
 
     /// The navigation bar pushes these items to its trailing edge and ignores a flexible spacer between them.
@@ -169,7 +167,7 @@ struct WorkspaceToolbar: ToolbarContent {
         }
     }
 
-    /// One background for each kind of action. The last spacer keeps the ⋯ menu apart.
+    /// One background for each kind of action. The last spacer keeps the host and ⋯ menu apart.
     @ToolbarContentBuilder private func actions(_ fit: WorkspaceToolbarFit) -> some ToolbarContent {
         if fit.items.contains(.runTask) {
             ToolbarItem(placement: .primaryAction) {
@@ -195,6 +193,15 @@ struct WorkspaceToolbar: ToolbarContent {
                 if fit.items.contains(.splitBelow) { TitlebarActionButton(.splitBelow) { model.perform(.splitBelow) } }
             }
             ToolbarSpacer(.fixed, placement: .primaryAction)
+        }
+    }
+
+    /// Shares the ⋯ menu's background, except while it reads Choose Host.
+    @ToolbarContentBuilder private func host(_ fit: WorkspaceToolbarFit) -> some ToolbarContent {
+        if fit.items.contains(.host) {
+            let showsName = fit.named.contains(.host)
+            ToolbarItem(placement: .primaryAction) { RunLocationButton(showsName: showsName) }
+            if showsName { ToolbarSpacer(.fixed, placement: .primaryAction) }
         }
     }
 }
