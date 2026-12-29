@@ -1,0 +1,18 @@
+{
+  "archived" : false,
+  "blockerNote" : "",
+  "blockerStepIDs" : [
+    "60"
+  ],
+  "completionCheck" : "On Mac and the iPad simulator against a Linux host:\n- Commit in a worktree from Changes, a chat and a terminal. Each time the local branch reaches the same commit, with no local worktree and no change to HEAD, the index or files.\n- The branch diff shows all committed work since the base, stays correct after new commits on the base, and is separate from uncommitted changes. It opens offline once the commits are here.\n- Disconnect, commit on the host, reconnect: the branch catches up once.\n- Commit to the local branch, then on the host: neither commit is lost, the branch isn't moved, and the section says why. Repeat with the branch checked out and with history rewritten on the host.\n- Interrupt a transfer: the branch stays as it was and the next attempt succeeds.\n- Large and binary files in commits arrive intact.\nRun targeted tests for incremental import and the fast-forward rule on both Git implementations.",
+  "id" : "61",
+  "instruction" : "Keep an ordinary local branch in step with each host worktree, on Mac and iPad. Never create a local worktree for it or switch the local checkout.\n\nTransfer only the commits the client doesn't have. Mac can fetch a bundle with Git. iPad's embedded Git can only clone a whole bundle today, so add importing one into an existing repository. Import into a private ref first and check that it holds the expected commit, then update the branch. An interrupted transfer leaves the branch as it was, and the next one starts from what Git already has.\n\nUpdate after a commit from Changes, when a chat turn, task or terminal command in the worktree ends, and on reconnect. Create the branch with the worktree's branch name. Only fast-forward it, and only if it is still where Pre last left it. If it has local commits, the host's history was rewritten, or it is checked out locally, leave it alone and say why in the worktree's section. Never change HEAD, the index or files, and don't push it anywhere.\n\nBeside the uncommitted changes, let the section open the complete branch diff: everything committed since the worktree left its base branch. Reuse the Branch Changes view. Show whether all commits are here, and keep the section visible while the branch has unmerged commits, even with nothing uncommitted. Update the help.",
+  "notes" : "Prove incremental import on iPad first, because it is the least certain part.\n\nThe branch comparison takes only a base and compares the checked-out branch, so it needs to accept another branch.\n\nUncommitted worktree changes stay on the host and appear in Changes.",
+  "order" : 88,
+  "priority" : "normal",
+  "schemaVersion" : 1,
+  "status" : "todo",
+  "title" : "[Deep] Bring a host worktree's commits back as a local branch",
+  "updatedAt" : "2026-12-29T16:03:07.761Z",
+  "updatedBy" : "agent:claude"
+}

@@ -1,6 +1,6 @@
 {
   "archived" : false,
-  "body" : "Keep one persistent Pre-managed folder per workspace and host, shared by tasks and terminals. Its contents follow the client's files.\n\nWhy: local work runs in the folder being edited, so a new worktree per remote run feels different and loses caches, dependencies and continuity. Running in a checkout the host already has would silently build code without local edits, or require overwriting it. A synced folder avoids both. Tasks and terminals share it so a shell shows the files the task just built.\n\nRun on always means the synced folder. There is no Host Folder or New Worktree choice. For the host's own files, open a Host Home terminal and cd to them. Remove Synced Folder in the host menu deletes the folder on the host. It is refused while in use and asks first if files changed there.\n\nTradeoff: concurrent runs share files, and saving can change files during a build, as happens locally. Use an ordinary worktree, which gets its own synced folder, for work that needs isolation.",
+  "body" : "Keep one persistent Pre-managed synced folder per workspace and host, shared by tasks, terminals and chats. Its contents follow the client's files.\n\nWhy: local work runs in the folder being edited, so a new worktree per remote run feels different and loses caches, dependencies and continuity. Running in a checkout the host already has would silently build code without local edits, or require overwriting it. A synced folder avoids both. Tasks and terminals share it so a shell shows the files the task just built.\n\nChoosing a host under Run on means its synced folder. A worktree someone made on that host is a separate choice listed under it (see the decision on quick worktrees). There is no Host Folder choice. For the host's own files, open a Host Home terminal and cd to them. Remove Synced Folder in the host menu deletes the folder on the host. It is refused while in use and asks first if files changed there.\n\nTradeoff: concurrent runs share files, and saving can change files during a build, as happens locally. Use a worktree for work that needs isolation.",
   "id" : "dec-21",
   "schemaVersion" : 1,
   "status" : "decided",
@@ -8,6 +8,6 @@
     "50"
   ],
   "title" : "Run remote tasks and terminals in one synced folder",
-  "updatedAt" : "2026-12-24T13:29:13.149Z",
+  "updatedAt" : "2026-12-29T16:03:07.888Z",
   "updatedBy" : "agent:claude"
 }
