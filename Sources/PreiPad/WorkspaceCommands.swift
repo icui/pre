@@ -24,12 +24,10 @@ struct WorkspaceCommandBar: View {
                     .truncationMode(.middle)
             }
             .padding(.horizontal, 14)
-            .frame(minWidth: WorkspaceToolbarFit.commandBarWidth(in: model.canvasFrame.width), maxWidth: 360, minHeight: 34)
-            .background(.regularMaterial, in: Capsule())
-            .overlay {
-                Capsule()
-                    .strokeBorder(PaneColors.separator.opacity(0.75), lineWidth: 0.5)
-            }
+            .frame(minWidth: WorkspaceToolbarFit.commandBarWidth(in: model.canvasFrame.width), maxWidth: 360, minHeight: 44)
+            // The navigation bar adds glass to its buttons, but not to its centered item.
+            .contentShape(.capsule)
+            .glassEffect(.regular.interactive(), in: .capsule)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Command Bar, \(model.projectTitle)")
@@ -45,6 +43,7 @@ struct CommandPaletteOverlay: View {
     @FocusState private var focused: Bool
     @State private var query = ""
     @State private var selection = 0
+    private static let rowHeight: CGFloat = 44
 
     private enum Result: Identifiable {
         case entry(SmartEntry)
@@ -176,31 +175,32 @@ struct CommandPaletteOverlay: View {
                         .frame(height: 180)
                 } else {
                     ScrollViewReader { proxy in
-                        ScrollView {
-                            LazyVStack(spacing: 2) {
-                                ForEach(Array(matches.enumerated()), id: \.element.id) { index, match in
-                                    let isSelected = index == selection
-                                    Button {
-                                        choose(match)
-                                    } label: {
-                                        row(for: match)
-                                            .padding(.horizontal, 10)
-                                            .frame(minHeight: 38)
-                                            .frame(maxWidth: .infinity, alignment: .leading)
-                                            .background(
-                                                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                                    .fill(isSelected ? Color.accentColor.opacity(0.16) : .clear)
-                                            )
-                                            .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                                    }
-                                    .buttonStyle(.plain)
-                                    .foregroundStyle(.primary)
-                                    .id(match.id)
+                        List {
+                            ForEach(Array(matches.enumerated()), id: \.element.id) { index, match in
+                                Button {
+                                    choose(match)
+                                } label: {
+                                    row(for: match)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .contentShape(.rect)
                                 }
+                                .foregroundStyle(.primary)
+                                .accessibilityAddTraits(index == selection ? .isSelected : [])
+                                .listRowInsets(EdgeInsets(top: 0, leading: 18, bottom: 0, trailing: 18))
+                                .listRowSeparator(.hidden)
+                                .listRowBackground(
+                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                        .fill(index == selection ? Color.accentColor.opacity(0.18) : .clear)
+                                        .padding(.horizontal, 8)
+                                )
+                                .id(match.id)
                             }
-                            .padding(8)
                         }
-                        .frame(maxHeight: 360)
+                        .listStyle(.plain)
+                        .scrollContentBackground(.hidden)
+                        .environment(\.defaultMinListRowHeight, Self.rowHeight)
+                        .contentMargins(.vertical, 8, for: .scrollContent)
+                        .frame(height: min(CGFloat(matches.count) * Self.rowHeight + 16, 376))
                         .onChange(of: selection) {
                             if matches.indices.contains(selection) {
                                 proxy.scrollTo(matches[selection].id, anchor: .center)
@@ -209,12 +209,8 @@ struct CommandPaletteOverlay: View {
                     }
                 }
             }
-            .background(PaneColors.cardBackground, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .strokeBorder(PaneColors.separator, lineWidth: 0.5)
-            }
-            .shadow(color: .black.opacity(0.22), radius: 22, y: 10)
+            .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
             .frame(maxWidth: 540)
             .padding(.horizontal, 20)
             .padding(.top, 14)
