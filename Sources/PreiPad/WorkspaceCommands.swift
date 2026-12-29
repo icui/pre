@@ -212,7 +212,8 @@ struct CommandPalette: View {
                     .frame(height: 180)
             } else {
                 ScrollViewReader { proxy in
-                    List {
+                    // The field drives selection. Buttons activate even the already selected row.
+                    List(selection: .constant(Optional(selection))) {
                         ForEach(Array(matches.enumerated()), id: \.element.id) { index, match in
                             Button {
                                 choose(match)
@@ -222,14 +223,9 @@ struct CommandPalette: View {
                                     .contentShape(.rect)
                             }
                             .foregroundStyle(.primary)
-                            .accessibilityAddTraits(index == selection ? .isSelected : [])
+                            .tag(index)
                             .listRowInsets(EdgeInsets(top: 0, leading: 18, bottom: 0, trailing: 18))
                             .listRowSeparator(.hidden)
-                            .listRowBackground(
-                                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                    .fill(index == selection ? Color.accentColor.opacity(0.18) : .clear)
-                                    .padding(.horizontal, 8)
-                            )
                             .id(match.id)
                         }
                     }

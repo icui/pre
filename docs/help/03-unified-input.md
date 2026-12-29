@@ -2,6 +2,8 @@
 
 Press **⌘L** (**Go → Command Bar**)—or simply start typing when no editor or text field has focus—to open the unified input box in the title bar. Pick a result with the arrow keys and press **Return**, or press **Esc** to return to your work.
 
+On iPad, tap the command bar in the title bar, then tap a result. With a keyboard, use **↑** and **↓** to move the highlight and **Return** to open the selected result.
+
 A file, folder, or sidebar entry you pick follows the window's pane rule: it focuses an existing pane, fills a single pane or an empty/provisional split slot, or opens as a popup when every pane in a split layout is permanent. Press **⌥Return** (or **⌥-click** a result) to use the alternate placement (popup instead of pane, or pane instead of popup).
 
 ## Query prefixes and examples
