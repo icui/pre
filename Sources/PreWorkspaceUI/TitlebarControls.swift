@@ -179,15 +179,19 @@ public struct TitlebarBranchControl: View {
 
 // MARK: - Live Activity
 
-/// Chats and tasks that run or need the person. Hidden when there are none; opens the only one, or lists several.
+/// Chats and tasks that run or need the person. Hidden when there are none; opens the only one,
+/// or lists them when there are several or the only one is already in front.
 public struct TitlebarActivityControl: View {
     let items: [WindowActivityItem]
+    let activeEntry: SmartEntry.ID?
     let showsTitle: Bool
     let open: (WindowActivityItem) -> Void
     @StateObject private var popover = TitlebarPopoverState()
 
-    public init(items: [WindowActivityItem], showsTitle: Bool = true, open: @escaping (WindowActivityItem) -> Void) {
+    public init(items: [WindowActivityItem], activeEntry: SmartEntry.ID?, showsTitle: Bool = true,
+                open: @escaping (WindowActivityItem) -> Void) {
         self.items = items
+        self.activeEntry = activeEntry
         self.showsTitle = showsTitle
         self.open = open
     }
@@ -196,7 +200,7 @@ public struct TitlebarActivityControl: View {
         if let primary = items.first {
             let title = Self.title(items)
             Button {
-                if items.count == 1 { open(primary) } else { popover.isOpen.toggle() }
+                if items.count == 1, primary.id != activeEntry { open(primary) } else { popover.isOpen.toggle() }
             } label: {
                 HStack(spacing: 5) {
                     statusGlyph(for: primary.kind)
@@ -267,6 +271,8 @@ public struct TitlebarActivityControl: View {
         case .runningChat, .runningTask:
             ProgressView()
                 .controlSize(.mini)
+                // On iPad it is a UIKit view that would take the button's taps.
+                .allowsHitTesting(false)
         case .background:
             Image(systemName: "clock")
                 .font(.titlebarText(11.5))

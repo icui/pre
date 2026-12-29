@@ -17,6 +17,9 @@ struct WorkspaceToolbarFit {
     /// Widths measured on iPadOS 27.3: an icon with the bar's spacing, and the gaps around the command bar.
     private static let iconWidth: CGFloat = 54
     private static let gaps: CGFloat = 32
+    /// Buttons that share a background.
+    static let newItems: Set<TitlebarItem> = [.newChat, .newTerminal]
+    static let layoutItems: Set<TitlebarItem> = [.layoutMenu, .splitRight, .splitBelow]
 
     static func commandBarWidth(in width: CGFloat) -> CGFloat { width >= 600 ? 160 : 100 }
 
@@ -37,10 +40,16 @@ struct WorkspaceToolbarFit {
                  .activity where activity.isEmpty, .problems where model.problems.totalCount == 0:
                 continue
             case .problems:
-                needed += model.problems.errorCount > 0 && model.problems.warningCount > 0 ? 50 : 15
+                needed += model.problems.errorCount > 0 && model.problems.warningCount > 0 ? 45 : 10
             case .runTask:
                 needed += 40 + Self.textWidth(model.toolbarTask?.label ?? "Configure Task", limit: 110)
             default: break
+            }
+            // The space before another background; status has none.
+            if let group = [Self.newItems, Self.layoutItems].first(where: { $0.contains(item) }) {
+                if items.isDisjoint(with: group) { needed += 12 }
+            } else if item != .activity, item != .problems {
+                needed += 6
             }
             // Whatever comes later matters less, so it doesn't jump ahead of one that didn't fit.
             guard needed <= room else { break }
@@ -78,36 +87,67 @@ struct WorkspaceToolbar: ToolbarContent {
 
     var body: some ToolbarContent {
         let fit = WorkspaceToolbarFit(model)
-        ToolbarItemGroup(placement: .topBarLeading) {
-            if fit.items.contains(.branch), let repo = model.git {
+        if fit.items.contains(.branch), let repo = model.git {
+            ToolbarItem(placement: .topBarLeading) {
                 TitlebarBranchControl(repo: repo, isLocked: model.isCommittingRemoteChanges, showsName: fit.named.contains(.branch),
                                       switchBranch: { model.switchBranch($0) }, newBranch: { model.newBranch() },
                                       openChanges: { model.open(repo.changes) })
             }
-            if fit.items.contains(.host) { RunLocationButton(showsName: fit.named.contains(.host)) }
+            ToolbarSpacer(.fixed, placement: .topBarLeading)
         }
-        ToolbarItemGroup(placement: .primaryAction) {
-            if fit.items.contains(.activity) {
-                TitlebarActivityControl(items: model.toolbarActivity, showsTitle: fit.named.contains(.activity)) {
+        if fit.items.contains(.host) {
+            ToolbarItem(placement: .topBarLeading) { RunLocationButton(showsName: fit.named.contains(.host)) }
+        }
+        status(fit)
+        actions(fit)
+    }
+
+    /// Flat, as on the Mac, so what is going on doesn't look like part of an action.
+    @ToolbarContentBuilder private func status(_ fit: WorkspaceToolbarFit) -> some ToolbarContent {
+        if fit.items.contains(.activity) {
+            ToolbarItem(placement: .primaryAction) {
+                TitlebarActivityControl(items: model.toolbarActivity, activeEntry: model.area.activeEntry,
+                                        showsTitle: fit.named.contains(.activity)) {
                     model.open($0.entry, unhide: $0.kind != .runningTask)
                 }
             }
-            if fit.items.contains(.problems) {
+            .sharedBackgroundVisibility(.hidden)
+        }
+        if fit.items.contains(.problems) {
+            ToolbarItem(placement: .primaryAction) {
                 TitlebarProblemsControl(errors: model.problems.errorCount, warnings: model.problems.warningCount,
                                         total: model.problems.totalCount) { model.showProblems() }
             }
-            if fit.items.contains(.runTask) {
+            .sharedBackgroundVisibility(.hidden)
+        }
+    }
+
+    /// One background for each kind of action. The last spacer keeps the ⋯ menu apart.
+    @ToolbarContentBuilder private func actions(_ fit: WorkspaceToolbarFit) -> some ToolbarContent {
+        if fit.items.contains(.runTask) {
+            ToolbarItem(placement: .primaryAction) {
                 TitlebarRunTaskControl(tasks: model.tasksCatalog.workspaceAndDetected, selected: model.toolbarTask,
                                        running: model.taskRuns.running,
                                        runTitle: { model.taskHost?.title("Run \($0.label)") ?? "Run \($0.label)" },
                                        run: { model.runTask($0) }, stop: { model.stopTask($0.id) },
                                        select: { model.selectedTaskLabel = $0.label }, configure: { model.editWorkspaceTasks() })
             }
-            if fit.items.contains(.newChat) { TitlebarActionButton(.newChat) { model.newChat() } }
-            if fit.items.contains(.newTerminal) { TitlebarActionButton(.newTerminal) { model.open(.terminalLauncher) } }
-            if fit.items.contains(.layoutMenu) { TitlebarLayoutMenuControl(layout: model.area.layout, actions: model.layoutActions) }
-            if fit.items.contains(.splitRight) { TitlebarActionButton(.splitRight) { model.perform(.splitRight) } }
-            if fit.items.contains(.splitBelow) { TitlebarActionButton(.splitBelow) { model.perform(.splitBelow) } }
+            ToolbarSpacer(.fixed, placement: .primaryAction)
+        }
+        if !fit.items.isDisjoint(with: WorkspaceToolbarFit.newItems) {
+            ToolbarItemGroup(placement: .primaryAction) {
+                if fit.items.contains(.newChat) { TitlebarActionButton(.newChat) { model.newChat() } }
+                if fit.items.contains(.newTerminal) { TitlebarActionButton(.newTerminal) { model.open(.terminalLauncher) } }
+            }
+            ToolbarSpacer(.fixed, placement: .primaryAction)
+        }
+        if !fit.items.isDisjoint(with: WorkspaceToolbarFit.layoutItems) {
+            ToolbarItemGroup(placement: .primaryAction) {
+                if fit.items.contains(.layoutMenu) { TitlebarLayoutMenuControl(layout: model.area.layout, actions: model.layoutActions) }
+                if fit.items.contains(.splitRight) { TitlebarActionButton(.splitRight) { model.perform(.splitRight) } }
+                if fit.items.contains(.splitBelow) { TitlebarActionButton(.splitBelow) { model.perform(.splitBelow) } }
+            }
+            ToolbarSpacer(.fixed, placement: .primaryAction)
         }
     }
 }

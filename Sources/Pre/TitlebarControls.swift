@@ -269,7 +269,7 @@ struct TitlebarTrailingControls: View {
                 TitlebarActivityControl(items: WindowActivityItem.items(
                     chats: model.chats.sessions, runningTasks: model.runningTaskRuns,
                     backgroundTasks: { model.backgroundTasks($0).count }
-                )) { model.open($0.entry, unhide: $0.kind != .runningTask) }
+                ), activeEntry: model.area.activeEntry) { model.open($0.entry, unhide: $0.kind != .runningTask) }
             }
             if model.showsTitlebarItem(.problems) {
                 TitlebarProblemsControl(errors: model.problems.errorCount + model.configurationProblems.count,

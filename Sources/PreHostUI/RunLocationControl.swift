@@ -32,7 +32,7 @@ public struct RunLocationControl<Choices: View>: View {
         } label: {
             HStack(spacing: 4) {
                 if !sync.activity.isEmpty {
-                    ProgressView().controlSize(.mini)
+                    ProgressView().controlSize(.mini).allowsHitTesting(false)
                 } else {
                     Image(systemName: problem != nil ? "exclamationmark.triangle" : isLocal ? "desktopcomputer" : "server.rack")
                         .font(.titlebarSymbol(11, weight: .medium))
