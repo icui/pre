@@ -18,6 +18,7 @@ struct WorkspaceToolbarFit {
     private static let iconWidth: CGFloat = 54
     private static let gaps: CGFloat = 32
     /// Buttons that share a background.
+    static let gitItems: Set<TitlebarItem> = [.branch, .changes]
     static let newItems: Set<TitlebarItem> = [.newChat, .newTerminal]
     static let layoutItems: Set<TitlebarItem> = [.layoutMenu, .splitRight, .splitBelow]
 
@@ -43,14 +44,17 @@ struct WorkspaceToolbarFit {
         guard model.workspace != nil else { return }
 
         let activity = model.toolbarActivity
-        let priority: [TitlebarItem] = [.host, .branch, .activity, .problems, .runTask, .newChat, .newTerminal,
+        let priority: [TitlebarItem] = [.host, .branch, .changes, .activity, .problems, .runTask, .newChat, .newTerminal,
                                         .layoutMenu, .splitRight, .splitBelow]
         for item in priority where model.showsToolbarItem(item) {
             var needed = Self.iconWidth
             switch item {
             case .host where model.hostSync == nil, .branch where model.git == nil,
+                 .changes where model.toolbarChangeCount == 0,
                  .activity where activity.isEmpty, .problems where model.problems.totalCount == 0:
                 continue
+            case .changes:
+                needed += Self.textWidth("\(model.toolbarChangeCount)", limit: 40)
             case .problems:
                 needed += model.problems.errorCount > 0 && model.problems.warningCount > 0 ? 45 : 10
             case .runTask:
@@ -58,7 +62,7 @@ struct WorkspaceToolbarFit {
             default: break
             }
             // The space before another background; status has none.
-            if let group = [Self.newItems, Self.layoutItems].first(where: { $0.contains(item) }) {
+            if let group = [Self.gitItems, Self.newItems, Self.layoutItems].first(where: { $0.contains(item) }) {
                 if items.isDisjoint(with: group) { needed += 12 }
             } else if item != .activity, item != .problems {
                 needed += 6
@@ -66,7 +70,7 @@ struct WorkspaceToolbarFit {
             // Whatever comes later matters less, so it doesn't jump ahead of one that didn't fit.
             guard needed <= room else { break }
             room -= needed
-            if item != .host, item != .branch { trailing += needed }
+            if item != .host, item != .branch, item != .changes { trailing += needed }
             items.insert(item)
         }
         let names: [(TitlebarItem, String, CGFloat)] = [
@@ -92,6 +96,11 @@ extension IPadModel {
     var toolbarActivity: [WindowActivityItem] {
         WindowActivityItem.items(chats: chats.sessions, runningTasks: taskRuns.running)
     }
+
+    var toolbarChangeCount: Int {
+        guard let git else { return 0 }
+        return git.status.changes.count + remoteChangeCount
+    }
 }
 
 /// The command bar, and the title bar controls the person chose, as on the Mac: where work happens on the leading side of the
@@ -101,11 +110,18 @@ struct WorkspaceToolbar: ToolbarContent {
 
     var body: some ToolbarContent {
         let fit = WorkspaceToolbarFit(model)
-        if fit.items.contains(.branch), let repo = model.git {
-            ToolbarItem(placement: .topBarLeading) {
-                TitlebarBranchControl(repo: repo, isLocked: model.isCommittingRemoteChanges, showsName: fit.named.contains(.branch),
-                                      switchBranch: { model.switchBranch($0) }, newBranch: { model.newBranch() },
-                                      openChanges: { model.open(repo.changes) })
+        if !fit.items.isDisjoint(with: WorkspaceToolbarFit.gitItems), let repo = model.git {
+            ToolbarItemGroup(placement: .topBarLeading) {
+                if fit.items.contains(.branch) {
+                    TitlebarBranchControl(repo: repo, isLocked: model.isCommittingRemoteChanges, showsName: fit.named.contains(.branch),
+                                          switchBranch: { model.switchBranch($0) }, newBranch: { model.newBranch() },
+                                          openChanges: { model.open(repo.changes) })
+                }
+                if fit.items.contains(.changes) {
+                    TitlebarChangesControl(count: model.toolbarChangeCount) {
+                        model.open(repo.changes(remoteCount: model.remoteChangeCount))
+                    }
+                }
             }
             ToolbarSpacer(.fixed, placement: .topBarLeading)
         }

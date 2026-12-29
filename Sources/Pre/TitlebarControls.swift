@@ -11,7 +11,7 @@ final class TitlebarMetrics: ObservableObject {
     @Published var trailingWidth: CGFloat = 0
 }
 
-// MARK: - Leading controls (Branch & Worktree, Execution Host, PR & Checks)
+// MARK: - Leading controls (Branch & Worktree, Changes, Execution Host, PR & Checks)
 
 struct TitlebarLeadingControls: View {
     @ObservedObject var model: WorkspaceWindowModel
@@ -28,13 +28,20 @@ struct TitlebarLeadingControls: View {
             controls(pullRequest: false)
             controls(branch: runsHere, pullRequest: false, hostName: !runsHere)
             controls(branch: false, pullRequest: false, hostName: false)
+            controls(branch: false, changes: false, pullRequest: false, hostName: false)
         }
     }
 
-    private func controls(branch: Bool = true, pullRequest: Bool = true, hostName: Bool = true) -> some View {
+    private func controls(branch: Bool = true, changes: Bool = true, pullRequest: Bool = true, hostName: Bool = true) -> some View {
         HStack(spacing: 4) {
             if branch, model.showsTitlebarItem(.branch), let repo = model.git {
                 MacBranchControl(model: model, repo: repo)
+            }
+            if changes, model.showsTitlebarItem(.changes), let repo = model.git {
+                let count = repo.status.changes.count + model.remoteChangeCount
+                if count > 0 {
+                    TitlebarChangesControl(count: count) { model.open(repo.changes(remoteCount: model.remoteChangeCount)) }
+                }
             }
             if model.showsTitlebarItem(.host), let root = model.git?.root ?? model.mainFolder {
                 MacRunLocationControl(model: model, root: root, showsName: hostName)

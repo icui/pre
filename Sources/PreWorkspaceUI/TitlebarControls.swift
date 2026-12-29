@@ -177,6 +177,37 @@ public struct TitlebarBranchControl: View {
     }
 }
 
+// MARK: - Changes
+
+/// Opens the workspace's Changes entry. Hidden when there are no uncommitted changes.
+public struct TitlebarChangesControl: View {
+    let count: Int
+    let open: () -> Void
+
+    public init(count: Int, open: @escaping () -> Void) {
+        self.count = count
+        self.open = open
+    }
+
+    public var body: some View {
+        if count > 0 {
+            Button(action: open) {
+                HStack(spacing: 4) {
+                    Image(systemName: SmartEntry.Kind.changes.symbolName)
+                        .font(.titlebarSymbol(13))
+                    Text("\(count)")
+                        .font(.titlebarText(11.5))
+                        .monospacedDigit()
+                }
+            }
+            .titlebarButton(hasText: true)
+            .help("Open Changes (\(count) \(count == 1 ? "change" : "changes"))")
+            .accessibilityLabel("Changes: \(count)")
+            .accessibilityIdentifier("PreTitlebarChangesButton")
+        }
+    }
+}
+
 // MARK: - Live Activity
 
 /// Chats and tasks that run or need the person. Hidden when there are none; opens the only one,

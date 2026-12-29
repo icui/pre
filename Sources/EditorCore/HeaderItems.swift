@@ -5,6 +5,7 @@ import Foundation
 public enum TitlebarItem: String, CaseIterable, Hashable, Sendable {
     case sidebarToggle
     case branch
+    case changes
     case host
     case pullRequest
     case activity
@@ -20,6 +21,7 @@ public enum TitlebarItem: String, CaseIterable, Hashable, Sendable {
         switch self {
         case .sidebarToggle: "Sidebar Toggle"
         case .branch: "Branch & Worktree"
+        case .changes: "Changes"
         case .host: "Execution Host"
         case .pullRequest: "Pull Request & Checks"
         case .activity: "Live Activity"
