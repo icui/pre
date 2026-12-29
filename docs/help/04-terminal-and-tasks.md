@@ -33,7 +33,7 @@ On iPad, a plain name without a folder or line number, as in `ls` output, opens 
 
 The first time, Pre asks before sending anything to that host.
 
-The header of a host terminal notes the host's name after the title (along with **Host folder** when the shell isn't in the synced copy, and the current remote path once you `cd` out of its starting folder). On the Mac, hover over the title for the shell's current folder and running command, or right-click the header or inside the terminal for **Copy Remote Path**. If the connection drops, a bar above the terminal says why and offers **Retry**; it goes away once you're reconnected. Saved files sync to the synced copy automatically while the host is connected (on the Mac, saving connects to the workspace's host if needed); choose **Synced Copy on** the host → **Update Synced Copy** in the location button’s menu to refresh on demand.
+The header of a host terminal notes the host's name after the title (along with **Host folder** when the shell isn't in the synced copy, and the current remote path once you `cd` out of its starting folder). On the Mac, hover over the title for the shell's current folder and running command, or right-click the header or inside the terminal for **Copy Remote Path**. If the connection drops, a bar above the terminal says why and offers **Retry**; it goes away once you're reconnected. Saved files sync to the synced copy automatically while the host is connected (on the Mac, saving connects to the workspace's host if needed); choose **Synced Copy → Update Synced Copy** in the location button’s menu to refresh on demand.
 
 - **The shell belongs to the host.** Closing the window, quitting Pre, sleep and a lost connection only detach. Pre reconnects and continues after the last output you saw. Nothing typed while disconnected is sent later. If the connection drops while you type, Pre says your last input may not have arrived and doesn't repeat it.
 - **Long output.** The host keeps the last 2 MB for reattaching. A bar above the terminal says so when earlier output is missing.
@@ -106,14 +106,14 @@ The location button in the title bar names where this workspace's tasks, termina
 
 - **This Mac** runs in your folder and works without Git.
 - **A host** runs in the workspace’s [synced copy](10-execution-hosts.md#the-synced-copy) there. Tasks, terminals and chats share it. See [Chat on a host](08-chats.md#chat-on-a-host).
-- **A branch** listed under a host runs in that [worktree](10-execution-hosts.md#worktrees-on-a-host), apart from the synced copy. **New Worktree on** the host makes one and switches to it.
+- **A branch** listed under a host runs in that [worktree](10-execution-hosts.md#worktrees-on-a-host), apart from the synced copy.
 
 The same menu has:
 
 - **Retrieve Changed Files**, when the last sync found files changed on one of your hosts. Local tasks don't include those files until you retrieve them, and Pre doesn't check for newer changes until the next sync.
-- **Worktrees on** a host: clean or delete its worktrees.
-- **Synced Copy on** the chosen host: when it was last updated, **Update Synced Copy**, files that weren't sent, and moving or [removing the synced copy](10-execution-hosts.md#remove-the-synced-copy).
-- **Add Host…**, which adds a host and chooses it for this workspace, and **Manage Hosts…**, which opens **Settings → Hosts**.
+- **New Worktree**, which makes a worktree on the chosen host and switches to it, and **Worktrees**, to clean or delete the chosen host's worktrees.
+- **Synced Copy**: when the chosen host's copy was last updated, **Update Synced Copy**, files that weren't sent, and moving or [removing the synced copy](10-execution-hosts.md#remove-the-synced-copy).
+- **Add Host…** (when no hosts are set up yet), which adds a host and chooses it for this workspace, or **Manage Hosts…**, which opens **Settings → Hosts**.
 
 The button marks where work runs, not whether the host is reachable right now, shows progress while files are sent, and shows a dot when sync is paused on a host (even while you're on **This Mac**). In a narrow window it shows only its icon. To hide it, right-click the title bar and turn off **Execution Host**. The same choices are always under **Workspace → Run On** and when you right-click **Terminal** in the sidebar.
 
@@ -153,10 +153,9 @@ Right-click (or Control-click) on Mac—or touch and hold / secondary-click on i
 The location button, beside **⋯** in the toolbar, sets the host this project’s tasks, terminals and new chats run on. It says **Choose Host** (only an icon when space is tight) until you choose one. Tap it, then tap a host. After that it’s an icon, and its menu marks the chosen host. With a [worktree](10-execution-hosts.md#worktrees-on-a-host) chosen, it shows the host and branch, such as **nuc · quiet-harbor**. Each project remembers its own host on this iPad. Running tasks and open terminals stay where they started. If you remove the chosen host, the button says **Choose Host** again, and nothing runs until you do.
 
 - **Retrieve Changed Files** appears when the last sync found files changed on one of your hosts, even one you haven’t chosen. The button shows a dot when sync is paused on a host.
-- **New Worktree on** a host makes a worktree and switches to it. **Worktrees on** the host cleans or deletes them.
-- **Synced Copy on** the host has **Update Synced Copy**, files not sent, and moving or removing the [synced copy](10-execution-hosts.md#the-synced-copy).
-- **Pause Syncing** stops sending saves until you turn it off.
-- **Add Host…** adds a host, chooses it for this project and opens **Settings → Hosts**, where you trust its key. **Manage Hosts…** opens **Settings → Hosts** directly.
+- **New Worktree** makes a worktree on the chosen host and switches to it. **Worktrees** cleans or deletes its worktrees.
+- **Synced Copy** has **Update Synced Copy**, files not sent, **Pause Syncing** (to stop sending saves until you turn it off), and moving or removing the [synced copy](10-execution-hosts.md#the-synced-copy).
+- **Add Host…** (when no hosts are set up yet) adds a host, chooses it for this project and opens **Settings → Hosts**, where you trust its key. Otherwise **Manage Hosts…** opens **Settings → Hosts** directly.
 
 To hide or show the button, open **⋯ → Customize Toolbar** and tap **Execution Host**. The same choices are always in **Workspace (⋯) › Run On**.
 

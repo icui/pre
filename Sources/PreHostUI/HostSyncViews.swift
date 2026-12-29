@@ -181,7 +181,7 @@ struct HostSyncReviewSheet: View {
         case .approveCommits(let preview): commitsApproval(preview)
         case .move(let path, _): move(from: path)
         case .files(let files):
-            text(review.task.map { "“\($0)” won’t see these files unless you allow them. Selected files keep syncing as they change. You can allow skipped files later under Synced Copy on \(review.host) in the location button’s menu." }
+            text(review.task.map { "“\($0)” won’t see these files unless you allow them. Selected files keep syncing as they change. You can allow skipped files later under Synced Copy in the location button’s menu." }
                  ?? "Allowed files are sent from now on, as they change.")
             FilePicks(review: review, files: files)
         case .hostChanges(let changes, let path, let isPaused):
@@ -423,21 +423,27 @@ public struct HostSyncMenu: View {
     public var body: some View {
         let record = sync.record(root: root, host: host.id)
         let busy = sync.activity[host.id]
-        Section { items(record, busy: busy) }
-    }
-
-    @ViewBuilder private func items(_ record: HostSyncRecord, busy: String?) -> some View {
-        Text(busy ?? Self.state(record))
-        Button(record.pending == nil ? "Update Synced Copy" : "Review and Update Synced Copy…", action: syncNow).disabled(busy != nil)
-        if record.synced != nil, !(omitsKnownChanges && record.changes != nil) {
-            Button(Self.retrieveTitle(record)) { Task { await sync.retrieve(root, from: host, showChanges: showChanges) } }.disabled(busy != nil)
-        }
-        if !record.held.isEmpty {
-            Button(record.held.count == 1 ? "1 File Not Sent…" : "\(record.held.count) Files Not Sent…", action: reviewFiles).disabled(busy != nil)
+        Section {
+            Text(busy ?? Self.state(record))
+            Button(record.pending == nil ? "Update Synced Copy" : "Review and Update Synced Copy…", action: syncNow).disabled(busy != nil)
+            if record.synced != nil, !(omitsKnownChanges && record.changes != nil) {
+                Button(Self.retrieveTitle(record)) { Task { await sync.retrieve(root, from: host, showChanges: showChanges) } }.disabled(busy != nil)
+            }
+            if !record.held.isEmpty {
+                Button(record.held.count == 1 ? "1 File Not Sent…" : "\(record.held.count) Files Not Sent…", action: reviewFiles).disabled(busy != nil)
+            }
+            #if os(iOS)
+            if record.approved {
+                Toggle("Pause Syncing",
+                       isOn: Binding(get: { record.pausesSaves == true }, set: { sync.setPaused($0, for: root, on: host) }))
+            }
+            #endif
         }
         if record.synced != nil {
-            Button("Move Synced Copy…") { Task { await sync.move(root, on: host) } }.disabled(busy != nil)
-            Button("Remove Synced Copy…", role: .destructive) { Task { await sync.askToRemove(root, from: host) } }.disabled(busy != nil)
+            Section {
+                Button("Move Synced Copy…") { Task { await sync.move(root, on: host) } }.disabled(busy != nil)
+                Button("Remove Synced Copy…", role: .destructive) { Task { await sync.askToRemove(root, from: host) } }.disabled(busy != nil)
+            }
         }
     }
 

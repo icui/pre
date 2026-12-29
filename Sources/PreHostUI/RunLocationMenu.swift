@@ -68,49 +68,49 @@ public struct RunLocationMenu: View {
         if !changed.isEmpty {
             Section {
                 ForEach(changed) { host in
-                    Button(HostSyncMenu.retrieveTitle(sync.record(root: root, host: host.id), from: host.name), systemImage: "arrow.down.doc") {
+                    let source = changed.count == 1 && host.id == chosen?.id ? nil : host.name
+                    Button(HostSyncMenu.retrieveTitle(sync.record(root: root, host: host.id), from: source), systemImage: "arrow.down.doc") {
                         Task { await sync.retrieve(root, from: host) { actions.syncNow(host, true) } }
                     }
                     .disabled(sync.activity[host.id] != nil)
                 }
             }
         }
-        let used = hosts.list.hosts.filter { !sync.worktrees(root: root, host: $0.id).isEmpty || sync.hasIdleFolders(root: root, host: $0.id) }
-        if !used.isEmpty {
+        if let chosen {
             Section {
-                ForEach(used) { host in
-                    Menu("Worktrees on \(host.name)", systemImage: "arrow.triangle.branch") {
-                        ForEach(sync.worktrees(root: root, host: host.id)) { status in
-                            Menu(status.branch?.name ?? status.label) { HostWorktreeActions(sync: sync, root: root, host: host, status: status) }
+                Button { actions.newWorktree(chosen) } label: {
+                    Text("New Worktree")
+                    if let worktreeProblem { Text(worktreeProblem) }
+                    Image(systemName: "plus.square.on.square")
+                }
+                .disabled(worktreeProblem != nil || sync.activity[chosen.id] != nil)
+                let worktrees = sync.worktrees(root: root, host: chosen.id)
+                let hasIdle = sync.hasIdleFolders(root: root, host: chosen.id)
+                if !worktrees.isEmpty || hasIdle {
+                    Menu("Worktrees", systemImage: "arrow.triangle.branch") {
+                        ForEach(worktrees) { status in
+                            Menu(status.branch?.name ?? status.label) { HostWorktreeActions(sync: sync, root: root, host: chosen, status: status) }
                         }
-                        if sync.hasIdleFolders(root: root, host: host.id) {
-                            Divider()
-                            Button("Remove Idle Folders…", role: .destructive) { Task { await sync.removeIdleFolders(root: root, on: host) } }
-                                .disabled(sync.activity[host.id] != nil)
+                        if hasIdle {
+                            if !worktrees.isEmpty { Divider() }
+                            Button("Remove Idle Folders…", role: .destructive) { Task { await sync.removeIdleFolders(root: root, on: chosen) } }
+                                .disabled(sync.activity[chosen.id] != nil)
                         }
                     }
                 }
-            }
-        }
-        if let chosen {
-            Section {
-                Menu("Synced Copy on \(chosen.name)", systemImage: "arrow.triangle.2.circlepath") {
+                Menu("Synced Copy", systemImage: "arrow.triangle.2.circlepath") {
                     HostSyncMenu(sync: sync, root: root, host: chosen, omitsKnownChanges: true,
                                  syncNow: { actions.syncNow(chosen, false) }, showChanges: { actions.syncNow(chosen, true) },
                                  reviewFiles: { actions.reviewFiles(chosen) })
                 }
-                #if os(iOS)
-                let record = sync.record(root: root, host: chosen.id)
-                if record.approved {
-                    Toggle("Pause Syncing", systemImage: "pause.circle",
-                           isOn: Binding(get: { record.pausesSaves == true }, set: { sync.setPaused($0, for: root, on: chosen) }))
-                }
-                #endif
             }
         }
         Section {
-            Button("Add Host…", systemImage: "plus", action: actions.addHost)
-            Button("Manage Hosts…", systemImage: "server.rack", action: actions.manageHosts)
+            if hosts.list.hosts.isEmpty {
+                Button("Add Host…", systemImage: "plus", action: actions.addHost)
+            } else {
+                Button("Manage Hosts…", systemImage: "server.rack", action: actions.manageHosts)
+            }
         }
     }
 
@@ -122,6 +122,7 @@ public struct RunLocationMenu: View {
                 Text("In your folder")
             }
         }
+        let multipleHosts = hosts.list.hosts.count > 1
         ForEach(hosts.list.hosts) { host in
             Toggle(isOn: Binding(get: { chosen?.id == host.id && worktree == nil }, set: { _ in actions.choose(host, nil) })) {
                 Text(host.name)
@@ -135,20 +136,12 @@ public struct RunLocationMenu: View {
                 let own = ChosenWorktree(id: status.id, branch: status.branch?.name ?? status.label)
                 Toggle(isOn: Binding(get: { chosen?.id == host.id && worktree?.id == own.id }, set: { _ in actions.choose(host, own) })) {
                     Text(own.branch)
-                    Text("Worktree on \(host.name)")
+                    Text(multipleHosts ? "Worktree on \(host.name)" : "Worktree")
                     #if os(iOS)
                     Image(systemName: "arrow.triangle.branch")
                     #endif
                 }
             }
-            Button { actions.newWorktree(host) } label: {
-                Text("New Worktree on \(host.name)")
-                if let worktreeProblem { Text(worktreeProblem) }
-                #if os(iOS)
-                Image(systemName: "plus.square.on.square")
-                #endif
-            }
-            .disabled(worktreeProblem != nil || sync.activity[host.id] != nil)
         }
         if hosts.localTarget == nil, chosen == nil {
             Text("Tasks, terminals and chats need a host. Your files stay on this iPad.")
