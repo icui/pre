@@ -462,8 +462,12 @@ final class WorkspaceWindowModel: ObservableObject {
     }
     private var watchedFolders: [URL] = []
     @Published var selection: SmartEntry.ID?
-    @Published var columnVisibility = NavigationSplitViewVisibility.all {
-        didSet { if columnVisibility != oldValue { hideProxyIconDuringSidebarAnimation() } }
+    @Published var columnVisibility: NavigationSplitViewVisibility = SidebarVisibility.isHidden(project: nil) ? .detailOnly : .all {
+        didSet {
+            guard columnVisibility != oldValue else { return }
+            hideProxyIconDuringSidebarAnimation()
+            SidebarVisibility.save(columnVisibility, project: mainFolder?.path)
+        }
     }
     private var sidebarAnimationGeneration = 0
     /// Keybindings from settings (PLAN step 13b). Published so menus pick up edits.
@@ -2152,6 +2156,7 @@ final class WorkspaceWindowModel: ObservableObject {
         guard let workspace = try? LocalWorkspace(root: url),
               folders.setMain(workspace.root), let main = folders.main else { return }
         localWorkspace = workspace
+        columnVisibility = SidebarVisibility.isHidden(project: main.path) ? .detailOnly : .all
         reloadSettings()
         reloadTasks()
         plan.reload()

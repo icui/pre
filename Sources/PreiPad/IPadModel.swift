@@ -90,6 +90,9 @@ final class IPadModel: ObservableObject {
     @Published var newProjectName = ""
     @Published var isPickingFolder = false
     /// `-PreiPadClone YES` (simulator checks only, see docs/TEMPORARY.md) opens Clone Repository at launch.
+    /// Automatic unless hidden, so the system still tucks the sidebar away in a narrow window.
+    @Published var columnVisibility: NavigationSplitViewVisibility =
+        SidebarVisibility.isHidden(project: nil) ? .detailOnly : .automatic
     @Published var isCloning = UserDefaults.standard.bool(forKey: "PreiPadClone")
     /// The project being pointed at a newly chosen folder, nil when adding a new one.
     var reconnectingProject: Identity<Workspace>?
@@ -651,6 +654,7 @@ final class IPadModel: ObservableObject {
             return
         }
         selectedProject = id
+        columnVisibility = SidebarVisibility.isHidden(project: id.value.uuidString) ? .detailOnly : .automatic
         projectError = nil
         do {
             folder = try projects.library.open(id)

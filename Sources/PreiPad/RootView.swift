@@ -40,13 +40,24 @@ struct RootView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.undoManager) private var undoManager
     @State private var addedRunHost = false
+    @State private var isWide = false
     private var window: CardWindow { model.cards.window }
 
     var body: some View {
-        NavigationSplitView {
+        NavigationSplitView(columnVisibility: $model.columnVisibility) {
             EntrySidebar()
         } detail: {
             MainAreaView()
+        }
+        .onGeometryChange(for: Bool.self) { $0.size.width > $0.size.height } action: { isWide = $0 }
+        .onChange(of: model.columnVisibility) { _, visibility in
+            // In a tall window the system hides the sidebar itself, which isn't the person's choice.
+            // Wait for a rotation to finish before checking.
+            Task {
+                try? await Task.sleep(for: .seconds(0.5))
+                guard isWide, model.columnVisibility == visibility else { return }
+                SidebarVisibility.save(visibility, project: model.selectedProject?.value.uuidString)
+            }
         }
         .onChange(of: undoManager, initial: true) { model.undoManager = undoManager }
         .overlay { CardOverlay(presenter: model.cards, window: window).allowsHitTesting(false).accessibilityHidden(true) }
