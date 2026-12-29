@@ -143,7 +143,7 @@ private struct EntrySidebar: View {
         .listStyle(.sidebar)
         .scrollContentBackground(.hidden)
         // As on the Mac: a window shows the system's translucent sidebar material, which
-        // the split view draws behind this list, and full screen a solid darker color.
+        // the split view draws behind this list, and full screen a solid color close to panes.
         .background {
             if window.isFullScreen { PaneColors.sidebarBackground.ignoresSafeArea() }
         }

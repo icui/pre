@@ -18,6 +18,16 @@ extension NSColor {
         }
     }
 
+    /// The full-screen sidebar, lifted toward `entryCardBackground` so it stays close to panes
+    /// while remaining subtly quieter than them above the canvas gutter.
+    public static let paneSidebarBackground = NSColor(name: nil) { appearance in
+        let base = NSColor.underPageBackgroundColor.usingColorSpace(.sRGB)
+        if appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua {
+            return base?.blended(withFraction: 0.03, of: .white) ?? .underPageBackgroundColor
+        }
+        return base?.blended(withFraction: 0.5, of: .controlBackgroundColor) ?? .controlBackgroundColor
+    }
+
     /// Lift dark cards above the system under-page surface. Resolve for the drawing
     /// appearance so embedded AppKit editors and SwiftUI cards change together.
     public static let entryCardBackground = NSColor(name: nil) { appearance in
@@ -48,10 +58,10 @@ extension UIColor {
         dark: UIColor(red: 0.1569, green: 0.1569, blue: 0.1569, alpha: 1),
         light: .systemGroupedBackground
     )
-    /// The full-screen sidebar, one step darker than the canvas like the Mac's.
+    /// The full-screen sidebar, lifted toward `entryCardBackground` to match the Mac.
     public static let paneSidebarBackground = paneAdaptive(
-        dark: UIColor(red: 0.1176, green: 0.1176, blue: 0.1176, alpha: 1),
-        light: UIColor(red: 0.922, green: 0.922, blue: 0.937, alpha: 1)
+        dark: UIColor(red: 0.1917, green: 0.1917, blue: 0.1917, alpha: 1),
+        light: UIColor(red: 0.976, green: 0.976, blue: 0.984, alpha: 1)
     )
     public static let entryCardBackground = paneAdaptive(
         dark: UIColor(red: 0.2085, green: 0.2085, blue: 0.2085, alpha: 1),
@@ -90,6 +100,7 @@ extension ShapeStyle where Self == Color {
 public enum PaneColors {
     #if canImport(AppKit)
     public static var canvasBackground: Color { Color(nsColor: .underPageBackgroundColor) }
+    public static var sidebarBackground: Color { Color(nsColor: .paneSidebarBackground) }
     public static var cardBackground: Color { Color(nsColor: .entryCardBackground) }
     public static var secondary: Color { Color(nsColor: .paneSecondaryLabel) }
     public static var tertiary: Color { Color(nsColor: .paneTertiaryLabel) }

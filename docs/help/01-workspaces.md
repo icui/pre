@@ -8,7 +8,7 @@ Use **View → Entry** to open the selected sidebar entry in a pane, a split or 
 
 Choose **View → Enter Full Screen** to expand the workspace. The sidebar and main area extend behind the title bar. The unified input box and your selected controls stay above the panes. Hover over the upper-left corner to reveal the window buttons, even with the sidebar hidden. Click green to exit full screen, or press ⌃⌘F.
 
-On Mac and iPad, the sidebar is translucent in a window and a solid, darker color in full screen.
+On Mac and iPad, the sidebar is translucent in a window and a solid color in full screen.
 
 ## Open folders and files
 

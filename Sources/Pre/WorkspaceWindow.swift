@@ -2885,6 +2885,10 @@ struct WorkspaceWindow: View {
                 .onHover { model.updateSidebarHold(hovered: $0) }
                 .onDisappear { model.updateSidebarHold(hovered: false) }
                 .safeAreaPadding(.top, fullScreenHeaderInset)
+                .scrollContentBackground(model.isFullScreen ? .hidden : .automatic)
+                .background {
+                    if model.isFullScreen { PaneColors.sidebarBackground.ignoresSafeArea() }
+                }
                 .navigationSplitViewColumnWidth(min: 200, ideal: 240, max: 360)
                 // Without this, every window after the first opened with a 144 pt sidebar:
                 // the column width alone wasn't applied to new windows.
