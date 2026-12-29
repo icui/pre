@@ -29,7 +29,7 @@ Choose **Workspace → New Terminal with Options…** (on iPad, **Workspace (⋯
 
 **Open a file a host terminal shows**, such as `src/app.swift:12`, `/var/log/app.log` or `~/notes.txt`: ⌘-click it on Mac, or tap it on iPad. You can also right-click or touch and hold it and choose **Open**. Relative paths start from the shell's current folder, so a path printed before you used `cd` may not be found. A path with spaces needs quotes around it, as `ls` prints on Linux. Links a program makes itself, as `ls --hyperlink` does, open where they point. Pre opens your local file when it's the same, or [the host's version](05-git.md#local-and-remote-versions), read only.
 
-On iPad, a plain name without a folder or line number, as in `ls` output, opens only from the menu. In a program that uses the mouse, such as `vim`, taps go to the program.
+On iPad, a plain name without a folder or line number, as in `ls` output, opens only from the menu. In a program that uses the mouse, such as `vim`, taps go to the program. The terminal’s touch key bar appears only when no hardware keyboard is connected.
 
 The first time, Pre asks before sending anything to that host.
 

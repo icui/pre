@@ -1,5 +1,7 @@
 #if os(iOS)
+import Combine
 import EditorCore
+import GameController
 import PreCore
 import PreHostClient
 import PreHostUI
@@ -107,6 +109,22 @@ final class IPadTerminalView: TerminalView {
     /// Where the finger or pointer last was, for the menu that opens there.
     private var lastPoint: CGPoint?
     var pathLinkAtLastPoint: HostPathLink? { lastPoint.flatMap { pathLink(at: $0) } }
+    private var touchAccessory: UIView?
+    private var keyboardObservers: Set<AnyCancellable> = []
+
+    // Keep the iPadOS input assistant / shortcut bar off alongside SwiftTerm's own
+    // `autocorrectionType = .no` and `spellCheckingType = .no` when `inputAccessoryView` is nil.
+    @objc var inlinePredictionType: UITextInlinePredictionType = .no
+    @objc var grammarCheckingType: UITextGrammarCheckingType = .no
+    @objc var mathExpressionCompletionType: UITextMathExpressionCompletionType = .no
+    @objc var writingToolsBehavior: UIWritingToolsBehavior = .none
+
+    override var inputAssistantItem: UITextInputAssistantItem {
+        let item = super.inputAssistantItem
+        if !item.leadingBarButtonGroups.isEmpty { item.leadingBarButtonGroups = [] }
+        if !item.trailingBarButtonGroups.isEmpty { item.trailingBarButtonGroups = [] }
+        return item
+    }
 
     func pathLink(at point: CGPoint) -> HostPathLink? {
         // `ls --hyperlink` says where its link leads; the text may not.
@@ -123,6 +141,16 @@ final class IPadTerminalView: TerminalView {
 
     override init(frame: CGRect, font: UIFont?) {
         super.init(frame: frame, font: font)
+        touchAccessory = inputAccessoryView
+        updateInputAccessory()
+        for name in [Notification.Name.GCKeyboardDidConnect, .GCKeyboardDidDisconnect] {
+            NotificationCenter.default.publisher(for: name)
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self] _ in
+                    MainActor.assumeIsolated { self?.updateInputAccessory() }
+                }
+                .store(in: &keyboardObservers)
+        }
         applyAppearance()
         registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (view: IPadTerminalView, _) in view.applyAppearance() }
         CompactMenuPresenter.install(on: self) { [weak self] in
@@ -131,6 +159,24 @@ final class IPadTerminalView: TerminalView {
     }
 
     required init?(coder: NSCoder) { fatalError() }
+
+    override func becomeFirstResponder() -> Bool {
+        updateInputAccessory()
+        return super.becomeFirstResponder()
+    }
+
+    /// SwiftTerm's touch key bar is only needed without a hardware keyboard; hiding it while one
+    /// is attached keeps the bottom of the screen clear.
+    private func updateInputAccessory() {
+        let wanted = GCKeyboard.coalesced == nil ? touchAccessory : nil
+        guard inputAccessoryView !== wanted else { return }
+        if wanted == nil {
+            (touchAccessory as? TerminalAccessory)?.controlModifier = false
+            inputView = nil
+        }
+        inputAccessoryView = wanted
+        if isFirstResponder { reloadInputViews() }
+    }
 
     private func applyAppearance() {
         nativeBackgroundColor = UIColor.paneTerminalBackground.resolvedColor(with: traitCollection)
