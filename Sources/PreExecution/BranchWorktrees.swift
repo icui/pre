@@ -36,16 +36,9 @@ extension ManagedWorktrees {
     }
 
     /// Files whose staged version is neither the last commit's nor the one on disk, so only the index has it.
-    func stagedOnly(in record: RunWorktree) async throws -> Set<String> {
-        let trees = try await GitBaselines.trees(at: record.path, head: await head(of: record), untracked: .all, git: git)
-        let staged = try await GitBaselines.changedPaths(from: await comparedWith(record), to: trees.index, in: record.path, git: git)
-        return Set(staged).intersection(try await GitBaselines.changedPaths(from: trees.index, to: trees.working, in: record.path, git: git))
-    }
+    func stagedOnly(in record: RunWorktree) async throws -> Set<String> { try await folder(record).stagedOnly() }
 
-    public func currentBranch(of record: RunWorktree) async -> String? {
-        guard let ref = try? await git.text(["symbolic-ref", "--quiet", "HEAD"], in: record.path), ref.hasPrefix("refs/heads/") else { return nil }
-        return String(ref.dropFirst("refs/heads/".count))
-    }
+    public func currentBranch(of record: RunWorktree) async -> String? { await folder(record).branch() }
 
     /// Commits on its branch or checked out in it that the client's branch doesn't have, as far as it said.
     func newCommits(in record: RunWorktree, on branch: WorktreeBranch) async throws -> Int {
@@ -220,71 +213,15 @@ extension ManagedWorktrees {
         defer { withExtendedLifetime(lease) {} }
         guard record.branch != nil else { throw ManagedWorktreeError.unknown(id) }
         try await verify(record)
-        let ignored = try await ignoredFiles(at: record.path)
-        for path in ignored.files + ignored.folders where !GitBaselines.isPrivate(path) { try Self.delete(path, in: record.path) }
+        try await folder(record).deleteIgnored()
     }
 
     /// Leave only tracked files and ignored ones that may stay: no `.pre`.
     private func empty(_ path: String) async throws {
         _ = try await git.data(["clean", "--quiet", "-ffd"], in: path)
-        let ignored = try await ignoredFiles(at: path)
-        for file in ignored.files + ignored.folders where GitBaselines.isPrivate(file) {
-            try Self.delete(file, in: path)
-        }
+        let folder = WorktreeFolder(path: path, git: git), ignored = try await folder.ignoredFiles()
+        for file in ignored.files + ignored.folders where GitBaselines.isPrivate(file) { try folder.delete(file) }
         // Folders that held only what just went.
         _ = try await git.data(["clean", "--quiet", "-ffd"], in: path)
-    }
-
-    /// Ignored files outside folders ignored as a whole, and those folders. Git also names folders
-    /// that only happen to hold nothing but ignored files, so those are looked into.
-    private func ignoredFiles(at path: String) async throws -> (files: [String], folders: [String]) {
-        var waiting = try await git.data(["ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory"], in: path)
-            .split(separator: 0).map { String(decoding: $0, as: UTF8.self) }
-        var files: Set<String> = [], folders: Set<String> = [], seen: Set<String> = []
-        while !waiting.isEmpty {
-            let paths = waiting.filter { seen.insert($0).inserted }
-            waiting = []
-            guard !paths.isEmpty else { break }
-            let matched = try await ignored(paths, at: path)
-            for entry in paths {
-                if !entry.hasSuffix("/") {
-                    if matched.contains(entry) { files.insert(entry) }
-                } else if matched.contains(entry) {
-                    folders.insert(String(entry.dropLast()))
-                } else {
-                    for name in try FileManager.default.contentsOfDirectory(atPath: path + "/" + entry) {
-                        waiting.append(entry + name + (WorktreeFiles.isDirectory(path + "/" + entry + name) ? "/" : ""))
-                    }
-                }
-            }
-        }
-        func isInside(_ entry: String) -> Bool {
-            var parent = (entry as NSString).deletingLastPathComponent
-            while !parent.isEmpty {
-                if folders.contains(parent) { return true }
-                parent = (parent as NSString).deletingLastPathComponent
-            }
-            return false
-        }
-        return (files.filter { !isInside($0) }.sorted(), folders.filter { !isInside($0) }.sorted())
-    }
-
-    /// Which of `paths` an ignore rule names. An error must stop the caller: a secret it missed would stay.
-    private func ignored(_ paths: [String], at path: String) async throws -> Set<String> {
-        // It refuses the literal pathspecs other commands get, and `./` keeps a leading colon from meaning something.
-        let list = Data(paths.map { "./" + $0 + "\0" }.joined().utf8)
-        do {
-            return Set(try await git.data(["--no-literal-pathspecs", "check-ignore", "-z", "--stdin"], in: path, stdin: list)
-                .split(separator: 0).map { String(decoding: $0.dropFirst(2), as: UTF8.self) })
-        } catch let error as GitProcess.Failure where error.status == 1 {
-            return []
-        }
-    }
-
-    /// Links go, never what they point to.
-    private static func delete(_ relative: String, in path: String) throws {
-        let full = path + "/" + (try RelativePath(relative).value)
-        guard WorktreeFiles.exists(full) else { return }
-        try FileManager.default.removeItem(atPath: full)
     }
 }

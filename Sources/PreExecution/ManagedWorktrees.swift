@@ -244,40 +244,15 @@ public struct ManagedWorktrees: Sendable {
         return Set(files).union(staged).sorted()
     }
 
-    /// What Pre rewrites by itself whenever a window is open on the folder.
-    private static let windowState: Set<String> = [".gitignore", "main-area.json", "terminal-history.json", ".DS_Store"]
+    func folder(_ record: RunWorktree) -> WorktreeFolder { WorktreeFolder(path: record.path, git: git) }
 
-    /// Whether a `.pre` folder in the copy holds something a person made there, such as a chat,
-    /// tasks or settings. Copies start without any, and `changedFiles` leaves `.pre/` out.
     public func hasSavedState(in record: RunWorktree) async throws -> Bool {
-        func paths(_ arguments: [String]) async throws -> [String] {
-            try await git.data(arguments, in: record.path).split(separator: 0).map { String(decoding: $0, as: UTF8.self) }
-        }
-        func isSaved(_ path: String) -> Bool {
-            let parts = path.split(separator: "/").map(String.init)
-            guard let folder = parts.lastIndex(of: ".pre") else { return false }
-            return !(folder == parts.count - 2 && Self.windowState.contains(parts[folder + 1]))
-        }
-        // Committed `.pre/` files, against the baseline: on disk, then as staged.
-        let diff = ["diff", "--name-only", "-z", "--no-renames", "--no-ext-diff"], base = [record.baseline.index.value, "--", ".pre"]
-        if try await paths(diff + base).contains(where: isSaved) { return true }
-        if try await paths(diff + ["--cached"] + base).contains(where: isSaved) { return true }
-        // Without an exclude option this lists ignored files too; whole folders come as one entry ending in "/".
-        for path in try await paths(["ls-files", "-z", "--others", "--directory"]) where GitBaselines.isPrivate(path) {
-            guard path.hasSuffix("/") else {
-                if isSaved(path) { return true }
-                continue
-            }
-            let folder = record.path + "/" + path
-            for name in try FileManager.default.subpathsOfDirectory(atPath: folder)
-            where !WorktreeFiles.isDirectory(folder + name) && isSaved(path + name) { return true }
-        }
-        return false
+        try await folder(record).hasSavedState(comparedWith: record.baseline.index.value)
     }
 
-    func head(of record: RunWorktree) async -> CommitID? {
-        try? CommitID(try await git.text(["rev-parse", "--verify", "--quiet", "HEAD^{commit}"], in: record.path))
-    }
+    func head(of record: RunWorktree) async -> CommitID? { await folder(record).head() }
+    func mergeHeads(in record: RunWorktree) async throws -> [String] { try await folder(record).mergeHeads() }
+    func unresolvedFiles(in record: RunWorktree) async throws -> [String] { try await folder(record).unresolvedFiles() }
 
     public func status(of record: RunWorktree) async -> ManagedWorktreeStatus {
         var status = ManagedWorktreeStatus(id: record.id, path: record.path, label: record.label, created: record.created,
@@ -326,20 +301,9 @@ public struct ManagedWorktrees: Sendable {
     /// Confirm this is the project's own copy: a real folder at the recorded place that is a
     /// linked worktree of this repository, by Git's list and by its own Git directory.
     public func verify(_ record: RunWorktree) async throws {
-        let refused = ManagedWorktreeError.refused("Pre can’t confirm it made this copy, so it’s left as it is.")
-        let container = (record.path as NSString).deletingLastPathComponent
-        guard record.project == project, WorktreeFiles.isDirectory(record.path), WorktreeFiles.isDirectory(container),
-              WorktreeFiles.isDirectory((container as NSString).deletingLastPathComponent),
-              let path = WorktreeFiles.canonical(record.path) else { throw refused }
-        let fields = ((try? await git.data(["worktree", "list", "--porcelain", "-z"], in: checkout)) ?? Data())
-            .split(separator: 0).map { String(decoding: $0, as: UTF8.self) }
-        // The first entry is the main checkout, which is never a managed copy.
-        guard fields.filter({ $0.hasPrefix("worktree ") }).dropFirst()
-            .contains(where: { WorktreeFiles.canonical(String($0.dropFirst(9))) == path }) else { throw refused }
-        let common = ["rev-parse", "--path-format=absolute", "--git-common-dir"]
-        guard let top = try? await git.text(["rev-parse", "--show-toplevel"], in: record.path), WorktreeFiles.canonical(top) == path,
-              let own = try? await git.text(common, in: record.path), let shared = try? await git.text(common, in: checkout),
-              let ownPath = WorktreeFiles.canonical(own), ownPath == WorktreeFiles.canonical(shared) else { throw refused }
+        guard record.project == project, await folder(record).isWorktree(of: checkout) else {
+            throw ManagedWorktreeError.refused("Pre can’t confirm it made this copy, so it’s left as it is.")
+        }
     }
 
     // MARK: Ending management
@@ -450,10 +414,7 @@ extension ManagedWorktrees {
     /// What one chat turn changed: its saved result against the state captured before it, its parent.
     public func runChanges(_ run: ProcessRunID, in id: String, after cursor: WorktreeChanges.Cursor? = nil) async throws -> WorktreeChanges {
         guard let record = record(id), record.uses.contains(where: { $0.run == run }) else { throw ManagedWorktreeError.unknown(id) }
-        let result = "refs/pre/results/\(run)"
-        let base = try await git.text(["rev-parse", "--verify", result + "^"], in: checkout)
-        let tree = try await git.text(["rev-parse", "--verify", result + "^{tree}"], in: checkout)
-        return try await GitBaselines.changesBatch(from: base, to: tree, after: cursor, in: checkout, git: git)
+        return try await GitBaselines.runChanges(run, after: cursor, in: checkout, git: git)
     }
 
     public func changes(_ id: String, run: ProcessRunID?) async throws -> WorktreeChanges {
@@ -470,30 +431,15 @@ extension ManagedWorktrees {
         }
         defer { withExtendedLifetime(lease) {} }
         try await verify(record)
-        let head = await head(of: record), base = await comparedWith(record)
-        // Git can't say what's staged until every conflict is.
-        guard record.branch != nil, try await !hasUnmerged(record) else {
-            let tree = try await GitBaselines.workingTree(at: record.path, head: head, untracked: .all, git: git)
-            var list = try await GitBaselines.changeList(from: base, to: tree, in: checkout, git: git)
-            // From the client's commit: HEAD may have commits of the host's own.
-            if record.branch == nil, let last = record.sync?.commit?.commit ?? record.baseline.head {
-                let edited = Set(try await GitBaselines.changedPaths(from: last.value, to: base, in: checkout, git: git))
-                for index in list.entries.indices { list.entries[index].includesClientEdits = edited.contains(list.entries[index].path) }
-            }
-            return list
+        guard record.branch == nil else { return try await folder(record).changeList() }
+        let base = await comparedWith(record)
+        let tree = try await GitBaselines.workingTree(at: record.path, head: await head(of: record), untracked: .all, git: git)
+        var list = try await GitBaselines.changeList(from: base, to: tree, in: checkout, git: git)
+        // From the client's commit: HEAD may have commits of the host's own.
+        if let last = record.sync?.commit?.commit ?? record.baseline.head {
+            let edited = Set(try await GitBaselines.changedPaths(from: last.value, to: base, in: checkout, git: git))
+            for index in list.entries.indices { list.entries[index].includesClientEdits = edited.contains(list.entries[index].path) }
         }
-        let trees = try await GitBaselines.trees(at: record.path, head: head, untracked: .all, git: git)
-        var list = try await GitBaselines.changeList(from: base, to: trees.working, in: checkout, git: git)
-        let staged = Set(try await GitBaselines.changedPaths(from: base, to: trees.index, in: checkout, git: git))
-        guard !staged.isEmpty else { return list }
-        let differs = Set(try await GitBaselines.changedPaths(from: trees.index, to: trees.working, in: checkout, git: git))
-        let changed = Set(try await GitBaselines.changedPaths(from: base, to: trees.working, in: checkout, git: git))
-        list.entries = list.entries.map { entry in
-            var entry = entry
-            if staged.contains(entry.path) { entry.staging = differs.contains(entry.path) ? .partial : .staged }
-            return entry
-        }
-        list.stagedOnly = staged.subtracting(changed).sorted()
         return list
     }
 

@@ -154,43 +154,13 @@ extension ManagedWorktrees {
         }
         defer { withExtendedLifetime(lease) {} }
         try await verify(record)
-        guard await currentBranch(of: record) == branch.name, let head = await head(of: record) else {
-            throw ManagedWorktreeError.refused("This worktree isn’t on \(branch.name) any more. Switch back to it in a terminal first.")
-        }
-        guard branch.hookAdditions?.commit != head else {
-            throw ManagedWorktreeError.refused("A hook added files to the last commit. Choose Undo Commit or Keep Commit first.")
-        }
-        let operation = try await GitBaselines.operation(at: record.path, git: git), merged = try await mergeHeads(in: record)
-        if let operation, operation != "merge" {
-            throw ManagedWorktreeError.refused("A \(operation) is in progress in this worktree. Finish or abort it in a terminal first.")
-        }
-        if let path = try await unresolvedFiles(in: record).first {
-            throw ManagedWorktreeError.refused("\(path) still has a conflict. Resolve it, then commit. If it’s resolved, stage it with git add (or git rm) in a terminal there.")
-        }
-        guard !author.name.isEmpty, !author.email.isEmpty, !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            throw ManagedWorktreeError.refused("A commit needs a message, a name and an email address.")
-        }
-        let tree = try await GitBaselines.workingTree(at: record.path, head: head, untracked: .all, git: git)
-        guard tree == revision.value else {
-            throw ManagedWorktreeError.refused("Files in this worktree changed since you looked. Check them, then commit again.")
-        }
-        // Files shown as changed are committed as they are on disk. One that's only staged isn't.
-        let shown = Set(try await GitBaselines.changedPaths(from: head.value, to: tree, in: record.path, git: git))
-        // Git can't say what's staged until every conflict is.
-        if try await !hasUnmerged(record), let path = try await stagedOnly(in: record).subtracting(shown).sorted().first {
-            throw ManagedWorktreeError.refused("\(path) has a staged version that differs from the file. Commit or unstage it in a terminal there first.")
-        }
-        // A merge can end with the files as they were.
-        if merged.isEmpty, shown.isEmpty { throw ManagedWorktreeError.refused("There’s nothing to commit.") }
-        let result = try await GitBaselines.commit(tree: tree, on: head, in: record.path, message: message, author: author,
-                                                   skippingHooks: skippingHooks, environment: environment, run: run, git: git)
+        let result = try await folder(record).commit(on: branch.name, unsettled: branch.hookAdditions, revision: revision, message: message, author: author,
+                                                     skippingHooks: skippingHooks, environment: environment, run: run)
         if result.commit != nil, result.additions != branch.hookAdditions { try update(id) { $0.branch?.hookAdditions = result.additions } }
         return result
     }
 
-    func hasUnmerged(_ record: RunWorktree) async throws -> Bool {
-        try await !git.data(["ls-files", "--unmerged", "-z"], in: record.path).isEmpty
-    }
+    func hasUnmerged(_ record: RunWorktree) async throws -> Bool { try await folder(record).hasUnmerged() }
 
     /// Keep a commit hooks added files to, or take it off the branch. Undoing changes no file. What the commit had stays
     /// staged only where the file on disk differs, or a merge needs it, so that no version is lost.
@@ -211,36 +181,7 @@ extension ManagedWorktrees {
         if let operation = try await GitBaselines.operation(at: record.path, git: git) {
             throw ManagedWorktreeError.refused("A \(operation) is in progress in this worktree. Finish or abort it in a terminal first.")
         }
-        try await undo(commit, to: additions.parent, added: Set(additions.files), moving: ["refs/heads/" + branch.name], in: record)
+        try await folder(record).undo(commit, to: additions.parent, added: Set(additions.files), moving: ["refs/heads/" + branch.name])
         try update(id) { $0.branch?.hookAdditions = nil }
-    }
-
-    /// Point `ref`, `update-ref`'s arguments that name one, from `commit` back at `parent` and keep every edit.
-    func undo(_ commit: CommitID, to parent: CommitID, added: Set<String>, moving ref: [String], in record: RunWorktree) async throws {
-        let parents = try await git.text(["rev-parse", commit.value + "^@"], in: record.path).split(separator: "\n").map(String.init)
-        let merged = parents.first == parent.value ? Array(parents.dropFirst()) : []
-        let mergeHead = try await git.text(["rev-parse", "--path-format=absolute", "--git-path", "MERGE_HEAD"], in: record.path)
-        let mergeMode = try await git.text(["rev-parse", "--path-format=absolute", "--git-path", "MERGE_MODE"], in: record.path)
-        // The merge is in progress again, so that the next commit still has both parents.
-        // Without the mode, Git leaves out a parent the other one already has.
-        if !merged.isEmpty {
-            try Data("no-ff".utf8).write(to: URL(fileURLWithPath: mergeMode))
-            try Data((merged.joined(separator: "\n") + "\n").utf8).write(to: URL(fileURLWithPath: mergeHead))
-        }
-        do {
-            _ = try await git.data(["update-ref", "-m", "undo commit"] + ref + [parent.value, commit.value], in: record.path)
-        } catch {
-            if !merged.isEmpty {
-                unlink(mergeHead)
-                unlink(mergeMode)
-            }
-            throw error
-        }
-        let trees = try await GitBaselines.trees(at: record.path, head: parent, untracked: .all, git: git)
-        let differs = Set(try await GitBaselines.changedPaths(from: trees.index, to: trees.working, in: record.path, git: git))
-        let same = try await GitBaselines.filePairs(from: parent.value, to: trees.index, in: record.path, git: git)
-            .filter { !differs.contains($0.path) && (merged.isEmpty || added.contains($0.path)) }.map { ($0.path, $0.modes[0], $0.hashes[0]) }
-        try await GitBaselines.retryingLock { [git] in try await GitBaselines.stage(same, in: record.path, git: git) }
-        _ = try? await git.data(["update-index", "-q", "--refresh"], in: record.path)
     }
 }

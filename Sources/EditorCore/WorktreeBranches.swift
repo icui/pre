@@ -46,30 +46,16 @@ public struct ReturnedBranch: Codable, Equatable, Sendable {
 
     /// Keeps a worktree's commits here whatever happens to the local branch.
     public static func ref(_ worktree: String) -> String { "refs/pre/worktrees/\(worktree)" }
-    /// What a host calls `commit` in a bundle.
-    public static func bundled(_ commit: CommitID) -> String { "refs/pre/commits/\(commit)" }
 
     public static func isCheckedOut(_ branch: String) -> GitSnapshot.Failure {
         .refused("The branch \(branch) is checked out on this device. Switch to another branch here first.")
     }
-
-    static func mismatch(_ commit: CommitID) -> GitSnapshot.Failure { .git("The transfer doesn’t hold commit \(commit.value.prefix(9)).") }
 }
 
 /// Bringing a host worktree's commits into the repository here, with the Mac's `git` or the iPad's
 /// embedded one. HEAD, the index, files and remotes are never changed.
 public struct WorktreeBranchGit: Sendable {
-    public struct Known: Sendable {
-        /// Commits a transfer can leave out, with their history.
-        public let tips: [CommitID]
-        /// The commit asked about is here with its history.
-        public let isHere: Bool
-
-        public init(tips: [CommitID], isHere: Bool) {
-            self.tips = tips
-            self.isHere = isHere
-        }
-    }
+    public typealias Known = BranchTransferGit.Known
 
     public let known: @Sendable (_ commit: CommitID, _ root: URL) async throws -> Known
     /// Import `bundle`, or nothing when the commit is here, check that it holds `commit` and keep that under the worktree's private ref.
@@ -125,12 +111,12 @@ public struct WorktreeBranchGit: Sendable {
             let git = GitSnapshot.runner, ref = ReturnedBranch.ref(worktree)
             if let bundle {
                 _ = try await git.data(["fetch", "--quiet", "--no-tags", "--no-prune", "--no-write-fetch-head", "--no-auto-maintenance",
-                                        "--no-recurse-submodules", bundle.path, "+\(ReturnedBranch.bundled(commit)):\(ref)"], in: root.path)
+                                        "--no-recurse-submodules", bundle.path, "+\(BranchTransferGit.bundled(commit)):\(ref)"], in: root.path)
             } else {
                 _ = try await git.data(["update-ref", ref, commit.value], in: root.path)
             }
             guard try await git.text(["rev-parse", "--verify", ref + "^{commit}"], in: root.path) == commit.value else {
-                throw ReturnedBranch.mismatch(commit)
+                throw BranchTransferGit.mismatch(commit)
             }
         },
         move: { branch, commit, left, root in

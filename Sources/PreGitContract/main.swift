@@ -101,6 +101,8 @@ func performAll(_ op: WriteOp, _ backend: any GitContractBackend, _ repo: URL) a
         return Observer.records(refs.stdout).map { "origin \($0)" }
     case .returnCommits(let steps):
         return try await returnCommits(steps, backend, repo)
+    case .takeCommits(let steps):
+        return try await takeCommits(steps, backend, repo)
     default:
         return try await backend.perform(op, repo)
     }
@@ -124,9 +126,9 @@ func returnCommits(_ steps: [ReturnStep], _ backend: any GitContractBackend, _ r
         let known = try await branches.known(tip, repo)
         values.append("here \(known.isHere)")
         if !known.isHere {
-            var range = [ReturnedBranch.bundled(tip)]
+            var range = [BranchTransferGit.bundled(tip)]
             for have in known.tips where await HostGit.run(["cat-file", "-e", have.value], in: host).outcome.isSuccess { range.append("^\(have)") }
-            try await hostGit(["update-ref", ReturnedBranch.bundled(tip), tip.value], in: host)
+            try await hostGit(["update-ref", BranchTransferGit.bundled(tip), tip.value], in: host)
             let made = await HostGit.run(["bundle", "create", "--quiet", bundle.path, "--stdin"], in: host, stdin: Data((range.joined(separator: "\n") + "\n").utf8))
             guard made.outcome.isSuccess else { throw ContractError.failed("harness bundle: \(HostGit.message(made))") }
             if cut {
@@ -161,6 +163,7 @@ func returnCommits(_ steps: [ReturnStep], _ backend: any GitContractBackend, _ r
             try await hostGit(["commit", "-q", "-m", path], in: host)
         case .host(let args): try await hostGit(args, in: host)
         case .here(let args): try await hostGit(args, in: repo)
+        case .hereFile(let path, let text): try Data(text.utf8).write(to: repo.appending(path: path))
         case .bring: try await bring()
         case .bringCut: try await bring(cut: true)
         case .compare:
@@ -178,6 +181,61 @@ func returnCommits(_ steps: [ReturnStep], _ backend: any GitContractBackend, _ r
                 values.append("replaced")
             } catch { values.append("refused") }
             values += await refs().filter { $0.hasPrefix("ref refs/heads/quiet-harbor ") }
+        }
+    }
+    return values
+}
+
+/// As above, for the host's own copy of a branch that's here too.
+func takeCommits(_ steps: [ReturnStep], _ backend: any GitContractBackend, _ repo: URL) async throws -> [String] {
+    guard let transfers = (backend as? ServiceBackend)?.transfers else { throw ContractError.notImplemented("taking commits") }
+    let host = repo.deletingLastPathComponent().appending(path: "worktree", directoryHint: .isDirectory)
+    let bundle = repo.deletingLastPathComponent().appending(path: "take.bundle"), id = UUID(uuidString: "00000000-0000-0000-0000-00000000000A")!
+    try await hostGit(["clone", "-q", repo.path, host.path], in: repo.deletingLastPathComponent())
+    var values: [String] = []
+    func refs() async -> [String] { await Observer.state(repo).filter { $0.hasPrefix("ref ") } }
+    func line(_ args: [String], in folder: URL) async -> String { await HostGit.run(args, in: folder).stdoutText.trimmingCharacters(in: .newlines) }
+
+    func bring(cut: Bool = false) async throws {
+        let tip = try CommitID(await line(["rev-parse", "HEAD"], in: host)), branch = await line(["symbolic-ref", "--short", "HEAD"], in: host)
+        let known = try await transfers.known(tip, repo)
+        values.append("here \(known.isHere)")
+        if !known.isHere {
+            var range = [BranchTransferGit.bundled(tip)]
+            for have in known.tips where await HostGit.run(["cat-file", "-e", have.value], in: host).outcome.isSuccess { range.append("^\(have)") }
+            try await hostGit(["update-ref", BranchTransferGit.bundled(tip), tip.value], in: host)
+            let made = await HostGit.run(["bundle", "create", "--quiet", bundle.path, "--stdin"], in: host, stdin: Data((range.joined(separator: "\n") + "\n").utf8))
+            guard made.outcome.isSuccess else { throw ContractError.failed("harness bundle: \(HostGit.message(made))") }
+        }
+        if cut {
+            let data = try Data(contentsOf: bundle), before = await refs()
+            try data.prefix(data.count / 2).write(to: bundle)
+            do { try await transfers.receive(bundle, tip, id, branch, repo) } catch {
+                values.append("cut refused, refs \(sameLines(before, await refs()) ? "unchanged" : "changed")")
+                return
+            }
+            throw ContractError.failed("accepted part of a transfer")
+        }
+        try await transfers.receive(known.isHere ? nil : bundle, tip, id, branch, repo)
+        guard let local = try await transfers.tip(branch, repo) else { throw ContractError.failed("no \(branch) here") }
+        values.append("relation \(try await transfers.relation(local, tip, repo))")
+        do { values.append("in the way \(try await transfers.fastForward(branch, tip, repo))") } catch { values.append("refused \(error.localizedDescription)") }
+        values += await refs()
+        values.append("status " + (await line(["status", "--porcelain", "--ignored"], in: repo)).replacingOccurrences(of: "\n", with: ", "))
+    }
+
+    for step in steps {
+        switch step {
+        case .commit(let path, let text):
+            try Data(text.utf8).write(to: host.appending(path: path))
+            try await hostGit(["add", "-f", "--", path], in: host)
+            try await hostGit(["commit", "-q", "-m", path], in: host)
+        case .host(let args): try await hostGit(args, in: host)
+        case .here(let args): try await hostGit(args, in: repo)
+        case .hereFile(let path, let text): try Data(text.utf8).write(to: repo.appending(path: path))
+        case .bring: try await bring()
+        case .bringCut: try await bring(cut: true)
+        default: throw ContractError.failed("\(step) isn’t for taking commits")
         }
     }
     return values

@@ -37,6 +37,7 @@ extension HostGit {
                 return GitIdentity(name: author.name, email: author.email)
             }
         },
+        transfers: .embedded,
         branches: .embedded,
         syncedCommits: .embedded)
     }

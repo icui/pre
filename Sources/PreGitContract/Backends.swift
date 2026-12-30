@@ -13,6 +13,7 @@ struct ServiceBackend: GitContractBackend {
     let service: @Sendable (URL) -> any GitService
     let snapshot: @Sendable (URL) async throws -> [String]
     let branches: WorktreeBranchGit
+    let transfers: BranchTransferGit
 
     func limitations(_ repo: URL) async -> [String] {
         await service(repo).limitations()
@@ -183,7 +184,7 @@ struct ServiceBackend: GitContractBackend {
             case .mustFail(let op):
                 do { _ = try await perform(op, repo) } catch { return ["refused"] }
                 throw ContractError.failed("\(op) succeeded but must be refused")
-            case .writeFile, .removeFile, .repoGit, .originGit, .originCommit, .originRefs, .returnCommits, .sequence:
+            case .writeFile, .removeFile, .repoGit, .originGit, .originCommit, .originRefs, .returnCommits, .takeCommits, .sequence:
                 preconditionFailure("The runner performs \(op) itself")
             }
             return []
@@ -235,7 +236,7 @@ extension ServiceBackend {
     }, snapshot: { repo in
         let baseline = try await GitTransfer.capture(try await GitTransfer.preview(workspace: repo))
         return ["snapshot \(baseline.snapshot.value)", "index \(baseline.index.value)", "staged-tree \(try await stagedTree(repo))"]
-    }, branches: .system)
+    }, branches: .system, transfers: .system)
 
     /// The live index's tree, written from a copy of the index so the live file isn't touched.
     private static func stagedTree(_ repo: URL) async throws -> String {
@@ -263,7 +264,7 @@ extension ServiceBackend {
             } catch let error as GitError {
                 throw ContractError.failed(error.description)
             }
-        }, branches: .embedded)
+        }, branches: .embedded, transfers: .embedded)
     }
 #endif
 }

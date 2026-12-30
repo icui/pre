@@ -449,8 +449,9 @@ public final class HostConnection {
         try await send(check: check, makeBundle: makeBundle) { .importSnapshot(transfer: $0, baseline: baseline, size: $1, folder: folder) }
     }
 
-    /// Send one commit with its history, for worktrees to start from. No file as it is here goes with it.
-    public func send(commit: CommitID, folder: String, check: () throws -> Void = {},
+    /// Send one commit with its history, for worktrees to start from or merge. No file as it is here goes with it. `folder` is
+    /// where the synced folder would go, for worktrees with generated names beside it.
+    public func send(commit: CommitID, folder: String? = nil, check: () throws -> Void = {},
                      makeBundle: ([CommitID]) async throws -> Data?) async throws -> HostTransferReport {
         try await send(check: check, makeBundle: makeBundle) { .importCommit(transfer: $0, commit: commit, size: $1, folder: folder) }
     }
@@ -538,7 +539,12 @@ public final class HostConnection {
 
     /// Write a bundle of `commit`, on the worktree's own branch or made last in the synced folder, to `destination`, without what's reachable from `haves`.
     public func downloadCommits(of worktree: String, at commit: CommitID, excluding haves: [CommitID], to destination: URL) async throws {
-        guard case .ok = try await call(.exportCommits(worktree: worktree, commit: commit, haves: haves)) else { throw HostConnectionError.unexpected("exportCommits") }
+        try await download(.exportCommits(worktree: worktree, commit: commit, haves: haves), to: destination)
+    }
+
+    /// Write the bundle that `export` opens on the host to `destination`.
+    func download(_ export: ServerRequest.Operation, to destination: URL) async throws {
+        guard case .ok = try await call(export) else { throw HostConnectionError.unexpected("exportCommits") }
         try Data().write(to: destination)
         let file = try FileHandle(forWritingTo: destination)
         defer { try? file.close() }
@@ -559,7 +565,7 @@ public final class HostConnection {
 
     public func removeIdleFolders() async throws { try await confirm(.removeIdleFolders) }
 
-    private func confirm(_ op: ServerRequest.Operation) async throws {
+    func confirm(_ op: ServerRequest.Operation) async throws {
         guard case .ok = try await performOnce(op) else { throw HostConnectionError.unexpected("worktree") }
     }
 

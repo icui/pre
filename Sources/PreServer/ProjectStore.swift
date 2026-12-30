@@ -20,10 +20,12 @@ import PreExecution
 ///     ~/.pre/server/transfers/<workspace>/<transfer>.bundle  an upload in progress
 ///
 ///     <folder>-worktrees/<name>-<n>/                         worktrees on branches of their own, and idle ones
+///     ~/.pre/projects/<workspace>/branches/<id>.json         the record of each worktree for a client's branch (`BranchWorktreeManager`)
+///     <root>/<project>-worktrees/<branch>/                   those worktrees, on `refs/heads/<branch>`
 ///     refs/pre/snapshots/<commit>, refs/pre/results/<run>, refs/pre/commits/<commit>
 ///
-/// Clients name commits and transfers, and one path: the synced folder the person chose. It's
-/// refused where anything already is.
+/// Clients name commits and transfers, and two paths: the synced folder the person chose, refused
+/// where anything already is, and the folder that holds projects' worktrees.
 @MainActor
 final class ProjectStore {
     let home: String
@@ -53,8 +55,8 @@ final class ProjectStore {
     /// `project.json`.
     struct Metadata: Codable, Equatable {
         var workspace: UUID
-        /// The synced folder's canonical path. Worktrees go beside it.
-        var folder: String
+        /// The synced folder's canonical path. Worktrees with generated names go beside it. nil until a client names one.
+        var folder: String?
         var created: Date
         /// When each baseline or commit was last imported, by commit.
         var snapshots: [String: Date] = [:]
@@ -87,7 +89,7 @@ final class ProjectStore {
         return path
     }
 
-    private func provision(_ workspace: Identity<Workspace>, folder: String) async throws -> String {
+    private func provision(_ workspace: Identity<Workspace>, folder: String?) async throws -> String {
         let project = projectFolder(workspace), path = project + "/repository"
         try RuntimeDirectory.ensurePrivate(base: home, components: Self.components(workspace) + ["repository"], uid: uid, verifyBase: true)
         // Its own HEAD never takes a branch name someone may want in a worktree.
@@ -225,14 +227,14 @@ final class ProjectStore {
     }
 
     /// Import one commit with its history, for worktrees to start from. Nothing is written to the synced folder.
-    func importCommit(_ transfer: UUID, commit: CommitID, size: Int, folder: String, in workspace: Identity<Workspace>) async throws -> HostProject {
+    func importCommit(_ transfer: UUID, commit: CommitID, size: Int, folder: String?, in workspace: Identity<Workspace>) async throws -> HostProject {
         try await importing(transfer, size: size, tip: commit, folder: folder, in: workspace) { _ in Self.commitRef(commit) }
     }
 
     private static func commitRef(_ commit: CommitID) -> String { "refs/pre/commits/\(commit)" }
 
     /// `ref` checks what arrived and names where `tip` is kept.
-    private func importing(_ transfer: UUID, size: Int, tip: CommitID, folder: String, in workspace: Identity<Workspace>,
+    private func importing(_ transfer: UUID, size: Int, tip: CommitID, folder: String?, in workspace: Identity<Workspace>,
                            ref: (String) async throws -> String) async throws -> HostProject {
         let file = try incoming(workspace, transfer)
         defer { unlink(file) }
@@ -245,12 +247,13 @@ final class ProjectStore {
             if let existing {
                 checkout = existing
                 // Chosen again after the synced folder was removed.
-                if try manager(workspace).syncedFolder == nil, var metadata = metadata(workspace), resolve(folder) != metadata.folder {
+                if let folder, try manager(workspace).syncedFolder == nil, var metadata = metadata(workspace), resolve(folder) != metadata.folder {
                     metadata.folder = try await place(folder, for: workspace)
                     try save(metadata, workspace)
                 }
             } else {
-                checkout = try await provision(workspace, folder: try await place(folder, for: workspace))
+                let place: String? = if let folder { try await place(folder, for: workspace) } else { nil }
+                checkout = try await provision(workspace, folder: place)
             }
             do {
                 try await receive(file, uploaded: uploaded, info: info, tip: tip, size: size, checkout: checkout)
@@ -294,14 +297,16 @@ final class ProjectStore {
 
     /// Hold a worktree for something that runs in it.
     func lease(_ worktree: Worktree) -> WorktreeLease? {
-        (try? manager(worktree.workspace))?.record(Self.worktreeID(worktree)).flatMap { WorktreeLease.take(on: $0.state) }
+        let id = Self.worktreeID(worktree)
+        if let branches = branches(having: id, in: worktree.workspace) { return branches.lease(on: id) }
+        return (try? manager(worktree.workspace))?.record(id).flatMap { WorktreeLease.take(on: $0.state) }
     }
 
     /// Projects clients sent here, with where each one's synced folder goes.
     func projects() -> [(folder: String, workspace: Identity<Workspace>)] {
         ((try? FileManager.default.contentsOfDirectory(atPath: home + "/.pre/projects")) ?? []).compactMap { name in
-            guard let workspace = UUID(uuidString: name).map({ Identity<Workspace>($0) }), let metadata = metadata(workspace) else { return nil }
-            return (metadata.folder, workspace)
+            guard let workspace = UUID(uuidString: name).map({ Identity<Workspace>($0) }), let folder = metadata(workspace)?.folder else { return nil }
+            return (folder, workspace)
         }.sorted { $0.folder < $1.folder }
     }
 
@@ -430,21 +435,100 @@ final class ProjectStore {
                     throw ServerFailure.git(message: "The synced copy has no commit \(commit.value.prefix(9)) to send.")
                 }
             }
-            var known: [String] = []
-            if !haves.isEmpty {
-                let query = Data(haves.map { $0.value + "^{commit}" }.joined(separator: "\n").utf8 + [0x0A])
-                known = try await git.text(["cat-file", "--batch-check=%(objectname) %(objecttype)"], in: checkout, stdin: query)
-                    .split(separator: "\n").filter { $0.hasSuffix(" commit") }.map { "^" + $0.prefix { $0 != " " } }
+            return try await bundle(commit, excluding: haves, checkout: checkout, workspace)
+        }
+    }
+
+    /// Those of `commits` the host has too.
+    private func present(_ commits: [CommitID], in checkout: String) async throws -> [String] {
+        guard !commits.isEmpty else { return [] }
+        let query = Data(commits.map { $0.value + "^{commit}" }.joined(separator: "\n").utf8 + [0x0A])
+        return try await git.text(["cat-file", "--batch-check=%(objectname) %(objecttype)"], in: checkout, stdin: query)
+            .split(separator: "\n").filter { $0.hasSuffix(" commit") }.map { String($0.prefix { $0 != " " }) }
+    }
+
+    private func bundle(_ commit: CommitID, excluding haves: [CommitID], checkout: String, _ workspace: Identity<Workspace>) async throws -> FileHandle {
+        let known = try await present(haves, in: checkout).map { "^" + $0 }
+        // A bundle names refs, not bare commits. This one goes once it's unused for a while.
+        let ref = Self.commitRef(commit)
+        _ = try await git.data(["update-ref", ref, commit.value], in: checkout)
+        try noteUse(of: commit, workspace)
+        let file = try incoming(workspace, UUID())
+        defer { unlink(file) }
+        _ = try await git.data(["--no-replace-objects", "bundle", "create", "--quiet", "--version=2", file, "--stdin"], in: checkout,
+                               stdin: Data(([ref] + known).joined(separator: "\n").utf8 + [0x0A]))
+        return try FileHandle(forReadingFrom: URL(fileURLWithPath: file))
+    }
+
+    // MARK: One worktree per branch
+
+    func branches(_ workspace: Identity<Workspace>) throws -> BranchWorktreeManager {
+        BranchWorktreeManager(project: workspace.value, checkout: try requireCheckout(workspace), container: projectFolder(workspace) + "/branches", git: git)
+    }
+
+    /// The manager that has a record of worktree `id` made for a branch, or nil for any other worktree.
+    private func branches(having id: String, in workspace: Identity<Workspace>) -> BranchWorktreeManager? {
+        (try? branches(workspace)).flatMap { $0.contains(id) ? $0 : nil }
+    }
+
+    /// Run `body` with the workspace's manager, and its failures as replies.
+    func inBranches<T>(of workspace: Identity<Workspace>, _ body: (BranchWorktreeManager) async throws -> T) async throws -> T {
+        try await mapped { try await body(try branches(workspace)) }
+    }
+
+    func ensureBranch(_ branch: String, at commit: CommitID, root: String, project: String, isBusy: @Sendable (String) async -> Bool,
+                      in workspace: Identity<Workspace>) async throws -> EnsuredBranchWorktree {
+        try RuntimeDirectory.ensurePrivate(base: home, components: Self.components(workspace) + ["branches"], uid: uid, verifyBase: true)
+        return try await inBranches(of: workspace) {
+            try await $0.ensure(branch, at: commit, isBusy: isBusy) { try await self.branchFolder(root: root, project: project) }
+        }
+    }
+
+    /// `<root>/<project>-worktrees`, once worktrees can go there.
+    private func branchFolder(root requested: String, project: String) async throws -> String {
+        func refuse(_ problem: String) -> ServerFailure { .folderUnavailable(message: problem) }
+        guard let root = resolve(requested) else { throw refuse("Enter a full path, such as ~/synced.") }
+        guard root != "/" else { throw refuse("Choose a folder inside your home folder or another disk.") }
+        guard root != home + "/.pre", !root.hasPrefix(home + "/.pre/") else { throw refuse("Pre keeps its own files in ~/.pre. Choose another folder.") }
+        let folder = root + "/" + BranchWorktreeManager.folderName(project) + "-worktrees"
+        var parent = folder
+        while !HostPaths.exists(parent) { parent = (parent as NSString).deletingLastPathComponent }
+        guard WorktreeFiles.isDirectory(parent) else { throw refuse("\(parent) isn’t a folder.") }
+        guard access(parent, W_OK | X_OK) == 0 else { throw refuse("Your account can’t write in \(parent).") }
+        if let top = try? await git.text(["rev-parse", "--show-toplevel"], in: parent), let repository = WorktreeFiles.canonical(top), repository != home {
+            throw refuse("\(requested) is inside the Git repository \(repository). Choose a folder outside it.")
+        }
+        return folder
+    }
+
+    func branchStatuses(_ workspace: Identity<Workspace>) async throws -> [BranchWorktreeStatus] {
+        guard try checkout(workspace) != nil else { return [] }
+        return try await inBranches(of: workspace) { try await $0.statuses() }
+    }
+
+    func commitBranch(_ branch: String, revision: CommitID, message: String, author: GitIdentity, signingOff: Bool, skippingHooks: Bool,
+                      environment: [String: String], run: AccountCommit, in workspace: Identity<Workspace>) async throws -> HostCommitResult {
+        try await inBranches(of: workspace) {
+            Self.listing(try await $0.commit(branch, revision: revision, message: message, author: author, signingOff: signingOff, skippingHooks: skippingHooks,
+                                             environment: environment, run: run))
+        }
+    }
+
+    /// `exportCommits` for a branch. It needs only Git's own branch, so commits can be saved even when a record is lost.
+    func exportBranch(_ branch: String, commit: CommitID, excluding haves: [CommitID], in workspace: Identity<Workspace>) async throws -> FileHandle {
+        try await mapped {
+            let checkout = try requireCheckout(workspace)
+            guard await git.succeeds(["merge-base", "--is-ancestor", commit.value, "refs/heads/" + branch], in: checkout) else {
+                throw ServerFailure.git(message: "The host’s “\(branch)” doesn’t have commit \(commit.value.prefix(9)) any more.")
             }
-            // A bundle names refs, not bare commits. This one goes once it's unused for a while.
-            let ref = Self.commitRef(commit)
-            _ = try await git.data(["update-ref", ref, commit.value], in: checkout)
-            try noteUse(of: commit, workspace)
-            let file = try incoming(workspace, UUID())
-            defer { unlink(file) }
-            _ = try await git.data(["--no-replace-objects", "bundle", "create", "--quiet", "--version=2", file, "--stdin"], in: checkout,
-                                   stdin: Data(([ref] + known).joined(separator: "\n").utf8 + [0x0A]))
-            return try FileHandle(forReadingFrom: URL(fileURLWithPath: file))
+            return try await bundle(commit, excluding: haves, checkout: checkout, workspace)
+        }
+    }
+
+    func removeBranch(_ branch: String, haves: [CommitID], discardingWork: Bool, in workspace: Identity<Workspace>,
+                      endingWork: @Sendable (String) async -> Void) async throws {
+        try await inBranches(of: workspace) {
+            try await $0.remove(branch, known: try await present(haves, in: $0.checkout), discardingWork: discardingWork, endingWork: endingWork)
         }
     }
 
@@ -464,13 +548,14 @@ final class ProjectStore {
     }
 
     func hasWorktree(_ id: String, in workspace: Identity<Workspace>) -> Bool {
-        (try? manager(workspace).record(id)) != nil
+        (try? manager(workspace).record(id)) != nil || branches(having: id, in: workspace) != nil
     }
 
     /// Where a worktree is, or the synced folder without one.
     func folder(of worktree: String?, in workspace: Identity<Workspace>) async throws -> String? {
         guard let worktree else { return try await syncedFolder(host: Identity<ExecutionHost>(), in: workspace)?.path }
         return try await mapped {
+            if let branches = branches(having: worktree, in: workspace) { return try await branches.verifiedPath(worktree) }
             let manager = try manager(workspace)
             guard let record = manager.record(worktree), !record.isIdle else { throw ManagedWorktreeError.unknown(worktree) }
             try await manager.verify(record)
@@ -674,15 +759,19 @@ final class ProjectStore {
     /// Lease the worktree for `run` and note the run in its record, before the run starts.
     /// Refused once the worktree was removed.
     func begin(_ run: ProcessRunID, label: String, in worktree: Worktree) throws -> WorktreeLease {
+        let id = Self.worktreeID(worktree)
         do {
-            return try manager(worktree.workspace).begin(run, label: label, in: Self.worktreeID(worktree))
+            if let branches = branches(having: id, in: worktree.workspace) { return try branches.begin(run, label: label, in: id) }
+            return try manager(worktree.workspace).begin(run, label: label, in: id)
         } catch is ManagedWorktreeError { throw ServerFailure.notPrepared }
     }
 
     /// The worktree's folder, once Git confirms it's this workspace's own managed copy.
     func verifiedPath(_ worktree: Worktree) async throws -> String {
         try await mapped {
-            let manager = try manager(worktree.workspace), id = Self.worktreeID(worktree)
+            let id = Self.worktreeID(worktree)
+            if let branches = branches(having: id, in: worktree.workspace) { return try await branches.verifiedPath(id) }
+            let manager = try manager(worktree.workspace)
             guard let record = manager.record(id) else { throw ManagedWorktreeError.unknown(id) }
             try await manager.verify(record)
             return record.path
@@ -691,8 +780,9 @@ final class ProjectStore {
 
     /// The run is over: note it.
     func end(_ run: ProcessRunID, in worktree: Worktree) async {
-        guard let manager = try? manager(worktree.workspace) else { return }
         let id = Self.worktreeID(worktree)
+        if let branches = branches(having: id, in: worktree.workspace) { return await branches.end(run, in: id) }
+        guard let manager = try? manager(worktree.workspace) else { return }
         manager.end(run, in: id)
         await manager.trimRuns(in: id)
     }
@@ -741,7 +831,8 @@ final class ProjectStore {
         guard var metadata = metadata(workspace), metadata.workspace == workspace.value,
               let manager = try? manager(workspace) else { return }
         // A record that can't be read may need any baseline.
-        guard var used = manager.neededSnapshots() else { return }
+        guard var used = manager.neededSnapshots(), let merging = try? branches(workspace).neededCommits() else { return }
+        used.formUnion(merging)
         let results = (try? await git.text(["for-each-ref", "--format=%(objectname)^", "refs/pre/results/"], in: checkout)) ?? ""
         for line in results.split(separator: "\n") {
             if let parent = try? await git.text(["rev-parse", String(line)], in: checkout) { used.insert(parent) }
@@ -800,7 +891,10 @@ final class ProjectStore {
     }
 
     func runChanges(_ run: ProcessRunID, in id: String, after cursor: WorktreeChanges.Cursor?, _ workspace: Identity<Workspace>) async throws -> WorktreeChanges {
-        try await mapped { try await manager(workspace).runChanges(run, in: id, after: cursor) }
+        try await mapped {
+            if let branches = branches(having: id, in: workspace) { return try await branches.runChanges(run, in: id, after: cursor) }
+            return try await manager(workspace).runChanges(run, in: id, after: cursor)
+        }
     }
 
     /// Whether attributes make Git write `path` with CRLF line endings and store it with LF.

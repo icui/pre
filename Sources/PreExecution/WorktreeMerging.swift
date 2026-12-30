@@ -86,7 +86,7 @@ extension ManagedWorktrees {
         return HostMergeCheck(commit: await self.head(of: record) ?? head, conflicts: [], isInUse: false)
     }
 
-    /// Put the worktree back to its last commit, dropping a merge in progress and what was done to resolve it.
+    /// Put the worktree back to its last commit, dropping a merge in progress and what was done to resolve it. Edits to other files stay.
     public func cancelMerge(_ id: String) async throws {
         guard let record = record(id), let branch = record.branch, let lease = WorktreeLease.take(on: record.state) else {
             throw ManagedWorktreeError.unknown(id)
@@ -95,49 +95,7 @@ extension ManagedWorktrees {
         try await verify(record)
         let heads = try await mergeHeads(in: record)
         guard !heads.isEmpty else { throw ManagedWorktreeError.refused("There’s no merge in progress in this worktree.") }
-        do { _ = try await git.data(["merge", "--abort"], in: record.path) } catch {
-            // Git won't drop edits made since to files the merge changed. A merge Pre made started
-            // without uncommitted files, so all of them are from resolving it.
-            guard let target = branch.target, heads == [target.value] else { throw error }
-            try await GitBaselines.retryingLock { [git] in _ = try await git.data(["reset", "--quiet", "--hard", "HEAD"], in: record.path) }
-        }
-    }
-
-    /// The commits being merged, or none without a merge in progress.
-    func mergeHeads(in record: RunWorktree) async throws -> [String] {
-        let file = try await git.text(["rev-parse", "--path-format=absolute", "--git-path", "MERGE_HEAD"], in: record.path)
-        return ((try? String(contentsOfFile: file, encoding: .utf8)) ?? "").split(separator: "\n").map(String.init)
-    }
-
-    /// Conflicted files nobody has resolved. An edited text file without markers counts as resolved. A
-    /// binary file, or one that a side deleted, has no markers, so it stays here until it's staged.
-    func unresolvedFiles(in record: RunWorktree) async throws -> [String] {
-        var stages: [String: Set<Character>] = [:]
-        for entry in try await git.data(["ls-files", "--unmerged", "-z"], in: record.path).split(separator: 0) {
-            // "mode hash stage TAB path"
-            let fields = String(decoding: entry, as: UTF8.self).split(separator: "\t", maxSplits: 1)
-            if fields.count == 2, let stage = fields[0].last { stages[String(fields[1]), default: []].insert(stage) }
-        }
-        guard !stages.isEmpty else { return [] }
-        // "path NUL attribute NUL value NUL". Git writes markers this long, or 7 without a usable value.
-        let attributes = try await git.data(["check-attr", "-z", "--stdin", "conflict-marker-size"], in: record.path,
-                                            stdin: Data(stages.keys.joined(separator: "\0").utf8))
-            .split(separator: 0, omittingEmptySubsequences: false).map { String(decoding: $0, as: UTF8.self) }
-        var sizes: [String: Int] = [:]
-        for i in stride(from: 0, to: attributes.count - 2, by: 3) { sizes[attributes[i]] = Int(attributes[i + 2]).flatMap { $0 > 0 ? $0 : nil } }
-        return stages.filter { path, found in
-            let file = record.path + "/" + path
-            guard found.isSuperset(of: ["2", "3"]), WorktreeFiles.isRegular(file),
-                  let data = FileManager.default.contents(atPath: file), !data.contains(0) else { return true }
-            return data.split(separator: 10).contains { line in
-                [UInt8(ascii: "<"), UInt8(ascii: ">")].contains { line.starts(with: Array(repeating: $0, count: sizes[path] ?? 7) + [32]) }
-            }
-        }.keys.sorted()
-    }
-}
-
-extension GitIdentity {
-    var environment: [String: String] {
-        ["GIT_AUTHOR_NAME": name, "GIT_AUTHOR_EMAIL": email, "GIT_COMMITTER_NAME": name, "GIT_COMMITTER_EMAIL": email]
+        if let target = branch.target, heads == [target.value] { return try await folder(record).cancelMerge(of: target) }
+        _ = try await git.data(["merge", "--abort"], in: record.path)
     }
 }

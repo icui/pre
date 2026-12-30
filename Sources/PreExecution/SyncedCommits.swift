@@ -127,7 +127,7 @@ extension ManagedWorktrees {
         if let operation = try await GitBaselines.operation(at: record.path, git: git) {
             throw ManagedWorktreeError.refused("A \(operation) is in progress in the synced copy. Finish or abort it in a terminal first.")
         }
-        try await undo(commit, to: made.parent, added: Set(made.additions?.files ?? []), moving: ["--no-deref", "HEAD"], in: record)
+        try await folder(record).undo(commit, to: made.parent, added: Set(made.additions?.files ?? []), moving: ["--no-deref", "HEAD"])
         try update(record.id) { $0.sync?.commit = nil }
     }
 

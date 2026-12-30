@@ -75,6 +75,8 @@ indirect enum WriteOp: Sendable {
     case originRefs
     /// A host's worktree on branch `quiet-harbor` that starts at this repository's HEAD, and its commits coming back here.
     case returnCommits([ReturnStep])
+    /// Commits made on a host's `main` or `side`, taken onto the branch of that name here by `BranchTransferGit`.
+    case takeCommits([ReturnStep])
     case sequence([WriteOp])
 
     var isSnapshot: Bool {
@@ -93,6 +95,8 @@ enum ReturnStep: Sendable {
     case host([String])
     /// Host Git here.
     case here([String])
+    /// Writes a file here without committing it.
+    case hereFile(String, String)
     /// Brings the worktree's commit here, as `HostSync` does after a list.
     case bring
     /// The same with only part of the transfer, which must fail and leave every ref as it was.
@@ -435,6 +439,21 @@ let contractCases: [ContractCase] = [
         .here(["merge", "-q", "--no-edit", "quiet-harbor"]), .compare,
         .here(["worktree", "add", "-q", "../linked", "quiet-harbor"]), .deleteBranch,
         .here(["worktree", "remove", "../linked"]), .deleteBranch, .compare]))),
+    .init("take.checked-out", "branches", .write(.takeCommits([
+        .here(["stash", "-q"]), .bring, .commit("a.txt", "1\n"), .bring, .commit("a.txt", "2\n"), .bringCut, .bring]))),
+    .init("take.keeps-other-edits", "branches", .write(.takeCommits([
+        .here(["stash", "-q"]), .hereFile("mine.txt", "mine\n"), .hereFile("staged.txt", "mine\n"), .here(["add", "staged.txt"]), .commit("a.txt", "1\n"), .bring]))),
+    .init("take.files-in-the-way", "branches", .write(.takeCommits([
+        .here(["stash", "-q"]), .commit(".gitignore", "*.log\n"), .bring, .commit("ignored.log", "theirs\n"), .commit("new.txt", "theirs\n"), .commit("shared.txt", "theirs\n"),
+        .hereFile("ignored.log", "mine\n"), .hereFile("new.txt", "mine\n"), .hereFile("shared.txt", "mine\n"), .bring]))),
+    .init("take.diverged", "branches", .write(.takeCommits([
+        .here(["stash", "-q"]), .here(["commit", "-q", "--allow-empty", "-m", "own"]), .commit("a.txt", "1\n"), .bring]))),
+    .init("take.not-checked-out", "branches", .write(.takeCommits([
+        .here(["stash", "-q"]), .here(["branch", "side"]), .host(["switch", "-q", "-c", "side"]), .commit("a.txt", "1\n"), .bring]))),
+    .init("take.replaced-branch-folder", "branches", .write(.takeCommits([
+        .here(["stash", "-q"]), .here(["branch", "side/one"]), .host(["switch", "-q", "-c", "side/one"]), .commit("a.txt", "1\n"), .bring,
+        .here(["branch", "-D", "side/one"]), .here(["branch", "side"]), .host(["switch", "-q", "--detach"]), .host(["branch", "-q", "-D", "side/one"]),
+        .host(["switch", "-q", "-c", "side"]), .commit("a.txt", "2\n"), .bring]))),
 
     .init("remote.clone-bundle", "remote", .write(.cloneBundle)),
     .init("remote.fetch", "remote", .write(.sequence([

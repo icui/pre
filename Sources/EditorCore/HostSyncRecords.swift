@@ -184,6 +184,7 @@ public struct HostGit: Sendable {
     /// A bundle of one commit with its history and nothing else.
     public let commitBundle: @Sendable (_ commit: CommitID, _ haves: [CommitID], _ root: URL) async throws -> Data?
     public let identity: @Sendable (_ root: URL) async throws -> GitIdentity
+    public let transfers: BranchTransferGit
     public let branches: WorktreeBranchGit
     public let syncedCommits: SyncedCommitGit
 
@@ -200,6 +201,7 @@ public struct HostGit: Sendable {
                 commitPreview: @escaping @Sendable (URL) async throws -> GitTransfer.CommitPreview,
                 commitBundle: @escaping @Sendable (CommitID, [CommitID], URL) async throws -> Data?,
                 identity: @escaping @Sendable (URL) async throws -> GitIdentity,
+                transfers: BranchTransferGit,
                 branches: WorktreeBranchGit,
                 syncedCommits: SyncedCommitGit) {
         self.repositoryRoot = repositoryRoot
@@ -215,6 +217,7 @@ public struct HostGit: Sendable {
         self.commitPreview = commitPreview
         self.commitBundle = commitBundle
         self.identity = identity
+        self.transfers = transfers
         self.branches = branches
         self.syncedCommits = syncedCommits
     }
@@ -244,6 +247,7 @@ public struct HostGit: Sendable {
             commitPreview: { try await GitTransfer.commitPreview(workspace: $0) },
             commitBundle: { try await GitTransfer.bundle(commit: $0, excluding: $1, root: $2) },
             identity: { try await GitTransfer.identity(root: $0) },
+            transfers: .system(environment: environment),
             branches: .system,
             syncedCommits: .system(environment: environment))
     }

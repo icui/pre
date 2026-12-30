@@ -12,7 +12,7 @@ import Foundation
 /// Raise `version` with every other change to the wire or its meaning, optional fields included:
 /// a client works through a busy owner from another release when the versions match.
 public enum ServerProtocol {
-    public static let version = 46
+    public static let version = 47
     public static let serverVersion = "0.5.0-dev"
     /// Largest `upload` chunk, so every line stays under the owner's 4 MB limit.
     public static let maxChunk = 1024 * 1024
@@ -135,8 +135,8 @@ public struct ServerRequest: Codable, Equatable, Sendable {
         case keepOnHost(host: Identity<ExecutionHost>, files: [String: String])
         /// Check a finished transfer's `size` and import the one commit it names, with its history, for a
         /// worktree to start from. Makes the repository as `importSnapshot` does and keeps `folder` as
-        /// the synced folder's place, but makes nothing there (reply `project`).
-        case importCommit(transfer: UUID, commit: CommitID, size: Int, folder: String)
+        /// the synced folder's place, but makes nothing there (reply `project`). `ensureBranchWorktree` needs no `folder`.
+        case importCommit(transfer: UUID, commit: CommitID, size: Int, folder: String?)
         /// Make a worktree at an imported commit on the first of `names` that's free here, in an idle
         /// folder when there is one. `baseBranch` is the client's branch it starts from (reply `hostWorktree`).
         case createWorktree(host: Identity<ExecutionHost>, commit: CommitID, names: [String], baseBranch: String)
@@ -249,6 +249,42 @@ public struct ServerRequest: Codable, Equatable, Sendable {
         /// branch loses that too, and its folder is kept idle with its other ignored files while
         /// fewer than two are.
         case removeWorktree(worktree: String, discardingChanges: Bool)
+
+        // One worktree for each of the client's branches, on the same branch here. Git's own list decides which folder
+        // holds a branch. When Pre's record of that folder is missing or can't be read, these name it and change nothing.
+
+        /// Every branch with a worktree here, as it is now (reply `branchWorktrees`).
+        case listBranchWorktrees
+        /// The worktree of `branch`, made at `<root>/<project>-worktrees/<branch>` the first time (`folderUnavailable` when it can't
+        /// go there). `commit` is the client's tip, already imported. One that's only behind it and has nothing uncommitted is
+        /// fast-forwarded. Any other stays as it is, and the reply says how the two stand (reply `ensuredBranchWorktree`).
+        case ensureBranchWorktree(branch: String, commit: CommitID, root: String, project: String)
+        /// Make the worktree exactly `commit`, dropping its other commits, uncommitted files and any merge in progress. Ignored
+        /// files and `.pre` stay. `state` is `BranchWorktreeStatus.state` as the person saw it, and nothing happens once it
+        /// differs. Refused as `commitBranch` is, and while a task runs there (reply `branchWorktree`).
+        case resetBranchWorktree(branch: String, commit: CommitID, state: String)
+        /// Merge an imported commit of the client's branch `source`, which can be `branch` itself, into the worktree, which must have
+        /// nothing uncommitted. Conflicts stay there in a merge in progress. Refused as a reset is (reply `branchMerge`).
+        case mergeIntoBranchWorktree(branch: String, commit: CommitID, source: String, author: GitIdentity)
+        /// Drop a merge in progress there with everything done to resolve it.
+        case cancelBranchMerge(branch: String)
+        /// Its uncommitted files, without contents (reply `changeList`).
+        case listBranchChanges(branch: String)
+        /// The contents of those, one batch per request (reply `worktreeChanges`).
+        case reviewBranch(branch: String, after: WorktreeChanges.Cursor? = nil, paths: Set<String>? = nil, omitsBefore: Bool = false)
+        /// Commit everything `listBranchChanges` showed at `revision`, as `commitWorktree` does (reply `commitResult`).
+        case commitBranch(branch: String, revision: CommitID, message: String, author: GitIdentity, signingOff: Bool, skippingHooks: Bool)
+        /// End the commit being made there with its hooks, if there is one. `commitBranch` then replies.
+        case cancelBranchCommit(branch: String)
+        /// Keep a commit hooks added files to, or undo it and keep every edit. Refused once `commit` isn't the last one.
+        case settleBranchHookAdditions(branch: String, commit: CommitID, undoing: Bool)
+        /// Bundle `commit` of a branch as `exportCommits` does. Also works when Pre's record of its folder is lost.
+        case exportBranchCommits(branch: String, commit: CommitID, haves: [CommitID])
+        /// Delete its ignored files, such as build caches, but nothing in `.pre`. Refused while it's in use.
+        case cleanBranchWorktree(branch: String)
+        /// Delete the worktree and its branch here. Refused while it's in use and, unless `discardingWork`, when it has anything
+        /// uncommitted, saved chats or settings, or commits that none of `haves`, which the client has, contain (`worktreeHasWork`).
+        case removeBranchWorktree(branch: String, haves: [CommitID], discardingWork: Bool)
     }
 
     public init(id: Int, op: Operation, operationID: UUID = UUID(), instance: UUID? = nil) {
@@ -499,6 +535,10 @@ public enum ServerMessage: Codable, Equatable, Sendable {
         case commitResult(HostCommitResult)
         case syncedCommitCheck(SyncedCommitCheck)
         case worktrees(list: [ManagedWorktreeStatus])
+        case branchWorktrees(list: [BranchWorktreeStatus])
+        case branchWorktree(BranchWorktreeStatus)
+        case ensuredBranchWorktree(EnsuredBranchWorktree)
+        case branchMerge(BranchMergeResult)
         case worktreeChanges(WorktreeChanges)
         case changeList(HostChangeList)
         /// Up to `ServerProtocol.maxFileRead` bytes. `isTruncated` when the file has more after them.

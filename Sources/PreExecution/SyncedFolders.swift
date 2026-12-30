@@ -250,37 +250,6 @@ extension GitBaselines {
         }
         return touched.count
     }
-
-    /// The merge, rebase, cherry-pick or revert in progress there, if any.
-    static func operation(at path: String, git: GitRunner) async throws -> String? {
-        for (marker, name) in [("MERGE_HEAD", "merge"), ("CHERRY_PICK_HEAD", "cherry-pick"), ("REVERT_HEAD", "revert"),
-                               ("rebase-merge", "rebase"), ("rebase-apply", "rebase")] {
-            let file = try await git.text(["rev-parse", "--path-format=absolute", "--git-path", marker], in: path)
-            if WorktreeFiles.exists(file) { return name }
-        }
-        return nil
-    }
-
-    /// Drop a merge, rebase, cherry-pick or revert in progress, with any unresolved conflicts, so
-    /// the folder can be read and replaced. Files stay as they are.
-    public static func abandonOperation(at path: String, git: GitRunner) async throws {
-        for operation in ["merge", "rebase", "cherry-pick", "revert"] { _ = try? await git.data([operation, "--quit"], in: path) }
-        let head = await git.succeeds(["rev-parse", "--verify", "--quiet", "HEAD^{commit}"], in: path)
-        try await retryingLock { _ = try await git.data(["read-tree"] + (head ? ["--reset", "HEAD"] : ["--empty"]), in: path) }
-    }
-
-    /// Another Git command (a prompt's `git status`, say) can hold the index for a moment.
-    static func retryingLock(_ body: () async throws -> Void) async throws {
-        for attempt in 0... {
-            do { return try await body() } catch {
-                guard error.localizedDescription.contains(".lock") else { throw error }
-                guard attempt < 8 else {
-                    throw GitBaselineError.refused("Another Git command is running in this folder. Try again when it’s done.")
-                }
-                try await Task.sleep(for: .milliseconds(250))
-            }
-        }
-    }
 }
 
 extension ManagedWorktrees {
