@@ -11,8 +11,8 @@
   "order" : 89.875,
   "priority" : "normal",
   "schemaVersion" : 1,
-  "status" : "todo",
+  "status" : "started",
   "title" : "Bring commits made in the synced folder to the device",
-  "updatedAt" : "2026-12-30T02:58:53.280Z",
-  "updatedBy" : "agent:claude"
+  "updatedAt" : "2026-12-30T14:30:01.459Z",
+  "updatedBy" : "human"
 }

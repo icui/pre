@@ -49,6 +49,12 @@ private struct HostSyncReviewPresenter: ViewModifier {
             }
             .background {
                 Color.clear
+                    .alert("Couldn’t Bring Commits Here", isPresented: Binding(get: { sync.bringProblem != nil }, set: { if !$0 { sync.bringProblem = nil } })) {
+                        Button("OK") {}
+                    } message: { Text(sync.bringProblem ?? "") }
+            }
+            .background {
+                Color.clear
                     .alert("Couldn’t Remove the Synced Copy", isPresented: Binding(get: { sync.removalProblem != nil }, set: { if !$0 { sync.removalProblem = nil } })) {
                         Button("OK") {}
                     } message: { Text(sync.removalProblem ?? "") }
@@ -207,6 +213,7 @@ struct HostSyncReviewSheet: View {
                 HostFilePicks(review: review, files: changes.files)
             }
             if changes.count > changes.files.count { text("And \(changes.count - changes.files.count) more. Selecting every file listed includes them.") }
+            if changes.commits != nil { text("To keep those commits, cancel and choose Bring Commits Here in Changes or the location button’s menu.") }
             text(changes.needsWholeReplacement
                  ? "Replacing makes the synced copy match this device. The host’s edits, new files and any unbranched commits are lost. Ignored files stay, except where this device sends a file with the same path."
                  : "Retrieve Changes brings the host’s versions here. Replacing the selected files discards the host’s versions; files that aren’t on this device are deleted there.")

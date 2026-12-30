@@ -17,6 +17,7 @@ struct IPadRunLocationMenu: View {
                 newWorktree: { model.newHostWorktree(on: $0, asksForName: $1) },
                 syncNow: { model.syncNow(on: $0, showingChanges: $1) },
                 reviewFiles: { model.reviewFilesNotSent(to: $0) },
+                bringCommits: { model.bringCommits(from: $0) },
                 addHost: { model.addRunHost() },
                 manageHosts: { model.showHosts() }))
         }

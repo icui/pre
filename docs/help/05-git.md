@@ -232,6 +232,18 @@ Commit or unstage staged changes first, so a host commit can't lose what you sta
 
 Switching branches, **Pull**, **Undo Commit** in the commit box and other actions that move the branch are unavailable while Pre commits. Files that use Git LFS or another Git filter can't be committed on the host.
 
+### Bring commits made on the host
+
+When an agent or a command in a terminal commits in the synced copy, syncing pauses and your branch here stays where it is. If those commits directly follow your latest commit, choose **Bring Commits Here** under **Remote**, or in the location button's menu.
+
+Your branch moves to the latest of those commits and syncing goes on. The commits stay exactly as they were made, so Pre doesn't sign them. Uncommitted edits stay uncommitted on both sides, and edits here to a file in those commits are merged into it. If only part of a file was committed there, your edits that were left out stay in the file here.
+
+If they can't come here, Pre says why and nothing on this device changes:
+
+- **You edited the same lines here**: undo or move those edits, then try again.
+- **Staged changes here**: unstage them first. Committing them would make the histories diverge.
+- **You committed here too, or the host switched branches or has a merge or rebase in progress**: the button goes away. Settle it in a terminal there, or [replace the host's copy](10-execution-hosts.md#files-changed-on-the-host).
+
 ### Changes in a host worktree
 
 Each [worktree on a host](10-execution-hosts.md#worktrees-on-a-host) with uncommitted changes or unmerged commits has its own section in **Working Changes**, named after its branch and host. Click or tap a file to see its diff.

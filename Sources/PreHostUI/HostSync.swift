@@ -134,6 +134,8 @@ public final class HostSync: ObservableObject {
         case changes
         /// Before committing on the host. Files changed on both sides are settled with the commit.
         case commit
+        /// Bring Commits Here: take commits made there without Pre first. Never asks.
+        case bringCommits
         /// Never asks.
         case background
 
@@ -145,7 +147,7 @@ public final class HostSync: ObservableObject {
             }
         }
         var isChat: Bool { if case .chat = self { true } else { false } }
-        var mayAsk: Bool { self != .terminal && self != .background }
+        var mayAsk: Bool { self != .terminal && self != .bringCommits && self != .background }
     }
 
     /// A folder on the host ready to use, over a connection the caller now owns.
@@ -183,6 +185,8 @@ public final class HostSync: ObservableObject {
     /// Why Retrieve Changes couldn't open.
     @Published public var retrievalProblem: String?
     @Published public var removal: HostSyncRemoval?
+    /// Why commits made on a host couldn't come here.
+    @Published public var bringProblem: String?
     /// Why the synced folder couldn't be removed.
     @Published public var removalProblem: String?
     /// Worktrees this window is committing in. Hooks can take minutes, so the rest of the host isn't held up.
@@ -476,7 +480,7 @@ public final class HostSync: ObservableObject {
             guard purpose.isChat, let paused = error as? Paused else { return nil }
             return paused.reason + " Newer local edits aren’t included."
         case .terminal: return error is ServerConnectError || error is CancellationError ? nil : error.localizedDescription
-        case .manual, .changes, .commit, .background: return nil
+        case .manual, .changes, .commit, .bringCommits, .background: return nil
         }
     }
 
@@ -542,6 +546,22 @@ public final class HostSync: ObservableObject {
                     try await take(made, root, project, host, purpose, in: Self.id(folder.worktree), over: connection)
                     connection.close()
                     return try await sync(workspace, host, purpose, drafts, moving: moving)
+                }
+                if folder.isPaused, let commits = folder.changes?.commits {
+                    try await bring(commits, onto: baseline.branch, root, project, host, in: Self.id(folder.worktree), over: connection)
+                    connection.close()
+                    try? update(project, host.id) {
+                        $0.changes?.commits = nil
+                        $0.changes?.head = nil
+                        $0.isPaused = nil
+                        $0.pending = nil
+                    }
+                    do { return try await sync(workspace, host, purpose, drafts, moving: moving) } catch {
+                        // The commits are here, so this isn't a failure to bring them. If syncing is paused by something
+                        // else, that sync noted it. Otherwise it goes on once it can.
+                        noteSaved(in: workspace, root: root, savedPaths: [], on: host)
+                        throw CancellationError()
+                    }
                 }
                 let conflicts = folder.changes?.conflicts ?? 0
                 return Ready(connection: connection, worktree: folder.worktree, path: folder.path, baseline: baseline, root: root,
@@ -705,6 +725,11 @@ public final class HostSync: ObservableObject {
         activity[host.id] = "Updating the synced copy…"
         let settled = store[project, host.id].replaceable
         var folder = try await sync(HostReplacement(files: settled))
+        if purpose == .bringCommits, folder.isPaused {
+            // The caller takes them.
+            if folder.changes?.commits != nil { return folder }
+            throw GitSnapshot.Failure.refused(Self.pausedReason(folder) + " Commits can come here only while they directly follow this device’s latest commit.")
+        }
         var shown: String?
         // A chat goes on in a paused folder, and says so.
         while folder.commit == nil, purpose.mayAsk, !(purpose.isChat && folder.isPaused), let changes = folder.changes, changes.revision != shown || folder.isPaused,

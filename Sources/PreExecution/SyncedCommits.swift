@@ -149,6 +149,34 @@ extension ManagedWorktrees {
         return try await git.text(["log", "--format=%T %P", "\(made.parent)..\(head)"], in: checkout).split(separator: "\n").contains { $0 == own }
     }
 
+    /// The commits made in the synced folder without Pre, from the client's last one up to `commit`. nil unless
+    /// they directly follow it and HEAD, still detached and with no operation in progress, has them. `working` is the
+    /// folder's files now, needed only for the client to merge its own.
+    public func ownCommits(to commit: CommitID?, in record: RunWorktree, working: String? = nil) async throws -> SyncedCommit? {
+        guard let commit, let base = record.baseline.head, commit != base, record.sync?.commit == nil, record.sync?.pending == nil,
+              await currentBranch(of: record) == nil, let head = await head(of: record) else { return nil }
+        for (older, newer) in [(base, commit), (commit, head)] {
+            guard await git.succeeds(["merge-base", "--is-ancestor", older.value, newer.value], in: checkout) else { return nil }
+        }
+        guard try await GitBaselines.operation(at: record.path, git: git) == nil else { return nil }
+        guard let working else { return SyncedCommit(commit: commit, parent: base) }
+        let paths = Set(try await GitBaselines.changedPaths(from: base.value, to: commit.value, in: checkout, git: git))
+        let edits = try await GitBaselines.filePairs(from: base.value, to: record.baseline.snapshot.value, in: checkout, git: git).filter { paths.contains($0.path) }
+        let sinceSync = Set(try await GitBaselines.changedPaths(from: record.baseline.snapshot.value, to: working, in: checkout, git: git))
+        let uncommitted = Dictionary(uniqueKeysWithValues: try await GitBaselines.filePairs(from: commit.value, to: working, in: checkout, git: git).map { ($0.path, $0) })
+        var bases: [String: String] = [:]
+        for edit in edits {
+            if let left = uncommitted[edit.path] {
+                // Only part of the file was committed. When the rest is just the client's edit, its file stays. Otherwise the
+                // last commit's version is the base, so a merge can't drop an edit the commit lacks.
+                if !sinceSync.contains(edit.path) { bases[edit.path] = "\(left.modes[0]) \(left.hashes[0])" }
+            } else {
+                bases[edit.path] = "\(edit.modes[1]) \(edit.hashes[1])"
+            }
+        }
+        return SyncedCommit(commit: commit, parent: base, bases: bases)
+    }
+
     /// What both sides have once the client took `made`: its version of the files in it and in `bases`, and the last agreed one of the others.
     public func synced(_ made: SyncedCommit, in record: RunWorktree) async throws -> GitBaseline {
         let tree = try await git.text(["rev-parse", made.commit.value + "^{tree}"], in: checkout)

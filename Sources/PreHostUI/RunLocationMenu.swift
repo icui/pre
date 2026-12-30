@@ -12,16 +12,18 @@ public struct RunLocationMenu: View {
         let newWorktree: (ExecutionHostProfile, _ asksForName: Bool) -> Void
         let syncNow: (ExecutionHostProfile, _ showingChanges: Bool) -> Void
         let reviewFiles: (ExecutionHostProfile) -> Void
+        let bringCommits: (ExecutionHostProfile) -> Void
         let addHost: () -> Void
         let manageHosts: () -> Void
 
         public init(choose: @escaping (ExecutionHostProfile?, ChosenWorktree?) -> Void,
                     newWorktree: @escaping (ExecutionHostProfile, Bool) -> Void, syncNow: @escaping (ExecutionHostProfile, Bool) -> Void,
-                    reviewFiles: @escaping (ExecutionHostProfile) -> Void, addHost: @escaping () -> Void, manageHosts: @escaping () -> Void) {
+                    reviewFiles: @escaping (ExecutionHostProfile) -> Void, bringCommits: @escaping (ExecutionHostProfile) -> Void, addHost: @escaping () -> Void, manageHosts: @escaping () -> Void) {
             self.choose = choose
             self.newWorktree = newWorktree
             self.syncNow = syncNow
             self.reviewFiles = reviewFiles
+            self.bringCommits = bringCommits
             self.addHost = addHost
             self.manageHosts = manageHosts
         }
@@ -69,6 +71,14 @@ public struct RunLocationMenu: View {
             Section {
                 ForEach(changed) { host in
                     let source = changed.count == 1 && host.id == chosen?.id ? nil : host.name
+                    if let commits = sync.record(root: root, host: host.id).changes?.commits {
+                        Button { actions.bringCommits(host) } label: {
+                            Text(source.map { "Bring Commits Here from \($0)" } ?? "Bring Commits Here")
+                            Text("Sync is paused. " + commits.summary)
+                            Image(systemName: "arrow.down.circle")
+                        }
+                        .disabled(sync.activity[host.id] != nil)
+                    }
                     Button(HostSyncMenu.retrieveTitle(sync.record(root: root, host: host.id), from: source), systemImage: "arrow.down.doc") {
                         Task { await sync.retrieve(root, from: host) { actions.syncNow(host, true) } }
                     }

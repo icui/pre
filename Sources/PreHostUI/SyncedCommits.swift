@@ -110,16 +110,18 @@ extension HostSync {
     }
 
     /// The branch here may take a commit made on top of `head`.
-    private func checkCheckout(at head: CommitID, branch: String?, _ root: URL) async throws {
+    private func checkCheckout(at head: CommitID, branch: String?, isOwn: Bool = false, _ root: URL) async throws {
         let state = try await git.syncedCommits.state(root)
         guard !state.hasOperation else { throw GitSnapshot.Failure.refused("Finish the merge, rebase or cherry-pick on this device first.") }
         guard state.branch == branch else {
             throw GitSnapshot.Failure.refused("Another branch is checked out on this device. Switch back to \(branch ?? "the commit it was made on") first.")
         }
         guard state.head == head.value else {
+            guard !isOwn else { throw GitSnapshot.Failure.refused("\(branch ?? "This device") has another commit since, so the host’s commits no longer follow it.") }
             throw GitSnapshot.Failure.refused("\(branch ?? "This device") has another commit since. Undo the commit on the host, which keeps its files, then commit again.")
         }
-        guard !state.hasStaged else { throw GitSnapshot.Failure.refused("There are staged changes on this device. Commit or unstage them first.") }
+        // Committing them here would leave the host's own commits behind.
+        guard !state.hasStaged else { throw GitSnapshot.Failure.refused("There are staged changes on this device. \(isOwn ? "Unstage" : "Commit or unstage") them first.") }
     }
 
     /// The versions of `paths` here, untracked files included, as Git would store them.
@@ -167,7 +169,7 @@ extension HostSync {
     }
 
     /// What happens to each file here that `made` has too and that isn't simply as the last commit has it. `commit` is `made` or that commit signed.
-    private func settle(_ made: SyncedCommit, as commit: CommitID, _ root: URL) async throws -> [SettledFile] {
+    private func settle(_ made: SyncedCommit, as commit: CommitID, isOwn: Bool, _ root: URL) async throws -> [SettledFile] {
         let paths = try await git.syncedCommits.state(root).changed.union(made.bases.keys)
         guard !paths.isEmpty else { return [] }
         let before = try await git.syncedCommits.versions(paths, made.parent, root), there = try await git.syncedCommits.versions(paths, commit, root)
@@ -185,6 +187,9 @@ extension HostSync {
             }
         }
         guard conflicts.isEmpty else {
+            guard !isOwn else {
+                throw GitSnapshot.Failure.refused("\(Self.names(conflicts)) changed here in ways that can’t be merged with the host’s commits. Undo or move those edits, then try again.")
+            }
             throw GitSnapshot.Failure.refused("\(Self.names(conflicts)) changed here in ways that can’t be merged with it. Change that here and try again, or undo the commit, which keeps the host’s files.")
         }
         return settled
@@ -193,7 +198,7 @@ extension HostSync {
     /// Bring `made` here, or say why it can't come yet. The next sync tries again.
     func take(_ made: SyncedCommit, _ root: URL, _ project: Identity<Workspace>, _ host: ExecutionHostProfile, _ purpose: Purpose,
               in folder: String, over connection: HostConnection) async throws {
-        do { try await bring(made, root, project, host, in: folder, over: connection) } catch {
+        do { try await bring(made, onto: record(project, host.id).baseline?.branch, root, project, host, in: folder, over: connection) } catch {
             if error is CancellationError { throw error }
             if case HostConnectionError.closed = error { throw error }
             let reason = "The commit made on \(host.name) isn’t on this device yet. \(error.localizedDescription)"
@@ -206,28 +211,42 @@ extension HostSync {
         }
     }
 
-    private func bring(_ made: SyncedCommit, _ root: URL, _ project: Identity<Workspace>, _ host: ExecutionHostProfile,
+    /// Bring commits made on `host` without Pre here as they are, or change nothing and say why not.
+    func bring(_ commits: HostChanges.Commits, onto branch: String?, _ root: URL, _ project: Identity<Workspace>, _ host: ExecutionHostProfile,
+               in folder: String, over connection: HostConnection) async throws {
+        do { try await bring(commits.range, onto: branch, isOwn: true, root, project, host, in: folder, over: connection) } catch {
+            await git.branches.forget(folder, root)
+            throw error
+        }
+    }
+
+    /// `isOwn`: made there without Pre, so nothing is signed again.
+    private func bring(_ made: SyncedCommit, onto branch: String?, isOwn: Bool = false, _ root: URL, _ project: Identity<Workspace>, _ host: ExecutionHostProfile,
                        in folder: String, over connection: HostConnection) async throws {
         // Checked before anything is copied: the host names files in the commit that nobody chose.
         guard made.additions == nil else { throw GitSnapshot.Failure.refused("A hook added files you didn’t choose. Undo the commit, check the files, then commit again.") }
-        let branch = record(project, host.id).baseline?.branch
-        try await checkCheckout(at: made.parent, branch: branch, root)
-        activity[host.id] = "Bringing the commit here…"
+        try await checkCheckout(at: made.parent, branch: branch, isOwn: isOwn, root)
+        activity[host.id] = isOwn ? "Bringing commits here…" : "Bringing the commit here…"
         try await receive(made.commit, of: folder, root, over: connection)
         let commit: CommitID
-        do { commit = try await git.syncedCommits.signed(made.commit, root) } catch {
+        do { commit = isOwn ? made.commit : try await git.syncedCommits.signed(made.commit, root) } catch {
             throw GitSnapshot.Failure.refused("It couldn’t be signed. \(error.localizedDescription)")
         }
         // Copying and signing can take a while.
-        try await checkCheckout(at: made.parent, branch: branch, root)
+        try await checkCheckout(at: made.parent, branch: branch, isOwn: isOwn, root)
         try checkWanted()
-        try await git.syncedCommits.fastForward(commit, try await settle(made, as: commit, root), root)
+        try await git.syncedCommits.fastForward(commit, try await settle(made, as: commit, isOwn: isOwn, root), root)
         try? update(project, host.id) {
             $0.hostCommit?.returned = commit
             $0.hostCommit?.problem = nil
         }
         await git.branches.forget(folder, root)
         checkoutMoved?(root)
+    }
+
+    /// Bring commits an agent or a terminal made in the synced folder to the branch here, then sync again.
+    func bringCommits(root: URL, on host: ExecutionHostProfile) async throws {
+        try await ready(for: root, on: host, purpose: .bringCommits).connection.close()
     }
 
     /// Take back the commit on `host` that isn't here yet and keep every edit there. Returns its message.

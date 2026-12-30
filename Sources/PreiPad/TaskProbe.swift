@@ -208,6 +208,9 @@ enum RemoteBuildProbe {
         var hostCommit: String?
         var hostCommitProblem: String?
         var hostCommitAdded: [String]?
+        /// Commits made there without Pre that can come here, and why they didn't.
+        var hostOwnCommits: Int?
+        var bringProblem: String?
         var remoteFailure: String?
         var isCommitting: Bool
         var commitMessage: String
@@ -294,6 +297,8 @@ enum RemoteBuildProbe {
                     hostCommit: waiting?.made?.commit.value,
                     hostCommitProblem: waiting?.problem,
                     hostCommitAdded: waiting?.made?.additions?.files,
+                    hostOwnCommits: repo.flatMap { root in chosenHost.flatMap { model.hostSync?.record(root: root, host: $0.id).changes?.commits?.count } },
+                    bringProblem: model.hostSync?.bringProblem,
                     remoteFailure: model.remoteChanges.failure,
                     isCommitting: model.isCommittingRemoteChanges,
                     commitMessage: model.commitMessage,
@@ -445,13 +450,15 @@ enum RemoteBuildProbe {
                 Task { await changes.commit(status.id, sync: sync, root: root, host: host) }
             default: model.openWorktreeFile(words[2], line: 1, in: ChosenWorktree(id: status.id, branch: words[1]), on: host.id)
             }
-        case "commit_on_host", "bring_host_commit", "undo_host_commit":
+        case "commit_on_host", "bring_host_commit", "bring_commits", "undo_host_commit":
             guard let repo = model.git, let host = model.runHost, let sync = model.hostSync else { return }
             let context = model.remoteChangesContext(repo), changes = model.remoteChanges
             // The question is answered by the next command.
             Task {
                 switch words[0] {
                 case "commit_on_host": await changes.commitOnHost(context, message: words[1])
+                case "bring_commits":
+                    await changes.bringCommits(context, sync: sync, host: host)
                 case "bring_host_commit": await changes.bringHostCommit(context, sync: sync, host: host)
                 default: await changes.undoHostCommit(context, sync: sync, host: host)
                 }
@@ -462,6 +469,7 @@ enum RemoteBuildProbe {
         case "dismiss":
             model.hostSync?.worktreeNotice = nil
             model.hostSync?.worktreeProblem = nil
+            model.hostSync?.bringProblem = nil
         case "terminal": if let host = model.runHost { model.newHostTerminal(on: host, worktree: model.runWorktree) }
         case "close_terminals": for session in model.terminals.sessions { model.closeEntry(session.id, confirmed: true) }
         case "refresh": if let host = model.runHost, let root = model.git?.root { await model.hostSync?.refreshWorktrees(root: root, on: host) }

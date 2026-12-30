@@ -329,6 +329,7 @@ struct MacRunLocationMenu: View {
                 newWorktree: { window.newHostWorktree(on: $0, asksForName: $1) },
                 syncNow: { window.syncNow(on: $0, showingChanges: $1) },
                 reviewFiles: { window.reviewFilesNotSent(to: $0) },
+                bringCommits: { window.bringCommits(from: $0) },
                 addHost: { window.isAddingRunHost = true },
                 manageHosts: { window.showHostSettings() }))
         }

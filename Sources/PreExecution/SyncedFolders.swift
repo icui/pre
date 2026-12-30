@@ -14,11 +14,11 @@ import PreCore
 extension GitBaselines {
     /// A copy as it is on disk now.
     public struct FolderState: Sendable {
-        let head: CommitID?
+        public let head: CommitID?
         /// The ref HEAD names, or nil when detached.
         let ref: String?
         let index: String
-        let working: String
+        public let working: String
     }
 
     public static func folderState(at path: String, git: GitRunner) async throws -> FolderState {

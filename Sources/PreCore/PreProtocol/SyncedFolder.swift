@@ -63,10 +63,27 @@ public struct HostChanges: Codable, Equatable, Hashable, Sendable {
     public var conflicts: Int
     /// A commit or branch switch ("Now on branch fix at 1a2b3c4d5"), or nil when HEAD is as Pre left it.
     public var head: String?
+    /// Set with `head` when it moved to commits that directly follow the client's, which can then take them.
+    public var commits: Commits?
     /// Why the files can't be told apart or left alone one by one, if so.
     public var problem: String?
     /// The exact changes described here. Replacing them is refused once there are others.
     public var revision: String
+
+    /// Commits an agent or a terminal made in the synced folder.
+    public struct Commits: Codable, Equatable, Hashable, Sendable {
+        /// From the client's commit to the latest one there.
+        public let range: SyncedCommit
+        public let count: Int
+
+        public init(range: SyncedCommit, count: Int) {
+            self.range = range
+            self.count = count
+        }
+
+        /// "2 commits made there aren’t on this device yet."
+        public var summary: String { count == 1 ? "1 commit made there isn’t on this device yet." : "\(count) commits made there aren’t on this device yet." }
+    }
 
     public init(files: [HostFile], head: String? = nil, problem: String? = nil, revision: String) {
         self.files = Array(files.sorted { ($0.isConflict ? 0 : 1, $0.path) < ($1.isConflict ? 0 : 1, $1.path) }.prefix(Self.listed))
@@ -85,7 +102,7 @@ public struct HostChanges: Codable, Equatable, Hashable, Sendable {
         var parts: [String] = []
         if count > 0 { parts.append(count == 1 ? "1 file changed on the host." : "\(count) files changed on the host.") }
         if conflicts > 0 { parts.append(conflicts == 1 ? "1 also changed here." : "\(conflicts) also changed here.") }
-        if let head { parts.append(head + ".") }
+        if let commits { parts.append(commits.summary) } else if let head { parts.append(head + ".") }
         if let problem { parts.append(problem) }
         return parts.joined(separator: " ")
     }

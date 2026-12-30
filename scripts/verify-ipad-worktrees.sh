@@ -4,6 +4,7 @@
 # in it, commits there, gets the commits back as a local branch, changes its branch in a terminal, deletes
 # it and reuses its folder, merges one after a conflict and deletes it, commits with hooks active there, commits in the synced copy and brings that here, and checks that uncommitted files never leave the iPad and the synced copy still asks first.
 # `commits` as the argument checks only committing in the synced copy, and `mixed` only that with uncommitted edits here.
+# `own` checks only commits made there without Pre.
 set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 export DEVELOPER_DIR="${PRE_XCODE_DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
@@ -94,7 +95,7 @@ returned() {
 checkout() { SGIT symbolic-ref HEAD; SGIT rev-parse HEAD; SGIT status --porcelain=v1; }
 shot() { "$ROOT_DIR/scripts/capture-ipad-sim.sh" "$ROOT_DIR/build/screenshots/worktrees-$1.png" >/dev/null 2>&1 || true; }
 
-if [ "${1:-}" != commits ] && [ "${1:-}" != mixed ]; then
+if [ "${1:-}" != commits ] && [ "${1:-}" != mixed ] && [ "${1:-}" != own ]; then
 # 1. New Worktree on a host that never got this workspace, with tracked and new files uncommitted.
 printf 'cache/\n.env\n.venv/\n' > "$SAMPLE/.gitignore"
 SGIT add .gitignore; SGIT commit -qm ignores
@@ -339,7 +340,7 @@ settled() {
     until_ "$1" "not s['isCommitting'] and s.get('hostCommit') is None and s['remote'] == [] and s.get('remoteFailure') is None"
     { [ "$(here)" = "$(there)" ] && clean && SGIT fsck --strict >/dev/null 2>&1; } && echo "PASS both sides are at the same commit" || { echo "FAIL the sides differ"; SGIT status; exit 1; }
 }
-if [ "${1:-}" != mixed ]; then
+if [ "${1:-}" != mixed ] && [ "${1:-}" != own ]; then
 tell "commit_on_host first"
 settled "the commit came here"
 [ "$(SGIT log -1 --format='%s %an')" = "first Probe" ] && [ "$(SGIT show HEAD:README.md | tail -1)" = formatted ] && [ ! -e "$SAMPLE/gone.txt" ] \
@@ -412,6 +413,8 @@ else
 on "cd ~/pre-ipad-probe && git checkout -q -- . && rm image.bin"
 fi
 
+dirty() { SGIT status --porcelain | sed 's/^ *//' | tr '\n' ',' ; }
+if [ "${1:-}" != own ]; then
 # 11. The same with uncommitted edits here.
 printf '#!/bin/sh\nexit 0\n' | hook
 printf 'one\ntwo\nthree\nfour\nfive\n' > "$SAMPLE/mixed.txt"; echo here > "$SAMPLE/only-here.txt"; echo there > "$SAMPLE/only-there.txt"
@@ -425,7 +428,6 @@ on "cd ~/pre-ipad-probe && echo host >> only-there.txt && printf 'ONE\ntwo\nthre
 tell "changes_pane"; sleep 1; tell "sync"
 until_ "only the host's own changes are listed" "s['remote'] == ['mixed.txt', 'only-there.txt', 'photo.bin', 'undone.txt']"
 tell "refresh_git"; sleep 3; shot mixed-choices
-dirty() { SGIT status --porcelain | sed 's/^ *//' | tr '\n' ',' ; }
 
 BEFORE="$(here)"; SGIT add only-here.txt
 tell "commit_on_host staged"
@@ -462,3 +464,41 @@ sleep 1; shot mixed-conflict
 printf 'there\nhost\nagain\n' > "$SAMPLE/only-there.txt"; tell "bring_host_commit"
 until_ "it comes once that's settled" "not s['isCommitting'] and s.get('hostCommit') is None and s['remote'] == []"
 [ "$(here)" = "$(there)" ] && [ "$(dirty)" = "M mixed.txt,M only-here.txt," ] && echo "PASS both sides are at the same commit" || { echo "FAIL the sides differ"; dirty; exit 1; }
+SGIT add -A; SGIT commit -qm "before commits there"
+fi
+
+# 12. Commits made in the synced copy without Pre come here with Bring Commits Here.
+printf 'one\ntwo\nthree\nfour\nfive\n' > "$SAMPLE/own.txt"; echo here > "$SAMPLE/mine.txt"
+SGIT add -A; SGIT commit -qm "before own commits"
+printf 'ONE\ntwo\nthree\nfour\nfive\n' > "$SAMPLE/own.txt"; echo uncommitted >> "$SAMPLE/mine.txt"
+tell "sync"
+for _ in $(seq 40); do on "grep -q ONE ~/pre-ipad-probe/own.txt" && [ "$(there)" = "$(here)" ] && break; sleep 0.5; done
+BEFORE="$(here)"
+OWN='git -c user.name=Host -c user.email=host@pre.local -c core.hooksPath=/dev/null'
+on "cd ~/pre-ipad-probe && printf 'ONE\ntwo\nthree\nfour\nFIVE\n' > own.txt && $OWN commit -qm eighth own.txt && echo new > new.txt && git add new.txt && $OWN commit -qm ninth new.txt"
+printf 'ONE\nTWO\nthree\nfour\nfive\n' > "$SAMPLE/own.txt"
+tell "changes_pane"; sleep 1; tell "sync"
+until_ "two commits are offered" "s.get('hostOwnCommits') == 2"
+# The sync's question about replacing the host's copy.
+until_ "syncing asks before replacing them" "(s.get('review') or '').startswith('hostChanges:')"
+tell "decline"
+until_ "declining keeps them" "s.get('review') is None and s.get('hostOwnCommits') == 2 and 'paused' in (s.get('syncState') or '')"
+[ "$(here)" = "$BEFORE" ] && echo "PASS the branch waits for the button" || { echo "FAIL it moved"; exit 1; }
+sleep 1; shot own-offered
+THERE="$(there)"; tell "bring_commits"
+until_ "they came here" "not s['isCommitting'] and s.get('hostOwnCommits') is None and s.get('bringProblem') is None and 'updated' in (s.get('syncState') or '')"
+[ "$(here)" = "$THERE" ] && [ "$(there)" = "$THERE" ] && [ "$(SGIT log -1 --format='%s %an')" = "ninth Host" ] && SGIT fsck --strict >/dev/null 2>&1 \
+    && echo "PASS both sides are at the commits as they were made" || { echo "FAIL the sides differ"; exit 1; }
+[ "$(dirty)" = "M mine.txt,M own.txt," ] && [ "$(tr '\n' , < "$SAMPLE/own.txt")" = "ONE,TWO,three,four,FIVE," ] && echo "PASS the edits here stay uncommitted, merged" || { echo "FAIL the files here"; dirty; exit 1; }
+check "and syncing went on" "grep -q TWO ~/pre-ipad-probe/own.txt && grep -q uncommitted ~/pre-ipad-probe/mine.txt"
+
+on "cd ~/pre-ipad-probe && echo theirs > new.txt && $OWN commit -qm tenth new.txt"
+echo mine > "$SAMPLE/new.txt"; WANT="$(dirty)"
+tell "bring_commits"
+until_ "a conflicting edit here stops the next one" "'new.txt changed here' in (s.get('bringProblem') or '') and not s['isCommitting']"
+[ "$(here)" = "$THERE" ] && [ "$(dirty)" = "$WANT" ] && [ "$(cat "$SAMPLE/new.txt")" = mine ] && echo "PASS nothing here changed" || { echo "FAIL it changed"; exit 1; }
+sleep 1; shot own-conflict
+SGIT add new.txt; SGIT commit -qm Mine new.txt; BEFORE="$(here)"
+tell "dismiss"; sleep 2; tell "bring_commits"
+until_ "diverged commits are refused" "'directly follow' in (s.get('bringProblem') or '') and not s['isCommitting'] and s.get('hostOwnCommits') is None"
+[ "$(here)" = "$BEFORE" ] && check "both sides stay as they are" "test \$(git -C ~/pre-ipad-probe log -1 --format=%s) = tenth"

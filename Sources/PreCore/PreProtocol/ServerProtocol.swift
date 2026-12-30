@@ -11,7 +11,7 @@ import Foundation
 /// Raise `version` with every other change to the wire or its meaning, optional fields included:
 /// a client works through a busy owner from another release when the versions match.
 public enum ServerProtocol {
-    public static let version = 42
+    public static let version = 43
     public static let serverVersion = "0.5.0-dev"
     /// Largest `upload` chunk, so every line stays under the owner's 4 MB limit.
     public static let maxChunk = 1024 * 1024
@@ -110,7 +110,9 @@ public struct ServerRequest: Codable, Equatable, Sendable {
         /// afterwards writing only files that differ, also while shells and tasks use it. Ignored
         /// files stay. Files changed on the host are kept and reported, unless `replacing` names
         /// exactly those versions. Nothing is written after a commit or branch switch there, or
-        /// when HEAD or `branch` (the client's) changed while a file differs on both sides. Refused
+        /// when HEAD or `branch` (the client's) changed while a file differs on both sides. Commits made there
+        /// that follow the client's are named in `HostChanges.commits`, and once the client's history has
+        /// them they count as synced. Refused
         /// with `folderHeld` while a chat turn that may edit runs there.
         case syncFolder(host: Identity<ExecutionHost>, snapshot: CommitID, branch: String?, replacing: HostReplacement)
         /// Move the workspace's synced folder to `folder` on the same disk, with everything in it.
@@ -146,7 +148,7 @@ public struct ServerRequest: Codable, Equatable, Sendable {
         case cancelCommit(worktree: String)
         /// Keep a commit hooks added files to, or undo it and keep every edit. Refused once `commit` isn't the last one.
         case settleHookAdditions(worktree: String, commit: CommitID, undoing: Bool)
-        /// Bundle `commit`, on the branch the worktree was made with or made in the synced folder, and its history as
+        /// Bundle `commit`, on the branch the worktree was made with or made in the synced folder (by Pre or not), and its history as
         /// `refs/pre/commits/<commit>`, without what the client has in `haves`. Refused once another branch or none
         /// is checked out there. `readClone` then returns it in pieces (reply `ok`).
         case exportCommits(worktree: String, commit: CommitID, haves: [CommitID])

@@ -114,12 +114,14 @@ Changes made on the host never come back by themselves, and Pre never writes ove
 
 - **Changed only on the host**: the file stays as it is there, staged or not, while your other files sync. The location button’s menu shows how many the last sync found, as **Retrieve 3 Changed Files…**.
 - **Changed here and on the host**: neither version is replaced. A terminal says so when it opens. A task asks first: run with the host's versions, or select files to replace. If you commit or switch branches here before you settle it, the whole folder waits.
-- **A commit, branch switch or unfinished merge made on the host**, such as in a terminal: nothing syncs until you replace the host's copy.
+- **Commits made on the host** by an agent or in a terminal: nothing syncs until you choose **Bring Commits Here** in **Changes** or the location button’s menu. It's offered when they directly follow your latest commit (see [Bring commits made on the host](05-git.md#bring-commits-made-on-the-host)).
+- **Diverged commits, a branch switch or an unfinished merge on the host**: nothing syncs until you settle it there or replace the host's copy.
 - **A commit you made from Changes**: nothing syncs until it's on this device or you undo it. That usually takes a moment.
 
 To settle them:
 
 - **Commit** (or **Commit Host Changes**) in **Changes** commits them there and brings the commit here (see [Commit on the host](05-git.md#commit-on-the-host)).
+- **Bring Commits Here** moves your branch to commits already made there, without replacing anything on the host.
 - **Apply Locally** under **Remote** in **Changes** merges one file or all of them into your local files (see [Apply locally and move to a host](05-git.md#apply-locally-and-move-to-a-host)).
 - **Retrieve Changes…** brings the host's versions here (see [Retrieve Changes](05-git.md#retrieve-changes)). Those files then count as synced. Under **Settings → Hosts → Remote Changes**, **Prefetch Remote Changes** (enabled by default, up to 300 files and 16 MB) keeps changed text files ready in memory once remote work settles so diffs and drafted commit messages are ready without modifying your local folder.
 - **Replace with Local…** in the Retrieve Changes sheet lists the files changed on the host. **Replace with Local** there discards the host's version of the selected files. A file that isn't on this device is deleted there.

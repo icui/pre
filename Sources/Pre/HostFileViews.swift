@@ -5,6 +5,12 @@ import PreWorkspaceUI
 import SwiftUI
 
 extension WorkspaceWindowModel {
+    /// Bring Commits Here in the location button's menu.
+    func bringCommits(from host: ExecutionHostProfile) {
+        guard let git else { return }
+        Task { await remoteChangesState.bringCommits(remoteChangesContext(git), sync: hostSync, host: host) }
+    }
+
     func remoteChangesContext(_ repo: GitWorkspace) -> RemoteChangesContext {
         RemoteChangesContext(
             root: repo.root, chosenHost: runDestinationPreference.host.hostID, localRevision: gitRevision,

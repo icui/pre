@@ -475,8 +475,9 @@ extension ManagedWorktrees {
         guard record.branch != nil, try await !hasUnmerged(record) else {
             let tree = try await GitBaselines.workingTree(at: record.path, head: head, untracked: .all, git: git)
             var list = try await GitBaselines.changeList(from: base, to: tree, in: checkout, git: git)
-            if record.branch == nil, let head {
-                let edited = Set(try await GitBaselines.changedPaths(from: head.value, to: base, in: checkout, git: git))
+            // From the client's commit: HEAD may have commits of the host's own.
+            if record.branch == nil, let last = record.sync?.commit?.commit ?? record.baseline.head {
+                let edited = Set(try await GitBaselines.changedPaths(from: last.value, to: base, in: checkout, git: git))
                 for index in list.entries.indices { list.entries[index].includesClientEdits = edited.contains(list.entries[index].path) }
             }
             return list

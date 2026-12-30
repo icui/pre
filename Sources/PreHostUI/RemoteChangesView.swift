@@ -224,7 +224,7 @@ public final class RemoteChangesState: ObservableObject {
         return hosts.first { $0.id == chosenHost } ?? hosts[0]
     }
 
-    private struct Target {
+    struct Target {
         let sync: HostSync
         let root: URL
         let host: ExecutionHostProfile
@@ -295,7 +295,7 @@ public final class RemoteChangesState: ObservableObject {
     }
 
     var activeProfile: ExecutionHostProfile? { target?.host }
-    private var target: Target?
+    private(set) var target: Target?
     private var folder: ManagedWorktreeStatus?
     private var files: [String: WorktreeChanges.File] = [:]
     /// Reasons found only by reading a file.
@@ -882,6 +882,16 @@ public final class RemoteChangesState: ObservableObject {
         }
     }
 
+    /// Bring commits an agent or a terminal made on `host` to the branch here.
+    public func bringCommits(_ context: RemoteChangesContext, sync: HostSync, host: ExecutionHostProfile) async {
+        await changeHostCommit(context, sync, host, "Bringing commits here…") {
+            // Also chosen from the location button's menu, without Changes open.
+            do { try await sync.bringCommits(root: context.root, on: host) } catch {
+                if !(error is CancellationError) { sync.bringProblem = error.localizedDescription }
+            }
+        }
+    }
+
     /// Take the commit back on `host`. Its files stay changed there, and its message comes back.
     public func undoHostCommit(_ context: RemoteChangesContext, sync: HostSync, host: ExecutionHostProfile) async {
         await changeHostCommit(context, sync, host, "Undoing the commit…") {
@@ -920,7 +930,8 @@ public final class RemoteChangesState: ObservableObject {
     private func finish(_ context: RemoteChangesContext, _ sync: HostSync, root: URL, host: ExecutionHostProfile, failure: String?) async {
         isApplying = false
         activity = nil
-        let shown = next ?? (sync, root, host, context.drafts)
+        // Commits can come from another host than the one shown.
+        let shown = next ?? (target.map { $0.root == root ? ($0.sync, root, $0.host, context.drafts) : nil } ?? nil) ?? (sync, root, host, context.drafts)
         next = nil
         await refresh(shown.sync, root: shown.root, host: shown.host, drafts: shown.drafts, force: true,
                       prefetchPolicy: context.prefetchPolicy, isHostBusy: context.isHostBusy,
@@ -1149,9 +1160,19 @@ public struct RemoteChangesSection: View {
                     .listRowBackground(Color.clear)
             }
             if let head = record.changes?.head {
-                Label("Syncing is paused. \(head)", systemImage: "pause.circle")
+                Label("Syncing is paused. \(record.changes?.commits?.summary ?? head)", systemImage: "pause.circle")
                     .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
                     .listRowBackground(Color.clear)
+                if record.changes?.commits != nil {
+                    Button("Bring Commits Here") { Task { await state.bringCommits(context, sync: sync, host: host) } }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .disabled(state.isApplying || sync.activity[host.id] != nil)
+                        .help("Add the commits made on \(host.name) to your branch here, then go on syncing")
+                        .accessibilityIdentifier("PreBringHostCommits")
+                        .listRowBackground(Color.clear)
+                }
             }
             if let commit = sync.hostCommit(root: context.root, host: host.id), let made = commit.made { waiting(commit, made) }
             if let output = state.commitOutput { CommitOutput(text: output).listRowBackground(Color.clear) }
