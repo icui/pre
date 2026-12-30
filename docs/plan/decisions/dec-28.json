@@ -7,7 +7,7 @@
   "stepIDs" : [
 
   ],
-  "title" : "Commit where the edits are, with that machine's active hooks",
-  "updatedAt" : "2026-12-30T02:58:53.031Z",
-  "updatedBy" : "agent:claude"
+  "title" : "Commit only approved changes where the edits are, using that machine’s active hooks",
+  "updatedAt" : "2026-12-30T03:45:21.619Z",
+  "updatedBy" : "agent:codex"
 }

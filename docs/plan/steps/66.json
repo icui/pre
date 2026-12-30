@@ -4,15 +4,15 @@
   "blockerStepIDs" : [
 
   ],
-  "completionCheck" : "In a host worktree with a hook set through core.hooksPath, Commit from Mac and iPad runs it. A failing hook shows its output and leaves the message, files and staged state as they were. Skip Hooks commits without the checking hooks. A hook that hangs can be canceled. A repository without active hooks commits as before.",
+  "completionCheck" : "In a host worktree with a hook set through core.hooksPath, Commit from Mac and iPad runs it. A hook edits and stages a file, then fails. No commit is made. Its output and updated staging are visible, the edit survives and the message is ready for retry. Skip Hooks commits without the checking hooks. A hook that hangs can be canceled. A repository without active hooks commits as before.",
   "id" : "66",
-  "instruction" : "Make Commit in a host worktree's section run the hooks active in that checkout, with the host account's environment and tools.\n\n- Keep today's checks: reviewed revision, branch, conflicts and staged-only files.\n- Run the commit so that pre-commit, prepare-commit-msg, commit-msg and post-commit behave as with git commit, using this device's name and email. Never wait for an editor or a prompt, and allow canceling a hook that hangs.\n- If a hook refuses, show its output and keep the message, files and staged state.\n- Add Skip Hooks with the same meaning as for local commits.\n- If a hook changes files, refresh the list and show what's left uncommitted.\n- Pre never activates hooks. Its other Git commands on the host keep them off.\n\nKeep the commit operation usable for the synced folder in step 63. Do it on Mac and iPad and update docs/help/05-git.md.",
+  "instruction" : "Make Commit in a host worktree's section run the hooks active in that checkout, with the host account's environment and tools.\n\n- Keep today's checks: reviewed revision, branch, conflicts and staged-only files.\n- Run the commit so that pre-commit, prepare-commit-msg, commit-msg and post-commit behave as with git commit, using this device's name and email. Never wait for an editor or a prompt, and allow canceling a hook that hangs.\n- If a hook rejects the commit, show its output and keep the commit message. Preserve the hook’s edits and refresh both working and staged changes for review before retrying.\n- Add Skip Hooks with the same meaning as for local commits.\n- If a hook changes files, refresh the list and show what's left uncommitted.\n- Pre never activates hooks. Its other Git commands on the host keep them off.\n\nKeep the commit operation usable for the synced folder in step 63. Do it on Mac and iPad and update docs/help/05-git.md.",
   "notes" : "",
   "order" : 89.25,
   "priority" : "normal",
   "schemaVersion" : 1,
   "status" : "todo",
   "title" : "Run active host hooks for host worktree commits",
-  "updatedAt" : "2026-12-30T02:58:53.335Z",
-  "updatedBy" : "agent:claude"
+  "updatedAt" : "2026-12-30T03:45:21.701Z",
+  "updatedBy" : "agent:codex"
 }
