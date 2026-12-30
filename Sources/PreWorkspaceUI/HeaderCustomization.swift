@@ -1,19 +1,21 @@
 import EditorCore
 import SwiftUI
 
-/// What a Customize sheet changes: the title bar, or the headers of one kind of entry.
+/// What a Customize sheet changes: the title bar, the headers of one kind of entry, or empty panes.
 public enum HeaderCustomization: Identifiable, Hashable {
     case toolbar
     case paneHeader(SmartEntry.Kind?, isPopup: Bool)
+    case emptyPane
 
     public var id: Self { self }
 
     public static let toolbarTitle = "Customize Toolbar"
     public static let paneHeaderTitle = "Customize Header"
+    public static let emptyPaneTitle = "Customize Empty Pane"
     public static let symbolName = "slider.horizontal.3"
 }
 
-/// Customize Toolbar and Customize Header: a switch for each control, and dragging to reorder.
+/// The Customize sheets: a switch for each item, and dragging to reorder.
 /// Changes apply at once.
 public struct HeaderCustomizationSheet: View {
     let customization: HeaderCustomization
@@ -21,6 +23,7 @@ public struct HeaderCustomizationSheet: View {
     /// Writes a global setting; nil resets it.
     let set: (String, SettingValue?) -> Void
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.iconPack) private var iconPack
 
     public init(_ customization: HeaderCustomization, settings: ResolvedSettings, set: @escaping (String, SettingValue?) -> Void) {
         self.customization = customization
@@ -61,7 +64,11 @@ public struct HeaderCustomizationSheet: View {
     }
 
     private var title: String {
-        customization == .toolbar ? HeaderCustomization.toolbarTitle : HeaderCustomization.paneHeaderTitle
+        switch customization {
+        case .toolbar: HeaderCustomization.toolbarTitle
+        case .paneHeader: HeaderCustomization.paneHeaderTitle
+        case .emptyPane: HeaderCustomization.emptyPaneTitle
+        }
     }
 
     private var form: some View {
@@ -92,6 +99,28 @@ public struct HeaderCustomizationSheet: View {
                         + "Applies to every pane and popup with the same controls. A control appears only when it has something to show.")
                 }
                 .listRowBackground(PaneColors.cardBackground)
+            case .emptyPane:
+                Section {
+                    rows(settings.headerOrder(EmptyPaneShortcut.self).filter(EmptyPaneShortcut.available.contains))
+                } header: {
+                    Text("Shortcuts")
+                } footer: {
+                    footer("Drag to reorder. Pinned folders follow the shortcuts.")
+                }
+                .listRowBackground(PaneColors.cardBackground)
+                Section {
+                    Picker("Columns", selection: Binding(
+                        get: { columns },
+                        set: { set(Self.columnsKey, $0 == EmptyPaneShortcut.defaultColumns ? nil : .int($0)) }
+                    )) {
+                        ForEach(Array(EmptyPaneShortcut.columnRange), id: \.self) { Text("\($0)").tag($0) }
+                    }
+                    .pickerStyle(.menu)
+                    .accessibilityIdentifier("PreCustomize-columns")
+                } footer: {
+                    footer("Narrow panes use fewer columns. Applies to every empty pane and New Popup.")
+                }
+                .listRowBackground(PaneColors.cardBackground)
             }
         }
     }
@@ -101,6 +130,15 @@ public struct HeaderCustomizationSheet: View {
             .font(.caption)
             .foregroundStyle(.paneSecondary)
     }
+
+    #if os(macOS)
+    private static let iconSize: CGFloat = 13
+    #else
+    private static let iconSize: CGFloat = 17
+    #endif
+    private static let columnsKey = SettingKey<Int>.emptyPaneShortcutColumns.rawValue
+
+    private var columns: Int { EmptyPaneShortcut.clampedColumns(settings.int(for: .emptyPaneShortcutColumns)) }
 
     // MARK: Rows
 
@@ -186,11 +224,11 @@ public struct HeaderCustomizationSheet: View {
     }
 
     @ViewBuilder private func label<Item: HeaderItem & HeaderItemSymbol>(_ item: Item) -> some View {
-        Image(systemName: item.symbolName)
+        IconGlyphView(glyph: item.glyph(in: iconPack), size: Self.iconSize)
             .foregroundStyle(.paneSecondary)
             .frame(width: 22)
         Text(item.title).lineLimit(1)
-        if let condition = (item as? TitlebarItem)?.condition {
+        if let condition = item.condition {
             Text(condition)
                 .font(.caption)
                 .foregroundStyle(.paneSecondary)
@@ -235,9 +273,20 @@ public struct HeaderCustomizationSheet: View {
             switch customization {
             case .toolbar: restore(TitlebarItem.defaultOrder)
             case .paneHeader: restore(paneItems)
+            case .emptyPane:
+                restore(EmptyPaneShortcut.available)
+                set(Self.columnsKey, nil)
             }
         }
-        .disabled(customization == .toolbar ? isDefault(TitlebarItem.defaultOrder) : isDefault(paneItems))
+        .disabled(isDefault)
+    }
+
+    private var isDefault: Bool {
+        switch customization {
+        case .toolbar: isDefault(TitlebarItem.defaultOrder)
+        case .paneHeader: isDefault(paneItems)
+        case .emptyPane: isDefault(EmptyPaneShortcut.available) && columns == EmptyPaneShortcut.defaultColumns
+        }
     }
 
     /// The controls this sheet lists, in their default order.
@@ -264,16 +313,21 @@ public struct HeaderCustomizationSheet: View {
         switch customization {
         case .toolbar: 688
         case .paneHeader: 210 + CGFloat(paneItems.count) * SortableRowMetrics.height
+        case .emptyPane: 288 + CGFloat(EmptyPaneShortcut.available.count) * SortableRowMetrics.height
         }
     }
     #endif
 }
 
 private protocol HeaderItemSymbol {
-    var symbolName: String { get }
+    func glyph(in iconPack: any IconPack) -> IconGlyph
 }
 
+extension EmptyPaneShortcut: HeaderItemSymbol {}
+
 extension TitlebarItem: HeaderItemSymbol {
+    func glyph(in _: any IconPack) -> IconGlyph { .sfSymbol(symbolName) }
+
     var symbolName: String {
         switch self {
         case .sidebarToggle: "sidebar.leading"
@@ -296,6 +350,8 @@ extension TitlebarItem: HeaderItemSymbol {
 }
 
 extension PaneHeaderItem: HeaderItemSymbol {
+    func glyph(in _: any IconPack) -> IconGlyph { .sfSymbol(symbolName) }
+
     var symbolName: String {
         switch self {
         case .backForward: "chevron.left"

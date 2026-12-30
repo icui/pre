@@ -192,7 +192,7 @@ final class WorkspaceWindowModel: ObservableObject {
     /// Keeps this workspace's synced folders on hosts up to date.
     let hostSync = HostSync(hosts: ExecutionHostsModel.shared, git: .system, folder: AppSupport.folder())
     @Published var terminalOptions: TerminalOptionsModel?
-    /// The open Customize Toolbar or Customize Header sheet.
+    /// The open Customize sheet.
     @Published var headerCustomization: HeaderCustomization?
     var directWorktrees: [URL: Worktree] = [:]
     var taskControllers: [SmartEntry.ID: TerminalController] = [:]
@@ -1760,9 +1760,9 @@ final class WorkspaceWindowModel: ObservableObject {
         open(entry, asPopup: false, provisional: false)
     }
 
-    /// The empty pane's quick-create buttons chosen in Settings, minus those this window can't run.
+    /// The empty pane's shortcut tiles chosen in Customize Empty Pane, minus those this window can't run.
     var emptyPaneShortcuts: [EmptyPaneShortcut] {
-        EmptyPaneShortcut.resolved(settings.stringArray(for: .emptyPaneShortcuts)).filter(canRunEmptyPaneShortcut)
+        settings.emptyPaneShortcuts.filter(canRunEmptyPaneShortcut)
     }
 
     func canRunEmptyPaneShortcut(_ shortcut: EmptyPaneShortcut) -> Bool {
@@ -1774,21 +1774,9 @@ final class WorkspaceWindowModel: ObservableObject {
         }
     }
 
-    /// Turns an empty pane shortcut on or off in the global settings.
-    func toggleEmptyPaneShortcut(_ shortcut: EmptyPaneShortcut) {
-        let current = EmptyPaneShortcut.resolved(settings.stringArray(for: .emptyPaneShortcuts))
-        let updated = EmptyPaneShortcut.toggled(shortcut, in: current)
-        SettingsManager.shared.setGlobal(.array(updated.map(SettingValue.string)), forKey: SettingKey.emptyPaneShortcuts.rawValue)
-    }
-
     /// Maximum number of icon tile columns shown in an empty pane.
     var emptyPaneShortcutColumns: Int {
         EmptyPaneShortcut.clampedColumns(settings.int(for: .emptyPaneShortcutColumns))
-    }
-
-    func setEmptyPaneShortcutColumns(_ columns: Int) {
-        let clamped = EmptyPaneShortcut.clampedColumns(columns)
-        SettingsManager.shared.setGlobal(.int(clamped), forKey: SettingKey.emptyPaneShortcutColumns.rawValue)
     }
 
     /// Workspace folders pinned as shortcut tiles in an empty pane.

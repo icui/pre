@@ -1,8 +1,10 @@
 import Foundation
 
-/// A control that Customize Toolbar or Customize Header can show, hide and move.
+/// A control or tile that a Customize sheet can show, hide and move.
 public protocol HeaderItem: RawRepresentable<String>, CaseIterable, Hashable, Sendable {
     var title: String { get }
+    /// When a turned-on item appears, if not always.
+    var condition: String? { get }
     static var defaultOrder: [Self] { get }
     static var defaultHidden: [Self] { get }
     static var orderKey: SettingKey<[String]> { get }
@@ -188,6 +190,10 @@ public enum PaneHeaderItem: String, HeaderItem {
         }
         return items.filter { !unavailable.contains($0) }
     }
+}
+
+public extension HeaderItem {
+    var condition: String? { nil }
 }
 
 /// The saved order and visibility of header items. Items missing from the saved order take their

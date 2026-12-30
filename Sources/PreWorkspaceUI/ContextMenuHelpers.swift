@@ -386,7 +386,7 @@ public enum ContextMenuItem {
         onResetSplits: @escaping @MainActor () -> Void,
         canRemove: Bool,
         onRemove: @escaping @MainActor () -> Void,
-        shortcuts: ContextMenuItem
+        customize: ContextMenuItem
     ) -> [ContextMenuItem] {
         var items: [ContextMenuItem] = []
         if let restoreTitle {
@@ -400,7 +400,7 @@ public enum ContextMenuItem {
         items.append(.divider)
         items.append(.button("Reset Split Sizes", systemImage: "equal.square", disabled: !canResetSplits, action: onResetSplits))
         items.append(.divider)
-        items.append(shortcuts)
+        items.append(customize)
         if canRemove {
             items.append(.divider)
             items.append(.button("Remove Empty Pane", systemImage: "xmark.rectangle", role: .destructive, action: onRemove))

@@ -505,14 +505,7 @@ private struct IPadCardContent: View {
                           active: model.blankSlotActiveEntries(), columns: model.emptyPaneShortcutColumns,
                           run: { model.runEmptyPaneShortcut($0, pane: nil) },
                           open: { model.openFromView($0) }, unpin: model.toggleEmptyPanePinnedFolder,
-                          close: model.closePopup) {
-                EmptyPaneShortcutsMenu(
-                    available: IPadModel.emptyPaneShortcutChoices, chosen: model.chosenEmptyPaneShortcuts,
-                    columns: model.emptyPaneShortcutColumns,
-                    onToggle: { model.toggleEmptyPaneShortcut($0) },
-                    onSetColumns: { model.setEmptyPaneShortcutColumns($0) }
-                )
-            }
+                          customize: { model.headerCustomization = .emptyPane }, close: model.closePopup)
         } else {
             standardCard
         }
@@ -1206,14 +1199,10 @@ private struct BlankPane: View {
     let pane: MainAreaLayout.PaneID?
     var isFocused: Bool = false
 
-    private func shortcutItem() -> ContextMenuItem {
-        .emptyPaneShortcuts(
-            available: IPadModel.emptyPaneShortcutChoices,
-            chosen: model.chosenEmptyPaneShortcuts,
-            columns: model.emptyPaneShortcutColumns,
-            onToggle: { model.toggleEmptyPaneShortcut($0) },
-            onSetColumns: { model.setEmptyPaneShortcutColumns($0) }
-        )
+    private func customizeItem() -> ContextMenuItem {
+        .button(HeaderCustomization.emptyPaneTitle + "…", systemImage: HeaderCustomization.symbolName) {
+            model.headerCustomization = .emptyPane
+        }
     }
 
     /// The ⋯ menu: the context menu without Restore, which has its own button beside it.
@@ -1229,13 +1218,9 @@ private struct BlankPane: View {
                 onRemove: { model.requestClose(pane, collapseSlot: true) }
             ) {
                 Divider()
-                EmptyPaneShortcutsMenu(
-                    available: IPadModel.emptyPaneShortcutChoices,
-                    chosen: model.chosenEmptyPaneShortcuts,
-                    columns: model.emptyPaneShortcutColumns,
-                    onToggle: { model.toggleEmptyPaneShortcut($0) },
-                    onSetColumns: { model.setEmptyPaneShortcutColumns($0) }
-                )
+                Button(HeaderCustomization.emptyPaneTitle + "…", systemImage: HeaderCustomization.symbolName) {
+                    model.headerCustomization = .emptyPane
+                }
             }
         } label: {
             Label("Layout Options", systemImage: "ellipsis")
@@ -1386,10 +1371,10 @@ private struct BlankPane: View {
                     onResetSplits: { model.perform(.resetSplitSizes) },
                     canRemove: canRemove,
                     onRemove: { model.requestClose(pane, collapseSlot: true) },
-                    shortcuts: shortcutItem()
+                    customize: customizeItem()
                 )
             } else {
-                shortcutItem()
+                customizeItem()
             }
         }
         .accessibilityElement(children: .contain)

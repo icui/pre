@@ -1,8 +1,8 @@
 import Foundation
 
-/// A button in the quick-create row of an empty pane slot, chosen under
-/// Settings › General › Empty Pane or the empty pane's ⋯ menu.
-public enum EmptyPaneShortcut: String, CaseIterable, Hashable, Sendable {
+/// A shortcut tile in an empty pane. Customize Empty Pane, in the pane's ⋯ and context menus, shows,
+/// hides and moves it.
+public enum EmptyPaneShortcut: String, HeaderItem {
     case newFile
     case newChat
     case newClaudeChat
@@ -16,25 +16,26 @@ public enum EmptyPaneShortcut: String, CaseIterable, Hashable, Sendable {
     case find
     case history
 
-    public static let defaults: [EmptyPaneShortcut] = [.newFile, .newChat, .newTerminal]
+    public static let orderKey = SettingKey<[String]>.emptyPaneShortcutOrder
+    public static let hiddenKey = SettingKey<[String]>.emptyPaneHiddenShortcuts
+    public static let defaultOrder: [EmptyPaneShortcut] = allCases
+    public static let defaultHidden: [EmptyPaneShortcut] = allCases.filter {
+        ![.newFile, .newChat, .newTerminal].contains($0)
+    }
+
+    /// The shortcuts this app offers, in the default order. The iPad has no Worktrees view, and its
+    /// Home is only for empty windows.
+    #if os(iOS)
+    public static let available: [EmptyPaneShortcut] = defaultOrder.filter { $0 != .worktrees && $0 != .home }
+    #else
+    public static let available: [EmptyPaneShortcut] = defaultOrder
+    #endif
+
     public static let defaultColumns: Int = 4
     public static let columnRange: ClosedRange<Int> = 2...6
 
     public static func clampedColumns(_ value: Int) -> Int {
         min(max(value, columnRange.lowerBound), columnRange.upperBound)
-    }
-
-    /// Known shortcuts from the setting, in the canonical order, without duplicates.
-    public static func resolved(_ names: [String]) -> [EmptyPaneShortcut] {
-        let chosen = Set(names.compactMap(Self.init(rawValue:)))
-        return allCases.filter(chosen.contains)
-    }
-
-    /// The setting value after turning `shortcut` on or off.
-    public static func toggled(_ shortcut: EmptyPaneShortcut, in current: [EmptyPaneShortcut]) -> [String] {
-        var chosen = Set(current)
-        if !chosen.insert(shortcut).inserted { chosen.remove(shortcut) }
-        return allCases.filter(chosen.contains).map(\.rawValue)
     }
 
     public var title: String {
@@ -51,6 +52,14 @@ public enum EmptyPaneShortcut: String, CaseIterable, Hashable, Sendable {
         case .home: "Home"
         case .find: "Find in Files"
         case .history: "History"
+        }
+    }
+
+    /// When a turned-on shortcut appears, if not always.
+    public var condition: String? {
+        switch self {
+        case .changes, .worktrees: "In Git projects"
+        default: nil
         }
     }
 
@@ -81,6 +90,13 @@ public enum EmptyPaneShortcut: String, CaseIterable, Hashable, Sendable {
         case .newFile, .home, .find: false
         default: true
         }
+    }
+}
+
+public extension ResolvedSettings {
+    /// The empty pane shortcuts turned on, in the chosen order.
+    var emptyPaneShortcuts: [EmptyPaneShortcut] {
+        headerOrder(EmptyPaneShortcut.self).filter { EmptyPaneShortcut.available.contains($0) && shows($0) }
     }
 }
 

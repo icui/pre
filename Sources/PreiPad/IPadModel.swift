@@ -213,7 +213,7 @@ final class IPadModel: ObservableObject {
     // MARK: Host terminals (implemented in IPadTerminals.swift)
     @Published var terminals = TerminalSessions()
     @Published var terminalOptions: TerminalOptionsModel?
-    /// The open Customize Toolbar or Customize Header sheet.
+    /// The open Customize sheet.
     @Published var headerCustomization: HeaderCustomization?
     @Published var terminalAlert: IPadTerminalAlert?
     /// Made when first shown.
@@ -406,19 +406,12 @@ final class IPadModel: ObservableObject {
 
     // MARK: Empty pane shortcuts
 
-    /// Shortcuts the iPad can offer; it has no Worktrees view, and Home is only for empty windows.
-    static let emptyPaneShortcutChoices = EmptyPaneShortcut.allCases.filter { $0 != .worktrees && $0 != .home }
-
     /// The project's pinned folders from its `.pre/settings.json`, shared with the Mac.
     @Published private var emptyPanePins: [String] = []
 
-    var chosenEmptyPaneShortcuts: [EmptyPaneShortcut] {
-        EmptyPaneShortcut.resolved(settings.stringArray(for: .emptyPaneShortcuts))
-    }
-
     /// The chosen shortcuts, minus those this project can't run.
     var emptyPaneShortcuts: [EmptyPaneShortcut] {
-        chosenEmptyPaneShortcuts.filter { shortcut in
+        settings.emptyPaneShortcuts.filter { shortcut in
             switch shortcut {
             case .changes: workspace != nil && (git != nil || gitRepositoryError != nil)
             case .history: workspace != nil
@@ -428,19 +421,10 @@ final class IPadModel: ObservableObject {
         }
     }
 
-    func toggleEmptyPaneShortcut(_ shortcut: EmptyPaneShortcut) {
-        set(SettingKey<[String]>.emptyPaneShortcuts.rawValue,
-            to: .array(EmptyPaneShortcut.toggled(shortcut, in: chosenEmptyPaneShortcuts).map(SettingValue.string)))
-    }
-
     func showsPaneHeaderItem(_ item: PaneHeaderItem) -> Bool { settings.shows(item) }
 
     var emptyPaneShortcutColumns: Int {
         EmptyPaneShortcut.clampedColumns(settings.int(for: .emptyPaneShortcutColumns))
-    }
-
-    func setEmptyPaneShortcutColumns(_ columns: Int) {
-        set(SettingKey<Int>.emptyPaneShortcutColumns.rawValue, to: .int(EmptyPaneShortcut.clampedColumns(columns)))
     }
 
     func runEmptyPaneShortcut(_ shortcut: EmptyPaneShortcut, pane: MainAreaLayout.PaneID?) {

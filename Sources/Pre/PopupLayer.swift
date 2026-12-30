@@ -132,14 +132,7 @@ struct EntryCardContent: View {
                           active: window.blankSlotActiveEntries(), columns: window.emptyPaneShortcutColumns,
                           run: { window.runBlankSlotAction($0, pane: nil) },
                           open: { window.openFromView($0) }, unpin: window.toggleEmptyPanePinnedFolder,
-                          close: close) {
-                EmptyPaneShortcutsMenu(
-                    chosen: EmptyPaneShortcut.resolved(window.settings.stringArray(for: .emptyPaneShortcuts)),
-                    columns: window.emptyPaneShortcutColumns,
-                    onToggle: { window.toggleEmptyPaneShortcut($0) },
-                    onSetColumns: { window.setEmptyPaneShortcutColumns($0) }
-                )
-            }
+                          customize: { window.headerCustomization = .emptyPane }, close: close)
         } else {
             standardCard
         }
