@@ -53,52 +53,33 @@ public protocol GitChangesModel: ObservableObject {
     func showChanges(_ diff: SmartEntry, of change: GitChange?, group: String)
 }
 
-/// What Working Changes and its commit box read from a host's synced copy when one exists.
+public extension GitChangesModel {
+    /// Amend… on the latest commit: shows the commit box with its message, also with nothing to commit.
+    func amendLastCommit() {
+        UserDefaults.standard.set(ChangesListKind.working.rawValue, forKey: ChangesLayoutKeys.list)
+        setAmend(true)
+    }
+}
+
+/// What the groups of files here read from a host's synced copy when one exists.
 public struct GitRemoteChangesInfo {
     public let hostName: String
-    /// Files changed on the host.
-    public let fileCount: Int
-    /// True when the host has more changed files than it lists.
-    public let isTruncated: Bool
-    /// The files a commit there takes in, or the first ones when truncated.
-    public let files: [String]
-    /// What's being done with remote changes now ("Moving 1 file to nuc…").
-    public let activity: String?
-    public var isBusy: Bool { activity != nil }
-    /// Stops a commit being made on the host, while there is one.
-    public let cancel: (() -> Void)?
-    /// The host list is still loading or could not be verified.
-    public let isUnverified: Bool
-    /// Non-nil when remote changes are eligible for an auto-generated commit message.
-    public let suggestionKey: RemoteCommitSuggestionKey?
-    /// Commit them on the host and bring the commit here, optionally pushing afterward.
-    public let commit: (String, Bool) -> Void
-    /// Open Retrieve Changes… for manual file selection, secrets, or replacing with local.
-    public let openRetrieve: () -> Void
+    /// A commit, move or apply there is running, which writes the files or index here.
+    public let isBusy: Bool
     /// Leave these edits only on the host, taking them out of the files here.
     public let moveToHost: ([GitChange]) -> Void
 
-    public init(hostName: String, fileCount: Int, isTruncated: Bool, files: [String], activity: String?, cancel: (() -> Void)? = nil, isUnverified: Bool,
-                suggestionKey: RemoteCommitSuggestionKey? = nil,
-                commit: @escaping (String, Bool) -> Void, openRetrieve: @escaping () -> Void,
-                moveToHost: @escaping ([GitChange]) -> Void) {
+    public init(hostName: String, isBusy: Bool, moveToHost: @escaping ([GitChange]) -> Void) {
         self.hostName = hostName
-        self.fileCount = fileCount
-        self.isTruncated = isTruncated
-        self.files = files
-        self.activity = activity
-        self.cancel = cancel
-        self.isUnverified = isUnverified
-        self.suggestionKey = suggestionKey
-        self.commit = commit
-        self.openRetrieve = openRetrieve
+        self.isBusy = isBusy
         self.moveToHost = moveToHost
     }
 }
 
 /// Working Changes: the branch menu and remote buttons, an operation in progress, the last
-/// error, the commit box, the Conflicts, Staged, Unstaged and Untracked groups with their
-/// stage, unstage and discard buttons, and optional remote host changes as a second list below.
+/// error, the commit box while there's something to commit here, the Conflicts, Staged, Unstaged
+/// and Untracked groups with their stage, unstage and discard buttons, and the sections of
+/// execution hosts below, each with its own commit box under its header.
 /// Platform extras come in as views: `branchAccessory` under the branch row (the Mac's pull
 /// request row), `banner` as its own row (the Mac's worktree link) and `rowMenu` as each file
 /// row's context menu.
@@ -106,13 +87,15 @@ public struct GitWorkingChangesList<Model: GitChangesModel, BranchAccessory: Vie
     @ObservedObject var model: Model
     let repo: GitWorkspace
     let remoteChanges: GitRemoteChangesInfo?
+    /// Names the files here, once a host's sections can follow them.
+    let showsLocalHeader: Bool
     let branchAccessory: BranchAccessory
     let banner: Banner
     let remoteSection: RemoteSection
     let rowMenu: (SmartEntry, GitChange?, String) -> RowMenu
     let compactRowMenu: (@MainActor (SmartEntry, GitChange?, String) -> [ContextMenuItem])?
 
-    public init(model: Model, repo: GitWorkspace, remoteChanges: GitRemoteChangesInfo? = nil,
+    public init(model: Model, repo: GitWorkspace, remoteChanges: GitRemoteChangesInfo? = nil, showsLocalHeader: Bool = false,
                 @ViewBuilder branchAccessory: () -> BranchAccessory,
                 @ViewBuilder banner: () -> Banner,
                 @ViewBuilder remoteSection: () -> RemoteSection,
@@ -120,6 +103,7 @@ public struct GitWorkingChangesList<Model: GitChangesModel, BranchAccessory: Vie
         self.model = model
         self.repo = repo
         self.remoteChanges = remoteChanges
+        self.showsLocalHeader = showsLocalHeader
         self.branchAccessory = branchAccessory()
         self.banner = banner()
         self.remoteSection = remoteSection()
@@ -127,7 +111,7 @@ public struct GitWorkingChangesList<Model: GitChangesModel, BranchAccessory: Vie
         self.compactRowMenu = nil
     }
 
-    public init(model: Model, repo: GitWorkspace, remoteChanges: GitRemoteChangesInfo? = nil,
+    public init(model: Model, repo: GitWorkspace, remoteChanges: GitRemoteChangesInfo? = nil, showsLocalHeader: Bool = false,
                 @ViewBuilder branchAccessory: () -> BranchAccessory,
                 @ViewBuilder banner: () -> Banner,
                 @ViewBuilder remoteSection: () -> RemoteSection,
@@ -136,6 +120,7 @@ public struct GitWorkingChangesList<Model: GitChangesModel, BranchAccessory: Vie
         self.model = model
         self.repo = repo
         self.remoteChanges = remoteChanges
+        self.showsLocalHeader = showsLocalHeader
         self.branchAccessory = branchAccessory()
         self.banner = banner()
         self.remoteSection = remoteSection()
@@ -172,13 +157,10 @@ public struct GitWorkingChangesList<Model: GitChangesModel, BranchAccessory: Vie
                 }
                 .listRowBackground(Color.clear)
             }
-            GitCommitBox(model: model, repo: repo, remoteChanges: remoteChanges)
-                .listRowSeparator(.hidden, edges: .top)
-                .listRowBackground(Color.clear)
-            if repo.status.changes.isEmpty {
-                Text((remoteChanges?.fileCount ?? 0) > 0 ? "No local changes" : "Working tree clean")
-                    .foregroundStyle(.paneSecondary)
-                    .listRowBackground(Color.clear)
+            if showsLocalHeader {
+                Section { localCommit } header: { Text("Local") }
+            } else {
+                localCommit
             }
             ForEach(GitWorkspace.groups, id: \.self) { group in
                 let entries = repo.diffs(group)
@@ -192,6 +174,25 @@ public struct GitWorkingChangesList<Model: GitChangesModel, BranchAccessory: Vie
         .listStyle(.plain)
         #endif
         .scrollContentBackground(.hidden)
+    }
+
+    /// The commit box, or what a clean folder says instead.
+    @ViewBuilder private var localCommit: some View {
+        if repo.offersCommit(model.commitOptions) {
+            GitCommitBox(model: model, repo: repo, isHostBusy: remoteChanges?.isBusy == true)
+                .listRowSeparator(showsLocalHeader ? .automatic : .hidden, edges: .top)
+                .listRowBackground(Color.clear)
+        } else if model.lastCommit?.hash == repo.status.oid, repo.operation == nil {
+            LastCommitLine(model: model)
+                .font(.caption)
+                .foregroundStyle(.paneSecondary)
+                .listRowBackground(Color.clear)
+        }
+        if repo.status.changes.isEmpty {
+            Text(showsLocalHeader ? "No local changes" : "Working tree clean")
+                .foregroundStyle(.paneSecondary)
+                .listRowBackground(Color.clear)
+        }
     }
 
     private var branchMenu: some View {
@@ -407,296 +408,120 @@ struct GitRemoteButtons<Model: GitChangesModel>: View {
     }
 }
 
-/// The commit message field and the controls around it. The button's title and the line
-/// beside it always say what pressing it will do (`GitCommit.plan`). ⌘Return commits.
+/// "Committed 1a2b3c4. Undo"
+private struct LastCommitLine<Model: GitChangesModel>: View {
+    @ObservedObject var model: Model
+
+    var body: some View {
+        if let made = model.lastCommit {
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text((made.amended ? "Amended " : "Committed ") + String(made.hash.prefix(7)) + ".")
+                Button("Undo") { model.undoLastCommit() }
+                    .linkButton()
+                    .foregroundStyle(.tint)
+                    .disabled(model.isCommittingRemoteChanges)
+                    .help("Move the branch back and keep the changes staged")
+            }
+        }
+    }
+}
+
+/// Commits the files here. The button's title and the line below come from `GitCommit.plan`,
+/// so they always say what pressing it will do.
 public struct GitCommitBox<Model: GitChangesModel>: View {
     @ObservedObject var model: Model
     let repo: GitWorkspace
     var autoFocus: Bool
-    var remoteChanges: GitRemoteChangesInfo?
-    @FocusState private var isCommitFieldFocused: Bool
-    @State private var pendingLocalCommitThenPush: Bool?
+    /// Work on a host is writing the files or index here.
+    var isHostBusy: Bool
 
-    public init(model: Model, repo: GitWorkspace, autoFocus: Bool = false, remoteChanges: GitRemoteChangesInfo? = nil) {
+    public init(model: Model, repo: GitWorkspace, autoFocus: Bool = false, isHostBusy: Bool = false) {
         self.model = model
         self.repo = repo
         self.autoFocus = autoFocus
-        self.remoteChanges = remoteChanges
+        self.isHostBusy = isHostBusy
     }
 
     private struct AutoGenerateTrigger: Equatable {
         let contextKey: CommitSuggestionContextKey
-        let remoteSuggestionKey: RemoteCommitSuggestionKey?
         let enabled: Bool
         let isBlank: Bool
-    }
-
-    /// One of the two commits offered when both sides have changes, with what it takes in.
-    private func choice(_ title: String, help: String, isDisabled: Bool, detail: String, action: @escaping () -> Void) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Button(title, action: action)
-                // On iPad, plain buttons in one List row all act on a tap anywhere in it.
-                .buttonStyle(.bordered)
-                .fixedSize()
-                .disabled(isDisabled)
-                .help(help)
-            Text(detail)
-                .font(.caption)
-                .foregroundStyle(.paneSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }
     }
 
     private var autoGenerateTrigger: AutoGenerateTrigger {
         AutoGenerateTrigger(
             contextKey: model.commitSuggestionContextKey(for: repo, options: model.commitOptions),
-            remoteSuggestionKey: remoteChanges?.suggestionKey,
             enabled: model.autoGenerateCommitMessageEnabled,
             isBlank: GitCommit.isBlank(model.commitMessage)
         )
     }
 
+    private var draft: CommitMessageDraft? {
+        guard model.canGenerateCommitMessages else { return nil }
+        let canGenerate = GitCommit.plan(message: "x", status: repo.status, options: model.commitOptions,
+                                         head: repo.head, operation: repo.operation).blocker == nil
+        return CommitMessageDraft(
+            suggested: model.activeSuggestedCommitMessage,
+            isBusy: model.isGeneratingCommitMessage || model.isAutoGeneratingCommitMessage,
+            unavailable: canGenerate ? nil : "No changes to summarize",
+            isDisabled: model.isGeneratingCommitMessage || model.isCommitting || isHostBusy
+        ) { model.generateCommitMessage() }
+    }
+
     public var body: some View {
         let options = model.commitOptions
-        let hasLocalChanges = !repo.status.changes.isEmpty
-        let activeRemote = remoteChanges.flatMap { $0.fileCount > 0 ? $0 : nil }
-        let targetsRemote = !hasLocalChanges && activeRemote != nil && repo.operation == nil && !options.amend
-        // Each side then has its own button.
-        let hostChoice = hasLocalChanges && repo.operation == nil && !options.amend ? activeRemote : nil
-        let remoteIsBusy = remoteChanges?.isBusy == true
-        let suggested = model.activeSuggestedCommitMessage
-        let effectiveMessage = model.effectiveCommitMessage
-        let plan = GitCommit.plan(message: effectiveMessage, status: repo.status, options: options,
+        let plan = GitCommit.plan(message: model.effectiveCommitMessage, status: repo.status, options: options,
                                   head: repo.head, operation: repo.operation)
-        let effectiveBlocker = targetsRemote ? (GitCommit.isBlank(effectiveMessage) ? "Enter a commit message." : nil) : plan.blocker
-        let buttonTitle = targetsRemote ? "Commit" : plan.buttonTitle
-        let commitDisabled = effectiveBlocker != nil || model.isCommitting || remoteIsBusy
-        let placeholder = suggested ?? (options.amend ? "Message for the amended commit" : "Commit message")
-        let hasStaged = repo.status.changes.contains { $0.index != "." && $0.index != "?" }
-        // A suggested message describes the local changes.
-        let hostBlocker = hasStaged ? "Commit or unstage your staged changes first."
-            : GitCommit.isBlank(model.commitMessage) ? "Enter a commit message." : nil
-        let triggerCommit: (Bool) -> Void = { thenPush in
-            if targetsRemote, let remote = activeRemote {
-                remote.commit(effectiveMessage, thenPush)
-            } else if hostChoice == nil, activeRemote != nil || remoteChanges?.isUnverified == true {
-                pendingLocalCommitThenPush = thenPush
-            } else {
-                model.commit(thenPush: thenPush)
-            }
-        }
-        VStack(alignment: .leading, spacing: 6) {
-            ZStack(alignment: .topLeading) {
-                if model.commitMessage.isEmpty {
-                    Text(placeholder)
-                        .foregroundStyle(PaneColors.placeholder)
-                        .lineLimit(8)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .allowsHitTesting(false)
-                }
-                TextField("", text: $model.commitMessage, axis: .vertical)
-                    .textFieldStyle(.plain)
-                    .lineLimit(1...8)
-                    .focused($isCommitFieldFocused)
-                    .accessibilityLabel("Commit message")
-                    .accessibilityValue(model.commitMessage.isEmpty ? (suggested ?? "") : model.commitMessage)
-            }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 5)
-            .paneInputSurface(isFocused: isCommitFieldFocused, cornerRadius: 6)
-            .contentShape(Rectangle())
-            .onTapGesture { isCommitFieldFocused = true }
-            GitCommitControlsLayout {
-                Menu {
-                    Picker("Include", selection: $model.commitOptions.scope) {
-                        ForEach(CommitScope.allCases, id: \.self) { scope in
-                            Text(scope.title).tag(scope)
-                        }
-                    }
-                    .pickerStyle(.inline)
-                } label: {
-                    let scopeLabel = if targetsRemote, let remote = activeRemote {
-                        "All from \(remote.hostName)"
-                    } else if options.scope == .automatic {
-                        "Automatic: \(plan.scope == .staged ? "Staged" : "All")"
-                    } else {
-                        options.scope.title
-                    }
-                    Text(scopeLabel)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                }
-                .borderlessMenu()
-                .disabled(targetsRemote || remoteIsBusy)
-                .help(targetsRemote
-                      ? "Commits every change on \(activeRemote?.hostName ?? "the host") and brings the commit here"
-                      : options.scope.help)
-                .accessibilityLabel("What to commit")
-
-                Toggle("Amend", isOn: Binding(get: { options.amend }, set: { model.setAmend($0) }))
-                    .checkboxToggle()
-                    .fixedSize()
-                    .disabled(repo.head == nil || remoteIsBusy)
-                    .help("Replace the last commit with this message and anything staged")
-
-                HStack(spacing: 10) {
-                    if model.canGenerateCommitMessages {
-                        let canGenerateLocal = GitCommit.plan(message: "x", status: repo.status, options: options,
-                                                              head: repo.head, operation: repo.operation).blocker == nil
-                        let canGenerate = targetsRemote ? activeRemote?.suggestionKey != nil : canGenerateLocal
-                        let isBusy = model.isGeneratingCommitMessage || model.isAutoGeneratingCommitMessage
-                        Button {
-                            model.generateCommitMessage()
-                            if suggested != nil {
-                                isCommitFieldFocused = true
-                            }
-                        } label: {
-                            if isBusy {
-                                ProgressView()
-                                    .controlSize(.small)
-                                    .scaleEffect(0.7)
-                                    .frame(width: 16, height: 16)
-                            } else {
-                                Image(systemName: "sparkles")
-                            }
-                        }
-                        .buttonStyle(.borderless)
-                        .disabled(!canGenerate || model.isGeneratingCommitMessage || model.isCommitting || remoteIsBusy)
-                        .help(isBusy ? "Generating commit message…"
-                              : !canGenerate ? (targetsRemote && activeRemote?.isTruncated == true ? "Too many remote files to summarize" : "No changes to summarize")
-                              : suggested != nil ? "Insert suggested commit message to edit"
-                              : "Generate commit message with on-device model")
-                        .accessibilityLabel("Generate commit message")
-                        .accessibilityIdentifier("PreGenerateCommitMessageButton")
-                    }
-                    Menu {
-                        Toggle("Sign Off", isOn: $model.commitOptions.signOff)
-                        Toggle("Skip Hooks", isOn: $model.commitOptions.skipHooks)
-                        Divider()
-                        Button(hostChoice == nil ? buttonTitle + " & Push" : "Commit Local Changes & Push") { triggerCommit(true) }
-                            .disabled(commitDisabled || repo.pushArguments == nil || model.remoteAction != nil)
-                        if let hostChoice {
-                            Button("Commit Host Changes & Push") { hostChoice.commit(model.commitMessage, true) }
-                                .disabled(hostBlocker != nil || model.isCommitting || remoteIsBusy || repo.pushArguments == nil || model.remoteAction != nil)
-                        }
-                    } label: {
-                        Image(systemName: "ellipsis.circle")
-                    }
-                    .borderlessMenu()
-                    .menuIndicator(.hidden)
-                    .fixedSize()
-                    .disabled(remoteIsBusy)
-                    .help("Commit options")
-                    .accessibilityLabel("Commit options")
-                }
-                .fixedSize()
-
-                if hostChoice == nil {
-                    Button(buttonTitle) { triggerCommit(false) }
-                        .fixedSize()
-                        .keyboardShortcut(model.commitShortcutEnabled ? KeyboardShortcut(.return, modifiers: .command) : nil)
-                        .disabled(commitDisabled)
-                        .help("\(buttonTitle) (⌘Return)")
-                } else {
-                    // The layout has four places. Both buttons are below, with their files.
-                    Color.clear.frame(width: 0, height: 0)
-                }
-            }
-            if let hostChoice {
-                choice("Commit Local Changes", help: "Commit these files on this device (⌘Return)", isDisabled: commitDisabled,
-                       detail: plan.blocker.flatMap { $0 == "Enter a commit message." ? nil : $0 }
-                           ?? "\(plan.summary): \(CommitPlan.names(plan.files))") { triggerCommit(false) }
-                    .keyboardShortcut(model.commitShortcutEnabled ? KeyboardShortcut(.return, modifiers: .command) : nil)
-                choice("Commit Host Changes", help: "Commit these files on \(hostChoice.hostName), then bring the commit here",
-                       isDisabled: hostBlocker != nil || model.isCommitting || remoteIsBusy,
-                       detail: hasStaged ? hostBlocker ?? ""
-                           : (hostChoice.fileCount == 1 ? "1 file" : "\(hostChoice.fileCount) files") + " on \(hostChoice.hostName): "
-                               + CommitPlan.names(hostChoice.files, count: hostChoice.fileCount)
-                               + (GitCommit.isBlank(model.commitMessage) && suggested != nil ? ". The suggested message is for local changes, so enter one." : "")) {
-                    hostChoice.commit(model.commitMessage, false)
-                }
-            }
-            let optionTags = [options.signOff ? "Signed off" : nil, options.skipHooks ? "Hooks skipped" : nil]
-                .compactMap { $0 }
-                .joined(separator: " · ")
-            HStack(alignment: .firstTextBaseline, spacing: 4) {
-                if let activity = remoteChanges?.activity {
-                    ProgressView().controlSize(.small)
-                    Text(activity)
-                    if let cancel = remoteChanges?.cancel {
-                        Button("Cancel Commit") { cancel() }
-                            .linkButton()
-                            .foregroundStyle(.tint)
-                            .help("Stop the commit and the hook it’s running")
-                    }
-                } else if targetsRemote, let remote = activeRemote {
-                    let count = remote.fileCount == 1 ? "1 file" : "\(remote.fileCount) files"
-                    let summary = "Commits \(count) on \(remote.hostName), then brings the commit here"
-                    Text(optionTags.isEmpty ? summary : "\(summary) · \(optionTags)")
-                        .fixedSize(horizontal: false, vertical: true)
-                } else if let made = model.lastCommit, made.hash == repo.status.oid, !options.amend, repo.operation == nil {
-                    Text((made.amended ? "Amended " : "Committed ") + String(made.hash.prefix(7)) + ".")
-                    Button("Undo") { model.undoLastCommit() }
-                        .linkButton()
-                        .foregroundStyle(.tint)
-                        .help("Move the branch back and keep the changes staged")
-                    if !optionTags.isEmpty {
-                        Text("· " + optionTags)
-                    }
-                } else {
-                    let statusText: String? = hostChoice != nil ? nil : plan.blocker == "Enter a commit message." || plan.blocker == nil ? plan.summary : plan.blocker!
-                    let remoteNote: String? = if hostChoice == nil, let remote = activeRemote, plan.blocker == nil || plan.blocker == "Enter a commit message." {
-                        "\(remote.fileCount) remote \(remote.fileCount == 1 ? "change" : "changes") on \(remote.hostName) not included"
-                    } else {
-                        nil
-                    }
-                    let parts = [statusText, remoteNote, optionTags.isEmpty ? nil : optionTags].compactMap { $0 }
-                    if !parts.isEmpty {
-                        Text(parts.joined(separator: " · "))
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-            }
-            .font(.caption)
-            .foregroundStyle(.paneSecondary)
-        }
-        .padding(.vertical, 4)
-        .alert(
-            pendingLocalCommitThenPush == true
-                ? "\(plan.buttonTitle) & Push Local Changes Only?"
-                : "\(plan.buttonTitle) Local Changes Only?",
-            isPresented: Binding(
-                get: { pendingLocalCommitThenPush != nil },
-                set: { if !$0 { pendingLocalCommitThenPush = nil } }
-            )
+        let commitDisabled = plan.blocker != nil || model.isCommitting || isHostBusy
+        CommitMessageBox(
+            message: $model.commitMessage,
+            placeholder: options.amend ? "Message for the amended commit" : "Commit message",
+            draft: draft, buttonTitle: plan.buttonTitle, isDisabled: commitDisabled, optionsDisabled: isHostBusy,
+            isDefault: true, shortcutEnabled: model.commitShortcutEnabled, autoFocus: autoFocus, identifier: "PreCommit"
         ) {
-            if let thenPush = pendingLocalCommitThenPush {
-                Button(thenPush ? "\(plan.buttonTitle) & Push Local Only" : "\(plan.buttonTitle) Local Only") {
-                    model.commit(thenPush: thenPush)
+            model.commit(thenPush: false)
+        } leading: {
+            Menu {
+                Picker("Include", selection: $model.commitOptions.scope) {
+                    ForEach(CommitScope.allCases, id: \.self) { scope in
+                        Text(scope.title).tag(scope)
+                    }
+                }
+                .pickerStyle(.inline)
+            } label: {
+                Text(options.scope == .automatic ? "Automatic: \(plan.scope == .staged ? "Staged" : "All")" : options.scope.title)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+            .borderlessMenu()
+            .disabled(isHostBusy)
+            .help(options.scope.help)
+            .accessibilityLabel("What to commit")
+            Toggle("Amend", isOn: Binding(get: { options.amend }, set: { model.setAmend($0) }))
+                .checkboxToggle()
+                .fixedSize()
+                .disabled(repo.head == nil || isHostBusy)
+                .help("Replace the last commit with this message and anything staged")
+        } options: {
+            Toggle("Sign Off", isOn: $model.commitOptions.signOff)
+            Toggle("Skip Hooks", isOn: $model.commitOptions.skipHooks)
+            Divider()
+            Button(plan.buttonTitle + " & Push") { model.commit(thenPush: true) }
+                .disabled(commitDisabled || repo.pushArguments == nil || model.remoteAction != nil)
+        } caption: {
+            let optionTags = [options.signOff ? "Signed off" : nil, options.skipHooks ? "Hooks skipped" : nil].compactMap { $0 }
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                if let made = model.lastCommit, made.hash == repo.status.oid, !options.amend, repo.operation == nil {
+                    LastCommitLine(model: model)
+                    if !optionTags.isEmpty { Text("· " + optionTags.joined(separator: " · ")) }
+                } else {
+                    let status = plan.blocker.flatMap { $0 == "Enter a commit message." ? nil : $0 } ?? plan.summary
+                    Text(([status] + optionTags).joined(separator: " · "))
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            if let remote = remoteChanges {
-                Button("Retrieve Changes…") {
-                    remote.openRetrieve()
-                }
-            }
-            Button("Cancel", role: .cancel) {}
-                .keyboardShortcut(.defaultAction)
-        } message: {
-            if let remote = remoteChanges, remote.isUnverified {
-                Text("Pre hasn’t verified changes on \(remote.hostName). This commit will include only local changes.")
-            } else if let remote = activeRemote {
-                let count = remote.fileCount == 1 ? "1 unretrieved changed file" : "\(remote.fileCount) unretrieved changed files"
-                Text("\(remote.hostName) has \(count) that won’t be included.")
-            }
         }
-        .onAppear {
-            model.scheduleAutoCommitMessageIfNeeded()
-            if autoFocus {
-                isCommitFieldFocused = true
-            }
-        }
+        .onAppear { model.scheduleAutoCommitMessageIfNeeded() }
         .onChange(of: autoGenerateTrigger) { _, _ in
             model.scheduleAutoCommitMessageIfNeeded()
         }
@@ -708,7 +533,7 @@ public struct GitCommitBox<Model: GitChangesModel>: View {
 /// Lays out the commit box's 4 controls (scope, Amend, tools, Commit) on one row when wide enough
 /// (Changes pane), or splits cleanly into two balanced rows in narrow panes and popovers:
 /// Row 1: scope (leading) + Amend (trailing); Row 2: tools (leading) + Commit (trailing).
-private struct GitCommitControlsLayout: Layout {
+struct GitCommitControlsLayout: Layout {
     var spacing: CGFloat = 10
     var minGap: CGFloat = 12
     var rowSpacing: CGFloat = 6

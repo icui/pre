@@ -17,7 +17,7 @@ extension WorkspaceWindowModel {
             state: remoteChangesState, service: gitService,
             prefetchPolicy: settings.remotePrefetchPolicy,
             isHostBusy: { [weak self] in self?.isHostBusy($0) ?? false },
-            onPrefetchReady: { [weak self] in self?.scheduleAutoCommitMessageIfNeeded() },
+            onPrefetchReady: { [weak self] in self?.draftHostCommitMessage() },
             drafts: { [weak self] in self?.unsavedDrafts(in: repo.root) ?? [:] },
             onApply: { [weak self] in self?.refreshGit(immediate: true) },
             openDiff: { [weak self] in
@@ -29,17 +29,22 @@ extension WorkspaceWindowModel {
                 self?.branchChangesState.worktree = $0
                 UserDefaults.standard.set(ChangesListKind.branch.rawValue, forKey: ChangesLayoutKeys.list)
             },
-            onCommitError: { [weak self] in self?.gitActionError = $0 },
+            onMoveError: { [weak self] in self?.gitActionError = $0 },
             changeCheckout: { [weak self] write in
                 guard let self else { throw CancellationError() }
                 guard !isCommittingRemoteChanges else { throw GitServiceError.committingRemoteChanges }
                 defer { refreshGit(immediate: true) }
                 try await write(hostGit(at: repo.root))
             },
-            commitOptions: commitOptions,
-            push: { [weak self] in if self?.git?.root == repo.root { await self?.pushNow() } },
-            restoreMessage: { [weak self] in if self?.git?.root == repo.root, self?.commitMessage.isEmpty == true { self?.commitMessage = $0 } }
+            commit: HostCommitContext(self, repo: repo, provider: intelligenceProvider, maxDraftBytes: settings.remotePrefetchPolicy.maxBytes),
+            push: { [weak self] in if self?.git?.root == repo.root { await self?.pushNow() } }
         )
+    }
+
+    /// Drafts a message for the synced copy's changes once their diffs are here.
+    func draftHostCommitMessage() {
+        guard let git else { return }
+        remoteChangesState.draftMessage(remoteChangesContext(git), asked: false)
     }
 
     /// `entry`'s path in the project, as a host's synced copy names it.

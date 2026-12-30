@@ -205,7 +205,7 @@ public final class HostSync: ObservableObject {
     /// A host's commit was put on the branch checked out in the repository at this root, with its files.
     public var checkoutMoved: ((URL) -> Void)?
     /// The same, once the host was synced to it too.
-    public var hostCommitTaken: ((URL, MadeCommit) -> Void)?
+    public var hostCommitTaken: ((URL, UUID, MadeCommit) -> Void)?
     /// Synced folders whose missing hooks the person was told about.
     var hooksMissingShown: Set<String> = []
     /// Opens a new chat in a place with this written in it, and sends nothing.
@@ -717,7 +717,7 @@ public final class HostSync: ObservableObject {
             }
             if !folder.isPaused, let previous, previous.snapshot != baseline.snapshot { await git.release(previous, root) }
             if let taken, let made = taken.made, let commit = taken.returned {
-                hostCommitTaken?(root, MadeCommit(hash: commit.value, previous: made.parent.value, message: taken.message, amended: false))
+                hostCommitTaken?(root, host.id, MadeCommit(hash: commit.value, previous: made.parent.value, message: taken.message, amended: false))
             }
             return folder
         }

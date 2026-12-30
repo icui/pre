@@ -301,7 +301,7 @@ enum RemoteBuildProbe {
                     bringProblem: model.hostSync?.bringProblem,
                     remoteFailure: model.remoteChanges.failure,
                     isCommitting: model.isCommittingRemoteChanges,
-                    commitMessage: model.commitMessage,
+                    commitMessage: chosenHost.flatMap { model.remoteChanges.messages[$0.id] } ?? model.commitMessage,
                     problem: problem
                 )
                 try? FileManager.default.createDirectory(at: HostProbe.folder, withIntermediateDirectories: true)

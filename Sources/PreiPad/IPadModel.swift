@@ -152,7 +152,7 @@ final class IPadModel: ObservableObject {
             hostSync?.worktreesGone = { [weak self] in self?.leaveWorktrees($1, on: $0) }
             hostSync?.commitsReturned = { [weak self] in if $0 == self?.git?.root { self?.refreshGit() } }
             hostSync?.checkoutMoved = { [weak self] in if $0 == self?.git?.root { self?.refreshContents() } }
-            hostSync?.hostCommitTaken = { [weak self] in if $0 == self?.git?.root { self?.noteHostCommit($1) } }
+            hostSync?.hostCommitTaken = { [weak self] in if $0 == self?.git?.root { self?.noteHostCommit($2, on: $1) } }
             hostSync?.openChat = { [weak self] in self?.newChat(in: $0, prompt: $1) }
             worktreeSubscription = hostSync?.followWorktrees(for: $git)
             countSubscription = hostSync?.remoteChangeCount(for: $git).sink { [weak self] in

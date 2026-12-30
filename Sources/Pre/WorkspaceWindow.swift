@@ -317,7 +317,7 @@ final class WorkspaceWindowModel: ObservableObject {
         hostSync.worktreesGone = { [weak self] in self?.leaveWorktrees($1, on: $0) }
         hostSync.commitsReturned = { [weak self] in if $0 == self?.git?.root { self?.refreshGit() } }
         hostSync.checkoutMoved = { [weak self] in if $0 == self?.git?.root { self?.refreshGit(immediate: true) } }
-        hostSync.hostCommitTaken = { [weak self] in if $0 == self?.git?.root { self?.noteHostCommit($1) } }
+        hostSync.hostCommitTaken = { [weak self] in if $0 == self?.git?.root { self?.noteHostCommit($2, on: $1) } }
         hostSync.openChat = { [weak self] in self?.newChat(prompt: $1, attachments: [], place: $0) }
         hostSync.followWorktrees(for: $git).store(in: &subscriptions)
         hostSync.remoteChangeCount(for: $git).assign(to: &$remoteChangeCount)

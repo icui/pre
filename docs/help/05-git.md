@@ -15,7 +15,7 @@ This is a one-time copy of that branch’s committed history. Uncommitted change
 1. Open **Changes** in a Git workspace. Each modified file lists its added and removed line counts.
 2. Click a file to view its diff with old and new line numbers beside every hunk line.
 3. Stage the whole file or individual hunks (use **Unstage** to move staged changes back to the working tree).
-4. Enter a message in the commit box below the branch controls and click **Commit**.
+4. Enter a message in the commit box below the branch controls and click **Commit**. The box appears once there's something to commit.
 
 Choose what **Commit** includes from the menu beside the commit field (Pre remembers your choice across windows, projects and launches, on Mac and iPad):
 
@@ -68,6 +68,7 @@ Open **Changes** to see working changes and commit history together. Wide panes 
 Right-click a commit in commit history:
 
 - **Undo Commit** (latest commit only) moves the branch back one commit and keeps its changes staged, with its message back in the commit box. It works for any commit, including ones an agent or the terminal made. If the commit was already pushed, the next push needs **Force Push**.
+- **Amend…** (latest commit only) shows the commit box with that commit's message, even with no changes, so you can edit the message or add staged files.
 - **Revert to This Commit** stages your files exactly as they were at that commit and fills in a message such as `Revert to 1a2b3c4 (Fix login)`. Review the staged changes, then click **Commit**. This adds a new commit that undoes everything after that one, so history stays intact and the branch pushes normally. Pre asks first, because uncommitted changes get replaced, and so does any untracked or ignored file (such as `.env`) at a path the commit has. Other untracked and ignored files stay.
 - **New Branch from Commit…** creates a branch starting at that commit. By default it switches this checkout to the new branch, and your uncommitted changes come along when they don't conflict. Turn on **Create in New Worktree** to make it in a separate folder that opens in its own window, leaving this checkout as it is. Use this to try a different approach from an earlier point while the current one keeps going. The switch starts on while a chat or task is running in the window.
 
@@ -83,7 +84,7 @@ Branch Changes works the same on iPad, except that Pre doesn't read pull request
 
 ## Drafted commit messages
 
-When On-Device Intelligence is available and **Auto-Generate Commit Message** is enabled in Settings, Pre drafts a commit message from the included changes (local changes, or prefetched [remote changes](#remote-changes) when your local working tree is clean) and shows it as gray placeholder text on Mac and iPad. Click **Commit** with an empty field to use that suggestion, or click the sparkle button beside the commit options menu to insert it as editable text (or draft one on demand when auto-generation is off). Checking **Amend** fills the field with the last commit's message instead and doesn't draft a new one; unchecking it brings the earlier suggestion back. Switching branches, or anything else that changes the latest commit, turns **Amend** off; a message you edited stays. Pre never commits automatically.
+When On-Device Intelligence is available and **Auto-Generate Commit Message** is enabled in Settings, Pre drafts a commit message from the included changes (your local changes, and separately prefetched [remote changes](#remote-changes)) and shows it as gray placeholder text on Mac and iPad. Click **Commit** with an empty field to use that suggestion, or click the sparkle button beside the commit options menu to insert it as editable text (or draft one on demand when auto-generation is off). Checking **Amend** fills the field with the last commit's message instead and doesn't draft a new one; unchecking it brings the earlier suggestion back. Switching branches, or anything else that changes the latest commit, turns **Amend** off; a message you edited stays. Pre never commits automatically.
 
 ## Branches and remotes
 
@@ -152,7 +153,7 @@ Use **Next Conflict** (⌃⌘↓) or **Previous Conflict** (⌃⌘↑) from the 
 Local iPad projects use embedded Git without needing a Git CLI or a server:
 
 - **Initialize a repository** from the workspace `…` menu or the project folder's **New** menu.
-- **Changes** appears in the sidebar once a project is a Git repository, with the same layout as on the Mac: **Working Changes** (including [remote changes](#remote-changes) when a host has a synced copy) or **Branch Changes**, and Commit History beside or below them. Drag the divider to resize, or tap the clock button to hide history. Touch and hold (or secondary-click) any change or commit row for **Open**, **Open in Pane**, **Open to the Right**, staging/discarding, **Open File**, **Open File in Background**, **Open Folder**, **Copy Commit Hash**, **Undo Commit** (on the latest commit), **Revert to This Commit**, and **New Branch from Commit…**. Leaving a project clears its draft commit message, **Amend**, **Sign Off** and **Skip Hooks**; the commit scope stays.
+- **Changes** appears in the sidebar once a project is a Git repository, with the same layout as on the Mac: **Working Changes** (including [remote changes](#remote-changes) when a host has a synced copy) or **Branch Changes**, and Commit History beside or below them. Drag the divider to resize, or tap the clock button to hide history. Touch and hold (or secondary-click) any change or commit row for **Open**, **Open in Pane**, **Open to the Right**, staging/discarding, **Open File**, **Open File in Background**, **Open Folder**, **Copy Commit Hash**, **Undo Commit** and **Amend…** (on the latest commit), **Revert to This Commit**, and **New Branch from Commit…**. Leaving a project clears its draft commit message, **Amend**, **Sign Off** and **Skip Hooks**; the commit scope stays.
 - **Amend, Sign Off, Merge Branch and Cherry-Pick** work as on the Mac. Merging or cherry-picking asks you to commit or unstage staged changes first. If it stops on a conflict, resolve the files in Changes, then **Commit Merge** or **Continue**. Until then you can't create or switch branches.
 - **Stage or discard hunks** directly from each hunk header in a file's diff; discarding files or hunks, aborting an operation, and taking an entire conflict side always confirm first with Cancel as the default.
 - **Mark Resolved** and **Mark All Resolved** save edits to the selected conflicted files before staging, and ask first if conflict markers remain. If a save fails, staging stops. If **Continue** reaches another rebase conflict, open files refresh to show it. If Git on a computer set aside uncommitted edits when it started the rebase (`rebase.autoStash`), **Continue** and **Abort** refuse; finish the rebase there so the edits are restored.
@@ -194,21 +195,27 @@ Once a project has a [synced copy](10-execution-hosts.md#the-synced-copy) on a h
 - Choose **+** (**Apply Locally**) beside a remote file, or **Apply All Locally** in the section header, to merge changes into your local files. See [Apply locally and move to a host](#apply-locally-and-move-to-a-host).
 - For saved run results or **Replace with Local…**, open the **…** menu in the section header and choose **Retrieve Changes…**.
 
-The single **Commit** box at the top of **Working Changes** handles both local and remote changes:
+### A commit box for each place
 
-- **Only local changes**: commits locally as usual. If Pre is still checking the host or can’t reach it, confirm that you want to commit local changes only.
-- **Only remote changes** (local working tree clean, not amending): enter a message, or use the suggested one, and choose **Commit** (**⌘Return**) or **Commit & Push**. Pre [commits every file listed on the host](#commit-on-the-host) and brings the commit to the branch checked out here.
-- **Both local and remote changes**: enter a message, then choose **Commit Local Changes** (**⌘Return**) or **Commit Host Changes**. Each button shows the files it includes. The first commits here, with your staging as usual. The second [commits on the host](#with-uncommitted-changes-on-this-device). The menu beside them has **& Push** for each. A suggested message describes the local changes, so type one for a host commit.
+**Local**, **Remote** and each [host worktree](#changes-in-a-host-worktree) have their own commit box under their header, shown only while there's something to commit there. Each box has its own message and options, and commits only its place:
+
+| Section | What Commit does |
+| --- | --- |
+| **Local** | Commits here, with your staging as usual |
+| **Remote** | [Commits every file listed on the host](#commit-on-the-host) and brings the commit to the branch checked out here |
+| Worktree | Commits every file listed to the worktree's own branch |
+
+**⌘Return** commits the box you're typing in. Otherwise it commits **Local**, or **Remote** when there's nothing to commit here. **Commit & Push** is in the **…** menu of **Local** and **Remote**.
 
 If a remote file changed on the host after you looked at it, Pre commits nothing and refreshes the list. The list refreshes after a sync, a chat reply, a task, or a command in a Pre terminal on that host. Use the refresh button in the section header after a background job, a save in an editor that is still open in the terminal, or edits made outside Pre.
 
 ### Commit on the host
 
-**Commit** (**Commit Host Changes** when you also have local changes) commits the host's changes in the synced copy, then moves your branch here to the new commit. This works the same on Mac and iPad, for files of any type and size.
+**Commit** under **Remote** commits the host's changes in the synced copy, then moves your branch here to the new commit. This works the same on Mac and iPad, for files of any type and size.
 
 - The commit has your Git name and email, and **Sign Off** and **Skip Hooks** apply. The hooks set up on the host run, also when you commit from iPad. If only this device has hooks, Pre says so before committing. **Cancel Commit** stops a hook that takes too long.
 - If signing is on (`commit.gpgsign`) on your Mac, Pre signs the commit there before your branch moves, so your key never goes to the host. The iPad can't sign.
-- If a hook stops the commit, its output appears under **Remote** and your edits stay on the host.
+- If a hook stops the commit, its output appears below the commit box under **Remote** until you commit again or choose **Dismiss**, and your edits stay on the host. If you switched to another host meanwhile, the error appears at the top of **Changes** instead.
 
 If the connection drops, the commit comes here when the host connects again. Until it's here, **Remote** shows it, syncing waits, and nothing on this device changes. If it can't come here, Pre says why:
 
@@ -218,7 +225,7 @@ If the connection drops, the commit comes here when the host connects again. Unt
 
 #### With uncommitted changes on this device
 
-**Commit Host Changes** decides for each file, starting from the version last synced:
+**Commit** under **Remote** decides for each file, starting from the version last synced:
 
 - **Edited only here**: left out. It stays uncommitted here and on the host. Hooks that check the whole folder still see it.
 - **Edited on the host after your edit synced**: committed with both edits. The file is marked **Includes your edits** under **Remote**.
@@ -229,7 +236,7 @@ Pre checks for such conflicts before committing. Settle one with [**Apply Locall
 
 Commit or unstage staged changes first, so a host commit can't lose what you staged. Save unsaved edits to files in the commit too.
 
-Switching branches, **Pull**, **Undo Commit** in the commit box and other actions that move the branch are unavailable while Pre commits. Files that use Git LFS or another Git filter can't be committed on the host.
+Switching branches, **Pull**, **Undo** and other actions that move the branch are unavailable while Pre commits. Files that use Git LFS or another Git filter can't be committed on the host.
 
 ### Bring commits made on the host
 
@@ -247,11 +254,11 @@ If they can't come here, Pre says why and nothing on this device changes:
 
 Each [worktree on a host](10-execution-hosts.md#worktrees-on-a-host) with uncommitted changes or unmerged commits has its own section in **Working Changes**, named after its branch and host. Click or tap a file to see its diff.
 
-Enter a message and choose **Commit** in that section to commit all its files to the worktree's branch, on the host. The commit has your Git name and email. It isn't signed.
+Enter a message in the commit box under the section's header and choose **Commit** to commit all its files to the worktree's branch, on the host. The commit has your Git name and email. It isn't signed.
 
 Git hooks that are active in the worktree run as they do for `git commit` there, with your account's tools on the host. Pre never turns hooks on. To commit without `pre-commit` and `commit-msg`, turn on **Skip Hooks** in the menu beside the message, as for local commits.
 
-- **A hook stops the commit.** Its output appears above the message, which stays. Files the hook changed or staged are kept and the list refreshes, with a checkmark on staged files. Check them, then choose **Commit** again.
+- **A hook stops the commit.** Its output appears below the commit box, and your message stays. Files the hook changed or staged are kept and the list refreshes, with a checkmark on staged files. Check them, then choose **Commit** again.
 - **A hook takes too long.** Choose **Cancel Commit**. If the commit was already made, it stays.
 - **A hook changes files after the commit.** They stay in the list as uncommitted changes.
 - **A hook adds files you didn't choose.** Pre names them. **Undo Commit** takes the commit back and keeps every edit, so you can check the files and commit again. **Keep Commit** accepts it. Until you choose, the commit doesn't come to this device and you can't merge the worktree.

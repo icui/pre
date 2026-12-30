@@ -14,7 +14,7 @@ extension HostSyncTests {
         var asked: [(kind: HostWorktreeQuestion.Kind, message: String)] = []
         var answer: (HostWorktreeQuestion.Kind) -> HostWorktreeQuestion.Answer = { _ in .accepted }
         var taken: [MadeCommit] = []
-        var restored: String?
+        var restored: String? { state.messages[s.host.id] }
         /// Files with unsaved edits here.
         var drafts: [String: Data] = [:]
         private var watching: Task<Void, Never>?
@@ -26,7 +26,7 @@ extension HostSyncTests {
             path = try await s.run().path
             // Only this test's hooks, whatever this account has.
             try await s.git("config", "core.hooksPath", s.home + "/hooks", at: path)
-            s.sync.hostCommitTaken = { [weak self] in self?.taken.append($1) }
+            s.sync.hostCommitTaken = { [weak self] in self?.taken.append($2) }
             watching = Task { [weak self] in
                 while !Task.isCancelled {
                     if let self, let question = s.sync.worktreeQuestion {
@@ -47,7 +47,8 @@ extension HostSyncTests {
         func removeHooks() throws { try FileManager.default.removeItem(atPath: s.home + "/hooks") }
 
         func context(_ options: CommitOptions = CommitOptions()) -> RemoteChangesContext {
-            s.context(state, options: options, drafts: drafts) { [weak self] in self?.restored = $0 }
+            state.commitOptions = options
+            return s.context(state, drafts: drafts)
         }
         func refresh() async { await state.refresh(s.sync, root: s.repo, host: s.host) { [:] } }
         func commit(_ message: String = "From host", _ options: CommitOptions = CommitOptions()) async {
@@ -130,6 +131,38 @@ extension HostSyncTests {
         #expect(c.state.failure == nil && c.state.commitOutput == nil)
         #expect(try await c.s.git("log", "-1", "--format=%s") == "Skipped")
         #expect(try await c.isSettled())
+    }
+
+    @Test func aCommitsResultStaysWithItsHost() async throws {
+        let c = try await Syncing()
+        defer { c.end() }
+        let other = ExecutionHostProfile(name: "Other", address: .manual(user: "u", host: "o", port: 22, identityFile: "/k"))
+        c.s.hosts.add(other)
+        try c.hook("pre-commit", "echo no good; exit 1")
+        try c.s.write("edit\n", "a.txt", at: c.path)
+        await c.commit()
+        #expect(c.state.commitFailure != nil && c.state.commitOutput == "no good")
+        // Another host doesn't show it.
+        await c.state.refresh(c.s.sync, root: c.s.repo, host: other) { [:] }
+        #expect(c.state.commitFailure == nil && c.state.commitOutput == nil)
+
+        // Nor when it's picked during the commit, which is then named elsewhere.
+        try c.hook("pre-commit", "sleep 1; echo no good; exit 1")
+        await c.refresh()
+        var errors: [String] = []
+        let context = c.s.context(c.state) { errors.append($0) }
+        let work = Task { await c.state.commitOnHost(context, message: "From host") }
+        try await c.s.waitUntil { c.state.isApplying }
+        await c.state.refresh(c.s.sync, root: c.s.repo, host: other) { [:] }
+        await work.value
+        #expect(c.state.commitFailure == nil && c.state.commitOutput == nil)
+        #expect(errors.count == 1 && errors.first?.contains(c.s.host.name) == true)
+
+        c.state.messages = [c.s.host.id: "Same", other.id: "Same"]
+        c.state.noteCommitted("Same", on: c.s.host.id)
+        #expect(c.state.messages == [other.id: "Same"])
+        #expect(c.state.prepareMessage("Typed", sync: c.s.sync, root: c.s.repo, chosenHost: c.s.host.id))
+        #expect(c.state.messages[c.s.host.id] == "Typed")
     }
 
     @Test func aHangingHookOnAHostCanBeCanceled() async throws {
