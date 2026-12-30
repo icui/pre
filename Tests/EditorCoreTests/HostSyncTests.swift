@@ -227,7 +227,7 @@ import Testing
         s.answer { _ in [] }
         let path = try await s.run().path
         try s.write("binary\0data", "image.bin", at: path)
-        try s.write("private", ".env", at: path)
+        try s.write("private", ".ssh/config", at: path)
         _ = try await s.run()
         #expect(s.record.changes?.count == 2)
         #expect(s.record.changes?.retrievableCount == 0)
@@ -433,7 +433,7 @@ import Testing
         let source = try s.sync.changesSource(root: s.repo, host: s.host).source
         let (folder, list) = try await source.changeList()
         #expect(list.count == 6 && list.entries.map { "\($0.code) \($0.path) +\($0.added) -\($0.removed) \($0.omission?.rawValue ?? "")" } == [
-            "A .env +1 -0 secretName", "M a.txt +1 -1 ", "A data.bin +0 -0 binary", "D gone.txt +0 -1 ", "A new.txt +1 -0 ", "M run.sh +0 -0 "])
+            "A .env +1 -0 ", "M a.txt +1 -1 ", "A data.bin +0 -0 binary", "D gone.txt +0 -1 ", "A new.txt +1 -0 ", "M run.sh +0 -0 "])
 
         // On the wire: a hash in place of the earlier version.
         let connection = try await s.backend.line.open(try s.sync.changesSource(root: s.repo, host: s.host).project)
@@ -445,7 +445,7 @@ import Testing
 
         // The same result whether this side has the blobs, lacks them, or gets everything.
         let project = try s.sync.changesSource(root: s.repo, host: s.host).project
-        let paths: Set = ["a.txt", "gone.txt", "new.txt", "run.sh"]
+        let paths: Set = [".env", "a.txt", "gone.txt", "new.txt", "run.sh"]
         let whole = try await HostWorktreeSource(host: s.host, backend: s.backend) { project }.changes(folder.id, run: nil)
         let found = try await source.changes(folder.id, run: nil)
         let lacking = try await HostWorktreeSource(host: s.host, backend: s.backend, localBlobs: { _ in [:] }) { project }.changes(folder.id, run: nil)
@@ -453,7 +453,7 @@ import Testing
 
         // A file edited after the list still reads as listed.
         try s.write("later\n", "a.txt", at: path)
-        let listed = try await source.contents(of: ["a.txt"], in: list, folder: folder.id, approved: [])
+        let listed = try await source.contents(of: ["a.txt"], in: list, folder: folder.id)
         #expect(listed.files["a.txt"]?.after == Data("host\n".utf8))
     }
 
@@ -465,12 +465,12 @@ import Testing
         try s.write("host\n2\n3\n", "a.txt", at: path)
         try s.write("host\n", "b.txt", at: path)
         try s.write("host\n", "c.txt", at: path)
-        try s.write("KEY=1\n", ".env", at: path)
+        try s.write("bin\0", "data.bin", at: path)
         try s.write("host\n", "c.txt")
         let state = RemoteChangesState()
         await state.refresh(s.sync, root: s.repo, host: s.host) { [:] }
         // Already the same here, so it isn't offered. Nothing is read until it's opened.
-        #expect(state.entries.map(\.path) == ["a.txt", "b.txt"] && state.omitted.map(\.path) == [".env"] && state.items.isEmpty)
+        #expect(state.entries.map(\.path) == ["a.txt", "b.txt"] && state.omitted.map(\.path) == ["data.bin"] && state.items.isEmpty)
 
         // Closing a diff while it loads isn't an error.
         let closed = Task { await state.loadDiff("a.txt") { [:] } }
@@ -503,7 +503,7 @@ import Testing
         try s.write("line1\nchanged\n", "a.txt", at: path)
         try s.write("hello host\n", "b.txt", at: path)
         try s.write("world host\n", "c.txt", at: path)
-        try s.write("SECRET=1\n", ".env", at: path)
+        try s.write("bin\0data", "data.bin", at: path)
 
         let state = RemoteChangesState()
         await state.refresh(s.sync, root: s.repo, host: s.host) { [:] }
@@ -526,7 +526,7 @@ import Testing
         _ = await state.prefetchNow(policy: RemotePrefetchPolicy(enabled: true, maxFiles: 10, maxBytes: smallBudget), drafts: { [:] })
         #expect(state.cachedContentBytes <= smallBudget)
 
-        // Generous budget prefetches every eligible file (never .env) and builds a commit message request with diffs.
+        // Generous budget prefetches every eligible file (never binary) and builds a commit message request with diffs.
         let loaded = await state.prefetchNow(policy: RemotePrefetchPolicy(enabled: true, maxFiles: 300, maxBytes: 16 << 20), drafts: { [:] })
         #expect(loaded)
         #expect(state.hasLoadedDiffs)
@@ -537,7 +537,7 @@ import Testing
         #expect(request?.files.map(\.path) == ["a.txt", "b.txt", "c.txt"])
         #expect(request?.diffExcerpt.contains("diff --git a/a.txt b/a.txt") == true)
         #expect(request?.diffExcerpt.contains("+changed") == true)
-        #expect(request?.diffExcerpt.contains("SECRET") == false)
+        #expect(request?.diffExcerpt.contains("data.bin") == false)
 
         // Memory pressure cleanup releases cached contents while keeping the entry list intact.
         state.releaseCachedContents()
@@ -618,15 +618,14 @@ import Testing
         s.answer { _ in [] }
         let path = try await s.run().path
         s.sync.setPaused(true, for: s.repo, on: s.host)
-        for file in ["a.txt", "b.txt", ".env"] { try s.write("K=1\n", file, at: path) }
+        for file in ["a.txt", "b.txt"] { try s.write("K=1\n", file, at: path) }
+        try s.write("bin\0", "data.bin", at: path)
         let window = Window(), state = RemoteChangesState()
         window.git = GitWorkspace(root: s.repo, status: GitStatus(porcelain: Data()), canTrashUntracked: true, commits: [])
         var counts: [Int] = []
         let badge = s.sync.remoteChangeCount(for: window.$git).sink { counts.append($0) }
         defer { badge.cancel() }
         await state.refresh(s.sync, root: s.repo, host: s.host) { [:] }
-        #expect(counts == [0, 2])
-        await s.sync.noteRetrieved([".env": "v"], copiedAnyway: [".env"], for: s.repo, from: s.host)
         #expect(counts == [0, 2])
         await s.sync.noteRetrieved(["a.txt": "v"], for: s.repo, from: s.host)
         #expect(counts == [0, 2, 1])
@@ -764,7 +763,7 @@ import Testing
         try s.write("here\n2\n3\n", "a.txt")
         await state.applyLocally(["a.txt"], s.context(state), pane: "file")
         let question = try #require(state.confirming)
-        #expect(question.pane == "file" && question.replaces)
+        #expect(question.pane == "file")
         await state.applyLocally(["a.txt"], s.context(state), confirmed: question, pane: "file")
         #expect(state.failure == nil && read(s.repo.path + "/a.txt") == "host\n2\n3\n")
         #expect(differing("a.txt") == nil && differing("new.txt") == s.host.id)
@@ -970,14 +969,14 @@ import Testing
         #expect(state.failure?.contains("also changed on Scratch") == true)
         #expect(read(path + "/b.txt") == "there\n" && read(s.repo.path + "/b.txt") == "here\n")
 
-        // Staged, unsaved and secret files stay, and a secret isn't sent.
+        // Staged and binary files stay, and a binary file isn't sent.
         try s.write("staged\n", "c.txt")
         try await s.git("add", "c.txt")
         try s.write("more\n", "c.txt")
-        try s.write("K=1\n", ".env")
-        await state.moveToHost(try await changes(s, "c.txt", ".env"), context, sync: s.sync, host: s.host)
+        try s.write("bin\0data", "data.bin")
+        await state.moveToHost(try await changes(s, "c.txt", "data.bin"), context, sync: s.sync, host: s.host)
         #expect(state.failure?.contains("2 files stayed here") == true)
-        #expect(read(s.repo.path + "/c.txt") == "more\n" && read(s.repo.path + "/.env") == "K=1\n" && read(path + "/.env") == nil)
+        #expect(read(s.repo.path + "/c.txt") == "more\n" && read(s.repo.path + "/data.bin") == "bin\0data" && read(path + "/data.bin") == nil)
     }
 
     @Test func failedMovePreservesSkippedFiles() async throws {
@@ -1026,7 +1025,7 @@ import Testing
         #expect(state.failure == nil && read(s.repo.path + "/a.txt") == "there again\n")
     }
 
-    @Test func applyingLocallyAsksBeforeReplacingOrCopyingSecrets() async throws {
+    @Test func applyingLocallyAsksBeforeReplacing() async throws {
         let s = try await Setup(files: ["a.txt": "a\n", "b.txt": "1\n2\n3\n"])
         defer { s.end() }
         s.answer { _ in [] }
@@ -1039,15 +1038,14 @@ import Testing
         let state = RemoteChangesState(), context = s.context(state)
         await state.refresh(s.sync, root: s.repo, host: s.host) { [:] }
 
-        // All: the one that merges comes, the conflict stays.
+        // All: files without conflicts come, the conflict stays.
         await state.applyLocally(Set(state.entries.map(\.path)), context)
-        #expect(read(s.repo.path + "/b.txt") == "there\n2\nhere\n" && read(s.repo.path + "/a.txt") == "here\n")
+        #expect(read(s.repo.path + "/b.txt") == "there\n2\nhere\n" && read(s.repo.path + "/.env") == "K=1\n" && read(s.repo.path + "/a.txt") == "here\n")
         #expect(state.confirming == nil && state.failure?.contains("1 file stayed") == true && state.entries.map(\.path) == ["a.txt"])
 
         await state.applyLocally(["a.txt"], context)
         #expect(read(s.repo.path + "/a.txt") == "here\n")
         let conflict = try #require(state.confirming)
-        #expect(conflict.replaces)
         state.confirming = nil
         try s.write("newer\n", "a.txt")
         await state.applyLocally(["a.txt"], context, confirmed: conflict)
@@ -1057,13 +1055,6 @@ import Testing
         let updated = try #require(state.confirming)
         await state.applyLocally(["a.txt"], context, confirmed: updated)
         #expect(read(s.repo.path + "/a.txt") == "there\n" && state.entries.isEmpty)
-
-        await state.applyLocally([".env"], context)
-        #expect(read(s.repo.path + "/.env") == nil)
-        let secret = try #require(state.confirming)
-        #expect(secret.isSecret && !secret.replaces)
-        await state.applyLocally([".env"], context, confirmed: secret)
-        #expect(read(s.repo.path + "/.env") == "K=1\n" && read(path + "/.env") == "K=1\n")
     }
 
     @Test func remoteChangesShowsTheProjectOpenedWhileCommitting() async throws {
@@ -1082,38 +1073,6 @@ import Testing
         #expect(try await s.git("log", "-1", "--format=%s") == "Mine")
         // The other project has no synced copy, so none of the first one's files show.
         #expect(state.entries.isEmpty && state.problem?.contains("no synced copy") == true)
-    }
-
-    @Test func copyAnywayPreservesOtherRemoteChangesWhilePaused() async throws {
-        let s = try await Setup(files: ["a.txt": "a\n"])
-        defer { s.end() }
-        s.answer { _ in [] }
-        let path = try await s.run().path
-        try s.write("K=1\n", ".env", at: path)
-        try s.write("changed\n", "a.txt", at: path)
-        _ = try await s.run(.background)
-        #expect(s.record.changes?.retrievableCount == 1)
-        let version = try #require(s.record.changes?.files.first { $0.path == ".env" }?.version)
-        s.sync.setPaused(true, for: s.repo, on: s.host)
-        try s.write("K=1\n", ".env")
-        await s.sync.noteRetrieved([".env": version], copiedAnyway: [".env"], for: s.repo, from: s.host)
-        #expect(s.record.changes?.files.map(\.path) == ["a.txt"])
-        #expect(s.record.changes?.retrievableCount == 1)
-        #expect(s.sync.hostsWithChanges(root: s.repo).map(\.id) == [s.host.id])
-        #expect(s.sync.toolbarNotice(root: s.repo) == nil)
-    }
-
-    @Test func aRetrievedSecretIsNotDeletedOnTheHost() async throws {
-        let s = try await Setup(files: ["a.txt": "a\n"])
-        defer { s.end() }
-        s.answer { _ in [] }
-        let path = try await s.run().path
-        try s.write("K=1\n", ".env", at: path)
-        _ = try await s.run()
-        let version = try #require(s.record.changes?.files.first?.version)
-        try s.write("K=1\n", ".env")
-        await s.sync.noteRetrieved([".env": version], copiedAnyway: [".env"], for: s.repo, from: s.host)
-        #expect(read(path + "/.env") == "K=1\n" && s.record.held == [".env"])
     }
 
     /// The first sync to a host asks where its synced folders go, offering another host's location;

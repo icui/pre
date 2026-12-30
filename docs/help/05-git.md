@@ -186,7 +186,7 @@ If a server's key later changes, Pre stops before sending anything. Tap **Forget
 
 ## Remote Changes
 
-The **Changes** sidebar badge adds local changes to the files available to retrieve from each host. On Mac and iPad, the count updates after a terminal command or task in the synced copy, while the host is connected or a terminal in its synced copy is open. Files that require **Copy Anyway** are excluded from the remote count. After a remote commit syncs back, the badge and the title bar host menu show what remains.
+The **Changes** sidebar badge adds local changes to the files available to retrieve from each host. On Mac and iPad, the count updates after a terminal command or task in the synced copy, while the host is connected or a terminal in its synced copy is open. After a remote commit syncs back, the badge and the title bar host menu show what remains.
 
 Once a project has a [synced copy](10-execution-hosts.md#the-synced-copy) on a host, **Working Changes** shows a **Remote** section below your local changes, on Mac and iPad. It lists the text files changed on the host, with line counts, and below them the files Pre can't show or apply here, such as binary files. With several hosts, pick one from the host menu in the section header.
 
@@ -207,7 +207,6 @@ If a remote file changed on the host after you looked at it, Pre commits nothing
 **Commit** (**Commit Host Changes** when you also have local changes) commits the host's changes in the synced copy, then moves your branch here to the new commit. This works the same on Mac and iPad, for files of any type and size.
 
 - The commit has your Git name and email, and **Sign Off** and **Skip Hooks** apply. The hooks set up on the host run, also when you commit from iPad. If only this device has hooks, Pre says so before committing. **Cancel Commit** stops a hook that takes too long.
-- If a file looks like it holds a secret or private key, Pre names it and asks whether to leave it out. A file left out keeps its edits and what was staged of it.
 - If signing is on (`commit.gpgsign`) on your Mac, Pre signs the commit there before your branch moves, so your key never goes to the host. The iPad can't sign.
 - If a hook stops the commit, its output appears under **Remote** and your edits stay on the host.
 
@@ -322,14 +321,14 @@ Images, PDFs and other [files with a preview](02-editing.md#file-previews) open 
 
 **+** brings a remote file up into your local changes, and **−** moves a local change back under **Remote**.
 
-- **Apply Locally** (**+** on a remote file) merges the host's version with your local file, which then appears under **Unstaged** or **Untracked**. If both sides changed the same lines, Pre asks before replacing your version. If you save another edit while the prompt is open, Pre stops and keeps your new edit. Choose **Apply Locally** again to review it. It also asks before copying a file that may hold secrets. **Apply All Locally** leaves files with conflicts or possible secrets on the host.
+- **Apply Locally** (**+** on a remote file) merges the host's version with your local file, which then appears under **Unstaged** or **Untracked**. If both sides changed the same lines, Pre asks before replacing your version. If you save another edit while the prompt is open, Pre stops and keeps your new edit. Choose **Apply Locally** again to review it. **Apply All Locally** leaves files with conflicts on the host.
 - **Move to** the host (**−** on any unstaged or untracked file) leaves the edit only on the host. Your local file goes back to the last commit, and an untracked file is removed from this device. Moving an untracked file sends it once and keeps your existing sync choice for that path.
 
 After **Apply Locally**, **Remote** keeps the source host selected for **Move to**, even if another host still has changes. To switch hosts, use the menu in the **Remote** header.
 
 After a move to the host, the host has the only copy of that edit. Removing the synced copy deletes it.
 
-Pre applies or moves a file only after checking that the host has the same version. Your file stays as it is if the host can't be reached, syncing is paused, or a chat that edits without asking is replying there. Save, unstage or resolve a file before moving it. Binary files, links, files larger than 1 MB and likely secrets can't be moved to a host.
+Pre applies or moves a file only after checking that the host has the same version. Your file stays as it is if the host can't be reached, syncing is paused, or a chat that edits without asking is replying there. Save, unstage or resolve a file before moving it. Binary files, links and files larger than 1 MB can't be moved to a host.
 
 ## Retrieve Changes
 
@@ -339,9 +338,7 @@ Choose a finished run for its saved result, or **Current files** to include late
 
 Pre merges independent edits and leaves conflicts and unsaved files alone. Save or resolve them locally and retrieve again. You can also select a conflicting file to take the host's version and discard yours. Files you retrieve count as synced. If the preview goes stale, reopen it. Pre remembers accepted versions on this device, so you can return for other files and newer edits. To discard edits on the host instead, choose **Replace with Local…**. Staging, commits and pushes stay local.
 
-Private paths, links, Git LFS pointers, binary files and files larger than 1 MB are omitted. One retrieval holds up to 500 files and 16 MB, counting each file before and after its change. **Omitted files** gives the reason for each.
-
-A file that contains a private key, or whose name suggests secrets (such as `.env` or `server.pem`), stays on the host until you click **Copy Anyway** beside it. It then moves up to the list, already selected unless it conflicts with your version. Check it and choose **Apply Selected**. Files in folders such as `.ssh` can't be copied.
+Private paths (such as `.ssh`), links, Git LFS pointers, binary files and files larger than 1 MB are omitted. One retrieval holds up to 500 files and 16 MB, counting each file before and after its change. **Omitted files** gives the reason for each.
 
 If some are over the limit for one retrieval, apply the others, sync, then retrieve again.
 

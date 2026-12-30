@@ -160,7 +160,7 @@ public struct RemoteChangesContext {
     }
 }
 
-/// Asks before applying a change locally that would replace local edits or copy a possible secret.
+/// Asks before applying a change locally that would replace local edits.
 /// Only the view that started it (`pane`, or the Remote section) asks.
 struct ApplyLocallyQuestion: ViewModifier {
     @ObservedObject var state: RemoteChangesState
@@ -170,19 +170,17 @@ struct ApplyLocallyQuestion: ViewModifier {
 
     func body(content: Content) -> some View {
         content.alert(
-            state.confirming?.replaces == true ? "Replace Your Version?" : "Apply a File That May Hold Secrets?",
+            "Replace Your Version?",
             isPresented: Binding(get: { state.confirming.map { $0.pane == pane } == true && !state.isApplying },
                                  set: { if !$0 { state.confirming = nil } }),
             presenting: state.confirming
         ) { file in
-            Button(file.replaces ? "Replace" : "Apply Locally", role: file.replaces ? .destructive : nil) {
+            Button("Replace", role: .destructive) {
                 Task { await state.applyLocally([file.path], context, confirmed: file, pane: pane) }
             }
             Button("Cancel", role: .cancel) {}
         } message: { file in
-            Text(file.replaces
-                 ? "\(file.path) changed here and on \(hostName) in ways that can’t be merged. Applying it locally discards your local edits to it."
-                 : "\(file.path) will be copied from \(hostName) to this device.")
+            Text("\(file.path) changed here and on \(hostName) in ways that can’t be merged. Applying it locally discards your local edits to it.")
         }
     }
 }
@@ -256,13 +254,10 @@ public final class RemoteChangesState: ObservableObject {
     struct Confirmation {
         let path: String
         let host: UUID
-        /// It may hold secrets.
-        let isSecret: Bool
         /// It conflicts with the file here, which it would replace.
-        let replacement: ChangeRetrieval?
+        let replacement: ChangeRetrieval
         /// The file pane that asked, which shows the question; nil for the Remote section.
         var pane: String?
-        var replaces: Bool { replacement != nil }
     }
 
     /// True from the start of a commit on the host until it's on the branch here, while moving the branch would keep it away.
@@ -510,8 +505,7 @@ public final class RemoteChangesState: ObservableObject {
         }
         let current = generation
         do {
-            let result = try await target.source.contents(of: wanted, in: list, folder: folder.id,
-                                                          approved: [], maxBytes: maxBytes)
+            let result = try await target.source.contents(of: wanted, in: list, folder: folder.id, maxBytes: maxBytes)
             guard current == generation, !Task.isCancelled, !isApplying,
                   self.list?.revision == list.revision, self.list?.baseline == list.baseline else {
                 return hasLoadedDiffs
@@ -742,7 +736,7 @@ public final class RemoteChangesState: ObservableObject {
         let current = generation
         do {
             let result = try await target.source.contents(of: missing, in: list, folder: folder.id,
-                                                          approved: [], maxBytes: remainingBudget)
+                                                          maxBytes: remainingBudget)
             guard current == generation, !Task.isCancelled, !isApplying,
                   !isHostBusy(target.host.id),
                   self.list?.revision == list.revision, self.list?.baseline == list.baseline else {
@@ -829,7 +823,7 @@ public final class RemoteChangesState: ObservableObject {
         do {
             let review = try await Task.detached(priority: priority) {
                 try ChangeRetrieval(result: compared, root: root, drafts: drafts, key: key, position: position, offersTheirs: true,
-                                    approved: [], isPartial: true, storage: storage)
+                                    isPartial: true, storage: storage)
             }.value
             // Something loaded meanwhile compares again itself.
             guard current == generation, files == compared.files else { return }
@@ -847,7 +841,7 @@ public final class RemoteChangesState: ObservableObject {
         let current = generation
         loading.formUnion(wanted)
         do {
-            let result = try await target.source.contents(of: wanted, in: list, folder: folder.id, approved: [])
+            let result = try await target.source.contents(of: wanted, in: list, folder: folder.id)
             guard current == generation else { return }
             loading.subtract(wanted)
             problem = nil
@@ -943,8 +937,8 @@ public final class RemoteChangesState: ObservableObject {
     }
 
     /// Apply the host's version of `paths` to the local files, merged with local edits. One file that
-    /// conflicts or may hold secrets asks first (`confirming`), and `confirmed` is the answer. Among
-    /// several, those stay on the host.
+    /// conflicts asks first (`confirming`), and `confirmed` is the answer. Among several, conflicting
+    /// files stay on the host.
     func applyLocally(_ paths: Set<String>, _ context: RemoteChangesContext, confirmed: Confirmation? = nil, pane: String? = nil) async {
         guard !paths.isEmpty, !isApplying, let target, let list, let folder else { return }
         if let confirmed, confirmed.host != target.host.id { return }
@@ -957,7 +951,6 @@ public final class RemoteChangesState: ObservableObject {
         generation += 1
         loading = []
         isRefreshing = false
-        let approved = confirmed?.isSecret == true ? paths : []
         var applied: [String: String] = [:]
         var failure: String?
         do {
@@ -971,12 +964,11 @@ public final class RemoteChangesState: ObservableObject {
             compared.files = files.filter { paths.contains($0.key) }
             let missing = paths.subtracting(compared.files.keys)
             if !missing.isEmpty {
-                let result = try await target.source.contents(of: missing, in: list, folder: folder.id, approved: approved)
+                let result = try await target.source.contents(of: missing, in: list, folder: folder.id)
                 compared.files.merge(result.files) { $1 }
                 for file in result.omitted where file.reason != .overLimit { unreadable[file.path] = file.reason }
                 if paths.count == 1, let reason = result.omitted.first?.reason {
-                    if reason.canCopyAnyway { confirming = .init(path: paths.first!, host: target.host.id, isSecret: true, replacement: nil, pane: pane) }
-                    else { throw GitSnapshot.Failure.refused("\(paths.first!) can’t be applied locally: \(reason.label).") }
+                    throw GitSnapshot.Failure.refused("\(paths.first!) can’t be applied locally: \(reason.label).")
                 }
             }
             let drafts = context.drafts(), root = target.root, position = folder.uses.count, wanted = compared
@@ -992,15 +984,15 @@ public final class RemoteChangesState: ObservableObject {
             } else {
                 review = try await Task.detached(priority: .userInitiated) {
                     try ChangeRetrieval(result: wanted, root: root, drafts: drafts, key: key, position: position,
-                                        offersTheirs: true, approved: approved, isPartial: true, storage: storage)
+                                        offersTheirs: true, isPartial: true, storage: storage)
                 }.value
             }
             var chosen = Set<String>()
             for item in review.items {
                 if let warning = item.warning {
                     if paths.count == 1 { throw GitSnapshot.Failure.refused("\(item.id): \(warning)") }
-                } else if item.caution != nil, confirmed?.replaces != true {
-                    if paths.count == 1 { confirming = .init(path: item.id, host: target.host.id, isSecret: !approved.isEmpty, replacement: review, pane: pane) }
+                } else if item.caution != nil, confirmed == nil {
+                    if paths.count == 1 { confirming = .init(path: item.id, host: target.host.id, replacement: review, pane: pane) }
                 } else {
                     chosen.insert(item.id)
                 }
@@ -1021,7 +1013,7 @@ public final class RemoteChangesState: ObservableObject {
             entries.removeAll { applied[$0.path] != nil }
             omitted.removeAll { applied[$0.path] != nil }
             context.onApply()
-            await target.sync.noteRetrieved(applied, copiedAnyway: approved, for: target.root, from: target.host)
+            await target.sync.noteRetrieved(applied, for: target.root, from: target.host)
         }
         await finish(context, target.sync, root: target.root, host: target.host, failure: failure)
     }
@@ -1135,7 +1127,7 @@ public final class RemoteChangesState: ObservableObject {
 
     private static func movableVersion(_ path: String, root: URL) throws -> String {
         do { return try ChangeRetrieval.movableVersion(path, root: root) } catch {
-            throw GitServiceError.refused("\(path) can’t be moved. Only text files up to 1 MB without likely secrets can come back from a host.")
+            throw GitServiceError.refused("\(path) can’t be moved. Only text files up to 1 MB can come back from a host.")
         }
     }
 }
@@ -1200,22 +1192,14 @@ public struct RemoteChangesSection: View {
         if !state.omitted.isEmpty {
             Section {
                 ForEach(state.omitted, id: \.path) { file in
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(verbatim: file.path)
-                                .lineLimit(1)
-                                .truncationMode(.middle)
-                            Text(file.reason.label)
-                                .font(.caption)
-                                .foregroundStyle(.paneSecondary)
-                            yourEdits(file.path)
-                        }
-                        if file.reason.canCopyAnyway {
-                            Spacer(minLength: 8)
-                            applyLocallyButton(file.path) {
-                                state.confirming = .init(path: file.path, host: host.id, isSecret: true, replacement: nil)
-                            }
-                        }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(verbatim: file.path)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                        Text(file.reason.label)
+                            .font(.caption)
+                            .foregroundStyle(.paneSecondary)
+                        yourEdits(file.path)
                     }
                     .listRowBackground(Color.clear)
                 }

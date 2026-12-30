@@ -105,10 +105,9 @@ public struct HostSyncRecord: Codable, Equatable, Sendable {
     }
 
     /// `files` were retrieved from the synced folder, so they're this workspace's now and go back
-    /// with the next sync. Keep likely secrets in the untracked picker until allowed or staged.
-    /// Pass `isCurrent: false` when retrieving an earlier saved run result so newer cached host
-    /// versions aren't retired.
-    public mutating func noteRetrieved(_ files: [String: String], copiedAnyway: Set<String>, isCurrent: Bool = true) {
+    /// with the next sync. Pass `isCurrent: false` when retrieving an earlier saved run result so
+    /// newer cached host versions aren't retired.
+    public mutating func noteRetrieved(_ files: [String: String], isCurrent: Bool = true) {
         settled.merge(files) { $1 }
         // The next sync may be paused. Retire cached entries whose live version was just retrieved,
         // or only exact version matches for saved run results.
@@ -120,14 +119,11 @@ public struct HostSyncRecord: Codable, Equatable, Sendable {
             remaining.files.removeAll(where: matches)
             remaining.count -= retrieved.count
             remaining.conflicts -= retrieved.count(where: \.isConflict)
-            // Copy Anyway files were omitted from the host's text preview count.
-            let counted = retrieved.count { !copiedAnyway.contains($0.path) }
-            remaining.retrievableCount = max(0, remaining.retrievableCount - counted)
+            remaining.retrievableCount = max(0, remaining.retrievableCount - retrieved.count)
             changes = remaining.count == 0 && !remaining.needsWholeReplacement ? nil : remaining
         }
-        let ordinary = files.keys.filter { !GitTransfer.looksSecret($0) }
-        allowed.formUnion(ordinary)
-        skipped.subtract(ordinary)
+        allowed.formUnion(files.keys)
+        skipped.subtract(files.keys)
     }
 
     /// Host versions the next sync may write over. A file not sent from here would be deleted there.

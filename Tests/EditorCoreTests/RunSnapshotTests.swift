@@ -214,7 +214,7 @@ import Testing
         // Retrieving sub/a.swift from hostA (even before background sync runs) settles it on hostA,
         // so committing it marks a-single reviewed, leaves a-two (b.swift still pending),
         // leaves a-skipped (unnamed binary/private file), and leaves b-single (different host).
-        recordA.noteRetrieved(["sub/a.swift": "100644 aaa"], copiedAnyway: [])
+        recordA.noteRetrieved(["sub/a.swift": "100644 aaa"])
         #expect(recordA.changes?.files.map(\.path) == ["sub/b.swift"])
         #expect(!recordA.hasUnretrievedChange("sub/a.swift", editedAt: turnEnded))
         #expect(recordA.hasUnretrievedChange("sub/b.swift", editedAt: turnEnded))
@@ -260,9 +260,9 @@ import Testing
         paused.changes = HostChanges(files: [
             HostFile(path: "sub/a.swift", version: "100644 v1", isConflict: false),
         ], revision: "r3")
-        paused.noteRetrieved(["sub/a.swift": "100644 v0"], copiedAnyway: [], isCurrent: false)
+        paused.noteRetrieved(["sub/a.swift": "100644 v0"], isCurrent: false)
         #expect(paused.hasUnretrievedChange("sub/a.swift", editedAt: Date(timeIntervalSince1970: 1_020)))
-        paused.noteRetrieved(["sub/a.swift": "100644 v2"], copiedAnyway: [], isCurrent: true)
+        paused.noteRetrieved(["sub/a.swift": "100644 v2"], isCurrent: true)
         #expect(paused.changes == nil)
         #expect(!paused.hasUnretrievedChange("sub/a.swift", editedAt: Date(timeIntervalSince1970: 1_020)))
     }

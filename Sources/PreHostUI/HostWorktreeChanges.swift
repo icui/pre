@@ -103,7 +103,7 @@ public final class HostWorktreeChanges: ObservableObject {
               list.entries.contains(where: { $0.path == path }) else { return }
         do {
             let result = try await sync.changesSource(root: root, host: host).source
-                .contents(of: [path], in: list, folder: worktree, approved: [])
+                .contents(of: [path], in: list, folder: worktree)
             let review = await Task.detached(priority: .userInitiated) {
                 RunReview(host: result, afterMessageID: nil, reported: [], elsewhere: [])
             }.value

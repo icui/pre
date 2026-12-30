@@ -46,12 +46,6 @@ extension ManagedWorktrees {
     public func checkSyncedCommit(_ revision: CommitID, paths: Set<String>?, environment: [String: String]) async throws -> SyncedCommitCheck {
         let (record, head, _, lease) = try await committable(revision)
         defer { withExtendedLifetime(lease) {} }
-        let pairs = try await ownChanges(in: record, on: head, revision).own.filter { $0.modes[1] != "000000" }
-        let folders: Set<String> = [".ssh", ".aws", ".gnupg"]
-        var secrets = Set(pairs.map(\.path).filter { path in
-            WorktreeChanges.looksSecret(path) || path.lowercased().split(separator: "/").contains { folders.contains(String($0)) }
-        })
-        secrets.formUnion(try await GitBaselines.privateKeys(in: pairs.filter(\.regular), at: record.path, git: git))
         var overlaps: [HostChangeList.Entry] = []
         if let paths {
             let base = record.baseline.snapshot.value
@@ -62,7 +56,7 @@ extension ManagedWorktrees {
                 overlaps.append(entry)
             }
         }
-        return SyncedCommitCheck(secrets: secrets.sorted(), hasHooks: await AccountCommit.hasHooks(at: record.path, environment: environment), overlaps: overlaps)
+        return SyncedCommitCheck(hasHooks: await AccountCommit.hasHooks(at: record.path, environment: environment), overlaps: overlaps)
     }
 
     /// Commit the files the host changed as `revision` has them, except `leavingOut`, with the hooks active there and without signing.
@@ -187,44 +181,5 @@ extension ManagedWorktrees {
         let versions = committed.map { "\($0.modes[1]) \($0.hashes[1])\t\($0.path)" } + restored.map { "\($0.modes[0]) \($0.hashes[0])\t\($0.path)" }
         let working = try await GitBaselines.overlay(versions, on: record.baseline.snapshot, in: checkout, git: git)
         return try await GitBaselines.commit(index: tree, working: working, head: made.commit, branch: record.baseline.branch, in: checkout, git: git)
-    }
-}
-
-extension GitBaselines {
-    /// The paths of `pairs` whose new version is text with a private key in it. The folder has exactly those versions,
-    /// so files too large to read at once are read there in pieces.
-    static func privateKeys(in pairs: [FilePair], at checkout: String, git: GitRunner) async throws -> Set<String> {
-        let sizes = try await blobSizes(Set(pairs.map { $0.hashes[1] }), in: checkout, git: git)
-        var found: Set<String> = [], batch: Set<String> = [], bytes = 0
-        func read() async throws {
-            for (hash, data) in try await blobs(batch, in: checkout, git: git) where !data.contains(0) && holdsPrivateKey(String(decoding: data, as: UTF8.self)) {
-                found.insert(hash)
-            }
-            (batch, bytes) = ([], 0)
-        }
-        for (hash, size) in sizes where size <= WorktreeChanges.maxFileBytes {
-            batch.insert(hash)
-            bytes += size
-            if bytes >= WorktreeChanges.maxBatchBytes || batch.count >= 1000 { try await read() }
-        }
-        try await read()
-        for pair in pairs where sizes[pair.hashes[1]] ?? 0 > WorktreeChanges.maxFileBytes {
-            if try fileHoldsPrivateKey(checkout + "/" + pair.path) { found.insert(pair.hashes[1]) }
-        }
-        return Set(pairs.filter { found.contains($0.hashes[1]) }.map(\.path))
-    }
-
-    private static func fileHoldsPrivateKey(_ path: String) throws -> Bool {
-        let file = try FileHandle(forReadingFrom: URL(fileURLWithPath: path)), marker = Data("PRIVATE KEY-----".utf8)
-        defer { try? file.close() }
-        var end = Data()
-        while let piece = try file.read(upToCount: WorktreeChanges.maxFileBytes), !piece.isEmpty {
-            if piece.contains(0) { return false }
-            // A key can start in one piece and go on in the next.
-            let text = end + piece
-            if text.range(of: marker) != nil, holdsPrivateKey(String(decoding: text, as: UTF8.self)) { return true }
-            end = Data(text.suffix(4096))
-        }
-        return false
     }
 }

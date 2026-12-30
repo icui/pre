@@ -42,15 +42,13 @@ extension HostSync {
                 throw GitSnapshot.Failure.refused("Files changed on \(host.name). Check them and commit again.")
             }
             // Not shown, because their versions were already accepted here.
-            var leavingOut = Set(latest.entries.map(\.path)).subtracting(remaining.map(\.path))
+            let leavingOut = Set(latest.entries.map(\.path)).subtracting(remaining.map(\.path))
             let author = try await git.identity(root)
             do {
                 // The commit has every file, also those past the end of the list.
                 let changed = try await git.syncedCommits.state(root).changed, listed = Set(latest.entries.map(\.path))
                 let isCutOff = latest.count > latest.entries.count
                 let check = try await connection.checkSyncedCommit(latest.revision, paths: isCutOff ? changed.union(drafts).subtracting(listed) : nil)
-                let secrets = check.secrets.filter { !leavingOut.contains($0) }
-                if !secrets.isEmpty, try await leavesOut(secrets, isAll: latest.count == leavingOut.count + secrets.count, on: host) { leavingOut.formUnion(secrets) }
                 if !options.skipHooks, !check.hasHooks, !hooksMissingShown.contains(folder), try await git.syncedCommits.hasHooks(root) {
                     guard await ask(.commitWithoutHooks, host: host, title: "Hooks Aren’t Set Up on \(host.name)",
                                     message: "This project has Git hooks on this device, but none on \(host.name), so none run for this commit. To run them, set them up in a terminal there first.",
@@ -99,16 +97,6 @@ extension HostSync {
         }
     }
 
-    /// Whether to leave out files that may hold secrets. When there's nothing else, they can only be included.
-    private func leavesOut(_ secrets: [String], isAll: Bool, on host: ExecutionHostProfile) async throws -> Bool {
-        let names = secrets.prefix(10).joined(separator: "\n") + (secrets.count > 10 ? "\n…and \(secrets.count - 10) more" : "")
-        let answer = await ask(.commitSecrets, host: host, title: "Commit Files That May Hold Secrets?",
-                               message: "\(secrets.count == 1 ? "This file’s" : "These files’") name or contents look like a password, key or other secret:\n\n\(names)",
-                               button: isAll ? "Include and Commit" : "Leave Out and Commit", alternative: isAll ? nil : "Include and Commit")
-        guard answer != .declined else { throw CancellationError() }
-        return answer == .accepted && !isAll
-    }
-
     /// The branch here may take a commit made on top of `head`.
     private func checkCheckout(at head: CommitID, branch: String?, isOwn: Bool = false, _ root: URL) async throws {
         let state = try await git.syncedCommits.state(root)
@@ -149,14 +137,14 @@ extension HostSync {
         var contents: [String: Data] = [:], unknown: Set<String> = []
         if !mergeable.isEmpty {
             contents = try await git.blobs(Set(mergeable.flatMap(\.blobs)), root)
-            let sent = try await source.contents(of: Set(mergeable.map(\.path)), in: list, folder: folder, approved: [])
+            let sent = try await source.contents(of: Set(mergeable.map(\.path)), in: list, folder: folder)
             for file in mergeable {
                 guard let version = sent.files[file.path], let base = version.before, let there = version.after else { continue }
                 contents[String(file.base.split(separator: " ")[1])] = base
                 contents[String(file.there.split(separator: " ")[1])] = there
             }
-            // Not sent before the commit, as they may hold secrets or there are too many.
-            unknown = Set(sent.omitted.filter { $0.reason.canCopyAnyway || $0.reason == .overLimit }.map(\.path))
+            // Not sent before the commit when there are too many.
+            unknown = Set(sent.omitted.filter { $0.reason == .overLimit }.map(\.path))
         }
         let conflicts = files.filter { !unknown.contains($0.path) && $0.outcome(contents) == nil }.map(\.path)
         guard conflicts.isEmpty else {

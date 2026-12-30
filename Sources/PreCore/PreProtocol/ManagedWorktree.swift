@@ -75,15 +75,12 @@ public struct SyncedCommit: Codable, Equatable, Hashable, Sendable {
 
 /// What to know before committing in the synced folder.
 public struct SyncedCommitCheck: Codable, Equatable, Sendable {
-    /// Changed files that may hold secrets, by name or because they contain a private key.
-    public let secrets: [String]
     /// The host's checkout has hooks that `git commit` runs.
     public let hasHooks: Bool
     /// The changed files that the client may have edited too, without line counts. Empty when it didn't name its own.
     public let overlaps: [HostChangeList.Entry]
 
-    public init(secrets: [String], hasHooks: Bool, overlaps: [HostChangeList.Entry] = []) {
-        self.secrets = secrets
+    public init(hasHooks: Bool, overlaps: [HostChangeList.Entry] = []) {
         self.hasHooks = hasHooks
         self.overlaps = overlaps
     }

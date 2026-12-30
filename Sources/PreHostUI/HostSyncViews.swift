@@ -30,9 +30,9 @@ private struct HostSyncReviewPresenter: ViewModifier {
                     }) { retrieval in
                         RetrieveSheet(source: retrieval.source, worktree: retrieval.folder, root: retrieval.root, drafts: { drafts(retrieval.root) },
                                       hasKnownChanges: retrieval.hasKnownChanges,
-                                      replace: retrieval.showChanges.map { show in { showChanges = show } }) { files, copiedAnyway, isCurrent in
+                                      replace: retrieval.showChanges.map { show in { showChanges = show } }) { files, isCurrent in
                             onApply()
-                            Task { await sync.noteRetrieved(files, copiedAnyway: copiedAnyway, isCurrent: isCurrent, for: retrieval.root, from: retrieval.host) }
+                            Task { await sync.noteRetrieved(files, isCurrent: isCurrent, for: retrieval.root, from: retrieval.host) }
                         }
                     }
                     .alert("Couldn’t Retrieve Changes", isPresented: Binding(get: { sync.retrievalProblem != nil }, set: { if !$0 { sync.retrievalProblem = nil } })) {
@@ -314,14 +314,11 @@ private struct FilePicks: View {
     @ObservedObject var review: HostSyncReview
     let files: [String]
 
-    /// What Select All picks: secrets are chosen one by one.
-    private var ordinary: [String] { files.filter { !GitTransfer.looksSecret($0) } }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            if ordinary.count > 1 {
-                let all = review.selected.isSuperset(of: ordinary)
-                Button(all ? "Select None" : "Select All") { if all { review.selected = [] } else { review.selected.formUnion(ordinary) } }
+            if files.count > 1 {
+                let all = review.selected.isSuperset(of: files)
+                Button(all ? "Select None" : "Select All") { if all { review.selected = [] } else { review.selected.formUnion(files) } }
                     .buttonStyle(.borderless)
             }
             ScrollView {
@@ -329,12 +326,7 @@ private struct FilePicks: View {
                     ForEach(files, id: \.self) { path in
                         Toggle(isOn: Binding(get: { review.selected.contains(path) },
                                              set: { if $0 { review.selected.insert(path) } else { review.selected.remove(path) } })) {
-                            HStack(spacing: 6) {
-                                Text(path).lineLimit(1).truncationMode(.middle)
-                                if GitTransfer.looksSecret(path) {
-                                    Label("may hold a secret", systemImage: "key").font(.caption).foregroundStyle(.orange).fixedSize()
-                                }
-                            }
+                            Text(path).lineLimit(1).truncationMode(.middle)
                         }
                         #if os(macOS)
                         .toggleStyle(.checkbox)

@@ -24,11 +24,7 @@ public struct WorktreeChanges: Codable, Equatable, Sendable {
         }
     }
     public struct Omission: Codable, Equatable, Sendable {
-        public enum Reason: String, Codable, Sendable { case path, secretName, privateKey, link, lfs, binary, tooLarge, overLimit
-
-            /// Held back only because it may be secret, so the person can choose to copy it.
-            public var canCopyAnyway: Bool { self == .secretName || self == .privateKey }
-        }
+        public enum Reason: String, Codable, Sendable { case path, link, lfs, binary, tooLarge, overLimit }
         public let path: String
         public let reason: Reason
         public init(path: String, reason: Reason) {
@@ -94,14 +90,5 @@ public struct WorktreeChanges: Codable, Equatable, Sendable {
         let forbidden: Set<String> = ["", ".", "..", ".git", ".pre", ".ssh", ".aws", ".gnupg", ".config"]
         return !path.utf8.contains(0) && !path.contains("\\") && !path.contains(":") &&
             path.lowercased().components(separatedBy: "/").allSatisfy { !forbidden.contains($0) }
-    }
-
-    /// Names that usually hold secrets. The person can still copy one.
-    public static func looksSecret(_ path: String) -> Bool {
-        let secret: Set<String> = [".env", ".netrc", ".npmrc", ".pypirc", "credentials", "credentials.json",
-                                   "id_rsa", "id_ed25519", "id_ecdsa"]
-        return path.lowercased().components(separatedBy: "/").contains { name in
-            secret.contains(name) || name.hasPrefix(".env.") || [".pem", ".key", ".p12", ".keystore"].contains(where: name.hasSuffix)
-        }
     }
 }

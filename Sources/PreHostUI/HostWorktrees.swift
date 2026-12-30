@@ -10,13 +10,13 @@ public final class HostWorktreeQuestion: Identifiable {
         case name
         case delete, discard, clean, removeIdle
         case commitFirst, switchBranch, updateBranch, conflicts, merge, cancelMerge
-        case commitSecrets, commitWithoutHooks
+        case commitWithoutHooks
 
         /// Whether agreeing loses something.
         var isDestructive: Bool {
             switch self {
             case .delete, .discard, .clean, .removeIdle, .updateBranch, .cancelMerge: true
-            case .name, .commitFirst, .switchBranch, .conflicts, .merge, .commitSecrets, .commitWithoutHooks: false
+            case .name, .commitFirst, .switchBranch, .conflicts, .merge, .commitWithoutHooks: false
             }
         }
     }

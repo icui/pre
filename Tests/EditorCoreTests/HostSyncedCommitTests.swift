@@ -149,64 +149,26 @@ extension HostSyncTests {
         #expect(try await c.here == c.there)
     }
 
-    @Test func secretsAreNamedAndLeftOutUnlessApproved() async throws {
-        let c = try await Syncing()
-        defer { c.end() }
-        let head = try await c.here
-        try c.s.write("edit\n", "a.txt", at: c.path)
-        try c.s.write("KEY=1\n", ".env", at: c.path)
-        try c.s.write("-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAA\n-----END OPENSSH PRIVATE KEY-----\n", "notes.txt", at: c.path)
-        c.answer = { _ in .declined }
-        await c.commit()
-        #expect(c.asked.map(\.kind) == [.commitSecrets] && c.asked[0].message.contains(".env\nnotes.txt"))
-        #expect(try await c.here == head)
-        #expect(try await c.there == head)
-        #expect(c.state.failure == nil)
-
-        c.answer = { _ in .accepted }
-        await c.commit("Without")
-        #expect(c.state.failure == nil)
-        #expect(try await c.s.git("show", "--format=%s", "--name-only") == "Without\n\na.txt")
-        #expect(read(c.s.repo.path + "/.env") == nil && read(c.path + "/.env") == "KEY=1\n")
-        #expect(Set(c.state.omitted.map(\.path) + c.state.entries.map(\.path)) == [".env", "notes.txt"])
-
-        // Nothing else is left, so agreeing includes them.
-        await c.commit("With")
-        #expect(c.state.failure == nil)
-        #expect(try await c.s.git("show", "--format=%s", "--name-only") == "With\n\n.env\nnotes.txt")
-        #expect(try await c.isSettled())
-    }
-
     @Test func whatWasStagedOfAFileLeftOutStaysStaged() async throws {
-        let c = try await Syncing(files: ["a.txt": "a\n", ".env": "V=0\n"])
+        let c = try await Syncing(files: ["a.txt": "a\n", "b.txt": "V=0\n"])
         defer { c.end() }
-        try c.s.write("V=staged\n", ".env", at: c.path)
-        try c.s.write("KEY=1\n", "new.pem", at: c.path)
-        try await c.s.git("add", ".env", "new.pem", at: c.path)
-        try c.s.write("V=working\n", ".env", at: c.path)
+        try c.s.write("V=staged\n", "b.txt", at: c.path)
+        try c.s.write("NEW=1\n", "new.txt", at: c.path)
+        try await c.s.git("add", "b.txt", "new.txt", at: c.path)
+        try c.s.write("V=working\n", "b.txt", at: c.path)
         try c.s.write("edit\n", "a.txt", at: c.path)
-        await c.commit()
-        #expect(c.state.failure == nil)
-        #expect(try await c.s.git("show", "--format=", "--name-only") == "a.txt")
-        // Also after the sync that moved the host to the commit here.
-        _ = try await c.s.run(.background)
-        #expect(try await c.here == c.there)
-        #expect(try await c.s.git("show", ":.env", at: c.path) == "V=staged")
-        #expect(try await c.s.git("diff", "--cached", "--name-status", at: c.path) == "M\t.env\nA\tnew.pem")
-        #expect(read(c.path + "/.env") == "V=working\n")
-    }
-
-    @Test func aPrivateKeyInALargeFileIsNamed() async throws {
-        let c = try await Syncing()
-        defer { c.end() }
-        let key = "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAA\n-----END OPENSSH PRIVATE KEY-----\n"
-        // The key starts in the first piece read and goes on in the second.
-        try c.s.write(String(repeating: "x", count: (1 << 20) - 20) + "\n" + key, "large.log", at: c.path)
-        try c.s.write(String(repeating: "plain line\n", count: 200_000), "plain.log", at: c.path)
-        c.answer = { _ in .declined }
-        await c.commit()
-        #expect(c.asked.map(\.kind) == [.commitSecrets])
-        #expect(c.asked.first?.message.contains("large.log") == true && c.asked.first?.message.contains("plain.log") == false)
+        let source = try c.s.sync.changesSource(root: c.s.repo, host: c.s.host)
+        let (_, list) = try await source.source.changeList()
+        let connection = try await c.s.backend.line.open(source.project)
+        defer { connection.close() }
+        let author = GitIdentity(name: "Test", email: "test@example.com")
+        let result = try await connection.commitSyncedFolder(list.revision, leavingOut: ["b.txt", "new.txt"], message: "From host",
+                                                             author: author, signingOff: false, skippingHooks: false)
+        let made = try #require(result.commit)
+        #expect(try await c.s.git("show", "--format=", "--name-only", made.value, at: c.path) == "a.txt")
+        #expect(try await c.s.git("show", ":b.txt", at: c.path) == "V=staged")
+        #expect(try await c.s.git("diff", "--cached", "--name-status", at: c.path) == "M\tb.txt\nA\tnew.txt")
+        #expect(read(c.path + "/b.txt") == "V=working\n")
     }
 
     @Test func hooksOnlyHereAreMentionedOnce() async throws {
@@ -232,17 +194,17 @@ extension HostSyncTests {
         defer { c.end() }
         let head = try await c.here
         try c.hook("pre-commit", "git add -A")
+        try c.s.write("local\n", "b.txt")
+        _ = try await c.s.run(.background)
         try c.s.write("edit\n", "a.txt", at: c.path)
-        try c.s.write("KEY=1\n", ".env", at: c.path)
         await c.commit("Too much")
         let made = try #require(c.s.sync.hostCommit(root: c.s.repo, host: c.s.host.id)?.made)
-        #expect(made.additions?.files == [".env"])
+        #expect(made.additions?.files == ["b.txt"])
         // Nothing of it was sent, and syncing or trying again doesn't change that.
         await c.bring()
         _ = try? await c.s.run(.background)
         await #expect(throws: (any Error).self) { try await c.s.git("cat-file", "-e", made.commit.value) }
         #expect(try await c.here == head)
-        #expect(try await c.isClean())
         #expect(try await c.there == made.commit.value)
 
         await c.undo()
@@ -250,7 +212,7 @@ extension HostSyncTests {
         #expect(try await c.there == head)
         #expect(try await c.here == head)
         #expect(c.s.record.hostCommit == nil && c.s.record.isPaused == nil)
-        #expect(read(c.path + "/a.txt") == "edit\n" && read(c.path + "/.env") == "KEY=1\n")
+        #expect(read(c.path + "/a.txt") == "edit\n" && read(c.path + "/b.txt") == "local\n")
         try c.removeHooks()
         await c.commit("Just right")
         #expect(try await c.s.git("show", "--format=%s", "--name-only") == "Just right\n\na.txt")

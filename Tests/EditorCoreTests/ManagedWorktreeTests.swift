@@ -257,11 +257,12 @@ extension ManagedWorktreeTests {
         defer { withExtendedLifetime(lease) {} }
         try write("first\n", "staged.txt", in: record.folder)
         try write("added", "created", in: record.folder)
-        try write("secret", ".env", in: record.folder)
+        try FileManager.default.createDirectory(at: URL(fileURLWithPath: record.path + "/.ssh"), withIntermediateDirectories: true)
+        try write("private", ".ssh/config", in: record.folder)
         try await manager.saveResult(run, in: record.id)
         manager.end(run, in: record.id)
         let first = try await manager.changes(record.id, run: run)
-        #expect(first.files[".env"] == nil)
+        #expect(first.files[".ssh/config"] == nil)
         let review = try ChangeRetrieval(result: first, root: repo, drafts: [:], key: record.id, position: 0, storage: scratch)
         try review.apply(["staged.txt"], latest: first, drafts: [:])
         #expect(read("staged.txt", in: repo) == "first\n")
@@ -475,7 +476,7 @@ extension ManagedWorktreeTests {
         #expect(all.files.count + all.omitted.count == 22)
     }
 
-    @Test func privateKeysAreCopiedOnlyWhenApproved() async throws {
+    @Test func privatePathsStayOmittedWhileOrdinaryFilesAreRetrievable() async throws {
         defer { try? FileManager.default.removeItem(at: scratch) }
         try await makeRepository()
         let record = try await prepare()
@@ -489,16 +490,11 @@ extension ManagedWorktreeTests {
         try FileManager.default.createDirectory(at: URL(fileURLWithPath: record.path + "/.ssh"), withIntermediateDirectories: true)
         try write(key, ".ssh/other", in: record.folder)
 
-        let held = try await manager.changes(record.id, run: nil)
-        #expect(Set(held.files.keys) == ["check.swift"])
-        #expect(Dictionary(uniqueKeysWithValues: held.omitted.map { ($0.path, $0.reason) })
-            == [".ssh/other": .path, "notes.txt": .privateKey, "server.pem": .secretName, "service.json": .privateKey])
+        let result = try await manager.changes(record.id, run: nil)
+        #expect(Set(result.files.keys) == ["check.swift", "notes.txt", "server.pem", "service.json"])
+        #expect(Dictionary(uniqueKeysWithValues: result.omitted.map { ($0.path, $0.reason) }) == [".ssh/other": .path])
 
-        let approved: Set = ["notes.txt", "server.pem", ".ssh/other"]
-        let result = try await manager.changes(record.id, run: nil, approved: approved)
-        #expect(Set(result.files.keys) == ["check.swift", "notes.txt", "server.pem"])
-        #expect(Set(result.omitted.map(\.path)) == [".ssh/other", "service.json"])
-        let review = try ChangeRetrieval(result: result, root: repo, drafts: [:], key: record.id, position: 0, approved: approved, storage: scratch)
+        let review = try ChangeRetrieval(result: result, root: repo, drafts: [:], key: record.id, position: 0, storage: scratch)
         try review.apply(["notes.txt", "server.pem"], latest: result, drafts: [:])
         #expect(try Data(contentsOf: repo.appending(path: "notes.txt")) == Data(key.utf8))
         #expect(try Data(contentsOf: repo.appending(path: "server.pem")) == Data(key.utf8))

@@ -447,8 +447,8 @@ public final class ServerOwner {
             checkouts[worktree.id] = nil
             let info = try startTerminal(worktree, path: path, columns: columns, rows: rows)
             return .run(info: info)
-        case .reviewWorktree(let id, let run, let cursor, let approved, let paths, let omitsBefore):
-            return .worktreeChanges(try await store.changes(id, run: run, after: cursor, approved: approved, paths: paths,
+        case .reviewWorktree(let id, let run, let cursor, let paths, let omitsBefore):
+            return .worktreeChanges(try await store.changes(id, run: run, after: cursor, paths: paths,
                                                             omitsBefore: omitsBefore, in: workspace))
         case .listChanges(let id):
             return .changeList(try await store.changeList(id, in: workspace))

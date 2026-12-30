@@ -66,7 +66,7 @@ Choose **Worktrees** in the location button's menu, then the branch:
 - **Delete Worktree…** deletes the worktree and its branch on the host. Stop its tasks, terminals and replies first. If it has uncommitted changes, commits or Pre's own files, or it's on another branch, Pre says so and asks again. Commits already on this device stay here. Pre says whether the local branch is merged, and **Delete with Local Branch** deletes that too. If the local branch couldn't be updated to include them, Pre keeps them in another local branch, such as `quiet-harbor-2`. If you were running there, **Run On** goes back to the synced copy.
 - **Clean Folder…** deletes the files Git ignores, such as build output, dependencies and `.env`. Use it when a build seems to pick up old files.
 
-After a delete, Pre keeps the folder with its ignored files so the next worktree builds faster, but removes likely secrets such as `.env`. Files inside a wholly ignored folder, such as `node_modules` or `.venv`, stay. Pre keeps up to two such folders per workspace and host. **Remove Idle Folders…** deletes them.
+After a delete, Pre keeps the folder with its ignored files so the next worktree builds faster. Pre keeps up to two such folders per workspace and host. **Remove Idle Folders…** deletes them.
 
 ## On iPad
 
@@ -136,7 +136,7 @@ Approving sync for a workspace and host covers its synced copy. A [worktree](#wo
 - **Git history** includes all commits reachable from HEAD, including unpushed commits and files deleted later. The host receives any secrets in that history without a separate prompt.
 - **Tracked changes and staged files** sync automatically. Staging a skipped file such as `.env` includes it in the next transfer.
 - **Unsaved edits**: only when you choose them for a run. Saving other files in the background leaves an uploaded unsaved buffer alone on the host, even after you reopen Pre. Saving that file, or the next **Update Synced Copy** or run without unsaved edits, updates it to the saved version if the host still matches.
-- **Untracked files** wait for your choice. A task asks before it starts. **Select All** leaves likely secrets such as `.env` and `*.pem` for you to select individually. Allowed files keep syncing as they change. To allow a skipped file later, open **Files Not Sent…** under **Synced Copy** in the location button’s menu.
+- **Untracked files** wait for your choice. A task asks before it starts. Allowed files keep syncing as they change. To allow a skipped file later, open **Files Not Sent…** under **Synced Copy** in the location button’s menu.
 
 If an outgoing commit contains a `.pre` file, Pre blocks the transfer and shows the path and commit. Deleting the file in a later commit still leaves it in history.
 

@@ -224,12 +224,11 @@ extension ManagedWorktrees {
         for path in ignored.files + ignored.folders where !GitBaselines.isPrivate(path) { try Self.delete(path, in: record.path) }
     }
 
-    /// Leave only tracked files and ignored ones that may stay: no `.pre`, and nothing likely to be
-    /// secret, except inside a folder that's ignored as a whole (`.venv` has a `cacert.pem`).
+    /// Leave only tracked files and ignored ones that may stay: no `.pre`.
     private func empty(_ path: String) async throws {
         _ = try await git.data(["clean", "--quiet", "-ffd"], in: path)
         let ignored = try await ignoredFiles(at: path)
-        for file in ignored.files + ignored.folders where GitBaselines.isPrivate(file) || WorktreeChanges.looksSecret(file) {
+        for file in ignored.files + ignored.folders where GitBaselines.isPrivate(file) {
             try Self.delete(file, in: path)
         }
         // Folders that held only what just went.

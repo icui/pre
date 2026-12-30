@@ -11,7 +11,7 @@ import Foundation
 /// Raise `version` with every other change to the wire or its meaning, optional fields included:
 /// a client works through a busy owner from another release when the versions match.
 public enum ServerProtocol {
-    public static let version = 43
+    public static let version = 44
     public static let serverVersion = "0.5.0-dev"
     /// Largest `upload` chunk, so every line stays under the owner's 4 MB limit.
     public static let maxChunk = 1024 * 1024
@@ -219,8 +219,7 @@ public struct ServerRequest: Codable, Equatable, Sendable {
         /// This workspace's managed worktrees, with the runs that used each and what holds it.
         case worktrees
         /// Its text changes since the last sync, or those a run left, one batch per request.
-        /// `approved` names files the person chose to copy although they may hold secrets.
-        case reviewWorktree(worktree: String, run: ProcessRunID?, after: WorktreeChanges.Cursor? = nil, approved: Set<String> = [],
+        case reviewWorktree(worktree: String, run: ProcessRunID?, after: WorktreeChanges.Cursor? = nil,
                             paths: Set<String>? = nil, omitsBefore: Bool = false)
         /// The files a retained worktree changed since its baseline, without contents.
         case listChanges(worktree: String)
