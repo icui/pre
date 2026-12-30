@@ -49,7 +49,7 @@ public enum PaneCloseAction: Equatable, Sendable {
         case .home, .mainFolder, .referenceFolder, .changes, .worktrees, .github, .tasksEditor,
              .problems, .settings, .help, .find, .history, .plan:
             return .reset
-        case .file, .folder, .diff, .commit, .recentlyClosed:
+        case .file, .folder, .diff, .commit, .recentlyClosed, .popupLauncher:
             return .closePane
         }
     }

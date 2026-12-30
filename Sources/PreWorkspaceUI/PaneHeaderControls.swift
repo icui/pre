@@ -63,48 +63,51 @@ public struct PaneHeaderCardControls: View {
 
 /// New File and New Folder in an explorer's header.
 public struct ExplorerHeaderControls: View {
-    let shows: (PaneHeaderItem) -> Bool
+    let items: [PaneHeaderItem]
     let newFile: () -> Void
     let newFolder: () -> Void
 
-    public init(shows: @escaping (PaneHeaderItem) -> Bool, newFile: @escaping () -> Void, newFolder: @escaping () -> Void) {
-        self.shows = shows
+    /// `items` are the shown header controls in order; others are ignored.
+    public init(items: [PaneHeaderItem], newFile: @escaping () -> Void, newFolder: @escaping () -> Void) {
+        self.items = items
         self.newFile = newFile
         self.newFolder = newFolder
     }
 
     public var body: some View {
-        if shows(.newFile) {
-            PaneHeaderButton("New File", systemImage: "doc.badge.plus", help: "New File…", action: newFile)
-        }
-        if shows(.newFolder) {
-            PaneHeaderButton("New Folder", systemImage: "folder.badge.plus", help: "New Folder…", action: newFolder)
+        ForEach(items, id: \.self) { item in
+            switch item {
+            case .newFile: PaneHeaderButton("New File", systemImage: "doc.badge.plus", help: "New File…", action: newFile)
+            case .newFolder: PaneHeaderButton("New Folder", systemImage: "folder.badge.plus", help: "New Folder…", action: newFolder)
+            default: EmptyView()
+            }
         }
     }
 }
 
-/// Run, Stop or Rerun, then Problems and Edit, in a task's header.
+/// Run, Stop or Rerun, Problems and Edit in a task's header.
 public struct TaskHeaderControls: View {
     let run: TaskRun?
     let runTitle: String
     let editTitle: String
     let canRerun: Bool
-    let shows: (PaneHeaderItem) -> Bool
+    let items: [PaneHeaderItem]
     let start: (() -> Void)?
     let stop: () -> Void
     let rerun: () -> Void
     let showProblems: () -> Void
     let edit: (() -> Void)?
 
+    /// `items` are the shown header controls in order; others are ignored.
     /// `start` is nil when there is nothing to run, and `edit` when the task can't be edited.
     public init(run: TaskRun?, runTitle: String, editTitle: String, canRerun: Bool = true,
-                shows: @escaping (PaneHeaderItem) -> Bool, start: (() -> Void)?, stop: @escaping () -> Void,
+                items: [PaneHeaderItem], start: (() -> Void)?, stop: @escaping () -> Void,
                 rerun: @escaping () -> Void, showProblems: @escaping () -> Void, edit: (() -> Void)?) {
         self.run = run
         self.runTitle = runTitle
         self.editTitle = editTitle
         self.canRerun = canRerun
-        self.shows = shows
+        self.items = items
         self.start = start
         self.stop = stop
         self.rerun = rerun
@@ -113,28 +116,37 @@ public struct TaskHeaderControls: View {
     }
 
     public var body: some View {
-        if let run {
-            if shows(.taskRun) {
-                if run.isRunning {
-                    PaneHeaderButton("Stop Task", systemImage: "stop.fill", action: stop)
-                        .accessibilityIdentifier("PreTaskStopButton")
-                } else {
-                    PaneHeaderButton(run.place.title("Rerun Task"), systemImage: "arrow.clockwise", action: rerun)
-                        .disabled(!canRerun)
-                        .accessibilityIdentifier("PreTaskRerunButton")
+        ForEach(items, id: \.self) { item in
+            switch item {
+            case .taskRun: runButton
+            case .taskProblems:
+                if let run, run.problemCount > 0 {
+                    PaneHeaderButton("Show Problems", systemImage: "exclamationmark.triangle",
+                                     help: "Show Problems (\(run.problemCount))", action: showProblems)
                 }
+            case .taskEdit:
+                if let edit {
+                    PaneHeaderButton(editTitle, systemImage: "slider.horizontal.3", action: edit)
+                        .accessibilityIdentifier("PreTaskEditButton")
+                }
+            default: EmptyView()
             }
-            if run.problemCount > 0, shows(.taskProblems) {
-                PaneHeaderButton("Show Problems", systemImage: "exclamationmark.triangle",
-                                 help: "Show Problems (\(run.problemCount))", action: showProblems)
+        }
+    }
+
+    @ViewBuilder private var runButton: some View {
+        if let run {
+            if run.isRunning {
+                PaneHeaderButton("Stop Task", systemImage: "stop.fill", action: stop)
+                    .accessibilityIdentifier("PreTaskStopButton")
+            } else {
+                PaneHeaderButton(run.place.title("Rerun Task"), systemImage: "arrow.clockwise", action: rerun)
+                    .disabled(!canRerun)
+                    .accessibilityIdentifier("PreTaskRerunButton")
             }
-        } else if let start, shows(.taskRun) {
+        } else if let start {
             PaneHeaderButton(runTitle, systemImage: "play.fill", action: start)
                 .accessibilityIdentifier("PreTaskRunButton")
-        }
-        if let edit, shows(.taskEdit) {
-            PaneHeaderButton(editTitle, systemImage: "slider.horizontal.3", action: edit)
-                .accessibilityIdentifier("PreTaskEditButton")
         }
     }
 }

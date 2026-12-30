@@ -51,7 +51,7 @@ extension WorkspaceWindowModel {
             return mainFolder != nil
         case .clearTerminal, .clearTerminalScrollback: return terminalFocused ?? (focusedTerminal != nil)
         case .compare: return comparisonEntry != nil
-        case .expandPopup: return area.popup != nil
+        case .expandPopup: return area.popup != nil && !area.isLaunchingPopup
         case .close: return area.popup != nil || layout.focusedPane.map { !layout.isBlank($0) || layout.slots.count > 1 } == true
         case .closeSplit: return layout.focusedPane != nil && layout.slots.count > 1
         case .reopenClosedPane: return canReopenClosedPane

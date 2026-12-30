@@ -20,6 +20,8 @@ extension IPadModel {
         let historyEntry = entry(id: SmartEntry.historyID) ?? .history()
         if let asPopup {
             open(historyEntry, asPopup: asPopup)
+        } else if area.isLaunchingPopup {
+            openFromView(historyEntry)
         } else if let pane = area.layout.pane(containing: SmartEntry.historyID) {
             if !area.popups.isEmpty {
                 let dismissed = area.popups.map(\.entry)

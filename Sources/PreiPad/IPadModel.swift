@@ -213,6 +213,8 @@ final class IPadModel: ObservableObject {
     // MARK: Host terminals (implemented in IPadTerminals.swift)
     @Published var terminals = TerminalSessions()
     @Published var terminalOptions: TerminalOptionsModel?
+    /// The open Customize Toolbar or Customize Header sheet.
+    @Published var headerCustomization: HeaderCustomization?
     @Published var terminalAlert: IPadTerminalAlert?
     /// Made when first shown.
     var hostTerminals: [SmartEntry.ID: IPadTerminal] = [:]
@@ -285,16 +287,7 @@ final class IPadModel: ObservableObject {
         session.connect()
     }
 
-    func showsToolbarItem(_ item: TitlebarItem) -> Bool { !hiddenToolbarItems.contains(item) }
-
-    func toggleToolbarItem(_ item: TitlebarItem) {
-        set(SettingKey<[String]>.titlebarHiddenItems.rawValue,
-            to: .array(HiddenHeaderItems.toggled(item, in: hiddenToolbarItems).map(SettingValue.string)))
-    }
-
-    private var hiddenToolbarItems: Set<TitlebarItem> {
-        HiddenHeaderItems.resolved(settings.stringArray(for: .titlebarHiddenItems))
-    }
+    func showsToolbarItem(_ item: TitlebarItem) -> Bool { settings.shows(item) }
 
     /// Bring the synced folder on `host` up to date, for shells already open in it.
     func syncNow(on host: ExecutionHostProfile, showingChanges: Bool = false) {
@@ -440,16 +433,7 @@ final class IPadModel: ObservableObject {
             to: .array(EmptyPaneShortcut.toggled(shortcut, in: chosenEmptyPaneShortcuts).map(SettingValue.string)))
     }
 
-    func showsPaneHeaderItem(_ item: PaneHeaderItem) -> Bool {
-        let hidden: Set<PaneHeaderItem> = HiddenHeaderItems.resolved(settings.stringArray(for: .paneHeaderHiddenItems))
-        return !hidden.contains(item)
-    }
-
-    func togglePaneHeaderItem(_ item: PaneHeaderItem) {
-        let hidden: Set<PaneHeaderItem> = HiddenHeaderItems.resolved(settings.stringArray(for: .paneHeaderHiddenItems))
-        set(SettingKey<[String]>.paneHeaderHiddenItems.rawValue,
-            to: .array(HiddenHeaderItems.toggled(item, in: hidden).map(SettingValue.string)))
-    }
+    func showsPaneHeaderItem(_ item: PaneHeaderItem) -> Bool { settings.shows(item) }
 
     var emptyPaneShortcutColumns: Int {
         EmptyPaneShortcut.clampedColumns(settings.int(for: .emptyPaneShortcutColumns))
@@ -466,11 +450,13 @@ final class IPadModel: ObservableObject {
         case .newChat: newChat()
         case .newClaudeChat, .newCodexChat, .newAntigravityChat:
             if let provider = shortcut.chatProvider { newChat(provider: provider) }
-        case .newTerminal: open(.terminalLauncher)
-        case .changes: open(git?.changes ?? .changes(count: 0))
-        case .plan: open(.plan(for: plan.document))
+        case .newTerminal:
+            if area.isLaunchingPopup, let host = runHost { newHostTerminal(on: host, worktree: runWorktree) }
+            else { open(.terminalLauncher) }
+        case .changes: openFromView(git?.changes ?? .changes(count: 0))
+        case .plan: openFromView(.plan(for: plan.document))
         case .home: perform(.home)
-        case .find: perform(.findInFiles)
+        case .find: openFromView(.find())
         case .history: showHistory()
         case .worktrees: break
         }
@@ -954,6 +940,7 @@ final class IPadModel: ObservableObject {
     }
 
     func entry(id: SmartEntry.ID) -> SmartEntry? {
+        if id == SmartEntry.popupLauncher.id { return .popupLauncher }
         if id == SmartEntry.homeID { return workspace == nil ? .home(pinned: true) : nil }
         if id == mainEntry?.id { return mainEntry }
         if let chat = chats.session(id) { return chat.entry }
@@ -1031,6 +1018,10 @@ final class IPadModel: ObservableObject {
 
     func opensAsPopup(_ entry: SmartEntry) -> Bool {
         EntryPlacement.opensAsPopup(entry, in: area.layout, settings: settings)
+    }
+
+    func newPopup() {
+        area.openPopup(.popupLauncher)
     }
 
     /// A sidebar row, command bar item, explorer row, or menu command: utilities open as popups
@@ -1133,11 +1124,16 @@ final class IPadModel: ObservableObject {
             return
         }
         guard let entry = launched(entry) else { return }
+        if area.isLaunchingPopup, let pane = area.layout.pane(containing: entry.id) {
+            let dismissed = area.popups.map(\.entry)
+            area.closeAllPopups()
+            removeEmptyChats(dismissed)
+            focus(pane)
+            return
+        }
         record(entry, unhide: unhide)
         guard current != entry.id else { return }
-        if replacingSameKind, area.popup?.keepsPane == false, self.entry(id: current)?.kind == entry.kind,
-           area.layout.pane(containing: entry.id) == nil,
-           !area.popups.contains(where: { $0.entry == entry.id }) {
+        if area.canReplaceTopPopup(with: entry, replacingSameKind: replacingSameKind) {
             cards.rename(current, to: entry.id)
             area.replaceTopPopup(entry)
             removeEmptyChats([current])
@@ -1212,6 +1208,7 @@ final class IPadModel: ObservableObject {
     }
 
     func expandPopup() {
+        guard !area.isLaunchingPopup else { return }
         let shown = area.popups.map(\.entry)
         area.expandPopup()
         removeEmptyChats(shown)
@@ -1536,7 +1533,7 @@ final class IPadModel: ObservableObject {
             return buffers[url]?.isEdited == true && buffers[url]?.canWrite == true
         case .close: return area.popup != nil || layout.focusedPane.map { !layout.isBlank($0) || layout.slots.count > 1 } == true
         case .closeSplit: return layout.focusedPane != nil && layout.slots.count > 1
-        case .expandPopup: return area.popup != nil
+        case .expandPopup: return area.popup != nil && !area.isLaunchingPopup
         case .splitRight, .splitLeft, .splitAbove, .splitBelow: return workspace != nil
         case .resetSplitSizes: return !layout.splitFractions.isEmpty
         case .newChat, .newTerminalWithOptions, .findInFiles, .showHistory: return workspace != nil

@@ -52,6 +52,7 @@ public struct MainAreaState: Equatable, Sendable, Codable {
     public private(set) var popups: [Popup] = []
     /// The active top popup, if any.
     public var popup: Popup? { popups.last }
+    public var isLaunchingPopup: Bool { popup?.kind == .popupLauncher }
 
     public struct Popup: Equatable, Sendable {
         public var entry: String
@@ -114,6 +115,13 @@ public struct MainAreaState: Equatable, Sendable, Codable {
         if closed.isStacked { returnToPane(closed) }
     }
 
+    /// Launchers fill in place. Other popups only replace like-for-like sessions on request.
+    public func canReplaceTopPopup(with entry: SmartEntry, replacingSameKind: Bool) -> Bool {
+        guard let popup, !popup.keepsPane,
+              isLaunchingPopup || (replacingSameKind && popup.kind == entry.kind) else { return false }
+        return layout.pane(containing: entry.id) == nil && !popups.contains { $0.entry == entry.id }
+    }
+
     /// Replaces the top popup's entry in place without adding another layer to the popup stack.
     /// The new entry also takes over the pane the popup came from, so expanding goes there,
     /// unless it already has a pane of its own to go back to.
@@ -160,6 +168,7 @@ public struct MainAreaState: Equatable, Sendable, Codable {
     /// used pane).
     @discardableResult
     public mutating func expandPopup() -> MainAreaLayout.PaneID? {
+        guard !isLaunchingPopup else { return nil }
         guard let current = popups.popLast() else { return nil }
         returnToPane(current)
         closeAllPopups()

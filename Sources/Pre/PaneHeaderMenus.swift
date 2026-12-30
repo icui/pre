@@ -125,7 +125,10 @@ struct PaneHeaderContextMenu: View {
         if let entry {
             paneControls(for: entry)
         }
-        PaneHeaderItemsMenu(kind: entry?.kind, isPopup: isPopup, window: window)
+        Divider()
+        Button(HeaderCustomization.paneHeaderTitle + "…") {
+            window.headerCustomization = .paneHeader(entry?.kind, isPopup: isPopup)
+        }
     }
 
     @ViewBuilder

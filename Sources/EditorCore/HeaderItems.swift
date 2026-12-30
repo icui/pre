@@ -1,8 +1,17 @@
 import Foundation
 
-/// A button or status control in the window's title bar that can be shown or hidden by
-/// right-clicking the title bar (as in VS Code), or in the iPad's ⋯ › Customize Toolbar.
-public enum TitlebarItem: String, CaseIterable, Hashable, Sendable {
+/// A control that Customize Toolbar or Customize Header can show, hide and move.
+public protocol HeaderItem: RawRepresentable<String>, CaseIterable, Hashable, Sendable {
+    var title: String { get }
+    static var defaultOrder: [Self] { get }
+    static var defaultHidden: [Self] { get }
+    static var orderKey: SettingKey<[String]> { get }
+    static var hiddenKey: SettingKey<[String]> { get }
+}
+
+/// A button or status control in the window's title bar. Customize Toolbar (right-click the title
+/// bar, or the iPad's ⋯ menu) shows, hides and moves it.
+public enum TitlebarItem: String, HeaderItem {
     case sidebarToggle
     case branch
     case changes
@@ -16,6 +25,7 @@ public enum TitlebarItem: String, CaseIterable, Hashable, Sendable {
     case layoutMenu
     case splitRight
     case splitBelow
+    case newPopup
 
     public var title: String {
         switch self {
@@ -32,27 +42,55 @@ public enum TitlebarItem: String, CaseIterable, Hashable, Sendable {
         case .layoutMenu: "Layout Menu"
         case .splitRight: "Split Right"
         case .splitBelow: "Split Below"
+        case .newPopup: "New Popup"
         }
     }
+
+    /// When a turned-on item appears, if not always.
+    public var condition: String? {
+        switch self {
+        case .branch: "In Git projects"
+        case .changes: "When files have changed"
+        case .pullRequest: "With an open pull request"
+        case .activity: "While chats or tasks run"
+        case .problems: "When there are problems"
+        default: nil
+        }
+    }
+
+    public static let orderKey = SettingKey<[String]>.titlebarOrder
+    public static let hiddenKey = SettingKey<[String]>.titlebarHiddenItems
 
     /// Items hidden by default so the title bar stays focused on window identity,
     /// unified input, and on-demand status.
     public static let defaultHidden: [TitlebarItem] = [
-        .runTask, .newChat, .newTerminal, .layoutMenu, .splitRight, .splitBelow
+        .runTask, .newChat, .newTerminal, .layoutMenu, .splitRight, .splitBelow, .newPopup
     ]
 
-    /// The items this device can show, in title bar order. The iPad's system sidebar button always shows,
-    /// and it has no GitHub features.
+    /// The iPad has the host beside the ⋯ menu.
     #if os(iOS)
-    public static let available: [TitlebarItem] = allCases.filter { $0 != .sidebarToggle && $0 != .pullRequest }
+    public static let defaultOrder: [TitlebarItem] = allCases.filter { $0 != .host } + [.host]
     #else
-    public static let available: [TitlebarItem] = allCases
+    public static let defaultOrder: [TitlebarItem] = allCases
     #endif
+
+    /// The items on each side of the input box, which they can't cross. The Mac's sidebar toggle stays
+    /// at the leading edge. The iPad's system sidebar button always shows, and it has no GitHub features.
+    #if os(iOS)
+    public static let leading: Set<TitlebarItem> = [.branch, .changes]
+    private static let unavailable: Set<TitlebarItem> = [.sidebarToggle, .pullRequest]
+    #else
+    public static let leading: Set<TitlebarItem> = [.branch, .changes, .host, .pullRequest]
+    private static let unavailable: Set<TitlebarItem> = []
+    #endif
+
+    public static let trailing: Set<TitlebarItem> = Set(allCases).subtracting(leading).subtracting(unavailable)
+        .subtracting([.sidebarToggle])
 }
 
-/// A control in a pane or popup header that can be hidden by right-clicking the header.
-/// Close is always shown.
-public enum PaneHeaderItem: String, CaseIterable, Hashable, Sendable {
+/// A control in a pane or popup header. Customize Header, in the header's context menu, shows,
+/// hides and moves it. Close is always shown.
+public enum PaneHeaderItem: String, HeaderItem {
     case backForward
     case fileModes
     case reviewComments
@@ -99,6 +137,10 @@ public enum PaneHeaderItem: String, CaseIterable, Hashable, Sendable {
         }
     }
 
+    public static let orderKey = SettingKey<[String]>.paneHeaderOrder
+    public static let hiddenKey = SettingKey<[String]>.paneHeaderHiddenItems
+    public static let defaultOrder: [PaneHeaderItem] = allCases
+
     /// Items hidden by default so pane headers stay uncluttered when splits hold permanent panes.
     /// The iPad's Back and Forward swipe needs a trackpad, so it keeps the buttons for touch.
     #if os(iOS)
@@ -117,39 +159,60 @@ public enum PaneHeaderItem: String, CaseIterable, Hashable, Sendable {
     private static let unavailable: Set<PaneHeaderItem> = []
     #endif
 
-    /// The items a header for `kind` can show, in header order.
-    public static func items(for kind: SmartEntry.Kind?, isPopup: Bool) -> [PaneHeaderItem] {
-        var items: [PaneHeaderItem] = isPopup ? [] : [.backForward]
-        switch kind {
-        case .file: items += [.reviewComments, .diffOutline, .fileModes]
-        case .commit, .diff: items.append(.diffOutline)
-        case .settings: items.append(.settingsControls)
-        case .tasksEditor: items.append(.tasksEditorControls)
-        case .find: items.append(.findControls)
-        case .chat: items += [.chatBackgroundTasks, .chatUsage, .chatOutline]
-        case .terminal: items += [.changedFiles, .terminalRerun]
-        case .build: items += [.changedFiles, .taskRun, .taskProblems, .taskEdit]
-        case let kind? where kind.showsExplorer: items += [.explorerView, .newFile, .newFolder]
-        default: break
+    /// The controls a header for `kind` can show between its title and the card controls, in the
+    /// default order. Back and Forward stay before the title, and Minimize or Expand beside Close.
+    public static func controls(for kind: SmartEntry.Kind?) -> [PaneHeaderItem] {
+        let items: [PaneHeaderItem] = switch kind {
+        case .file: [.reviewComments, .diffOutline, .fileModes]
+        case .diff: [.diffOutline, .fileModes]
+        case .commit: [.diffOutline]
+        case .settings: [.settingsControls]
+        case .tasksEditor: [.tasksEditorControls]
+        case .find: [.findControls]
+        case .chat: [.chatBackgroundTasks, .chatUsage, .chatOutline]
+        case .terminal: [.changedFiles, .terminalRerun]
+        case .build: [.changedFiles, .taskRun, .taskProblems, .taskEdit]
+        case let kind? where kind.showsExplorer: [.explorerView, .newFile, .newFolder]
+        default: []
         }
-        items.append(isPopup ? .expand : .minimize)
         return items.filter { !unavailable.contains($0) }
     }
 }
 
-/// Helpers for settings that store hidden items, so items added later show by default.
-public enum HiddenHeaderItems {
-    /// Known hidden items from the setting.
-    public static func resolved<Item: RawRepresentable & CaseIterable & Hashable>(_ names: [String]) -> Set<Item>
-        where Item.RawValue == String {
-        Set(names.compactMap(Item.init(rawValue:)))
+/// The saved order and visibility of header items. Items missing from the saved order take their
+/// default place, and items missing from the hidden list show, so items added later appear.
+public enum HeaderItems {
+    public static func order<Item: HeaderItem>(_ names: [String]) -> [Item] {
+        var seen: Set<Item> = []
+        var order = names.compactMap(Item.init(rawValue:)).filter { seen.insert($0).inserted }
+        for (index, item) in Item.defaultOrder.enumerated() where !seen.contains(item) {
+            let previous = index > 0 ? order.firstIndex(of: Item.defaultOrder[index - 1]) : nil
+            order.insert(item, at: previous.map { $0 + 1 } ?? 0)
+        }
+        return order
     }
 
-    /// The setting value after showing or hiding `item`, in the canonical order.
-    public static func toggled<Item: RawRepresentable & CaseIterable & Hashable>(_ item: Item, in hidden: Set<Item>) -> [String]
-        where Item.RawValue == String {
-        var hidden = hidden
-        if !hidden.insert(item).inserted { hidden.remove(item) }
-        return Item.allCases.filter(hidden.contains).map(\.rawValue)
+    /// `order` with `items` rearranged among the places they already take, leaving the others alone.
+    public static func arranging<Item: HeaderItem>(_ items: [Item], in order: [Item]) -> [Item] {
+        let moved = Set(items)
+        var next = items.makeIterator()
+        return order.map { moved.contains($0) ? next.next() ?? $0 : $0 }
+    }
+}
+
+public extension ResolvedSettings {
+    func shows<Item: HeaderItem>(_ item: Item) -> Bool {
+        !stringArray(for: Item.hiddenKey).contains(item.rawValue)
+    }
+
+    /// Every item, shown or not, in the chosen order.
+    func headerOrder<Item: HeaderItem>(_: Item.Type = Item.self) -> [Item] {
+        HeaderItems.order(stringArray(for: Item.orderKey))
+    }
+
+    /// The shown controls between a header's title and its card controls, in the chosen order.
+    func paneHeaderControls(for kind: SmartEntry.Kind?) -> [PaneHeaderItem] {
+        let controls = PaneHeaderItem.controls(for: kind)
+        return headerOrder(PaneHeaderItem.self).filter { controls.contains($0) && shows($0) }
     }
 }

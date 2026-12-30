@@ -25,33 +25,44 @@ struct TitlebarLeadingControls: View {
         let runsHere = model.runDestinationPreference.host == .thisMac
         ViewThatFits(in: .horizontal) {
             controls()
-            controls(pullRequest: false)
-            controls(branch: runsHere, pullRequest: false, hostName: !runsHere)
-            controls(branch: false, pullRequest: false, hostName: false)
-            controls(branch: false, changes: false, pullRequest: false, hostName: false)
+            controls(without: [.pullRequest])
+            controls(without: runsHere ? [.pullRequest] : [.pullRequest, .branch], hostName: !runsHere)
+            controls(without: [.pullRequest, .branch], hostName: false)
+            controls(without: [.pullRequest, .branch, .changes], hostName: false)
         }
     }
 
-    private func controls(branch: Bool = true, changes: Bool = true, pullRequest: Bool = true, hostName: Bool = true) -> some View {
-        HStack(spacing: 4) {
-            if branch, model.showsTitlebarItem(.branch), let repo = model.git {
-                MacBranchControl(model: model, repo: repo)
-            }
-            if changes, model.showsTitlebarItem(.changes), let repo = model.git {
+    private func controls(without dropped: Set<TitlebarItem> = [], hostName: Bool = true) -> some View {
+        let items = model.settings.headerOrder(TitlebarItem.self).filter {
+            TitlebarItem.leading.contains($0) && !dropped.contains($0) && model.showsTitlebarItem($0)
+        }
+        return HStack(spacing: 4) {
+            ForEach(items, id: \.self) { control($0, hostName: hostName) }
+        }
+        .contextMenu { TitlebarItemsMenu(window: model) }
+    }
+
+    @ViewBuilder private func control(_ item: TitlebarItem, hostName: Bool) -> some View {
+        switch item {
+        case .branch:
+            if let repo = model.git { MacBranchControl(model: model, repo: repo) }
+        case .changes:
+            if let repo = model.git {
                 let count = repo.status.changes.count + model.remoteChangeCount
                 if count > 0 {
                     TitlebarChangesControl(count: count) { model.open(repo.changes(remoteCount: model.remoteChangeCount)) }
                 }
             }
-            if model.showsTitlebarItem(.host), let root = model.git?.root ?? model.mainFolder {
+        case .host:
+            if let root = model.git?.root ?? model.mainFolder {
                 MacRunLocationControl(model: model, root: root, showsName: hostName)
             }
-            if pullRequest, model.showsTitlebarItem(.pullRequest), model.git != nil,
-               let pr = model.gitHub.pullRequest, pr.state == .open {
+        case .pullRequest:
+            if model.git != nil, let pr = model.gitHub.pullRequest, pr.state == .open {
                 TitlebarPullRequestControl(model: model, pr: pr)
             }
+        default: EmptyView()
         }
-        .contextMenu { TitlebarItemsMenu(window: model) }
     }
 }
 
@@ -273,41 +284,47 @@ struct TitlebarTrailingControls: View {
 
     var body: some View {
         HStack(spacing: 2) {
-            if model.showsTitlebarItem(.activity) {
-                TitlebarActivityControl(items: WindowActivityItem.items(
-                    chats: model.chats.sessions, runningTasks: model.runningTaskRuns,
-                    backgroundTasks: { model.backgroundTasks($0).count }
-                ), activeEntry: model.area.activeEntry) { model.open($0.entry, unhide: $0.kind != .runningTask) }
-            }
-            if model.showsTitlebarItem(.problems) {
-                TitlebarProblemsControl(errors: model.problems.errorCount + model.configurationProblems.count,
-                                        warnings: model.problems.warningCount, total: model.problemCount) { model.showProblems() }
-            }
-            if model.showsTitlebarItem(.runTask) {
-                let tasks = model.tasksCatalog.workspaceAndDetected
-                TitlebarRunTaskControl(
-                    tasks: tasks, selected: tasks.first { $0.label == model.selectedTitlebarTaskLabel } ?? tasks.first,
-                    running: model.runningTaskRuns,
-                    runTitle: { model.runDestinationPreference.title("Run \($0.label)") },
-                    run: {
-                        model.selectedTitlebarTaskLabel = $0.label
-                        model.runTask($0, preserveHidden: true)
-                    },
-                    stop: { model.stopTaskRun($0.id) },
-                    select: { model.selectedTitlebarTaskLabel = $0.label },
-                    configure: { model.showTasksEditor() })
-            }
-            if model.showsTitlebarItem(.newChat) { TitlebarActionButton(.newChat) { model.newChat() } }
-            if model.showsTitlebarItem(.newTerminal) { TitlebarActionButton(.newTerminal) { model.newTerminal() } }
-            if model.showsTitlebarItem(.layoutMenu) {
-                TitlebarLayoutMenuControl(layout: model.area.layout, actions: .init(
-                    splitRight: { model.splitBlank(.right) }, splitBelow: { model.splitBlank(.bottom) },
-                    resetSizes: { model.resetSplitSizes() }, closeSplit: { model.requestCloseSplit() },
-                    closeOthers: { model.requestCloseOtherPanes() }))
-            }
-            if model.showsTitlebarItem(.splitRight) { TitlebarActionButton(.splitRight) { model.splitBlank(.right) } }
-            if model.showsTitlebarItem(.splitBelow) { TitlebarActionButton(.splitBelow) { model.splitBlank(.bottom) } }
+            ForEach(model.settings.headerOrder(TitlebarItem.self).filter {
+                TitlebarItem.trailing.contains($0) && model.showsTitlebarItem($0)
+            }, id: \.self) { control($0) }
         }
         .contextMenu { TitlebarItemsMenu(window: model) }
+    }
+
+    @ViewBuilder private func control(_ item: TitlebarItem) -> some View {
+        switch item {
+        case .activity:
+            TitlebarActivityControl(items: WindowActivityItem.items(
+                chats: model.chats.sessions, runningTasks: model.runningTaskRuns,
+                backgroundTasks: { model.backgroundTasks($0).count }
+            ), activeEntry: model.area.activeEntry) { model.open($0.entry, unhide: $0.kind != .runningTask) }
+        case .problems:
+            TitlebarProblemsControl(errors: model.problems.errorCount + model.configurationProblems.count,
+                                    warnings: model.problems.warningCount, total: model.problemCount) { model.showProblems() }
+        case .runTask:
+            let tasks = model.tasksCatalog.workspaceAndDetected
+            TitlebarRunTaskControl(
+                tasks: tasks, selected: tasks.first { $0.label == model.selectedTitlebarTaskLabel } ?? tasks.first,
+                running: model.runningTaskRuns,
+                runTitle: { model.runDestinationPreference.title("Run \($0.label)") },
+                run: {
+                    model.selectedTitlebarTaskLabel = $0.label
+                    model.runTask($0, preserveHidden: true)
+                },
+                stop: { model.stopTaskRun($0.id) },
+                select: { model.selectedTitlebarTaskLabel = $0.label },
+                configure: { model.showTasksEditor() })
+        case .newChat: TitlebarActionButton(.newChat) { model.newChat() }
+        case .newTerminal: TitlebarActionButton(.newTerminal) { model.newTerminal() }
+        case .layoutMenu:
+            TitlebarLayoutMenuControl(layout: model.area.layout, actions: .init(
+                splitRight: { model.splitBlank(.right) }, splitBelow: { model.splitBlank(.bottom) },
+                resetSizes: { model.resetSplitSizes() }, closeSplit: { model.requestCloseSplit() },
+                closeOthers: { model.requestCloseOtherPanes() }))
+        case .splitRight: TitlebarActionButton(.splitRight) { model.splitBlank(.right) }
+        case .splitBelow: TitlebarActionButton(.splitBelow) { model.splitBlank(.bottom) }
+        case .newPopup: TitlebarActionButton(.newPopup) { model.newPopup() }
+        default: EmptyView()
+        }
     }
 }

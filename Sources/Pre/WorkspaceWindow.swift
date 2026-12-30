@@ -192,6 +192,8 @@ final class WorkspaceWindowModel: ObservableObject {
     /// Keeps this workspace's synced folders on hosts up to date.
     let hostSync = HostSync(hosts: ExecutionHostsModel.shared, git: .system, folder: AppSupport.folder())
     @Published var terminalOptions: TerminalOptionsModel?
+    /// The open Customize Toolbar or Customize Header sheet.
+    @Published var headerCustomization: HeaderCustomization?
     var directWorktrees: [URL: Worktree] = [:]
     var taskControllers: [SmartEntry.ID: TerminalController] = [:]
     var paneFindControllers: [PaneFindRegistrationKey: any FindBarController] = [:]
@@ -1194,13 +1196,16 @@ final class WorkspaceWindowModel: ObservableObject {
             open(destination, unhide: unhide)
             return
         }
+        if area.isLaunchingPopup, let pane = area.layout.pane(containing: destination.id) {
+            closeAllPopups()
+            focusPane(pane)
+            return
+        }
         ensureListedInSidebar(destination, unhide: unhide)
         sidebarActivity.record(destination.id)
         intelligence.recordEntryOpened(destination.id)
         if current != destination.id {
-            if replacingSameKind, area.popup?.keepsPane == false, entry(id: current)?.kind == destination.kind,
-               area.layout.pane(containing: destination.id) == nil,
-               !area.popups.contains(where: { $0.entry == destination.id }) {
+            if area.canReplaceTopPopup(with: destination, replacingSameKind: replacingSameKind) {
                 area.replaceTopPopup(destination)
                 renamePopupEntry(current, destination)
                 removeEmptyMinimizedChats([current])
@@ -1414,6 +1419,7 @@ final class WorkspaceWindowModel: ObservableObject {
 
     /// Any entry the sidebar can show, for the views and drops that name one by ID.
     func entry(id: SmartEntry.ID) -> SmartEntry? {
+        if id == SmartEntry.popupLauncher.id { return .popupLauncher }
         guard var resolved = rawEntry(id: id) else { return nil }
         resolved.isPersistent = sidebarPins.isPersistent(resolved, hasMainFolder: hasMainFolderInSidebar)
         return resolved
@@ -1495,6 +1501,10 @@ final class WorkspaceWindowModel: ObservableObject {
         } else {
             presentPopup(entry)
         }
+    }
+
+    func newPopup() {
+        presentPanePopup(.popupLauncher, nil, false)
     }
 
     /// Open, Open to the Right/Left/Above/Below: splits the focused pane on that side (a
@@ -1593,6 +1603,10 @@ final class WorkspaceWindowModel: ObservableObject {
     /// A popup opened: the entry leaves its pane unless `keepsPane` is true (a read-only Git
     /// diff peek over an open file). The sidebar selection stays on it as the row becomes the popup.
     func popupOpened(_ entry: SmartEntry, keepsPane: Bool, unhide: Bool) {
+        if entry.kind == .popupLauncher {
+            area.openPopup(entry)
+            return
+        }
         if !keepsPane, let pane = area.layout.pane(containing: entry.id) {
             dismissedSlots[pane] = DismissedSlotEntry(entryID: entry.id,
                                                       fileMode: fileModes[entry.id],
@@ -1818,33 +1832,15 @@ final class WorkspaceWindowModel: ObservableObject {
         return relativePath(for: url) ?? url.path
     }
 
-    func showsTitlebarItem(_ item: TitlebarItem) -> Bool {
-        let hidden: Set<TitlebarItem> = HiddenHeaderItems.resolved(settings.stringArray(for: .titlebarHiddenItems))
-        return !hidden.contains(item)
-    }
+    func showsTitlebarItem(_ item: TitlebarItem) -> Bool { settings.shows(item) }
 
-    func toggleTitlebarItem(_ item: TitlebarItem) {
-        let hidden: Set<TitlebarItem> = HiddenHeaderItems.resolved(settings.stringArray(for: .titlebarHiddenItems))
-        SettingsManager.shared.setGlobal(.array(HiddenHeaderItems.toggled(item, in: hidden).map(SettingValue.string)),
-                                         forKey: SettingKey.titlebarHiddenItems.rawValue)
-    }
+    func showsPaneHeaderItem(_ item: PaneHeaderItem) -> Bool { settings.shows(item) }
 
-    func showsPaneHeaderItem(_ item: PaneHeaderItem) -> Bool {
-        let hidden: Set<PaneHeaderItem> = HiddenHeaderItems.resolved(settings.stringArray(for: .paneHeaderHiddenItems))
-        return !hidden.contains(item)
-    }
-
-    func togglePaneHeaderItem(_ item: PaneHeaderItem) {
-        let hidden: Set<PaneHeaderItem> = HiddenHeaderItems.resolved(settings.stringArray(for: .paneHeaderHiddenItems))
-        SettingsManager.shared.setGlobal(.array(HiddenHeaderItems.toggled(item, in: hidden).map(SettingValue.string)),
-                                         forKey: SettingKey.paneHeaderHiddenItems.rawValue)
-    }
-
-    /// Runs an empty pane shortcut targeting a specific blank slot.
-    func runBlankSlotAction(_ shortcut: EmptyPaneShortcut, pane: MainAreaLayout.PaneID) {
-        dismissedSlots.removeValue(forKey: pane)
-        if area.layout.isBlank(pane) {
-            area.focus(pane)
+    /// Runs a shortcut in a blank slot or the floating launcher.
+    func runBlankSlotAction(_ shortcut: EmptyPaneShortcut, pane: MainAreaLayout.PaneID?) {
+        if let pane {
+            dismissedSlots.removeValue(forKey: pane)
+            if area.layout.isBlank(pane) { area.focus(pane) }
         }
         switch shortcut {
         case .newFile: newUntitledFile()
@@ -1855,7 +1851,7 @@ final class WorkspaceWindowModel: ObservableObject {
             let id = shortcut == .changes ? "persistent.changes" : SmartEntry.worktreesID
             guard let entry = entry(id: id) else { return }
             sidebarClose.unhide(id)
-            open(entry)
+            openFromView(entry)
         case .plan: showPlan()
         case .home: showHome()
         case .find: showFindInFiles()
@@ -2382,7 +2378,9 @@ final class WorkspaceWindowModel: ObservableObject {
     func showHome(asPopup: Bool? = nil) {
         if folders.main != nil { folders.isHomeShown = true }
         sidebarClose.unhide(SmartEntry.homeID)
-        open(entry(id: SmartEntry.homeID) ?? .home(pinned: folders.main == nil), asPopup: asPopup)
+        let home = entry(id: SmartEntry.homeID) ?? .home(pinned: folders.main == nil)
+        if area.isLaunchingPopup, asPopup == nil { openFromView(home) }
+        else { open(home, asPopup: asPopup) }
     }
 
     func showGuide(topic: GuideTopic? = nil, asPopup: Bool? = nil) {
@@ -2459,6 +2457,8 @@ final class WorkspaceWindowModel: ObservableObject {
         let findEntry = entry(id: SmartEntry.findID) ?? .find()
         if let asPopup {
             open(findEntry, asPopup: asPopup)
+        } else if area.isLaunchingPopup {
+            openFromView(findEntry)
         } else if let pane = area.layout.pane(containing: SmartEntry.findID) {
             focusPane(pane)
         } else if area.popup?.entry == SmartEntry.findID {
@@ -2962,6 +2962,9 @@ struct WorkspaceWindow: View {
         .hostSyncReview(model.hostSync, drafts: { model.unsavedDrafts(in: $0) }, onApply: { model.refreshGit(immediate: true) })
         .background { PlanDialogs(plan: model.plan) }
         .sheet(item: $model.terminalOptions) { TerminalOptionsSheet(options: $0) }
+        .sheet(item: $model.headerCustomization) {
+            HeaderCustomizationSheet($0, settings: model.settings) { SettingsManager.shared.setGlobal($1, forKey: $0) }
+        }
         // Selecting an entry opens it at its kind's default location.
         .onChange(of: model.selection) {
             if let id = model.selection, let entry = model.entry(id: id) {

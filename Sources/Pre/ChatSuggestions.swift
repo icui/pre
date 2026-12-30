@@ -46,9 +46,9 @@ extension WorkspaceWindowModel {
         case .terminal, .build:
             if let output = outputChatContext(entry) { return output }
             if entry.kind == .build, let task = configuredTaskChatContext(for: entry) { return task }
-            return await chatSuggestion(for: entry).capture()
+            return await chatSuggestion(for: entry)?.capture()
         default:
-            return await chatSuggestion(for: entry).capture()
+            return await chatSuggestion(for: entry)?.capture()
         }
     }
 
@@ -58,7 +58,7 @@ extension WorkspaceWindowModel {
         let suggestions = area.chatContextEntries.compactMap { source -> ChatSuggestion? in
             guard source != id, let entry = entry(id: source),
                   entry.id != SmartEntry.chatLauncherID, entry.id != SmartEntry.terminalLauncherID else { return nil }
-            let suggestion = chatSuggestion(for: entry)
+            guard let suggestion = chatSuggestion(for: entry) else { return nil }
             let hasPinnedSource = pinned.contains { pin in
                 pin.source == source && (pin.attachment.kind != .selection || suggestion.label.kind != .selection)
             }
@@ -69,7 +69,7 @@ extension WorkspaceWindowModel {
         return suggestions.filter { $0.label.kind == .selection } + suggestions.filter { $0.label.kind != .selection }
     }
 
-    private func chatSuggestion(for entry: SmartEntry) -> ChatSuggestion {
+    private func chatSuggestion(for entry: SmartEntry) -> ChatSuggestion? {
         let fallback = ChatAttachment(kind: .pane, title: entry.title,
                                       text: "Open pane: " + entry.title,
                                       path: entry.url.map(chatPath(for:)))
@@ -277,6 +277,7 @@ extension WorkspaceWindowModel {
                 self.homeChatContext()
             }
 
+        case .popupLauncher: return nil
         case .recentlyClosed:
             return ChatSuggestion(id: entry.id, label: fallback) {
                 self.recentlyClosedChatContext(for: entry)
