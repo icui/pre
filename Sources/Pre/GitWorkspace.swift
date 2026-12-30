@@ -75,7 +75,7 @@ extension WorkspaceWindowModel {
 
     private func performGitWrite<S: Sendable, T>(_ service: S, refreshStatus: Bool, handle: (GitServiceError) -> Bool,
                                        _ body: (S) async throws -> T) async -> T? {
-        defer { if refreshStatus { refreshGit() } }
+        defer { if refreshStatus { refreshGit(immediate: true) } }
         do {
             let result = try await body(service)
             gitActionError = nil
@@ -787,127 +787,145 @@ extension WorkspaceWindowModel {
         if let window { alert.beginSheetModal(for: window, completionHandler: handle) } else { handle(alert.runModal()) }
     }
 
+    /// Reads Git state again. A request during a refresh lets it finish and then runs one more, so
+    /// steady file changes (a chat or a build) can't keep the counts from updating. `immediate`
+    /// replaces a running refresh, whose result a Git write or a new folder has made stale.
     func refreshGit(immediate: Bool = false) {
+        if !immediate, let gitRefresh, !gitRefresh.isCancelled {
+            gitRefreshPending = true
+            return
+        }
         gitRefresh?.cancel()
+        gitRefresh = nil
+        gitRefreshPending = false
         guard let mainFolder else { return }
         gitRefresh = Task {
             if !immediate {
                 try? await Task.sleep(for: .milliseconds(200))
             }
             guard !Task.isCancelled else { return }
-            let root: URL
-            do {
-                let found = try await HostGitService.repositoryRoot(containing: mainFolder) { args, stdin, environment in
-                    await self.runProcess("git", arguments: args, workingDirectory: mainFolder,
-                                          environmentAdditions: environment, stdin: stdin, refreshStatus: false)
-                }
-                guard !Task.isCancelled else { return }
-                guard let found else {
-                    git = nil
-                    gitProblem = ""
-                    pruneUnavailableGitEntries()
-                    refreshGitHub()
-                    return
-                }
-                root = found
-            } catch {
-                guard !Task.isCancelled else { return }
+            gitRefreshPending = false
+            await readGit(in: mainFolder)
+            guard !Task.isCancelled else { return }
+            gitRefresh = nil
+            if gitRefreshPending { refreshGit() }
+        }
+    }
+
+    private func readGit(in mainFolder: URL) async {
+        let root: URL
+        do {
+            let found = try await HostGitService.repositoryRoot(containing: mainFolder) { args, stdin, environment in
+                await self.runProcess("git", arguments: args, workingDirectory: mainFolder,
+                                      environmentAdditions: environment, stdin: stdin, refreshStatus: false)
+            }
+            guard !Task.isCancelled else { return }
+            guard let found else {
                 git = nil
-                gitProblem = (error as? GitServiceError)?.message ?? error.localizedDescription
+                gitProblem = ""
                 pruneUnavailableGitEntries()
                 refreshGitHub()
                 return
             }
-            let service = hostGit(at: root)
-            let status: GitStatus
-            do { status = try await service.status() } catch {
-                guard !Task.isCancelled else { return }
-                gitProblem = (error as? GitServiceError)?.message ?? error.localizedDescription
-                pendingAutoCommitMessageAfterAgentEdit = false
-                return
-            }
+            root = found
+        } catch {
             guard !Task.isCancelled else { return }
-            let commits: [SmartEntry] = ((try? await service.history(limit: SettingKey.loadedCommitCount)) ?? []).map { entry in
-                SmartEntry(id: "git-commit/" + entry.id, kind: .commit, title: entry.subject.isEmpty ? "Untitled commit" : entry.subject)
-            }
-            let branches = ((try? await service.branches()) ?? []).map(\.name)
-            let remotes = (try? await service.remotes()) ?? []
-            let operation = try? await service.operation()
-            let worktrees = (try? await service.worktrees()) ?? []
-            let removing = worktreeCreationState.removingPaths
-            var worktreeChangeCounts: [String: Int] = [:]
-            var othersToCheck: [GitWorktree] = []
-            for wt in worktrees where !wt.isBare && !wt.isPrunable && !removing.contains(wt.path) {
-                if wt.matches(folder: root) {
-                    worktreeChangeCounts[wt.path] = status.changes.count
-                } else {
-                    othersToCheck.append(wt)
-                }
-            }
-            if !othersToCheck.isEmpty {
-                let counts = await withTaskGroup(of: (String, Int?).self) { group in
-                    for wt in othersToCheck {
-                        group.addTask {
-                            (wt.path, try? await self.hostGit(at: wt.url).status().changes.count)
-                        }
-                    }
-                    var result: [String: Int] = [:]
-                    for await (path, count) in group {
-                        if let count { result[path] = count }
-                    }
-                    return result
-                }
-                for (path, count) in counts { worktreeChangeCounts[path] = count }
-            }
-            var mergeMessage: String?
-            if operation == .merge, git?.operation != .merge, GitCommit.isBlank(commitMessage) {
-                mergeMessage = (try? await service.mergeMessage()) ?? nil
-            }
-            let hasStaged = status.changes.contains { !$0.conflicted && $0.index != "." }
-            let hasUnstaged = status.changes.contains { !$0.conflicted && $0.worktree != "." && $0.worktree != "?" }
-            let stagedLineStats = hasStaged ? (try? await service.lineStats(staged: true)) ?? [:] : [:]
-            let unstagedLineStats = hasUnstaged ? (try? await service.lineStats(staged: false)) ?? [:] : [:]
-            let untrackedPaths = status.changes.filter { $0.worktree == "?" }.prefix(500).map(\.path)
-            let untrackedLineStats: [String: GitLineStat] = untrackedPaths.isEmpty ? [:] : await Task.detached(priority: .utility) {
-                var stats: [String: GitLineStat] = [:]
-                let fm = FileManager.default
-                for path in untrackedPaths {
-                    let url = root.appending(path: path, directoryHint: .notDirectory)
-                    guard let attrs = try? fm.attributesOfItem(atPath: url.path),
-                          attrs[.type] as? FileAttributeType == .typeRegular,
-                          let size = (attrs[.size] as? NSNumber)?.intValue,
-                          size <= (1 << 20),
-                          let data = try? Data(contentsOf: url),
-                          let stat = GitLineStat.forUntracked(data) else { continue }
-                    stats[path] = stat
-                }
-                return stats
-            }.value
-            guard !Task.isCancelled else { return }
-            gitProblem = ""
-            // A fresh volume may have no per-user Trash until the first item is moved there.
-            let canTrashUntracked = !untrackedPaths.isEmpty && (try? FileManager.default.url(
-                for: .trashDirectory, in: .userDomainMask, appropriateFor: root, create: true
-            )) != nil
-            git = GitWorkspace(root: root, status: status, canTrashUntracked: canTrashUntracked,
-                               commits: commits, branches: branches,
-                               remotes: remotes, operation: operation,
-                               worktrees: worktrees,
-                               worktreeChangeCounts: worktreeChangeCounts,
-                               stagedLineStats: stagedLineStats,
-                               unstagedLineStats: unstagedLineStats,
-                               untrackedLineStats: untrackedLineStats)
+            git = nil
+            gitProblem = (error as? GitServiceError)?.message ?? error.localizedDescription
+            pruneUnavailableGitEntries()
             refreshGitHub()
-            // Fill in Git's merge message once, when a merge stops on a conflict.
-            if let mergeMessage, GitCommit.isBlank(commitMessage) {
-                commitMessage = mergeMessage
-                mergePrefill = mergeMessage
+            return
+        }
+        let service = hostGit(at: root)
+        let status: GitStatus
+        do { status = try await service.status() } catch {
+            guard !Task.isCancelled else { return }
+            gitProblem = (error as? GitServiceError)?.message ?? error.localizedDescription
+            pendingAutoCommitMessageAfterAgentEdit = false
+            return
+        }
+        guard !Task.isCancelled else { return }
+        let commits: [SmartEntry] = ((try? await service.history(limit: SettingKey.loadedCommitCount)) ?? []).map { entry in
+            SmartEntry(id: "git-commit/" + entry.id, kind: .commit, title: entry.subject.isEmpty ? "Untitled commit" : entry.subject)
+        }
+        let branches = ((try? await service.branches()) ?? []).map(\.name)
+        let remotes = (try? await service.remotes()) ?? []
+        let operation = try? await service.operation()
+        let worktrees = (try? await service.worktrees()) ?? []
+        let removing = worktreeCreationState.removingPaths
+        var worktreeChangeCounts: [String: Int] = [:]
+        var othersToCheck: [GitWorktree] = []
+        for wt in worktrees where !wt.isBare && !wt.isPrunable && !removing.contains(wt.path) {
+            if wt.matches(folder: root) {
+                worktreeChangeCounts[wt.path] = status.changes.count
+            } else {
+                othersToCheck.append(wt)
             }
-            if pendingAutoCommitMessageAfterAgentEdit {
-                pendingAutoCommitMessageAfterAgentEdit = false
-                if !hasRunningWriteChat {
-                    scheduleAutoCommitMessageIfNeeded()
+        }
+        if !othersToCheck.isEmpty {
+            let counts = await withTaskGroup(of: (String, Int?).self) { group in
+                for wt in othersToCheck {
+                    group.addTask {
+                        (wt.path, try? await self.hostGit(at: wt.url).status().changes.count)
+                    }
                 }
+                var result: [String: Int] = [:]
+                for await (path, count) in group {
+                    if let count { result[path] = count }
+                }
+                return result
+            }
+            for (path, count) in counts { worktreeChangeCounts[path] = count }
+        }
+        var mergeMessage: String?
+        if operation == .merge, git?.operation != .merge, GitCommit.isBlank(commitMessage) {
+            mergeMessage = (try? await service.mergeMessage()) ?? nil
+        }
+        let hasStaged = status.changes.contains { !$0.conflicted && $0.index != "." }
+        let hasUnstaged = status.changes.contains { !$0.conflicted && $0.worktree != "." && $0.worktree != "?" }
+        let stagedLineStats = hasStaged ? (try? await service.lineStats(staged: true)) ?? [:] : [:]
+        let unstagedLineStats = hasUnstaged ? (try? await service.lineStats(staged: false)) ?? [:] : [:]
+        let untrackedPaths = status.changes.filter { $0.worktree == "?" }.prefix(500).map(\.path)
+        let untrackedLineStats: [String: GitLineStat] = untrackedPaths.isEmpty ? [:] : await Task.detached(priority: .utility) {
+            var stats: [String: GitLineStat] = [:]
+            let fm = FileManager.default
+            for path in untrackedPaths {
+                let url = root.appending(path: path, directoryHint: .notDirectory)
+                guard let attrs = try? fm.attributesOfItem(atPath: url.path),
+                      attrs[.type] as? FileAttributeType == .typeRegular,
+                      let size = (attrs[.size] as? NSNumber)?.intValue,
+                      size <= (1 << 20),
+                      let data = try? Data(contentsOf: url),
+                      let stat = GitLineStat.forUntracked(data) else { continue }
+                stats[path] = stat
+            }
+            return stats
+        }.value
+        guard !Task.isCancelled else { return }
+        gitProblem = ""
+        // A fresh volume may have no per-user Trash until the first item is moved there.
+        let canTrashUntracked = !untrackedPaths.isEmpty && (try? FileManager.default.url(
+            for: .trashDirectory, in: .userDomainMask, appropriateFor: root, create: true
+        )) != nil
+        git = GitWorkspace(root: root, status: status, canTrashUntracked: canTrashUntracked,
+                           commits: commits, branches: branches,
+                           remotes: remotes, operation: operation,
+                           worktrees: worktrees,
+                           worktreeChangeCounts: worktreeChangeCounts,
+                           stagedLineStats: stagedLineStats,
+                           unstagedLineStats: unstagedLineStats,
+                           untrackedLineStats: untrackedLineStats)
+        refreshGitHub()
+        // Fill in Git's merge message once, when a merge stops on a conflict.
+        if let mergeMessage, GitCommit.isBlank(commitMessage) {
+            commitMessage = mergeMessage
+            mergePrefill = mergeMessage
+        }
+        // A pending refresh has newer edits to describe.
+        if pendingAutoCommitMessageAfterAgentEdit, !gitRefreshPending {
+            pendingAutoCommitMessageAfterAgentEdit = false
+            if !hasRunningWriteChat {
+                scheduleAutoCommitMessageIfNeeded()
             }
         }
     }

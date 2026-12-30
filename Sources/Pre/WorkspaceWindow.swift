@@ -71,6 +71,8 @@ final class WorkspaceWindowModel: ObservableObject {
     @Published var remoteAction: String?
     var gitRevision = 0
     var gitRefresh: Task<Void, Never>?
+    /// Something changed since the running refresh began reading.
+    var gitRefreshPending = false
     /// GitHub state for the selected remote: gh access and the current branch's pull request.
     @Published var gitHub = GitHubState()
     var gitHubRefresh: Task<Void, Never>?
@@ -2156,7 +2158,7 @@ final class WorkspaceWindowModel: ObservableObject {
         try? PreFolder.applyGitSetting(main: main, keepOutOfGit: keepsDotPreOutOfGit)
         window?.representedURL = main
         restoreWorkspaceSize()
-        refreshGit()
+        refreshGit(immediate: true)
         restoreHostTerminals(main: main)
         restoreRemoteTasks(main: main)
         restoreArea(main: main)
