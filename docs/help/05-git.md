@@ -277,7 +277,7 @@ Pre only adds new commits to the end of the local branch. It leaves the branch a
 - **Its history was rewritten on the host.** [**Merge**](#merge-a-host-worktree) offers to update it. You can also rename the local branch, then choose **Bring Branch Back**.
 - **It has commits of its own.** To get the host's version, rename the local branch, then choose **Bring Branch Back**.
 - **You deleted or renamed it.** Choose **Bring Branch Back** to create it again.
-- **Pre isn’t tracking the local branch.** Choose **Merge into** the base branch. If the local branch was already merged and the worktree continues its history, choose **Reconnect and Continue** to add the newer commits and resume tracking. Otherwise, rename the local branch first.
+- **Pre isn’t tracking the local branch.** Choose **Merge into** the base branch. If the worktree includes every commit on the local branch, choose **Reconnect and Continue** to add the newer commits and resume tracking. Otherwise, rename the local branch first.
 
 #### Merge a host worktree
 

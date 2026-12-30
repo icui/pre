@@ -219,6 +219,24 @@ extension HostSyncTests {
         #expect(try await m.tip(m.branch) == m.tip(host: true))
     }
 
+    @Test func reconnectBeforeFirstMerge() async throws {
+        let m = try await Merging(try await Setup(files: ["a.txt": "a\n"]))
+        defer { m.end() }
+        let s = m.s
+        try await m.commit("one\n", "one.txt")
+        await s.sync.refreshWorktrees(root: s.repo, on: s.host)
+        let first = try await m.tip(m.branch)
+        #expect(await !m.isMerged(first))
+        let project = try s.sync.changesSource(root: s.repo, host: s.host).project
+        try s.sync.update(project, s.host.id) { $0.branches = nil }
+        try await m.commit("two\n", "two.txt")
+        let second = try await m.tip(host: true)
+        #expect(await m.merge() == nil)
+        #expect(m.kinds == [.reconnectBranch, .merge])
+        #expect(await m.isMerged(second))
+        #expect(s.sync.returned(m.id, root: s.repo, host: s.host.id)?.left?.value == second)
+    }
+
     @Test func unrelatedLocalBranchCannotReconnect() async throws {
         let m = try await Merging(try await Setup(files: ["a.txt": "a\n"]))
         defer { m.end() }
@@ -227,7 +245,8 @@ extension HostSyncTests {
         let mine = try await m.tip()
         try await m.s.git("branch", m.branch, mine)
         try await m.commit("theirs\n", "theirs.txt")
-        #expect(await m.merge() != nil)
+        let refusal = await m.merge()
+        #expect(refusal?.contains(mine.prefix(9)) == true)
         #expect(m.kinds.isEmpty)
         #expect(try await m.tip(m.branch) == mine)
         #expect(try await m.tip() == mine)

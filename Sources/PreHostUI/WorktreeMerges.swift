@@ -108,7 +108,7 @@ extension HostSync {
                 guard deleting else { throw refused("\(branch.baseBranch) already has everything on \(branch.name).") }
                 guard !check.isInUse else { throw refused(Self.stillRunning) }
             } else {
-                guard try await bring(check.commit, status, branch, target, root, host) else { continue }
+                guard try await bring(check.commit, status, branch, root, host) else { continue }
                 try await refuseIfBlocked(check.commit, target, branch, context)
             }
             // Its own commits must be in what's merged before it can go.
@@ -168,7 +168,7 @@ extension HostSync {
     }
 
     /// Bring the local branch to exactly `commit`, or say why it can't be. False when the worktree moved on.
-    private func bring(_ commit: CommitID, _ status: ManagedWorktreeStatus, _ branch: WorktreeBranch, _ target: CommitID, _ root: URL, _ host: ExecutionHostProfile) async throws -> Bool {
+    private func bring(_ commit: CommitID, _ status: ManagedWorktreeStatus, _ branch: WorktreeBranch, _ root: URL, _ host: ExecutionHostProfile) async throws -> Bool {
         await refreshWorktrees(root: root, on: host)
         guard self.status(of: status.id, root: root, host: host.id)?.head == commit else { return false }
         guard let here = returned(status.id, root: root, host: host.id), here.commit == commit, here.problem == nil else {
@@ -179,12 +179,14 @@ extension HostSync {
                             message: "Its history was rewritten on \(host.name). The branch here still has the earlier commits. Updating replaces them with the new ones, and then the merge continues.",
                             button: "Update and Continue") else { throw CancellationError() }
             try await updateReturnedBranch(status.id, expected: here, from: local, root: root, host: host)
-        } else if here.hold == .nameTaken, let local = try await git.branches.tip(branch.name, root),
-                  local != branch.base, try await git.branches.contains(branch.base, local, root),
-                  try await git.branches.contains(local, target, root),
-                  try await git.branches.contains(local, commit, root) {
+        } else if here.hold == .nameTaken {
+            guard let local = try await git.branches.tip(branch.name, root) else { return false }
+            // The local tip must be in the worktree's history. It needn't be in the merge destination yet.
+            guard try await git.branches.contains(local, commit, root) else {
+                throw refused("Pre can’t verify that the worktree on \(host.name) (\(commit.value.prefix(9))) includes the local tip of \(branch.name) (\(local.value.prefix(9))). Rename the local branch to keep its commits, then try merging again.")
+            }
             guard await ask(.reconnectBranch, host: host, title: "Reconnect “\(branch.name)” on This Device?",
-                            message: "The local branch is already merged into \(branch.baseBranch). Pre can add the newer commits from \(host.name) and keep this branch in sync with the worktree.",
+                            message: "The worktree on \(host.name) includes every commit on the local branch. Pre can add the newer commits and keep this branch in sync with the worktree.",
                             button: "Reconnect and Continue") else { throw CancellationError() }
             try await updateReturnedBranch(status.id, expected: here, from: local, root: root, host: host)
         } else if let hold = here.hold {
