@@ -465,7 +465,7 @@ extension ReturnedBranch.Hold {
     func explanation(branch: String, host: String) -> String {
         switch self {
         case .deletedHere: "The branch \(branch) was deleted or renamed on this device, so Pre doesn’t update it."
-        case .nameTaken: "This device already has another branch named \(branch), so Pre left it alone. Rename it to get this worktree’s branch."
+        case .nameTaken: "Pre isn’t tracking the local branch \(branch). Merge can reconnect a previously merged branch. Otherwise, rename the local branch first."
         case .changedHere: "The branch \(branch) on this device has commits of its own or was moved, so Pre doesn’t update it. To get the version on \(host), rename the local branch first."
         case .rewritten: "The history of \(branch) was rewritten on \(host), so the branch on this device keeps the earlier commits. To get the new version, rename the local branch first."
         case .checkedOut: "The branch \(branch) is checked out on this device, so Pre doesn’t update it. Switch to another branch here first."

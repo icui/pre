@@ -120,15 +120,25 @@ extension HostSync {
         }
     }
 
-    /// Take the history a host rewrote, once the person agreed to lose the earlier commits on the local branch.
-    func takeRewritten(_ worktree: String, _ commit: CommitID, root: URL, host: UUID) async throws {
+    /// Apply only the branch update the person confirmed, against the same local and host tips.
+    func updateReturnedBranch(_ worktree: String, expected: ReturnedBranch, from local: CommitID,
+                              root: URL, host: ExecutionHostProfile) async throws {
         let project = try HostProjectIDs.identity(for: root, in: projectsURL)
         var problem: (any Error)?
-        await returnInTurn(project, host) { [self] in
-            guard var here = record(project, host).branches?[worktree], here.commit == commit, let left = here.left else { return }
-            do { try await git.branches.replace(here.name, left, commit, root) } catch { return problem = error }
+        await returnInTurn(project, host.id) { [self] in
+            guard var here = record(project, host.id).branches?[worktree], here == expected, let commit = here.commit else { return }
+            do {
+                if here.hold == .nameTaken {
+                    // Reconnecting can only fast-forward. Never claim the branch if the move fails.
+                    if let hold = try await git.branches.move(here.name, commit, local, root) {
+                        throw GitSnapshot.Failure.refused(hold.explanation(branch: here.name, host: host.name))
+                    }
+                } else if here.hold == .rewritten, here.left == local {
+                    try await git.branches.replace(here.name, local, commit, root)
+                } else { return }
+            } catch { return problem = error }
             (here.left, here.hold, here.problem) = (commit, nil, nil)
-            save(here, of: worktree, project, host)
+            save(here, of: worktree, project, host.id)
             commitsReturned?(root)
         }
         if let problem { throw problem }

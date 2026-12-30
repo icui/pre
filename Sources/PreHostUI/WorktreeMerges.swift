@@ -108,7 +108,7 @@ extension HostSync {
                 guard deleting else { throw refused("\(branch.baseBranch) already has everything on \(branch.name).") }
                 guard !check.isInUse else { throw refused(Self.stillRunning) }
             } else {
-                guard try await bring(check.commit, status, branch, root, host) else { continue }
+                guard try await bring(check.commit, status, branch, target, root, host) else { continue }
                 try await refuseIfBlocked(check.commit, target, branch, context)
             }
             // Its own commits must be in what's merged before it can go.
@@ -168,17 +168,25 @@ extension HostSync {
     }
 
     /// Bring the local branch to exactly `commit`, or say why it can't be. False when the worktree moved on.
-    private func bring(_ commit: CommitID, _ status: ManagedWorktreeStatus, _ branch: WorktreeBranch, _ root: URL, _ host: ExecutionHostProfile) async throws -> Bool {
+    private func bring(_ commit: CommitID, _ status: ManagedWorktreeStatus, _ branch: WorktreeBranch, _ target: CommitID, _ root: URL, _ host: ExecutionHostProfile) async throws -> Bool {
         await refreshWorktrees(root: root, on: host)
         guard self.status(of: status.id, root: root, host: host.id)?.head == commit else { return false }
         guard let here = returned(status.id, root: root, host: host.id), here.commit == commit, here.problem == nil else {
             throw refused(returned(status.id, root: root, host: host.id)?.problem ?? "Its commits didn’t all reach this device. Try again.")
         }
-        if here.hold == .rewritten {
+        if here.hold == .rewritten, let local = here.left {
             guard await ask(.updateBranch, host: host, title: "Update “\(branch.name)” on This Device?",
                             message: "Its history was rewritten on \(host.name). The branch here still has the earlier commits. Updating replaces them with the new ones, and then the merge continues.",
                             button: "Update and Continue") else { throw CancellationError() }
-            try await takeRewritten(status.id, commit, root: root, host: host.id)
+            try await updateReturnedBranch(status.id, expected: here, from: local, root: root, host: host)
+        } else if here.hold == .nameTaken, let local = try await git.branches.tip(branch.name, root),
+                  local != branch.base, try await git.branches.contains(branch.base, local, root),
+                  try await git.branches.contains(local, target, root),
+                  try await git.branches.contains(local, commit, root) {
+            guard await ask(.reconnectBranch, host: host, title: "Reconnect “\(branch.name)” on This Device?",
+                            message: "The local branch is already merged into \(branch.baseBranch). Pre can add the newer commits from \(host.name) and keep this branch in sync with the worktree.",
+                            button: "Reconnect and Continue") else { throw CancellationError() }
+            try await updateReturnedBranch(status.id, expected: here, from: local, root: root, host: host)
         } else if let hold = here.hold {
             throw refused(hold.explanation(branch: branch.name, host: host.name))
         }

@@ -9,14 +9,14 @@ public final class HostWorktreeQuestion: Identifiable {
     public enum Kind: Equatable {
         case name
         case delete, discard, clean, removeIdle
-        case commitFirst, switchBranch, updateBranch, conflicts, merge, cancelMerge
+        case commitFirst, switchBranch, reconnectBranch, updateBranch, conflicts, merge, cancelMerge
         case commitWithoutHooks
 
         /// Whether agreeing loses something.
         var isDestructive: Bool {
             switch self {
             case .delete, .discard, .clean, .removeIdle, .updateBranch, .cancelMerge: true
-            case .name, .commitFirst, .switchBranch, .conflicts, .merge, .commitWithoutHooks: false
+            case .name, .commitFirst, .switchBranch, .reconnectBranch, .conflicts, .merge, .commitWithoutHooks: false
             }
         }
     }

@@ -190,6 +190,50 @@ extension HostSyncTests {
         #expect(m.status != nil)
     }
 
+    @Test func reconnectPreviouslyMergedWorktree() async throws {
+        let m = try await Merging(try await Setup(files: ["a.txt": "a\n"]))
+        defer { m.end() }
+        try await m.commit("one\n", "one.txt")
+        #expect(await m.merge() == nil)
+        let s = m.s, first = try await m.tip(m.branch)
+        let project = try s.sync.changesSource(root: s.repo, host: s.host).project
+        try s.sync.update(project, s.host.id) { $0.branches = nil }
+        try await m.commit("two\n", "two.txt")
+        let second = try await m.tip(host: true)
+        await s.sync.refreshWorktrees(root: s.repo, on: s.host)
+        func tracking() -> ReturnedBranch? { s.sync.returned(m.id, root: s.repo, host: s.host.id) }
+        #expect(tracking()?.hold == .nameTaken)
+        m.answer = { _ in .declined }
+        #expect(await m.merge() == nil)
+        #expect(m.kinds == [.reconnectBranch])
+        #expect(try await m.tip(m.branch) == first)
+        #expect(tracking()?.left == nil)
+
+        m.answer = { _ in .accepted }
+        #expect(await m.merge() == nil)
+        #expect(m.kinds == [.reconnectBranch, .merge])
+        #expect(await m.isMerged(second))
+        #expect(tracking()?.left?.value == second)
+        try await m.commit("three\n", "three.txt")
+        await s.sync.refreshWorktrees(root: s.repo, on: s.host)
+        #expect(try await m.tip(m.branch) == m.tip(host: true))
+    }
+
+    @Test func unrelatedLocalBranchCannotReconnect() async throws {
+        let m = try await Merging(try await Setup(files: ["a.txt": "a\n"]))
+        defer { m.end() }
+        // The local tip is on main but isn't part of the worktree's history.
+        try await m.commit("mine\n", "mine.txt", here: true)
+        let mine = try await m.tip()
+        try await m.s.git("branch", m.branch, mine)
+        try await m.commit("theirs\n", "theirs.txt")
+        #expect(await m.merge() != nil)
+        #expect(m.kinds.isEmpty)
+        #expect(try await m.tip(m.branch) == mine)
+        #expect(try await m.tip() == mine)
+        #expect(m.s.sync.returned(m.id, root: m.s.repo, host: m.s.host.id)?.hold == .nameTaken)
+    }
+
     @Test func localBranchesAreNeverLost() async throws {
         let m = try await Merging(try await Setup(files: ["a.txt": "a\n"]))
         defer { m.end() }
