@@ -5,6 +5,8 @@ import SwiftUI
 struct SortableRows<ID: Hashable, Label: View, Trailing: View>: View {
     let ids: [ID]
     let title: (ID) -> String
+    /// Whether a row can be dragged. Non-movable rows stay put unless another row drags past them.
+    var isMovable: (ID) -> Bool = { _ in true }
     /// Moves a row before another one, or to the end.
     let move: (ID, ID?) -> Void
     @ViewBuilder let label: (ID) -> Label
@@ -62,37 +64,48 @@ struct SortableRows<ID: Hashable, Label: View, Trailing: View>: View {
     }
 
     private func row(_ id: ID, at index: Int) -> some View {
+        let movable = isMovable(id)
         let lifted = drag?.id == id
         let shift = offset(at: index)
-        return HStack(spacing: 8) {
-            HStack(spacing: 8) {
-                #if os(macOS)
-                SortableRowHandle()
-                #endif
-                label(id)
-                Spacer(minLength: 0)
-            }
-            .frame(height: rowHeight)
-            .contentShape(Rectangle())
-            #if os(macOS)
-            .gesture(reorder(id))
-            #endif
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(title(id))
-            .accessibilityAdjustableAction { direction in
-                switch direction {
-                case .increment: place(id, from: index, at: index + 1)
-                case .decrement: place(id, from: index, at: index - 1)
-                @unknown default: break
+        return Group {
+            if movable {
+                HStack(spacing: 8) {
+                    HStack(spacing: 8) {
+                        #if os(macOS)
+                        SortableRowHandle()
+                        #endif
+                        label(id)
+                        Spacer(minLength: 0)
+                    }
+                    .frame(height: rowHeight)
+                    .contentShape(Rectangle())
+                    #if os(macOS)
+                    .gesture(reorder(id))
+                    #endif
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(title(id))
+                    .accessibilityAdjustableAction { direction in
+                        switch direction {
+                        case .increment: place(id, from: index, at: index + 1)
+                        case .decrement: place(id, from: index, at: index - 1)
+                        @unknown default: break
+                        }
+                    }
+                    trailing(id)
+                    #if os(iOS)
+                    SortableRowHandle()
+                        .contentShape(Rectangle())
+                        .highPriorityGesture(reorder(id))
+                        .accessibilityHidden(true)
+                    #endif
                 }
+            } else {
+                label(id)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: rowHeight)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(title(id))
             }
-            trailing(id)
-            #if os(iOS)
-            SortableRowHandle()
-                .contentShape(Rectangle())
-                .highPriorityGesture(reorder(id))
-                .accessibilityHidden(true)
-            #endif
         }
         .padding(.horizontal, SortableRowMetrics.inset)
         .background(lifted ? PaneColors.cardBackground : .clear, in: RoundedRectangle(cornerRadius: 7))

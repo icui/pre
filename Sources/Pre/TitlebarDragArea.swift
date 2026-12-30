@@ -47,6 +47,7 @@ struct TitlebarContent: View {
                     let trailingW = metrics.trailingWidth
                     let leadingReserve = leadingW > 0 ? leadingInset + leadingW + gap : leadingInset
                     let trailingReserve = trailingW > 0 ? edgeMargin + trailingW + gap : edgeMargin
+                    let trailingLimit = max(0, main.width - leadingInset - edgeMargin - Self.minimumInputWidth - gap)
                     // The leading buttons get what's left after a usable input box.
                     let leadingLimit = max(0, main.width - leadingInset - gap - trailingReserve - Self.minimumInputWidth)
                     let available = max(1, main.width - leadingReserve - trailingReserve)
@@ -56,7 +57,7 @@ struct TitlebarContent: View {
                     let maxLeft = max(minLeft, main.maxX - trailingReserve - boxWidth)
                     let boxLeft = max(minLeft, min(centeredLeft, maxLeft))
 
-                    TitlebarLeadingControls(model: model)
+                    TitlebarSideControls(model: model, side: .leading)
                         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
                             if abs(metrics.leadingWidth - width) > 0.5 {
                                 metrics.leadingWidth = width
@@ -65,20 +66,20 @@ struct TitlebarContent: View {
                         .frame(width: leadingLimit, height: 28, alignment: .leading)
                         .offset(x: leadingStart, y: (height - 28) / 2)
 
-                    UnifiedInputBox(model: model, text: $model.inputText, title: model.windowDisplayTitle,
-                                    fieldWidth: boxWidth,
-                                    focusRequest: model.inputFocusRequest)
-                        .frame(width: boxWidth)
-                        .offset(x: boxLeft, y: (height - UnifiedInputBox.height) / 2)
-
-                    TitlebarTrailingControls(model: model)
+                    TitlebarSideControls(model: model, side: .trailing)
                         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
                             if abs(metrics.trailingWidth - width) > 0.5 {
                                 metrics.trailingWidth = width
                             }
                         }
-                        .frame(height: 28, alignment: .trailing)
-                        .offset(x: main.maxX - edgeMargin - trailingW, y: (height - 28) / 2)
+                        .frame(width: trailingLimit, height: 28, alignment: .trailing)
+                        .offset(x: main.maxX - edgeMargin - trailingLimit, y: (height - 28) / 2)
+
+                    UnifiedInputBox(model: model, text: $model.inputText, title: model.windowDisplayTitle,
+                                    fieldWidth: boxWidth,
+                                    focusRequest: model.inputFocusRequest)
+                        .frame(width: boxWidth)
+                        .offset(x: boxLeft, y: (height - UnifiedInputBox.height) / 2)
 
                     if model.isFullScreen {
                         FullScreenWindowButtons()
