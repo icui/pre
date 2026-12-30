@@ -20,7 +20,7 @@ extension HostWorktreeSource {
                 case .unavailable(let reason): plans.append(RunRevertPlan(path: change.path, unavailable: reason))
                 case .contents(let data):
                     let text = data.contains(0) ? nil : String(data: data, encoding: .utf8)
-                    // The run's versions come from Git, which may have converted the file's line endings.
+                    // The host checks attributes. This catches a CRLF file that Git converts without naming an ending.
                     let isConverted = text?.utf8.contains(13) == true
                         && ![change.before, change.after].contains { $0?.text?.utf8.contains(13) == true }
                     plans.append(isConverted ? RunRevertPlan(path: change.path, unavailable: "Git converts its line endings on the host.")

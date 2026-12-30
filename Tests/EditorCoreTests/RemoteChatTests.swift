@@ -383,6 +383,28 @@ import Testing
         #expect(text("notes.txt") == "one\ntwo\nthree\n" && (try? String(contentsOf: outside, encoding: .utf8)) == "outside\n")
     }
 
+    /// Git keeps these with LF, so what the run's changes hold isn't what was on disk.
+    @Test func aFileGitConvertsToCRLFIsNotReverted() async throws {
+        let s = try await Setup()
+        defer { s.end() }
+        let copy = URL(fileURLWithPath: s.folder.path)
+        try Data("*.bat text eol=crlf\n".utf8).write(to: copy.appending(path: ".gitattributes"))
+        // One the run deleted, one it rewrote with LF, and one Git leaves alone.
+        try Data("new\n".utf8).write(to: copy.appending(path: "rewritten.bat"))
+        let changes = [
+            RunFileChange(path: "deleted.bat", kind: .deleted, before: .text("old\n"), after: nil, isReported: true),
+            RunFileChange(path: "rewritten.bat", kind: .modified, before: .text("old\n"), after: .text("new\n"), isReported: true),
+            RunFileChange(path: "deleted.txt", kind: .deleted, before: .text("old\n"), after: nil, isReported: true)
+        ]
+        let source = HostWorktreeSource(host: s.host, backend: HostSyncTests.Backend(s.line)) { s.workspace }
+        let plans = try await source.revertPlans(for: changes, in: nil)
+        let refused = RunRevertPlan.Status.unavailable("Git converts its line endings on the host.")
+        #expect(plans.map(\.status) == [refused, refused, .clean])
+        #expect(try await source.revert(plans, choices: [:], in: nil).reverted == ["deleted.txt"])
+        #expect(!FileManager.default.fileExists(atPath: copy.appending(path: "deleted.bat").path))
+        #expect(try String(contentsOf: copy.appending(path: "rewritten.bat"), encoding: .utf8) == "new\n")
+    }
+
     @Test func aTurnInAConflictedFolderReportsOnlyItsOwnChanges() async throws {
         let s = try await Setup()
         defer { s.end() }
