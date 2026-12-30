@@ -9,14 +9,14 @@ public final class HostWorktreeQuestion: Identifiable {
     public enum Kind: Equatable {
         case name
         case delete, discard, clean, removeIdle
-        case commitFirst, switchBranch, reconnectBranch, updateBranch, conflicts, merge, cancelMerge
+        case chooseWorktree, commitFirst, switchBranch, reconnectBranch, updateBranch, conflicts, merge, cancelMerge
         case commitWithoutHooks
 
         /// Whether agreeing loses something.
         var isDestructive: Bool {
             switch self {
             case .delete, .discard, .clean, .removeIdle, .updateBranch, .cancelMerge: true
-            case .name, .commitFirst, .switchBranch, .reconnectBranch, .conflicts, .merge, .commitWithoutHooks: false
+            case .name, .chooseWorktree, .commitFirst, .switchBranch, .reconnectBranch, .conflicts, .merge, .commitWithoutHooks: false
             }
         }
     }
@@ -70,6 +70,21 @@ extension HostSync {
     /// The worktrees on `host` for the repository at `root`, newest first, as last listed.
     public func worktrees(root: URL, host: UUID) -> [ManagedWorktreeStatus] {
         (record(root: root, host: host).worktrees ?? []).filter { $0.branch != nil }
+    }
+
+    /// Selecting the name of a host worktree should not silently check out its local copy.
+    public func shouldCheckOut(_ name: String, root: URL,
+                               choose: (ExecutionHostProfile, ChosenWorktree) -> Void) async -> Bool {
+        for host in hostsWithWorktrees(root: root) {
+            guard let status = worktrees(root: root, host: host.id).first(where: { $0.branch?.name == name }) else { continue }
+            guard worktreeQuestion == nil else { return false }
+            let answer = await ask(.chooseWorktree, host: host, title: "Use “\(name)” on \(host.name)?",
+                                   message: "Use the host worktree for new chats, tasks and terminals. The branch on this device stays where it is. Checking out the local copy instead lets commits here and on the host go in different directions.",
+                                   button: "Use Host Worktree", alternative: "Check Out on This Device")
+            if answer == .accepted { choose(host, ChosenWorktree(id: status.id, branch: name)) }
+            return answer == .alternative
+        }
+        return true
     }
 
     /// Whether there are idle folders on `host`.

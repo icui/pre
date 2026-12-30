@@ -12,7 +12,7 @@ import Foundation
 /// Raise `version` with every other change to the wire or its meaning, optional fields included:
 /// a client works through a busy owner from another release when the versions match.
 public enum ServerProtocol {
-    public static let version = 45
+    public static let version = 46
     public static let serverVersion = "0.5.0-dev"
     /// Largest `upload` chunk, so every line stays under the owner's 4 MB limit.
     public static let maxChunk = 1024 * 1024
@@ -167,7 +167,8 @@ public struct ServerRequest: Codable, Equatable, Sendable {
         case checkMerge(worktree: String, target: CommitID)
         /// Merge `target` into the worktree, which must have nothing uncommitted. Conflicts stay there in a merge in
         /// progress. Refused as `checkMerge` is (reply `mergeCheck`).
-        case mergeBase(worktree: String, target: CommitID, author: GitIdentity)
+        /// For a split branch, `reconnecting` is the expected host tip and target is the device tip.
+        case mergeBase(worktree: String, target: CommitID, author: GitIdentity, reconnecting: CommitID?)
         /// Drop a merge in progress there with everything done to resolve it.
         case cancelMerge(worktree: String)
         /// Delete a worktree's ignored files, such as build caches, but nothing in `.pre`. Refused while it's in use.

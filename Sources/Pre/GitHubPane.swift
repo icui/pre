@@ -831,7 +831,7 @@ private struct PullRequestListRow: View {
             Button("Open on GitHub") { model.openOnGitHub(pr.url) }
             if let repo = model.git, !pr.headRefName.isEmpty,
                repo.branches.contains(pr.headRefName), repo.status.branch != pr.headRefName {
-                Button("Switch to Branch “\(pr.headRefName)”") { model.switchBranch(pr.headRefName) }
+                Button("Switch to Branch “\(pr.headRefName)”") { model.chooseBranch(pr.headRefName) }
                     .disabled(model.isCommittingRemoteChanges)
             }
             Divider()

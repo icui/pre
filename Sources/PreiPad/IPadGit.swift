@@ -656,6 +656,14 @@ extension IPadModel: GitChangesModel {
         gitConfirmation = .discard(changes, reach: discardReach(of: changes.map(\.path), untracked: GitDiscard.untracked(changes)))
     }
 
+    func shouldCheckOut(_ name: String) async -> Bool {
+        guard let root = git?.root, name != git?.status.branch else { return false }
+        let local = await hostSync?.shouldCheckOut(name, root: root) {
+            if git?.root == root { chooseRunHost($0.id, worktree: $1) }
+        }
+        return local != false && git?.root == root
+    }
+
     func commit(thenPush: Bool) {
         guard let repo = git, !isCommitting else { return }
         let messageText = effectiveCommitMessage

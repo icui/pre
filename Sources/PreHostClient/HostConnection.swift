@@ -527,8 +527,8 @@ public final class HostConnection {
     }
 
     /// Merge a sent commit into the worktree. Conflicts stay there to resolve.
-    public func mergeBase(into id: String, target: CommitID, author: GitIdentity) async throws -> HostMergeCheck {
-        guard case .mergeCheck(let check) = try await performOnce(.mergeBase(worktree: id, target: target, author: author)) else {
+    public func mergeBase(into id: String, target: CommitID, author: GitIdentity, reconnecting: CommitID?) async throws -> HostMergeCheck {
+        guard case .mergeCheck(let check) = try await performOnce(.mergeBase(worktree: id, target: target, author: author, reconnecting: reconnecting)) else {
             throw HostConnectionError.unexpected("mergeBase")
         }
         return check

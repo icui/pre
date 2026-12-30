@@ -237,32 +237,56 @@ extension HostSyncTests {
         #expect(s.sync.returned(m.id, root: s.repo, host: s.host.id)?.left?.value == second)
     }
 
-    @Test func reconnectKeepsUnrelatedLocalCommits() async throws {
+    @Test func choosingHostWorktreeLeavesCheckoutAlone() async throws {
         let m = try await Merging(try await Setup(files: ["a.txt": "a\n"]))
         defer { m.end() }
+        try await m.commit("one\n", "one.txt")
+        await m.s.sync.refreshWorktrees(root: m.s.repo, on: m.s.host)
+        var selected: String?
+        let local = await m.s.sync.shouldCheckOut(m.branch, root: m.s.repo) { _, worktree in selected = worktree.id }
+        #expect(!local && selected == m.id)
+        #expect(try await m.s.git("branch", "--show-current") == "main")
+        m.answer = { _ in .alternative }
+        let explicit = await m.s.sync.shouldCheckOut(m.branch, root: m.s.repo) { _, _ in Issue.record("Wrong destination") }
+        #expect(explicit)
+        #expect(m.kinds == [.chooseWorktree, .chooseWorktree])
+    }
+
+    @Test func reconnectCombinesSplitHistoryOnSameBranch() async throws {
+        let m = try await Merging(try await Setup(files: ["a.txt": "a\n"]))
+        defer { m.end() }
+        try await m.commit("one\n", "one.txt")
+        #expect(await m.merge() == nil)
         let main = try await m.tip()
-        let mine = try await m.s.git("commit-tree", "-p", main, "-m", "Mine", "HEAD^{tree}")
-        try await m.s.git("branch", m.branch, mine)
-        try await m.s.git("branch", m.branch + "-local", main)
+        try await m.s.git("switch", m.branch)
+        try await m.commit("mine\n", "mine.txt", here: true)
+        let mine = try await m.tip()
+        try await m.s.git("switch", "main")
+        let project = try m.s.sync.changesSource(root: m.s.repo, host: m.s.host).project
+        try m.s.sync.update(project, m.s.host.id) { $0.branches = nil }
         try await m.commit("theirs\n", "theirs.txt")
         let theirs = try await m.tip(host: true)
+        let names = try await m.s.git("branch", "--list")
         m.answer = { _ in .declined }
         #expect(await m.merge() == nil)
         #expect(m.kinds == [.reconnectBranch])
         #expect(m.asked.first?.message.contains(mine.prefix(9)) == true)
-        #expect(m.asked.first?.message.contains(m.branch + "-local-2") == true)
         #expect(try await m.tip(m.branch) == mine)
+        #expect(try await m.tip(host: true) == theirs)
         #expect(try await m.tip() == main)
-        #expect(m.s.sync.returned(m.id, root: m.s.repo, host: m.s.host.id)?.hold == .nameTaken)
 
         m.answer = { _ in .accepted }
         #expect(await m.merge() == nil)
         #expect(m.kinds == [.reconnectBranch, .merge])
-        #expect(try await m.tip(m.branch + "-local") == main)
-        #expect(try await m.tip(m.branch + "-local-2") == mine)
-        #expect(try await m.tip(m.branch) == theirs)
+        #expect(try await m.s.git("branch", "--list") == names)
+        #expect(try await m.tip(m.branch) == m.tip(host: true))
         #expect(await m.isMerged(theirs))
-        #expect(await !m.isMerged(mine))
+        #expect(await m.isMerged(mine))
+        #expect(m.read("mine.txt") == "mine\n")
+        #expect(try await m.s.git("show", "main:theirs.txt") == "theirs")
+        try await m.commit("next\n", "next.txt")
+        await m.s.sync.refreshWorktrees(root: m.s.repo, on: m.s.host)
+        #expect(try await m.tip(m.branch) == m.tip(host: true))
     }
 
     @Test func localBranchesAreNeverLost() async throws {
@@ -286,20 +310,20 @@ extension HostSyncTests {
         #expect(try await m.tip() == main)
 
         // Commits on both sides, then only here.
-        m.answer = { _ in .accepted }
+        m.answer = { _ in .declined }
         let mine = try await m.s.git("commit-tree", "-p", ref, "-m", "Mine", ref + "^{tree}")
         try await m.s.git("update-ref", ref, mine)
         #expect(await m.merge(deleting: true) != nil)
         try await m.commit("two\n", "two.txt")
-        #expect(await m.merge(deleting: true) != nil)
-        #expect(m.asked.isEmpty && m.status != nil)
+        #expect(await m.merge(deleting: true) == nil)
+        #expect(m.kinds == [.reconnectBranch] && m.status != nil)
         #expect(try await m.tip(ref) == mine)
         #expect(try await m.tip() == main)
 
         // Rewritten there with commits here is no reason to replace them either.
         try await m.s.git("commit", "--quiet", "--amend", "-m", "Amended", at: m.path)
-        #expect(await m.merge(deleting: true) != nil)
-        #expect(m.asked.isEmpty)
+        #expect(await m.merge(deleting: true) == nil)
+        #expect(m.kinds == [.reconnectBranch])
         #expect(try await m.tip(ref) == mine)
     }
 

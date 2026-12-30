@@ -73,7 +73,7 @@ public struct TitlebarBranchControl: View {
     let isLocked: Bool
     let showsName: Bool
     let worktrees: Worktrees?
-    let switchBranch: (String) -> Void
+    private var switchBranch: (String) -> Void
     let newBranch: () -> Void
     let openChanges: () -> Void
 
@@ -90,6 +90,15 @@ public struct TitlebarBranchControl: View {
     }
 
     private var name: String { Self.name(repo) }
+
+    /// A host worktree can share this branch name. Resolve the destination before starting a local switch.
+    public func beforeBranchSwitch(_ check: @escaping @MainActor (String) async -> Bool) -> Self {
+        var control = self
+        control.switchBranch = { name in
+            Task { @MainActor in if await check(name) { switchBranch(name) } }
+        }
+        return control
+    }
 
     /// The branch, or the short hash of a detached HEAD.
     public static func name(_ repo: GitWorkspace) -> String {

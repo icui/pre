@@ -32,6 +32,7 @@ public protocol GitChangesModel: ObservableObject {
     func setAmend(_ on: Bool)
     func undoLastCommit()
 
+    func shouldCheckOut(_ name: String) async -> Bool
     func switchBranch(_ name: String)
     func newBranch()
     func mergeBranch(_ name: String)
@@ -51,6 +52,12 @@ public protocol GitChangesModel: ObservableObject {
     func discard(_ changes: [GitChange])
     /// Opens a file's diff the way a click on its row does.
     func showChanges(_ diff: SmartEntry, of change: GitChange?, group: String)
+}
+
+public extension GitChangesModel {
+    func chooseBranch(_ name: String) {
+        Task { if await shouldCheckOut(name) { switchBranch(name) } }
+    }
 }
 
 public extension GitChangesModel {
@@ -199,7 +206,7 @@ public struct GitWorkingChangesList<Model: GitChangesModel, BranchAccessory: Vie
         Menu {
             ForEach(repo.branches, id: \.self) { name in
                 Toggle(name, isOn: Binding(get: { name == repo.status.branch },
-                                           set: { _ in model.switchBranch(name) }))
+                                           set: { _ in model.chooseBranch(name) }))
             }
             if !repo.branches.isEmpty { Divider() }
             Button("New Branch…") { model.newBranch() }

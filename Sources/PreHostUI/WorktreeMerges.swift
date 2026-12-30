@@ -45,11 +45,15 @@ extension HostSync {
 
     /// Send the base branch's commit, without files as they are here, and check the worktree against it.
     func sendTarget(_ target: CommitID, to worktree: String, root: URL, on host: ExecutionHostProfile, over connection: HostConnection) async throws -> HostMergeCheck {
+        try await sendCommit(target, root, host, connection)
+        return try await connection.checkMerge(worktree, target: target)
+    }
+
+    private func sendCommit(_ target: CommitID, _ root: URL, _ host: ExecutionHostProfile, _ connection: HostConnection) async throws {
         let agreed = record(try HostProjectIDs.identity(for: root, in: projectsURL), host.id)
         _ = try await connection.send(commit: target, folder: agreed.folder ?? agreed.commitsFolder ?? "") { [git] haves in
             try await git.commitBundle(target, haves, root)
         }
-        return try await connection.checkMerge(worktree, target: target)
     }
 
     private func check(_ status: ManagedWorktreeStatus, _ target: CommitID, _ root: URL, _ host: ExecutionHostProfile) async throws -> HostMergeCheck {
@@ -179,7 +183,7 @@ extension HostSync {
                             message: "Its history was rewritten on \(host.name). The branch here still has the earlier commits. Updating replaces them with the new ones, and then the merge continues.",
                             button: "Update and Continue") else { throw CancellationError() }
             try await updateReturnedBranch(status.id, expected: here, from: local, root: root, host: host)
-        } else if here.hold == .nameTaken {
+        } else if here.hold == .nameTaken || here.hold == .changedHere {
             guard let local = try await git.branches.tip(branch.name, root) else { return false }
             if try await git.branches.contains(local, commit, root) {
                 guard await ask(.reconnectBranch, host: host, title: "Reconnect “\(branch.name)” on This Device?",
@@ -187,11 +191,22 @@ extension HostSync {
                                 button: "Reconnect and Continue") else { throw CancellationError() }
                 try await updateReturnedBranch(status.id, expected: here, from: local, root: root, host: host)
             } else {
-                let backup = try await localCopyName(branch.name, root)
-                guard await ask(.reconnectBranch, host: host, title: "Keep a Copy of “\(branch.name)” Before Reconnecting?",
-                                message: "Pre couldn’t verify that the worktree on \(host.name) (\(commit.value.prefix(9))) includes the local tip (\(local.value.prefix(9))). Pre will save the local commits on “\(backup)”, then point “\(branch.name)” at the worktree. Only the worktree will merge into \(branch.baseBranch). The copy stays even if you cancel the merge.",
-                                button: "Keep Copy and Reconnect") else { throw CancellationError() }
-                try await updateReturnedBranch(status.id, expected: here, from: local, backup: backup, root: root, host: host)
+                guard await ask(.reconnectBranch, host: host, title: "Combine Commits on “\(branch.name)”?",
+                                message: "This device has commits through \(local.value.prefix(9)) that the worktree on \(host.name) doesn’t have. Send them to \(host.name) and combine both histories in “\(branch.name)”? You can review the result before merging into \(branch.baseBranch).",
+                                button: "Combine and Continue") else { throw CancellationError() }
+                guard try await git.branches.tip(branch.name, root) == local else { return false }
+                let combined = try await mergeBase(local, into: status, root, host, reconnecting: commit)
+                if !combined.conflicts.isEmpty {
+                    openResolvingChat(status, combined.conflicts, on: host, source: "the device copy of \(branch.name)")
+                    throw CancellationError()
+                }
+                await refreshWorktrees(root: root, on: host)
+                if let updated = returned(status.id, root: root, host: host.id), updated.commit == combined.commit,
+                   updated.hold == .nameTaken || updated.hold == .changedHere {
+                    try await updateReturnedBranch(status.id, expected: updated, from: local, root: root, host: host)
+                }
+                // Check the combined commit against the latest base before offering the final merge.
+                return false
             }
         } else if let hold = here.hold {
             throw refused(hold.explanation(branch: branch.name, host: host.name))
@@ -202,14 +217,6 @@ extension HostSync {
         }
         guard tip == commit else { throw refused(ReturnedBranch.Hold.changedHere.explanation(branch: branch.name, host: host.name)) }
         return true
-    }
-
-    private func localCopyName(_ name: String, _ root: URL) async throws -> String {
-        for number in 1...99 {
-            let candidate = name + "-local" + (number == 1 ? "" : "-\(number)")
-            if try await git.branches.tip(candidate, root) == nil { return candidate }
-        }
-        throw refused("There’s no free branch name for a copy of \(name). Rename the local branch first.")
     }
 
     /// Edits here that the merge would write over stop it before anything changes.
@@ -295,10 +302,11 @@ extension HostSync {
         await refreshWorktrees(root: root, on: host)
     }
 
-    private func mergeBase(_ target: CommitID, into status: ManagedWorktreeStatus, _ root: URL, _ host: ExecutionHostProfile) async throws -> HostMergeCheck {
+    private func mergeBase(_ target: CommitID, into status: ManagedWorktreeStatus, _ root: URL, _ host: ExecutionHostProfile, reconnecting: CommitID? = nil) async throws -> HostMergeCheck {
         let author = try await git.identity(root)
         return try await connected(root, host, "Updating “\(status.label)”…") { connection, project in
-            let result = try await connection.mergeBase(into: status.id, target: target, author: author)
+            if reconnecting != nil { try await sendCommit(target, root, host, connection) }
+            let result = try await connection.mergeBase(into: status.id, target: target, author: author, reconnecting: reconnecting)
             _ = try? await list(project, host, over: connection)
             return result
         }
@@ -314,10 +322,10 @@ extension HostSync {
     }
 
     /// A new chat in the worktree with a prompt about its conflicts, not sent.
-    func openResolvingChat(_ status: ManagedWorktreeStatus, _ conflicts: [String], on host: ExecutionHostProfile) {
+    func openResolvingChat(_ status: ManagedWorktreeStatus, _ conflicts: [String], on host: ExecutionHostProfile, source: String? = nil) {
         guard let branch = status.branch else { return }
         openChat?(ChatPlace(host: .remote(id: host.id, name: host.name), worktree: ChosenWorktree(id: status.id, branch: branch.name)), """
-            I’m merging \(branch.baseBranch) into \(branch.name). The merge is in progress and these files have conflicts:
+            I’m merging \(source ?? branch.baseBranch) into \(branch.name). The merge is in progress and these files have conflicts:
 
             \(conflicts.map { "- " + $0 }.joined(separator: "\n"))
 

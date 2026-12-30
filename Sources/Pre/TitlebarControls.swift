@@ -119,6 +119,7 @@ private struct MacBranchControl: View {
                               switchBranch: { model.switchBranch($0) },
                               newBranch: { model.newBranch() },
                               openChanges: { model.open(repo.changes) })
+        .beforeBranchSwitch { await model.shouldCheckOut($0) }
     }
 }
 

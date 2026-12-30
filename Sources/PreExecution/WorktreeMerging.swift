@@ -59,7 +59,7 @@ extension ManagedWorktrees {
     }
 
     /// Merge `target` into the worktree. Conflicts leave the merge in progress there, to resolve or cancel.
-    public func mergeBase(_ id: String, target: CommitID, author: GitIdentity) async throws -> HostMergeCheck {
+    public func mergeBase(_ id: String, target: CommitID, author: GitIdentity, reconnecting: CommitID?) async throws -> HostMergeCheck {
         let (record, branch, lease, head) = try await takeForMerge(id)
         defer { withExtendedLifetime(lease) {} }
         // Cancelling then brings back exactly what was here.
@@ -67,9 +67,17 @@ extension ManagedWorktrees {
         guard changed.isEmpty, staged.isEmpty else {
             throw ManagedWorktreeError.refused("This worktree has uncommitted changes. Commit them first.")
         }
-        try await note(target, in: id)
+        let message: String
+        if let reconnecting {
+            guard head == reconnecting else { throw ManagedWorktreeError.refused("The worktree changed. Try merging again.") }
+            // The device's copy of this branch isn't its base. Keep the recorded base for subsequent checks.
+            message = "Merge device and host commits on \(branch.name)"
+        } else {
+            try await note(target, in: id)
+            message = "Merge branch '\(branch.baseBranch)' into \(branch.name)"
+        }
         do {
-            _ = try await git.data(["merge", "--quiet", "--no-edit", "-m", "Merge branch '\(branch.baseBranch)' into \(branch.name)", target.value],
+            _ = try await git.data(["merge", "--quiet", "--no-edit", "-m", message, target.value],
                                    in: record.path, environment: author.environment)
         } catch {
             guard try await GitBaselines.operation(at: record.path, git: git) == "merge" else { throw error }

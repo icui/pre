@@ -312,7 +312,7 @@ extension WorkspaceWindowModel {
                 if !isCommittingRemoteChanges {
                     add(UnifiedMatch(id: CommandInvocation("git.switchBranch", ["branch": branch]),
                                      title: "Switch to " + branch, category: "Git") {
-                        if self.git?.branches.contains(branch) == true { self.switchBranch(branch) }
+                        if self.git?.branches.contains(branch) == true { self.chooseBranch(branch) }
                     })
                 }
                 if repo.operation == nil, !isCommittingRemoteChanges {

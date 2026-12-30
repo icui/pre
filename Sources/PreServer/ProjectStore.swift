@@ -400,8 +400,8 @@ final class ProjectStore {
         try await mapped { try await manager(workspace).checkMerge(id, target: target) }
     }
 
-    func mergeBase(_ id: String, target: CommitID, author: GitIdentity, in workspace: Identity<Workspace>) async throws -> HostMergeCheck {
-        try await mapped { try await manager(workspace).mergeBase(id, target: target, author: author) }
+    func mergeBase(_ id: String, target: CommitID, author: GitIdentity, reconnecting: CommitID?, in workspace: Identity<Workspace>) async throws -> HostMergeCheck {
+        try await mapped { try await manager(workspace).mergeBase(id, target: target, author: author, reconnecting: reconnecting) }
     }
 
     func cancelMerge(_ id: String, in workspace: Identity<Workspace>) async throws {

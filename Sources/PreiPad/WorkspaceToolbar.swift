@@ -203,6 +203,7 @@ struct WorkspaceToolbar: ToolbarContent {
                 TitlebarBranchControl(repo: repo, isLocked: model.isCommittingRemoteChanges, showsName: fit.named.contains(.branch),
                                       switchBranch: { model.switchBranch($0) }, newBranch: { model.newBranch() },
                                       openChanges: { model.open(repo.changes) })
+                .beforeBranchSwitch { await model.shouldCheckOut($0) }
             }
         case .changes:
             if let repo = model.git {

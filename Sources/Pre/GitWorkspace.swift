@@ -347,6 +347,14 @@ extension WorkspaceWindowModel {
         }
     }
 
+    func shouldCheckOut(_ name: String) async -> Bool {
+        guard let root = git?.root, name != git?.status.branch else { return false }
+        let local = await hostSync.shouldCheckOut(name, root: root) {
+            if git?.root == root { chooseRunHost($0, worktree: $1) }
+        }
+        return local && git?.root == root
+    }
+
     /// Commits as the commit box's plan says; the field clears only on success, so a failed
     /// commit (a hook, missing identity) keeps the message.
     func commit(thenPush: Bool = false) {

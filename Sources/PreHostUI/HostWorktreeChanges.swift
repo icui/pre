@@ -466,7 +466,7 @@ extension ReturnedBranch.Hold {
         switch self {
         case .deletedHere: "The branch \(branch) was deleted or renamed on this device, so Pre doesn’t update it."
         case .nameTaken: "Choose Merge to check whether Pre can reconnect the local branch \(branch) to this worktree."
-        case .changedHere: "The branch \(branch) on this device has commits of its own or was moved, so Pre doesn’t update it. To get the version on \(host), rename the local branch first."
+        case .changedHere: "Choose Merge to combine commits on \(branch) here and on \(host)."
         case .rewritten: "The history of \(branch) was rewritten on \(host), so the branch on this device keeps the earlier commits. To get the new version, rename the local branch first."
         case .checkedOut: "The branch \(branch) is checked out on this device, so Pre doesn’t update it. Switch to another branch here first."
         }

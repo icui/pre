@@ -410,10 +410,10 @@ public final class ServerOwner {
                 try self.refuseWhileTaskRuns(in: id)
                 return .mergeCheck(try await self.store.checkMerge(id, target: target, in: workspace))
             }
-        case .mergeBase(let id, let target, let author):
+        case .mergeBase(let id, let target, let author, let reconnecting):
             return try await worktreeInTurn(workspace, changing: id) {
                 try self.refuseWhileTaskRuns(in: id)
-                return .mergeCheck(try await self.store.mergeBase(id, target: target, author: author, in: workspace))
+                return .mergeCheck(try await self.store.mergeBase(id, target: target, author: author, reconnecting: reconnecting, in: workspace))
             }
         case .cancelMerge(let id):
             return try await worktreeInTurn(workspace, changing: id) {

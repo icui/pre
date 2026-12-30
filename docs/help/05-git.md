@@ -267,6 +267,8 @@ If someone switched branches or detached HEAD in a terminal there, the section s
 
 #### Get its commits on this device
 
+To switch worktrees, use the location menu. If you pick a host worktree’s name in the branch menu, **Use Host Worktree** sends new chats, tasks and terminals there and leaves your local checkout alone. **Check Out on This Device** switches the local checkout. Commits made there can diverge from the host.
+
 Pre keeps a local branch with the same name in step with the worktree's commits. It appears with the first commit, and you can merge, push or check it out like any other branch. Pre updates it after you commit, when a reply, task or terminal command there ends, when the host reconnects, and when you refresh the section. It never switches your branch, changes your files or pushes. Uncommitted changes stay on the host.
 
 The section shows how many commits aren't merged yet and whether they're all **On this device**. Choose **Branch Changes** there to review everything committed since the worktree left its base branch. **Show Current Branch** goes back to your own branch.
@@ -275,9 +277,8 @@ Pre only adds new commits to the end of the local branch. It leaves the branch a
 
 - **It's checked out here.** Switch to another branch.
 - **Its history was rewritten on the host.** [**Merge**](#merge-a-host-worktree) offers to update it. You can also rename the local branch, then choose **Bring Branch Back**.
-- **It has commits of its own.** To get the host's version, rename the local branch, then choose **Bring Branch Back**.
+- **It has commits of its own or Pre isn’t tracking it.** Choose **Merge into** the base branch. If the host has all the commits, choose **Reconnect and Continue**. Otherwise, **Combine and Continue** sends the local commits to the host and merges both histories in the existing worktree. Resolve any conflicts there. Pre asks again before merging into the base branch. Cancelling that final merge leaves the combined commits on the worktree branch.
 - **You deleted or renamed it.** Choose **Bring Branch Back** to create it again.
-- **Pre isn’t tracking the local branch.** Choose **Merge into** the base branch. If the worktree includes every commit on the local branch, choose **Reconnect and Continue** to add the newer commits and resume tracking. Otherwise, **Keep Copy and Reconnect** saves the local commits on a separate branch such as `topic-local` before reconnecting. Only the host worktree merges into the base branch. The copy stays even if you cancel the merge.
 
 #### Merge a host worktree
 
