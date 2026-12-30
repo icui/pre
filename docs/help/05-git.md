@@ -204,7 +204,7 @@ If a remote file changed on the host after you looked at it, Pre writes nothing 
 
 ### Changes in a host worktree
 
-Each [worktree on a host](10-execution-hosts.md#worktrees-on-a-host) with uncommitted changes or unmerged commits has its own section in **Working Changes**, named after its branch and host. One whose commits are all merged stays listed until you delete it. Click or tap a file to see its diff.
+Each [worktree on a host](10-execution-hosts.md#worktrees-on-a-host) with uncommitted changes or unmerged commits has its own section in **Working Changes**, named after its branch and host. Click or tap a file to see its diff.
 
 Enter a message and choose **Commit** in that section to commit all its files to the worktree's branch, on the host. The commit has your Git name and email, but your commit signing and hooks don't run there.
 
@@ -236,7 +236,7 @@ Pre asks before each step it needs:
 
 The merge happens on this device and isn't pushed. If either branch gets a new commit while the question is open, Pre checks again. If your uncommitted edits are in the way, Pre names the files and changes nothing.
 
-An open terminal or anything else running in the worktree blocks deleting, so Pre offers to merge without it. If the connection drops after the merge, the worktree stays and its section says **Merged into main**. Choose **Delete…** there to finish.
+An open terminal or anything else running in the worktree blocks deleting, so Pre offers to merge without it. If the connection drops after the merge, the worktree stays on the host; delete it later from **Worktrees** in the location button's menu.
 
 To bring the target's latest commits into the worktree without finishing it, choose **Update from main** in the **…** menu.
 

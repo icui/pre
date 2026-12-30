@@ -128,7 +128,7 @@ extension HostSync {
             // Merge Without Deleting was agreed to if something ran there then, also when it has ended since.
             guard deleting, !check.isInUse, !again.isInUse else { return }
             do { try await deleteMerged(status, check.commit, branch, root, host) } catch {
-                throw refused("\(branch.name) is merged into \(branch.baseBranch), but the worktree is still on \(host.name): \(error.localizedDescription) You can delete it later from Changes.")
+                throw refused("\(branch.name) is merged into \(branch.baseBranch), but the worktree is still on \(host.name): \(error.localizedDescription) You can delete it later from Worktrees in the location menu.")
             }
             return
         }

@@ -75,12 +75,6 @@ public final class HostWorktreeChanges: ObservableObject {
         isHere ? branches[status.id]?.commitCount ?? status.newCommits : status.newCommits
     }
 
-    /// Everything it committed is on the branch it started from here, as last compared. False before its first commit.
-    func isMerged(_ status: ManagedWorktreeStatus, sync: HostSync, root: URL, host: UUID) -> Bool {
-        status.changedFiles == 0 && status.conflicts == nil && !status.isOnOtherBranch && branches[status.id]?.commitCount == 0
-            && sync.hasAllCommits(of: status, root: root, host: host)
-    }
-
     public func refresh(_ worktree: String, sync: HostSync, root: URL, host: ExecutionHostProfile) async {
         refreshing.insert(worktree)
         defer { refreshing.remove(worktree) }
@@ -166,7 +160,6 @@ public struct HostWorktreeSections: View {
             sync.worktrees(root: context.root, host: host.id)
                 .filter {
                     $0.changedFiles != 0 || $0.isOnOtherBranch || $0.problem != nil || $0.conflicts != nil
-                        || state.isMerged($0, sync: sync, root: context.root, host: host.id)
                         || state.unmergedCommits($0, isHere: sync.hasAllCommits(of: $0, root: context.root, host: host.id)) > 0
                 }.map { Row(host: host, status: $0) }
         }
@@ -301,12 +294,6 @@ private struct HostWorktreeSection: View {
                             .help("Open a new chat in this worktree with a prompt to send")
                     }
                     Button("Cancel Merge…") { Task { await sync.cancelMerge(status, root: context.root, on: host) } }
-                }
-            } else if state.isMerged(status, sync: sync, root: context.root, host: host.id) {
-                HStack(spacing: 6) {
-                    Label("Merged into \(base)", systemImage: "checkmark.circle").accessibilityIdentifier("PreWorktreeMerged")
-                    Spacer(minLength: 8)
-                    Button("Delete…") { Task { _ = await sync.deleteWorktree(status, root: context.root, on: host) } }.disabled(isBusy)
                 }
             } else {
                 buttons {
