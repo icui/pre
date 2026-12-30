@@ -26,3 +26,7 @@
 An AppKit overlay registered for `.fileURL` can return nil from ordinary `hitTest` and still receive external drops over an underlying editor or sidebar. Finder multi-selection supplies ordered NSURL objects on the dragging pasteboard. See `ExternalFileDropTarget.swift`.
 
 On iPad, use the sidebar cell or a hit-testable title overlay as the common host for menu and drag interactions. A simulator probe can check each title with `window.hitTest`, the menu delegate configuration and `UIDragInteraction.isEnabled`. For `simctl launch --stdout=/tmp/name`, read the output under `~/Library/Developer/CoreSimulator/Devices/<UDID>/data/tmp/name` (iPadOS 27.3).
+
+## iPad dividers
+
+SwiftUI’s `.columnResize` and `.rowResize` are unavailable on iPadOS 27.3. Use a `UIPointerInteraction` with a beam and two `UIPointerAccessory.arrow` accessories on the sized handle, before SwiftUI’s `.position` expands the layout to the canvas (see `DividerPointer`).

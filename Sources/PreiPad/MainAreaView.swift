@@ -523,6 +523,31 @@ private struct IPadCardContent: View {
     }
 }
 
+/// Keep the pointer region on the handle itself, inside the canvas positioning modifier.
+private struct DividerPointer: UIViewRepresentable {
+    let horizontal: Bool
+
+    func makeUIView(context: Context) -> Handle {
+        let view = Handle()
+        view.addInteraction(UIPointerInteraction(delegate: view))
+        return view
+    }
+
+    func updateUIView(_ view: Handle, context: Context) {
+        view.horizontal = horizontal
+    }
+
+    final class Handle: UIView, UIPointerInteractionDelegate {
+        var horizontal = false
+
+        func pointerInteraction(_ interaction: UIPointerInteraction, styleFor region: UIPointerRegion) -> UIPointerStyle? {
+            let style = UIPointerStyle(shape: horizontal ? .verticalBeam(length: 20) : .horizontalBeam(length: 20))
+            style.accessories = horizontal ? [.arrow(.left), .arrow(.right)] : [.arrow(.top), .arrow(.bottom)]
+            return style
+        }
+    }
+}
+
 /// The gap between two panes. Dragging resizes 1:1 and saves on release; a double tap animates
 /// back to half.
 private struct DividerHandle: View {
@@ -534,15 +559,14 @@ private struct DividerHandle: View {
     var body: some View {
         let width = divider.horizontal ? max(divider.frame.width, 20) : divider.frame.width
         let height = divider.horizontal ? divider.frame.height : max(divider.frame.height, 20)
-        Color.clear
-            .contentShape(Rectangle())
+        DividerPointer(horizontal: divider.horizontal)
             .frame(width: width, height: height)
-            .position(x: origin.x + divider.frame.midX, y: origin.y + divider.frame.midY)
+            .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 2, coordinateSpace: .named(MainAreaView.space))
                 .updating(drag) { value, state, _ in state = .init(id: divider.id, fraction: fraction(value)) }
                 .onEnded { model.setSplitFraction(Double(fraction($0)), for: divider.id) })
             .onTapGesture(count: 2) { model.resetSplitFraction(for: divider.id) }
-            .hoverEffect(.highlight)
+            .position(x: origin.x + divider.frame.midX, y: origin.y + divider.frame.midY)
             .accessibilityLabel(divider.horizontal ? "Vertical split divider" : "Horizontal split divider")
             .accessibilityHint("Drag to resize. Double-tap to reset.")
     }
