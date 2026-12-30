@@ -16,9 +16,11 @@ public struct SyncedFolder: Codable, Equatable, Sendable {
     public var hostPaths: [String]
     /// Nothing at all was written, because `changes` can't be left alone file by file.
     public var isPaused: Bool
+    /// A commit made there that the client has to take, or undo, first. Nothing was written.
+    public var commit: SyncedCommit?
 
     public init(worktree: Worktree, path: String, baseline: CommitID, updated: Int = 0, changes: HostChanges? = nil,
-                hostPaths: [String] = [], isPaused: Bool = false) {
+                hostPaths: [String] = [], isPaused: Bool = false, commit: SyncedCommit? = nil) {
         self.worktree = worktree
         self.path = path
         self.baseline = baseline
@@ -26,6 +28,7 @@ public struct SyncedFolder: Codable, Equatable, Sendable {
         self.changes = changes
         self.hostPaths = hostPaths
         self.isPaused = isPaused
+        self.commit = commit
     }
 }
 

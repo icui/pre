@@ -30,9 +30,9 @@ extension IPadModel {
                 defer { refreshContents() }
                 try await write(service)
             },
-            commit: { [options = commitOptions] service, hostID, paths, message, thenPush in
-                await self.commitRetrieved(paths, from: hostID, message: message, options: options, thenPush: thenPush, service: service)
-            }
+            commitOptions: commitOptions,
+            push: { [weak self] in if self?.git?.root == repo.root { self?.push() } },
+            restoreMessage: { [weak self] in if self?.git?.root == repo.root, self?.commitMessage.isEmpty == true { self?.commitMessage = $0 } }
         )
     }
 

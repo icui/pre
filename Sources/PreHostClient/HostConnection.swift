@@ -492,6 +492,26 @@ public final class HostConnection {
         return result
     }
 
+    /// What to ask before committing what `listChanges` showed at `revision` in the synced folder.
+    public func checkSyncedCommit(_ revision: CommitID) async throws -> SyncedCommitCheck {
+        guard case .syncedCommitCheck(let check) = try await call(.checkSyncedCommit(revision: revision)) else {
+            throw HostConnectionError.unexpected("checkSyncedCommit")
+        }
+        return check
+    }
+
+    /// Commit it there, with the hooks active there.
+    public func commitSyncedFolder(_ revision: CommitID, leavingOut: Set<String>, message: String, author: GitIdentity, signingOff: Bool,
+                                   skippingHooks: Bool) async throws -> HostCommitResult {
+        guard case .commitResult(let result) = try await performOnce(.commitSyncedFolder(revision: revision, leavingOut: leavingOut.sorted(), message: message,
+                                                                                        author: author, signingOff: signingOff, skippingHooks: skippingHooks)) else {
+            throw HostConnectionError.unexpected("commitSyncedFolder")
+        }
+        return result
+    }
+
+    public func undoSyncedCommit(_ commit: CommitID) async throws { try await confirm(.undoSyncedCommit(commit: commit)) }
+
     public func cancelCommit(in id: String) async throws {
         guard case .ok = try await call(.cancelCommit(worktree: id)) else { throw HostConnectionError.unexpected("cancelCommit") }
     }
@@ -516,7 +536,7 @@ public final class HostConnection {
 
     public func cancelMerge(in id: String) async throws { try await confirm(.cancelMerge(worktree: id)) }
 
-    /// Write a bundle of `commit` on the worktree's own branch to `destination`, without what's reachable from `haves`.
+    /// Write a bundle of `commit`, on the worktree's own branch or made last in the synced folder, to `destination`, without what's reachable from `haves`.
     public func downloadCommits(of worktree: String, at commit: CommitID, excluding haves: [CommitID], to destination: URL) async throws {
         guard case .ok = try await call(.exportCommits(worktree: worktree, commit: commit, haves: haves)) else { throw HostConnectionError.unexpected("exportCommits") }
         try Data().write(to: destination)

@@ -49,6 +49,8 @@ public struct RunWorktree: Codable, Equatable, Hashable, Sendable, Identifiable 
     public struct Sync: Codable, Equatable, Hashable, Sendable {
         /// The version being written. If that stopped partway, files holding it are Pre's own work.
         public var pending: GitBaseline?
+        /// The commit Pre made here last, until the client has it.
+        public var commit: SyncedCommit?
 
         public init(pending: GitBaseline? = nil) { self.pending = pending }
     }
@@ -152,6 +154,7 @@ public struct ManagedWorktrees: Sendable {
             needed.insert(record.baseline.snapshot.value)
             if let target = record.branch?.target { needed.insert(target.value) }
             if let pending = record.sync?.pending { needed.insert(pending.snapshot.value) }
+            if let made = record.sync?.commit { needed.insert(made.commit.value) }
             needed.formUnion(record.uses.compactMap { $0.approvedBaseline?.value })
         }
         return needed
@@ -661,7 +664,7 @@ extension GitBaselines {
     }
 
     /// Check sizes before asking Git for contents so oversized blobs never enter the batch.
-    private static func blobSizes(_ hashes: Set<String>, in checkout: String, git: GitRunner) async throws -> [String: Int] {
+    static func blobSizes(_ hashes: Set<String>, in checkout: String, git: GitRunner) async throws -> [String: Int] {
         guard !hashes.isEmpty else { return [:] }
         let query = Data((hashes.joined(separator: "\n") + "\n").utf8)
         let info = try await git.text(["cat-file", "--batch-check"], in: checkout, stdin: query)

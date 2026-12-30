@@ -99,17 +99,21 @@ import Testing
             return output.stdoutText.trimmingCharacters(in: .whitespacesAndNewlines)
         }
 
-        /// Remote Changes in a window on `repo`. `before` runs once the files are written, before the commit.
-        func context(_ state: RemoteChangesState, before: @escaping () async -> Void = {}) -> RemoteChangesContext {
+        /// Remote Changes in a window on `repo`.
+        func context(_ state: RemoteChangesState, options: CommitOptions = CommitOptions(), restoreMessage: @escaping (String) -> Void = { _ in }) -> RemoteChangesContext {
             let identity = ["GIT_AUTHOR_NAME": "T", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "T", "GIT_COMMITTER_EMAIL": "t@t"]
             let service = HostGitService(root: repo) { [repo] arguments, stdin, environment in
                 await ProcessRunner.shared.run(ProcessRequest(executable: "/usr/bin/git", arguments: arguments, workingDirectory: repo,
                                                               environmentAdditions: environment.merging(identity) { $1 }, stdin: stdin))
             }
-            return RemoteChangesContext(root: repo, chosenHost: nil, localRevision: 0, state: state, service: service, drafts: { [:] }, onApply: {}) { service, _, paths, message, _ in
-                await before()
-                do { return .made(try await service.commit(paths: paths, message: message, signOff: false, skipHooks: false)) } catch { return .failed(error.localizedDescription) }
-            }
+            return RemoteChangesContext(root: repo, chosenHost: nil, localRevision: 0, state: state, service: service, drafts: { [:] }, onApply: {},
+                                        commitOptions: options, restoreMessage: restoreMessage)
+        }
+
+        func identify() async throws {
+            try await git("config", "user.name", "Local Person")
+            try await git("config", "user.email", "local@example.com")
+            try await git("config", "commit.gpgsign", "false")
         }
 
         func write(_ text: String, _ path: String, at folder: String? = nil) throws {
@@ -477,11 +481,7 @@ import Testing
         await state.loadDiff("a.txt") { [:] }
         #expect(state.items.keys.sorted() == ["a.txt"])
 
-        // Unsaved local draft blocks auto-commit without writing anything.
-        await state.commitAll(s.context(state), message: "Draft block")
-        // With no drafts passed in s.context, test changed-on-host refusal instead:
-        try s.write("again\n2\n3\n", "a.txt", at: path)
-        // Reset committed files locally via fresh repo check:
+        // A file that changed since it was shown isn't committed.
         let s2 = try await Setup(files: ["a.txt": "1\n2\n3\n"])
         defer { s2.end() }
         s2.answer { _ in [] }
@@ -490,8 +490,8 @@ import Testing
         let state2 = RemoteChangesState()
         await state2.refresh(s2.sync, root: s2.repo, host: s2.host) { [:] }
         try s2.write("changed-again\n2\n3\n", "a.txt", at: path2)
-        await state2.commitAll(s2.context(state2), message: "Stale")
-        #expect(state2.committed == nil && state2.failure?.contains("Files changed on") == true && read(s2.repo.path + "/a.txt") == "1\n2\n3\n")
+        await state2.commitOnHost(s2.context(state2), message: "Stale")
+        #expect(state2.failure?.contains("Files changed on") == true && read(s2.repo.path + "/a.txt") == "1\n2\n3\n")
     }
 
     @Test func remoteChangesPrefetchRespectsLimitsAndBuildsCommitMessageRequest() async throws {
@@ -548,8 +548,8 @@ import Testing
         #expect(ensured && state.hasLoadedDiffs && state.items.count == 2)
 
         // Commit refuses if expectedHost doesn't match the loaded host.
-        await state.commitAll(s.context(state), message: "Wrong host", expectedHost: UUID())
-        #expect(state.committed == nil && read(s.repo.path + "/a.txt") == "line1\nline2\n")
+        await state.commitOnHost(s.context(state), message: "Wrong host", expectedHost: UUID())
+        #expect(read(s.repo.path + "/a.txt") == "line1\nline2\n")
     }
 
     @Test(arguments: [false, true]) func firstHostChangesPrefetchWithChangesClosed(afterTask: Bool) async throws {
@@ -863,140 +863,6 @@ import Testing
         #expect(refused?.copy == nil && refused?.problem?.contains("up to 50 MB") == true, "\(refused?.problem ?? "")")
     }
 
-    @Test func remoteChangesProtectStagingDuringRetrieval() async throws {
-        let s = try await Setup(files: ["a.txt": "original\n", "other.txt": "other\n"])
-        defer { s.end() }
-        s.answer { _ in [] }
-        let path = try await s.run().path
-        try s.write("host\n", "a.txt", at: path)
-        let head = try await s.git("rev-parse", "HEAD")
-        let state = RemoteChangesState()
-        func verified() -> Bool { state.hasCurrentList(s.sync, root: s.repo, host: s.host.id) }
-        #expect(!verified())
-        s.backend.onNextOpen = { #expect(!verified()) }
-        await state.refresh(s.sync, root: s.repo, host: s.host) { [:] }
-        #expect(verified())
-
-        func stageOther() async throws {
-            try s.write("local\n", "other.txt")
-            try await s.git("add", "other.txt")
-        }
-        s.backend.onNextOpen = { try await stageOther() }
-        await state.commitAll(s.context(state), message: "From host")
-        #expect(state.failure?.contains("Local working changes") == true)
-        #expect(read(s.repo.path + "/a.txt") == "original\n")
-        #expect(try await s.git("diff", "--cached", "--name-only") == "other.txt")
-
-        // Also protect the index if staging happens after the files were written.
-        try await s.git("restore", "--staged", "--worktree", "other.txt")
-        await state.commitAll(s.context(state) { try? await stageOther() }, message: "From host")
-        #expect(state.failure?.contains("Staged changes appeared") == true)
-        #expect(read(s.repo.path + "/a.txt") == "host\n")
-        #expect(try await s.git("diff", "--cached", "--name-only") == "other.txt")
-        #expect(try await s.git("rev-parse", "HEAD") == head)
-    }
-
-    @Test func remoteChangesRefuseWhenTheBranchChangesDuringRetrieval() async throws {
-        let s = try await Setup(files: ["a.txt": "original\n"])
-        defer { s.end() }
-        s.answer { _ in [] }
-        let path = try await s.run().path
-        try s.write("host\n", "a.txt", at: path)
-        let head = try await s.git("rev-parse", "HEAD")
-        let state = RemoteChangesState()
-        await state.refresh(s.sync, root: s.repo, host: s.host) { [:] }
-
-        // The new branch has the same commit and a clean tree, so only its name differs.
-        #expect(!state.isCommitting)
-        s.backend.onNextOpen = {
-            #expect(state.isCommitting)
-            try await s.git("switch", "--quiet", "--create", "feature")
-        }
-        await state.commitAll(s.context(state), message: "From host")
-        #expect(state.failure?.contains("The branch or its latest commit changed") == true)
-        #expect(state.committed == nil && !state.isApplying && !state.isCommitting)
-        #expect(read(s.repo.path + "/a.txt") == "original\n")
-        #expect(try await s.git("symbolic-ref", "--short", "HEAD") == "feature")
-        #expect(try await s.git("rev-parse", "HEAD") == head)
-    }
-
-    @Test func remoteChangesCommitsHereAndSyncsBack() async throws {
-        let s = try await Setup(files: ["a.txt": "1\n2\n3\n", "gone.txt": "g\n", "other.txt": "o\n"])
-        defer { s.end() }
-        s.answer { _ in [] }
-        try await s.git("config", "user.name", "T")
-        try await s.git("config", "user.email", "t@t")
-        let path = try await s.run().path
-        try s.write("host\n2\n3\n", "a.txt", at: path)
-        try s.write("new\n", "dir/new.txt", at: path)
-        try FileManager.default.removeItem(atPath: path + "/gone.txt")
-        _ = try await s.run(.background)
-        #expect(s.record.changes?.retrievableCount == 3)
-        try s.write("staged\n", "other.txt")
-        try await s.git("add", "other.txt")
-
-        let service = HostGitService(root: s.repo) { [repo = s.repo] arguments, stdin, environment in
-            await ProcessRunner.shared.run(ProcessRequest(executable: "/usr/bin/git", arguments: arguments, workingDirectory: repo,
-                                                          environmentAdditions: environment, stdin: stdin))
-        }
-        var fails = true
-        let state = RemoteChangesState()
-        let context = RemoteChangesContext(root: s.repo, chosenHost: nil, localRevision: 0, state: state, service: service, drafts: { [:] }, onApply: {}) { service, _, paths, message, _ in
-            if fails { return .failed("hook") }
-            do { return .made(try await service.commit(paths: paths, message: message, signOff: false, skipHooks: false)) } catch { return .failed("\(error)") }
-        }
-        await state.refresh(s.sync, root: s.repo, host: s.host) { [:] }
-
-        // Refuses to auto-retrieve and commit while local changes exist.
-        await state.commitAll(context, message: "From host")
-        #expect(state.committed == nil && state.failure?.contains("Local working changes") == true)
-        #expect(read(s.repo.path + "/a.txt") == "1\n2\n3\n")
-
-        try await s.git("reset", "--quiet")
-        try await s.git("checkout", "--quiet", "other.txt")
-        fails = false
-        await state.commitAll(context, message: "From host")
-        #expect(state.problem == nil && state.failure == nil)
-        #expect(state.committed == (try await s.git("rev-parse", "HEAD")))
-        #expect(try await s.git("show", "--name-status", "--format=%s", "HEAD") == "From host\n\nM\ta.txt\nA\tdir/new.txt\nD\tgone.txt")
-        #expect(try await s.git("status", "--porcelain").isEmpty)
-
-        // The menu and synced copy are current when the commit finishes.
-        #expect(s.sync.hostsWithChanges(root: s.repo).isEmpty)
-        #expect(s.sync.toolbarNotice(root: s.repo) == nil)
-        #expect(try await s.git("rev-parse", "HEAD", at: path) == state.committed)
-
-        // A commit that fails leaves the files applied and keeps the reason after refresh.
-        try s.write("later\n", "other.txt", at: path)
-        fails = true
-        await state.refresh(s.sync, root: s.repo, host: s.host) { [:] }
-        await state.commitAll(context, message: "Again")
-        #expect(state.failure?.contains("not committed") == true && read(s.repo.path + "/other.txt") == "later\n")
-        await state.refresh(s.sync, root: s.repo, host: s.host) { [:] }
-        #expect(state.problem == nil && state.entries.isEmpty && state.failure?.contains("not committed") == true)
-    }
-
-    @Test func remoteChangesCommitsNothingWhenAFileIsIgnoredHere() async throws {
-        let s = try await Setup(files: ["a.txt": "a\n"])
-        defer { s.end() }
-        s.answer { _ in [] }
-        let path = try await s.run().path
-        try s.write("made\n", "ignored.txt", at: path)
-        try s.write("made\n", "visible.txt", at: path)
-        try s.write("ignored.txt\n", ".git/info/exclude")
-        let head = try await s.git("rev-parse", "HEAD")
-        let state = RemoteChangesState()
-        await state.refresh(s.sync, root: s.repo, host: s.host) { [:] }
-        await state.commitAll(s.context(state), message: "Both")
-        #expect(state.committed == nil && state.failure?.contains("Git ignores ignored.txt") == true)
-        #expect(try await s.git("rev-parse", "HEAD") == head)
-        #expect(try await s.git("status", "--porcelain") == "?? visible.txt")
-        #expect(read(s.repo.path + "/ignored.txt") == "made\n")
-        // Accepting it here doesn't delete it there, though it isn't sent back.
-        _ = try await s.run()
-        #expect(read(path + "/ignored.txt") == "made\n" && read(path + "/visible.txt") == "made\n")
-    }
-
     private func changes(_ s: Setup, _ paths: String...) async throws -> [GitChange] {
         try await s.context(RemoteChangesState()).service!.status().changes.filter { paths.contains($0.path) }
     }
@@ -1201,6 +1067,7 @@ import Testing
 
     @Test func remoteChangesShowsTheProjectOpenedWhileCommitting() async throws {
         let s = try await Setup(files: ["a.txt": "a\n"])
+        try await s.identify()
         defer { s.end() }
         s.answer { _ in [] }
         let path = try await s.run().path
@@ -1209,24 +1076,11 @@ import Testing
         await state.refresh(s.sync, root: s.repo, host: s.host) { [:] }
         let other = URL(fileURLWithPath: s.home + "/other")
         // The window switches projects before Git commits.
-        await state.commitAll(s.context(state) { await state.refresh(s.sync, root: other, host: s.host) { [:] } }, message: "Mine")
+        s.backend.onNextOpen = { await state.refresh(s.sync, root: other, host: s.host) { [:] } }
+        await state.commitOnHost(s.context(state), message: "Mine")
         #expect(try await s.git("log", "-1", "--format=%s") == "Mine")
         // The other project has no synced copy, so none of the first one's files show.
-        #expect(state.entries.isEmpty && state.committed == nil && state.problem?.contains("no synced copy") == true)
-    }
-
-    @Test func remoteChangesOverTheLimitRefusesAutoCommit() async throws {
-        let s = try await Setup(files: ["a.txt": "a\n"])
-        defer { s.end() }
-        s.answer { _ in [] }
-        let path = try await s.run().path
-        let count = WorktreeChanges.maxFiles + 5
-        for index in 0..<count { try s.write("x\n", "f\(index).txt", at: path) }
-        let state = RemoteChangesState()
-        await state.refresh(s.sync, root: s.repo, host: s.host) { [:] }
-        await state.commitAll(s.context(state), message: "Too many")
-        #expect(state.committed == nil && state.failure?.contains("Use Retrieve Changes") == true)
-        #expect(try await s.git("status", "--porcelain").isEmpty)
+        #expect(state.entries.isEmpty && state.problem?.contains("no synced copy") == true)
     }
 
     @Test func copyAnywayPreservesOtherRemoteChangesWhilePaused() async throws {

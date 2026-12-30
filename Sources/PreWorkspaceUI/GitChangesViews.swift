@@ -56,35 +56,35 @@ public protocol GitChangesModel: ObservableObject {
 /// What Working Changes and its commit box read from a host's synced copy when one exists.
 public struct GitRemoteChangesInfo {
     public let hostName: String
-    /// Retrievable text files changed on the host.
+    /// Files changed on the host.
     public let fileCount: Int
-    /// Omitted files on the host (binaries, >1 MB, secrets, etc.).
-    public let omittedCount: Int
-    /// True when the host has more changed files than one retrieval can hold.
+    /// True when the host has more changed files than it lists.
     public let isTruncated: Bool
     /// What's being done with remote changes now ("Moving 1 file to nuc…").
     public let activity: String?
     public var isBusy: Bool { activity != nil }
+    /// Stops a commit being made on the host, while there is one.
+    public let cancel: (() -> Void)?
     /// The host list is still loading or could not be verified.
     public let isUnverified: Bool
     /// Non-nil when remote changes are eligible for an auto-generated commit message.
     public let suggestionKey: RemoteCommitSuggestionKey?
-    /// Retrieve all eligible remote files and commit them locally, optionally pushing afterward.
+    /// Commit them on the host and bring the commit here, optionally pushing afterward.
     public let commit: (String, Bool) -> Void
     /// Open Retrieve Changes… for manual file selection, secrets, or replacing with local.
     public let openRetrieve: () -> Void
     /// Leave these edits only on the host, taking them out of the files here.
     public let moveToHost: ([GitChange]) -> Void
 
-    public init(hostName: String, fileCount: Int, omittedCount: Int, isTruncated: Bool, activity: String?, isUnverified: Bool,
+    public init(hostName: String, fileCount: Int, isTruncated: Bool, activity: String?, cancel: (() -> Void)? = nil, isUnverified: Bool,
                 suggestionKey: RemoteCommitSuggestionKey? = nil,
                 commit: @escaping (String, Bool) -> Void, openRetrieve: @escaping () -> Void,
                 moveToHost: @escaping ([GitChange]) -> Void) {
         self.hostName = hostName
         self.fileCount = fileCount
-        self.omittedCount = omittedCount
         self.isTruncated = isTruncated
         self.activity = activity
+        self.cancel = cancel
         self.isUnverified = isUnverified
         self.suggestionKey = suggestionKey
         self.commit = commit
@@ -173,8 +173,7 @@ public struct GitWorkingChangesList<Model: GitChangesModel, BranchAccessory: Vie
                 .listRowSeparator(.hidden, edges: .top)
                 .listRowBackground(Color.clear)
             if repo.status.changes.isEmpty {
-                let hasRemoteActivity = (remoteChanges?.fileCount ?? 0) > 0 || (remoteChanges?.omittedCount ?? 0) > 0
-                Text(hasRemoteActivity ? "No local changes" : "Working tree clean")
+                Text((remoteChanges?.fileCount ?? 0) > 0 ? "No local changes" : "Working tree clean")
                     .foregroundStyle(.paneSecondary)
                     .listRowBackground(Color.clear)
             }
@@ -448,12 +447,7 @@ public struct GitCommitBox<Model: GitChangesModel>: View {
         let effectiveMessage = model.effectiveCommitMessage
         let plan = GitCommit.plan(message: effectiveMessage, status: repo.status, options: options,
                                   head: repo.head, operation: repo.operation)
-        let remoteBlocker: String? = activeRemote.flatMap { remote in
-            if remote.isTruncated { return "Too many remote files for one commit. Use Retrieve Changes…" }
-            if GitCommit.isBlank(effectiveMessage) { return "Enter a commit message." }
-            return nil
-        }
-        let effectiveBlocker = targetsRemote ? remoteBlocker : plan.blocker
+        let effectiveBlocker = targetsRemote ? (GitCommit.isBlank(effectiveMessage) ? "Enter a commit message." : nil) : plan.blocker
         let buttonTitle = targetsRemote ? "Commit" : plan.buttonTitle
         let commitDisabled = effectiveBlocker != nil || model.isCommitting || remoteIsBusy
         let placeholder = suggested ?? (options.amend ? "Message for the amended commit" : "Commit message")
@@ -510,7 +504,7 @@ public struct GitCommitBox<Model: GitChangesModel>: View {
                 .borderlessMenu()
                 .disabled(targetsRemote || remoteIsBusy)
                 .help(targetsRemote
-                      ? "Retrieves and commits all eligible text changes from \(activeRemote?.hostName ?? "the host")"
+                      ? "Commits every change on \(activeRemote?.hostName ?? "the host") and brings the commit here"
                       : options.scope.help)
                 .accessibilityLabel("What to commit")
 
@@ -524,7 +518,7 @@ public struct GitCommitBox<Model: GitChangesModel>: View {
                     if model.canGenerateCommitMessages {
                         let canGenerateLocal = GitCommit.plan(message: "x", status: repo.status, options: options,
                                                               head: repo.head, operation: repo.operation).blocker == nil
-                        let canGenerate = targetsRemote ? (activeRemote?.isTruncated == false) : canGenerateLocal
+                        let canGenerate = targetsRemote ? activeRemote?.suggestionKey != nil : canGenerateLocal
                         let isBusy = model.isGeneratingCommitMessage || model.isAutoGeneratingCommitMessage
                         Button {
                             model.generateCommitMessage()
@@ -544,7 +538,7 @@ public struct GitCommitBox<Model: GitChangesModel>: View {
                         .buttonStyle(.borderless)
                         .disabled(!canGenerate || model.isGeneratingCommitMessage || model.isCommitting || remoteIsBusy)
                         .help(isBusy ? "Generating commit message…"
-                              : !canGenerate ? (targetsRemote ? "Too many remote files to summarize" : "No changes to summarize")
+                              : !canGenerate ? (targetsRemote && activeRemote?.isTruncated == true ? "Too many remote files to summarize" : "No changes to summarize")
                               : suggested != nil ? "Insert suggested commit message to edit"
                               : "Generate commit message with on-device model")
                         .accessibilityLabel("Generate commit message")
@@ -581,14 +575,15 @@ public struct GitCommitBox<Model: GitChangesModel>: View {
                 if let activity = remoteChanges?.activity {
                     ProgressView().controlSize(.small)
                     Text(activity)
+                    if let cancel = remoteChanges?.cancel {
+                        Button("Cancel Commit") { cancel() }
+                            .linkButton()
+                            .foregroundStyle(.tint)
+                            .help("Stop the commit and the hook it’s running")
+                    }
                 } else if targetsRemote, let remote = activeRemote {
                     let count = remote.fileCount == 1 ? "1 file" : "\(remote.fileCount) files"
-                    let omitted = remote.omittedCount > 0 ? " (\(remote.omittedCount) omitted)" : ""
-                    let summary = if let remoteBlocker, remoteBlocker != "Enter a commit message." {
-                        remoteBlocker
-                    } else {
-                        "Retrieves and commits \(count) from \(remote.hostName)\(omitted)"
-                    }
+                    let summary = "Commits \(count) on \(remote.hostName), then brings the commit here"
                     Text(optionTags.isEmpty ? summary : "\(summary) · \(optionTags)")
                         .fixedSize(horizontal: false, vertical: true)
                 } else if let made = model.lastCommit, made.hash == repo.status.oid, !options.amend, repo.operation == nil {

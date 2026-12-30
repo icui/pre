@@ -196,6 +196,12 @@ public final class HostSync: ObservableObject {
     public var worktreesGone: ((ExecutionHostProfile, [ManagedWorktreeStatus]) -> Void)?
     /// Worktrees' commits came to the repository at this root, or local branches moved to them.
     public var commitsReturned: ((URL) -> Void)?
+    /// A host's commit was put on the branch checked out in the repository at this root, with its files.
+    public var checkoutMoved: ((URL) -> Void)?
+    /// The same, once the host was synced to it too.
+    public var hostCommitTaken: ((URL, MadeCommit) -> Void)?
+    /// Synced folders whose missing hooks the person was told about.
+    var hooksMissingShown: Set<String> = []
     /// Opens a new chat in a place with this written in it, and sends nothing.
     public var openChat: ((ChatPlace, String) -> Void)?
     /// Worktrees whose commits are being copied here now.
@@ -277,14 +283,9 @@ public final class HostSync: ObservableObject {
     /// How the project a host knows as `project` stands there.
     func record(_ project: Identity<Workspace>, _ host: UUID) -> HostSyncRecord { store[project, host] }
 
-    /// Whether `path` may still have unretrieved edits on `host` from a turn that ended at `editedAt`,
-    /// excluding paths just retrieved from that host for the current commit.
-    public func isPendingOnHost(_ host: UUID, path: String, editedAt: Date?, in root: URL,
-                                retrievedFrom: (host: UUID, paths: Set<String>)? = nil) -> Bool {
-        if let retrievedFrom, retrievedFrom.host == host, retrievedFrom.paths.contains(path) {
-            return false
-        }
-        return record(root: root, host: host).hasUnretrievedChange(path, editedAt: editedAt)
+    /// Whether `path` may still have unretrieved edits on `host` from a turn that ended at `editedAt`.
+    public func isPendingOnHost(_ host: UUID, path: String, editedAt: Date?, in root: URL) -> Bool {
+        record(root: root, host: host).hasUnretrievedChange(path, editedAt: editedAt)
     }
 
     // A list read after a command can be newer than the last sync. Keep its count
@@ -340,7 +341,7 @@ public final class HostSync: ObservableObject {
             .eraseToAnyPublisher()
     }
 
-    /// Bring worktrees' commits here whenever a host with some connects, now included. Work can have ended there meanwhile.
+    /// Bring commits here from the synced folder and worktrees whenever their host connects, now included. Work can have ended there meanwhile.
     public func followWorktrees(for git: Published<GitWorkspace?>.Publisher) -> AnyCancellable {
         git.map { $0?.root }.removeDuplicates()
             .combineLatest(hosts.$list)
@@ -353,7 +354,9 @@ public final class HostSync: ObservableObject {
             .switchToLatest()
             .receive(on: DispatchQueue.main)
             .sink { [weak self] root, host in
-                guard let self, !worktrees(root: root, host: host.id).isEmpty else { return }
+                guard let self else { return }
+                if record(root: root, host: host.id).hostCommit != nil { noteSaved(in: root, savedPaths: [], on: host) }
+                guard !worktrees(root: root, host: host.id).isEmpty else { return }
                 Task { await self.refreshWorktrees(root: root, on: host) }
             }
     }
@@ -486,8 +489,8 @@ public final class HostSync: ObservableObject {
                      notice: "This folder isn’t up to date. " + notice)
     }
 
-    private func sync(_ workspace: URL, _ host: ExecutionHostProfile, _ purpose: Purpose,
-                      _ drafts: [String: Data], moving: Set<String>) async throws -> Ready {
+    func sync(_ workspace: URL, _ host: ExecutionHostProfile, _ purpose: Purpose,
+              _ drafts: [String: Data], moving: Set<String>) async throws -> Ready {
         let task = purpose.waiting
         activity[host.id] = "Reading files…"
         let root: URL
@@ -498,7 +501,8 @@ public final class HostSync: ObservableObject {
             root = try await git.repositoryRoot(workspace)
         }
         let project = try HostProjectIDs.identity(for: root, in: projectsURL)
-        if purpose == .background, store[project, host.id].pausesSaves == true { throw CancellationError() }
+        // A commit made there still comes here.
+        if purpose == .background, store[project, host.id].pausesSaves == true, store[project, host.id].hostCommit == nil { throw CancellationError() }
         let key = TargetKey(project: project, host: host.id)
         let hadPendingSave = saveTimers[key] != nil || needsFollowUp[key] != nil || waitingForReconnect[key] != nil
         if purpose != .background {
@@ -532,6 +536,11 @@ public final class HostSync: ObservableObject {
                 }
                 try checkWanted()
                 let folder = try await update(baseline, workspace, root, project, host, purpose, drafts: Set(sentDrafts.keys), over: connection)
+                if let made = folder.commit {
+                    try await take(made, root, project, host, purpose, in: Self.id(folder.worktree), over: connection)
+                    connection.close()
+                    return try await sync(workspace, host, purpose, drafts, moving: moving)
+                }
                 let conflicts = folder.changes?.conflicts ?? 0
                 return Ready(connection: connection, worktree: folder.worktree, path: folder.path, baseline: baseline, root: root,
                              hostFiles: folder.hostPaths,
@@ -660,11 +669,19 @@ public final class HostSync: ObservableObject {
                         _ purpose: Purpose, drafts: Set<String>, over connection: HostConnection) async throws -> SyncedFolder {
         func sync(_ replacing: HostReplacement) async throws -> SyncedFolder {
             let folder = try await connection.syncFolder(host: host.id, to: baseline, replacing: replacing)
-            let previous = store[project, host.id].baseline
+            if let made = folder.commit {
+                try update(project, host.id) {
+                    $0.hostCommit = $0.hostCommit ?? .init(message: "")
+                    $0.hostCommit?.made = made
+                }
+                return folder
+            }
+            let previous = store[project, host.id].baseline, taken = store[project, host.id].hostCommit
             try update(project, host.id) {
                 $0.changes = folder.changes
                 $0.isPaused = folder.isPaused ? true : nil
                 $0.pending = folder.isPaused ? Self.pausedReason(folder) : nil
+                $0.hostCommit = nil
                 guard !folder.isPaused else { return }
                 $0.baseline = baseline
                 if purpose == .background {
@@ -677,6 +694,9 @@ public final class HostSync: ObservableObject {
                 $0.settled = [:]
             }
             if !folder.isPaused, let previous, previous.snapshot != baseline.snapshot { await git.release(previous, root) }
+            if let taken, let made = taken.made, let commit = taken.returned {
+                hostCommitTaken?(root, MadeCommit(hash: commit.value, previous: made.parent.value, message: taken.message, amended: false))
+            }
             return folder
         }
 
@@ -685,7 +705,7 @@ public final class HostSync: ObservableObject {
         var folder = try await sync(HostReplacement(files: settled))
         var shown: String?
         // A chat goes on in a paused folder, and says so.
-        while purpose.mayAsk, !(purpose.isChat && folder.isPaused), let changes = folder.changes, changes.revision != shown || folder.isPaused,
+        while folder.commit == nil, purpose.mayAsk, !(purpose.isChat && folder.isPaused), let changes = folder.changes, changes.revision != shown || folder.isPaused,
               folder.isPaused || changes.conflicts > 0 || (purpose == .changes && shown == nil) {
             let review: HostSyncReview
             do {
@@ -945,7 +965,7 @@ public final class HostSync: ObservableObject {
         let repoRoot = root ?? workspace
         clearUploadedDrafts(in: repoRoot, savedPaths: savedPaths)
         guard let project = HostProjectIDs.known(for: repoRoot, in: projectsURL),
-              store[project, host.id].approved, store[project, host.id].pausesSaves != true else { return }
+              store[project, host.id].approved, store[project, host.id].pausesSaves != true || store[project, host.id].hostCommit != nil else { return }
         let key = TargetKey(project: project, host: host.id)
         let pending = PendingSave(workspace: workspace, root: repoRoot, host: host)
         if hosts.session(host).state == .connected {

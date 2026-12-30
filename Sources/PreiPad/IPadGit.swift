@@ -745,34 +745,15 @@ extension IPadModel: GitChangesModel {
         }
     }
 
-    /// Commits files Remote Changes just wrote, always in the repository they're in. The window's own state changes
-    /// only while that project is still open. After a failure the files stay under Working Changes, with the message.
-    func commitRetrieved(_ paths: Set<String>, from hostID: UUID, message: String, options: CommitOptions, thenPush: Bool, service: any GitService) async -> RemoteChangesContext.CommitResult {
-        var isOpen: Bool { git?.root == service.root }
-        guard !isOpen || !isCommitting else { return .failed("Another commit is running.") }
-        let previous = git?.status.oid
-        let marksCommitting = isOpen
-        if marksCommitting { isCommitting = true }
-        defer {
-            if marksCommitting { isCommitting = false }
-            if isOpen { refreshGit() }
-        }
-        let made: String
-        do {
-            made = try await service.commit(paths: paths, message: message, signOff: options.signOff, skipHooks: options.skipHooks)
-        } catch {
-            if isOpen, GitCommit.isBlank(commitMessage) { commitMessage = message }
-            return .failed(error.localizedDescription)
-        }
-        if isOpen {
-            gitActionError = nil
-            if commitMessage == message { commitMessage = "" }
-            clearAutoCommitMessage()
-            lastCommit = MadeCommit(hash: made, previous: previous == "(initial)" ? nil : previous, message: message, amended: false)
-            await markCommittedChatReviews(in: service.root, service: service, amendedFrom: nil, retrievedFrom: (hostID, paths))
-            if thenPush { push() }
-        }
-        return .made(made)
+    /// A commit made on a host is on the branch here.
+    func noteHostCommit(_ made: MadeCommit) {
+        gitActionError = nil
+        if effectiveCommitMessage == made.message { commitMessage = "" }
+        clearAutoCommitMessage()
+        lastCommit = made
+        refreshGit()
+        guard let root = git?.root, let service = gitService else { return }
+        Task { await markCommittedChatReviews(in: root, service: service, amendedFrom: nil) }
     }
 
     /// Marks unreviewed agent runs as reviewed when their non-reverted files were included in
@@ -780,8 +761,7 @@ extension IPadModel: GitChangesModel {
     private func markCommittedChatReviews(
         in root: URL,
         service: any GitService,
-        amendedFrom: String?,
-        retrievedFrom: (host: UUID, paths: Set<String>)? = nil
+        amendedFrom: String?
     ) async {
         guard chats.sessions.contains(where: { $0.reviews.contains(where: { !$0.isReviewed }) }) else { return }
         let source: GitSummarySource = if let amendedFrom, !amendedFrom.isEmpty {
@@ -815,10 +795,7 @@ extension IPadModel: GitChangesModel {
             normalize: { canonical(resolvedRoot, $0) },
             normalizeHostPath: { canonical(resolvedRoot, $0) },
             isPendingOnHost: { [hostSync] hostID, path, editedAt in
-                if let retrievedFrom, retrievedFrom.host == hostID, retrievedFrom.paths.contains(path) {
-                    return false
-                }
-                return hostSync?.isPendingOnHost(hostID, path: path, editedAt: editedAt, in: root, retrievedFrom: retrievedFrom) ?? true
+                hostSync?.isPendingOnHost(hostID, path: path, editedAt: editedAt, in: root) ?? true
             }
         ) > 0 {
             chats = updated

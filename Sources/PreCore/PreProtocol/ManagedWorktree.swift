@@ -54,6 +54,34 @@ public struct HookAdditions: Codable, Equatable, Hashable, Sendable {
     }
 }
 
+/// A commit Pre made in the synced folder that the client doesn't have yet. Until it does, nothing is synced.
+public struct SyncedCommit: Codable, Equatable, Hashable, Sendable {
+    public let commit: CommitID
+    /// Where HEAD was, which is the client's commit.
+    public let parent: CommitID
+    /// Files hooks added that nobody chose. The client then never takes the commit.
+    public var additions: HookAdditions?
+
+    public init(commit: CommitID, parent: CommitID, additions: HookAdditions? = nil) {
+        self.commit = commit
+        self.parent = parent
+        self.additions = additions
+    }
+}
+
+/// What to know before committing in the synced folder.
+public struct SyncedCommitCheck: Codable, Equatable, Sendable {
+    /// Changed files that may hold secrets, by name or because they contain a private key.
+    public let secrets: [String]
+    /// The host's checkout has hooks that `git commit` runs.
+    public let hasHooks: Bool
+
+    public init(secrets: [String], hasHooks: Bool) {
+        self.secrets = secrets
+        self.hasHooks = hasHooks
+    }
+}
+
 /// How a commit on a host went, once its checks passed and Git and the hooks ran.
 public struct HostCommitResult: Codable, Equatable, Sendable {
     /// nil when a hook or Git stopped it, or it was canceled in time. What the hooks changed and staged is still there.

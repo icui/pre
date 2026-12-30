@@ -433,35 +433,15 @@ extension WorkspaceWindowModel {
         }
     }
 
-    /// Commits files Remote Changes just wrote, always in the repository they're in. The window's own state changes
-    /// only while that project is still open. After a failure the files stay under Working Changes, with the message.
-    func commitRetrieved(_ paths: Set<String>, from hostID: UUID, message: String, options: CommitOptions, thenPush: Bool, service: any GitService) async -> RemoteChangesContext.CommitResult {
-        var isOpen: Bool { git?.root == service.root }
-        guard !isOpen || !isCommitting else { return .failed("Another commit is running.") }
-        let previous = git?.status.oid
-        // Cleared even if the window has another project open by then, or Commit would stay disabled there.
-        let marksCommitting = isOpen
-        if marksCommitting { isCommitting = true }
-        defer {
-            if marksCommitting { isCommitting = false }
-            if isOpen { refreshGit() }
-        }
-        let made: String
-        do {
-            made = try await service.commit(paths: paths, message: message, signOff: options.signOff, skipHooks: options.skipHooks)
-        } catch {
-            if isOpen, GitCommit.isBlank(commitMessage) { commitMessage = message }
-            return .failed(error.localizedDescription)
-        }
-        if isOpen {
-            gitActionError = nil
-            if commitMessage == message { commitMessage = "" }
-            clearAutoCommitMessage()
-            lastCommit = MadeCommit(hash: made, previous: previous == "(initial)" ? nil : previous, message: message, amended: false)
-            await markCommittedChatReviews(in: service.root, amendedFrom: nil, retrievedFrom: (hostID, paths))
-            if thenPush { await pushNow() }
-        }
-        return .made(made)
+    /// A commit made on a host is on the branch here.
+    func noteHostCommit(_ made: MadeCommit) {
+        gitActionError = nil
+        if effectiveCommitMessage == made.message { commitMessage = "" }
+        clearAutoCommitMessage()
+        lastCommit = made
+        refreshGit(immediate: true)
+        guard let root = git?.root else { return }
+        Task { await markCommittedChatReviews(in: root, amendedFrom: nil) }
     }
 
     /// Marks unreviewed agent runs as reviewed when their non-reverted files were included in
@@ -469,8 +449,7 @@ extension WorkspaceWindowModel {
     /// their host).
     private func markCommittedChatReviews(
         in root: URL,
-        amendedFrom: String?,
-        retrievedFrom: (host: UUID, paths: Set<String>)? = nil
+        amendedFrom: String?
     ) async {
         guard let mainFolder,
               chats.sessions.contains(where: { $0.reviews.contains(where: { !$0.isReviewed }) }) else { return }
@@ -507,7 +486,7 @@ extension WorkspaceWindowModel {
             normalize: { canonical(resolvedMain, $0) },
             normalizeHostPath: { canonical(resolvedRoot, $0) },
             isPendingOnHost: { [hostSync] hostID, path, editedAt in
-                hostSync.isPendingOnHost(hostID, path: path, editedAt: editedAt, in: root, retrievedFrom: retrievedFrom)
+                hostSync.isPendingOnHost(hostID, path: path, editedAt: editedAt, in: root)
             }
         ) > 0 {
             chats = updated
@@ -541,7 +520,7 @@ extension WorkspaceWindowModel {
     }
 
     /// Pushes; when the remote has commits this branch lacks, offers Pull or Force Push.
-    private func pushNow() async {
+    func pushNow() async {
         guard let git, git.pushArguments != nil else { return }
         var rejected = false
         let pushed = await runRemote("Pushing…", handle: { error in

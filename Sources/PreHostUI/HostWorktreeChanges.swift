@@ -334,16 +334,7 @@ private struct HostWorktreeSection: View {
 
     /// Files in the last commit that nobody chose.
     @ViewBuilder private func added(_ additions: HookAdditions) -> some View {
-        let names = additions.files.prefix(10).joined(separator: "\n") + (additions.count > 10 ? "\n…and \(additions.count - 10) more" : "")
-        VStack(alignment: .leading, spacing: 4) {
-            Label("A hook added \(additions.count == 1 ? "a file" : "\(additions.count) files") you didn’t choose to the last commit:", systemImage: "exclamationmark.triangle")
-                .foregroundStyle(.orange)
-            Text(names).textSelection(.enabled)
-            Text("Undo Commit keeps every edit, so you can check them and commit again. The commit doesn’t come to this device until you choose.")
-                .font(.caption).foregroundStyle(.paneSecondary)
-        }
-        .fixedSize(horizontal: false, vertical: true)
-        .accessibilityIdentifier("PreWorktreeHookAdditions")
+        HookAdditionsNote(additions: additions, detail: "Undo Commit keeps every edit, so you can check them and commit again. The commit doesn’t come to this device until you choose.")
         buttons {
             Button("Undo Commit") { settle(additions, undoing: true) }.accessibilityIdentifier("PreWorktreeUndoCommit")
             Button("Keep Commit") { settle(additions, undoing: false) }.accessibilityIdentifier("PreWorktreeKeepCommit")
@@ -358,14 +349,7 @@ private struct HostWorktreeSection: View {
         VStack(alignment: .leading, spacing: 4) {
             Text(failure).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
             if let output = state.outputs[status.id] {
-                ScrollView {
-                    Text(output).font(.caption.monospaced()).textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading).padding(6)
-                }
-                .frame(maxHeight: 160)
-                .fixedSize(horizontal: false, vertical: true)
-                .paneInputSurface()
-                .accessibilityIdentifier("PreWorktreeCommitOutput")
+                CommitOutput(text: output)
             }
         }
         .font(.caption)
@@ -466,6 +450,39 @@ private struct HostWorktreeSection: View {
             Text(status.conflicts?.isEmpty == false ? "Resolve the conflicts to commit." : "Commits every file above to \(branch) on \(host.name), with your name and email, unsigned. " + (state.skipsHooks.contains(status.id) ? "Hooks skipped." : "Hooks active there run."))
                 .font(.caption).foregroundStyle(.paneSecondary).fixedSize(horizontal: false, vertical: true)
         }
+    }
+}
+
+/// Files hooks added to a commit that nobody chose.
+struct HookAdditionsNote: View {
+    let additions: HookAdditions
+    let detail: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Label("A hook added \(additions.count == 1 ? "a file" : "\(additions.count) files") you didn’t choose to the last commit:", systemImage: "exclamationmark.triangle")
+                .foregroundStyle(.orange)
+            Text(additions.files.prefix(10).joined(separator: "\n") + (additions.count > 10 ? "\n…and \(additions.count - 10) more" : "")).textSelection(.enabled)
+            Text(detail).font(.caption).foregroundStyle(.paneSecondary)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityIdentifier("PreWorktreeHookAdditions")
+    }
+}
+
+/// What Git or a hook on a host printed when it stopped a commit.
+struct CommitOutput: View {
+    let text: String
+
+    var body: some View {
+        ScrollView {
+            Text(text).font(.caption.monospaced()).textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading).padding(6)
+        }
+        .frame(maxHeight: 160)
+        .fixedSize(horizontal: false, vertical: true)
+        .paneInputSurface()
+        .accessibilityIdentifier("PreWorktreeCommitOutput")
     }
 }
 

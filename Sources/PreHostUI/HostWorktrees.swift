@@ -3,19 +3,20 @@ import Foundation
 import PreCore
 import PreHostClient
 
-/// Something to agree to before a worktree or the idle folders on a host lose files.
+/// Something to agree to before a host changes files or makes a commit.
 @MainActor
 public final class HostWorktreeQuestion: Identifiable {
     public enum Kind: Equatable {
         case name
         case delete, discard, clean, removeIdle
         case commitFirst, switchBranch, updateBranch, conflicts, merge, cancelMerge
+        case commitSecrets, commitWithoutHooks
 
         /// Whether agreeing loses something.
         var isDestructive: Bool {
             switch self {
             case .delete, .discard, .clean, .removeIdle, .updateBranch, .cancelMerge: true
-            case .name, .commitFirst, .switchBranch, .conflicts, .merge: false
+            case .name, .commitFirst, .switchBranch, .conflicts, .merge, .commitSecrets, .commitWithoutHooks: false
             }
         }
     }

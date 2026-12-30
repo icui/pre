@@ -33,17 +33,16 @@ public final class AccountCommit: @unchecked Sendable {
 
     /// Commit what's staged at `path`. Returns what was printed. Only the branch says whether there's a commit:
     /// canceling can come too late, and a hook that runs afterwards can fail.
-    func commit(at path: String, message: String, author: GitIdentity, skippingHooks: Bool, environment: [String: String]) async throws -> String {
+    func commit(at path: String, message: String, author: GitIdentity, signingOff: Bool = false, skippingHooks: Bool, environment: [String: String]) async throws -> String {
         try await GitBaselines.withScratch { [self] scratch in
             let printed = scratch + "/printed"
             // Printed to a file, so that something a hook leaves running doesn't hold up the commit.
             var arguments = ["-c", #"out=$1; shift; exec git "$@" >"$out" 2>&1"#, "sh", printed,
                              "-c", "maintenance.auto=false", "-c", "gc.auto=0",
                              "commit", "--quiet", "--no-gpg-sign", "--cleanup=whitespace", "-F", "-"]
+            if signingOff { arguments.append("--signoff") }
             if skippingHooks { arguments.append("--no-verify") }
-            var base = environment
-            // These would point Git or a hook at another repository.
-            for name in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_PREFIX", "GIT_NAMESPACE"] { base[name] = nil }
+            let base = Self.cleaned(environment)
             let request = ProcessRequest(executable: "/bin/sh", arguments: arguments, workingDirectory: URL(fileURLWithPath: path),
                                          environment: base,
                                          environmentAdditions: author.environment.merging(["GIT_EDITOR": "true", "GIT_TERMINAL_PROMPT": "0"]) { $1 },
@@ -56,6 +55,25 @@ public final class AccountCommit: @unchecked Sendable {
             guard let started else { return "" }
             if case .failedToLaunch(let problem) = await started.wait() { return problem }
             return Self.end(of: printed)
+        }
+    }
+
+    /// Without what would point Git or a hook at another repository.
+    private static func cleaned(_ environment: [String: String]) -> [String: String] {
+        var base = environment
+        for name in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_PREFIX", "GIT_NAMESPACE"] { base[name] = nil }
+        return base
+    }
+
+    /// Whether a commit at `path` runs a hook, with the account's configuration.
+    public static func hasHooks(at path: String, environment: [String: String]) async -> Bool {
+        let request = ProcessRequest(executable: "/bin/sh", arguments: ["-c", "exec git rev-parse --path-format=absolute --git-path hooks"],
+                                     workingDirectory: URL(fileURLWithPath: path), environment: cleaned(environment))
+        let output = await ProcessRunner.shared.run(request, timeout: 30)
+        guard output.outcome.isSuccess else { return false }
+        let folder = output.stdoutText.trimmingCharacters(in: .newlines)
+        return ["pre-commit", "prepare-commit-msg", "commit-msg", "post-commit"].contains {
+            access(folder + "/" + $0, X_OK) == 0 && !WorktreeFiles.isDirectory(folder + "/" + $0)
         }
     }
 
@@ -73,7 +91,7 @@ extension GitBaselines {
     /// change those files. Any others they put in the commit are named in `additions`.
     ///
     /// Without a commit, everything is staged as it was before, apart from what the hooks staged.
-    static func commit(tree: String, on head: CommitID, in checkout: String, message: String, author: GitIdentity, skippingHooks: Bool,
+    static func commit(tree: String, on head: CommitID, in checkout: String, message: String, author: GitIdentity, signingOff: Bool = false, skippingHooks: Bool,
                        environment: [String: String], run: AccountCommit, git: GitRunner) async throws -> HostCommitResult {
         let chosen = Set(try await changedPaths(from: head.value, to: tree, in: checkout, git: git))
         return try await withIndexCopy(of: checkout, git: git) { before in
@@ -81,7 +99,7 @@ extension GitBaselines {
             _ = try? await git.data(["update-index", "-q", "--refresh"], in: checkout)
             let printed: String
             do {
-                printed = try await run.commit(at: checkout, message: message, author: author, skippingHooks: skippingHooks, environment: environment)
+                printed = try await run.commit(at: checkout, message: message, author: author, signingOff: signingOff, skippingHooks: skippingHooks, environment: environment)
             } catch {
                 try? await restoreStaged(before, committing: tree, in: checkout, git: git)
                 throw error
@@ -193,8 +211,14 @@ extension ManagedWorktrees {
         if let operation = try await GitBaselines.operation(at: record.path, git: git) {
             throw ManagedWorktreeError.refused("A \(operation) is in progress in this worktree. Finish or abort it in a terminal first.")
         }
+        try await undo(commit, to: additions.parent, added: Set(additions.files), moving: ["refs/heads/" + branch.name], in: record)
+        try update(id) { $0.branch?.hookAdditions = nil }
+    }
+
+    /// Point `ref`, `update-ref`'s arguments that name one, from `commit` back at `parent` and keep every edit.
+    func undo(_ commit: CommitID, to parent: CommitID, added: Set<String>, moving ref: [String], in record: RunWorktree) async throws {
         let parents = try await git.text(["rev-parse", commit.value + "^@"], in: record.path).split(separator: "\n").map(String.init)
-        let merged = parents.first == additions.parent.value ? Array(parents.dropFirst()) : []
+        let merged = parents.first == parent.value ? Array(parents.dropFirst()) : []
         let mergeHead = try await git.text(["rev-parse", "--path-format=absolute", "--git-path", "MERGE_HEAD"], in: record.path)
         let mergeMode = try await git.text(["rev-parse", "--path-format=absolute", "--git-path", "MERGE_MODE"], in: record.path)
         // The merge is in progress again, so that the next commit still has both parents.
@@ -204,7 +228,7 @@ extension ManagedWorktrees {
             try Data((merged.joined(separator: "\n") + "\n").utf8).write(to: URL(fileURLWithPath: mergeHead))
         }
         do {
-            _ = try await git.data(["update-ref", "-m", "undo commit", "refs/heads/" + branch.name, additions.parent.value, commit.value], in: record.path)
+            _ = try await git.data(["update-ref", "-m", "undo commit"] + ref + [parent.value, commit.value], in: record.path)
         } catch {
             if !merged.isEmpty {
                 unlink(mergeHead)
@@ -212,10 +236,9 @@ extension ManagedWorktrees {
             }
             throw error
         }
-        try update(id) { $0.branch?.hookAdditions = nil }
-        let trees = try await GitBaselines.trees(at: record.path, head: additions.parent, untracked: .all, git: git)
-        let differs = Set(try await GitBaselines.changedPaths(from: trees.index, to: trees.working, in: record.path, git: git)), added = Set(additions.files)
-        let same = try await GitBaselines.filePairs(from: additions.parent.value, to: trees.index, in: record.path, git: git)
+        let trees = try await GitBaselines.trees(at: record.path, head: parent, untracked: .all, git: git)
+        let differs = Set(try await GitBaselines.changedPaths(from: trees.index, to: trees.working, in: record.path, git: git))
+        let same = try await GitBaselines.filePairs(from: parent.value, to: trees.index, in: record.path, git: git)
             .filter { !differs.contains($0.path) && (merged.isEmpty || added.contains($0.path)) }.map { ($0.path, $0.modes[0], $0.hashes[0]) }
         try await GitBaselines.retryingLock { [git] in try await GitBaselines.stage(same, in: record.path, git: git) }
         _ = try? await git.data(["update-index", "-q", "--refresh"], in: record.path)

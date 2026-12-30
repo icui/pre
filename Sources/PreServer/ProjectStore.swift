@@ -359,18 +359,41 @@ final class ProjectStore {
     func commit(_ id: String, revision: CommitID, message: String, author: GitIdentity, skippingHooks: Bool, environment: [String: String],
                 run: AccountCommit, in workspace: Identity<Workspace>) async throws -> HostCommitResult {
         try await mapped {
-            var result = try await manager(workspace).commit(id, revision: revision, message: message, author: author, skippingHooks: skippingHooks,
-                                                             environment: environment, run: run)
-            if var additions = result.additions {
-                additions.files = Array(additions.files.prefix(HookAdditions.listed))
-                result = HostCommitResult(commit: result.commit, additions: additions)
-            }
-            return result
+            Self.listing(try await manager(workspace).commit(id, revision: revision, message: message, author: author, skippingHooks: skippingHooks,
+                                                             environment: environment, run: run))
         }
     }
 
     func settleHookAdditions(_ id: String, commit: CommitID, undoing: Bool, in workspace: Identity<Workspace>) async throws {
         try await mapped { try await manager(workspace).settleHookAdditions(id, commit: commit, undoing: undoing) }
+    }
+
+    func checkSyncedCommit(_ revision: CommitID, environment: [String: String], in workspace: Identity<Workspace>) async throws -> SyncedCommitCheck {
+        try await mapped { try await manager(workspace).checkSyncedCommit(revision, environment: environment) }
+    }
+
+    func commitSyncedFolder(_ revision: CommitID, leavingOut: Set<String>, message: String, author: GitIdentity, signingOff: Bool, skippingHooks: Bool,
+                            environment: [String: String], run: AccountCommit, in workspace: Identity<Workspace>) async throws -> HostCommitResult {
+        try await mapped {
+            let result = try await manager(workspace).commitSyncedFolder(revision, leavingOut: leavingOut, message: message, author: author, signingOff: signingOff,
+                                                                         skippingHooks: skippingHooks, environment: environment, run: run)
+            if let commit = result.commit {
+                _ = try await git.data(["update-ref", Self.commitRef(commit), commit.value], in: try requireCheckout(workspace))
+                try noteUse(of: commit, workspace)
+            }
+            return Self.listing(result)
+        }
+    }
+
+    func undoSyncedCommit(_ commit: CommitID, in workspace: Identity<Workspace>) async throws {
+        try await mapped { try await manager(workspace).undoSyncedCommit(commit) }
+    }
+
+    /// With as many of the files hooks added as a client shows.
+    private static func listing(_ result: HostCommitResult) -> HostCommitResult {
+        guard var additions = result.additions else { return result }
+        additions.files = Array(additions.files.prefix(HookAdditions.listed))
+        return HostCommitResult(commit: result.commit, additions: additions)
     }
 
     func checkMerge(_ id: String, target: CommitID, in workspace: Identity<Workspace>) async throws -> HostMergeCheck {
@@ -386,17 +409,24 @@ final class ProjectStore {
     }
 
     /// A bundle of `commit` and its history without what's reachable from those of `haves` the host has too, open to
-    /// read and gone once closed. Only while the worktree is on its own branch, which must hold the commit.
+    /// read and gone once closed. Only while the worktree is on its own branch, which must hold the commit, or for the
+    /// commit made last in the synced folder when it has nothing but what the person chose.
     func exportCommits(of id: String, commit: CommitID, excluding haves: [CommitID], in workspace: Identity<Workspace>) async throws -> FileHandle {
         try await mapped {
             let manager = try manager(workspace), checkout = try requireCheckout(workspace)
-            guard let record = manager.record(id), let branch = record.branch else { throw ManagedWorktreeError.unknown(id) }
+            guard let record = manager.record(id) else { throw ManagedWorktreeError.unknown(id) }
             try await manager.verify(record)
-            guard await manager.currentBranch(of: record) == branch.name else {
-                throw ServerFailure.git(message: "This worktree isn’t on \(branch.name) any more.")
-            }
-            guard await git.succeeds(["merge-base", "--is-ancestor", commit.value, "refs/heads/" + branch.name], in: checkout) else {
-                throw ServerFailure.git(message: "\(branch.name) no longer has commit \(commit.value.prefix(9)).")
+            if let branch = record.branch {
+                guard await manager.currentBranch(of: record) == branch.name else {
+                    throw ServerFailure.git(message: "This worktree isn’t on \(branch.name) any more.")
+                }
+                guard await git.succeeds(["merge-base", "--is-ancestor", commit.value, "refs/heads/" + branch.name], in: checkout) else {
+                    throw ServerFailure.git(message: "\(branch.name) no longer has commit \(commit.value.prefix(9)).")
+                }
+            } else {
+                guard let made = record.sync?.commit, made.commit == commit, made.additions == nil else {
+                    throw ServerFailure.git(message: "The synced copy has no commit \(commit.value.prefix(9)) to send.")
+                }
             }
             var known: [String] = []
             if !haves.isEmpty {
@@ -468,7 +498,7 @@ final class ProjectStore {
         try await mapped {
             let checkout = try requireCheckout(workspace)
             let manager = try manager(workspace)
-            guard let record = manager.syncedFolder else {
+            guard var record = manager.syncedFolder else {
                 let made = try await make(Worktree(workspace: workspace, host: host), snapshot: snapshot, branch: branch)
                 return SyncedFolder(worktree: try worktree(made, host: host), path: made.path, baseline: snapshot)
             }
@@ -479,8 +509,29 @@ final class ProjectStore {
             let target = try await baseline(snapshot, branch: branch, in: checkout)
             let standIn = ManagedWorktrees.standInBranch(record.id)
             let place = try worktree(record, host: host)
+            if var made = record.sync?.commit {
+                if try await manager.hasReturned(made, by: target.head) {
+                    let synced = try await manager.synced(made, in: record)
+                    _ = try await git.data(["update-ref", GitBaseline.snapshotRef(synced.snapshot), synced.snapshot.value], in: checkout)
+                    try noteUse(of: synced.snapshot, workspace)
+                    record = try manager.update(record.id) {
+                        $0.baseline = synced
+                        $0.sync = .init()
+                    }
+                } else if await manager.isLatest(made, in: record) {
+                    if var additions = made.additions {
+                        additions.files = Array(additions.files.prefix(HookAdditions.listed))
+                        made.additions = additions
+                    }
+                    return SyncedFolder(worktree: place, path: record.path, baseline: record.baseline.snapshot, commit: made)
+                } else {
+                    // Someone went on from it or took it back there, so it's theirs like any other commit.
+                    record = try manager.update(record.id) { $0.sync?.commit = nil }
+                }
+            }
+            let last = record
             func paused(_ changes: HostChanges) -> SyncedFolder {
-                SyncedFolder(worktree: place, path: record.path, baseline: record.baseline.snapshot, changes: changes, isPaused: true)
+                SyncedFolder(worktree: place, path: last.path, baseline: last.baseline.snapshot, changes: changes, isPaused: true)
             }
 
             // Unresolved conflicts, most likely. There's no state to name beyond that.

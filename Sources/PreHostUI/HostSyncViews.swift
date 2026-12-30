@@ -69,6 +69,7 @@ private struct HostSyncReviewPresenter: ViewModifier {
                             Button("Cancel", role: .cancel) { question.finish(.declined) }.keyboardShortcut(.defaultAction)
                         } else {
                             Button(question.button) { question.finish(.accepted) }.keyboardShortcut(.defaultAction)
+                            if let alternative = question.alternative { Button(alternative) { question.finish(.alternative) } }
                             Button("Cancel", role: .cancel) { question.finish(.declined) }
                         }
                     } message: { Text($0.message) }

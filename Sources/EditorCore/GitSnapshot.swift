@@ -18,8 +18,13 @@ public enum GitSnapshot {
     }
 
     /// The Mac's Git for `GitBaselines`.
-    public static let runner = GitRunner { directory, arguments, environment, stdin in
-        try await gitData(arguments, in: URL(fileURLWithPath: directory, isDirectory: true), environment: environment, stdin: stdin)
+    public static let runner = runner { nil }
+
+    /// `base` is the environment Git starts from, or nil for the app's own.
+    static func runner(base: @escaping @Sendable () async -> [String: String]?) -> GitRunner {
+        GitRunner { directory, arguments, environment, stdin in
+            try await gitData(arguments, in: URL(fileURLWithPath: directory, isDirectory: true), base: await base(), environment: environment, stdin: stdin)
+        }
     }
 
     /// HEAD's commit, or nil before the first commit. Throws when `root` isn't in a repository.
@@ -71,9 +76,10 @@ public enum GitSnapshot {
     }
 
     /// Git with hooks off, so no repository script runs while Pre prepares a copy.
-    static func gitData(_ args: [String], in root: URL, environment: [String: String] = [:], stdin: Data? = nil) async throws -> Data {
+    static func gitData(_ args: [String], in root: URL, base: [String: String]? = nil, environment: [String: String] = [:], stdin: Data? = nil) async throws -> Data {
         var request = ProcessRequest(executable: "git", arguments: ["-c", "core.hooksPath=/dev/null"] + GitRead.arguments(args),
                                      workingDirectory: root,
+                                     environment: base,
                                      environmentAdditions: GitRead.environment.merging(environment) { $1 })
         request.stdin = stdin
         let output = await ProcessRunner.shared.run(request, timeout: 300)

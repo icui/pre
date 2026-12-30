@@ -11,8 +11,8 @@
   "order" : 89.5,
   "priority" : "normal",
   "schemaVersion" : 1,
-  "status" : "todo",
+  "status" : "started",
   "title" : "[Deep] Commit synced folder changes on the host and fast-forward the device",
-  "updatedAt" : "2026-12-30T03:45:21.759Z",
-  "updatedBy" : "agent:codex"
+  "updatedAt" : "2026-12-30T05:29:10.172Z",
+  "updatedBy" : "human"
 }

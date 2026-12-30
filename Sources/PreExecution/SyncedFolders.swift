@@ -171,7 +171,7 @@ extension GitBaselines {
     }
 
     /// The commit's tree with `entries` ("mode hash\tpath", mode 0 to leave a path out) in place of its own.
-    private static func overlay(_ entries: [String], on commit: CommitID, in path: String, git: GitRunner) async throws -> String {
+    static func overlay(_ entries: [String], on commit: CommitID, in path: String, git: GitRunner) async throws -> String {
         try await withScratch { scratch in
             let env = ["GIT_INDEX_FILE": scratch + "/files"]
             _ = try await git.data(["read-tree", commit.value + "^{tree}"], in: path, environment: env)

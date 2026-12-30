@@ -11,7 +11,7 @@ import Foundation
 /// Raise `version` with every other change to the wire or its meaning, optional fields included:
 /// a client works through a busy owner from another release when the versions match.
 public enum ServerProtocol {
-    public static let version = 39
+    public static let version = 40
     public static let serverVersion = "0.5.0-dev"
     /// Largest `upload` chunk, so every line stays under the owner's 4 MB limit.
     public static let maxChunk = 1024 * 1024
@@ -133,11 +133,19 @@ public struct ServerRequest: Codable, Equatable, Sendable {
         /// that may edit runs there, and when files changed since or another branch is checked out. Runs the hooks
         /// active there, without the checking ones when `skippingHooks` (reply `commitResult`).
         case commitWorktree(worktree: String, revision: CommitID, message: String, author: GitIdentity, skippingHooks: Bool)
+        /// What to ask before committing everything `listChanges` showed at `revision` in the synced folder (reply `syncedCommitCheck`).
+        case checkSyncedCommit(revision: CommitID)
+        /// Commit what `listChanges` showed at `revision` in the synced folder, except `leavingOut`, on top of the client's
+        /// commit. Refused as `commitWorktree` is, and unless the folder last got a client's version without uncommitted
+        /// changes. Until the client has the commit, `syncFolder` writes nothing and names it (reply `commitResult`).
+        case commitSyncedFolder(revision: CommitID, leavingOut: [String], message: String, author: GitIdentity, signingOff: Bool, skippingHooks: Bool)
+        /// Take back the commit `commitSyncedFolder` made, which must still be the latest, and keep every edit.
+        case undoSyncedCommit(commit: CommitID)
         /// End the commit being made in a worktree with its hooks, if there is one. `commitWorktree` then replies.
         case cancelCommit(worktree: String)
         /// Keep a commit hooks added files to, or undo it and keep every edit. Refused once `commit` isn't the last one.
         case settleHookAdditions(worktree: String, commit: CommitID, undoing: Bool)
-        /// Bundle `commit`, on the branch the worktree was made with, and its history as
+        /// Bundle `commit`, on the branch the worktree was made with or made in the synced folder, and its history as
         /// `refs/pre/commits/<commit>`, without what the client has in `haves`. Refused once another branch or none
         /// is checked out there. `readClone` then returns it in pieces (reply `ok`).
         case exportCommits(worktree: String, commit: CommitID, haves: [CommitID])
@@ -472,6 +480,7 @@ public enum ServerMessage: Codable, Equatable, Sendable {
         case hostWorktree(HostWorktree)
         case mergeCheck(HostMergeCheck)
         case commitResult(HostCommitResult)
+        case syncedCommitCheck(SyncedCommitCheck)
         case worktrees(list: [ManagedWorktreeStatus])
         case worktreeChanges(WorktreeChanges)
         case changeList(HostChangeList)

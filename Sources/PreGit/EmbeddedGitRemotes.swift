@@ -261,15 +261,16 @@ extension GitRepository {
         return String(url)
     }
 
-    /// Checks out `target`'s tree (refusing over local changes it would overwrite), then moves `ref` there.
-    func fastForward(_ ref: String, to target: git_oid, message: String) throws {
+    /// Checks out `target`'s tree (refusing over local changes it would overwrite, and with `keepingIgnored` over
+    /// ignored files too), then moves `ref` there.
+    func fastForward(_ ref: String, to target: git_oid, message: String, keepingIgnored: Bool = false) throws {
         var target = target
         var commit: OpaquePointer?
         try GitError.check(git_object_lookup(&commit, pointer, &target, GIT_OBJECT_COMMIT))
         defer { git_object_free(commit) }
         var checkout = git_checkout_options()
         try GitError.check(git_checkout_options_init(&checkout, UInt32(GIT_CHECKOUT_OPTIONS_VERSION)))
-        checkout.checkout_strategy = GIT_CHECKOUT_SAFE.rawValue
+        checkout.checkout_strategy = GIT_CHECKOUT_SAFE.rawValue | (keepingIgnored ? GIT_CHECKOUT_DONT_OVERWRITE_IGNORED.rawValue : 0)
         try GitError.check(git_checkout_tree(pointer, commit, &checkout))
         var updated: OpaquePointer?
         try GitError.check(git_reference_create(&updated, pointer, ref, &target, 1, message))

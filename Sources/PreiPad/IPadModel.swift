@@ -151,6 +151,8 @@ final class IPadModel: ObservableObject {
             hostSync = hosts.map { HostSync(hosts: $0, git: .embedded(signature: Self.commitSignature), folder: .applicationSupportDirectory) }
             hostSync?.worktreesGone = { [weak self] in self?.leaveWorktrees($1, on: $0) }
             hostSync?.commitsReturned = { [weak self] in if $0 == self?.git?.root { self?.refreshGit() } }
+            hostSync?.checkoutMoved = { [weak self] in if $0 == self?.git?.root { self?.refreshContents() } }
+            hostSync?.hostCommitTaken = { [weak self] in if $0 == self?.git?.root { self?.noteHostCommit($1) } }
             hostSync?.openChat = { [weak self] in self?.newChat(in: $0, prompt: $1) }
             worktreeSubscription = hostSync?.followWorktrees(for: $git)
             countSubscription = hostSync?.remoteChangeCount(for: $git).sink { [weak self] in
@@ -165,7 +167,7 @@ final class IPadModel: ObservableObject {
     /// Keeps projects' synced folders on hosts up to date.
     private(set) var hostSync: HostSync?
     @Published private(set) var remoteChangeCount = 0
-    /// While remote changes are retrieved and committed, whatever moves the branch is disabled and refused.
+    /// While remote changes are committed on their host and brought here, whatever moves the branch is disabled and refused.
     @Published private(set) var isCommittingRemoteChanges = false
     private var countSubscription: AnyCancellable?
     private var worktreeSubscription: AnyCancellable?

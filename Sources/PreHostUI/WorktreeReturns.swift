@@ -58,7 +58,7 @@ extension HostSync {
             defer { tellReturned(status.id, since: before, project, root, host) }
             do {
                 if here.commit != commit {
-                    try await receive(commit, of: status.id, base: branch.base, root, over: connection)
+                    try await receive(commit, of: status.id, root, over: connection)
                     here.commit = commit
                     here.problem = nil
                     save(here, of: status.id, project, host)
@@ -81,7 +81,7 @@ extension HostSync {
         if here?.commit != before.commit || here?.left != before.left || (before.hold != nil && here?.hold == nil) { commitsReturned?(root) }
     }
 
-    private func receive(_ commit: CommitID, of worktree: String, base: CommitID, _ root: URL, over connection: HostConnection) async throws {
+    func receive(_ commit: CommitID, of worktree: String, _ root: URL, over connection: HostConnection) async throws {
         let known = try await git.branches.known(commit, root)
         guard !known.isHere else { return try await git.branches.receive(nil, commit, worktree, root) }
         returning.insert(worktree)

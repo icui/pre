@@ -86,7 +86,7 @@ Tap **Hosts…** in **Home** or **Workspace (⋯)**, or **Manage Hosts…** in t
 
 ## The synced copy
 
-Syncing goes one way, from this device to the host. Use [**Remote Changes**](05-git.md#remote-changes) in **Changes** or [**Retrieve Changes…**](05-git.md#retrieve-changes) to bring host edits back.
+Syncing goes one way, from this device to the host. To bring host edits back, [commit them on the host](05-git.md#commit-on-the-host) from **Changes**, or use [**Remote Changes**](05-git.md#remote-changes) or [**Retrieve Changes…**](05-git.md#retrieve-changes) to get only the files.
 
 Each workspace gets a synced copy on each host it uses: one folder there that follows your files. Tasks, terminals and chats there share it, except those in a [worktree](#worktrees-on-a-host). Pre brings it up to date as you save while connected (combining rapid saves, waiting quietly while offline and sending the current state once on reconnect; on the Mac, saving connects to the workspace's host if needed), before each task and each chat message, when you open a terminal, and when you choose **Synced Copy → Update Synced Copy** in the location button’s menu. It updates files under shells that are already open, writes only what differs and leaves ignored files such as build caches alone. If another Git command holds a lock in the synced copy, Pre retries briefly and marks sync pending under **Synced Copy** if it is still busy.
 
@@ -114,12 +114,14 @@ Changes made on the host never come back by themselves, and Pre never writes ove
 
 - **Changed only on the host**: the file stays as it is there, staged or not, while your other files sync. The location button’s menu shows how many the last sync found, as **Retrieve 3 Changed Files…**.
 - **Changed here and on the host**: neither version is replaced. A terminal says so when it opens. A task asks first: run with the host's versions, or select files to replace. If you commit or switch branches here before you settle it, the whole folder waits.
-- **A commit, branch switch or unfinished merge on the host**: nothing syncs until you replace the host's copy.
+- **A commit, branch switch or unfinished merge made on the host**, such as in a terminal: nothing syncs until you replace the host's copy.
+- **A commit you made from Changes**: nothing syncs until it's on this device or you undo it. That usually takes a moment.
 
 To settle them:
 
+- **Commit** in **Changes** commits them there and brings the commit here when this device has no uncommitted changes (see [Commit on the host](05-git.md#commit-on-the-host)).
 - **Apply Locally** under **Remote** in **Changes** merges one file or all of them into your local files (see [Apply locally and move to a host](05-git.md#apply-locally-and-move-to-a-host)).
-- **Retrieve Changes…** brings the host's versions here (see [Retrieve Changes](05-git.md#retrieve-changes)). Those files then count as synced. Under **Settings → Hosts → Remote Changes**, **Prefetch Remote Changes** (enabled by default, up to 300 files and 16 MB) keeps changed text files ready in memory once remote work settles so diffs, remote commits and drafted commit messages are ready without modifying your local folder.
+- **Retrieve Changes…** brings the host's versions here (see [Retrieve Changes](05-git.md#retrieve-changes)). Those files then count as synced. Under **Settings → Hosts → Remote Changes**, **Prefetch Remote Changes** (enabled by default, up to 300 files and 16 MB) keeps changed text files ready in memory once remote work settles so diffs and drafted commit messages are ready without modifying your local folder.
 - **Replace with Local…** in the Retrieve Changes sheet lists the files changed on the host. **Replace with Local** there discards the host's version of the selected files. A file that isn't on this device is deleted there.
 - **Replace Synced Copy with Local** discards all the host's edits, new files and unbranched commits. Ignored files stay, except where this device sends a file with the same path.
 

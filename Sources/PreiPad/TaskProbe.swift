@@ -203,6 +203,14 @@ enum RemoteBuildProbe {
         var gitModified: [String]
         var hostProjectID: String?
         var message: String?
+        /// Files changed in the synced copy, a commit there that isn't here yet, and what went wrong.
+        var remote: [String]
+        var hostCommit: String?
+        var hostCommitProblem: String?
+        var hostCommitAdded: [String]?
+        var remoteFailure: String?
+        var isCommitting: Bool
+        var commitMessage: String
         var problem: String?
     }
 
@@ -251,6 +259,7 @@ enum RemoteBuildProbe {
                 }
                 let repo = model.git?.root, chosenHost = model.runHost
                 let listed = repo.flatMap { root in chosenHost.map { model.hostSync?.worktrees(root: root, host: $0.id) ?? [] } } ?? []
+                let waiting = repo.flatMap { root in chosenHost.flatMap { model.hostSync?.hostCommit(root: root, host: $0.id) } }
                 let draft = model.chats.sessions.first { model.chatText[$0.id]?.isEmpty == false }
                 let status = Status(
                     runs: runs,
@@ -281,6 +290,13 @@ enum RemoteBuildProbe {
                     gitModified: gitModified,
                     hostProjectID: hostProjectID,
                     message: model.message,
+                    remote: (model.remoteChanges.entries.map(\.path) + model.remoteChanges.omitted.map(\.path)).sorted(),
+                    hostCommit: waiting?.made?.commit.value,
+                    hostCommitProblem: waiting?.problem,
+                    hostCommitAdded: waiting?.made?.additions?.files,
+                    remoteFailure: model.remoteChanges.failure,
+                    isCommitting: model.isCommittingRemoteChanges,
+                    commitMessage: model.commitMessage,
                     problem: problem
                 )
                 try? FileManager.default.createDirectory(at: HostProbe.folder, withIntermediateDirectories: true)
@@ -428,6 +444,17 @@ enum RemoteBuildProbe {
                 // Canceled by a later command.
                 Task { await changes.commit(status.id, sync: sync, root: root, host: host) }
             default: model.openWorktreeFile(words[2], line: 1, in: ChosenWorktree(id: status.id, branch: words[1]), on: host.id)
+            }
+        case "commit_on_host", "bring_host_commit", "undo_host_commit":
+            guard let repo = model.git, let host = model.runHost, let sync = model.hostSync else { return }
+            let context = model.remoteChangesContext(repo), changes = model.remoteChanges
+            // The question is answered by the next command.
+            Task {
+                switch words[0] {
+                case "commit_on_host": await changes.commitOnHost(context, message: words[1])
+                case "bring_host_commit": await changes.bringHostCommit(context, sync: sync, host: host)
+                default: await changes.undoHostCommit(context, sync: sync, host: host)
+                }
             }
         case "remove_idle":
             if let host = model.runHost, let root = model.git?.root, let sync = model.hostSync { Task { await sync.removeIdleFolders(root: root, on: host) } }

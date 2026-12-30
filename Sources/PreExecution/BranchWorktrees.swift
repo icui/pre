@@ -21,7 +21,7 @@ extension ManagedWorktrees {
     /// What its changes are compared with: the last commit there for a worktree on its own branch,
     /// the approved baseline otherwise.
     func comparedWith(_ record: RunWorktree) async -> String {
-        guard record.branch != nil else { return record.baseline.snapshot.value }
+        guard record.branch != nil else { return record.sync?.commit?.commit.value ?? record.baseline.snapshot.value }
         return await head(of: record)?.value ?? "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
     }
 
