@@ -214,7 +214,7 @@ public final class RemoteChangesState: ObservableObject {
     }
 
     /// Host manually picked in the Remote Changes header, shared so background prefetch respects it.
-    @Published var pickedHost: UUID?
+    @Published public var pickedHost: UUID?
     @Published private(set) var contentRevision = 0
     /// What worktrees on their own branches changed, apart from the synced folder.
     public let worktrees = HostWorktreeChanges()

@@ -336,6 +336,33 @@ struct MacRunLocationMenu: View {
     }
 }
 
+/// `ChatLocationButton` for a chat in the window.
+struct MacChatLocationButton: View {
+    @ObservedObject var window: WorkspaceWindowModel
+    @ObservedObject private var destinations = RunDestinations.shared
+    @ObservedObject private var hosts = ExecutionHostsModel.shared
+    let session: ChatSession
+    let showsName: Bool
+
+    init(window: WorkspaceWindowModel, session: ChatSession, showsName: Bool) {
+        self.window = window
+        self.session = session
+        self.showsName = showsName
+    }
+
+    var body: some View {
+        let chat = window.chatPlace(session)
+        let place = RunDestinationPreference(host: chat.host, worktree: chat.worktree)
+        ChatLocationButton(
+            sync: window.hostSync, root: window.git?.root ?? window.mainFolder, place: place, runOn: window.runDestinationPreference,
+            isStarted: session.place != nil, problem: window.runProblem(place), localChanges: window.git?.status.changes.count,
+            showsName: showsName,
+            runNewWorkHere: { window.chooseRunHost(hosts.list.hosts.first { $0.id == place.host.hostID }, worktree: place.worktree) },
+            showChanges: window.git == nil ? nil : { window.showChanges(of: session) }
+        ) { MacRunLocationMenu(window: window) }
+    }
+}
+
 /// The Tasks menu's run options for the workspace on this Mac.
 struct RunDestinationMenus: View {
     let window: WorkspaceWindowModel?

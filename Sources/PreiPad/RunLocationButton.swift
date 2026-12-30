@@ -37,4 +37,26 @@ struct RunLocationButton: View {
         }
     }
 }
+
+/// `ChatLocationButton` for a chat in the open project. Hidden until a host is chosen.
+struct IPadChatLocationButton: View {
+    @EnvironmentObject private var model: IPadModel
+    @EnvironmentObject private var hosts: HostsModel
+    let session: ChatSession
+    let showsName: Bool
+
+    var body: some View {
+        if let sync = model.hostSync, let place = session.place.map({ RunDestinationPreference(host: $0.host, worktree: $0.worktree) }) ?? model.runPlace {
+            let host = hosts.list.hosts.first { $0.id == place.host.hostID }
+            ChatLocationButton(
+                sync: sync, root: model.git?.root ?? model.workspace?.root, place: place, runOn: model.runPlace,
+                isStarted: session.place != nil,
+                problem: host == nil ? "\(place.host.displayName) is no longer in Settings › Hosts." : model.runProblem(place),
+                localChanges: nil, showsName: showsName,
+                runNewWorkHere: { if let host { model.chooseRunHost(host.id, worktree: place.worktree) } },
+                showChanges: model.git == nil ? nil : { model.showChanges(of: session) }
+            ) { IPadRunLocationMenu() }
+        }
+    }
+}
 #endif

@@ -361,6 +361,7 @@ extension PaneHeaderItem: HeaderItemSymbol {
         case .explorerView: "square.grid.2x2"
         case .newFile: "doc.badge.plus"
         case .newFolder: "folder.badge.plus"
+        case .chatLocation: "server.rack"
         case .chatBackgroundTasks: "gearshape.2"
         case .chatUsage: "gauge.with.dots.needle.50percent"
         case .changedFiles: "plusminus"

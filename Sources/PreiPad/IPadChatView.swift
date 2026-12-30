@@ -263,9 +263,6 @@ struct IPadChat: View {
         let isChoosingSkill = text.slashLine.hasPrefix("/")
         let refreshKey = "\(choosingModel)|\(host.id.uuidString)|\(profileName ?? "")|\(session.provider.rawValue)"
         return VStack(alignment: .leading, spacing: 8) {
-            if let place = session.place {
-                ChatDestinationIndicator(place: place, runOn: model.runPlace)
-            }
             if !session.pinnedContext.isEmpty || !session.pinnedSkills.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
@@ -303,7 +300,7 @@ struct IPadChat: View {
                 }
                 .overlay(alignment: .topLeading) {
                     if (model.chatText[id] ?? "").isEmpty {
-                        Text(ChatComposerPrompt.text(isRunning: session.isRunning, willSteer: model.willSteerChat(session), hostName: model.chatPlaceTitle(session)))
+                        Text(ChatComposerPrompt.text(isRunning: session.isRunning, willSteer: model.willSteerChat(session)))
                             .lineLimit(1)
                             .foregroundStyle(.paneTertiary).allowsHitTesting(false).accessibilityHidden(true)
                     }

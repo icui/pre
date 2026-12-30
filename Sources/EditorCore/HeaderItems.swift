@@ -111,6 +111,7 @@ public enum PaneHeaderItem: String, HeaderItem {
     case explorerView
     case newFile
     case newFolder
+    case chatLocation
     case chatBackgroundTasks
     case chatUsage
     case chatOutline
@@ -134,6 +135,7 @@ public enum PaneHeaderItem: String, HeaderItem {
         case .explorerView: "Explorer View"
         case .newFile: "New File"
         case .newFolder: "New Folder"
+        case .chatLocation: "Chat Location"
         case .chatBackgroundTasks: "Background Tasks"
         case .chatUsage: "Usage"
         case .chatOutline: "Outline"
@@ -182,7 +184,7 @@ public enum PaneHeaderItem: String, HeaderItem {
         case .settings: [.settingsControls]
         case .tasksEditor: [.tasksEditorControls]
         case .find: [.findControls]
-        case .chat: [.chatBackgroundTasks, .chatUsage, .chatOutline]
+        case .chat: [.chatLocation, .chatBackgroundTasks, .chatUsage, .chatOutline]
         case .terminal: [.changedFiles, .terminalRerun]
         case .build: [.changedFiles, .taskRun, .taskProblems, .taskEdit]
         case let kind? where kind.showsExplorer: [.explorerView, .newFile, .newFolder]

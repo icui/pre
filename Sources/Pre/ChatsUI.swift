@@ -1927,8 +1927,6 @@ struct ChatView: View {
                     .foregroundStyle(.orange)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
-            } else if let place = session?.place {
-                ChatDestinationIndicator(place: place, runOn: window.runDestinationPreference)
             }
             contextBar
             let matches = window.slashMatches(for: chatID)
@@ -1940,7 +1938,7 @@ struct ChatView: View {
                 addContextButton
                 let willSteer = session.map(window.willSteerChat) == true
                 let hostName = session.flatMap(window.chatPromptHost)
-                TextField(ChatComposerPrompt.text(isRunning: session?.isRunning == true, willSteer: willSteer, hostName: hostName),
+                TextField(ChatComposerPrompt.text(isRunning: session?.isRunning == true, willSteer: willSteer),
                           text: $composer.text, axis: .vertical)
                     .textFieldStyle(.plain)
                     .lineLimit(1...8)

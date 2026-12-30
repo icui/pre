@@ -273,9 +273,8 @@ public enum ChatModelLabel {
 /// The empty message field's prompt and accessibility label, shared by Mac and iPad. They name
 /// the host the chat runs on; `hostName` is nil when there is nowhere else to run.
 public enum ChatComposerPrompt {
-    public static func text(isRunning: Bool, willSteer: Bool = false, hostName: String?) -> String {
-        let action = isRunning ? (willSteer ? "Add to the reply" : "Queue a follow-up") : "Message"
-        return hostName.map { "\(action) on \($0)" } ?? action
+    public static func text(isRunning: Bool, willSteer: Bool = false) -> String {
+        isRunning ? (willSteer ? "Add to the reply" : "Queue a follow-up") : "Message"
     }
 
     public static func accessibilityLabel(hostName: String?) -> String {

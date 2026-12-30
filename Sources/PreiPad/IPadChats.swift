@@ -268,6 +268,15 @@ extension IPadModel: RemoteChatCoordinator {
         return RunDestinationPreference(host: .remote(id: host.id, name: host.name), worktree: chatWorktree(session)).title
     }
 
+    /// Opens Changes at Working Changes, where the synced copy and each worktree have a section.
+    func showChanges(of session: ChatSession) {
+        guard let git else { return }
+        UserDefaults.standard.set(ChangesListKind.working.rawValue, forKey: ChangesLayoutKeys.list)
+        // Remote Changes shows one host at a time; worktrees have their own sections.
+        if let place = session.place, place.worktree == nil, let host = place.host.hostID { remoteChanges.pickedHost = host }
+        openLink(git.changes(remoteCount: remoteChangeCount), from: session.id)
+    }
+
     func chatHost(_ session: ChatSession) -> ExecutionHostProfile? {
         guard let place = session.place else { return runHost }
         return hosts?.list.hosts.first { $0.id == place.host.hostID }

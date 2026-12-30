@@ -849,21 +849,11 @@ private struct PaneHeader: View {
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
-            HStack(spacing: 8) {
-                history
-                draggableTitle.frame(minWidth: 94, idealWidth: 94)
-                status
-                fileModePicker
-                Group {
-                    saveButton
-                    entryControls
-                    cardControls
-                }
-                .paneHeaderButtons()
-            }
+            fullHeader(showsPlace: true)
+            fullHeader(showsPlace: false)
             HStack(spacing: 8) {
                 draggableTitle
-                status
+                status(showsPlace: false)
                 Menu {
                     historyMenuItems
                     fileModeMenuItem
@@ -900,6 +890,21 @@ private struct PaneHeader: View {
         }
     }
 
+    private func fullHeader(showsPlace: Bool) -> some View {
+        HStack(spacing: 8) {
+            history
+            draggableTitle.frame(minWidth: 94, idealWidth: 94)
+            status(showsPlace: showsPlace)
+            fileModePicker
+            Group {
+                saveButton
+                entryControls
+                cardControls
+            }
+            .paneHeaderButtons()
+        }
+    }
+
     private var draggableTitle: some View {
         let isProvisional = pane.map { model.area.layout.isProvisional($0) } ?? false
         return Group {
@@ -924,10 +929,22 @@ private struct PaneHeader: View {
         .onTapGesture(count: 2) { if let pane { model.commitProvisional(pane) } }
     }
 
-    @ViewBuilder private var status: some View {
+    /// `showsPlace` names a chat's place beside its icon.
+    @ViewBuilder private func status(showsPlace: Bool) -> some View {
         if let entry, let terminal = model.hostTerminal(entry.id) { HostTerminalStatus(terminal.remote) }
-        if let entry, let session = model.chats.session(entry.id), model.showsPaneHeaderItem(.chatUsage),
-           let account = model.usageAccount(session) {
+        if let entry, let session = model.chats.session(entry.id) {
+            ForEach(model.settings.paneHeaderControls(for: .chat), id: \.self) { item in
+                switch item {
+                case .chatLocation: IPadChatLocationButton(session: session, showsName: showsPlace)
+                case .chatUsage: usage(session)
+                default: EmptyView()
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func usage(_ session: ChatSession) -> some View {
+        if let account = model.usageAccount(session) {
             AgentUsageBadge(provider: session.provider, account: account, modelValue: model.chatModel(session).option.value,
                             refresh: { model.refreshHostUsage(for: session.provider, account: account, trigger: $0) },
                             showAllProviders: { model.showAgentSetting(SettingKey<String>.agentDefaultProvider.rawValue) })
