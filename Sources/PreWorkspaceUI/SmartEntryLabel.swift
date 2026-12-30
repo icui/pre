@@ -292,6 +292,7 @@ public extension SmartEntry.Kind {
         case .folder: "folder"
         case .diff: "rectangle.split.2x1"
         case .commit: "smallcircle.filled.circle"
+        case .popupLauncher: "plus.rectangle.on.rectangle"
         case .recentlyClosed: "clock.arrow.circlepath"
         }
     }

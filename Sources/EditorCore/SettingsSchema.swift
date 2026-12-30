@@ -206,7 +206,9 @@ public struct SettingDescriptor: Equatable, Hashable, Sendable, Identifiable {
         SettingKey<[String]>.emptyPaneShortcuts.rawValue,
         SettingKey<Int>.emptyPaneShortcutColumns.rawValue,
         SettingKey<[String]>.emptyPanePinnedFolders.rawValue,
+        SettingKey<[String]>.titlebarOrder.rawValue,
         SettingKey<[String]>.titlebarHiddenItems.rawValue,
+        SettingKey<[String]>.paneHeaderOrder.rawValue,
         SettingKey<[String]>.paneHeaderHiddenItems.rawValue
     ]
 
@@ -242,7 +244,9 @@ public extension SettingKey where Value == [String] {
     static let sidebarGroupOrder = SettingKey<[String]>("sidebar.groupOrder")
     static let emptyPaneShortcuts = SettingKey<[String]>("mainArea.emptyPaneShortcuts")
     static let emptyPanePinnedFolders = SettingKey<[String]>("mainArea.emptyPanePinnedFolders")
+    static let titlebarOrder = SettingKey<[String]>("titlebar.order")
     static let titlebarHiddenItems = SettingKey<[String]>("titlebar.hiddenItems")
+    static let paneHeaderOrder = SettingKey<[String]>("paneHeader.order")
     static let paneHeaderHiddenItems = SettingKey<[String]>("paneHeader.hiddenItems")
 }
 
@@ -589,13 +593,21 @@ public struct SettingsRegistry: Equatable, Sendable {
             description: "Workspace folders pinned as shortcut tiles in an empty pane.",
             section: .workspace, valueType: .stringArray, defaultValue: .array([]),
             scope: .workspace),
+        SettingDescriptor(key: SettingKey.titlebarOrder.rawValue, title: "Title Bar Order",
+            description: "Title bar items in order. Items left out take their default place. Change it in Customize Toolbar.",
+            section: .workspace, valueType: .stringArray, defaultValue: .array([]),
+            scope: .global),
         SettingDescriptor(key: SettingKey.titlebarHiddenItems.rawValue, title: "Hidden Title Bar Items",
-            description: "Title bar items to hide: \(TitlebarItem.allCases.map(\.rawValue).joined(separator: ", ")). Right-click the title bar to change.",
+            description: "Title bar items to hide: \(TitlebarItem.allCases.map(\.rawValue).joined(separator: ", ")). Change them in Customize Toolbar.",
             section: .workspace, valueType: .stringArray,
             defaultValue: .array(TitlebarItem.defaultHidden.map { .string($0.rawValue) }),
             scope: .global),
+        SettingDescriptor(key: SettingKey.paneHeaderOrder.rawValue, title: "Pane Header Order",
+            description: "Pane and popup header controls in order. Controls left out take their default place. Change it in a pane header’s Customize Header.",
+            section: .workspace, valueType: .stringArray, defaultValue: .array([]),
+            scope: .global),
         SettingDescriptor(key: SettingKey.paneHeaderHiddenItems.rawValue, title: "Hidden Pane Header Items",
-            description: "Pane and popup header controls to hide: \(PaneHeaderItem.allCases.map(\.rawValue).joined(separator: ", ")). Right-click a pane header to change.",
+            description: "Pane and popup header controls to hide: \(PaneHeaderItem.allCases.map(\.rawValue).joined(separator: ", ")). Change them in a pane header’s Customize Header.",
             section: .workspace, valueType: .stringArray,
             defaultValue: .array(PaneHeaderItem.defaultHidden.map { .string($0.rawValue) }),
             scope: .global),

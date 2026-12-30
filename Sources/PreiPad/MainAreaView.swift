@@ -47,8 +47,8 @@ struct MainAreaView: View {
                         Button("History", systemImage: SmartEntry.Kind.history.symbolName) { model.perform(.showHistory) }
                     }
                     if model.workspace != nil {
-                        Menu("Customize Toolbar", systemImage: "slider.horizontal.3") {
-                            TitlebarItemToggles(isShown: model.showsToolbarItem, toggle: model.toggleToolbarItem)
+                        Button(HeaderCustomization.toolbarTitle + "…", systemImage: HeaderCustomization.symbolName) {
+                            model.headerCustomization = .toolbar
                         }
                     }
                     Button("Settings…", systemImage: "gearshape") { model.perform(.settings) }
@@ -60,6 +60,9 @@ struct MainAreaView: View {
         }
         .hostSyncReview(model.hostSync, drafts: { model.unsavedDrafts(in: $0) }, onApply: { model.refreshContents() })
         .sheet(item: $model.terminalOptions) { IPadTerminalOptionsSheet(options: $0) }
+        .sheet(item: $model.headerCustomization) {
+            HeaderCustomizationSheet($0, settings: model.settings) { model.set($0, to: $1) }
+        }
         .alert(model.terminalAlert?.title ?? "",
                isPresented: Binding(get: { model.terminalAlert != nil }, set: { if !$0 { model.terminalAlert = nil } }),
                presenting: model.terminalAlert) { alert in
@@ -497,7 +500,27 @@ private struct IPadCardContent: View {
 
     var body: some View {
         let entry = model.entry(id: entryID)
-        VStack(spacing: 0) {
+        if entry?.kind == .popupLauncher {
+            PopupLauncher(shortcuts: model.emptyPaneShortcuts, folders: model.emptyPanePinnedFolders,
+                          active: model.blankSlotActiveEntries(), columns: model.emptyPaneShortcutColumns,
+                          run: { model.runEmptyPaneShortcut($0, pane: nil) },
+                          open: { model.openFromView($0) }, unpin: model.toggleEmptyPanePinnedFolder,
+                          close: model.closePopup) {
+                EmptyPaneShortcutsMenu(
+                    available: IPadModel.emptyPaneShortcutChoices, chosen: model.chosenEmptyPaneShortcuts,
+                    columns: model.emptyPaneShortcutColumns,
+                    onToggle: { model.toggleEmptyPaneShortcut($0) },
+                    onSetColumns: { model.setEmptyPaneShortcutColumns($0) }
+                )
+            }
+        } else {
+            standardCard
+        }
+    }
+
+    private var standardCard: some View {
+        let entry = model.entry(id: entryID)
+        return VStack(spacing: 0) {
             PaneHeader(entry: entry, pane: isPopup ? nil : pane, isPopup: isPopup, swipeOffsetX: $headerSwipeOffsetX)
             Divider()
             EntryContent(entryID: entryID, pane: isPopup ? nil : pane, inPopup: isPopup)
@@ -982,7 +1005,7 @@ private struct PaneHeader: View {
 
     @ViewBuilder private var entryControls: some View {
         if let entry, entry.kind.showsExplorer, let url = entry.url {
-            ExplorerHeaderControls(shows: model.showsPaneHeaderItem) {
+            ExplorerHeaderControls(items: model.settings.paneHeaderControls(for: entry.kind)) {
                 model.begin(.file, at: url)
             } newFolder: {
                 model.begin(.folder, at: url)
@@ -996,7 +1019,7 @@ private struct PaneHeader: View {
                 runTitle: model.taskPlace?.title("Run Task") ?? "Run Task",
                 editTitle: "Edit tasks.json",
                 canRerun: !model.startingRemoteReruns.contains(entry.id),
-                shows: model.showsPaneHeaderItem,
+                items: model.settings.paneHeaderControls(for: .build),
                 start: start,
                 stop: { model.stopTask(entry.id) },
                 rerun: { model.rerunTask(entry.id) },
@@ -1155,10 +1178,9 @@ private enum IPadPaneHeaderContextMenu {
             closeSplit: closeSplitAction
         ))
         result.append(.divider)
-        result.append(.submenu(title: "Show in Header", systemImage: "slider.horizontal.3",
-                               items: PaneHeaderItem.items(for: entry.kind, isPopup: isPopup).map { item in
-            .toggle(title: item.title, isOn: model.showsPaneHeaderItem(item)) { model.togglePaneHeaderItem(item) }
-        }))
+        result.append(.button(HeaderCustomization.paneHeaderTitle + "…", systemImage: HeaderCustomization.symbolName) {
+            model.headerCustomization = .paneHeader(entry.kind, isPopup: isPopup)
+        })
         return result
     }
 

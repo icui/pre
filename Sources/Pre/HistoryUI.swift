@@ -15,6 +15,8 @@ extension WorkspaceWindowModel {
         sidebarClose.unhide(SmartEntry.historyID)
         if let asPopup {
             open(entry(id: SmartEntry.historyID) ?? .history(), asPopup: asPopup)
+        } else if area.isLaunchingPopup {
+            openFromView(entry(id: SmartEntry.historyID) ?? .history())
         } else if let pane = area.layout.pane(containing: SmartEntry.historyID) {
             focusPane(pane)
         } else if area.popup?.entry != SmartEntry.historyID {

@@ -243,3 +243,83 @@ private struct EmptyPaneActiveRow: View {
         .accessibilityLabel(entry.accessibilityLabel(modeLabel: nil, outsideLocation: nil, rankingReason: nil))
     }
 }
+
+/// A floating empty pane has no split or restoration controls. The chosen entry takes its place.
+public struct PopupLauncher<MenuContent: View>: View {
+    @Environment(\.iconPack) private var iconPack
+    private let shortcuts: [EmptyPaneShortcut]
+    private let folders: [SmartEntry]
+    private let active: [SmartEntry]
+    private let columns: Int
+    private let run: (EmptyPaneShortcut) -> Void
+    private let open: (SmartEntry) -> Void
+    private let unpin: (URL) -> Void
+    private let close: () -> Void
+    private let menu: MenuContent
+
+    public init(shortcuts: [EmptyPaneShortcut], folders: [SmartEntry], active: [SmartEntry], columns: Int,
+                run: @escaping (EmptyPaneShortcut) -> Void, open: @escaping (SmartEntry) -> Void,
+                unpin: @escaping (URL) -> Void, close: @escaping () -> Void, @ViewBuilder menu: () -> MenuContent) {
+        self.shortcuts = shortcuts
+        self.folders = folders
+        self.active = active
+        self.columns = columns
+        self.run = run
+        self.open = open
+        self.unpin = unpin
+        self.close = close
+        self.menu = menu()
+    }
+
+    public var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Label(TitlebarItem.newPopup.title, systemImage: SmartEntry.Kind.popupLauncher.symbolName)
+                    .labelStyle(.titleAndIcon)
+                    .font(.headline)
+                Spacer()
+                Menu("Customize", systemImage: "ellipsis") { menu }
+                    .menuStyle(.button)
+                PaneHeaderButton("Close", systemImage: "xmark", action: close)
+            }
+            .paneHeaderButtons()
+            .padding(.horizontal, PopupMetrics.titleInset)
+            .frame(height: PopupMetrics.headerHeight)
+            Divider()
+            GeometryReader { proxy in
+                let count = min(columns, max(1, shortcuts.count + folders.count), max(1, Int((proxy.size.width - 32) / 82)))
+                ScrollView {
+                    VStack(spacing: 16) {
+                        if !shortcuts.isEmpty || !folders.isEmpty {
+                            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: count), spacing: 8) {
+                                ForEach(shortcuts, id: \.self) { shortcut in
+                                    EmptyPaneTile(title: shortcut.buttonTitle, tooltip: shortcut.title,
+                                                  glyph: shortcut.glyph(in: iconPack), compact: false) { run(shortcut) }
+                                }
+                                ForEach(folders) { folder in
+                                    EmptyPaneTile(title: folder.title, tooltip: folder.url?.path ?? folder.title,
+                                                  glyph: .sfSymbol(folder.kind.symbolName), compact: false) { open(folder) }
+                                        .contextMenu {
+                                            Button("Open") { open(folder) }
+                                            if let url = folder.url {
+                                                Button("Unpin from Empty Pane") { unpin(url) }
+                                            }
+                                        }
+                                }
+                            }
+                        } else if active.isEmpty {
+                            Menu("Choose Shortcuts") { menu }
+                        }
+                        if !active.isEmpty {
+                            EmptyPaneActiveSection(entries: active, onSelect: open)
+                        }
+                    }
+                    .frame(maxWidth: max(340, CGFloat(count) * 90))
+                    .padding(16)
+                    .frame(maxWidth: .infinity, minHeight: proxy.size.height)
+                }
+                .scrollBounceBehavior(.basedOnSize)
+            }
+        }
+    }
+}

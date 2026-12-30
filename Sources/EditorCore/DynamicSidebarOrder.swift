@@ -19,7 +19,7 @@ public enum DynamicSidebarGroup: String, CaseIterable, Sendable {
     public init(_ entry: SmartEntry) {
         switch entry.kind {
         case .mainFolder, .referenceFolder, .folder: self = .folders
-        case .home: self = .home
+        case .home, .popupLauncher: self = .home
         case .help: self = .help
         case .settings: self = .settings
         case .find: self = .find

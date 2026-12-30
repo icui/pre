@@ -127,7 +127,26 @@ struct EntryCardContent: View {
     var endDrag: () -> Void = {}
 
     var body: some View {
-        VStack(spacing: 0) {
+        if entry?.kind == .popupLauncher {
+            PopupLauncher(shortcuts: window.emptyPaneShortcuts, folders: window.emptyPanePinnedFolders,
+                          active: window.blankSlotActiveEntries(), columns: window.emptyPaneShortcutColumns,
+                          run: { window.runBlankSlotAction($0, pane: nil) },
+                          open: { window.openFromView($0) }, unpin: window.toggleEmptyPanePinnedFolder,
+                          close: close) {
+                EmptyPaneShortcutsMenu(
+                    chosen: EmptyPaneShortcut.resolved(window.settings.stringArray(for: .emptyPaneShortcuts)),
+                    columns: window.emptyPaneShortcutColumns,
+                    onToggle: { window.toggleEmptyPaneShortcut($0) },
+                    onSetColumns: { window.setEmptyPaneShortcutColumns($0) }
+                )
+            }
+        } else {
+            standardCard
+        }
+    }
+
+    private var standardCard: some View {
+        return VStack(spacing: 0) {
             HStack(spacing: 8) {
                 if !isPopup, let entry, let pane = window.layout.pane(containing: entry.id),
                    window.showsHistoryButtons(in: pane) {
@@ -157,141 +176,13 @@ struct EntryCardContent: View {
                         }
                     }
                 }
-                if let entry, entry.kind == .file, peekMode == nil {
-                    let isBinary = entry.url.map {
-                        FilePreviewCatalog.builtIn.isBinaryPreviewFile($0)
-                            || window.existingBuffer(for: entry)?.isUnsupportedTextEncoding == true
-                    } ?? false
-                    let canPreview = !isBinary && (entry.url.map { FilePreviewCatalog.builtIn.canPreviewTextFile($0) } ?? false)
-                    let mode = window.fileModes[entry.id] ?? .file
-                    let local = mode.isHostView ? .file : mode
-                    let selection = Binding(get: { mode }, set: { window.fileModes[entry.id] = $0 == .file ? nil : $0 })
-                    let modes: [FileViewMode] = if isBinary {
-                        local.available(for: window.change(for: entry), canPreview: false)
-                    } else {
-                        local.available(for: window.change(for: entry), canPreview: canPreview)
-                    }
-                    if let url = entry.url, window.showsPaneHeaderItem(.reviewComments) {
-                        FileReviewCommentsButton(entry: entry, url: url, model: window)
-                    }
-                    if let outline = window.diffOutlineController(for: entry.id, isPopup: isPopup),
-                       window.showsPaneHeaderItem(.diffOutline) {
-                        DiffOutlineButton(controller: outline)
-                    }
-                    if window.showsPaneHeaderItem(.fileModes) {
-                        if let path = window.syncedPath(of: entry), let root = window.git?.root {
-                            FileVersionPicker(state: window.remoteChangesState, sync: window.hostSync, path: path, root: root,
-                                              chosenHost: window.runDestinationPreference.host.hostID, modes: modes,
-                                              canPreview: canPreview, change: window.change(for: entry), selection: selection)
-                                .fixedSize()
-                        } else if modes.count > 1 {
-                            FileModePicker(modes: modes, selection: selection).fixedSize()
-                        }
-                    }
-                } else if let entry, entry.kind == .file, peekMode != nil {
-                    if let outline = window.diffOutlineController(for: entry.id, isPopup: isPopup),
-                       window.showsPaneHeaderItem(.diffOutline) {
-                        DiffOutlineButton(controller: outline)
-                    }
-                } else if let entry, let ref = SmartEntry.RemoteDiff(entry.id) {
-                    let mode = window.fileModes[entry.id] ?? ref.defaultMode
-                    let modes = FileViewMode.hostModes(canPreview: FilePreviewCatalog.builtIn.canPreviewTextFile(URL(filePath: ref.path)), isOutside: ref.isOutside)
-                    if mode == .hostChanges, window.showsPaneHeaderItem(.diffOutline) {
-                        DiffOutlineButton(controller: window.diffOutlineController(for: entry.id, isPopup: isPopup))
-                    }
-                    if modes.count > 1, window.showsPaneHeaderItem(.fileModes) {
-                        FileModePicker(
-                            modes: modes,
-                            selection: Binding(get: { mode }, set: { window.fileModes[entry.id] = $0 })
-                        ).fixedSize()
-                    }
-                } else if let entry, entry.kind == .commit || entry.kind == .diff {
-                    if window.showsPaneHeaderItem(.diffOutline) {
-                        DiffOutlineButton(controller: window.diffOutlineController(for: entry.id, isPopup: isPopup))
-                    }
-                } else if let entry, entry.kind == .settings, window.showsPaneHeaderItem(.settingsControls) {
-                    SettingsHeaderControls(window: window, state: window.settingsViewState)
-                        .fixedSize()
-                } else if let entry, entry.kind == .tasksEditor, window.showsPaneHeaderItem(.tasksEditorControls) {
-                    TasksEditorHeaderControls(window: window, state: window.tasksEditorState)
-                        .fixedSize()
-                } else if let entry, entry.kind == .find, window.showsPaneHeaderItem(.findControls) {
-                    FindHeaderControls(window: window, state: window.findViewState)
-                        .fixedSize()
-                } else if let entry, entry.kind == .chat, let session = window.chats.session(entry.id) {
-                    HStack(spacing: 4) {
-                        if window.showsPaneHeaderItem(.chatBackgroundTasks) {
-                            ChatBackgroundTasksButton(tasks: window.backgroundTasks(session))
-                        }
-                        if window.showsPaneHeaderItem(.chatUsage) {
-                            ChatUsageBadge(window: window, session: session)
-                        }
-                        if window.showsPaneHeaderItem(.chatOutline) {
-                            ChatOutlineButton(window: window, session: session)
-                        }
-                    }
-                    .fixedSize()
-                } else if let entry, entry.kind == .terminal, let session = window.terminals.session(entry.id) {
-                    if let remote = window.terminalControllers[entry.id]?.remote {
+                if let entry {
+                    if entry.kind == .terminal, let remote = window.terminalControllers[entry.id]?.remote {
                         HostTerminalStatus(remote)
                     }
-                    HStack(spacing: 4) {
-                        if let controller = window.terminalControllers[entry.id],
-                           window.showsPaneHeaderItem(.changedFiles) {
-                            DirectReviewHeaderButton(model: controller.direct)
-                        }
-                        if session.command != nil, window.showsPaneHeaderItem(.terminalRerun) {
-                            Button {
-                                window.rerunTerminal(entry.id)
-                            } label: {
-                                Image(systemName: "arrow.clockwise")
-                            }
-                            .buttonStyle(FlatToolbarButtonStyle())
-                            .disabled(session.isRunning)
-                            .help("Rerun")
-                            .accessibilityLabel("Rerun")
-                        }
-                    }
-                    .fixedSize()
-                } else if let entry, entry.kind == .build,
-                          (window.taskRuns.run(entry.id) != nil || window.configuredTask(for: entry.id) != nil) {
-                    let run = window.taskRuns.run(entry.id)
-                    let configuredTask = window.configuredTask(for: entry.id)
-                    HStack(spacing: 4) {
-                        if let controller = window.taskControllers[entry.id],
-                           window.showsPaneHeaderItem(.changedFiles) {
-                            DirectReviewHeaderButton(model: controller.direct)
-                        }
-                        TaskHeaderControls(
-                            run: run,
-                            runTitle: window.runDestinationPreference.title("Run Task"),
-                            editTitle: "Edit Task…",
-                            shows: window.showsPaneHeaderItem,
-                            start: configuredTask.map { task in { window.runTask(task) } },
-                            stop: { window.stopTaskRun(entry.id) },
-                            rerun: { window.rerunTaskRun(entry.id) },
-                            showProblems: { window.showProblems() },
-                            edit: configuredTask.map { task in
-                                { window.showTasksEditor(scope: task.source, selectingLabel: task.label) }
-                            }
-                        )
-                        .paneHeaderButtons()
-                    }
-                    .fixedSize()
-                } else if let entry, entry.kind.showsExplorer, let url = entry.url {
-                    let explorer = window.explorer(for: url)
-                    HStack(spacing: 4) {
-                        if window.showsPaneHeaderItem(.explorerView) {
-                            ExplorerModePicker(explorer: explorer)
-                        }
-                        ExplorerHeaderControls(shows: window.showsPaneHeaderItem) {
-                            window.promptNewFile(in: window.targetFolder(
-                                in: explorer, selection: explorer.primarySelection ?? explorer.selection.first))
-                        } newFolder: {
-                            window.promptNewFolder(in: window.targetFolder(
-                                in: explorer, selection: explorer.primarySelection ?? explorer.selection.first))
-                        }
-                        .paneHeaderButtons()
+                    // File controls sit apart; a row of buttons sits close together.
+                    HStack(spacing: entry.kind == .file || entry.kind == .diff ? 8 : 4) {
+                        ForEach(window.settings.paneHeaderControls(for: entry.kind), id: \.self) { control($0, for: entry) }
                     }
                     .fixedSize()
                 }
@@ -321,6 +212,122 @@ struct EntryCardContent: View {
                 .environment(\.popupContentDrag, isPopup ? PopupContentDrag(begin: beginDrag, end: endDrag) : nil)
                 .transition(.opacity)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    @ViewBuilder private func control(_ item: PaneHeaderItem, for entry: SmartEntry) -> some View {
+        switch item {
+        case .reviewComments:
+            if peekMode == nil, let url = entry.url {
+                FileReviewCommentsButton(entry: entry, url: url, model: window)
+            }
+        case .diffOutline: diffOutline(for: entry)
+        case .fileModes: fileModes(for: entry)
+        case .settingsControls: SettingsHeaderControls(window: window, state: window.settingsViewState)
+        case .tasksEditorControls: TasksEditorHeaderControls(window: window, state: window.tasksEditorState)
+        case .findControls: FindHeaderControls(window: window, state: window.findViewState)
+        case .chatBackgroundTasks:
+            if let session = window.chats.session(entry.id) {
+                ChatBackgroundTasksButton(tasks: window.backgroundTasks(session))
+            }
+        case .chatUsage:
+            if let session = window.chats.session(entry.id) { ChatUsageBadge(window: window, session: session) }
+        case .chatOutline:
+            if let session = window.chats.session(entry.id) { ChatOutlineButton(window: window, session: session) }
+        case .changedFiles:
+            if let controller = window.terminalControllers[entry.id] ?? window.taskControllers[entry.id] {
+                DirectReviewHeaderButton(model: controller.direct)
+            }
+        case .terminalRerun:
+            if let session = window.terminals.session(entry.id), session.command != nil {
+                Button {
+                    window.rerunTerminal(entry.id)
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                }
+                .buttonStyle(FlatToolbarButtonStyle())
+                .disabled(session.isRunning)
+                .help("Rerun")
+                .accessibilityLabel("Rerun")
+            }
+        case .taskRun, .taskProblems, .taskEdit: taskControl(item, for: entry)
+        case .explorerView:
+            if let url = entry.url { ExplorerModePicker(explorer: window.explorer(for: url)) }
+        case .newFile, .newFolder:
+            if let url = entry.url {
+                let explorer = window.explorer(for: url)
+                ExplorerHeaderControls(items: [item]) {
+                    window.promptNewFile(in: window.targetFolder(
+                        in: explorer, selection: explorer.primarySelection ?? explorer.selection.first))
+                } newFolder: {
+                    window.promptNewFolder(in: window.targetFolder(
+                        in: explorer, selection: explorer.primarySelection ?? explorer.selection.first))
+                }
+                .paneHeaderButtons()
+            }
+        case .backForward, .minimize, .expand: EmptyView()
+        }
+    }
+
+    @ViewBuilder private func diffOutline(for entry: SmartEntry) -> some View {
+        if entry.kind == .file {
+            if let outline = window.diffOutlineController(for: entry.id, isPopup: isPopup) {
+                DiffOutlineButton(controller: outline)
+            }
+        } else if let ref = SmartEntry.RemoteDiff(entry.id) {
+            if (window.fileModes[entry.id] ?? ref.defaultMode) == .hostChanges {
+                DiffOutlineButton(controller: window.diffOutlineController(for: entry.id, isPopup: isPopup))
+            }
+        } else {
+            DiffOutlineButton(controller: window.diffOutlineController(for: entry.id, isPopup: isPopup))
+        }
+    }
+
+    @ViewBuilder private func fileModes(for entry: SmartEntry) -> some View {
+        if let ref = SmartEntry.RemoteDiff(entry.id) {
+            let mode = window.fileModes[entry.id] ?? ref.defaultMode
+            let modes = FileViewMode.hostModes(canPreview: FilePreviewCatalog.builtIn.canPreviewTextFile(URL(filePath: ref.path)), isOutside: ref.isOutside)
+            if modes.count > 1 {
+                FileModePicker(modes: modes, selection: Binding(get: { mode }, set: { window.fileModes[entry.id] = $0 }))
+            }
+        } else if entry.kind == .file, peekMode == nil {
+            let isBinary = entry.url.map {
+                FilePreviewCatalog.builtIn.isBinaryPreviewFile($0)
+                    || window.existingBuffer(for: entry)?.isUnsupportedTextEncoding == true
+            } ?? false
+            let canPreview = !isBinary && (entry.url.map { FilePreviewCatalog.builtIn.canPreviewTextFile($0) } ?? false)
+            let mode = window.fileModes[entry.id] ?? .file
+            let local = mode.isHostView ? .file : mode
+            let selection = Binding(get: { mode }, set: { window.fileModes[entry.id] = $0 == .file ? nil : $0 })
+            let modes = local.available(for: window.change(for: entry), canPreview: canPreview)
+            if let path = window.syncedPath(of: entry), let root = window.git?.root {
+                FileVersionPicker(state: window.remoteChangesState, sync: window.hostSync, path: path, root: root,
+                                  chosenHost: window.runDestinationPreference.host.hostID, modes: modes,
+                                  canPreview: canPreview, change: window.change(for: entry), selection: selection)
+            } else if modes.count > 1 {
+                FileModePicker(modes: modes, selection: selection)
+            }
+        }
+    }
+
+    @ViewBuilder private func taskControl(_ item: PaneHeaderItem, for entry: SmartEntry) -> some View {
+        let run = window.taskRuns.run(entry.id)
+        let configuredTask = window.configuredTask(for: entry.id)
+        if run != nil || configuredTask != nil {
+            TaskHeaderControls(
+                run: run,
+                runTitle: window.runDestinationPreference.title("Run Task"),
+                editTitle: "Edit Task…",
+                items: [item],
+                start: configuredTask.map { task in { window.runTask(task) } },
+                stop: { window.stopTaskRun(entry.id) },
+                rerun: { window.rerunTaskRun(entry.id) },
+                showProblems: { window.showProblems() },
+                edit: configuredTask.map { task in
+                    { window.showTasksEditor(scope: task.source, selectingLabel: task.label) }
+                }
+            )
+            .paneHeaderButtons()
         }
     }
 

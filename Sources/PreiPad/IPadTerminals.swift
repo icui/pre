@@ -539,7 +539,8 @@ extension IPadModel {
         updateHostTerminals { $0.add(record, for: $1) }
         let session = terminals.add(host: record)
         connect(session, to: hosts.terminal(record, initial: connection))
-        open(session.entry)
+        if area.isLaunchingPopup { openFromView(session.entry) }
+        else { open(session.entry) }
     }
 
     // MARK: Closing

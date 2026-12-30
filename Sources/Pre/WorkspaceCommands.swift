@@ -130,7 +130,7 @@ struct ViewCommands: Commands {
                 Divider()
                 Button(EditorCommand.expandPopup.descriptor.title) { swipeCommands?.controller?.expandPopup() }
                     .commandShortcut(.expandPopup, window?.commands ?? CommandRegistry())
-                    .disabled(swipeCommands?.isPopupPresented != true)
+                    .disabled(swipeCommands?.isPopupPresented != true || window?.area.isLaunchingPopup == true)
             }
             Divider()
             windowCommandButton(.toggleWordWrap, window)

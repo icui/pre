@@ -157,13 +157,13 @@ The location button, beside **⋯** in the toolbar, sets the host this project�
 - **Synced Copy** has **Update Synced Copy**, files not sent, **Pause Syncing** (to stop sending saves until you turn it off), and moving or removing the [synced copy](10-execution-hosts.md#the-synced-copy).
 - **Add Host…** (when no hosts are set up yet) adds a host, chooses it for this project and opens **Settings → Hosts**, where you trust its key. Otherwise **Manage Hosts…** opens **Settings → Hosts** directly.
 
-To hide or show the button, open **⋯ → Customize Toolbar** and tap **Execution Host**. The same choices are always in **Workspace (⋯) › Run On**.
+To hide or show the button, open **⋯ → Customize Toolbar…** and switch **Execution Host**. The same choices are always in **Workspace (⋯) › Run On**.
 
 ## Tasks on iPad
 
 The iPad reads the same tasks as the Mac: the project's `.pre/tasks.json` and tasks detected from its build files. Open **⋯ → Tasks** and tap a task to run it. Tasks found in build files appear under **Detected**. Workspace tasks also appear in the sidebar. Choose **Edit Workspace Tasks…** to open `.pre/tasks.json` or create it from an example. In the command palette (**⌘L**), search for **Run Task** or a task’s label.
 
-For one-tap access, turn on **⋯ → Customize Toolbar → Run Task**. Use the arrow to select a task, then tap ▶ to run it. The button changes to **Stop** during a run. Pre remembers your selection per project, including tasks run from elsewhere. With no tasks, **Configure Task** opens the workspace tasks file.
+For one-tap access, open **⋯ → Customize Toolbar…** and turn on **Run Task**. Use the arrow to select a task, then tap ▶ to run it. The button changes to **Stop** during a run. Pre remembers your selection per project, including tasks run from elsewhere. With no tasks, **Configure Task** opens the workspace tasks file.
 
 Tasks run on the project’s host, never on the iPad itself. With no host chosen, the task’s pane shows **Choose Host**. The first run of a task shows its command, the host and the folder; tap **Run on** the host to approve. The approval covers that task in this project on that host, and Pre asks again when the task changes or you pick another host.
 

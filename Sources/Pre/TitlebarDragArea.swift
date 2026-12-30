@@ -158,7 +158,7 @@ private struct FullScreenWindowButtons: View {
 
 private struct DragStrip: NSViewRepresentable {
     let clearFocus: () -> Void
-    /// The right-click menu that shows or hides title bar items.
+    /// The right-click menu.
     let menu: () -> NSMenu?
 
     func makeNSView(context: Context) -> StripView { StripView() }

@@ -4,27 +4,6 @@ import SwiftUI
 // The title bar controls both apps show. The Mac draws them flat in its own title bar; the iPad puts
 // them in the navigation bar, which supplies the glass, size and spacing.
 
-/// One checked item per title bar control: the Mac title bar's right-click menu, and the iPad's ⋯ › Customize Toolbar.
-public struct TitlebarItemToggles: View {
-    let isShown: (TitlebarItem) -> Bool
-    let toggle: (TitlebarItem) -> Void
-
-    public init(isShown: @escaping (TitlebarItem) -> Bool, toggle: @escaping (TitlebarItem) -> Void) {
-        self.isShown = isShown
-        self.toggle = toggle
-    }
-
-    public var body: some View {
-        ForEach(TitlebarItem.available, id: \.self) { item in
-            Toggle(item.title, isOn: Binding(get: { isShown(item) }, set: { _ in toggle(item) }))
-        }
-        #if os(iOS)
-        // Stays open, so several items can be changed at once.
-        .menuActionDismissBehavior(.disabled)
-        #endif
-    }
-}
-
 public extension Font {
     /// Title bar text: `macSize` points on the Mac, the navigation bar's text size on iPad.
     static func titlebarText(_ macSize: CGFloat = 12) -> Font {
@@ -561,7 +540,7 @@ private struct SplitToolbarSegmentButtonStyle: ButtonStyle {
 
 // MARK: - Actions and layout
 
-/// New Chat, New Terminal, Split Right or Split Below.
+/// New Chat, New Terminal, Split Right, Split Below or New Popup.
 public struct TitlebarActionButton: View {
     let item: TitlebarItem
     let action: () -> Void
@@ -588,6 +567,7 @@ public struct TitlebarActionButton: View {
         case .newTerminal: ("terminal", 13.5)
         case .splitRight: ("rectangle.split.2x1", 15)
         case .splitBelow: ("rectangle.split.1x2", 15)
+        case .newPopup: (SmartEntry.Kind.popupLauncher.symbolName, 15)
         default: ("questionmark", 13.5)
         }
     }

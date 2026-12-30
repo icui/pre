@@ -855,7 +855,7 @@ final class SwipeController: ObservableObject {
     }
 
     func expandPopup() {
-        guard let current = popup, current.isPresented else { return }
+        guard let current = popup, current.isPresented, current.entry.kind != .popupLauncher else { return }
         popupExpanded(current.peekMode)
         popups.removeAll()
     }

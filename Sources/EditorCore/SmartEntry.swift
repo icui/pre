@@ -5,7 +5,7 @@ public struct SmartEntry: Identifiable, Hashable, Sendable {
     public enum Kind: String, Codable, Sendable, CaseIterable {
         case home, mainFolder, referenceFolder, changes, worktrees, github
         case chat, plan, terminal, build, tasksEditor, problems, settings, help, find, history
-        case file, folder, diff, commit, recentlyClosed
+        case file, folder, diff, commit, recentlyClosed, popupLauncher
 
         /// Main, reference and opened folders all show a file explorer.
         public var showsExplorer: Bool { self == .mainFolder || self == .referenceFolder || self == .folder }
@@ -28,6 +28,8 @@ public struct SmartEntry: Identifiable, Hashable, Sendable {
         /// A chat that isn't replying has background commands running.
         case backgroundWork
     }
+
+    public static let popupLauncher = SmartEntry(id: "popup.launcher", kind: .popupLauncher, title: "New Popup")
 
     public let id: String
     public var kind: Kind

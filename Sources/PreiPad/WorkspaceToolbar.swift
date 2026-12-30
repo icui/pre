@@ -20,7 +20,11 @@ struct WorkspaceToolbarFit {
     /// Buttons that share a background.
     static let gitItems: Set<TitlebarItem> = [.branch, .changes]
     static let newItems: Set<TitlebarItem> = [.newChat, .newTerminal]
-    static let layoutItems: Set<TitlebarItem> = [.layoutMenu, .splitRight, .splitBelow]
+    static let layoutItems: Set<TitlebarItem> = [.layoutMenu, .splitRight, .splitBelow, .newPopup]
+
+    static func group(of item: TitlebarItem) -> Set<TitlebarItem>? {
+        [gitItems, newItems, layoutItems].first { $0.contains(item) }
+    }
 
     /// Fills the middle of the bar, up to 360 points.
     private(set) var commandBarWidth: CGFloat = 0
@@ -45,7 +49,8 @@ struct WorkspaceToolbarFit {
 
         let activity = model.toolbarActivity
         let priority: [TitlebarItem] = [.host, .branch, .changes, .activity, .problems, .runTask, .newChat, .newTerminal,
-                                        .layoutMenu, .splitRight, .splitBelow]
+                                        .layoutMenu, .splitRight, .splitBelow, .newPopup]
+        let shown = model.settings.headerOrder(TitlebarItem.self).filter(model.showsToolbarItem)
         for item in priority where model.showsToolbarItem(item) {
             var needed = Self.iconWidth
             switch item {
@@ -62,8 +67,11 @@ struct WorkspaceToolbarFit {
             default: break
             }
             // The space before another background; status has none.
-            if let group = [Self.gitItems, Self.newItems, Self.layoutItems].first(where: { $0.contains(item) }) {
-                if items.isDisjoint(with: group) { needed += 12 }
+            if let group = Self.group(of: item) {
+                // Buttons of a group share one only while nothing sits between them.
+                let places = shown.indices.filter { group.contains(shown[$0]) }
+                let isTogether = places.count == (places.last ?? 0) - (places.first ?? 0) + 1
+                if !isTogether || items.isDisjoint(with: group) { needed += 12 }
             } else if item != .activity, item != .problems {
                 needed += 6
             }
@@ -113,23 +121,45 @@ struct WorkspaceToolbar: ToolbarContent {
         let fit = WorkspaceToolbarFit(model)
         if !fit.items.isDisjoint(with: WorkspaceToolbarFit.gitItems), let repo = model.git {
             ToolbarItemGroup(placement: .topBarLeading) {
-                if fit.items.contains(.branch) {
-                    TitlebarBranchControl(repo: repo, isLocked: model.isCommittingRemoteChanges, showsName: fit.named.contains(.branch),
-                                          switchBranch: { model.switchBranch($0) }, newBranch: { model.newBranch() },
-                                          openChanges: { model.open(repo.changes) })
-                }
-                if fit.items.contains(.changes) {
-                    TitlebarChangesControl(count: model.toolbarChangeCount) {
-                        model.open(repo.changes(remoteCount: model.remoteChangeCount))
+                ForEach(order(fit).filter(TitlebarItem.leading.contains), id: \.self) { item in
+                    if item == .branch {
+                        TitlebarBranchControl(repo: repo, isLocked: model.isCommittingRemoteChanges, showsName: fit.named.contains(.branch),
+                                              switchBranch: { model.switchBranch($0) }, newBranch: { model.newBranch() },
+                                              openChanges: { model.open(repo.changes) })
+                    } else {
+                        TitlebarChangesControl(count: model.toolbarChangeCount) {
+                            model.open(repo.changes(remoteCount: model.remoteChangeCount))
+                        }
                     }
                 }
             }
         }
         ToolbarItem(placement: .primaryAction) { WorkspaceCommandBar(palette: model.commandPalette) }
         centering(fit)
-        status(fit)
-        actions(fit)
-        host(fit)
+        let blocks = blocks(fit)
+        ForEach(blocks) { block in
+            content(block, fit, isLast: block.id == blocks.last?.id)
+        }
+    }
+
+    private func order(_ fit: WorkspaceToolbarFit) -> [TitlebarItem] {
+        model.settings.headerOrder(TitlebarItem.self).filter(fit.items.contains)
+    }
+
+    /// Neighbors that share a background.
+    private struct Block: Identifiable {
+        var items: [TitlebarItem]
+        var id: TitlebarItem { items[0] }
+    }
+
+    private func blocks(_ fit: WorkspaceToolbarFit) -> [Block] {
+        order(fit).filter(TitlebarItem.trailing.contains).reduce(into: []) { blocks, item in
+            if let last = blocks.last?.items.last, WorkspaceToolbarFit.group(of: last)?.contains(item) == true {
+                blocks[blocks.count - 1].items.append(item)
+            } else {
+                blocks.append(Block(items: [item]))
+            }
+        }
     }
 
     /// The navigation bar pushes these items to its trailing edge and ignores a flexible spacer between them.
@@ -147,61 +177,46 @@ struct WorkspaceToolbar: ToolbarContent {
         }
     }
 
-    /// Flat, as on the Mac, so what is going on doesn't look like part of an action.
-    @ToolbarContentBuilder private func status(_ fit: WorkspaceToolbarFit) -> some ToolbarContent {
-        if fit.items.contains(.activity) {
-            ToolbarItem(placement: .primaryAction) {
-                TitlebarActivityControl(items: model.toolbarActivity, activeEntry: model.area.activeEntry,
-                                        showsTitle: fit.named.contains(.activity)) {
-                    model.open($0.entry, unhide: $0.kind != .runningTask)
-                }
+    /// Status is flat, as on the Mac, so what is going on doesn't look like part of an action. Each kind
+    /// of action has one background; the host at the end shares the ⋯ menu's, except while it shows a name.
+    @ToolbarContentBuilder private func content(_ block: Block, _ fit: WorkspaceToolbarFit, isLast: Bool) -> some ToolbarContent {
+        if block.id == .activity || block.id == .problems {
+            ToolbarItem(placement: .primaryAction) { control(block.id, fit) }
+                .sharedBackgroundVisibility(.hidden)
+        } else {
+            ToolbarItemGroup(placement: .primaryAction) {
+                ForEach(block.items, id: \.self) { control($0, fit) }
             }
-            .sharedBackgroundVisibility(.hidden)
-        }
-        if fit.items.contains(.problems) {
-            ToolbarItem(placement: .primaryAction) {
-                TitlebarProblemsControl(errors: model.problems.errorCount, warnings: model.problems.warningCount,
-                                        total: model.problems.totalCount) { model.showProblems() }
+            if !isLast || block.id != .host || fit.named.contains(.host) {
+                ToolbarSpacer(.fixed, placement: .primaryAction)
             }
-            .sharedBackgroundVisibility(.hidden)
         }
     }
 
-    /// One background for each kind of action. The last spacer keeps the host and ⋯ menu apart.
-    @ToolbarContentBuilder private func actions(_ fit: WorkspaceToolbarFit) -> some ToolbarContent {
-        if fit.items.contains(.runTask) {
-            ToolbarItem(placement: .primaryAction) {
-                TitlebarRunTaskControl(tasks: model.tasksCatalog.workspaceAndDetected, selected: model.toolbarTask,
-                                       running: model.taskRuns.running,
-                                       runTitle: { model.taskPlace?.title("Run \($0.label)") ?? "Run \($0.label)" },
-                                       run: { model.runTask($0) }, stop: { model.stopTask($0.id) },
-                                       select: { model.selectedTaskLabel = $0.label }, configure: { model.editWorkspaceTasks() })
+    @ViewBuilder private func control(_ item: TitlebarItem, _ fit: WorkspaceToolbarFit) -> some View {
+        switch item {
+        case .activity:
+            TitlebarActivityControl(items: model.toolbarActivity, activeEntry: model.area.activeEntry,
+                                    showsTitle: fit.named.contains(.activity)) {
+                model.open($0.entry, unhide: $0.kind != .runningTask)
             }
-            ToolbarSpacer(.fixed, placement: .primaryAction)
-        }
-        if !fit.items.isDisjoint(with: WorkspaceToolbarFit.newItems) {
-            ToolbarItemGroup(placement: .primaryAction) {
-                if fit.items.contains(.newChat) { TitlebarActionButton(.newChat) { model.newChat() } }
-                if fit.items.contains(.newTerminal) { TitlebarActionButton(.newTerminal) { model.open(.terminalLauncher) } }
-            }
-            ToolbarSpacer(.fixed, placement: .primaryAction)
-        }
-        if !fit.items.isDisjoint(with: WorkspaceToolbarFit.layoutItems) {
-            ToolbarItemGroup(placement: .primaryAction) {
-                if fit.items.contains(.layoutMenu) { TitlebarLayoutMenuControl(layout: model.area.layout, actions: model.layoutActions) }
-                if fit.items.contains(.splitRight) { TitlebarActionButton(.splitRight) { model.perform(.splitRight) } }
-                if fit.items.contains(.splitBelow) { TitlebarActionButton(.splitBelow) { model.perform(.splitBelow) } }
-            }
-            ToolbarSpacer(.fixed, placement: .primaryAction)
-        }
-    }
-
-    /// Shares the ⋯ menu's background, except while it reads Choose Host.
-    @ToolbarContentBuilder private func host(_ fit: WorkspaceToolbarFit) -> some ToolbarContent {
-        if fit.items.contains(.host) {
-            let showsName = fit.named.contains(.host)
-            ToolbarItem(placement: .primaryAction) { RunLocationButton(showsName: showsName) }
-            if showsName { ToolbarSpacer(.fixed, placement: .primaryAction) }
+        case .problems:
+            TitlebarProblemsControl(errors: model.problems.errorCount, warnings: model.problems.warningCount,
+                                    total: model.problems.totalCount) { model.showProblems() }
+        case .runTask:
+            TitlebarRunTaskControl(tasks: model.tasksCatalog.workspaceAndDetected, selected: model.toolbarTask,
+                                   running: model.taskRuns.running,
+                                   runTitle: { model.taskPlace?.title("Run \($0.label)") ?? "Run \($0.label)" },
+                                   run: { model.runTask($0) }, stop: { model.stopTask($0.id) },
+                                   select: { model.selectedTaskLabel = $0.label }, configure: { model.editWorkspaceTasks() })
+        case .newChat: TitlebarActionButton(.newChat) { model.newChat() }
+        case .newTerminal: TitlebarActionButton(.newTerminal) { model.open(.terminalLauncher) }
+        case .layoutMenu: TitlebarLayoutMenuControl(layout: model.area.layout, actions: model.layoutActions)
+        case .splitRight: TitlebarActionButton(.splitRight) { model.perform(.splitRight) }
+        case .splitBelow: TitlebarActionButton(.splitBelow) { model.perform(.splitBelow) }
+        case .newPopup: TitlebarActionButton(.newPopup) { model.newPopup() }
+        case .host: RunLocationButton(showsName: fit.named.contains(.host))
+        case .sidebarToggle, .branch, .changes, .pullRequest: EmptyView()
         }
     }
 }
@@ -212,7 +227,7 @@ struct WorkspaceToolbarOverflow: View {
 
     var body: some View {
         let fit = WorkspaceToolbarFit(model)
-        let hidden = [TitlebarItem.layoutMenu, .splitRight, .splitBelow].filter {
+        let hidden = [TitlebarItem.layoutMenu, .splitRight, .splitBelow, .newPopup].filter {
             model.workspace != nil && model.showsToolbarItem($0) && !fit.items.contains($0)
         }
         if !hidden.isEmpty {
@@ -227,6 +242,9 @@ struct WorkspaceToolbarOverflow: View {
                 }
                 if hidden.contains(.splitBelow) {
                     Button("Split Below", systemImage: "rectangle.split.1x2") { model.perform(.splitBelow) }
+                }
+                if hidden.contains(.newPopup) {
+                    Button(TitlebarItem.newPopup.title, systemImage: SmartEntry.Kind.popupLauncher.symbolName) { model.newPopup() }
                 }
             }
         }
