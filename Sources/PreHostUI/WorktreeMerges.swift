@@ -181,14 +181,18 @@ extension HostSync {
             try await updateReturnedBranch(status.id, expected: here, from: local, root: root, host: host)
         } else if here.hold == .nameTaken {
             guard let local = try await git.branches.tip(branch.name, root) else { return false }
-            // The local tip must be in the worktree's history. It needn't be in the merge destination yet.
-            guard try await git.branches.contains(local, commit, root) else {
-                throw refused("Pre can’t verify that the worktree on \(host.name) (\(commit.value.prefix(9))) includes the local tip of \(branch.name) (\(local.value.prefix(9))). Rename the local branch to keep its commits, then try merging again.")
+            if try await git.branches.contains(local, commit, root) {
+                guard await ask(.reconnectBranch, host: host, title: "Reconnect “\(branch.name)” on This Device?",
+                                message: "The worktree on \(host.name) includes every commit on the local branch. Pre can add the newer commits and keep this branch in sync with the worktree.",
+                                button: "Reconnect and Continue") else { throw CancellationError() }
+                try await updateReturnedBranch(status.id, expected: here, from: local, root: root, host: host)
+            } else {
+                let backup = try await localCopyName(branch.name, root)
+                guard await ask(.reconnectBranch, host: host, title: "Keep a Copy of “\(branch.name)” Before Reconnecting?",
+                                message: "Pre couldn’t verify that the worktree on \(host.name) (\(commit.value.prefix(9))) includes the local tip (\(local.value.prefix(9))). Pre will save the local commits on “\(backup)”, then point “\(branch.name)” at the worktree. Only the worktree will merge into \(branch.baseBranch). The copy stays even if you cancel the merge.",
+                                button: "Keep Copy and Reconnect") else { throw CancellationError() }
+                try await updateReturnedBranch(status.id, expected: here, from: local, backup: backup, root: root, host: host)
             }
-            guard await ask(.reconnectBranch, host: host, title: "Reconnect “\(branch.name)” on This Device?",
-                            message: "The worktree on \(host.name) includes every commit on the local branch. Pre can add the newer commits and keep this branch in sync with the worktree.",
-                            button: "Reconnect and Continue") else { throw CancellationError() }
-            try await updateReturnedBranch(status.id, expected: here, from: local, root: root, host: host)
         } else if let hold = here.hold {
             throw refused(hold.explanation(branch: branch.name, host: host.name))
         }
@@ -198,6 +202,14 @@ extension HostSync {
         }
         guard tip == commit else { throw refused(ReturnedBranch.Hold.changedHere.explanation(branch: branch.name, host: host.name)) }
         return true
+    }
+
+    private func localCopyName(_ name: String, _ root: URL) async throws -> String {
+        for number in 1...99 {
+            let candidate = name + "-local" + (number == 1 ? "" : "-\(number)")
+            if try await git.branches.tip(candidate, root) == nil { return candidate }
+        }
+        throw refused("There’s no free branch name for a copy of \(name). Rename the local branch first.")
     }
 
     /// Edits here that the merge would write over stop it before anything changes.

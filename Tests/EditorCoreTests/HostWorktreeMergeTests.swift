@@ -237,20 +237,32 @@ extension HostSyncTests {
         #expect(s.sync.returned(m.id, root: s.repo, host: s.host.id)?.left?.value == second)
     }
 
-    @Test func unrelatedLocalBranchCannotReconnect() async throws {
+    @Test func reconnectKeepsUnrelatedLocalCommits() async throws {
         let m = try await Merging(try await Setup(files: ["a.txt": "a\n"]))
         defer { m.end() }
-        // The local tip is on main but isn't part of the worktree's history.
-        try await m.commit("mine\n", "mine.txt", here: true)
-        let mine = try await m.tip()
+        let main = try await m.tip()
+        let mine = try await m.s.git("commit-tree", "-p", main, "-m", "Mine", "HEAD^{tree}")
         try await m.s.git("branch", m.branch, mine)
+        try await m.s.git("branch", m.branch + "-local", main)
         try await m.commit("theirs\n", "theirs.txt")
-        let refusal = await m.merge()
-        #expect(refusal?.contains(mine.prefix(9)) == true)
-        #expect(m.kinds.isEmpty)
+        let theirs = try await m.tip(host: true)
+        m.answer = { _ in .declined }
+        #expect(await m.merge() == nil)
+        #expect(m.kinds == [.reconnectBranch])
+        #expect(m.asked.first?.message.contains(mine.prefix(9)) == true)
+        #expect(m.asked.first?.message.contains(m.branch + "-local-2") == true)
         #expect(try await m.tip(m.branch) == mine)
-        #expect(try await m.tip() == mine)
+        #expect(try await m.tip() == main)
         #expect(m.s.sync.returned(m.id, root: m.s.repo, host: m.s.host.id)?.hold == .nameTaken)
+
+        m.answer = { _ in .accepted }
+        #expect(await m.merge() == nil)
+        #expect(m.kinds == [.reconnectBranch, .merge])
+        #expect(try await m.tip(m.branch + "-local") == main)
+        #expect(try await m.tip(m.branch + "-local-2") == mine)
+        #expect(try await m.tip(m.branch) == theirs)
+        #expect(await m.isMerged(theirs))
+        #expect(await !m.isMerged(mine))
     }
 
     @Test func localBranchesAreNeverLost() async throws {

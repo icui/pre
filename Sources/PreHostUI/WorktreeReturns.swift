@@ -121,14 +121,21 @@ extension HostSync {
     }
 
     /// Apply only the branch update the person confirmed, against the same local and host tips.
-    func updateReturnedBranch(_ worktree: String, expected: ReturnedBranch, from local: CommitID,
+    func updateReturnedBranch(_ worktree: String, expected: ReturnedBranch, from local: CommitID, backup: String? = nil,
                               root: URL, host: ExecutionHostProfile) async throws {
         let project = try HostProjectIDs.identity(for: root, in: projectsURL)
         var problem: (any Error)?
         await returnInTurn(project, host.id) { [self] in
             guard var here = record(project, host.id).branches?[worktree], here == expected, let commit = here.commit else { return }
             do {
-                if here.hold == .nameTaken {
+                if here.hold == .nameTaken, let backup {
+                    // Preserve the exact tip the person saw before replacing it. Never overwrite another copy.
+                    guard try await git.branches.tip(here.name, root) == local,
+                          try await git.branches.move(backup, local, nil, root) == nil else {
+                        throw GitSnapshot.Failure.refused("The local branches changed. Try merging again.")
+                    }
+                    try await git.branches.replace(here.name, local, commit, root)
+                } else if here.hold == .nameTaken {
                     // Reconnecting can only fast-forward. Never claim the branch if the move fails.
                     if let hold = try await git.branches.move(here.name, commit, local, root) {
                         throw GitSnapshot.Failure.refused(hold.explanation(branch: here.name, host: host.name))
