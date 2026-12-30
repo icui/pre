@@ -177,7 +177,7 @@ echo "     $(value 's["question"]')"
 tell "answer no"
 until_ "cancelling keeps it" "s.get('question') is None and len(s['worktrees']) == 1"
 
-# 5. Delete it with secrets, caches and .pre there, then make another in the same folder.
+# 5. Delete it with ignored files, caches and .pre there, then make another in the same folder.
 on "cd '$TREE' && mkdir -p cache .venv/lib .pre && echo built > cache/out.o && echo KEY=1 > .env && echo pem > .venv/lib/cacert.pem && echo x > .pre/state && echo left > untracked.txt"
 tell "choose $A"
 until_ "it is chosen" "s.get('place') == 'probe · $A'"
@@ -189,7 +189,7 @@ echo "     $(value 's["question"]')"
 tell "answer yes"
 until_ "it is gone and runs go to the synced copy" "not s['worktrees'] and s['hasIdle'] and s.get('place') == 'probe' and 'was deleted' in (s.get('notice') or '')"
 tell "dismiss"
-check "ignored files stayed, and its work and secrets went" "cd '$TREE' && test -f cache/out.o && test -f .venv/lib/cacert.pem && ! test -e .env && ! test -e .pre && ! test -e untracked.txt && ! grep -q host-work README.md"
+check "ignored files stayed, and its work and .pre went" "cd '$TREE' && test -f cache/out.o && test -f .venv/lib/cacert.pem && test -f .env && ! test -e .pre && ! test -e untracked.txt && ! grep -q host-work README.md"
 check "its branch is gone" "! git -C ~/pre-ipad-probe show-ref --verify -q 'refs/heads/$A'"
 # The next branch no longer ignores cache/.
 printf '.env\n.venv/\n' > "$SAMPLE/.gitignore"; SGIT commit -qm "stop ignoring cache" .gitignore
@@ -347,19 +347,17 @@ settled "the commit came here"
     && [ "$(shasum < "$SAMPLE/image.bin")" = "$(on 'cat ~/pre-ipad-probe/image.bin' | shasum)" ] && echo "PASS with the hook's change and the binary file" || { echo "FAIL its contents"; exit 1; }
 
 BEFORE="$(here)"
-printf '#!/bin/sh\ngit add -A\n' | hook
-on "cd ~/pre-ipad-probe && echo more >> README.md && echo KEY=1 > secrets.pem"
+printf '#!/bin/sh\necho made > made.txt; git add -A\n' | hook
+on "echo more >> ~/pre-ipad-probe/README.md"
 tell "sync"
-until_ "a likely secret is listed" "s['remote'] == ['README.md', 'secrets.pem']"
+until_ "another edit is listed" "s['remote'] == ['README.md']"
 tell "commit_on_host second"
-until_ "it is named before committing" "'secrets.pem' in (s.get('question') or '')"
-shot synced-secrets; tell "answer yes"
-until_ "a hook that adds it anyway stops the return" "s.get('hostCommitAdded') == ['secrets.pem'] and not s['isCommitting']"
+until_ "a file the hook added stops the return" "s.get('hostCommitAdded') == ['made.txt'] and not s['isCommitting']"
 [ "$(here)" = "$BEFORE" ] && clean && ! SGIT cat-file -e "$(there)" 2>/dev/null && echo "PASS nothing of it came here" || { echo "FAIL the commit came"; exit 1; }
 sleep 1; shot synced-added
 tell "undo_host_commit"
-until_ "undoing brings the message and changes back" "s.get('hostCommit') is None and s['commitMessage'] == 'second' and s['remote'] == ['README.md', 'secrets.pem']"
-on "rm ~/pre-ipad-probe/secrets.pem"
+until_ "undoing brings the message and changes back" "s.get('hostCommit') is None and s['commitMessage'] == 'second' and s['remote'] == ['README.md', 'made.txt']"
+on "rm ~/pre-ipad-probe/made.txt"
 
 # An ignored file here is in the way, then moved.
 printf '#!/bin/sh\nexit 0\n' | hook
