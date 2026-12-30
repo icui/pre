@@ -522,12 +522,6 @@ extension IPadModel: RemoteChatCoordinator {
         }
     }
 
-    /// Retrieve Changes for the host a chat runs on.
-    func retrieveChanges(of session: ChatSession) {
-        guard let root = workspace?.root, let hostSync, let host = chatHost(session) else { return }
-        Task { await hostSync.retrieve(root, from: host) }
-    }
-
     // MARK: Links
 
     /// Opens a file a reply linked: the one here, or the host's version when it may differ.

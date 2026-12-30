@@ -1,6 +1,13 @@
 import EditorCore
 import SwiftUI
 
+@MainActor
+public func chatChangesButton(for place: ChatPlace, action: @escaping () -> Void) -> some View {
+    Button("Show in Changes", action: action)
+        .controlSize(.small)
+        .help("Review and commit changes in \(place.title)")
+}
+
 @MainActor @ViewBuilder
 public func chatTranscript<Plain: View, Reply: View, Images: View, Attachments: View, After: View>(
     _ session: ChatSession, expanded: Binding<Set<UUID>>,

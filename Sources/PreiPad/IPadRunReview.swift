@@ -40,10 +40,11 @@ struct IPadRunReviewCard: View {
                     .font(.caption).foregroundStyle(.paneSecondary)
             }
             HStack(spacing: 8) {
-                if session.place?.worktree != nil {
-                    if let repo = model.git { Button("Show in Changes") { model.openLink(repo.changes(remoteCount: model.remoteChangeCount), from: session.id) } }
-                } else if model.chatHost(session) != nil {
-                    Button("Retrieve Changes…") { model.retrieveChanges(of: session) }
+                if let repo = model.git, let place = session.place, place.worktree != nil || model.chatHost(session) != nil {
+                    chatChangesButton(for: place) {
+                        model.remoteChanges.prepareForChat(place)
+                        model.openLink(repo.changes(remoteCount: model.remoteChangeCount), from: session.id)
+                    }
                 }
                 if !review.isReviewed {
                     Button("Mark as Reviewed") { model.markReviewed(review.id, in: session.id) }

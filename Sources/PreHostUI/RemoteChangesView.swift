@@ -224,6 +224,12 @@ public final class RemoteChangesState: ObservableObject {
         let project: Identity<Workspace>
     }
 
+    public func prepareForChat(_ place: ChatPlace) {
+        UserDefaults.standard.set(ChangesListKind.working.rawValue, forKey: ChangesLayoutKeys.list)
+        // Worktrees have their own sections, independent of the synced copy picker.
+        if place.worktree == nil { pickedHost = place.host.hostID }
+    }
+
     /// Host manually picked in the Remote Changes header, shared so background prefetch respects it.
     @Published var pickedHost: UUID?
     @Published private(set) var contentRevision = 0

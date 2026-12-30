@@ -2207,18 +2207,14 @@ private struct RunReviewCard: View {
                     .disabled(review.agentReview?.status == .running || previous.agentReview?.status == .running)
                     .help("Merge the previous run’s changes into this card, so both runs are reviewed, reverted and committed together")
                 }
-                if let worktree, let hostName, let repo = window.git {
-                    Button("Show in Changes") { window.openLink(repo.changes(remoteCount: window.remoteChangeCount)) }
-                        .controlSize(.small)
+                if let place = window.chats.session(chatID)?.place, place.host.hostID != nil {
+                    if let repo = window.git {
+                        chatChangesButton(for: place) {
+                            window.remoteChangesState.prepareForChat(place)
+                            window.openLink(repo.changes(remoteCount: window.remoteChangeCount))
+                        }
                         .fixedSize()
-                        .help("Review and commit this worktree’s changes under \(worktree.branch) · \(hostName) in Changes")
-                } else if let hostName, worktree == nil {
-                    Button("Retrieve Changes…") {
-                        if let session = window.chats.session(chatID) { window.retrieveHostChanges(of: session) }
                     }
-                    .controlSize(.small)
-                    .fixedSize()
-                    .help("Choose changes in the synced copy on \(hostName) to bring to this Mac")
                 } else if !open.isEmpty {
                     Button("Revert Run…") {
                         startRevert(Set(open.map(\.path)))

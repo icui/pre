@@ -271,13 +271,6 @@ extension WorkspaceWindowModel: RemoteChatCoordinator {
         await chatTurnEnded(id, provider: provider, account: account, startedAt: startedAt)
     }
 
-    /// Retrieve Changes for the host a chat runs on.
-    func retrieveHostChanges(of session: ChatSession) {
-        guard let root = syncedRoot,
-              let host = ExecutionHostsModel.shared.list.hosts.first(where: { $0.id == session.place?.host.hostID }) else { return NSSound.beep() }
-        Task { await hostSync.retrieve(root, from: host) }
-    }
-
     // MARK: Following
 
     private func attachHostChat(_ session: ChatSession, provider: AgentProvider, initial: HostConnection? = nil) -> RemoteChat? {
