@@ -198,13 +198,13 @@ The single **Commit** box at the top of **Working Changes** handles both local a
 
 - **Only local changes**: commits locally as usual. If Pre is still checking the host or can’t reach it, confirm that you want to commit local changes only.
 - **Only remote changes** (local working tree clean, not amending): enter a message, or use the suggested one, and choose **Commit** (**⌘Return**) or **Commit & Push**. Pre [commits every file listed on the host](#commit-on-the-host) and brings the commit to the branch checked out here.
-- **Both local and remote changes**: **Commit** targets your local changes and asks you to confirm before committing local changes only, or lets you open **Retrieve Changes…** to combine them first.
+- **Both local and remote changes**: enter a message, then choose **Commit Local Changes** (**⌘Return**) or **Commit Host Changes**. Each button shows the files it includes. The first commits here, with your staging as usual. The second [commits on the host](#with-uncommitted-changes-on-this-device). The menu beside them has **& Push** for each. A suggested message describes the local changes, so type one for a host commit.
 
 If a remote file changed on the host after you looked at it, Pre commits nothing and refreshes the list. The list refreshes after a sync, a chat reply, a task, or a command in a Pre terminal on that host. Use the refresh button in the section header after a background job, a save in an editor that is still open in the terminal, or edits made outside Pre.
 
 ### Commit on the host
 
-When only the host has changes, **Commit** commits them in the synced copy, then moves your branch here to the new commit. This works the same on Mac and iPad, for files of any type and size.
+**Commit** (**Commit Host Changes** when you also have local changes) commits the host's changes in the synced copy, then moves your branch here to the new commit. This works the same on Mac and iPad, for files of any type and size.
 
 - The commit has your Git name and email, and **Sign Off** and **Skip Hooks** apply. The hooks set up on the host run, also when you commit from iPad. If only this device has hooks, Pre says so before committing. **Cancel Commit** stops a hook that takes too long.
 - If a file looks like it holds a secret or private key, Pre names it and asks whether to leave it out. A file left out keeps its edits and what was staged of it.
@@ -213,9 +213,22 @@ When only the host has changes, **Commit** commits them in the synced copy, then
 
 If the connection drops, the commit comes here when the host connects again. Until it's here, **Remote** shows it, syncing waits, and nothing on this device changes. If it can't come here, Pre says why:
 
-- **Another branch, uncommitted changes, a file in the way or a signing problem**: fix it, then choose **Try Again**.
+- **Another branch, staged changes, a file in the way or a signing problem**: fix it, then choose **Try Again**.
 - **You committed here in the meantime**: choose **Undo Commit**, which keeps the files on the host. After the next sync, commit again.
 - **A hook added files you didn't choose**: Pre names them and leaves the commit on the host. Choose **Undo Commit**, check the files, then commit again.
+
+#### With uncommitted changes on this device
+
+**Commit Host Changes** decides for each file, starting from the version last synced:
+
+- **Edited only here**: left out. It stays uncommitted here and on the host. Hooks that check the whole folder still see it.
+- **Edited on the host after your edit synced**: committed with both edits. The file is marked **Includes your edits** under **Remote**.
+- **Your synced edit undone on the host**: undone here too. For example, a new file renamed there gets its new name here.
+- **Edited here again since the sync**: the commit has the host's version, and your newer edit is merged into the file here and stays uncommitted. If both changed the same lines, or it isn't a text file of up to 1 MB, Pre stops and names the file.
+
+Pre checks for such conflicts before committing. Settle one with [**Apply Locally**](#apply-locally-and-move-to-a-host) or **Retrieve Changes…**, then commit again. If you edit a file while the commit is being made and it conflicts, the commit waits on the host and your files and branch stay as they are. Change the file here and choose **Try Again**, or choose **Undo Commit**.
+
+Commit or unstage staged changes first, so a host commit can't lose what you staged. Save unsaved edits to files in the commit too.
 
 Switching branches, **Pull**, **Undo Commit** in the commit box and other actions that move the branch are unavailable while Pre commits. Files that use Git LFS or another Git filter can't be committed on the host.
 

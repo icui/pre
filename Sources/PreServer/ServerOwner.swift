@@ -384,8 +384,8 @@ public final class ServerOwner {
                 try await self.store.settleHookAdditions(id, commit: commit, undoing: undoing, in: workspace)
                 return .ok
             }
-        case .checkSyncedCommit(let revision):
-            return .syncedCommitCheck(try await store.checkSyncedCommit(revision, environment: await resolvedHostEnvironment(), in: workspace))
+        case .checkSyncedCommit(let revision, let paths):
+            return .syncedCommitCheck(try await store.checkSyncedCommit(revision, paths: paths, environment: await resolvedHostEnvironment(), in: workspace))
         case .commitSyncedFolder(let revision, let leavingOut, let message, let author, let signingOff, let skippingHooks):
             guard let folder = store.syncedWorktree(workspace) else { throw ServerFailure.notPrepared }
             let id = folder.value.uuidString.lowercased(), run = AccountCommit()

@@ -4,8 +4,8 @@ import PreCore
 /// Committing in the synced folder. Its HEAD is the client's commit, detached, and the new commit goes on
 /// top. The client then takes that commit, so until it has, the folder waits as it is.
 extension ManagedWorktrees {
-    /// The synced folder when it can be committed in: it last got a version without uncommitted changes from the
-    /// client, is still on the client's commit, and has exactly the files of `revision`.
+    /// The synced folder when it can be committed in: the client had nothing staged at the last sync, and the folder is
+    /// still on the client's commit and has exactly the files of `revision`.
     private func committable(_ revision: CommitID) async throws -> (record: RunWorktree, head: CommitID, index: String, lease: WorktreeLease) {
         guard let record = syncedFolder else { throw ManagedWorktreeError.refused("The synced copy is no longer there.") }
         guard let lease = WorktreeLease.take(on: record.state) else { throw ManagedWorktreeError.inUse(record.id) }
@@ -24,10 +24,9 @@ extension ManagedWorktrees {
         guard state.head == head, state.ref == nil else {
             throw ManagedWorktreeError.refused("The commit checked out in the synced copy changed.")
         }
-        for version in [record.baseline.index, record.baseline.snapshot] {
-            guard try await GitBaselines.changedPaths(from: head.value, to: version.value, in: record.path, git: git).isEmpty else {
-                throw ManagedWorktreeError.refused("The synced copy includes uncommitted changes from your device, or files changed on both sides. Use Retrieve Changes…")
-            }
+        // The commit replaces what the client has staged.
+        guard try await GitBaselines.changedPaths(from: head.value, to: record.baseline.index.value, in: record.path, git: git).isEmpty else {
+            throw ManagedWorktreeError.refused("There are staged changes on your device. Commit or unstage them first.")
         }
         guard state.working == revision.value else {
             throw ManagedWorktreeError.refused("Files in the synced copy changed since you looked. Check them, then commit again.")
@@ -35,19 +34,38 @@ extension ManagedWorktrees {
         return (record, head, state.index, lease)
     }
 
-    public func checkSyncedCommit(_ revision: CommitID, environment: [String: String]) async throws -> SyncedCommitCheck {
+    /// What the host changed itself since the last sync, compared with the client's commit. The other files that differ
+    /// from that commit only have the client's edits.
+    private func ownChanges(in record: RunWorktree, on head: CommitID, _ revision: CommitID) async throws -> (own: [GitBaselines.FilePair], clientOnly: [GitBaselines.FilePair]) {
+        let paths = Set(try await GitBaselines.changedPaths(from: record.baseline.snapshot.value, to: revision.value, in: record.path, git: git))
+        let all = try await GitBaselines.filePairs(from: head.value, to: revision.value, in: record.path, git: git)
+        return (all.filter { paths.contains($0.path) }, all.filter { !paths.contains($0.path) })
+    }
+
+    /// `paths` are the client's uncommitted and unsaved files, when the list it has is cut off.
+    public func checkSyncedCommit(_ revision: CommitID, paths: Set<String>?, environment: [String: String]) async throws -> SyncedCommitCheck {
         let (record, head, _, lease) = try await committable(revision)
         defer { withExtendedLifetime(lease) {} }
-        let pairs = try await GitBaselines.filePairs(from: head.value, to: revision.value, in: record.path, git: git).filter { $0.modes[1] != "000000" }
+        let pairs = try await ownChanges(in: record, on: head, revision).own.filter { $0.modes[1] != "000000" }
         let folders: Set<String> = [".ssh", ".aws", ".gnupg"]
         var secrets = Set(pairs.map(\.path).filter { path in
             WorktreeChanges.looksSecret(path) || path.lowercased().split(separator: "/").contains { folders.contains(String($0)) }
         })
         secrets.formUnion(try await GitBaselines.privateKeys(in: pairs.filter(\.regular), at: record.path, git: git))
-        return SyncedCommitCheck(secrets: secrets.sorted(), hasHooks: await AccountCommit.hasHooks(at: record.path, environment: environment))
+        var overlaps: [HostChangeList.Entry] = []
+        if let paths {
+            let base = record.baseline.snapshot.value
+            let edited = Set(try await GitBaselines.changedPaths(from: head.value, to: base, in: record.path, git: git))
+            for pair in try await GitBaselines.filePairs(from: base, to: revision.value, in: record.path, git: git) where paths.contains(pair.path) || edited.contains(pair.path) {
+                var entry = HostChangeList.Entry(path: pair.path, before: "\(pair.modes[0]) \(pair.hashes[0])", after: "\(pair.modes[1]) \(pair.hashes[1])")
+                entry.includesClientEdits = edited.contains(pair.path)
+                overlaps.append(entry)
+            }
+        }
+        return SyncedCommitCheck(secrets: secrets.sorted(), hasHooks: await AccountCommit.hasHooks(at: record.path, environment: environment), overlaps: overlaps)
     }
 
-    /// Commit the files as `revision` has them, except `leavingOut`, with the hooks active there and without signing.
+    /// Commit the files the host changed as `revision` has them, except `leavingOut`, with the hooks active there and without signing.
     public func commitSyncedFolder(_ revision: CommitID, leavingOut: Set<String>, message: String, author: GitIdentity, signingOff: Bool,
                                    skippingHooks: Bool, environment: [String: String], run: AccountCommit) async throws -> HostCommitResult {
         let (record, head, index, lease) = try await committable(revision)
@@ -55,8 +73,8 @@ extension ManagedWorktrees {
         guard !author.name.isEmpty, !author.email.isEmpty, !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw ManagedWorktreeError.refused("A commit needs a message, a name and an email address.")
         }
-        let all = try await GitBaselines.filePairs(from: head.value, to: revision.value, in: record.path, git: git)
-        let chosen = all.filter { !leavingOut.contains($0.path) }
+        let (own, clientOnly) = try await ownChanges(in: record, on: head, revision)
+        let chosen = own.filter { !leavingOut.contains($0.path) }, excluded = own.filter { leavingOut.contains($0.path) } + clientOnly
         guard !chosen.isEmpty else { throw ManagedWorktreeError.refused("There’s nothing to commit.") }
         if let nested = chosen.first(where: { $0.modes[1] == "160000" })?.path {
             throw ManagedWorktreeError.refused("\(nested) is a Git repository of its own, which can’t be synced. Move it out of the synced copy or ignore it, then commit again.")
@@ -64,20 +82,33 @@ extension ManagedWorktrees {
         if let (path, filter) = try await filtered(chosen.map(\.path), in: record) {
             throw ManagedWorktreeError.refused("\(path) uses a Git filter (\(filter)) that Pre doesn’t run on hosts, so it can’t be committed there.")
         }
-        let left = all.filter { leavingOut.contains($0.path) }.map { "\($0.modes[0]) \($0.hashes[0])\t\($0.path)" }
+        let left = excluded.map { "\($0.modes[0]) \($0.hashes[0])\t\($0.path)" }
         let tree = left.isEmpty ? revision.value : try await GitBaselines.overlay(left, on: revision, in: record.path, git: git)
+        // Synced edits the host changed. Where it went back to `head`'s version, such as a new file it renamed, the commit can't show that.
+        let committed = Set(chosen.map(\.path)), restored = try await restored(in: record, on: head, revision).subtracting(leavingOut)
+        let edits = try await GitBaselines.filePairs(from: head.value, to: record.baseline.snapshot.value, in: record.path, git: git)
+            .filter { committed.contains($0.path) || restored.contains($0.path) }
         let result = try await GitBaselines.commit(tree: tree, on: head, in: record.path, message: message, author: author, signingOff: signingOff,
                                                    skippingHooks: skippingHooks, environment: environment, run: run, git: git)
         if let commit = result.commit {
-            try update(record.id) { $0.sync?.commit = SyncedCommit(commit: commit, parent: head, additions: result.additions) }
+            // A file that a hook took out of the commit is still only changed there.
+            let taken = (try? await GitBaselines.changedPaths(from: head.value, to: commit.value, in: record.path, git: git)).map(Set.init) ?? committed
+            let bases = edits.filter { taken.contains($0.path) || restored.contains($0.path) }.map { ($0.path, "\($0.modes[1]) \($0.hashes[1])") }
+            try update(record.id) { $0.sync?.commit = SyncedCommit(commit: commit, parent: head, additions: result.additions, bases: Dictionary(uniqueKeysWithValues: bases)) }
             // What was staged of the files left out stays staged, unless a hook committed them. The commit is made, so this can't fail it.
-            let kept = leavingOut.subtracting(result.additions?.files ?? [])
+            let kept = Set(excluded.map(\.path)).subtracting(result.additions?.files ?? [])
             if !kept.isEmpty, let staged = try? await GitBaselines.filePairs(from: head.value, to: index, in: record.path, git: git) {
                 let versions = staged.filter { kept.contains($0.path) }.map { ($0.path, $0.modes[1], $0.hashes[1]) }
                 try? await GitBaselines.retryingLock { [git] in try await GitBaselines.stage(versions, in: record.path, git: git) }
             }
         }
         return result
+    }
+
+    /// Files the host changed since the last sync that are now as `head` has them, so the client's edits to them are gone there.
+    private func restored(in record: RunWorktree, on head: CommitID, _ revision: CommitID) async throws -> Set<String> {
+        let changed = Set(try await GitBaselines.changedPaths(from: record.baseline.snapshot.value, to: revision.value, in: record.path, git: git))
+        return changed.subtracting(try await GitBaselines.changedPaths(from: head.value, to: revision.value, in: record.path, git: git))
     }
 
     /// The first of `paths` that attributes give a filter, such as LFS. Without it, Git would commit other contents.
@@ -118,10 +149,16 @@ extension ManagedWorktrees {
         return try await git.text(["log", "--format=%T %P", "\(made.parent)..\(head)"], in: checkout).split(separator: "\n").contains { $0 == own }
     }
 
-    /// What both sides have once the client took `made`.
+    /// What both sides have once the client took `made`: its version of the files in it and in `bases`, and the last agreed one of the others.
     public func synced(_ made: SyncedCommit, in record: RunWorktree) async throws -> GitBaseline {
         let tree = try await git.text(["rev-parse", made.commit.value + "^{tree}"], in: checkout)
-        return try await GitBaselines.commit(index: tree, working: tree, head: made.commit, branch: record.baseline.branch, in: checkout, git: git)
+        let committed = try await GitBaselines.filePairs(from: made.parent.value, to: made.commit.value, in: checkout, git: git)
+        let paths = Set(committed.map(\.path))
+        let restored = try await GitBaselines.filePairs(from: made.commit.value, to: record.baseline.snapshot.value, in: checkout, git: git)
+            .filter { made.bases[$0.path] != nil && !paths.contains($0.path) }
+        let versions = committed.map { "\($0.modes[1]) \($0.hashes[1])\t\($0.path)" } + restored.map { "\($0.modes[0]) \($0.hashes[0])\t\($0.path)" }
+        let working = try await GitBaselines.overlay(versions, on: record.baseline.snapshot, in: checkout, git: git)
+        return try await GitBaselines.commit(index: tree, working: working, head: made.commit, branch: record.baseline.branch, in: checkout, git: git)
     }
 }
 

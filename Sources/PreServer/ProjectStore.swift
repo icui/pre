@@ -368,8 +368,8 @@ final class ProjectStore {
         try await mapped { try await manager(workspace).settleHookAdditions(id, commit: commit, undoing: undoing) }
     }
 
-    func checkSyncedCommit(_ revision: CommitID, environment: [String: String], in workspace: Identity<Workspace>) async throws -> SyncedCommitCheck {
-        try await mapped { try await manager(workspace).checkSyncedCommit(revision, environment: environment) }
+    func checkSyncedCommit(_ revision: CommitID, paths: Set<String>?, environment: [String: String], in workspace: Identity<Workspace>) async throws -> SyncedCommitCheck {
+        try await mapped { try await manager(workspace).checkSyncedCommit(revision, paths: paths, environment: environment) }
     }
 
     func commitSyncedFolder(_ revision: CommitID, leavingOut: Set<String>, message: String, author: GitIdentity, signingOff: Bool, skippingHooks: Bool,

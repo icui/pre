@@ -17,14 +17,15 @@ extension HostSync {
         record(root: root, host: host).hostCommit.flatMap { $0.made == nil || $0.returned != nil ? nil : $0 }
     }
 
-    /// Commit the files in `list` there, which were shown as `shown`, and bring the commit here. Throws `CancellationError`
+    /// Commit the files in `list` there, which were shown as `shown`, and bring the commit here. Edits only this device has
+    /// stay uncommitted. `drafts` are the files with unsaved edits. Throws `CancellationError`
     /// when a question was declined, and `Paused` when the commit was made but can't come here yet.
     func commitSyncedFolder(_ list: HostChangeList, shown: [HostChangeList.Entry], message: String, options: CommitOptions,
-                            root: URL, on host: ExecutionHostProfile) async throws {
+                            drafts: Set<String>, root: URL, on host: ExecutionHostProfile) async throws {
         lastAnswer = .now
         try await inTurn { [self] in
             defer { activity[host.id] = nil }
-            let ready = try await sync(root, host, .manual, [:], moving: [])
+            let ready = try await sync(root, host, .commit, [:], moving: [])
             let connection = ready.connection, project = ready.worktree.workspace, folder = Self.id(ready.worktree)
             defer { connection.close() }
             let head = ready.baseline?.head
@@ -32,7 +33,8 @@ extension HostSync {
             try await checkCheckout(at: head, branch: ready.baseline?.branch, root)
 
             activity[host.id] = "Checking the files on \(host.name)…"
-            let (status, latest) = try await source(for: project, at: root, on: host).changeList()
+            let source = source(for: project, at: root, on: host)
+            let (status, latest) = try await source.changeList()
             let key = RemoteChangesState.key(project, status.id), storage = retrievalFolder
             let remaining = await Task.detached { ChangeRetrieval.remaining(latest, root: root, key: key, storage: storage) }.value
             // Only the first files are listed, so the rest are compared as a whole.
@@ -43,7 +45,10 @@ extension HostSync {
             var leavingOut = Set(latest.entries.map(\.path)).subtracting(remaining.map(\.path))
             let author = try await git.identity(root)
             do {
-                let check = try await connection.checkSyncedCommit(latest.revision)
+                // The commit has every file, also those past the end of the list.
+                let changed = try await git.syncedCommits.state(root).changed, listed = Set(latest.entries.map(\.path))
+                let isCutOff = latest.count > latest.entries.count
+                let check = try await connection.checkSyncedCommit(latest.revision, paths: isCutOff ? changed.union(drafts).subtracting(listed) : nil)
                 let secrets = check.secrets.filter { !leavingOut.contains($0) }
                 if !secrets.isEmpty, try await leavesOut(secrets, isAll: latest.count == leavingOut.count + secrets.count, on: host) { leavingOut.formUnion(secrets) }
                 if !options.skipHooks, !check.hasHooks, !hooksMissingShown.contains(folder), try await git.syncedCommits.hasHooks(root) {
@@ -52,6 +57,11 @@ extension HostSync {
                                     button: "Commit Without Hooks") else { throw CancellationError() }
                     hooksMissingShown.insert(folder)
                 }
+                let chosen = (latest.entries + check.overlaps.filter { !listed.contains($0.path) }).filter { !leavingOut.contains($0.path) }
+                if let unsaved = chosen.map(\.path).first(where: drafts.contains) {
+                    throw GitSnapshot.Failure.refused("\(unsaved) has unsaved edits here. Save it first.")
+                }
+                try await checkMerges(chosen, of: latest, in: status.id, from: source, at: head, root, host)
                 activity[host.id] = "Committing on \(host.name)…"
                 // Saved first, so that a commit whose answer is lost still comes here.
                 try update(project, host.id) { $0.hostCommit = .init(message: message) }
@@ -109,7 +119,75 @@ extension HostSync {
         guard state.head == head.value else {
             throw GitSnapshot.Failure.refused("\(branch ?? "This device") has another commit since. Undo the commit on the host, which keeps its files, then commit again.")
         }
-        guard state.isClean else { throw GitSnapshot.Failure.refused("There are uncommitted changes on this device. Commit or discard them first.") }
+        guard !state.hasStaged else { throw GitSnapshot.Failure.refused("There are staged changes on this device. Commit or unstage them first.") }
+    }
+
+    /// The versions of `paths` here, untracked files included, as Git would store them.
+    private func versionsHere(_ paths: Set<String>, _ root: URL) async throws -> [String: String] {
+        let preview = try await git.preview(root, [])
+        let files = try await git.capture(preview, preview.untracked.filter(paths.contains), [:])
+        let versions = try await git.syncedCommits.versions(paths, files.snapshot, root)
+        // The same files give the same snapshot, which a host's record may be keeping.
+        if let project = HostProjectIDs.known(for: root, in: projectsURL), !hosts.list.hosts.contains(where: { record(project, $0.id).baseline?.snapshot == files.snapshot }) {
+            await git.release(files, root)
+        }
+        return versions
+    }
+
+    /// Refuse a commit that already can't be merged with the files here. Hooks and later edits can still change that,
+    /// so the commit is checked again when it comes.
+    private func checkMerges(_ entries: [HostChangeList.Entry], of list: HostChangeList, in folder: String, from source: HostWorktreeSource,
+                             at head: CommitID, _ root: URL, _ host: ExecutionHostProfile) async throws {
+        let changed = try await git.syncedCommits.state(root).changed
+        let entries = entries.filter { $0.includesClientEdits || changed.contains($0.path) }
+        guard !entries.isEmpty else { return }
+        let here = try await versionsHere(Set(entries.map(\.path)), root)
+        let files = entries.map { SyncedFile(path: $0.path, base: $0.before, here: here[$0.path], there: $0.after) }.filter { $0.simpleOutcome == nil }
+        let mergeable = files.filter { !$0.blobs.isEmpty }
+        var contents: [String: Data] = [:], unknown: Set<String> = []
+        if !mergeable.isEmpty {
+            contents = try await git.blobs(Set(mergeable.flatMap(\.blobs)), root)
+            let sent = try await source.contents(of: Set(mergeable.map(\.path)), in: list, folder: folder, approved: [])
+            for file in mergeable {
+                guard let version = sent.files[file.path], let base = version.before, let there = version.after else { continue }
+                contents[String(file.base.split(separator: " ")[1])] = base
+                contents[String(file.there.split(separator: " ")[1])] = there
+            }
+            // Not sent before the commit, as they may hold secrets or there are too many.
+            unknown = Set(sent.omitted.filter { $0.reason.canCopyAnyway || $0.reason == .overLimit }.map(\.path))
+        }
+        let conflicts = files.filter { !unknown.contains($0.path) && $0.outcome(contents) == nil }.map(\.path)
+        guard conflicts.isEmpty else {
+            throw GitSnapshot.Failure.refused("\(Self.names(conflicts)) changed here and on \(host.name) in ways that can’t be merged. Nothing was committed. Settle that with Apply Locally or Retrieve Changes…, then commit again.")
+        }
+    }
+
+    private static func names(_ paths: [String]) -> String {
+        paths.sorted().prefix(3).joined(separator: ", ") + (paths.count > 3 ? " and \(paths.count - 3) more" : "")
+    }
+
+    /// What happens to each file here that `made` has too and that isn't simply as the last commit has it. `commit` is `made` or that commit signed.
+    private func settle(_ made: SyncedCommit, as commit: CommitID, _ root: URL) async throws -> [SettledFile] {
+        let paths = try await git.syncedCommits.state(root).changed.union(made.bases.keys)
+        guard !paths.isEmpty else { return [] }
+        let before = try await git.syncedCommits.versions(paths, made.parent, root), there = try await git.syncedCommits.versions(paths, commit, root)
+        let committed = paths.filter { before[$0] != there[$0] || made.bases[$0] != nil }
+        guard !committed.isEmpty else { return [] }
+        let here = try await versionsHere(committed, root)
+        let files = committed.sorted().map { SyncedFile(path: $0, base: made.bases[$0] ?? before[$0], here: here[$0], there: there[$0]) }
+        let contents = try await git.blobs(Set(files.filter { $0.simpleOutcome == nil }.flatMap(\.blobs)), root)
+        var settled: [SettledFile] = [], conflicts: [String] = []
+        for file in files {
+            if let outcome = file.outcome(contents) {
+                settled.append(SettledFile(path: file.path, head: before[file.path], there: there[file.path], outcome: outcome))
+            } else {
+                conflicts.append(file.path)
+            }
+        }
+        guard conflicts.isEmpty else {
+            throw GitSnapshot.Failure.refused("\(Self.names(conflicts)) changed here in ways that can’t be merged with it. Change that here and try again, or undo the commit, which keeps the host’s files.")
+        }
+        return settled
     }
 
     /// Bring `made` here, or say why it can't come yet. The next sync tries again.
@@ -143,7 +221,7 @@ extension HostSync {
         // Copying and signing can take a while.
         try await checkCheckout(at: made.parent, branch: branch, root)
         try checkWanted()
-        try await git.syncedCommits.fastForward(commit, root)
+        try await git.syncedCommits.fastForward(commit, try await settle(made, as: commit, root), root)
         try? update(project, host.id) {
             $0.hostCommit?.returned = commit
             $0.hostCommit?.problem = nil

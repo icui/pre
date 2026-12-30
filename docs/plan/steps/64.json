@@ -11,8 +11,8 @@
   "order" : 89.75,
   "priority" : "normal",
   "schemaVersion" : 1,
-  "status" : "todo",
+  "status" : "started",
   "title" : "[Deep] Commit host changes while the device has uncommitted edits",
-  "updatedAt" : "2026-12-30T03:45:21.814Z",
-  "updatedBy" : "agent:codex"
+  "updatedAt" : "2026-12-30T06:32:19.532Z",
+  "updatedBy" : "human"
 }

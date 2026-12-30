@@ -3,7 +3,7 @@
 # (PRE_LIVE_ALIAS, default nuc): makes one before the workspace ever synced, runs a task and a terminal
 # in it, commits there, gets the commits back as a local branch, changes its branch in a terminal, deletes
 # it and reuses its folder, merges one after a conflict and deletes it, commits with hooks active there, commits in the synced copy and brings that here, and checks that uncommitted files never leave the iPad and the synced copy still asks first.
-# `commits` as the argument checks only the last part, committing in the synced copy.
+# `commits` as the argument checks only committing in the synced copy, and `mixed` only that with uncommitted edits here.
 set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 export DEVELOPER_DIR="${PRE_XCODE_DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
@@ -94,7 +94,7 @@ returned() {
 checkout() { SGIT symbolic-ref HEAD; SGIT rev-parse HEAD; SGIT status --porcelain=v1; }
 shot() { "$ROOT_DIR/scripts/capture-ipad-sim.sh" "$ROOT_DIR/build/screenshots/worktrees-$1.png" >/dev/null 2>&1 || true; }
 
-if [ "${1:-}" != commits ]; then
+if [ "${1:-}" != commits ] && [ "${1:-}" != mixed ]; then
 # 1. New Worktree on a host that never got this workspace, with tracked and new files uncommitted.
 printf 'cache/\n.env\n.venv/\n' > "$SAMPLE/.gitignore"
 SGIT add .gitignore; SGIT commit -qm ignores
@@ -339,6 +339,7 @@ settled() {
     until_ "$1" "not s['isCommitting'] and s.get('hostCommit') is None and s['remote'] == [] and s.get('remoteFailure') is None"
     { [ "$(here)" = "$(there)" ] && clean && SGIT fsck --strict >/dev/null 2>&1; } && echo "PASS both sides are at the same commit" || { echo "FAIL the sides differ"; SGIT status; exit 1; }
 }
+if [ "${1:-}" != mixed ]; then
 tell "commit_on_host first"
 settled "the commit came here"
 [ "$(SGIT log -1 --format='%s %an')" = "first Probe" ] && [ "$(SGIT show HEAD:README.md | tail -1)" = formatted ] && [ ! -e "$SAMPLE/gone.txt" ] \
@@ -407,3 +408,57 @@ for _ in $(seq 40); do [ "$(here)" != "$BEFORE" ] && break; sleep 0.5; done
 [ "$(here)" != "$BEFORE" ] && echo "PASS it came by itself after a relaunch" || { echo "FAIL it waited"; cat "$PROBE/build.json"; exit 1; }
 tell "changes_pane"
 settled "nothing waits any more"
+else
+on "cd ~/pre-ipad-probe && git checkout -q -- . && rm image.bin"
+fi
+
+# 11. The same with uncommitted edits here.
+printf '#!/bin/sh\nexit 0\n' | hook
+printf 'one\ntwo\nthree\nfour\nfive\n' > "$SAMPLE/mixed.txt"; echo here > "$SAMPLE/only-here.txt"; echo there > "$SAMPLE/only-there.txt"
+echo first > "$SAMPLE/undone.txt"; printf '\0a\r\n' > "$SAMPLE/photo.bin"
+SGIT add -A; SGIT commit -qm "before mixed edits"
+echo uncommitted >> "$SAMPLE/only-here.txt"; printf 'ONE\ntwo\nthree\nfour\nfive\n' > "$SAMPLE/mixed.txt"
+echo edited > "$SAMPLE/undone.txt"; printf '\0b\r\n' > "$SAMPLE/photo.bin"
+tell "sync"
+for _ in $(seq 40); do on "grep -q ONE ~/pre-ipad-probe/mixed.txt" && [ "$(there)" = "$(here)" ] && break; sleep 0.5; done
+on "cd ~/pre-ipad-probe && echo host >> only-there.txt && printf 'ONE\ntwo\nthree\nfour\nFIVE\n' > mixed.txt && git checkout -q -- undone.txt && printf '\\0c\\r\\n' > photo.bin"
+tell "changes_pane"; sleep 1; tell "sync"
+until_ "only the host's own changes are listed" "s['remote'] == ['mixed.txt', 'only-there.txt', 'photo.bin', 'undone.txt']"
+tell "refresh_git"; sleep 3; shot mixed-choices
+dirty() { SGIT status --porcelain | sed 's/^ *//' | tr '\n' ',' ; }
+
+BEFORE="$(here)"; SGIT add only-here.txt
+tell "commit_on_host staged"
+until_ "staged changes here stop it" "'staged changes' in (s.get('remoteFailure') or '') and not s['isCommitting']"
+[ "$(there)" = "$BEFORE" ] && [ "$(SGIT diff --cached --name-only)" = only-here.txt ] && echo "PASS nothing was committed or unstaged" || { echo "FAIL staging"; exit 1; }
+tell "refresh_git"; sleep 2; shot mixed-staged
+SGIT reset -q
+
+# The same file is edited here once more while the hook runs.
+printf '#!/bin/sh\nsleep 5\n' | hook
+tell "commit_on_host sixth"
+until_ "the hook runs" "'Committing' in (s.get('syncState') or '')"
+printf 'ONE\nTWO\nthree\nfour\nfive\n' > "$SAMPLE/mixed.txt"
+until_ "the commit came here" "not s['isCommitting'] and s.get('hostCommit') is None and s['remote'] == [] and s.get('remoteFailure') is None"
+[ "$(here)" = "$(there)" ] && [ "$(SGIT show --format=%s --name-only | tr '\n' ',')" = "sixth,,mixed.txt,only-there.txt,photo.bin," ] \
+    && [ "$(SGIT show HEAD:mixed.txt | tr '\n' ,)" = "ONE,two,three,four,FIVE," ] && echo "PASS it has only the host's files" || { echo "FAIL its files"; SGIT show; exit 1; }
+[ "$(dirty)" = "M mixed.txt,M only-here.txt," ] && [ "$(tr '\n' , < "$SAMPLE/mixed.txt")" = "ONE,TWO,three,four,FIVE," ] && SGIT fsck --strict >/dev/null 2>&1 \
+    && [ "$(cat "$SAMPLE/undone.txt")" = first ] && [ "$(xxd -p "$SAMPLE/photo.bin")" = 00630d0a ] \
+    && echo "PASS the edits here stay uncommitted, merged" || { echo "FAIL the files here"; dirty; cat "$SAMPLE/mixed.txt"; exit 1; }
+for _ in $(seq 20); do on "grep -q TWO ~/pre-ipad-probe/mixed.txt" && break; sleep 0.5; done
+check "and go to the host as before" "grep -q TWO ~/pre-ipad-probe/mixed.txt && grep -q uncommitted ~/pre-ipad-probe/only-here.txt"
+
+# A conflict made while the hook runs.
+on "echo again >> ~/pre-ipad-probe/only-there.txt"
+tell "sync"
+until_ "another change" "s['remote'] == ['only-there.txt']"
+BEFORE="$(here)"
+tell "commit_on_host seventh"
+until_ "the hook runs" "'Committing' in (s.get('syncState') or '')"
+echo different >> "$SAMPLE/only-there.txt"; WANT="$(dirty)"
+until_ "a conflict keeps it on the host" "'only-there.txt' in (s.get('hostCommitProblem') or '') and not s['isCommitting']"
+[ "$(here)" = "$BEFORE" ] && [ "$(dirty)" = "$WANT" ] && [ "$(tail -1 "$SAMPLE/only-there.txt")" = different ] && echo "PASS files and branch here are unchanged" || { echo "FAIL they changed"; exit 1; }
+sleep 1; shot mixed-conflict
+printf 'there\nhost\nagain\n' > "$SAMPLE/only-there.txt"; tell "bring_host_commit"
+until_ "it comes once that's settled" "not s['isCommitting'] and s.get('hostCommit') is None and s['remote'] == []"
+[ "$(here)" = "$(there)" ] && [ "$(dirty)" = "M mixed.txt,M only-here.txt," ] && echo "PASS both sides are at the same commit" || { echo "FAIL the sides differ"; dirty; exit 1; }

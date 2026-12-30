@@ -13,6 +13,8 @@ public struct HostChangeList: Codable, Equatable, Sendable {
         public let omission: WorktreeChanges.Omission.Reason?
         /// Whether the change is staged, for a worktree on its own branch. nil when it isn't.
         public var staging: Staging?
+        /// In the synced folder: `before` already has edits the client hasn't committed, so a commit there includes them.
+        public var includesClientEdits = false
         public var id: String { path }
 
         public enum Staging: String, Codable, Sendable { case staged, partial }

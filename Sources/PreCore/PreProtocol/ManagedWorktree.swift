@@ -61,11 +61,15 @@ public struct SyncedCommit: Codable, Equatable, Hashable, Sendable {
     public let parent: CommitID
     /// Files hooks added that nobody chose. The client then never takes the commit.
     public var additions: HookAdditions?
+    /// The version both sides last had of each file that isn't `parent`'s, as `HostFile.version` names it. Of the files in the
+    /// commit, and of those the host put back as `parent` has them, which the client's then become too.
+    public let bases: [String: String]
 
-    public init(commit: CommitID, parent: CommitID, additions: HookAdditions? = nil) {
+    public init(commit: CommitID, parent: CommitID, additions: HookAdditions? = nil, bases: [String: String] = [:]) {
         self.commit = commit
         self.parent = parent
         self.additions = additions
+        self.bases = bases
     }
 }
 
@@ -75,10 +79,13 @@ public struct SyncedCommitCheck: Codable, Equatable, Sendable {
     public let secrets: [String]
     /// The host's checkout has hooks that `git commit` runs.
     public let hasHooks: Bool
+    /// The changed files that the client may have edited too, without line counts. Empty when it didn't name its own.
+    public let overlaps: [HostChangeList.Entry]
 
-    public init(secrets: [String], hasHooks: Bool) {
+    public init(secrets: [String], hasHooks: Bool, overlaps: [HostChangeList.Entry] = []) {
         self.secrets = secrets
         self.hasHooks = hasHooks
+        self.overlaps = overlaps
     }
 }
 

@@ -100,13 +100,14 @@ import Testing
         }
 
         /// Remote Changes in a window on `repo`.
-        func context(_ state: RemoteChangesState, options: CommitOptions = CommitOptions(), restoreMessage: @escaping (String) -> Void = { _ in }) -> RemoteChangesContext {
+        func context(_ state: RemoteChangesState, options: CommitOptions = CommitOptions(), drafts: [String: Data] = [:],
+                     restoreMessage: @escaping (String) -> Void = { _ in }) -> RemoteChangesContext {
             let identity = ["GIT_AUTHOR_NAME": "T", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "T", "GIT_COMMITTER_EMAIL": "t@t"]
             let service = HostGitService(root: repo) { [repo] arguments, stdin, environment in
                 await ProcessRunner.shared.run(ProcessRequest(executable: "/usr/bin/git", arguments: arguments, workingDirectory: repo,
                                                               environmentAdditions: environment.merging(identity) { $1 }, stdin: stdin))
             }
-            return RemoteChangesContext(root: repo, chosenHost: nil, localRevision: 0, state: state, service: service, drafts: { [:] }, onApply: {},
+            return RemoteChangesContext(root: repo, chosenHost: nil, localRevision: 0, state: state, service: service, drafts: { drafts }, onApply: {},
                                         commitOptions: options, restoreMessage: restoreMessage)
         }
 

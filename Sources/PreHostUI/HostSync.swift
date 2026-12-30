@@ -132,6 +132,8 @@ public final class HostSync: ObservableObject {
         case manual
         /// Show what changed on the host, also when nothing needs an answer.
         case changes
+        /// Before committing on the host. Files changed on both sides are settled with the commit.
+        case commit
         /// Never asks.
         case background
 
@@ -474,7 +476,7 @@ public final class HostSync: ObservableObject {
             guard purpose.isChat, let paused = error as? Paused else { return nil }
             return paused.reason + " Newer local edits aren’t included."
         case .terminal: return error is ServerConnectError || error is CancellationError ? nil : error.localizedDescription
-        case .manual, .changes, .background: return nil
+        case .manual, .changes, .commit, .background: return nil
         }
     }
 
@@ -706,7 +708,7 @@ public final class HostSync: ObservableObject {
         var shown: String?
         // A chat goes on in a paused folder, and says so.
         while folder.commit == nil, purpose.mayAsk, !(purpose.isChat && folder.isPaused), let changes = folder.changes, changes.revision != shown || folder.isPaused,
-              folder.isPaused || changes.conflicts > 0 || (purpose == .changes && shown == nil) {
+              folder.isPaused || (changes.conflicts > 0 && purpose != .commit) || (purpose == .changes && shown == nil) {
             let review: HostSyncReview
             do {
                 review = try await ask(.hostChanges(changes, path: folder.path, isPaused: folder.isPaused), host: host.name, task: purpose.waiting) { [weak self] in

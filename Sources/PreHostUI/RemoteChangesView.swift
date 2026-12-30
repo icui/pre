@@ -56,6 +56,7 @@ public struct HostWorkingChanges<Content: View>: View {
                     hostName: host.name,
                     fileCount: state.isTruncated ? state.list?.count ?? 0 : state.entries.count + state.omitted.count,
                     isTruncated: state.isTruncated,
+                    files: state.listedPaths,
                     activity: state.activity,
                     cancel: state.folderID.flatMap { folder in
                         sync.committing.contains(folder) ? { Task { await sync.cancelCommit(folder, root: context.root, on: host) } } : nil
@@ -272,6 +273,11 @@ public final class RemoteChangesState: ObservableObject {
     /// What Git or a hook on the host printed when it stopped the last commit.
     @Published private(set) var commitOutput: String?
 
+    /// What a commit on the host takes in, as far as it's listed.
+    var listedPaths: [String] { remaining.map(\.path) }
+    /// Whether a commit on the host takes edits to `path` along that were made here and synced.
+    func includesYourEdits(_ path: String) -> Bool { includesYourEdits.contains(path) }
+    private var includesYourEdits: Set<String> = []
     var isTruncated: Bool { list.map { $0.count > $0.entries.count } ?? false }
     /// Total `before + after` bytes currently cached in memory for remote diffs.
     public var cachedContentBytes: Int {
@@ -768,6 +774,7 @@ public final class RemoteChangesState: ObservableObject {
         }
         (list, folder, review, problem) = (nil, nil, nil, nil)
         (remaining, entries, omitted, items, files, unreadable) = ([], [], [], [:], [:], [:])
+        includesYourEdits = []
         loading = []
         (commitOutput, failure, confirming) = (nil, nil, nil)
     }
@@ -781,6 +788,7 @@ public final class RemoteChangesState: ObservableObject {
         self.list = list
         self.folder = folder
         self.remaining = remaining
+        includesYourEdits = Set(remaining.filter(\.includesClientEdits).map(\.path))
         loading = []
         arrange(remaining)
         contentRevision += 1
@@ -861,7 +869,8 @@ public final class RemoteChangesState: ObservableObject {
         guard let target, let list, !remaining.isEmpty, !GitCommit.isBlank(message) else { return }
         if let expectedHost, target.host.id != expectedHost { return }
         await changeHostCommit(context, target.sync, target.host, "Committing on \(target.host.name)…") { [remaining] in
-            try await target.sync.commitSyncedFolder(list, shown: remaining, message: message, options: context.commitOptions, root: target.root, on: target.host)
+            try await target.sync.commitSyncedFolder(list, shown: remaining, message: message, options: context.commitOptions,
+                                                     drafts: Set(context.drafts().keys), root: target.root, on: target.host)
             if thenPush { await context.push() }
         }
     }
@@ -1178,6 +1187,7 @@ public struct RemoteChangesSection: View {
                             Text(file.reason.label)
                                 .font(.caption)
                                 .foregroundStyle(.paneSecondary)
+                            yourEdits(file.path)
                         }
                         if file.reason.canCopyAnyway {
                             Spacer(minLength: 8)
@@ -1314,6 +1324,15 @@ public struct RemoteChangesSection: View {
             .accessibilityLabel("Apply \(path) Locally")
     }
 
+    @ViewBuilder private func yourEdits(_ path: String) -> some View {
+        if state.includesYourEdits(path) {
+            Text("Includes your edits")
+                .font(.caption)
+                .foregroundStyle(.paneSecondary)
+                .help("The version on \(host.name) builds on edits you made here. Committing it there commits them too.")
+        }
+    }
+
     private func row(_ entry: HostChangeList.Entry) -> some View {
         let path = entry.path, item = state.items[path]
         let diff = SmartEntry.RemoteDiff(host: host.id, path: path).entry
@@ -1334,6 +1353,7 @@ public struct RemoteChangesSection: View {
                 applyLocallyButton(path) { Task { await state.applyLocally([path], context) } }
             }
             .contextMenu { ChangeOpenMenu { context.openDiff(diff, $0) } }
+            yourEdits(path)
             if let warning = item?.warning { Text(warning).font(.caption).foregroundStyle(.orange) }
             if let caution = item?.caution {
                 Text(caution + " Applying it locally asks before replacing your version.").font(.caption).foregroundStyle(.orange)

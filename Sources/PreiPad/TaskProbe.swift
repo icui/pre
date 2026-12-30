@@ -465,6 +465,7 @@ enum RemoteBuildProbe {
         case "terminal": if let host = model.runHost { model.newHostTerminal(on: host, worktree: model.runWorktree) }
         case "close_terminals": for session in model.terminals.sessions { model.closeEntry(session.id, confirmed: true) }
         case "refresh": if let host = model.runHost, let root = model.git?.root { await model.hostSync?.refreshWorktrees(root: root, on: host) }
+        case "refresh_git": model.refreshGit()
         case "changes_pane": if let repo = model.git { model.openLink(repo.changes(remoteCount: model.remoteChangeCount)) }
         case "remove_hosts":
             for old in hosts.list.hosts { hosts.remove(old.id) }

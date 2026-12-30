@@ -11,7 +11,7 @@ import Foundation
 /// Raise `version` with every other change to the wire or its meaning, optional fields included:
 /// a client works through a busy owner from another release when the versions match.
 public enum ServerProtocol {
-    public static let version = 40
+    public static let version = 42
     public static let serverVersion = "0.5.0-dev"
     /// Largest `upload` chunk, so every line stays under the owner's 4 MB limit.
     public static let maxChunk = 1024 * 1024
@@ -134,10 +134,11 @@ public struct ServerRequest: Codable, Equatable, Sendable {
         /// active there, without the checking ones when `skippingHooks` (reply `commitResult`).
         case commitWorktree(worktree: String, revision: CommitID, message: String, author: GitIdentity, skippingHooks: Bool)
         /// What to ask before committing everything `listChanges` showed at `revision` in the synced folder (reply `syncedCommitCheck`).
-        case checkSyncedCommit(revision: CommitID)
+        /// `paths` are the client's uncommitted and unsaved files, sent when the list was cut off.
+        case checkSyncedCommit(revision: CommitID, paths: Set<String>?)
         /// Commit what `listChanges` showed at `revision` in the synced folder, except `leavingOut`, on top of the client's
-        /// commit. Refused as `commitWorktree` is, and unless the folder last got a client's version without uncommitted
-        /// changes. Until the client has the commit, `syncFolder` writes nothing and names it (reply `commitResult`).
+        /// commit. Files only the client edited are left out too. Refused as `commitWorktree` is, and while the client has
+        /// staged changes. Until the client has the commit, `syncFolder` writes nothing and names it (reply `commitResult`).
         case commitSyncedFolder(revision: CommitID, leavingOut: [String], message: String, author: GitIdentity, signingOff: Bool, skippingHooks: Bool)
         /// Take back the commit `commitSyncedFolder` made, which must still be the latest, and keep every edit.
         case undoSyncedCommit(commit: CommitID)

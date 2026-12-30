@@ -60,6 +60,8 @@ public struct GitRemoteChangesInfo {
     public let fileCount: Int
     /// True when the host has more changed files than it lists.
     public let isTruncated: Bool
+    /// The files a commit there takes in, or the first ones when truncated.
+    public let files: [String]
     /// What's being done with remote changes now ("Moving 1 file to nuc…").
     public let activity: String?
     public var isBusy: Bool { activity != nil }
@@ -76,13 +78,14 @@ public struct GitRemoteChangesInfo {
     /// Leave these edits only on the host, taking them out of the files here.
     public let moveToHost: ([GitChange]) -> Void
 
-    public init(hostName: String, fileCount: Int, isTruncated: Bool, activity: String?, cancel: (() -> Void)? = nil, isUnverified: Bool,
+    public init(hostName: String, fileCount: Int, isTruncated: Bool, files: [String], activity: String?, cancel: (() -> Void)? = nil, isUnverified: Bool,
                 suggestionKey: RemoteCommitSuggestionKey? = nil,
                 commit: @escaping (String, Bool) -> Void, openRetrieve: @escaping () -> Void,
                 moveToHost: @escaping ([GitChange]) -> Void) {
         self.hostName = hostName
         self.fileCount = fileCount
         self.isTruncated = isTruncated
+        self.files = files
         self.activity = activity
         self.cancel = cancel
         self.isUnverified = isUnverified
@@ -428,6 +431,23 @@ public struct GitCommitBox<Model: GitChangesModel>: View {
         let isBlank: Bool
     }
 
+    /// One of the two commits offered when both sides have changes, with what it takes in.
+    private func choice(_ title: String, help: String, isDisabled: Bool, detail: String, action: @escaping () -> Void) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Button(title, action: action)
+                // On iPad, plain buttons in one List row all act on a tap anywhere in it.
+                .buttonStyle(.bordered)
+                .fixedSize()
+                .disabled(isDisabled)
+                .help(help)
+            Text(detail)
+                .font(.caption)
+                .foregroundStyle(.paneSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
     private var autoGenerateTrigger: AutoGenerateTrigger {
         AutoGenerateTrigger(
             contextKey: model.commitSuggestionContextKey(for: repo, options: model.commitOptions),
@@ -442,6 +462,8 @@ public struct GitCommitBox<Model: GitChangesModel>: View {
         let hasLocalChanges = !repo.status.changes.isEmpty
         let activeRemote = remoteChanges.flatMap { $0.fileCount > 0 ? $0 : nil }
         let targetsRemote = !hasLocalChanges && activeRemote != nil && repo.operation == nil && !options.amend
+        // Each side then has its own button.
+        let hostChoice = hasLocalChanges && repo.operation == nil && !options.amend ? activeRemote : nil
         let remoteIsBusy = remoteChanges?.isBusy == true
         let suggested = model.activeSuggestedCommitMessage
         let effectiveMessage = model.effectiveCommitMessage
@@ -451,10 +473,14 @@ public struct GitCommitBox<Model: GitChangesModel>: View {
         let buttonTitle = targetsRemote ? "Commit" : plan.buttonTitle
         let commitDisabled = effectiveBlocker != nil || model.isCommitting || remoteIsBusy
         let placeholder = suggested ?? (options.amend ? "Message for the amended commit" : "Commit message")
+        let hasStaged = repo.status.changes.contains { $0.index != "." && $0.index != "?" }
+        // A suggested message describes the local changes.
+        let hostBlocker = hasStaged ? "Commit or unstage your staged changes first."
+            : GitCommit.isBlank(model.commitMessage) ? "Enter a commit message." : nil
         let triggerCommit: (Bool) -> Void = { thenPush in
             if targetsRemote, let remote = activeRemote {
                 remote.commit(effectiveMessage, thenPush)
-            } else if activeRemote != nil || remoteChanges?.isUnverified == true {
+            } else if hostChoice == nil, activeRemote != nil || remoteChanges?.isUnverified == true {
                 pendingLocalCommitThenPush = thenPush
             } else {
                 model.commit(thenPush: thenPush)
@@ -548,8 +574,12 @@ public struct GitCommitBox<Model: GitChangesModel>: View {
                         Toggle("Sign Off", isOn: $model.commitOptions.signOff)
                         Toggle("Skip Hooks", isOn: $model.commitOptions.skipHooks)
                         Divider()
-                        Button(buttonTitle + " & Push") { triggerCommit(true) }
+                        Button(hostChoice == nil ? buttonTitle + " & Push" : "Commit Local Changes & Push") { triggerCommit(true) }
                             .disabled(commitDisabled || repo.pushArguments == nil || model.remoteAction != nil)
+                        if let hostChoice {
+                            Button("Commit Host Changes & Push") { hostChoice.commit(model.commitMessage, true) }
+                                .disabled(hostBlocker != nil || model.isCommitting || remoteIsBusy || repo.pushArguments == nil || model.remoteAction != nil)
+                        }
                     } label: {
                         Image(systemName: "ellipsis.circle")
                     }
@@ -562,11 +592,30 @@ public struct GitCommitBox<Model: GitChangesModel>: View {
                 }
                 .fixedSize()
 
-                Button(buttonTitle) { triggerCommit(false) }
-                    .fixedSize()
+                if hostChoice == nil {
+                    Button(buttonTitle) { triggerCommit(false) }
+                        .fixedSize()
+                        .keyboardShortcut(model.commitShortcutEnabled ? KeyboardShortcut(.return, modifiers: .command) : nil)
+                        .disabled(commitDisabled)
+                        .help("\(buttonTitle) (⌘Return)")
+                } else {
+                    // The layout has four places. Both buttons are below, with their files.
+                    Color.clear.frame(width: 0, height: 0)
+                }
+            }
+            if let hostChoice {
+                choice("Commit Local Changes", help: "Commit these files on this device (⌘Return)", isDisabled: commitDisabled,
+                       detail: plan.blocker.flatMap { $0 == "Enter a commit message." ? nil : $0 }
+                           ?? "\(plan.summary): \(CommitPlan.names(plan.files))") { triggerCommit(false) }
                     .keyboardShortcut(model.commitShortcutEnabled ? KeyboardShortcut(.return, modifiers: .command) : nil)
-                    .disabled(commitDisabled)
-                    .help("\(buttonTitle) (⌘Return)")
+                choice("Commit Host Changes", help: "Commit these files on \(hostChoice.hostName), then bring the commit here",
+                       isDisabled: hostBlocker != nil || model.isCommitting || remoteIsBusy,
+                       detail: hasStaged ? hostBlocker ?? ""
+                           : (hostChoice.fileCount == 1 ? "1 file" : "\(hostChoice.fileCount) files") + " on \(hostChoice.hostName): "
+                               + CommitPlan.names(hostChoice.files, count: hostChoice.fileCount)
+                               + (GitCommit.isBlank(model.commitMessage) && suggested != nil ? ". The suggested message is for local changes, so enter one." : "")) {
+                    hostChoice.commit(model.commitMessage, false)
+                }
             }
             let optionTags = [options.signOff ? "Signed off" : nil, options.skipHooks ? "Hooks skipped" : nil]
                 .compactMap { $0 }
@@ -596,15 +645,17 @@ public struct GitCommitBox<Model: GitChangesModel>: View {
                         Text("· " + optionTags)
                     }
                 } else {
-                    let statusText = plan.blocker == "Enter a commit message." || plan.blocker == nil ? plan.summary : plan.blocker!
-                    let remoteNote: String? = if let remote = activeRemote, plan.blocker == nil || plan.blocker == "Enter a commit message." {
+                    let statusText: String? = hostChoice != nil ? nil : plan.blocker == "Enter a commit message." || plan.blocker == nil ? plan.summary : plan.blocker!
+                    let remoteNote: String? = if hostChoice == nil, let remote = activeRemote, plan.blocker == nil || plan.blocker == "Enter a commit message." {
                         "\(remote.fileCount) remote \(remote.fileCount == 1 ? "change" : "changes") on \(remote.hostName) not included"
                     } else {
                         nil
                     }
                     let parts = [statusText, remoteNote, optionTags.isEmpty ? nil : optionTags].compactMap { $0 }
-                    Text(parts.joined(separator: " · "))
-                        .fixedSize(horizontal: false, vertical: true)
+                    if !parts.isEmpty {
+                        Text(parts.joined(separator: " · "))
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
             }
             .font(.caption)

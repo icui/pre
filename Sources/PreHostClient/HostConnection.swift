@@ -493,8 +493,8 @@ public final class HostConnection {
     }
 
     /// What to ask before committing what `listChanges` showed at `revision` in the synced folder.
-    public func checkSyncedCommit(_ revision: CommitID) async throws -> SyncedCommitCheck {
-        guard case .syncedCommitCheck(let check) = try await call(.checkSyncedCommit(revision: revision)) else {
+    public func checkSyncedCommit(_ revision: CommitID, paths: Set<String>?) async throws -> SyncedCommitCheck {
+        guard case .syncedCommitCheck(let check) = try await call(.checkSyncedCommit(revision: revision, paths: paths)) else {
             throw HostConnectionError.unexpected("checkSyncedCommit")
         }
         return check
