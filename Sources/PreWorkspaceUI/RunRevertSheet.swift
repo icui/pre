@@ -1,21 +1,33 @@
 import EditorCore
-import PreWorkspaceUI
 import SwiftUI
 
 /// Files about to be reverted from a run's review card, planned against the folder now.
-struct RunRevertRequest: Identifiable {
-    let id = UUID()
-    let plans: [RunRevertPlan]
-    let changes: [RunFileChange]
+public struct RunRevertRequest: Identifiable {
+    public let id = UUID()
+    public let plans: [RunRevertPlan]
+    public let changes: [RunFileChange]
+
+    public init(plans: [RunRevertPlan], changes: [RunFileChange]) {
+        self.plans = plans
+        self.changes = changes
+    }
 }
 
 /// Confirms a revert: what happens to each file, a choice for each overlap with edits made
 /// after the run, and what reverting doesn't undo (step 20c).
-struct RunRevertSheet: View {
+public struct RunRevertSheet: View {
     let request: RunRevertRequest
+    /// The host whose files are reverted, or nil for the files here.
+    let hostName: String?
     let apply: ([String: [MergeSide]]) -> Void
     @Environment(\.dismiss) private var dismiss
     @StateObject private var model = Choices()
+
+    public init(request: RunRevertRequest, hostName: String? = nil, apply: @escaping ([String: [MergeSide]]) -> Void) {
+        self.request = request
+        self.hostName = hostName
+        self.apply = apply
+    }
 
     private final class Choices: ObservableObject {
         @Published var sides: [String: [MergeSide]] = [:]
@@ -32,9 +44,9 @@ struct RunRevertSheet: View {
         plans.filter { $0.status == .alreadyReverted || $0.action(choosing: choices[$0.path] ?? []) != nil }
     }
 
-    var body: some View {
+    public var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(plans.count == 1 ? "Revert \(plans[0].path)?" : "Revert \(plans.count) Files?")
+            Text((plans.count == 1 ? "Revert \(plans[0].path)" : "Revert \(plans.count) Files") + (hostName.map { " on \($0)?" } ?? "?"))
                 .font(.headline)
                 .lineLimit(2)
                 .truncationMode(.middle)
@@ -49,6 +61,11 @@ struct RunRevertSheet: View {
             }
             .frame(maxHeight: 460)
             .fixedSize(horizontal: false, vertical: true)
+            if let hostName {
+                Text("Only the files on \(hostName) change. Changes you already brought to this device stay here.")
+                    .font(.callout)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             Text("""
                 Revert restores file contents only, byte for byte as they were before the run. It doesn’t undo \
                 commands the agent ran, commits, installed packages, or changes outside the main folder, in .git, \
@@ -71,7 +88,9 @@ struct RunRevertSheet: View {
             }
         }
         .padding(20)
+        #if os(macOS)
         .frame(width: 620)
+        #endif
     }
 
     @ViewBuilder
@@ -107,14 +126,14 @@ struct RunRevertSheet: View {
                 Text("Overlap at line \(conflict.mineLine)").font(.caption.weight(.semibold))
                 Spacer()
                 Picker("Overlap at line \(conflict.mineLine) in \(plan.path)", selection: binding) {
-                    Text("Keep Yours").tag(MergeSide.mine)
+                    Text(hostName == nil ? "Keep Yours" : "Keep Current").tag(MergeSide.mine)
                     Text("Use Before Run").tag(MergeSide.theirs)
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
                 .fixedSize()
             }
-            version("Yours now", conflict.mineText, highlighted: binding.wrappedValue == .mine)
+            version(hostName.map { "Now on \($0)" } ?? "Yours now", conflict.mineText, highlighted: binding.wrappedValue == .mine)
             version("Agent’s version", conflict.baseText, highlighted: false)
             version("Before the run", conflict.theirsText, highlighted: binding.wrappedValue == .theirs)
         }
@@ -157,9 +176,11 @@ struct RunRevertSheet: View {
             default: "Restores the version from before the run."
             }
         case .merged:
-            return "You edited it after the run. Your edits are kept and only the run’s changes are undone."
+            return hostName != nil ? "It was edited after the run. Those edits are kept and only the run’s changes are undone."
+                : "You edited it after the run. Your edits are kept and only the run’s changes are undone."
         case .overlaps:
-            return "You edited lines the run changed. Choose what to keep for each overlap; your other edits are kept."
+            return hostName != nil ? "Lines the run changed were edited again. Choose what to keep for each overlap; other later edits are kept."
+                : "You edited lines the run changed. Choose what to keep for each overlap; your other edits are kept."
         case .alreadyReverted:
             return "Already matches the version from before the run."
         case let .unavailable(reason):

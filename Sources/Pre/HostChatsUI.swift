@@ -266,18 +266,23 @@ extension WorkspaceWindowModel: RemoteChatCoordinator {
         if restart { return startChatTurnOver(id, draft, history: history) }
         // Updates to the folder waited for an editing turn. In any other, a command the person allowed
         // may have changed files without reporting it; syncing notes those, so links to them can say so.
-        if let mainFolder, case .host(let hostID) = account.target,
+        if let session = chats.session(id), case .host(let hostID) = account.target,
            let host = ExecutionHostsModel.shared.list.hosts.first(where: { $0.id == hostID }) {
-            if chats.session(id)?.place?.worktree != nil {
-                // The synced copy had no part in it.
-                hostSync.noteWorktreeWorkEnded(root: syncedRoot, on: hostID)
-            } else {
-                hostSync.noteSaved(in: mainFolder, root: syncedRoot, savedPaths: [], on: host)
-                scheduleRemotePrefetch()
-            }
+            hostFilesChanged(in: session, on: host)
         }
         guard let provider = chats.session(id)?.provider else { return startWaitingWrites() }
         await chatTurnEnded(id, provider: provider, account: account, startedAt: startedAt)
+    }
+
+    func hostFilesChanged(in session: ChatSession, on host: ExecutionHostProfile) {
+        guard let mainFolder else { return }
+        if session.place?.worktree != nil {
+            // The synced copy had no part in it.
+            hostSync.noteWorktreeWorkEnded(root: syncedRoot, on: host.id)
+        } else {
+            hostSync.noteSaved(in: mainFolder, root: syncedRoot, savedPaths: [], on: host)
+            scheduleRemotePrefetch()
+        }
     }
 
     /// Retrieve Changes for the host a chat runs on.

@@ -513,21 +513,24 @@ extension IPadModel: RemoteChatCoordinator {
                           history: Array(session.messages[..<index]), session: session)
                 return
             }
-            if let root = workspace?.root, let host = chatHost(session) {
-                if session.place?.worktree != nil {
-                    // The synced copy had no part in it.
-                    hostSync?.noteWorktreeWorkEnded(root: git?.root ?? root, on: host.id)
-                } else {
-                    hostSync?.noteSaved(in: root, root: git?.root ?? root, savedPaths: [], on: host)
-                    scheduleRemotePrefetch()
-                }
-            }
+            if let host = chatHost(session) { hostFilesChanged(in: session, on: host) }
             let receivedUsage = AgentUsageStore.shared.receivedUpdate(for: session.provider, account: remote.account, since: startedAt)
             refreshHostUsage(for: session.provider, account: remote.account, trigger: .turnFinished(receivedUsageDuringTurn: receivedUsage))
             saveChats()
             // Chats already waiting to write go before this chat's own follow-ups.
             releaseChats()
             advanceChat(id)
+        }
+    }
+
+    func hostFilesChanged(in session: ChatSession, on host: ExecutionHostProfile) {
+        guard let root = workspace?.root else { return }
+        if session.place?.worktree != nil {
+            // The synced copy had no part in it.
+            hostSync?.noteWorktreeWorkEnded(root: git?.root ?? root, on: host.id)
+        } else {
+            hostSync?.noteSaved(in: root, root: git?.root ?? root, savedPaths: [], on: host)
+            scheduleRemotePrefetch()
         }
     }
 

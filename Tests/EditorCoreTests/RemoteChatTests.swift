@@ -277,6 +277,13 @@ import Testing
         #expect(try await s.connection.syncFolder(host: s.host.id, to: baseline).updated == 1)
         await #expect(throws: HostConnectionError.failure(.folderHeld)) { try await s.connection.cleanWorktree(id(one)) }
         try await s.connection.cleanWorktree(id(two))
+        // A revert follows the same holds, and reaches only the worktree it names.
+        await #expect(throws: HostConnectionError.failure(.folderHeld)) {
+            try await s.connection.revertFile("notes.txt", in: id(one), from: Data("one\ntwo\nthree\n".utf8), to: Data())
+        }
+        try await s.connection.revertFile("made/here.txt", in: id(two), from: nil, to: Data("back\n".utf8))
+        #expect(try String(contentsOfFile: two.path + "/made/here.txt", encoding: .utf8) == "back\n")
+        #expect(!FileManager.default.fileExists(atPath: s.folder.path + "/made"))
         #expect(try String(contentsOfFile: two.path + "/notes.txt", encoding: .utf8) != String(contentsOfFile: one.path + "/notes.txt", encoding: .utf8))
         #expect(try String(contentsOfFile: one.path + "/notes.txt", encoding: .utf8) == "one\ntwo\nthree\n")
         #expect(try String(contentsOfFile: s.folder.path + "/notes.txt", encoding: .utf8) == "one\ntwo\nthree\nfour\n")
@@ -339,6 +346,41 @@ import Testing
         let review = RunReview(host: try await changes(first), afterMessageID: nil, reported: ["notes.txt"], elsewhere: ["notes.txt", "config.txt"])
         #expect(review.changes.map(\.path) == ["docs/summary.md", "notes.txt"])
         #expect(review.changes[1].isReported && review.changes[1].hasDiff && !review.changes[1].hunks.isEmpty)
+    }
+
+    @Test func aTurnsChangesRevertOnTheHost() async throws {
+        let s = try await Setup()
+        defer { s.end() }
+        let record = try await s.start("edit files", .acceptEdits), turn = s.follow(record, permission: .acceptEdits)
+        try await until("edited") { turn.isOver }
+        let source = HostWorktreeSource(host: s.host, backend: HostSyncTests.Backend(s.line)) { s.workspace }
+        let changes = RunReview(host: try await source.chatChanges(record.run), afterMessageID: nil, reported: [], elsewhere: []).changes
+        #expect(changes.map(\.path) == ["config.txt", "docs/summary.md", "notes.txt"])
+        let copy = URL(fileURLWithPath: s.folder.path)
+        func text(_ path: String) -> String? { try? String(contentsOf: copy.appending(path: path), encoding: .utf8) }
+
+        // A file that changes after the plan is left alone; the others go back, created ones by going away.
+        let stale = try await source.revertPlans(for: changes, in: nil)
+        #expect(stale.allSatisfy { $0.status == .clean })
+        try Data((text("config.txt")! + "mine\n").utf8).write(to: copy.appending(path: "config.txt"))
+        let first = try await source.revert(stale, choices: [:], in: nil)
+        #expect(first.reverted == ["docs/summary.md", "notes.txt"] && first.failures.count == 1)
+        #expect(text("notes.txt") == "one\ntwo\nthree\n" && text("docs/summary.md") == nil && text("config.txt")?.hasSuffix("mine\n") == true)
+
+        // Nothing is written through a link, or while an agent edits there.
+        let outside = URL(fileURLWithPath: s.home + "/outside.txt")
+        try Data("outside\n".utf8).write(to: outside)
+        try FileManager.default.createSymbolicLink(at: copy.appending(path: "link.txt"), withDestinationURL: outside)
+        let id = record.run.worktree.id.value.uuidString.lowercased()
+        await #expect(throws: HostConnectionError.self) { try await s.connection.revertFile("link.txt", in: id, from: Data("outside\n".utf8), to: nil) }
+        await #expect(throws: HostConnectionError.self) { try await s.connection.revertFile("../src/notes.txt", in: id, from: nil, to: Data()) }
+        let editing = s.follow(try await s.start("wait", .acceptEdits), permission: .acceptEdits)
+        try await until("editing") { editing.text.contains("Waiting") }
+        await #expect(throws: HostConnectionError.failure(.folderHeld)) {
+            try await s.connection.revertFile("notes.txt", in: id, from: Data("one\ntwo\nthree\n".utf8), to: Data())
+        }
+        _ = await editing.chat.run.stop()
+        #expect(text("notes.txt") == "one\ntwo\nthree\n" && (try? String(contentsOf: outside, encoding: .utf8)) == "outside\n")
     }
 
     @Test func aTurnInAConflictedFolderReportsOnlyItsOwnChanges() async throws {

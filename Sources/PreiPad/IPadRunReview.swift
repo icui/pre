@@ -9,6 +9,7 @@ struct IPadRunReviewCard: View {
     @EnvironmentObject private var model: IPadModel
     let review: RunReview
     let session: ChatSession
+    @State private var revert: HostRevertRequest?
 
     var body: some View {
         let hostName = session.place?.host.displayName ?? "the host"
@@ -30,7 +31,12 @@ struct IPadRunReviewCard: View {
                 let diff = SmartEntry.runDiff(chatID: session.id, reviewID: review.id, path: change.path)
                 Button { model.openLink(diff, from: session.id) } label: { row(change) }
                     .buttonStyle(.plain)
-                    .contextMenu { ChangeOpenMenu { model.openLink(diff, placement: $0, from: session.id) } }
+                    .contextMenu {
+                        ChangeOpenMenu { model.openLink(diff, placement: $0, from: session.id) }
+                        Divider()
+                        Button("Revert File…") { revert = HostRevertRequest(review, paths: [change.path]) }
+                            .disabled(review.revertedPaths.contains(change.path) || session.isRunning)
+                    }
             }
             if review.changesUnavailable {
                 Text(RunReview.unavailable(on: hostName, worktree: session.place?.worktree))
@@ -45,6 +51,11 @@ struct IPadRunReviewCard: View {
                 } else if model.chatHost(session) != nil {
                     Button("Retrieve Changes…") { model.retrieveChanges(of: session) }
                 }
+                let open = review.changes.map(\.path).filter { !review.revertedPaths.contains($0) }
+                if !open.isEmpty {
+                    Button("Revert Run…") { revert = HostRevertRequest(review, paths: Set(open)) }
+                        .disabled(session.isRunning)
+                }
                 if !review.isReviewed {
                     Button("Mark as Reviewed") { model.markReviewed(review.id, in: session.id) }
                 }
@@ -55,6 +66,7 @@ struct IPadRunReviewCard: View {
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .chatCardSurface()
+        .sheet(item: $revert) { HostRevertSheet(request: $0, chatID: session.id, model: model) }
     }
 
     private func row(_ change: RunFileChange) -> some View {
@@ -63,6 +75,9 @@ struct IPadRunReviewCard: View {
             Text(change.path).lineLimit(1).truncationMode(.middle)
             if !change.isReported {
                 Text("observed during this run").font(.caption).foregroundStyle(.paneSecondary)
+            }
+            if review.revertedPaths.contains(change.path) {
+                Text("Reverted").font(.caption).foregroundStyle(.paneSecondary)
             }
             Spacer(minLength: 8)
             if change.hasDiff {
@@ -82,29 +97,41 @@ struct IPadRunDiff: View {
     @EnvironmentObject private var model: IPadModel
     let ref: SmartEntry.RunDiffRef
     let entryID: SmartEntry.ID
+    @State private var revert: HostRevertRequest?
 
     var body: some View {
         if let review = model.chats.session(ref.chatID)?.reviews.first(where: { $0.id == ref.reviewID }),
            let index = review.changes.firstIndex(where: { $0.path == ref.path }) {
-            let changes = review.changes
+            let changes = review.changes, path = changes[index].path
             VStack(spacing: 0) {
-                if changes.count > 1 {
-                    HStack {
-                        Button("Previous Changed File", systemImage: "chevron.left") { show(changes[index - 1]) }
-                            .disabled(index == 0)
-                        Text("\(index + 1) / \(changes.count)").monospacedDigit()
-                        Button("Next Changed File", systemImage: "chevron.right") { show(changes[index + 1]) }
-                            .disabled(index == changes.count - 1)
+                HStack {
+                    if changes.count > 1 {
+                        Group {
+                            Button("Previous Changed File", systemImage: "chevron.left") { show(changes[index - 1]) }
+                                .disabled(index == 0)
+                            Text("\(index + 1) / \(changes.count)").monospacedDigit()
+                            Button("Next Changed File", systemImage: "chevron.right") { show(changes[index + 1]) }
+                                .disabled(index == changes.count - 1)
+                        }
+                        .labelStyle(.iconOnly)
                     }
-                    .labelStyle(.iconOnly)
-                    .padding(8)
-                    Divider()
+                    Spacer()
+                    if review.revertedPaths.contains(path) {
+                        Text("Reverted").font(.caption).foregroundStyle(.paneSecondary)
+                    } else {
+                        Button("Revert File…") { revert = HostRevertRequest(review, paths: [path]) }
+                            .controlSize(.small)
+                            .disabled(model.chats.session(ref.chatID)?.isRunning == true)
+                    }
                 }
+                .padding(8)
+                Divider()
                 ChangeDiffDocument(change: changes[index]) {
                     DiffDocumentView(document: $0, prefersSplit: model.settings.string(for: .editorDiffLayout) != "unified")
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
+            .sheet(item: $revert) { HostRevertSheet(request: $0, chatID: ref.chatID, model: model) }
         } else {
             ContentUnavailableView("Change Unavailable", systemImage: "plusminus")
         }

@@ -23,7 +23,7 @@ public final class HostWorktreeSource {
 
     public var place: String { host.name }
 
-    private func connected<T>(_ body: (HostConnection) async throws -> T) async throws -> T {
+    func connected<T>(_ body: (HostConnection) async throws -> T) async throws -> T {
         let connection = try await backend.open(host, workspace: project()) { _ in }
         defer { connection.close() }
         return try await body(connection)

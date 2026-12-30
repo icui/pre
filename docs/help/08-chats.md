@@ -97,7 +97,7 @@ To keep a chat apart from the synced copy, choose or make a [worktree](10-execut
 - **Stopping a reply.** If the host can’t confirm Stop, the chat stays active. Reconnect and try Stop again before closing it.
 - **Newer edits.** If a commit or branch switch on the host paused syncing, or another chat is editing the folder, the chat uses the folder as it is and says so.
 - **Changed on both sides.** If a file changed here and on the host, Pre asks before the message goes out.
-- **The agent's edits** stay in the synced copy. A **Changed N files on** host card below the reply shows what that reply changed; click a file to open its diff as a popup, or in a blank or provisional pane in a split layout (**⌥-click** for a pane, **⌘-click** for a split to the right). Right-click for the same choices. **Retrieve Changes…** on the card [brings edits here](05-git.md#retrieve-changes). **Revert** and **Commit…** are for chats on this Mac. Binary, large and private files (such as `.env`) are only counted, and a card with any can’t be stacked. **Changes unavailable** means Pre couldn’t get the reply’s changes; use **Retrieve Changes…** to see what’s in the synced copy.
+- **The agent's edits** stay in the synced copy. A **Changed N files on** host card below the reply shows what that reply changed; click a file to open its diff as a popup, or in a blank or provisional pane in a split layout (**⌥-click** for a pane, **⌘-click** for a split to the right). Right-click for the same choices. **Retrieve Changes…** on the card [brings edits here](05-git.md#retrieve-changes). **Revert Run…** and **Revert File…** [put files back on the host](#revert-a-runs-changes). **Commit…** is for chats on this Mac. Binary, large and private files (such as `.env`) are only counted, and a card with any can’t be stacked. **Changes unavailable** means Pre couldn’t get the reply’s changes; use **Retrieve Changes…** to see what’s in the synced copy.
 - **File links** open your local file, or the host's version, read only, when the file was changed or added there or is outside the synced copy. See [Local and remote versions](05-git.md#local-and-remote-versions).
 
 ### Claude Code and Antigravity on a Mac host
@@ -285,7 +285,9 @@ Click **Revert Run…** on a card to put every file it changed back to its versi
 - If you edited the file after the run, your edits are kept and only the run's changes are undone.
 - If you edited the same lines the run changed (or lines right next to them), the sheet shows each overlap with your version, the agent's and the one from before the run. Choose **Keep Yours** or **Use Before Run** for each.
 
-Reverted files are marked **Reverted** on the card, and the chat notes what was reverted. Open editors update to show the reverted text, and ⌘Z in the editor brings the agent's version back. Save or discard unsaved edits in a file before reverting it.
+For a chat on a host, Pre reverts the files in the synced copy or worktree there, and the sheet shows overlaps with whatever is on the host now. Files on your device don't change, including edits you already brought here with **Apply Locally** or **Retrieve Changes…**. If a file changes again before you confirm, or a reply is editing files there, Pre leaves it alone and says so in the chat. Files whose line endings Git converts on the host can't be reverted.
+
+Reverted files are marked **Reverted** on the card, and the chat notes what was reverted. On this Mac, open editors update to show the reverted text, and ⌘Z in the editor brings the agent's version back. Save or discard unsaved edits in a file before reverting it.
 
 Revert only restores file contents. It doesn't undo commands the agent ran, commits, installed packages, or changes outside the main folder, in `.git`, `.pre` or ignored files. Binary files and files over 1 MB can't be reverted, and a recreated file gets default permissions.
 

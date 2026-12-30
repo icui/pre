@@ -598,6 +598,17 @@ public final class HostConnection {
         }
     }
 
+    /// A file in a worktree as it is now, before a revert.
+    public func readForRevert(_ path: String, in worktree: String) async throws -> HostRevertTarget {
+        guard case .revertTarget(let target) = try await call(.readForRevert(worktree: worktree, path: path)) else { throw HostConnectionError.unexpected("readForRevert") }
+        return target
+    }
+
+    /// Put a file in a worktree back to `contents`, or delete it when nil, if it still holds `expected`.
+    public func revertFile(_ path: String, in worktree: String, from expected: Data?, to contents: Data?) async throws {
+        try await confirm(.revertFile(worktree: worktree, path: path, expected: expected, contents: contents))
+    }
+
     /// This workspace's synced folder as it is, or nil before its first sync.
     public func syncedFolder(host: UUID) async throws -> SyncedFolder? {
         guard case .syncedFolder(let folder) = try await call(.syncedFolder(host: Identity(host))) else {
