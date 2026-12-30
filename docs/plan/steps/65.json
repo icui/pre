@@ -1,0 +1,18 @@
+{
+  "archived" : false,
+  "blockerNote" : "",
+  "blockerStepIDs" : [
+    "63"
+  ],
+  "completionCheck" : "After git commit in a synced folder terminal, Bring Commits Here moves the local branch and the next sync resumes without replacing the host's copy. An overlapping uncommitted edit or a diverged history is refused with the reason and nothing changes on the device.",
+  "id" : "65",
+  "instruction" : "When an agent or terminal commits in the synced folder, sync pauses because HEAD moved to a commit Pre didn't make. If the new commits build directly on the device's current commit, offer Bring Commits Here in Changes and beside the paused sync notice. Use step 63's return and fast-forward, and resume sync afterwards.\n\nNever move the branch without the button. Keep these commits as they were made, without re-signing. Keep today's pause and replace choices when histories diverged, the host switched branches or an operation is in progress. Do it on Mac and iPad and update docs/help/05-git.md and docs/help/10-execution-hosts.md.",
+  "notes" : "",
+  "order" : 89.875,
+  "priority" : "normal",
+  "schemaVersion" : 1,
+  "status" : "todo",
+  "title" : "Bring commits made in the synced folder to the device",
+  "updatedAt" : "2026-12-30T02:58:53.280Z",
+  "updatedBy" : "agent:claude"
+}

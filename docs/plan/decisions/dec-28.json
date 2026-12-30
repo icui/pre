@@ -1,0 +1,13 @@
+{
+  "archived" : false,
+  "body" : "Device edits are committed on the device and synced to the host as before. Host edits are committed on the host, in worktrees and in the synced folder, with the hooks active there. The commit then comes back: a worktree's to its own local branch, the synced folder's by fast-forwarding the checked-out branch after the person presses Commit.\n\nPre never activates hooks, and its internal Git commands keep them off. Signing keys stay on the device. For the synced folder, the device re-signs the downloaded commit before moving the branch when signing is on, and the next sync sends that version to the host. Worktree commits stay unsigned, because re-signing would make the local branch differ from the host's.\n\nBranches don't get worktrees automatically.",
+  "id" : "dec-28",
+  "schemaVersion" : 1,
+  "status" : "proposed",
+  "stepIDs" : [
+
+  ],
+  "title" : "Commit where the edits are, with that machine's active hooks",
+  "updatedAt" : "2026-12-30T02:58:53.031Z",
+  "updatedBy" : "agent:claude"
+}

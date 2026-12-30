@@ -1,0 +1,18 @@
+{
+  "archived" : false,
+  "blockerNote" : "",
+  "blockerStepIDs" : [
+    "63"
+  ],
+  "completionCheck" : "With an uncommitted device edit to one file and a host edit to another, Commit includes only the host's file and the device edit stays uncommitted. A host edit on top of a synced device edit commits with the label shown. A later device edit to the same file merges, or stops with the device's files and branch unchanged. Staged changes are refused. Targeted tests cover the per-file decision.",
+  "id" : "64",
+  "instruction" : "Extend step 63 to a device with uncommitted edits, deciding per file with the last synced version as the base.\n\n- Leave files only the device edited out of the commit. They stay uncommitted on both sides. Say in help that hooks checking the whole folder still see them.\n- For a file edited on both sides, take the committed version if the device still has the last synced or the same version. Label it Includes your edits before committing.\n- If the device changed it again since the sync, merge three ways. Check before committing where possible. On a conflict, leave the device's files and branch alone and let the person resolve it.\n- Refuse before committing if the device has staged changes, so staging choices aren't lost.",
+  "notes" : "",
+  "order" : 89.75,
+  "priority" : "normal",
+  "schemaVersion" : 1,
+  "status" : "todo",
+  "title" : "[Deep] Commit host changes while the device has uncommitted edits",
+  "updatedAt" : "2026-12-30T02:58:53.223Z",
+  "updatedBy" : "agent:claude"
+}
