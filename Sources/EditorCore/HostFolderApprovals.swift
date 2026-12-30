@@ -38,5 +38,13 @@ public struct HostFolderApprovals: Codable, Equatable, Sendable {
     /// The approved folder, or nil when nothing may be sent there yet.
     public func root(of project: Identity<Workspace>, on host: UUID) -> String? { roots[Self.key(project, host)] }
 
+    /// What to offer for another project: the folder most projects use on that host, or on any.
+    public func suggestion(on host: UUID) -> String {
+        func mostUsed(_ folders: [String]) -> String? {
+            Dictionary(grouping: folders) { $0 }.max { ($0.value.count, $1.key) < ($1.value.count, $0.key) }?.key
+        }
+        return mostUsed(roots.filter { $0.key.hasSuffix("/\(host)") }.map(\.value)) ?? mostUsed(Array(roots.values)) ?? "~/worktrees"
+    }
+
     private static func key(_ project: Identity<Workspace>, _ host: UUID) -> String { "\(project.value)/\(host)" }
 }

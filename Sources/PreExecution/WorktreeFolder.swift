@@ -276,8 +276,17 @@ struct WorktreeFolder: Sendable {
 
     /// Delete ignored files, such as build caches, except in `.pre`.
     func deleteIgnored() async throws {
+        for file in try await deletableIgnored() { try delete(file) }
+    }
+
+    private func deletableIgnored() async throws -> [String] {
         let ignored = try await ignoredFiles()
-        for file in ignored.files + ignored.folders where !GitBaselines.isPrivate(file) { try delete(file) }
+        return (ignored.files + ignored.folders).filter { !GitBaselines.isPrivate($0) }
+    }
+
+    /// Bytes on disk that `deleteIgnored` would free.
+    func ignoredSize() async throws -> Int64 {
+        try await deletableIgnored().reduce(0) { $0 + WorktreeFiles.size(path + "/" + $1) }
     }
 
     /// Ignored files outside folders ignored as a whole, and those folders. Git also names folders
@@ -390,6 +399,18 @@ extension GitBaselines {
 }
 
 extension WorktreeFiles {
+    /// Bytes a file or folder takes on disk. Links count as themselves.
+    static func size(_ path: String) -> Int64 {
+        func own(_ path: String) -> Int64 {
+            var info = stat()
+            return lstat(path, &info) == 0 ? Int64(info.st_blocks) * 512 : 0
+        }
+        guard isDirectory(path), let files = FileManager.default.enumerator(atPath: path) else { return own(path) }
+        var total = own(path)
+        while let file = files.nextObject() as? String { total += own(path + "/" + file) }
+        return total
+    }
+
     /// Files at `root` that would be written over if its checkout moved by `changes`: those in `edited`, and others Git doesn't
     /// track, ignored ones included, where the new commit has a file.
     public static func inTheWay(of changes: [(path: String, status: Character)], edited: Set<String>, at root: String) -> [String] {

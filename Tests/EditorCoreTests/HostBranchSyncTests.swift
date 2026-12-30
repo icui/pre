@@ -1,0 +1,556 @@
+import Combine
+import EditorCore
+import Foundation
+import PreCore
+import PreHostClient
+@testable import PreHostUI
+@testable import PreServer
+import Testing
+
+/// What a window does with branches' worktrees on a host, against a real `ServerOwner` in a scratch home.
+@MainActor @Suite struct HostBranchSyncTests {
+    typealias Answer = HostBranchReview.Answer
+
+    @MainActor final class Setup {
+        let home: String, repo: URL, owner: ServerOwner, hosts: HostsModel, sync: HostBranchSync, changes = HostBranchChanges()
+        let host = ExecutionHostProfile(name: "Scratch", address: .manual(user: "u", host: "h", port: 22, identityFile: "/k"))
+        var drafts: Set<String> = []
+        /// What was offered, in order, and how to answer. Anything unexpected is declined.
+        var offered: [[Answer]] = [], questions: [String] = []
+        var answers: [(HostBranchReview) -> Answer?] = [], replies: [HostBranchQuestion.Answer] = []
+        var notices: [String] = [], chats: [(place: HostBranchPlace, prompt: String)] = []
+        private var watching: Set<AnyCancellable> = []
+
+        init() async throws {
+            home = try #require(WorktreeFiles.canonical(FileManager.default.temporaryDirectory.path)) + "/bs-" + UUID().uuidString.prefix(8)
+            repo = URL(fileURLWithPath: home + "/app")
+            try FileManager.default.createDirectory(at: repo, withIntermediateDirectories: true)
+            let runtime = try RuntimeDirectory.prepare(home: home), line = SocketTransport(path: runtime.socketPath)
+            owner = try #require(try ServerOwner.start(runtime: runtime, home: home, release: line.artifact.release))
+            let folder = URL(fileURLWithPath: home + "/support")
+            hosts = HostsModel(listURL: folder.appending(path: "hosts.json"), backend: HostSyncTests.Backend(line), localTarget: nil)
+            hosts.add(host)
+            sync = HostBranchSync(hosts: hosts, git: .system, folder: folder, projects: folder.appending(path: "projects.json"))
+            sync.openChat = { [unowned self] in chats.append(($0, $1)) }
+            // Delivered after the change, as a view would see it.
+            sync.$review.compactMap { $0 }.receive(on: DispatchQueue.main).sink { [unowned self] review in
+                MainActor.assumeIsolated {
+                    offered.append(review.offers)
+                    let answer = answers.isEmpty ? nil : answers.removeFirst()(review)
+                    if let answer { #expect(review.offers.contains(answer) && review.canChoose(answer)) }
+                    review.finish(answer)
+                }
+            }.store(in: &watching)
+            sync.$question.compactMap { $0 }.receive(on: DispatchQueue.main).sink { [unowned self] question in
+                MainActor.assumeIsolated {
+                    questions.append(question.title + "\n" + question.message)
+                    question.finish(replies.isEmpty ? .declined : replies.removeFirst())
+                }
+            }.store(in: &watching)
+            sync.$notice.compactMap { $0 }.sink { [unowned self] notice in MainActor.assumeIsolated { notices.append(notice.title + "\n" + notice.message) } }.store(in: &watching)
+            try await git("init", "--quiet", "--initial-branch=main")
+            try await git("config", "user.name", "Person")
+            try await git("config", "user.email", "person@example.com")
+            try await git("config", "commit.gpgsign", "false")
+            for (path, text) in [".gitignore": "*.log\n", "a.txt": "a\n", "b.txt": "b\n"] { try write(text, path) }
+            try await git("add", "-A")
+            try await git("commit", "--quiet", "-m", "Initial")
+        }
+
+        var context: HostBranchContext {
+            let service = HostGitService(root: repo) { [repo] arguments, stdin, environment in
+                await ProcessRunner.shared.run(ProcessRequest(executable: "/usr/bin/git", arguments: arguments, workingDirectory: repo, environmentAdditions: environment, stdin: stdin))
+            }
+            return HostBranchContext(root: repo, service: service, defaultBranch: "main", drafts: { [unowned self] in drafts })
+        }
+
+        func end() {
+            watching = []
+            owner.shutdown()
+            try? FileManager.default.removeItem(atPath: home)
+        }
+
+        @discardableResult func git(_ args: String..., at folder: String? = nil) async throws -> String {
+            let output = await ProcessRunner.shared.run(ProcessRequest(
+                executable: "/usr/bin/git", arguments: Array(args), workingDirectory: folder.map { URL(fileURLWithPath: $0) } ?? repo,
+                environmentAdditions: ["GIT_AUTHOR_NAME": "T", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "T", "GIT_COMMITTER_EMAIL": "t@t"]))
+            guard output.outcome.isSuccess else { throw ServerFailure.git(message: output.stderrText) }
+            return output.stdoutText.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+
+        func head(_ rev: String = "HEAD", at folder: String? = nil) async throws -> String { try await git("rev-parse", rev, at: folder) }
+
+        func write(_ text: String, _ path: String, at folder: String? = nil) throws {
+            let url = (folder.map { URL(fileURLWithPath: $0) } ?? repo).appending(path: path)
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data(text.utf8).write(to: url)
+        }
+
+        func read(_ path: String, at folder: String? = nil) -> String? { try? String(contentsOfFile: (folder ?? repo.path) + "/" + path, encoding: .utf8) }
+
+        func commit(_ text: String, _ path: String, at folder: String? = nil) async throws {
+            try write(text, path, at: folder)
+            try await git("add", "-f", "--", path, at: folder)
+            try await git("commit", "--quiet", "-m", "Edit " + path, at: folder)
+        }
+
+        /// A run's worktree, or nil when it waits or was declined. The connection isn't kept.
+        func prepare(_ answers: (HostBranchReview) -> Answer?...) async throws -> HostBranchSync.Ready? {
+            offered = []
+            self.answers = answers
+            do {
+                let ready = try await sync.prepare(on: host, for: .task("Build"), context)
+                ready.connection.close()
+                #expect(self.answers.isEmpty)
+                return ready
+            } catch is CancellationError { return nil }
+        }
+
+        /// Approved and run once. Returns the worktree of the branch checked out here.
+        func start() async throws -> String { try #require(try await prepare({ _ in .approve })).path }
+
+        func status(_ branch: String = "main") -> BranchWorktreeStatus? { sync.status(of: branch, root: repo, host: host.id) }
+        func standing(_ branch: String = "main") -> HostBranchStanding? { sync.standing(of: branch, root: repo, host: host.id) }
+    }
+
+    private func message(_ body: () async throws -> Void) async -> String {
+        do { try await body() } catch { return error.localizedDescription }
+        return ""
+    }
+
+    @Test func nothingIsSentBeforeItsApproved() async throws {
+        let s = try await Setup()
+        defer { s.end() }
+        #expect(try await s.prepare() == nil)
+        #expect(s.offered == [[.approve]])
+        #expect(!FileManager.default.fileExists(atPath: s.home + "/.pre/projects") || s.status() == nil)
+        // A folder the host can't use is asked about again, with why.
+        try s.write("", "taken", at: s.home)
+        var problem: String?
+        let made1 = try await s.prepare({
+            let offered = $0.folder
+            #expect(offered == "~/worktrees")
+            $0.folder = "worktrees"
+            let isAccepted = $0.canChoose(.approve)
+            #expect(!isAccepted)
+            $0.folder = "~/taken"
+            return .approve
+        }, {
+            problem = $0.problem
+            $0.folder = "~/work"
+            return .approve
+        })
+        let ready = try #require(made1)
+        #expect(problem?.isEmpty == false && ready.path == s.home + "/work/app-worktrees/main" && ready.notice == nil && ready.branch == "main")
+        #expect(try await s.prepare() != nil && s.offered.isEmpty)
+    }
+
+    @Test func beforeARunLocalEditsAreCommittedOrLeftOut() async throws {
+        let s = try await Setup()
+        defer { s.end() }
+        let path = try await s.start()
+        try s.write("edit\n", "a.txt")
+        try s.write("new\n", "new.txt")
+        #expect(try await s.prepare() == nil)
+        #expect(s.offered == [[.commitAndRun, .runCommitted]])
+        let without = try #require(try await s.prepare({ _ in .runCommitted }))
+        #expect(without.notice == "Uncommitted edits on this device aren’t included." && s.read("a.txt", at: path) == "a\n")
+        let made2 = try await s.prepare({
+            #expect(!$0.canChoose(.commitAndRun))
+            $0.message = "Here"
+            return .commitAndRun
+        })
+        _ = try #require(made2)
+        #expect(s.read("a.txt", at: path) == "edit\n" && s.read("new.txt", at: path) == "new\n")
+        #expect(try await s.head() == s.head(at: path))
+        #expect(try await s.git("log", "-1", "--format=%s") == "Here")
+
+        // Uncommitted there with nothing new here: it runs as it is, whatever is edited here.
+        try s.write("there\n", "b.txt", at: path)
+        #expect(try await s.prepare()?.notice == nil)
+        try s.write("again\n", "a.txt")
+        let ready = try #require(try await s.prepare())
+        #expect(s.offered.isEmpty && ready.notice?.contains("“main” on Scratch has uncommitted edits") == true)
+    }
+
+    @Test func beforeARunTheHostsCommitsComeFirst() async throws {
+        let s = try await Setup()
+        defer { s.end() }
+        let path = try await s.start()
+        // Ahead there with edits on both sides. Its commits come here, and only then is anything asked. Nothing is, as it has edits.
+        try await s.commit("there\n", "a.txt", at: path)
+        try s.write("dirty\n", "b.txt", at: path)
+        try s.write("mine\n", "mine.txt")
+        #expect(try await s.prepare() != nil)
+        #expect(s.offered.isEmpty)
+        #expect(try await s.head() == s.head(at: path))
+        #expect(s.read("a.txt") == "there\n" && s.read("mine.txt") == "mine\n")
+
+        // Files in the way are named, unsaved ones too, and Commit & Run isn't offered.
+        try await s.commit("there 2\n", "a.txt", at: path)
+        let before = try await s.head()
+        s.drafts = ["a.txt"]
+        let unsaved = await message { _ = try await s.prepare() }
+        #expect(unsaved.contains("a.txt") && unsaved.contains("Nothing was changed"))
+        s.drafts = []
+        try s.write("mine\n", "a.txt")
+        #expect(await message { _ = try await s.prepare() }.contains("a.txt"))
+        #expect(s.offered.isEmpty && s.read("a.txt") == "mine\n" && s.standing()?.blocking == ["a.txt"])
+        #expect(try await s.head() == before)
+        // Clean there now: brought first, then the edits here are asked about.
+        try s.write("there\n", "a.txt")
+        try await s.git("checkout", "--", "b.txt", at: path)
+        #expect(try await s.prepare({ _ in .runCommitted }) != nil)
+        #expect(s.offered == [[.commitAndRun, .runCommitted]] && s.read("a.txt") == "there 2\n")
+    }
+
+    @Test func hostEditsAndLocalCommitsDivergeAndTheRunWaits() async throws {
+        let s = try await Setup()
+        defer { s.end() }
+        let path = try await s.start(), before = try await s.head()
+        try s.write("there\n", "a.txt", at: path)
+        try await s.commit("here\n", "b.txt")
+        try s.write("uncommitted\n", "mine.txt")
+        let local = try await s.head()
+
+        let made3 = try await s.prepare({
+            guard case .localCommits(let commits, .uncommittedEdits, let changes) = $0.kind else { return nil }
+            #expect(commits == ["Edit b.txt"] && changes?.entries.map(\.path) == ["a.txt"])
+            return .runAsItIs
+        })
+        let asItIs = try #require(made3)
+        #expect(s.offered == [[.commitOnHost, .runAsItIs]] && asItIs.notice == "Your latest commit isn’t included: Edit b.txt")
+        #expect(try await s.head(at: path) == before)
+
+        // Committed there, both tips stay, and the run waits for one of three choices.
+        let waited4 = try await s.prepare({
+            $0.message = "There"
+            return .commitOnHost
+        }, { _ in nil })
+        #expect(waited4 == nil)
+        #expect(s.offered == [[.commitOnHost, .runAsItIs], [.mergeHostIntoLocal, .mergeLocalIntoHost, .resetHost]])
+        let there = try await s.head(at: path)
+        #expect(try await s.head() == local && there != before)
+        #expect(try await s.git("log", "-1", "--format=%an %s", at: path) == "Person There")
+        #expect(s.standing()?.relation == .diverged && s.standing()?.localCommits == ["Edit b.txt"] && s.standing()?.hostCommits == ["There"])
+        #expect(try await s.prepare({ _ in nil }) == nil)
+        #expect(s.offered == [[.mergeHostIntoLocal, .mergeLocalIntoHost, .resetHost]])
+
+        // Then the merge is made there, comes here, and the run goes on.
+        let ready = try #require(try await s.prepare({ _ in .mergeLocalIntoHost }, { _ in .runCommitted }))
+        #expect(ready.path == path && s.standing()?.relation == .equal)
+        #expect(try await s.git("log", "-1", "--format=%P") == "\(there) \(local)")
+        #expect(s.read("a.txt") == "there\n" && s.read("b.txt", at: path) == "here\n" && s.read("mine.txt") == "uncommitted\n")
+    }
+
+    @Test func aFailedCommitOnTheHostIsAskedAboutAgain() async throws {
+        let s = try await Setup()
+        defer { s.end() }
+        let path = try await s.start()
+        try s.write("there\n", "a.txt", at: path)
+        try await s.commit("here\n", "b.txt")
+        try s.write("#!/bin/sh\necho not today; exit 1\n", "hooks/pre-commit", at: s.home)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: s.home + "/hooks/pre-commit")
+        try await s.git("config", "core.hooksPath", s.home + "/hooks", at: path)
+        var output: String?
+        let waited5 = try await s.prepare({
+            $0.message = "There"
+            return .commitOnHost
+        }, {
+            output = $0.output
+            #expect($0.message == "There" && $0.problem != nil)
+            $0.skipsHooks = true
+            return .commitOnHost
+        }, { _ in nil })
+        #expect(waited5 == nil)
+        #expect(output?.contains("not today") == true && s.offered.last == [.mergeHostIntoLocal, .mergeLocalIntoHost, .resetHost])
+    }
+
+    @Test func divergenceIsMergedHereOrDiscarded() async throws {
+        let s = try await Setup()
+        defer { s.end() }
+        let path = try await s.start()
+        try await s.commit("there\n", "a.txt", at: path)
+        try await s.commit("here\n", "b.txt")
+        let there = try await s.head(at: path), here = try await s.head()
+        #expect(try await s.prepare({ _ in .mergeHostIntoLocal }) != nil)
+        #expect(try await s.git("log", "-1", "--format=%P") == "\(here) \(there)")
+        #expect(try await s.head() == s.head(at: path))
+
+        // Reset says what's lost and changes nothing until it's confirmed.
+        try await s.commit("there 2\n", "a.txt", at: path)
+        try s.write("dirty\n", "b.txt", at: path)
+        try await s.commit("here 2\n", "b.txt")
+        let kept = try await s.head(at: path), local = try await s.head()
+        await s.sync.resolve(.resetHost, "main", s.context, on: s.host)
+        #expect(s.questions.count == 1 && s.questions[0].contains("1 commit") && s.questions[0].contains("Edit a.txt") && s.questions[0].contains("1 uncommitted file"))
+        #expect(try await s.head(at: path) == kept && s.read("b.txt", at: path) == "dirty\n")
+        s.replies = [.accepted]
+        await s.sync.resolve(.resetHost, "main", s.context, on: s.host)
+        #expect(try await s.head(at: path) == local && s.read("b.txt", at: path) == "here 2\n")
+        #expect(s.status()?.isClean == true && s.standing()?.relation == .equal && s.notices.isEmpty)
+    }
+
+    @Test func diffsLoadWhenAskedForAndACommitComesHere() async throws {
+        let s = try await Setup()
+        defer { s.end() }
+        let path = try await s.start(), place = HostBranchPlace(host: s.host.id, branch: "main")
+        try s.write("there\n", "a.txt", at: path)
+        try s.write("mine\n", "mine.txt")
+        await s.sync.noteWorkEnded(s.context, on: s.host)
+        #expect(s.status()?.changedFiles == 1 && s.sync.workEnded[s.host.id] == 1 && s.changes.lists.isEmpty)
+        await s.changes.refresh("main", sync: s.sync, root: s.repo, host: s.host)
+        #expect(s.changes.lists[place]?.entries.map(\.path) == ["a.txt"] && s.changes.change("a.txt", in: place) == nil)
+        await s.changes.load("a.txt", in: "main", sync: s.sync, root: s.repo, host: s.host)
+        let change = try #require(s.changes.change("a.txt", in: place))
+        #expect(change.before == .text("a\n") && change.after == .text("there\n"))
+
+        // Equal tips: the branch here follows at once.
+        s.changes.signsOff = [place]
+        await s.changes.commit("main", message: "There", sync: s.sync, context: s.context, host: s.host)
+        #expect(s.changes.failures.isEmpty && s.changes.lists[place]?.entries.isEmpty == true)
+        #expect(try await s.head() == s.head(at: path))
+        #expect(try await s.git("log", "-1", "--format=%B").contains("Signed-off-by: Person"))
+        #expect(s.read("a.txt") == "there\n" && s.read("mine.txt") == "mine\n" && s.standing()?.relation == .equal)
+
+        // With a file here in the way, nothing moves and it's named.
+        try s.write("there 2\n", "a.txt", at: path)
+        try s.write("mine\n", "a.txt")
+        await s.changes.refresh("main", sync: s.sync, root: s.repo, host: s.host)
+        await s.changes.commit("main", message: "There 2", sync: s.sync, context: s.context, host: s.host)
+        #expect(s.standing()?.relation == .remoteAhead && s.standing()?.blocking == ["a.txt"] && s.read("a.txt") == "mine\n")
+
+        // With a commit here too, both tips stay.
+        try await s.commit("mine\n", "a.txt")
+        try s.write("there\n", "b.txt", at: path)
+        let local = try await s.head()
+        await s.changes.refresh("main", sync: s.sync, root: s.repo, host: s.host)
+        await s.changes.commit("main", message: "There 3", sync: s.sync, context: s.context, host: s.host)
+        #expect(try await s.head() == local && s.standing()?.relation == .diverged && s.notices.isEmpty)
+
+        // Another branch here leaves those edits named only.
+        try s.write("more\n", "b.txt", at: path)
+        try await s.git("switch", "--quiet", "-c", "other")
+        await s.sync.refresh(s.context, on: s.host)
+        #expect(s.sync.otherEditedBranches(besides: "other", root: s.repo, host: s.host.id).map(\.branch) == ["main"])
+    }
+
+    @Test func aDivergedConflictIsResolvedWithAChat() async throws {
+        let s = try await Setup()
+        defer { s.end() }
+        let path = try await s.start()
+        try await s.commit("there\n", "a.txt", at: path)
+        try await s.commit("here\n", "a.txt")
+        let there = try await s.head(at: path), local = try await s.head()
+        s.replies = [.accepted]
+        #expect(try await s.prepare({ _ in .mergeLocalIntoHost }) == nil)
+        #expect(s.chats.count == 1 && s.chats[0].place == HostBranchPlace(host: s.host.id, branch: "main") && s.chats[0].prompt.contains("- a.txt"))
+        #expect(s.status()?.conflicts == ["a.txt"])
+        #expect(try await s.head() == local)
+        // The chat gets in while the merge is in progress.
+        #expect(try await s.prepare()?.notice == "A merge is in progress in “main” on Scratch.")
+        #expect(s.offered.isEmpty)
+        try s.write("both\n", "a.txt", at: path)
+        await s.changes.refresh("main", sync: s.sync, root: s.repo, host: s.host)
+        await s.changes.commit("main", message: "Merge", sync: s.sync, context: s.context, host: s.host)
+        #expect(s.read("a.txt") == "both\n" && s.standing()?.relation == .equal)
+        #expect(try await s.git("log", "-1", "--format=%P") == "\(there) \(local)")
+    }
+
+    @Test func aFeatureBranchsConflictIsResolvedOnItsHost() async throws {
+        let s = try await Setup()
+        defer { s.end() }
+        try await s.git("switch", "--quiet", "-c", "feature/one")
+        let path = try await s.start()
+        // The host has the feature's latest commit, which comes here first.
+        try await s.commit("feature\n", "a.txt", at: path)
+        try await s.git("switch", "--quiet", "main")
+        try await s.commit("main\n", "a.txt")
+        await s.sync.merge("feature/one", s.context)
+        #expect(s.questions.isEmpty && s.notices.isEmpty)
+
+        try await s.git("fetch", "--quiet", path, "feature/one:feature/one")
+        let main = try await s.head()
+        s.replies = [.accepted]
+        await s.sync.merge("feature/one", s.context)
+        #expect(s.questions.count == 1 && s.questions[0].contains("a.txt") && s.notices.isEmpty)
+        #expect(s.chats.map(\.place) == [HostBranchPlace(host: s.host.id, branch: "feature/one")] && s.chats[0].prompt.contains("merging main into feature/one"))
+        #expect(try await s.head() == main)
+        #expect(try await s.git("status", "--porcelain") == "")
+        #expect(s.status("feature/one")?.conflicts == ["a.txt"])
+
+        // Resolved and committed there from its own branch, it merges here without a question.
+        try s.write("both\n", "a.txt", at: path)
+        try await s.git("switch", "--quiet", "feature/one")
+        await s.changes.refresh("feature/one", sync: s.sync, root: s.repo, host: s.host)
+        await s.changes.commit("feature/one", message: "Merge main", sync: s.sync, context: s.context, host: s.host)
+        try await s.git("switch", "--quiet", "main")
+        await s.sync.merge("feature/one", s.context)
+        #expect(s.questions.count == 1 && s.notices.isEmpty && s.read("a.txt") == "both\n")
+        #expect(try await s.git("branch", "--merged", "main").contains("feature/one"))
+    }
+
+    @Test func managingWorktreesKeepsWorkSafe() async throws {
+        let s = try await Setup()
+        defer { s.end() }
+        var paths = ["main": try await s.start()]
+        for branch in ["dirty", "gone", "merged", "unmerged", "unpulled", "used"] {
+            try await s.git("switch", "--quiet", "-c", branch, "main")
+            if branch == "unmerged" { try await s.commit("own\n", "own.txt") }
+            paths[branch] = try #require(try await s.prepare()).path
+            try s.write(String(repeating: "x", count: 100_000), "cache.log", at: paths[branch])
+        }
+        try s.write("cache\n", "cache.log", at: paths["main"])
+        try s.write("edit\n", "a.txt", at: paths["dirty"])
+        try await s.commit("there\n", "a.txt", at: paths["unpulled"])
+        try await s.git("switch", "--quiet", "main")
+        // One gone here with nothing of its own, and one whose commit no branch here has.
+        try await s.git("branch", "-D", "gone", "unpulled")
+        let used = try await s.sync.prepare("used", on: s.host, for: .terminal, s.context)
+        defer { used.connection.close() }
+        _ = try await used.connection.startTask(used.worktree, task: RemoteTaskSpec(label: "Wait", command: "while [ ! -e done ]; do sleep 0.1; done", shell: true))
+
+        #expect(try await used.connection.branchWorktrees().allSatisfy { $0.lastUsed != nil && $0.size == nil && $0.ignoredSize == nil })
+        await s.sync.manage(s.context)
+        let management = try #require(s.sync.management)
+        await s.sync.load(management)
+        let entries = Dictionary(uniqueKeysWithValues: try #require(management.sections.first?.entries).map { ($0.id, $0) })
+        #expect(management.isMeasured && entries.count == 7 && entries.values.allSatisfy { ($0.status.size ?? 0) > 0 })
+        #expect((entries["merged"]?.status.ignoredSize ?? 0) >= 100_000)
+        #expect(entries["used"]?.states == [.inUse] && entries["dirty"]?.states == [.uncommittedEdits] && entries["gone"]?.states == [.notOnThisDevice])
+        #expect(entries["unpulled"]?.states == [.unpulledCommits, .notOnThisDevice] && entries["merged"]?.states == [])
+        #expect(entries["main"]?.isActive == true)
+        #expect(s.sync.worktreeSummary(root: s.repo, host: s.host.id)?.hasPrefix("7 worktrees · ") == true)
+        #expect(management.inactive.map(\.entry.id) == ["dirty", "gone", "merged", "unmerged", "unpulled"])
+        #expect(management.unused.map(\.entry.id) == ["gone", "merged"])
+
+        // Declined, nothing goes.
+        await s.sync.cleanInactive(management)
+        #expect(s.read("cache.log", at: paths["merged"]) != nil && s.questions.last?.contains("This frees") == true)
+        s.replies = [.accepted]
+        await s.sync.cleanInactive(management)
+        for branch in ["dirty", "gone", "merged", "unmerged", "unpulled"] { #expect(s.read("cache.log", at: paths[branch]) == nil) }
+        #expect(s.read("a.txt", at: paths["dirty"]) == "edit\n" && s.read("cache.log", at: paths["used"]) != nil && s.read("cache.log", at: paths["main"]) == "cache\n")
+
+        // An edit made since it was listed keeps a worktree, and that's said.
+        try s.write("late\n", "a.txt", at: paths["merged"])
+        s.replies = [.accepted]
+        await s.sync.deleteUnused(management)
+        #expect(s.notices.count == 1 && s.notices[0].contains("merged") && !s.notices[0].contains("gone"))
+        #expect(s.sync.worktrees(root: s.repo, host: s.host.id).map(\.branch) == ["dirty", "main", "merged", "unmerged", "unpulled", "used"])
+
+        // One by one: cleaning leaves edits, and work is named before it's discarded.
+        try s.write("cache\n", "cache.log", at: paths["dirty"])
+        s.replies = [.accepted, .accepted, .declined]
+        await s.sync.clean("dirty", s.context, on: s.host)
+        #expect(s.read("cache.log", at: paths["dirty"]) == nil && s.read("a.txt", at: paths["dirty"]) == "edit\n")
+        await s.sync.delete("dirty", s.context, on: s.host)
+        #expect(s.questions.last?.contains("1 uncommitted file") == true && s.read("a.txt", at: paths["dirty"]) == "edit\n")
+        s.replies = [.accepted, .accepted]
+        await s.sync.delete("dirty", s.context, on: s.host)
+        #expect(!FileManager.default.fileExists(atPath: paths["dirty"]!) && s.status("dirty") == nil)
+        try s.write("", "done", at: paths["used"])
+    }
+
+    @Test func theDefaultBranchIsNeverUnused() async throws {
+        let s = try await Setup()
+        defer { s.end() }
+        _ = try await s.start()
+        try await s.git("switch", "--quiet", "-c", "feature")
+        _ = try #require(try await s.prepare())
+        await s.sync.manage(s.context)
+        let management = try #require(s.sync.management)
+        await s.sync.load(management)
+        #expect(management.sections.first?.entries?.map(\.id) == ["feature", "main"] && management.unused.isEmpty)
+    }
+
+    @Test func aHostWithoutTheProjectHasNoWorktrees() async throws {
+        let s = try await Setup()
+        defer { s.end() }
+        // Approved, then stopped before anything was sent.
+        s.answers = [{ _ in .approve }]
+        await #expect(throws: CancellationError.self) {
+            _ = try await s.sync.prepare(on: s.host, for: .task("Build"), s.context, isWanted: { s.offered.isEmpty || s.sync.review != nil })
+        }
+        await s.sync.manage(s.context)
+        let management = try #require(s.sync.management)
+        await s.sync.load(management)
+        #expect(management.sections.count == 1 && management.sections[0].problem == nil && management.sections[0].entries == [] && management.isMeasured)
+    }
+
+    @Test func anUnsettledHookCommitStaysOnTheHost() async throws {
+        let s = try await Setup()
+        defer { s.end() }
+        try await s.git("switch", "--quiet", "-c", "feature")
+        let path = try await s.start(), before = try await s.head(), place = HostBranchPlace(host: s.host.id, branch: "feature")
+        try s.write("#!/bin/sh\necho made > made.txt; git add made.txt\n", "hooks/pre-commit", at: s.home)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: s.home + "/hooks/pre-commit")
+        try s.write("feature\n", "a.txt")
+        try await s.git("commit", "--quiet", "-am", "Feature")
+        _ = try #require(try await s.prepare())
+        try await s.git("config", "core.hooksPath", s.home + "/hooks", at: path)
+        try s.write("there\n", "b.txt", at: path)
+        await s.changes.refresh("feature", sync: s.sync, root: s.repo, host: s.host)
+        await s.changes.commit("feature", message: "There", sync: s.sync, context: s.context, host: s.host)
+        #expect(s.changes.failures[place] == nil && s.status("feature")?.hookAdditions?.files == ["made.txt"])
+        let local = try await s.head("feature")
+        #expect(local != before)
+        try await s.git("switch", "--quiet", "main")
+        try await s.commit("main\n", "a.txt")
+        let main = try await s.head()
+        s.replies = [.accepted]
+        await s.sync.merge("feature", s.context)
+        #expect(s.notices.count == 1 && s.notices.first?.contains("Keep Commit") == true && s.chats.isEmpty)
+        #expect(try await s.head("feature") == local)
+        #expect(try await s.head() == main)
+    }
+
+    @Test func anotherBranchsRunKeepsThisOnesStanding() async throws {
+        let s = try await Setup()
+        defer { s.end() }
+        let path = try await s.start()
+        try await s.git("branch", "feature")
+        let feature = try await s.sync.prepare("feature", on: s.host, for: .chat("Chat"), s.context)
+        feature.connection.close()
+        try await s.commit("there\n", "a.txt", at: path)
+        try await s.commit("there\n", "b.txt", at: feature.path)
+        await s.sync.refresh(s.context, on: s.host)
+        #expect(s.standing()?.relation == .remoteAhead)
+        let again = try await s.sync.prepare("feature", on: s.host, for: .chat("Chat"), s.context)
+        again.connection.close()
+        #expect(s.standing()?.relation == .remoteAhead && s.standing("feature")?.relation == .equal)
+    }
+
+    @Test func mergingHereRefusesDuringAnotherOperationOrOverIgnoredFiles() async throws {
+        let s = try await Setup()
+        defer { s.end() }
+        let path = try await s.start()
+        try await s.commit("there\n", "own.log", at: path)
+        try await s.commit("here\n", "a.txt")
+        try s.write("mine\n", "own.log")
+        let head = try await s.head()
+        await s.sync.resolve(.mergeHostIntoLocal, "main", s.context, on: s.host)
+        #expect(s.notices.count == 1 && s.notices.last?.contains("own.log") == true && s.read("own.log") == "mine\n")
+        #expect(try await s.head() == head)
+        try FileManager.default.removeItem(at: s.repo.appending(path: "own.log"))
+
+        // An unfinished cherry-pick, which Git refuses to merge over.
+        try await s.git("switch", "--quiet", "-c", "side", "HEAD~1")
+        try await s.commit("side\n", "a.txt")
+        try await s.git("switch", "--quiet", "main")
+        _ = try? await s.git("cherry-pick", "side")
+        await s.sync.resolve(.mergeHostIntoLocal, "main", s.context, on: s.host)
+        await s.sync.merge("side", s.context)
+        #expect(s.notices.count == 3 && s.notices.dropFirst().allSatisfy { $0.contains("A cherry-pick is in progress on this device") })
+        #expect(try await s.head() == head)
+        try await s.git("cherry-pick", "--abort")
+        await s.sync.resolve(.mergeHostIntoLocal, "main", s.context, on: s.host)
+        #expect(s.notices.count == 3 && s.read("own.log") == "there\n" && s.standing()?.relation == .localAhead)
+    }
+
+    @Test func aFilesEntryKeepsItsBranchAndPath() {
+        let file = SmartEntry.HostBranchFile(HostBranchPlace(host: UUID(), branch: "feature/a b%é"), path: "Sources/x y.swift")
+        #expect(SmartEntry.HostBranchFile(file.entry.id) == file)
+        #expect(SmartEntry.HostBranchFile("worktree-diff/x/y/z") == nil)
+    }
+}

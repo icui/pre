@@ -88,7 +88,7 @@ When On-Device Intelligence is available and **Auto-Generate Commit Message** is
 
 ## Branches and remotes
 
-Use the branch controls at the top of **Changes** to create or switch branches, **Fetch** remote updates, **Pull** incoming commits, and **Push** local commits. To bring changes across branches, use **Merge** for a branch or **Cherry-Pick** for a single commit.
+Use the branch controls at the top of **Changes** to create or switch branches, **Fetch** remote updates, **Pull** incoming commits, and **Push** local commits. To bring changes across branches, use **Merge** for a branch or **Cherry-Pick** for a single commit. If a merge would replace an ignored or untracked file on this device, such as `.env`, Pre names it and changes nothing. Move the file away, then merge again.
 
 If a push or commit reports an error after Git already finished it (for example, the connection drops just as the remote accepts the push), Pre checks the repository and the remote before showing the error. When the commit was made or the remote already has your branch, Pre treats it as done, so you don't push or commit twice.
 

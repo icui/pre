@@ -3723,6 +3723,33 @@
         "+Subproject commit cf76887f6daf73dc1bfe5976a91b3b94a85c1e07"
       ]
     },
+    "take.branch-ignored-in-the-way" : {
+      "detail" : "",
+      "state" : [
+        "HEAD -> refs/heads/main",
+        "ref refs/heads/adds 6c41f4ac933cacda628b0e52ec63603ca4bdb863",
+        "ref refs/heads/feature/one 0586cbdb8528777587bbd19049b1572cb7999567",
+        "ref refs/heads/main e9069e70a739ba5422008a85e0ee622efe752f1f",
+        "ref refs/heads/two bc47320649c7144b3af9d2b71990b9f022ed8204",
+        "ref refs/stash ecba519933c70d9cefb63be7c18b9fea7cf8e63f",
+        "ref refs/tags/two 0586cbdb8528777587bbd19049b1572cb7999567",
+        "index 100644 397b4a7624e35fa60563a9c03b1213d93f7b6546 0 .gitignore",
+        "index 100644 ba2906d0666cf726c7eaadd2cd3db615dedfdf3a 0 main.txt",
+        "index 100644 df967b96a579e45a18b8251732d16804b2e56a55 0 shared.txt",
+        "file .gitignore file 318d9a16533732a6",
+        "file main.txt file 6403203dd5a0867e",
+        "file own.log file fcbc800db3f18670",
+        "file shared.txt file f34848ca92665c34",
+        "operation none",
+        "fsck ok"
+      ],
+      "status" : "pass",
+      "value" : [
+        "merge stopped",
+        "merged own 65acb76a3cd782b884c53e2fa4ba1052d7739125",
+        "status "
+      ]
+    },
     "take.checked-out" : {
       "detail" : "",
       "state" : [
@@ -3746,6 +3773,9 @@
       "value" : [
         "here true",
         "relation equal",
+        "holders [\"main\"]",
+        "only here [], only there []",
+        "conflicts []",
         "in the way []",
         "ref refs/heads/feature/one 0586cbdb8528777587bbd19049b1572cb7999567",
         "ref refs/heads/main 65acb76a3cd782b884c53e2fa4ba1052d7739125",
@@ -3756,6 +3786,9 @@
         "status ",
         "here false",
         "relation remoteAhead",
+        "holders []",
+        "only here [], only there [\"a.txt\"]",
+        "conflicts []",
         "in the way []",
         "ref refs/heads/feature/one 0586cbdb8528777587bbd19049b1572cb7999567",
         "ref refs/heads/main efe3771fcaf538ca67a0276f4a0c8977270ecbe0",
@@ -3768,6 +3801,9 @@
         "cut refused, refs unchanged",
         "here false",
         "relation remoteAhead",
+        "holders []",
+        "only here [], only there [\"a.txt\"]",
+        "conflicts []",
         "in the way []",
         "ref refs/heads/feature/one 0586cbdb8528777587bbd19049b1572cb7999567",
         "ref refs/heads/main 717f4c998c87751dd6d4b378fef1b2312f1cbb8a",
@@ -3778,18 +3814,60 @@
         "status "
       ]
     },
+    "take.conflict" : {
+      "detail" : "",
+      "state" : [
+        "HEAD -> refs/heads/main",
+        "ref refs/heads/feature/one 0586cbdb8528777587bbd19049b1572cb7999567",
+        "ref refs/heads/main a1c7355b579117fd485a1747a1a44fe83a16fe8e",
+        "ref refs/heads/two bc47320649c7144b3af9d2b71990b9f022ed8204",
+        "ref refs/remotes/pre/00000000-0000-0000-0000-00000000000a/main ad2e70dc7878a7fcab2058df35057176b866aca0",
+        "ref refs/stash ecba519933c70d9cefb63be7c18b9fea7cf8e63f",
+        "ref refs/tags/two 0586cbdb8528777587bbd19049b1572cb7999567",
+        "index 100644 351be5bf6e17c59ea560546d69654115ecb2fd8d 2 both.txt",
+        "index 100644 950b81b7eee953d050aa05a641f8e056c85dd1bd 3 both.txt",
+        "index 100644 ba2906d0666cf726c7eaadd2cd3db615dedfdf3a 0 main.txt",
+        "index 100644 df967b96a579e45a18b8251732d16804b2e56a55 0 shared.txt",
+        "file both.txt file 249df9242f708cc6",
+        "file main.txt file 6403203dd5a0867e",
+        "file shared.txt file f34848ca92665c34",
+        "operation merge",
+        "fsck ok"
+      ],
+      "status" : "pass",
+      "value" : [
+        "here false",
+        "relation diverged",
+        "holders []",
+        "only here [\"own\"], only there [\"both.txt\"]",
+        "conflicts [\"both.txt\"]",
+        "refused “main” has commits on this device that the host doesn’t have.",
+        "ref refs/heads/feature/one 0586cbdb8528777587bbd19049b1572cb7999567",
+        "ref refs/heads/main a1c7355b579117fd485a1747a1a44fe83a16fe8e",
+        "ref refs/heads/two bc47320649c7144b3af9d2b71990b9f022ed8204",
+        "ref refs/remotes/pre/00000000-0000-0000-0000-00000000000a/main ad2e70dc7878a7fcab2058df35057176b866aca0",
+        "ref refs/stash ecba519933c70d9cefb63be7c18b9fea7cf8e63f",
+        "ref refs/tags/two 0586cbdb8528777587bbd19049b1572cb7999567",
+        "status ",
+        "merge stopped",
+        "merged own 65acb76a3cd782b884c53e2fa4ba1052d7739125",
+        "status AA both.txt"
+      ]
+    },
     "take.diverged" : {
       "detail" : "",
       "state" : [
         "HEAD -> refs/heads/main",
         "ref refs/heads/feature/one 0586cbdb8528777587bbd19049b1572cb7999567",
-        "ref refs/heads/main 3069ed54a57327384ede79f76d91e7763bbbab2b",
+        "ref refs/heads/main 4534045d162821517ea0e5fa0ae193b9b189700a",
         "ref refs/heads/two bc47320649c7144b3af9d2b71990b9f022ed8204",
         "ref refs/remotes/pre/00000000-0000-0000-0000-00000000000a/main efe3771fcaf538ca67a0276f4a0c8977270ecbe0",
         "ref refs/stash ecba519933c70d9cefb63be7c18b9fea7cf8e63f",
         "ref refs/tags/two 0586cbdb8528777587bbd19049b1572cb7999567",
+        "index 100644 d00491fd7e5bb6fa28c517a0bb32b8b506539d4d 0 a.txt",
         "index 100644 ba2906d0666cf726c7eaadd2cd3db615dedfdf3a 0 main.txt",
         "index 100644 df967b96a579e45a18b8251732d16804b2e56a55 0 shared.txt",
+        "file a.txt file 4355a46b19d348dc",
         "file main.txt file 6403203dd5a0867e",
         "file shared.txt file f34848ca92665c34",
         "operation none",
@@ -3799,6 +3877,9 @@
       "value" : [
         "here false",
         "relation diverged",
+        "holders []",
+        "only here [\"own\"], only there [\"a.txt\"]",
+        "conflicts []",
         "refused “main” has commits on this device that the host doesn’t have.",
         "ref refs/heads/feature/one 0586cbdb8528777587bbd19049b1572cb7999567",
         "ref refs/heads/main 3069ed54a57327384ede79f76d91e7763bbbab2b",
@@ -3806,6 +3887,33 @@
         "ref refs/remotes/pre/00000000-0000-0000-0000-00000000000a/main efe3771fcaf538ca67a0276f4a0c8977270ecbe0",
         "ref refs/stash ecba519933c70d9cefb63be7c18b9fea7cf8e63f",
         "ref refs/tags/two 0586cbdb8528777587bbd19049b1572cb7999567",
+        "status ",
+        "merged Merge both sides 3069ed54a57327384ede79f76d91e7763bbbab2b efe3771fcaf538ca67a0276f4a0c8977270ecbe0",
+        "status "
+      ]
+    },
+    "take.fast-forward-ignored-in-the-way" : {
+      "detail" : "",
+      "state" : [
+        "HEAD -> refs/heads/main",
+        "ref refs/heads/adds 6c41f4ac933cacda628b0e52ec63603ca4bdb863",
+        "ref refs/heads/feature/one 0586cbdb8528777587bbd19049b1572cb7999567",
+        "ref refs/heads/main 65acb76a3cd782b884c53e2fa4ba1052d7739125",
+        "ref refs/heads/two bc47320649c7144b3af9d2b71990b9f022ed8204",
+        "ref refs/stash ecba519933c70d9cefb63be7c18b9fea7cf8e63f",
+        "ref refs/tags/two 0586cbdb8528777587bbd19049b1572cb7999567",
+        "index 100644 ba2906d0666cf726c7eaadd2cd3db615dedfdf3a 0 main.txt",
+        "index 100644 df967b96a579e45a18b8251732d16804b2e56a55 0 shared.txt",
+        "file main.txt file 6403203dd5a0867e",
+        "file own.log file fcbc800db3f18670",
+        "file shared.txt file f34848ca92665c34",
+        "operation none",
+        "fsck ok"
+      ],
+      "status" : "pass",
+      "value" : [
+        "merge stopped",
+        "merged Main 0586cbdb8528777587bbd19049b1572cb7999567",
         "status "
       ]
     },
@@ -3834,6 +3942,9 @@
       "value" : [
         "here false",
         "relation remoteAhead",
+        "holders []",
+        "only here [], only there [\".gitignore\"]",
+        "conflicts []",
         "in the way []",
         "ref refs/heads/feature/one 0586cbdb8528777587bbd19049b1572cb7999567",
         "ref refs/heads/main 21323d21816a09d21a74e637edf989376ddb0a97",
@@ -3844,6 +3955,9 @@
         "status ",
         "here false",
         "relation remoteAhead",
+        "holders []",
+        "only here [], only there [\"shared.txt\", \"new.txt\", \"ignored.log\"]",
+        "conflicts []",
         "in the way [\"ignored.log\", \"new.txt\", \"shared.txt\"]",
         "ref refs/heads/feature/one 0586cbdb8528777587bbd19049b1572cb7999567",
         "ref refs/heads/main 21323d21816a09d21a74e637edf989376ddb0a97",
@@ -3880,6 +3994,9 @@
       "value" : [
         "here false",
         "relation remoteAhead",
+        "holders []",
+        "only here [], only there [\"a.txt\"]",
+        "conflicts []",
         "in the way []",
         "ref refs/heads/feature/one 0586cbdb8528777587bbd19049b1572cb7999567",
         "ref refs/heads/main efe3771fcaf538ca67a0276f4a0c8977270ecbe0",
@@ -3888,6 +4005,85 @@
         "ref refs/stash ecba519933c70d9cefb63be7c18b9fea7cf8e63f",
         "ref refs/tags/two 0586cbdb8528777587bbd19049b1572cb7999567",
         "status A  staged.txt, ?? mine.txt"
+      ]
+    },
+    "take.merge-ignored-in-the-way" : {
+      "detail" : "",
+      "state" : [
+        "HEAD -> refs/heads/main",
+        "ref refs/heads/feature/one 0586cbdb8528777587bbd19049b1572cb7999567",
+        "ref refs/heads/main e9069e70a739ba5422008a85e0ee622efe752f1f",
+        "ref refs/heads/two bc47320649c7144b3af9d2b71990b9f022ed8204",
+        "ref refs/remotes/pre/00000000-0000-0000-0000-00000000000a/main c3f31dfdd90c7c604a13c9e5a48f62c85758605e",
+        "ref refs/stash ecba519933c70d9cefb63be7c18b9fea7cf8e63f",
+        "ref refs/tags/two 0586cbdb8528777587bbd19049b1572cb7999567",
+        "index 100644 397b4a7624e35fa60563a9c03b1213d93f7b6546 0 .gitignore",
+        "index 100644 ba2906d0666cf726c7eaadd2cd3db615dedfdf3a 0 main.txt",
+        "index 100644 df967b96a579e45a18b8251732d16804b2e56a55 0 shared.txt",
+        "file .gitignore file 318d9a16533732a6",
+        "file main.txt file 6403203dd5a0867e",
+        "file own.log file fcbc800db3f18670",
+        "file shared.txt file f34848ca92665c34",
+        "operation none",
+        "fsck ok"
+      ],
+      "status" : "pass",
+      "value" : [
+        "here false",
+        "relation diverged",
+        "holders []",
+        "only here [\"own\"], only there [\"own.log\"]",
+        "conflicts []",
+        "refused “main” has commits on this device that the host doesn’t have.",
+        "ref refs/heads/feature/one 0586cbdb8528777587bbd19049b1572cb7999567",
+        "ref refs/heads/main e9069e70a739ba5422008a85e0ee622efe752f1f",
+        "ref refs/heads/two bc47320649c7144b3af9d2b71990b9f022ed8204",
+        "ref refs/remotes/pre/00000000-0000-0000-0000-00000000000a/main c3f31dfdd90c7c604a13c9e5a48f62c85758605e",
+        "ref refs/stash ecba519933c70d9cefb63be7c18b9fea7cf8e63f",
+        "ref refs/tags/two 0586cbdb8528777587bbd19049b1572cb7999567",
+        "status !! own.log",
+        "merge stopped",
+        "merged own 65acb76a3cd782b884c53e2fa4ba1052d7739125",
+        "status "
+      ]
+    },
+    "take.merge-untracked-here" : {
+      "detail" : "",
+      "state" : [
+        "HEAD -> refs/heads/main",
+        "ref refs/heads/feature/one 0586cbdb8528777587bbd19049b1572cb7999567",
+        "ref refs/heads/main e08cbc851ac8024802a3afd76b13b8e0230f7d47",
+        "ref refs/heads/two bc47320649c7144b3af9d2b71990b9f022ed8204",
+        "ref refs/remotes/pre/00000000-0000-0000-0000-00000000000a/main efe3771fcaf538ca67a0276f4a0c8977270ecbe0",
+        "ref refs/stash ecba519933c70d9cefb63be7c18b9fea7cf8e63f",
+        "ref refs/tags/two 0586cbdb8528777587bbd19049b1572cb7999567",
+        "index 100644 e71cc20cdb8615856a55590e89e750eed6afcfe3 0 .gitignore",
+        "index 100644 d00491fd7e5bb6fa28c517a0bb32b8b506539d4d 0 a.txt",
+        "index 100644 ba2906d0666cf726c7eaadd2cd3db615dedfdf3a 0 main.txt",
+        "file .gitignore file 04d947a374584d6e",
+        "file a.txt file 4355a46b19d348dc",
+        "file main.txt file 6403203dd5a0867e",
+        "file shared.txt file f34848ca92665c34",
+        "operation none",
+        "fsck ok"
+      ],
+      "status" : "pass",
+      "value" : [
+        "here false",
+        "relation diverged",
+        "holders []",
+        "only here [\"own\"], only there [\"a.txt\"]",
+        "conflicts []",
+        "refused “main” has commits on this device that the host doesn’t have.",
+        "ref refs/heads/feature/one 0586cbdb8528777587bbd19049b1572cb7999567",
+        "ref refs/heads/main 02da1ea16ca5e6ae3c61e84ebe5271ff27d7cb09",
+        "ref refs/heads/two bc47320649c7144b3af9d2b71990b9f022ed8204",
+        "ref refs/remotes/pre/00000000-0000-0000-0000-00000000000a/main efe3771fcaf538ca67a0276f4a0c8977270ecbe0",
+        "ref refs/stash ecba519933c70d9cefb63be7c18b9fea7cf8e63f",
+        "ref refs/tags/two 0586cbdb8528777587bbd19049b1572cb7999567",
+        "status !! shared.txt",
+        "merged Merge both sides 02da1ea16ca5e6ae3c61e84ebe5271ff27d7cb09 efe3771fcaf538ca67a0276f4a0c8977270ecbe0",
+        "status "
       ]
     },
     "take.not-checked-out" : {
@@ -3912,6 +4108,9 @@
       "value" : [
         "here false",
         "relation remoteAhead",
+        "holders []",
+        "only here [], only there [\"a.txt\"]",
+        "conflicts []",
         "in the way []",
         "ref refs/heads/feature/one 0586cbdb8528777587bbd19049b1572cb7999567",
         "ref refs/heads/main 65acb76a3cd782b884c53e2fa4ba1052d7739125",
@@ -3945,6 +4144,9 @@
       "value" : [
         "here false",
         "relation remoteAhead",
+        "holders []",
+        "only here [], only there [\"a.txt\"]",
+        "conflicts []",
         "in the way []",
         "ref refs/heads/feature/one 0586cbdb8528777587bbd19049b1572cb7999567",
         "ref refs/heads/main 65acb76a3cd782b884c53e2fa4ba1052d7739125",
@@ -3956,6 +4158,9 @@
         "status ",
         "here false",
         "relation remoteAhead",
+        "holders []",
+        "only here [], only there [\"a.txt\", \"a.txt\"]",
+        "conflicts []",
         "in the way []",
         "ref refs/heads/feature/one 0586cbdb8528777587bbd19049b1572cb7999567",
         "ref refs/heads/main 65acb76a3cd782b884c53e2fa4ba1052d7739125",

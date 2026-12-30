@@ -33,6 +33,14 @@ public struct BranchTransferGit: Sendable {
     /// Move a local branch forward to a commit that's here, with the files where it's checked out. Returns the local files that are in the
     /// way, and then nothing changed. Other local edits stay. Refused when the branch has commits of its own.
     public let fastForward: @Sendable (_ branch: String, _ commit: CommitID, _ root: URL) async throws -> [String]
+    /// The local branches that have `commit`, which may not be here at all.
+    public let holders: @Sendable (_ commit: CommitID, _ root: URL) async throws -> [String]
+    /// Subjects of the commits in `commit` that `other` lacks, newest first. Both have to be here.
+    public let subjects: @Sendable (_ commit: CommitID, _ other: CommitID, _ root: URL) async throws -> [String]
+    /// The files that would conflict if one commit was merged into another. Nothing changes.
+    public let conflicts: @Sendable (_ ours: CommitID, _ theirs: CommitID, _ root: URL) async throws -> [String]
+    /// Whether commits made here are signed.
+    public let signs: @Sendable (_ root: URL) async -> Bool
     /// Drop the host's tracking ref, once its branch is gone there.
     public let forget: @Sendable (_ host: UUID, _ branch: String, _ root: URL) async -> Void
 
@@ -43,6 +51,10 @@ public struct BranchTransferGit: Sendable {
                 receive: @escaping @Sendable (URL?, CommitID, UUID, String, URL) async throws -> Void,
                 relation: @escaping @Sendable (CommitID, CommitID, URL) async throws -> BranchRelation,
                 fastForward: @escaping @Sendable (String, CommitID, URL) async throws -> [String],
+                holders: @escaping @Sendable (CommitID, URL) async throws -> [String],
+                subjects: @escaping @Sendable (CommitID, CommitID, URL) async throws -> [String],
+                conflicts: @escaping @Sendable (CommitID, CommitID, URL) async throws -> [String],
+                signs: @escaping @Sendable (URL) async -> Bool,
                 forget: @escaping @Sendable (UUID, String, URL) async -> Void) {
         self.checkout = checkout
         self.tip = tip
@@ -51,6 +63,10 @@ public struct BranchTransferGit: Sendable {
         self.receive = receive
         self.relation = relation
         self.fastForward = fastForward
+        self.holders = holders
+        self.subjects = subjects
+        self.conflicts = conflicts
+        self.signs = signs
         self.forget = forget
     }
 
@@ -75,6 +91,14 @@ public struct BranchTransferGit: Sendable {
     public static func diverged(_ branch: String) -> GitSnapshot.Failure { .refused("“\(branch)” has commits on this device that the host doesn’t have.") }
     public static func unfinished(_ operation: String, on branch: String) -> GitSnapshot.Failure {
         .refused("A \(operation) is in progress on “\(branch)” on this device. Finish or cancel it first.")
+    }
+
+    /// Refuses a merge that would write over files Git doesn't track. It replaces ignored ones without a word. `changes` are from the
+    /// branch here to the commit merged, and `incoming` the files that commit's side changed: one only untracked here stays as it is.
+    public static func checkUntracked(_ changes: [(path: String, status: Character)], incoming: Set<String>, at root: String) throws {
+        let files = WorktreeFiles.inTheWay(of: changes.filter { $0.status != "A" || incoming.contains($0.path) }, edited: [], at: root)
+        guard !files.isEmpty else { return }
+        throw GitServiceError.refused("These files on this device would be overwritten: \(files.prefix(5).joined(separator: ", "))\(files.count > 5 ? " and \(files.count - 5) more" : ""). Move them away, then try again. Nothing was changed.")
     }
 
     #if os(macOS)
@@ -133,6 +157,24 @@ public struct BranchTransferGit: Sendable {
                 _ = try await git.data(["merge", "--ff-only", "--no-overwrite-ignore", "--no-verify-signatures", "--quiet", commit.value], in: folder)
                 return []
             },
+            holders: { commit, root in
+                guard await git.succeeds(["cat-file", "-e", commit.value + "^{commit}"], in: root.path) else { return [] }
+                return try await git.text(["for-each-ref", "--contains=\(commit)", "--format=%(refname:lstrip=2)", "refs/heads/"], in: root.path)
+                    .split(separator: "\n").map(String.init)
+            },
+            subjects: { commit, other, root in
+                try await git.text(["log", "--no-show-signature", "--format=%s", commit.value, "^" + other.value, "--"], in: root.path)
+                    .split(separator: "\n", omittingEmptySubsequences: false).map(String.init).filter { !$0.isEmpty }
+            },
+            conflicts: { ours, theirs, root in
+                let args = ["merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", ours.value, theirs.value]
+                let output = await GitSnapshot.gitOutput(args, in: root, base: await environment())
+                if output.outcome.isSuccess { return [] }
+                guard output.outcome == .exited(1) else { throw GitSnapshot.failure(args, output) }
+                // The tree comes first.
+                return output.stdout.split(separator: 0).dropFirst().map { String(decoding: $0, as: UTF8.self) }
+            },
+            signs: { (try? await git.text(["config", "--type=bool", "--get", "commit.gpgsign"], in: $0.path)) == "true" },
             forget: { host, branch, root in _ = try? await git.data(["update-ref", "-d", trackingRef(host, branch)], in: root.path) })
     }
     #endif

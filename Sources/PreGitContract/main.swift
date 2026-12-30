@@ -166,6 +166,7 @@ func returnCommits(_ steps: [ReturnStep], _ backend: any GitContractBackend, _ r
         case .hereFile(let path, let text): try Data(text.utf8).write(to: repo.appending(path: path))
         case .bring: try await bring()
         case .bringCut: try await bring(cut: true)
+        case .mergeHost, .mergeBranch: throw ContractError.failed("\(step) isn’t for returning commits")
         case .compare:
             let tip = try await commit("HEAD", in: host), head = try await commit("HEAD", in: repo)
             values.append("branch \(try await branches.tip("quiet-harbor", repo)?.value ?? "none")")
@@ -219,6 +220,9 @@ func takeCommits(_ steps: [ReturnStep], _ backend: any GitContractBackend, _ rep
         try await transfers.receive(known.isHere ? nil : bundle, tip, id, branch, repo)
         guard let local = try await transfers.tip(branch, repo) else { throw ContractError.failed("no \(branch) here") }
         values.append("relation \(try await transfers.relation(local, tip, repo))")
+        values.append("holders \(try await transfers.holders(tip, repo))")
+        values.append("only here \(try await transfers.subjects(local, tip, repo)), only there \(try await transfers.subjects(tip, local, repo))")
+        values.append("conflicts \(try await transfers.conflicts(local, tip, repo))")
         do { values.append("in the way \(try await transfers.fastForward(branch, tip, repo))") } catch { values.append("refused \(error.localizedDescription)") }
         values += await refs()
         values.append("status " + (await line(["status", "--porcelain", "--ignored"], in: repo)).replacingOccurrences(of: "\n", with: ", "))
@@ -235,6 +239,15 @@ func takeCommits(_ steps: [ReturnStep], _ backend: any GitContractBackend, _ rep
         case .hereFile(let path, let text): try Data(text.utf8).write(to: repo.appending(path: path))
         case .bring: try await bring()
         case .bringCut: try await bring(cut: true)
+        case .mergeHost, .mergeBranch:
+            guard let service = (backend as? ServiceBackend)?.service(repo) else { throw ContractError.notImplemented("merging a commit") }
+            do {
+                if case .mergeBranch(let name) = step { try await service.merge(name) } else {
+                    try await service.mergeCommit(await line(["rev-parse", "HEAD"], in: host), message: "Merge both sides")
+                }
+            } catch { values.append("merge stopped") }
+            values.append("merged " + (await line(["log", "-1", "--format=%s %P"], in: repo)))
+            values.append("status " + (await line(["status", "--porcelain"], in: repo)).replacingOccurrences(of: "\n", with: ", "))
         default: throw ContractError.failed("\(step) isn’t for taking commits")
         }
     }

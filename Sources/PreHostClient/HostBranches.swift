@@ -3,8 +3,9 @@ import PreCore
 
 /// The host's one worktree for each of this device's branches.
 extension HostConnection {
-    public func branchWorktrees() async throws -> [BranchWorktreeStatus] {
-        guard case .branchWorktrees(let list) = try await call(.listBranchWorktrees) else { throw HostConnectionError.unexpected("listBranchWorktrees") }
+    /// `measuringSize` adds how much disk space each takes, which can take a while.
+    public func branchWorktrees(measuringSize: Bool = false) async throws -> [BranchWorktreeStatus] {
+        guard case .branchWorktrees(let list) = try await call(.listBranchWorktrees(measuringSize: measuringSize)) else { throw HostConnectionError.unexpected("listBranchWorktrees") }
         return list
     }
 

@@ -321,6 +321,8 @@ public protocol GitService: Sendable {
     func deleteBranch(_ name: String, force: Bool) async throws
     /// Merges a branch into the current one; conflicts leave a merge in progress.
     func merge(_ branch: String) async throws
+    /// The same for a commit that no local branch has to be on, with `message` for a merge commit.
+    func mergeCommit(_ commit: String, message: String) async throws
     /// Applies a commit (or branch tip) onto the current branch; conflicts leave a cherry-pick in progress.
     func cherryPick(_ ref: String) async throws
     /// Switches to a local branch; refused when local changes would be overwritten.

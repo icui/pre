@@ -12,7 +12,7 @@ import Foundation
 /// Raise `version` with every other change to the wire or its meaning, optional fields included:
 /// a client works through a busy owner from another release when the versions match.
 public enum ServerProtocol {
-    public static let version = 47
+    public static let version = 48
     public static let serverVersion = "0.5.0-dev"
     /// Largest `upload` chunk, so every line stays under the owner's 4 MB limit.
     public static let maxChunk = 1024 * 1024
@@ -253,8 +253,9 @@ public struct ServerRequest: Codable, Equatable, Sendable {
         // One worktree for each of the client's branches, on the same branch here. Git's own list decides which folder
         // holds a branch. When Pre's record of that folder is missing or can't be read, these name it and change nothing.
 
-        /// Every branch with a worktree here, as it is now (reply `branchWorktrees`).
-        case listBranchWorktrees
+        /// Every branch with a worktree here, as it is now (reply `branchWorktrees`). `measuringSize` reads every file's size,
+        /// which can take a while.
+        case listBranchWorktrees(measuringSize: Bool = false)
         /// The worktree of `branch`, made at `<root>/<project>-worktrees/<branch>` the first time (`folderUnavailable` when it can't
         /// go there). `commit` is the client's tip, already imported. One that's only behind it and has nothing uncommitted is
         /// fast-forwarded. Any other stays as it is, and the reply says how the two stand (reply `ensuredBranchWorktree`).

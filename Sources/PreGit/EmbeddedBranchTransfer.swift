@@ -22,6 +22,13 @@ extension BranchTransferGit {
         },
         relation: { local, remote, root in try await work { try GitRepository.open(at: root).relation(of: local, to: remote) } },
         fastForward: { branch, commit, root in try await work { try GitRepository.open(at: root).fastForward(branch: branch, to: commit) } },
+        holders: { commit, root in try await work { try GitRepository.open(at: root).localBranches(having: commit) } },
+        subjects: { commit, other, root in try await work { try GitRepository.open(at: root).subjects(of: commit, notIn: other) } },
+        conflicts: { ours, theirs, root in try await work { try GitRepository.open(at: root).conflicts(merging: theirs, into: ours) } },
+        signs: { root in
+            let value = try? await work { try GitRepository.open(at: root).configString("commit.gpgsign")?.lowercased() }
+            return ["true", "yes", "on", "1"].contains(value ?? "")
+        },
         forget: { host, branch, root in
             try? await work { _ = git_reference_remove(try GitRepository.open(at: root).pointer, trackingRef(host, branch)) }
         })
@@ -133,6 +140,52 @@ extension GitRepository {
         return git_graph_descendant_of(pointer, &tip, &ancestor) == 1
     }
 
+    fileprivate func localBranches(having commit: CommitID) throws -> [String] {
+        guard try hasCommit(commit) else { return [] }
+        return try refNames("refs/heads/*").filter { ref in
+            guard let tip = try refTarget(ref) else { return false }
+            return try contains(commit, in: try CommitID(tip))
+        }.map { String($0.dropFirst("refs/heads/".count)) }
+    }
+
+    fileprivate func subjects(of commit: CommitID, notIn other: CommitID) throws -> [String] {
+        var walk: OpaquePointer?, shown = try Self.oid(commit), hidden = try Self.oid(other), next = git_oid(), found: [String] = []
+        try GitError.check(git_revwalk_new(&walk, pointer))
+        defer { git_revwalk_free(walk) }
+        try GitError.check(git_revwalk_push(walk, &shown))
+        try GitError.check(git_revwalk_hide(walk, &hidden))
+        while git_revwalk_next(&next, walk) == 0 {
+            var object: OpaquePointer?
+            try GitError.check(git_commit_lookup(&object, pointer, &next))
+            defer { git_commit_free(object) }
+            found.append(git_commit_summary(object).map { String(cString: $0) } ?? "")
+        }
+        return found
+    }
+
+    /// As `merge` does it, but only in memory.
+    fileprivate func conflicts(merging theirs: CommitID, into ours: CommitID) throws -> [String] {
+        var ourID = try Self.oid(ours), theirID = try Self.oid(theirs), our: OpaquePointer?, their: OpaquePointer?
+        defer {
+            git_commit_free(our)
+            git_commit_free(their)
+        }
+        try GitError.check(git_commit_lookup(&our, pointer, &ourID))
+        try GitError.check(git_commit_lookup(&their, pointer, &theirID))
+        var options = git_merge_options(), index: OpaquePointer?, iterator: OpaquePointer?
+        try GitError.check(git_merge_options_init(&options, UInt32(GIT_MERGE_OPTIONS_VERSION)))
+        try GitError.check(git_merge_commits(&index, pointer, our, their, &options))
+        defer { git_index_free(index) }
+        try GitError.check(git_index_conflict_iterator_new(&iterator, index))
+        defer { git_index_conflict_iterator_free(iterator) }
+        var found: Set<String> = []
+        var base: UnsafePointer<git_index_entry>?, left: UnsafePointer<git_index_entry>?, right: UnsafePointer<git_index_entry>?
+        while git_index_conflict_next(&base, &left, &right, iterator) == 0 {
+            if let path = (base ?? left ?? right)?.pointee.path { found.insert(String(cString: path)) }
+        }
+        return found.sorted()
+    }
+
     fileprivate func refNames(_ glob: String) throws -> [String] {
         var iterator: OpaquePointer?, name: UnsafePointer<CChar>?, names: [String] = []
         try GitError.check(git_reference_iterator_glob_new(&iterator, pointer, glob))
@@ -176,7 +229,7 @@ extension GitRepository {
     }
 
     /// The files that differ between two commits, with Git's status letter.
-    private func changedFiles(from: CommitID, to: CommitID) throws -> [(path: String, status: Character)] {
+    func changedFiles(from: CommitID, to: CommitID) throws -> [(path: String, status: Character)] {
         func tree(_ commit: CommitID) throws -> OpaquePointer? {
             var oid = try Self.oid(commit), object: OpaquePointer?, tree: OpaquePointer?
             try GitError.check(git_commit_lookup(&object, pointer, &oid))

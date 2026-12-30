@@ -43,6 +43,12 @@ public struct BranchWorktreeStatus: Codable, Equatable, Sendable, Identifiable {
     public var inUse = false
     /// Git and its hooks are making a commit there now.
     public var isCommitting = false
+    /// When a run or shell last started or ended there, or when it was made. nil without a usable record.
+    public var lastUsed: Date?
+    /// Bytes the folder takes on disk, only when asked for.
+    public var size: Int64?
+    /// Those of them in ignored files, which cleaning deletes. nil when they couldn't be read.
+    public var ignoredSize: Int64?
     /// Names its exact commit, files and staged versions, for confirming a reset. nil when they couldn't be read.
     public var state: String?
     /// Why Pre leaves the folder alone, naming it.

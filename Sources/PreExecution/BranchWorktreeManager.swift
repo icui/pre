@@ -247,6 +247,7 @@ public struct BranchWorktreeManager: Sendable {
         status.worktree = UUID(uuidString: record.id).map { Identity($0) }
         status.head = head
         status.inUse = WorktreeLease.isHeld(on: state(record.id))
+        status.lastUsed = record.uses.map { $0.ended ?? $0.started }.reduce(record.created, max)
         if var additions = record.hookAdditions, additions.commit == head {
             additions.files = Array(additions.files.prefix(HookAdditions.listed))
             status.hookAdditions = additions
@@ -263,6 +264,16 @@ public struct BranchWorktreeManager: Sendable {
             status.problem = "The changes in \(record.path) can’t be read: \(error.localizedDescription)"
         }
         return status
+    }
+
+    /// `list` with the disk space each folder takes.
+    public func measured(_ list: [BranchWorktreeStatus]) async -> [BranchWorktreeStatus] {
+        var list = list
+        for index in list.indices {
+            list[index].size = WorktreeFiles.size(list[index].path)
+            if list[index].problem == nil { list[index].ignoredSize = try? await folder(list[index].path).ignoredSize() }
+        }
+        return list
     }
 
     private func tip(_ branch: String) async -> CommitID? {

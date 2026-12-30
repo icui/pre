@@ -101,6 +101,10 @@ enum ReturnStep: Sendable {
     case bring
     /// The same with only part of the transfer, which must fail and leave every ref as it was.
     case bringCut
+    /// Merges the host's commit into the branch here.
+    case mergeHost
+    /// Merges a branch that's here.
+    case mergeBranch(String)
     /// How the worktree's commit and local branch stand against HEAD here, before a merge.
     case compare
     /// Points the local branch to the worktree's rewritten commit.
@@ -447,7 +451,22 @@ let contractCases: [ContractCase] = [
         .here(["stash", "-q"]), .commit(".gitignore", "*.log\n"), .bring, .commit("ignored.log", "theirs\n"), .commit("new.txt", "theirs\n"), .commit("shared.txt", "theirs\n"),
         .hereFile("ignored.log", "mine\n"), .hereFile("new.txt", "mine\n"), .hereFile("shared.txt", "mine\n"), .bring]))),
     .init("take.diverged", "branches", .write(.takeCommits([
-        .here(["stash", "-q"]), .here(["commit", "-q", "--allow-empty", "-m", "own"]), .commit("a.txt", "1\n"), .bring]))),
+        .here(["stash", "-q"]), .here(["commit", "-q", "--allow-empty", "-m", "own"]), .commit("a.txt", "1\n"), .bring, .mergeHost]))),
+    .init("take.conflict", "branches", .write(.takeCommits([
+        .here(["stash", "-q"]), .hereFile("both.txt", "mine\n"), .here(["add", "both.txt"]), .here(["commit", "-q", "-m", "own"]), .commit("both.txt", "theirs\n"), .bring, .mergeHost]))),
+    .init("take.merge-ignored-in-the-way", "branches", .write(.takeCommits([
+        .here(["stash", "-q"]), .hereFile(".gitignore", "*.log\n"), .here(["add", ".gitignore"]), .here(["commit", "-q", "-m", "own"]), .hereFile("own.log", "mine\n"),
+        .commit("own.log", "theirs\n"), .bring, .mergeHost]))),
+    .init("take.branch-ignored-in-the-way", "branches", .write(.takeCommits([
+        .here(["stash", "-q"]), .here(["switch", "-q", "-c", "adds"]), .hereFile("own.log", "theirs\n"), .here(["add", "own.log"]), .here(["commit", "-q", "-m", "adds"]),
+        .here(["switch", "-q", "main"]), .hereFile(".gitignore", "*.log\n"), .here(["add", ".gitignore"]), .here(["commit", "-q", "-m", "own"]),
+        .hereFile("own.log", "mine\n"), .mergeBranch("adds")]))),
+    .init("take.fast-forward-ignored-in-the-way", "branches", .write(.takeCommits([
+        .here(["stash", "-q"]), .here(["switch", "-q", "-c", "adds"]), .hereFile("own.log", "theirs\n"), .here(["add", "own.log"]), .here(["commit", "-q", "-m", "adds"]),
+        .here(["switch", "-q", "main"]), .here(["config", "core.excludesFile", ".git/ignored"]), .hereFile(".git/ignored", "*.log\n"), .hereFile("own.log", "mine\n"), .mergeBranch("adds")]))),
+    .init("take.merge-untracked-here", "branches", .write(.takeCommits([
+        .here(["stash", "-q"]), .here(["rm", "-q", "--cached", "shared.txt"]), .hereFile(".gitignore", "shared.txt\n"), .here(["add", ".gitignore"]),
+        .here(["commit", "-q", "-m", "own"]), .commit("a.txt", "1\n"), .bring, .mergeHost]))),
     .init("take.not-checked-out", "branches", .write(.takeCommits([
         .here(["stash", "-q"]), .here(["branch", "side"]), .host(["switch", "-q", "-c", "side"]), .commit("a.txt", "1\n"), .bring]))),
     .init("take.replaced-branch-folder", "branches", .write(.takeCommits([

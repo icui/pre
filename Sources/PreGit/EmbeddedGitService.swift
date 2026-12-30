@@ -198,6 +198,11 @@ public struct EmbeddedGitService: GitService {
         try write(.commit) { repository in try repository.merge(branch, committer: { try signature(repository) }) }
     }
 
+    public func mergeCommit(_ commit: String, message: String) async throws {
+        let commit = try GitName.checked(commit, "commit")
+        try write(.commit) { repository in try repository.mergeCommit(commit, title: message, committer: { try signature(repository) }) }
+    }
+
     public func cherryPick(_ ref: String) async throws {
         let ref = try GitName.checked(ref, "commit or branch")
         try write(.commit) { repository in try repository.cherryPick(ref, committer: { try signature(repository) }) }

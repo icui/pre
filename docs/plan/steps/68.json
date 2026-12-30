@@ -11,8 +11,8 @@
   "order" : 89.8125,
   "priority" : "normal",
   "schemaVersion" : 1,
-  "status" : "todo",
+  "status" : "started",
   "title" : "[Deep] Build the shared per-branch host UI",
-  "updatedAt" : "2026-12-30T22:22:25.656Z",
-  "updatedBy" : "agent:antigravity"
+  "updatedAt" : "2026-12-30T22:22:55.207Z",
+  "updatedBy" : "human"
 }

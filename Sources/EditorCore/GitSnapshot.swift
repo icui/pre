@@ -77,16 +77,23 @@ public enum GitSnapshot {
 
     /// Git with hooks off, so no repository script runs while Pre prepares a copy.
     static func gitData(_ args: [String], in root: URL, base: [String: String]? = nil, environment: [String: String] = [:], stdin: Data? = nil) async throws -> Data {
+        let output = await gitOutput(args, in: root, base: base, environment: environment, stdin: stdin)
+        guard output.outcome.isSuccess else { throw failure(args, output) }
+        return output.stdout
+    }
+
+    static func failure(_ args: [String], _ output: ProcessOutput) -> Failure {
+        let message = output.stderrText.trimmingCharacters(in: .whitespacesAndNewlines)
+        return .git("git \(args.first ?? ""): " + (message.isEmpty ? "\(output.outcome)" : message))
+    }
+
+    /// For commands that answer with a failing status.
+    static func gitOutput(_ args: [String], in root: URL, base: [String: String]? = nil, environment: [String: String] = [:], stdin: Data? = nil) async -> ProcessOutput {
         var request = ProcessRequest(executable: "git", arguments: ["-c", "core.hooksPath=/dev/null"] + GitRead.arguments(args),
                                      workingDirectory: root,
                                      environment: base,
                                      environmentAdditions: GitRead.environment.merging(environment) { $1 })
         request.stdin = stdin
-        let output = await ProcessRunner.shared.run(request, timeout: 300)
-        guard output.outcome.isSuccess else {
-            let message = output.stderrText.trimmingCharacters(in: .whitespacesAndNewlines)
-            throw Failure.git("git \(args.first ?? ""): " + (message.isEmpty ? "\(output.outcome)" : message))
-        }
-        return output.stdout
+        return await ProcessRunner.shared.run(request, timeout: 300)
     }
 }

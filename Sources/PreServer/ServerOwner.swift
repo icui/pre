@@ -547,10 +547,12 @@ public final class ServerOwner {
                 if let removed { self.chats.endProcesses(in: removed) }
                 return .ok
             }
-        case .listBranchWorktrees:
+        case .listBranchWorktrees(let measuringSize):
             // As for `worktrees`.
             let before = Set(branchCommits.keys)
             var list = try await onceMade(in: workspace, isSettled: { $0.allSatisfy { $0.problem == nil } }) { try await self.store.branchStatuses(workspace) }
+            // Nothing waits for this. A folder deleted meanwhile just measures smaller.
+            if measuringSize, !list.isEmpty { list = try await store.inBranches(of: workspace) { [list] in await $0.measured(list) } }
             for index in list.indices {
                 let branch = Branch(workspace: workspace, name: list[index].branch)
                 list[index].isCommitting = before.contains(branch) || branchCommits[branch] != nil

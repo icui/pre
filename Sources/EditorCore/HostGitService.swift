@@ -346,7 +346,26 @@ public struct HostGitService: GitService, GitWorktrees {
     }
 
     public func merge(_ branch: String) async throws {
-        try await write(["merge", "--no-edit", try GitName.checked(branch, "branch name")])
+        let branch = try GitName.checked(branch, "branch name")
+        try await checkUntracked(merging: branch)
+        try await write(["merge", "--no-edit", branch])
+    }
+
+    public func mergeCommit(_ commit: String, message: String) async throws {
+        let commit = try GitName.checked(commit, "commit")
+        try await checkUntracked(merging: commit)
+        try await write(["merge", "--no-edit", "-m", message, commit])
+    }
+
+    private func checkUntracked(merging revision: String) async throws {
+        // Without a common commit, Git has its own answer.
+        guard let found = try? await read(["merge-base", "HEAD", revision]) else { return }
+        let base = String(decoding: found, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        func fields(_ args: [String]) async throws -> [String] {
+            try await read(["diff", "--no-renames", "-z"] + args + [revision, "--"]).split(separator: 0).map { String(decoding: $0, as: UTF8.self) }
+        }
+        let changes = try await fields(["--name-status", "HEAD"]), incoming = Set(try await fields(["--name-only", base]))
+        try BranchTransferGit.checkUntracked(stride(from: 0, to: changes.count - 1, by: 2).map { (changes[$0 + 1], changes[$0].first ?? "M") }, incoming: incoming, at: root.path)
     }
 
     public func cherryPick(_ ref: String) async throws {

@@ -16,7 +16,34 @@ extension GitRepository {
         var annotated: OpaquePointer?
         try GitError.check(git_annotated_commit_from_ref(&annotated, pointer, ref))
         defer { git_annotated_commit_free(annotated) }
+        if let id = git_annotated_commit_id(annotated)?.pointee { try checkUntracked(merging: id) }
+        // Git leaves the destination out of the title only on the usual default branches.
+        let destination = try currentBranch() ?? "HEAD"
+        try merge(annotated, name: name, title: "Merge branch '\(name)'" + (["main", "master"].contains(destination) ? "" : " into \(destination)"), committer: committer)
+    }
 
+    /// The same for a commit no branch has to be on.
+    func mergeCommit(_ commit: String, title: String, committer: () throws -> GitSignature) throws {
+        try requireNoOperation("merging")
+        var oid = git_oid(), annotated: OpaquePointer?
+        try GitError.check(git_oid_fromstr(&oid, commit))
+        try GitError.check(git_annotated_commit_lookup(&annotated, pointer, &oid))
+        defer { git_annotated_commit_free(annotated) }
+        try checkUntracked(merging: oid)
+        try merge(annotated, name: commit, title: title, committer: committer)
+    }
+
+    private func checkUntracked(merging commit: git_oid) throws {
+        guard let head = try refTarget("HEAD"), let root = workingDirectory else { return }
+        var ours = git_oid(), theirs = commit, base = git_oid()
+        try GitError.check(git_oid_fromstr(&ours, head))
+        guard git_merge_base(&base, pointer, &ours, &theirs) == 0 else { return }
+        let their = try CommitID(Self.hex(theirs))
+        try BranchTransferGit.checkUntracked(try changedFiles(from: try CommitID(head), to: their),
+                                             incoming: Set(try changedFiles(from: try CommitID(Self.hex(base)), to: their).map(\.path)), at: root.path)
+    }
+
+    private func merge(_ annotated: OpaquePointer?, name: String, title: String, committer: () throws -> GitSignature) throws {
         let analysis = try mergeAnalysis(annotated)
         if analysis & GIT_MERGE_ANALYSIS_UP_TO_DATE.rawValue != 0 { return }
         let branch = try currentBranch()
@@ -31,9 +58,6 @@ extension GitRepository {
 
         let signature = try committer()
         try requireCleanIndex("merge")
-        // Git leaves the destination out of the title only on the usual default branches.
-        let destination = branch ?? "HEAD"
-        let title = "Merge branch '\(name)'" + (["main", "master"].contains(destination) ? "" : " into \(destination)")
         do { try startMerge(annotated, theirLabel: name) } catch let error as GitError {
             // Keep the title for the commit box when the merge stops; libgit2 wrote its own.
             if operation() == "merge" {
