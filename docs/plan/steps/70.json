@@ -1,0 +1,18 @@
+{
+  "archived" : false,
+  "blockerNote" : "",
+  "blockerStepIDs" : [
+    "69"
+  ],
+  "completionCheck" : "`DESIGN.md`, `CLAUDE.md`, the skills and the help topics match the per-branch commit-only model, with no leftover references to Synced Copy, Pause Syncing, Retrieve Changes, Apply Locally or quick host worktrees. Dead settings are gone. `swift build`, `scripts/build-ipad-sim.sh` and targeted `scripts/test.sh` pass.",
+  "id" : "70",
+  "instruction" : "Update documentation and settings for the per-branch host worktree model. Step 69 has already deleted the old code and its tests.\n\n- Update `DESIGN.md` (\"Target architecture for Mac and iPad\") to describe one commit-synced remote worktree per local branch.\n- Rewrite the host and remote changes sections of `docs/help/05-git.md`, `docs/help/08-chats.md` and `docs/help/10-execution-hosts.md`. Remove Synced Copy, Pause Syncing, Retrieve Changes, Apply Locally, Move to Host and separate host worktrees. Explain the choices before a run, that uncommitted edits stay on the device, and that host commits are unsigned.\n- Update the synced-copy rule in `CLAUDE.md` and the matching `.agents/skills`.\n- Remove dead settings, such as background prefetch of remote changes.\n- Run the final builds and targeted tests.",
+  "notes" : "",
+  "order" : 89.953125,
+  "priority" : "normal",
+  "schemaVersion" : 1,
+  "status" : "todo",
+  "title" : "Update design, help docs and test cleanup for per-branch host worktrees",
+  "updatedAt" : "2026-12-30T20:41:52.822Z",
+  "updatedBy" : "agent:claude"
+}

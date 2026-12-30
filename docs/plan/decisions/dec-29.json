@@ -1,0 +1,17 @@
+{
+  "archived" : false,
+  "body" : "Replace the synced folder and quick host worktrees with strictly one remote Git worktree per local branch on each execution host.\n\n- **One branch model**: the workspace chooses only the host. Work goes to the worktree of the checked-out local branch, made on first use. Chats stay on the `(host, branch)` they started on, so branches can run in parallel.\n- **Commit-only sync**: no mirroring on save and no saved branch-tracking state. Git ancestry decides: equal, local ahead, host ahead or diverged. Remote-tracking refs keep Mac and iPad consistent. Optional transfer of uncommitted edits stays open for later.\n- **Uncommitted host edits are never moved under**: with new local commits and uncommitted host edits, offer **Commit on Host** or **Run There as It Is**. Check the host before offering **Commit & Run**, and bring its commits here first when it's ahead. A fast-forward here that local files block names them and changes nothing.\n- **Host-side conflict resolution**: **Resolve with Chat** works for a diverged branch and for merging one branch into another, such as a feature branch into `main`.\n- **Records can't strand a branch**: `git worktree list` decides which folder holds a branch. Approvals are stored apart from cached status, and unreadable records are reported rather than treated as empty.\n- **On-demand diffs**: load uncommitted host diffs on demand and after runs, for the active branch.\n- **Zero backward compatibility**: delete the old code, operations and fields without migration. Old host folders are removed by hand at cutover.\n\nWhy: one shared folder was rewritten at every branch switch, and saved tracking could be lost when its format changed, so ordinary commits and switches ended in sync errors.\n\nTradeoff: each branch needs its own build cache, and running local edits on a host needs a commit first. Both sides can still commit to one branch, so divergence remains possible and is settled by an ordinary merge.",
+  "id" : "dec-29",
+  "schemaVersion" : 1,
+  "status" : "decided",
+  "stepIDs" : [
+    "67",
+    "68",
+    "69",
+    "70",
+    "71"
+  ],
+  "title" : "Enforce one commit-synced remote worktree per local branch and remove synced folders",
+  "updatedAt" : "2026-12-30T20:41:52.995Z",
+  "updatedBy" : "agent:claude"
+}

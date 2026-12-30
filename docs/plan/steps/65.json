@@ -1,5 +1,5 @@
 {
-  "archived" : false,
+  "archived" : true,
   "blockerNote" : "",
   "blockerStepIDs" : [
     "63"
@@ -13,6 +13,6 @@
   "schemaVersion" : 1,
   "status" : "started",
   "title" : "Bring commits made in the synced folder to the device",
-  "updatedAt" : "2026-12-30T14:30:01.459Z",
-  "updatedBy" : "human"
+  "updatedAt" : "2026-12-30T20:36:45.131Z",
+  "updatedBy" : "agent:antigravity"
 }

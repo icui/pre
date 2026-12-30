@@ -1,6 +1,6 @@
 {
   "archived" : false,
-  "body" : "A worktree someone creates runs local work in its own folder and has its own synced folder on each host. Pre never cleans up the worktree automatically. It starts with the main checkout's Run on choice.\n\nWhy: it is a place to work for days, not a copy made for one run. Sharing a synced folder between branches would swap files under running work and invalidate caches.\n\nTradeoff: each worktree needs one full build and its own disk space on each machine. Offer to remove its synced folder with it, unless that folder is in use or has host edits that were not retrieved.",
+  "body" : "A local worktree someone creates is an ordinary workspace on its own branch. It runs local work in its own folder and, on a host, uses that branch's worktree like any other checkout. Pre never cleans up the local worktree automatically. It starts with the main checkout's Run on choice.\n\nWhy: it is a place to work for days, not a copy made for one run.\n\nTradeoff: each branch needs one full build and its own disk space on each machine. When the branch is deleted, offer to remove its host worktree too, unless it is in use, and confirm before losing uncommitted edits or commits that aren't on the device.",
   "id" : "dec-24",
   "schemaVersion" : 1,
   "status" : "decided",
@@ -8,6 +8,6 @@
     "50"
   ],
   "title" : "Treat manually created worktrees as ordinary workspaces",
-  "updatedAt" : "2026-12-24T06:33:47.243Z",
+  "updatedAt" : "2026-12-30T20:41:53.339Z",
   "updatedBy" : "agent:claude"
 }

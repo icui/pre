@@ -1,6 +1,6 @@
 {
   "archived" : false,
-  "body" : "Device edits are committed on the device and synced to the host as before. Host edits are committed on the host, in worktrees and in the synced folder, with the hooks active there. The commit then comes back: a worktree's to its own local branch, the synced folder's by fast-forwarding the checked-out branch after the person presses Commit.\n\nThe person chooses which files a commit includes. Hooks may change those files, but if a hook on the host adds others, Pre names them and offers to undo the commit while keeping the edits. A synced folder commit with unapproved files never moves the device's branch.\n\nPre never activates hooks, and its internal Git commands keep them off. Signing keys stay on the device. For the synced folder, the device re-signs the downloaded commit before moving the branch when signing is on, and the next sync sends that version to the host. Worktree commits stay unsigned, because re-signing would make the local branch differ from the host's.\n\nBranches don't get worktrees automatically.",
+  "body" : "Device edits are committed on the device. Host edits are committed on the host, in the branch's worktree, with the hooks active there. The commit then comes back by fast-forwarding the local branch of the same name.\n\nThe person chooses which files a commit includes. Hooks may change those files, but if a hook on the host adds others, Pre names them and offers to undo the commit while keeping the edits. Such a commit doesn't move the device's branch until the person keeps it.\n\nPre never activates hooks, and its internal Git commands keep them off. Signing keys stay on the device, so host commits are unsigned, and Pre says so when signing is on. Re-signing them here would give the two copies of the branch different histories.",
   "id" : "dec-28",
   "schemaVersion" : 1,
   "status" : "decided",
@@ -8,6 +8,6 @@
 
   ],
   "title" : "Commit only approved changes where the edits are, using that machine’s active hooks",
-  "updatedAt" : "2026-12-30T04:27:07.643Z",
+  "updatedAt" : "2026-12-30T20:41:53.425Z",
   "updatedBy" : "agent:claude"
 }

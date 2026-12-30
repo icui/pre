@@ -1,0 +1,18 @@
+{
+  "archived" : false,
+  "blockerNote" : "",
+  "blockerStepIDs" : [
+    "67"
+  ],
+  "completionCheck" : "`swift build` passes. The new views and `HostBranchSync` don't use synced folders, Retrieve Changes, `SyncedCommits`, `ReturnedBranch` or `ChosenWorktree`. Targeted checks confirm every case under Before a run, including that Commit & Run is never offered while the host is ahead, diverged or has uncommitted edits with new local commits. They also confirm on-demand diff loading and Resolve with Chat, both for a diverged branch and for a feature branch that conflicts with `main`.",
+  "id" : "68",
+  "instruction" : "Build the per-branch host UI in `PreHostUI` and `PreWorkspaceUI` on the engine from step 67. Leave the old views in place until step 69 switches the apps over.\n\n- **`HostBranchSync`**: first-time approval (Git history notice and host folder root), `prepare(branch, on: host)`, and actions to pull commits, merge, reset the host to local (confirmed), clean ignored files and delete a host worktree.\n- **Before a run**, check the host first, then the local files:\n  1. Host ahead: bring its commits here before offering anything else. If local files are in the way, name them.\n  2. Uncommitted host edits and new local commits: offer **Commit on Host** or **Run There as It Is**. The second says which local commits aren't included. Never offer **Commit & Run** in this state.\n  3. Uncommitted host edits and nothing new here: run there as it is.\n  4. Diverged: show the divergence controls.\n  5. Uncommitted local edits otherwise: offer **Commit & Run** or **Run Committed State**.\n- **`HostBranchChangesView`**: load uncommitted host diffs on demand and after runs, for the active branch only. One commit box commits on the host with its hooks, Skip Hooks and Sign Off, then fast-forwards the local branch. Host commits are unsigned, and Pre says so when signing is on. Note briefly when other branches have uncommitted host edits.\n- **Divergence**: **Merge Host into Local**, **Merge Local into Host** and **Reset Host to Local**.\n- **Merging another branch**: when merging a branch with a host worktree into another, such as a feature branch into `main`, would conflict, offer **Resolve with Chat**. It merges the target into the feature branch's host worktree and opens a chat there with a prompt to review and send. After the resolution is committed and brought here, the local merge finishes as an ordinary merge.\n- **Location controls**: the location button shows only This Mac or the host, with maintenance actions for the branch's worktree. A chat's badge shows the host, plus its branch when that differs from the current checkout, with one click to switch.",
+  "notes" : "",
+  "order" : 89.8125,
+  "priority" : "normal",
+  "schemaVersion" : 1,
+  "status" : "todo",
+  "title" : "[Deep] Build the shared per-branch host UI",
+  "updatedAt" : "2026-12-30T20:41:52.474Z",
+  "updatedBy" : "agent:claude"
+}

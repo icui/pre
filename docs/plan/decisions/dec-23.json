@@ -1,13 +1,13 @@
 {
   "archived" : false,
-  "body" : "Tasks and terminals run in the workspace's folder, or on a host in its synced folder or a worktree someone chose under Run on. Pre never makes a separate copy for a run by itself, locally or remotely. Isolation is always an explicit choice: a quick worktree on a host, or an ordinary worktree opened as its own workspace.\n\nWhy: the automatic copies for tasks and terminals (New Worktree, Join, Keep, Promote and the Execution Worktrees list) cost thousands of lines and a second set of concepts. They started without build caches and needed an extra retrieval step. Quick worktrees are different: people make them on purpose, they last until deleted, their folders keep build caches for the next one, and their work comes back as a branch. Don't bring back Join, Keep, Promote or per-run worktrees.\n\nTradeoff: a fixed snapshot of uncommitted edits is not one click away. Tasks sharing a folder can affect each other, as in any local folder.",
+  "body" : "Tasks and terminals run in the workspace's folder, or on a host in the worktree of the checked-out branch. Pre makes that worktree once, the first time the branch is used on the host, and reuses it until someone deletes it. It never makes a copy for a single run, locally or remotely. For isolation, use another branch.\n\nWhy: automatic per-run copies (New Worktree, Join, Keep, Promote and the Execution Worktrees list) cost thousands of lines and a second set of concepts, started without build caches and needed an extra retrieval step. Don't bring them back.\n\nTradeoff: tasks sharing a branch's folder can affect each other, as in any local folder.",
   "id" : "dec-23",
   "schemaVersion" : 1,
   "status" : "decided",
   "stepIDs" : [
     "50"
   ],
-  "title" : "Never make worktrees automatically for tasks and terminals",
-  "updatedAt" : "2026-12-29T16:03:07.931Z",
+  "title" : "Never make a separate copy for each run",
+  "updatedAt" : "2026-12-30T20:41:53.253Z",
   "updatedBy" : "agent:claude"
 }

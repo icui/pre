@@ -1,5 +1,5 @@
 {
-  "archived" : false,
+  "archived" : true,
   "body" : "The workspace's Run on option also decides where new chats run: This Mac, a host's synced folder, or a worktree on that host. There is no separate picker in the chat. Until its first message is sent, a new chat follows changes to the option. After that it stays where it started, even if its host or worktree is unavailable or removed, and changing the option affects only new chats.\n\nBy default a chat on a host works in the workspace's synced folder, the same one its tasks and terminals use. Pre never makes a separate copy for a chat by itself. Editing chats queue per folder, so chats in different worktrees don't wait for each other. Ask and Plan chats don't queue.\n\nIn the synced folder, Pre syncs before every turn. An editing turn also holds further updates to that folder until it ends; an Ask or Plan turn doesn't. A turn that starts while updates are held uses the folder as it is and says so. The first turn asks to approve syncing if that hasn't happened yet. In a worktree, Pre doesn't sync local files before a turn.\n\nIf an agent's commit or branch switch in the synced folder has paused syncing, the chat continues in the folder as it is and says that newer local edits aren't included. If a file changed on both sides, Pre asks before the turn, as it does for tasks.\n\nChanges in the synced folder stay on the host until someone chooses Retrieve Changes. Commits in a worktree come back as a branch. Revert is only for local chats. Every chat stores its own host and folder.\n\nWhy: syncing already keeps files changed on the host, and Retrieve Changes already brings them back. One option for tasks, terminals and chats keeps it clear where work runs.\n\nTradeoff: agents, tasks and terminals in one folder see each other's edits, and editing chats there can't run in parallel. Use a worktree for that. Starting a local chat in a workspace set to a host means switching the option to This Mac first, which also applies to new tasks and terminals.",
   "id" : "dec-26",
   "schemaVersion" : 1,
@@ -11,6 +11,6 @@
     "59"
   ],
   "title" : "Run remote chats in the synced folder or a chosen worktree",
-  "updatedAt" : "2026-12-29T16:03:07.975Z",
-  "updatedBy" : "agent:claude"
+  "updatedAt" : "2026-12-30T20:36:44.716Z",
+  "updatedBy" : "agent:antigravity"
 }

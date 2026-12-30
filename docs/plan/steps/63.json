@@ -1,5 +1,5 @@
 {
-  "archived" : false,
+  "archived" : true,
   "blockerNote" : "",
   "blockerStepIDs" : [
     "66"
@@ -13,6 +13,6 @@
   "schemaVersion" : 1,
   "status" : "started",
   "title" : "[Deep] Commit synced folder changes on the host and fast-forward the device",
-  "updatedAt" : "2026-12-30T05:29:10.172Z",
-  "updatedBy" : "human"
+  "updatedAt" : "2026-12-30T20:36:44.964Z",
+  "updatedBy" : "agent:antigravity"
 }
