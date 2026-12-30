@@ -1,5 +1,5 @@
 {
-  "archived" : false,
+  "archived" : true,
   "body" : "**No issues that matter.**",
   "createdAt" : "2026-12-20T23:00:41.540Z",
   "id" : "2026-12-20-3",
@@ -8,6 +8,6 @@
     "5"
   ],
   "title" : "Keep local Projects and search current",
-  "updatedAt" : "2026-12-20T23:00:41.540Z",
-  "updatedBy" : "human"
+  "updatedAt" : "2026-12-30T04:42:44.154Z",
+  "updatedBy" : "agent:codex"
 }
