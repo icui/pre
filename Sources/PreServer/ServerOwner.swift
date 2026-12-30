@@ -506,7 +506,11 @@ public final class ServerOwner {
             return .file(data: file.data, isTruncated: file.isTruncated, stamp: file.stamp)
         case .readForRevert(let id, let path):
             guard let folder = try await store.folder(of: id, in: workspace) else { throw ServerFailure.notPrepared }
-            return .revertTarget(try await Task.detached { try HostFileReverter.read(path, in: folder) }.value)
+            let target = try await Task.detached { try HostFileReverter.read(path, in: folder) }.value
+            if case .unavailable = target { return .revertTarget(target) }
+            // The run's versions come from Git without the file's own line endings, even when it's gone now.
+            return .revertTarget(try await store.checksOutWithCRLF(path, in: folder)
+                ? .unavailable(reason: "Git converts its line endings on the host.") : target)
         case .revertFile(let id, let path, let expected, let contents):
             let write = {
                 guard let folder = try await self.store.folder(of: id, in: workspace) else { throw ServerFailure.notPrepared }

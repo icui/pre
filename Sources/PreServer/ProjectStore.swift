@@ -803,6 +803,14 @@ final class ProjectStore {
         try await mapped { try await manager(workspace).runChanges(run, in: id, after: cursor) }
     }
 
+    /// Whether attributes make Git write `path` with CRLF line endings and store it with LF.
+    func checksOutWithCRLF(_ path: String, in folder: String) async throws -> Bool {
+        try await mapped {
+            let fields = try await git.data(["check-attr", "-z", "eol", "--", path], in: folder).split(separator: 0)
+            return fields.last.map { String(decoding: $0, as: UTF8.self) } == "crlf"
+        }
+    }
+
     /// Git and baseline failures as replies the client can show.
     private func mapped<T>(_ body: () async throws -> T) async throws -> T {
         do { return try await body() }

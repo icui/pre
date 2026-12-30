@@ -2,8 +2,8 @@ import Foundation
 import PreCore
 import PreExecution
 
-/// Reads and writes one file in a worktree for a revert a person confirmed. Never follows a link,
-/// so nothing outside the worktree can be reached.
+/// Reads and writes one file in a worktree for a revert a person confirmed. Never follows a
+/// symbolic link out of the worktree. A hard link's other names change with it, as with any edit in place.
 enum HostFileReverter {
     static func read(_ path: String, in folder: String) throws -> HostRevertTarget {
         guard WorktreeChanges.isSafe(path) else { return .unavailable(reason: "Pre doesn’t change files there.") }
