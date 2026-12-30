@@ -68,21 +68,15 @@ public struct HeaderCustomizationSheet: View {
         Form {
             switch customization {
             case .toolbar:
-                Section("Before the Input Box") {
+                Section {
                     VStack(spacing: 0) {
                         #if os(macOS)
                         fixedRow(TitlebarItem.sidebarToggle)
                         #endif
-                        rows(titlebarItems(TitlebarItem.leading))
+                        toolbarRows
                     }
-                }
-                .listRowBackground(PaneColors.cardBackground)
-                Section {
-                    rows(titlebarItems(TitlebarItem.trailing))
-                } header: {
-                    Text("After the Input Box")
                 } footer: {
-                    footer("Drag to reorder. Items that don’t fit a narrow window are left out until there is room.")
+                    footer("Drag items to reorder them or move them before or after the input box. Items that don’t fit a narrow window are left out until there is room.")
                 }
                 .listRowBackground(PaneColors.cardBackground)
             case .paneHeader(_, let isPopup):
@@ -110,8 +104,50 @@ public struct HeaderCustomizationSheet: View {
 
     // MARK: Rows
 
-    private func titlebarItems(_ side: Set<TitlebarItem>) -> [TitlebarItem] {
-        settings.headerOrder(TitlebarItem.self).filter(side.contains)
+    private var customizableTitlebarItems: [TitlebarItem] {
+        settings.headerOrder(TitlebarItem.self).filter(TitlebarItem.customizable.contains)
+    }
+
+    private var toolbarRows: some View {
+        let items = customizableTitlebarItems
+        return SortableRows(ids: items, title: \.title, isMovable: { $0 != .inputBox }) { item, target in
+            var moved = items.filter { $0 != item }
+            moved.insert(item, at: target.flatMap(moved.firstIndex(of:)) ?? moved.endIndex)
+            save(HeaderItems.arranging(moved, in: settings.headerOrder(TitlebarItem.self)))
+        } label: { item in
+            if item == .inputBox {
+                inputBoxDivider
+            } else {
+                label(item)
+            }
+        } trailing: { item in
+            if item != .inputBox {
+                toggle(item)
+            }
+        }
+    }
+
+    private var inputBoxDivider: some View {
+        HStack(spacing: 10) {
+            Rectangle()
+                .fill(PaneColors.separator)
+                .frame(height: 1)
+            HStack(spacing: 5) {
+                Image(systemName: TitlebarItem.inputBox.symbolName)
+                    .font(.caption.weight(.medium))
+                Text(TitlebarItem.inputBox.title)
+                    .font(.caption.weight(.medium))
+            }
+            .foregroundStyle(.paneSecondary)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 3)
+            .background(PaneColors.canvasBackground, in: Capsule())
+            .overlay(Capsule().strokeBorder(PaneColors.separator, lineWidth: 0.5))
+            Rectangle()
+                .fill(PaneColors.separator)
+                .frame(height: 1)
+        }
+        .accessibilityIdentifier("PreCustomize-inputBox")
     }
 
     private var paneControls: [PaneHeaderItem] {
@@ -226,7 +262,7 @@ public struct HeaderCustomizationSheet: View {
     #if os(macOS)
     private var height: CGFloat {
         switch customization {
-        case .toolbar: 732
+        case .toolbar: 688
         case .paneHeader: 210 + CGFloat(paneItems.count) * SortableRowMetrics.height
         }
     }
@@ -245,6 +281,7 @@ extension TitlebarItem: HeaderItemSymbol {
         case .changes: "plusminus"
         case .host: "server.rack"
         case .pullRequest: "arrow.triangle.pull"
+        case .inputBox: "magnifyingglass"
         case .activity: "waveform.path.ecg"
         case .problems: "exclamationmark.triangle"
         case .runTask: "play"

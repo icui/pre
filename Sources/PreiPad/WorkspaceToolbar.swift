@@ -50,7 +50,12 @@ struct WorkspaceToolbarFit {
         let activity = model.toolbarActivity
         let priority: [TitlebarItem] = [.host, .branch, .changes, .activity, .problems, .runTask, .newChat, .newTerminal,
                                         .layoutMenu, .splitRight, .splitBelow, .newPopup]
-        let shown = model.settings.headerOrder(TitlebarItem.self).filter(model.showsToolbarItem)
+        let leadingItems = model.settings.titlebarItems(on: .leading)
+        let trailingItems = model.settings.titlebarItems(on: .trailing)
+        let leadingSet = Set(leadingItems)
+        let trailingSet = Set(trailingItems)
+        let leadingShown = leadingItems.filter(model.showsToolbarItem)
+        let trailingShown = trailingItems.filter(model.showsToolbarItem)
         for item in priority where model.showsToolbarItem(item) {
             var needed = Self.iconWidth
             switch item {
@@ -66,19 +71,22 @@ struct WorkspaceToolbarFit {
                 needed += 40 + Self.textWidth(model.toolbarTask?.label ?? "Configure Task", limit: 110)
             default: break
             }
+            let isTrailing = trailingSet.contains(item)
+            let sideShown = isTrailing ? trailingShown : leadingShown
+            let sideSet = isTrailing ? trailingSet : leadingSet
             // The space before another background; status has none.
             if let group = Self.group(of: item) {
-                // Buttons of a group share one only while nothing sits between them.
-                let places = shown.indices.filter { group.contains(shown[$0]) }
+                // Buttons of a group share one only while on the same side with nothing between them.
+                let places = sideShown.indices.filter { group.contains(sideShown[$0]) }
                 let isTogether = places.count == (places.last ?? 0) - (places.first ?? 0) + 1
-                if !isTogether || items.isDisjoint(with: group) { needed += 12 }
+                if !isTogether || items.intersection(sideSet).isDisjoint(with: group) { needed += 12 }
             } else if item != .activity, item != .problems {
                 needed += 6
             }
             // Whatever comes later matters less, so it doesn't jump ahead of one that didn't fit.
             guard needed <= room else { break }
             room -= needed
-            if !Self.gitItems.contains(item) { trailing += needed }
+            if isTrailing { trailing += needed }
             items.insert(item)
         }
         let names: [(TitlebarItem, String, CGFloat)] = [
@@ -90,7 +98,7 @@ struct WorkspaceToolbarFit {
             let needed = Self.textWidth(name, limit: limit)
             guard needed <= room else { continue }
             room -= needed
-            if item != .branch { trailing += needed }
+            if trailingSet.contains(item) { trailing += needed }
             named.insert(item)
         }
     }
@@ -112,53 +120,46 @@ extension IPadModel {
     }
 }
 
-/// The command bar, and the title bar controls the person chose: Git on the leading side of the command bar, status and
-/// actions on the trailing side. Unlike on the Mac, the host is there too, beside the ⋯ menu.
+/// The command bar, and the title bar controls the person chose on either side of it.
+/// By default Git is leading and status, actions, and host are trailing beside the ⋯ menu.
 struct WorkspaceToolbar: ToolbarContent {
     @ObservedObject var model: IPadModel
 
     var body: some ToolbarContent {
         let fit = WorkspaceToolbarFit(model)
-        if !fit.items.isDisjoint(with: WorkspaceToolbarFit.gitItems), let repo = model.git {
-            ToolbarItemGroup(placement: .topBarLeading) {
-                ForEach(order(fit).filter(TitlebarItem.leading.contains), id: \.self) { item in
-                    if item == .branch {
-                        TitlebarBranchControl(repo: repo, isLocked: model.isCommittingRemoteChanges, showsName: fit.named.contains(.branch),
-                                              switchBranch: { model.switchBranch($0) }, newBranch: { model.newBranch() },
-                                              openChanges: { model.open(repo.changes) })
-                    } else {
-                        TitlebarChangesControl(count: model.toolbarChangeCount) {
-                            model.open(repo.changes(remoteCount: model.remoteChangeCount))
-                        }
-                    }
-                }
-            }
+        let leadingBlocks = blocks(on: .leading, fit: fit)
+        ForEach(leadingBlocks) { block in
+            content(block, fit, side: .leading)
         }
         ToolbarItem(placement: .primaryAction) { WorkspaceCommandBar(palette: model.commandPalette) }
         centering(fit)
-        let blocks = blocks(fit)
-        ForEach(blocks) { block in
-            content(block, fit, isLast: block.id == blocks.last?.id)
+        let trailingBlocks = blocks(on: .trailing, fit: fit)
+        ForEach(trailingBlocks) { block in
+            content(block, fit, side: .trailing)
         }
     }
 
-    private func order(_ fit: WorkspaceToolbarFit) -> [TitlebarItem] {
-        model.settings.headerOrder(TitlebarItem.self).filter(fit.items.contains)
-    }
-
-    /// Neighbors that share a background.
+    /// Neighbors that share a background. `separated` is part of the identity because iPadOS ignores
+    /// a `ToolbarSpacer` toggled on later inside an existing `ForEach` element.
     private struct Block: Identifiable {
         var items: [TitlebarItem]
-        var id: TitlebarItem { items[0] }
+        var separated: Bool
+        var head: TitlebarItem { items[0] }
+        var id: String { "\(head.rawValue)-\(separated)" }
     }
 
-    private func blocks(_ fit: WorkspaceToolbarFit) -> [Block] {
-        order(fit).filter(TitlebarItem.trailing.contains).reduce(into: []) { blocks, item in
-            if let last = blocks.last?.items.last, WorkspaceToolbarFit.group(of: last)?.contains(item) == true {
-                blocks[blocks.count - 1].items.append(item)
+    private func blocks(on side: TitlebarSide, fit: WorkspaceToolbarFit) -> [Block] {
+        let grouped = model.settings.titlebarItems(on: side).filter(fit.items.contains).reduce(into: [[TitlebarItem]]()) { groups, item in
+            if let last = groups.last?.last, WorkspaceToolbarFit.group(of: last)?.contains(item) == true {
+                groups[groups.count - 1].append(item)
             } else {
-                blocks.append(Block(items: [item]))
+                groups.append([item])
             }
+        }
+        return grouped.enumerated().map { index, items in
+            let isLast = index == grouped.count - 1
+            let separated = side == .leading || !isLast || items[0] != .host || fit.named.contains(.host)
+            return Block(items: items, separated: separated)
         }
     }
 
@@ -178,23 +179,37 @@ struct WorkspaceToolbar: ToolbarContent {
     }
 
     /// Status is flat, as on the Mac, so what is going on doesn't look like part of an action. Each kind
-    /// of action has one background; the host at the end shares the ⋯ menu's, except while it shows a name.
-    @ToolbarContentBuilder private func content(_ block: Block, _ fit: WorkspaceToolbarFit, isLast: Bool) -> some ToolbarContent {
-        if block.id == .activity || block.id == .problems {
-            ToolbarItem(placement: .primaryAction) { control(block.id, fit) }
+    /// of action has one background; the host at the trailing end shares the ⋯ menu's, except while it shows a name.
+    @ToolbarContentBuilder private func content(_ block: Block, _ fit: WorkspaceToolbarFit,
+                                                side: TitlebarSide) -> some ToolbarContent {
+        let placement: ToolbarItemPlacement = side == .leading ? .topBarLeading : .primaryAction
+        if block.head == .activity || block.head == .problems {
+            ToolbarItem(placement: placement) { control(block.head, fit) }
                 .sharedBackgroundVisibility(.hidden)
         } else {
-            ToolbarItemGroup(placement: .primaryAction) {
+            ToolbarItemGroup(placement: placement) {
                 ForEach(block.items, id: \.self) { control($0, fit) }
             }
-            if !isLast || block.id != .host || fit.named.contains(.host) {
-                ToolbarSpacer(.fixed, placement: .primaryAction)
+            if block.separated {
+                ToolbarSpacer(.fixed, placement: placement)
             }
         }
     }
 
     @ViewBuilder private func control(_ item: TitlebarItem, _ fit: WorkspaceToolbarFit) -> some View {
         switch item {
+        case .branch:
+            if let repo = model.git {
+                TitlebarBranchControl(repo: repo, isLocked: model.isCommittingRemoteChanges, showsName: fit.named.contains(.branch),
+                                      switchBranch: { model.switchBranch($0) }, newBranch: { model.newBranch() },
+                                      openChanges: { model.open(repo.changes) })
+            }
+        case .changes:
+            if let repo = model.git {
+                TitlebarChangesControl(count: model.toolbarChangeCount) {
+                    model.open(repo.changes(remoteCount: model.remoteChangeCount))
+                }
+            }
         case .activity:
             TitlebarActivityControl(items: model.toolbarActivity, activeEntry: model.area.activeEntry,
                                     showsTitle: fit.named.contains(.activity)) {
@@ -216,7 +231,7 @@ struct WorkspaceToolbar: ToolbarContent {
         case .splitBelow: TitlebarActionButton(.splitBelow) { model.perform(.splitBelow) }
         case .newPopup: TitlebarActionButton(.newPopup) { model.newPopup() }
         case .host: RunLocationButton(showsName: fit.named.contains(.host))
-        case .sidebarToggle, .branch, .changes, .pullRequest: EmptyView()
+        case .sidebarToggle, .pullRequest, .inputBox: EmptyView()
         }
     }
 }

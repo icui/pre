@@ -9,6 +9,12 @@ public protocol HeaderItem: RawRepresentable<String>, CaseIterable, Hashable, Se
     static var hiddenKey: SettingKey<[String]> { get }
 }
 
+/// Which side of the unified input box a title bar item sits on.
+public enum TitlebarSide: Sendable {
+    case leading
+    case trailing
+}
+
 /// A button or status control in the window's title bar. Customize Toolbar (right-click the title
 /// bar, or the iPad's ⋯ menu) shows, hides and moves it.
 public enum TitlebarItem: String, HeaderItem {
@@ -17,6 +23,7 @@ public enum TitlebarItem: String, HeaderItem {
     case changes
     case host
     case pullRequest
+    case inputBox
     case activity
     case problems
     case runTask
@@ -34,6 +41,7 @@ public enum TitlebarItem: String, HeaderItem {
         case .changes: "Changes"
         case .host: "Execution Host"
         case .pullRequest: "Pull Request & Checks"
+        case .inputBox: "Input Box"
         case .activity: "Live Activity"
         case .problems: "Problems"
         case .runTask: "Run Task"
@@ -74,17 +82,20 @@ public enum TitlebarItem: String, HeaderItem {
     public static let defaultOrder: [TitlebarItem] = allCases
     #endif
 
-    /// The items on each side of the input box, which they can't cross. The Mac's sidebar toggle stays
-    /// at the leading edge. The iPad's system sidebar button always shows, and it has no GitHub features.
+    /// Items unavailable on this platform. The Mac's sidebar toggle stays at the leading edge.
+    /// The iPad's system sidebar button always shows, and it has no GitHub features.
     #if os(iOS)
-    public static let leading: Set<TitlebarItem> = [.branch, .changes]
     private static let unavailable: Set<TitlebarItem> = [.sidebarToggle, .pullRequest]
     #else
-    public static let leading: Set<TitlebarItem> = [.branch, .changes, .host, .pullRequest]
     private static let unavailable: Set<TitlebarItem> = []
     #endif
 
-    public static let trailing: Set<TitlebarItem> = Set(allCases).subtracting(leading).subtracting(unavailable)
+    /// Controls that Customize Toolbar can hide.
+    public static let hideable: [TitlebarItem] = allCases.filter { $0 != .inputBox }
+
+    /// Movable items on this platform together with `inputBox`, which separates leading from trailing.
+    public static let customizable: Set<TitlebarItem> = Set(allCases)
+        .subtracting(unavailable)
         .subtracting([.sidebarToggle])
 }
 
@@ -208,6 +219,13 @@ public extension ResolvedSettings {
     /// Every item, shown or not, in the chosen order.
     func headerOrder<Item: HeaderItem>(_: Item.Type = Item.self) -> [Item] {
         HeaderItems.order(stringArray(for: Item.orderKey))
+    }
+
+    /// The movable title bar items on one side of the input box, in the chosen order.
+    func titlebarItems(on side: TitlebarSide) -> [TitlebarItem] {
+        let order = headerOrder(TitlebarItem.self).filter(TitlebarItem.customizable.contains)
+        guard let split = order.firstIndex(of: .inputBox) else { return side == .leading ? order : [] }
+        return side == .leading ? Array(order[..<split]) : Array(order[(split + 1)...])
     }
 
     /// The shown controls between a header's title and its card controls, in the chosen order.
