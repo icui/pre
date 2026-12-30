@@ -504,6 +504,28 @@ public final class ServerOwner {
             }
             let file = try await Task.detached { try HostFileReader.read(path, name: requested, offset: offset) }.value
             return .file(data: file.data, isTruncated: file.isTruncated, stamp: file.stamp)
+        case .readForRevert(let id, let path):
+            guard let folder = try await store.folder(of: id, in: workspace) else { throw ServerFailure.notPrepared }
+            return .revertTarget(try await Task.detached { try HostFileReverter.read(path, in: folder) }.value)
+        case .revertFile(let id, let path, let expected, let contents):
+            let write = {
+                guard let folder = try await self.store.folder(of: id, in: workspace) else { throw ServerFailure.notPrepared }
+                try await Task.detached { try HostFileReverter.write(contents, to: path, expecting: expected, in: folder) }.value
+            }
+            if let synced = store.syncedWorktree(workspace), synced.value.uuidString.lowercased() == id {
+                try await inTurn(workspace) {
+                    try await self.waitToChangeSyncedFolder(of: workspace)
+                    try await write()
+                }
+            } else {
+                _ = try await worktreeInTurn(workspace, changing: id) {
+                    try await write()
+                    return .ok
+                }
+            }
+            // The next task starts from the reverted file, so it's captured then.
+            if let worktree = UUID(uuidString: id) { checkouts[Identity(worktree)] = nil }
+            return .ok
         case .removeWorktree(let id, let discardingChanges):
             let removed = UUID(uuidString: id).map { Identity<Worktree>($0) }
             return try await worktreeInTurn(workspace, changing: id) {
@@ -649,7 +671,7 @@ public final class ServerOwner {
             return .ok
         case .importCommit, .createWorktree, .commitWorktree, .commitSyncedFolder, .undoSyncedCommit, .settleHookAdditions, .mergeBase, .cancelMerge, .cleanWorktree, .removeIdleFolders,
              .checkMerge, .checkSyncedCommit, .exportCommits, .beginClone, .haves, .checkFolder, .importSnapshot, .syncedFolder, .syncFolder, .moveSyncedFolder, .keepOnHost, .start,
-             .startTerminal, .startChat, .agentModels, .agentUsage, .agentSkills, .worktrees, .reviewWorktree, .listChanges, .chatChanges, .readFile, .removeWorktree:
+             .startTerminal, .startChat, .agentModels, .agentUsage, .agentSkills, .worktrees, .reviewWorktree, .listChanges, .chatChanges, .readFile, .readForRevert, .revertFile, .removeWorktree:
             throw ServerFailure.invalidRequest(message: "not a synchronous operation")
         case .runs:
             return .runs(list: runs.values.filter { $0.worktree.workspace == workspace }
@@ -1135,7 +1157,7 @@ extension ServerRequest.Operation {
     var recordsOutcome: Bool {
         switch self {
         case .upload, .importCommit, .createWorktree, .commitWorktree, .commitSyncedFolder, .undoSyncedCommit, .settleHookAdditions, .mergeBase, .cancelMerge, .cleanWorktree, .removeIdleFolders,
-             .importSnapshot, .syncFolder, .moveSyncedFolder, .keepOnHost, .start, .startChat, .chatInput, .startTerminal, .startDirectoryTerminal, .stop, .removeWorktree: true
+             .importSnapshot, .syncFolder, .moveSyncedFolder, .keepOnHost, .start, .startChat, .chatInput, .startTerminal, .startDirectoryTerminal, .stop, .revertFile, .removeWorktree: true
         default: false
         }
     }
@@ -1145,7 +1167,7 @@ extension ServerRequest.Operation {
         switch self {
         case .importCommit, .createWorktree, .commitWorktree, .commitSyncedFolder, .undoSyncedCommit, .settleHookAdditions, .mergeBase, .cancelMerge, .cleanWorktree, .removeIdleFolders,
              .checkMerge, .checkSyncedCommit, .exportCommits, .beginClone, .haves, .checkFolder, .importSnapshot, .syncedFolder, .syncFolder, .moveSyncedFolder, .keepOnHost, .start, .startChat, .startTerminal,
-             .agentModels, .agentUsage, .agentSkills, .worktrees, .reviewWorktree, .listChanges, .chatChanges, .readFile, .removeWorktree: true
+             .agentModels, .agentUsage, .agentSkills, .worktrees, .reviewWorktree, .listChanges, .chatChanges, .readFile, .readForRevert, .revertFile, .removeWorktree: true
         default: false
         }
     }

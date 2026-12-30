@@ -26,6 +26,8 @@ public protocol RemoteChatCoordinator: AnyObject {
     var chatArchive: ChatArchiveScheduler { get }
     func chatArchiveCandidate(_ session: ChatSession) -> ChatAutoArchiveTracker.Candidate
     func checkpointChats()
+    /// A reply or a revert may have changed files where `session` works on `host`.
+    func hostFilesChanged(in session: ChatSession, on host: ExecutionHostProfile)
     func restoreToComposer(_ drafts: [ChatDraft], in id: String)
     func advanceFollowUps(_ id: String)
     func hostFailure(_ event: AgentEvent, in id: String) -> AgentEvent

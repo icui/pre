@@ -2,7 +2,8 @@ import Foundation
 
 /// Newline-delimited JSON over the owner socket (and the bridge's standard input and output).
 /// The operation set is closed: run management and Git snapshot exchange for this session's
-/// workspace, and reading one file a person opens. There is no file write or listing.
+/// workspace, and reading one file a person opens. The only file write is `revertFile`, which a
+/// person confirms, and there is no listing.
 ///
 /// `status`, `retire` and `stopAll` (with `OwnerStatus` and `ActivationReport`) are the bootstrap
 /// subset: every release must keep their wire shape unchanged, because a new bridge uses them to
@@ -11,7 +12,7 @@ import Foundation
 /// Raise `version` with every other change to the wire or its meaning, optional fields included:
 /// a client works through a busy owner from another release when the versions match.
 public enum ServerProtocol {
-    public static let version = 44
+    public static let version = 45
     public static let serverVersion = "0.5.0-dev"
     /// Largest `upload` chunk, so every line stays under the owner's 4 MB limit.
     public static let maxChunk = 1024 * 1024
@@ -64,6 +65,14 @@ public struct HostFileStamp: Codable, Equatable, Sendable {
         self.inode = inode
         self.modified = modified
     }
+}
+
+/// A file a chat turn changed, as it is before a revert.
+public enum HostRevertTarget: Codable, Equatable, Sendable {
+    case missing
+    case contents(Data)
+    /// Pre won't write there; the reason is shown to the person.
+    case unavailable(reason: String)
 }
 
 /// One connection is one session for one workspace. `hello` binds it; every later request
@@ -229,6 +238,11 @@ public struct ServerRequest: Codable, Equatable, Sendable {
         /// person opened it: `/…`, `~/…`, or a path in `worktree`, or in this workspace's synced folder without one. Never reachable
         /// by an agent: its plan connection doesn't greet.
         case readFile(path: String, worktree: String? = nil, offset: Int64 = 0)
+        /// A file in a worktree as it is now, for working out what reverting a chat turn's change to it does (reply `revertTarget`).
+        case readForRevert(worktree: String, path: String)
+        /// Put a file in a worktree back to `contents`, or delete it when nil, because a person confirmed it. Nothing is
+        /// written unless it still holds `expected` (nil: missing). Refused with `folderHeld` while a chat turn that may edit runs there.
+        case revertFile(worktree: String, path: String, expected: Data?, contents: Data?)
         /// Delete a worktree and its files. Refused while it's in use and, unless
         /// `discardingChanges`, when it holds anything worth keeping (`worktreeHasWork`). One made with a
         /// branch loses that too, and its folder is kept idle with its other ignored files while
@@ -488,6 +502,7 @@ public enum ServerMessage: Codable, Equatable, Sendable {
         case changeList(HostChangeList)
         /// Up to `ServerProtocol.maxFileRead` bytes. `isTruncated` when the file has more after them.
         case file(data: Data, isTruncated: Bool, stamp: HostFileStamp)
+        case revertTarget(HostRevertTarget)
         case ok
         case failure(reason: ServerFailure)
     }
