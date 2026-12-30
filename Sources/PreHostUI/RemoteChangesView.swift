@@ -52,20 +52,9 @@ public struct HostWorkingChanges<Content: View>: View {
                         }
                     }
                 }
-                let info = GitRemoteChangesInfo(
-                    hostName: host.name,
-                    fileCount: state.entries.count,
-                    omittedCount: state.omitted.count,
-                    isTruncated: state.isTruncated,
-                    activity: state.activity,
-                    isUnverified: !state.hasCurrentList(sync, root: context.root, host: host.id),
-                    suggestionKey: state.suggestionKey(for: context.root),
-                    commit: { message, thenPush in
-                        Task { await state.commitAll(context, message: message, expectedHost: host.id, thenPush: thenPush) }
-                    },
-                    openRetrieve: openRetrieve,
-                    moveToHost: { changes in Task { await state.moveToHost(changes, context, sync: sync, host: host) } }
-                )
+                let info = GitRemoteChangesInfo(hostName: host.name, isBusy: state.isApplying) { changes in
+                    Task { await state.moveToHost(changes, context, sync: sync, host: host) }
+                }
                 let section = RemoteChangesSection(
                     sync: sync, context: context, state: state, host: host, hosts: hosts,
                     refreshKey: refreshKey, pickedHost: $state.pickedHost, openRetrieve: openRetrieve
@@ -105,8 +94,8 @@ public struct RemoteChangesContext {
     let onApply: () -> Void
     /// Opens Branch Changes on a worktree's branch.
     let showBranch: (String) -> Void
-    /// Surfaces a retrieve-and-commit failure in the shared Changes error banner.
-    let onCommitError: (String) -> Void
+    /// Surfaces a failed move or apply in the shared Changes error banner.
+    let onMoveError: (String) -> Void
     /// Kept by the window, so cached diffs outlive pane switches.
     let state: RemoteChangesState
     let service: (any GitService)?
@@ -118,11 +107,12 @@ public struct RemoteChangesContext {
     let onPrefetchReady: () -> Void
     /// Runs a Git write that moves the branch or files here, and then shows the result.
     let changeCheckout: CheckoutChange
-    /// Commits the files at these paths retrieved from `host` through `service`, optionally pushing afterward, also when the window has another project open by then.
-    let commit: (any GitService, UUID, Set<String>, String, Bool) async -> CommitResult
+    /// What the hosts' commit boxes need, where they show.
+    let commit: HostCommitContext?
+    /// Pushes the branch here, if the window still shows this project.
+    let push: () async -> Void
 
     public typealias CheckoutChange = @MainActor (_ write: @escaping @Sendable (any GitService) async throws -> Void) async throws -> Void
-    public enum CommitResult: Sendable { case made(String), failed(String) }
 
     public init(root: URL, chosenHost: UUID?, localRevision: Int, state: RemoteChangesState, service: (any GitService)?,
                 prefetchPolicy: RemotePrefetchPolicy = RemotePrefetchPolicy(),
@@ -131,9 +121,9 @@ public struct RemoteChangesContext {
                 drafts: @escaping () -> [String: Data], onApply: @escaping () -> Void,
                 openDiff: @escaping (SmartEntry, LinkPlacement) -> Void = { _, _ in },
                 showBranch: @escaping (String) -> Void = { _ in },
-                onCommitError: @escaping (String) -> Void = { _ in },
-                changeCheckout: CheckoutChange? = nil,
-                commit: @escaping (any GitService, UUID, Set<String>, String, Bool) async -> CommitResult) {
+                onMoveError: @escaping (String) -> Void = { _ in },
+                changeCheckout: CheckoutChange? = nil, commit: HostCommitContext? = nil,
+                push: @escaping () async -> Void = {}) {
         self.changeCheckout = changeCheckout ?? { write in if let service { try await write(service) } }
         self.state = state
         self.service = service
@@ -141,6 +131,7 @@ public struct RemoteChangesContext {
         self.isHostBusy = isHostBusy
         self.onPrefetchReady = onPrefetchReady
         self.commit = commit
+        self.push = push
         self.root = root
         self.chosenHost = chosenHost
         self.localRevision = localRevision
@@ -148,11 +139,11 @@ public struct RemoteChangesContext {
         self.openDiff = openDiff
         self.onApply = onApply
         self.showBranch = showBranch
-        self.onCommitError = onCommitError
+        self.onMoveError = onMoveError
     }
 }
 
-/// Asks before applying a change locally that would replace local edits or copy a possible secret.
+/// Asks before applying a change locally that would replace local edits.
 /// Only the view that started it (`pane`, or the Remote section) asks.
 struct ApplyLocallyQuestion: ViewModifier {
     @ObservedObject var state: RemoteChangesState
@@ -162,19 +153,17 @@ struct ApplyLocallyQuestion: ViewModifier {
 
     func body(content: Content) -> some View {
         content.alert(
-            state.confirming?.replaces == true ? "Replace Your Version?" : "Apply a File That May Hold Secrets?",
+            "Replace Your Version?",
             isPresented: Binding(get: { state.confirming.map { $0.pane == pane } == true && !state.isApplying },
                                  set: { if !$0 { state.confirming = nil } }),
             presenting: state.confirming
         ) { file in
-            Button(file.replaces ? "Replace" : "Apply Locally", role: file.replaces ? .destructive : nil) {
+            Button("Replace", role: .destructive) {
                 Task { await state.applyLocally([file.path], context, confirmed: file, pane: pane) }
             }
             Button("Cancel", role: .cancel) {}
         } message: { file in
-            Text(file.replaces
-                 ? "\(file.path) changed here and on \(hostName) in ways that can’t be merged. Applying it locally discards your local edits to it."
-                 : "\(file.path) will be copied from \(hostName) to this device.")
+            Text("\(file.path) changed here and on \(hostName) in ways that can’t be merged. Applying it locally discards your local edits to it.")
         }
     }
 }
@@ -216,7 +205,7 @@ public final class RemoteChangesState: ObservableObject {
         return hosts.first { $0.id == chosenHost } ?? hosts[0]
     }
 
-    private struct Target {
+    struct Target {
         let sync: HostSync
         let root: URL
         let host: ExecutionHostProfile
@@ -231,20 +220,22 @@ public final class RemoteChangesState: ObservableObject {
     }
 
     /// Host manually picked in the Remote Changes header, shared so background prefetch respects it.
-    @Published var pickedHost: UUID?
+    @Published public var pickedHost: UUID?
     @Published private(set) var contentRevision = 0
     /// What worktrees on their own branches changed, apart from the synced folder.
     public let worktrees = HostWorktreeChanges()
     @Published private(set) var list: HostChangeList?
     /// Files with something left to retrieve, and those that can't be.
-    @Published private(set) var entries: [HostChangeList.Entry] = []
-    @Published private(set) var omitted: [WorktreeChanges.Omission] = []
+    @Published public private(set) var entries: [HostChangeList.Entry] = []
+    @Published public private(set) var omitted: [WorktreeChanges.Omission] = []
+    /// Both of them as listed, which is what a commit has to match.
+    private var remaining: [HostChangeList.Entry] = []
     /// Loaded files that can be compared, by path.
     @Published private(set) var items: [String: ChangeRetrieval.Item] = [:]
     @Published private(set) var loading: Set<String> = []
     @Published private(set) var isRefreshing = false
     @Published private(set) var isApplying = false
-    /// What `isApplying` is for, shown under the commit box.
+    /// What `isApplying` is for, shown under the Remote section's header or commit box.
     @Published private(set) var activity: String?
     /// A file whose local apply waits for an answer.
     @Published var confirming: Confirmation?
@@ -252,24 +243,42 @@ public final class RemoteChangesState: ObservableObject {
     struct Confirmation {
         let path: String
         let host: UUID
-        /// It may hold secrets.
-        let isSecret: Bool
         /// It conflicts with the file here, which it would replace.
-        let replacement: ChangeRetrieval?
+        let replacement: ChangeRetrieval
         /// The file pane that asked, which shows the question; nil for the Remote section.
         var pane: String?
-        var replaces: Bool { replacement != nil }
     }
 
-    /// True from the start of a remote commit until Git has made it, while moving the branch would misplace it.
-    /// `isApplying` also covers syncing the commit back to the host.
+    /// True from the start of a commit on the host until it's on the branch here, while moving the branch would keep it away.
     @Published public private(set) var isCommitting = false
     @Published private(set) var problem: String?
-    /// Why the last retrieve-and-commit didn't finish.
-    @Published var failure: String?
-    /// The commit last made from here.
-    @Published private(set) var committed: String?
+    /// Why the last commit or move didn't finish.
+    @Published public internal(set) var failure: String?
+    /// What Git or a hook on the host printed when it stopped the last commit.
+    @Published private(set) var commitOutput: String?
 
+    /// Why the last commit on the host wasn't made or didn't come here.
+    @Published private(set) var commitFailure: String?
+    /// The synced copy's commit message, by host.
+    @Published public var messages: [UUID: String] = [:]
+    /// Sign Off and Skip Hooks for commits in the synced copy.
+    @Published public var commitOptions = CommitOptions()
+    /// The drafted message for the changes in its key.
+    @Published private var suggestion: (key: RemoteCommitSuggestionKey, text: String)?
+    /// The changes a message is being drafted for.
+    @Published private var drafting: RemoteCommitSuggestionKey?
+    /// The person asked for the draft, so it goes in the field.
+    private var insertsDraft = false
+    private var draftTask: Task<Void, Never>?
+    var isDrafting: Bool { drafting != nil }
+
+    /// What a commit on the host takes in, as far as it's listed.
+    var listedPaths: [String] { remaining.map(\.path) }
+    /// Files a commit on the host takes in.
+    var changedCount: Int { isTruncated ? list?.count ?? 0 : entries.count + omitted.count }
+    /// Whether a commit on the host takes edits to `path` along that were made here and synced.
+    func includesYourEdits(_ path: String) -> Bool { includesYourEdits.contains(path) }
+    private var includesYourEdits: Set<String> = []
     var isTruncated: Bool { list.map { $0.count > $0.entries.count } ?? false }
     /// Total `before + after` bytes currently cached in memory for remote diffs.
     public var cachedContentBytes: Int {
@@ -287,7 +296,7 @@ public final class RemoteChangesState: ObservableObject {
     }
 
     var activeProfile: ExecutionHostProfile? { target?.host }
-    private var target: Target?
+    private(set) var target: Target?
     private var folder: ManagedWorktreeStatus?
     private var files: [String: WorktreeChanges.File] = [:]
     /// Reasons found only by reading a file.
@@ -457,6 +466,85 @@ public final class RemoteChangesState: ObservableObject {
         )
     }
 
+    /// The drafted message, while it's for the changes shown and drafts are on.
+    func suggestedMessage(_ context: RemoteChangesContext) -> String? {
+        guard context.commit?.draftsAutomatically == true, let suggestion, !GitCommit.isBlank(suggestion.text),
+              suggestionKey(for: context.root)?.matchesTarget(suggestion.key) == true else { return nil }
+        return suggestion.text
+    }
+
+    /// Draft a message for the synced copy's changes. Unless the person `asked`, only while drafts are on,
+    /// the field is empty and diffs are already here.
+    public func draftMessage(_ context: RemoteChangesContext, asked: Bool) {
+        guard let commit = context.commit, commit.provider.availability().isAvailable, !isApplying,
+              let key = suggestionKey(for: context.root) else { return }
+        if asked {
+            dismissCommitFailure()
+            if let text = suggestedMessage(context) { return messages[key.hostID] = text }
+        } else {
+            guard commit.draftsAutomatically, key.hasLoadedDiffs, GitCommit.isBlank(messages[key.hostID] ?? ""),
+                  suggestion.map({ !$0.key.matchesTarget(key) }) ?? true else { return }
+        }
+        if let drafting, drafting.matchesTarget(key) {
+            if asked { insertsDraft = true }
+            return
+        }
+        draftTask?.cancel()
+        drafting = key
+        insertsDraft = asked
+        let typed = messages[key.hostID] ?? ""
+        draftTask = Task {
+            if !hasLoadedDiffs {
+                _ = await ensureDiffsForCommitMessage(for: context.root, drafts: context.drafts, maxBytes: max(4 << 20, commit.maxDraftBytes))
+            }
+            var text: String?
+            if !Task.isCancelled, suggestionKey(for: context.root)?.matchesTarget(key) == true,
+               let request = commitMessageRequest(for: context.root, branch: commit.repo.status.branch) {
+                text = await commit.provider.generateCommitMessage(request)
+            }
+            // Whatever canceled it took over.
+            guard !Task.isCancelled else { return }
+            let inserts = insertsDraft
+            cancelDraft()
+            guard suggestionKey(for: context.root)?.matchesTarget(key) == true else { return }
+            if let text {
+                suggestion = (key, text)
+                if inserts, messages[key.hostID] ?? "" == typed { messages[key.hostID] = text }
+            } else if inserts {
+                commitFailure = "Couldn’t generate a commit message."
+            }
+        }
+    }
+
+    /// Puts `message` in the box of the synced copy shown in Changes, if there's something to commit there.
+    public func prepareMessage(_ message: String, sync: HostSync, root: URL, chosenHost: UUID?) -> Bool {
+        let hosts = sync.hostsWithSyncedFolder(root: root)
+        guard !hosts.isEmpty else { return false }
+        let host = Self.activeHost(in: hosts, chosenHost: chosenHost, pickedHost: pickedHost, sync: sync, root: root)
+        guard !ownFiles(of: host.id, sync: sync, root: root).isEmpty else { return false }
+        messages[host.id] = message
+        return true
+    }
+
+    func dismissCommitFailure() { (commitFailure, commitOutput) = (nil, nil) }
+
+    private func cancelDraft() {
+        draftTask?.cancel()
+        (draftTask, drafting, insertsDraft) = (nil, nil, false)
+    }
+
+    /// Clears the message of a commit made on `host` that's on the branch here now.
+    public func noteCommitted(_ message: String, on host: UUID) {
+        if messages[host] == message { messages[host] = nil }
+        if target?.host.id == host { dismissCommitFailure() }
+    }
+
+    /// Clears what was typed or chosen for commits in the synced copy.
+    public func resetCommit() {
+        cancelDraft()
+        (messages, commitOptions, suggestion, commitFailure) = ([:], CommitOptions(), nil, nil)
+    }
+
     /// Builds a bounded `CommitMessageRequest` from the current remote change list and loaded diffs.
     public func commitMessageRequest(for root: URL, branch: String?, diffBudget: Int = 8000) -> CommitMessageRequest? {
         guard target?.root == root, !entries.isEmpty, !isTruncated else { return nil }
@@ -502,8 +590,7 @@ public final class RemoteChangesState: ObservableObject {
         }
         let current = generation
         do {
-            let result = try await target.source.contents(of: wanted, in: list, folder: folder.id,
-                                                          approved: [], maxBytes: maxBytes)
+            let result = try await target.source.contents(of: wanted, in: list, folder: folder.id, maxBytes: maxBytes)
             guard current == generation, !Task.isCancelled, !isApplying,
                   self.list?.revision == list.revision, self.list?.baseline == list.baseline else {
                 return hasLoadedDiffs
@@ -530,6 +617,7 @@ public final class RemoteChangesState: ObservableObject {
     /// Clears all state (e.g. when leaving a project).
     public func reset() {
         clear()
+        resetCommit()
         worktrees.reset()
         shownFiles = [:]
         (reads, readOrder) = ([:], [])
@@ -560,6 +648,7 @@ public final class RemoteChangesState: ObservableObject {
         let current = generation
         if target?.root != root || target?.host.id != host.id || target?.sync !== sync {
             clear()
+            target = nil
             lastRefreshKey = nil
         }
         isRefreshing = true
@@ -691,6 +780,7 @@ public final class RemoteChangesState: ObservableObject {
         let current = generation
         if target?.root != root || target?.host.id != host.id || target?.sync !== sync {
             clear(cancellingPrefetch: false)
+            target = nil
             lastRefreshKey = nil
         }
         do {
@@ -734,7 +824,7 @@ public final class RemoteChangesState: ObservableObject {
         let current = generation
         do {
             let result = try await target.source.contents(of: missing, in: list, folder: folder.id,
-                                                          approved: [], maxBytes: remainingBudget)
+                                                          maxBytes: remainingBudget)
             guard current == generation, !Task.isCancelled, !isApplying,
                   !isHostBusy(target.host.id),
                   self.list?.revision == list.revision, self.list?.baseline == list.baseline else {
@@ -765,9 +855,11 @@ public final class RemoteChangesState: ObservableObject {
             prefetchTask = nil
         }
         (list, folder, review, problem) = (nil, nil, nil, nil)
-        (entries, omitted, items, files, unreadable) = ([], [], [:], [:], [:])
+        (remaining, entries, omitted, items, files, unreadable) = ([], [], [], [:], [:], [:])
+        includesYourEdits = []
         loading = []
-        (committed, failure, confirming) = (nil, nil, nil)
+        (commitFailure, commitOutput, failure, confirming) = (nil, nil, nil, nil)
+        cancelDraft()
     }
 
     private func show(_ remaining: [HostChangeList.Entry], of list: HostChangeList, in folder: ManagedWorktreeStatus) {
@@ -778,6 +870,8 @@ public final class RemoteChangesState: ObservableObject {
         unreadable = unreadable.filter { same.contains($0.key) }
         self.list = list
         self.folder = folder
+        self.remaining = remaining
+        includesYourEdits = Set(remaining.filter(\.includesClientEdits).map(\.path))
         loading = []
         arrange(remaining)
         contentRevision += 1
@@ -818,7 +912,7 @@ public final class RemoteChangesState: ObservableObject {
         do {
             let review = try await Task.detached(priority: priority) {
                 try ChangeRetrieval(result: compared, root: root, drafts: drafts, key: key, position: position, offersTheirs: true,
-                                    approved: [], isPartial: true, storage: storage)
+                                    isPartial: true, storage: storage)
             }.value
             // Something loaded meanwhile compares again itself.
             guard current == generation, files == compared.files else { return }
@@ -836,7 +930,7 @@ public final class RemoteChangesState: ObservableObject {
         let current = generation
         loading.formUnion(wanted)
         do {
-            let result = try await target.source.contents(of: wanted, in: list, folder: folder.id, approved: [])
+            let result = try await target.source.contents(of: wanted, in: list, folder: folder.id)
             guard current == generation else { return }
             loading.subtract(wanted)
             problem = nil
@@ -853,135 +947,92 @@ public final class RemoteChangesState: ObservableObject {
 
     // MARK: Actions
 
-    /// Retrieve every eligible remote change and commit them locally.
-    func commitAll(_ context: RemoteChangesContext, message: String, expectedHost: UUID? = nil, thenPush: Bool = false) async {
-        guard !entries.isEmpty, !GitCommit.isBlank(message), !isApplying,
-              let target, let list, let folder, let service = context.service else { return }
+    /// Commit every change shown on the host, with its hooks, and bring the commit to the branch here.
+    public func commitOnHost(_ context: RemoteChangesContext, message: String, expectedHost: UUID? = nil, thenPush: Bool = false) async {
+        guard let target, let list, !remaining.isEmpty, !GitCommit.isBlank(message) else { return }
         if let expectedHost, target.host.id != expectedHost { return }
-        guard !isTruncated else {
-            let reason = "Too many remote files for one commit. Use Retrieve Changes…"
-            failure = reason
-            context.onCommitError(reason)
-            return
+        await changeHostCommit(context, target.sync, target.host, "Committing on \(target.host.name)…") { [remaining] in
+            try await target.sync.commitSyncedFolder(list, shown: remaining, message: message, options: commitOptions,
+                                                     drafts: Set(context.drafts().keys), root: target.root, on: target.host)
+            if thenPush { await context.push() }
         }
+    }
+
+    /// Try again to bring the commit made on `host` here.
+    public func bringHostCommit(_ context: RemoteChangesContext, sync: HostSync, host: ExecutionHostProfile) async {
+        await changeHostCommit(context, sync, host, "Bringing the commit here…") {
+            try await sync.ready(for: context.root, on: host, purpose: .background).connection.close()
+        }
+    }
+
+    /// Bring commits an agent or a terminal made on `host` to the branch here.
+    public func bringCommits(_ context: RemoteChangesContext, sync: HostSync, host: ExecutionHostProfile) async {
+        await changeHostCommit(context, sync, host, "Bringing commits here…") {
+            // Also chosen from the location button's menu, without Changes open.
+            do { try await sync.bringCommits(root: context.root, on: host) } catch {
+                if !(error is CancellationError) { sync.bringProblem = error.localizedDescription }
+            }
+        }
+    }
+
+    /// Take the commit back on `host`. Its files stay changed there, and its message comes back.
+    public func undoHostCommit(_ context: RemoteChangesContext, sync: HostSync, host: ExecutionHostProfile) async {
+        await changeHostCommit(context, sync, host, "Undoing the commit…") {
+            if let message = try await sync.undoSyncedCommit(root: context.root, on: host), GitCommit.isBlank(messages[host.id] ?? "") { messages[host.id] = message }
+        }
+    }
+
+    private func changeHostCommit(_ context: RemoteChangesContext, _ sync: HostSync, _ host: ExecutionHostProfile, _ doing: String,
+                                  _ body: () async throws -> Void) async {
+        guard !isApplying else { return }
         prefetchTask?.cancel()
         prefetchTask = nil
         isApplying = true
-        activity = "Retrieving and committing from \(target.host.name)…"
+        activity = doing
         isCommitting = true
-        problem = nil
-        self.failure = nil
-        committed = nil
-        // Loads still on their way would change what's being applied.
+        (problem, failure, commitFailure, commitOutput) = (nil, nil, nil, nil)
+        // Loads still on their way would change what's being committed.
         generation += 1
         loading = []
         isRefreshing = false
-        var applied: [String: String] = [:]
-        var failure: String?
-        do {
-            let status = try await service.status()
-            guard !status.changes.contains(where: \.conflicted), try await service.operation() == nil else {
-                throw GitServiceError.refused("Finish the merge, rebase or cherry-pick first.")
-            }
-            guard status.changes.isEmpty else {
-                throw GitServiceError.refused("Local working changes appeared. Commit local changes or use Retrieve Changes…")
-            }
-            let latest = try await target.source.changeList().list
-            let key = Self.key(target.project, folder), storage = target.sync.retrievalFolder
-            let remainingNow = await Task.detached {
-                ChangeRetrieval.remaining(latest, root: target.root, key: key, storage: storage)
-            }.value
-            let eligibleNow = remainingNow.filter { (self.unreadable[$0.path] ?? $0.omission) == nil }
-            guard latest.baseline == list.baseline, latest.count == latest.entries.count, eligibleNow == entries else {
-                throw GitSnapshot.Failure.refused("Files changed on \(target.host.name). Check them and commit again.")
-            }
-            let allPaths = Set(entries.map(\.path))
-            let missing = allPaths.subtracting(files.keys)
-            if !missing.isEmpty {
-                let result = try await target.source.contents(of: missing, in: list, folder: folder.id, approved: [])
-                if result.omitted.contains(where: { $0.reason == .overLimit }) {
-                    throw GitSnapshot.Failure.refused("Too much data for one commit. Use Retrieve Changes…")
-                }
-                for file in result.omitted { unreadable[file.path] = file.reason }
-                if !result.omitted.isEmpty {
-                    throw GitSnapshot.Failure.refused("Some files couldn’t be retrieved automatically. Use Retrieve Changes…")
-                }
-                files.merge(result.files) { $1 }
-            }
-            var compared = WorktreeChanges(baseline: list.baseline, revision: list.revision.value)
-            compared.files = files.filter { allPaths.contains($0.key) }
-            let drafts = context.drafts()
-            let position = folder.uses.count
-            let review = try await Task.detached(priority: .userInitiated) {
-                try ChangeRetrieval(result: compared, root: target.root, drafts: drafts, key: key, position: position,
-                                    offersTheirs: true, approved: [], isPartial: true, storage: storage)
-            }.value
-            self.review = review
-            let fresh = Dictionary(uniqueKeysWithValues: review.items.map { ($0.id, $0) })
-            self.items = fresh
-            for path in allPaths.sorted() {
-                if let warning = fresh[path]?.warning {
-                    throw GitSnapshot.Failure.refused("\(path): \(warning)")
-                }
-                if let caution = fresh[path]?.caution {
-                    throw GitSnapshot.Failure.refused("\(path): \(caution) Use Retrieve Changes… to resolve it.")
-                }
-            }
-            let toApply = Set(fresh.keys).intersection(allPaths)
-            guard !toApply.isEmpty else {
-                throw GitSnapshot.Failure.refused("Nothing new to commit.")
-            }
-            // The user can edit or stage files while the host is sending contents.
-            let now = try await service.status()
-            // A branch switched to meanwhile would get the commit instead.
-            guard now.branch == status.branch, now.oid == status.oid else {
-                throw GitServiceError.refused("The branch or its latest commit changed. Check it and commit again.")
-            }
-            guard now.changes.isEmpty else {
-                throw GitServiceError.refused("Local working changes appeared. Commit local changes or use Retrieve Changes…")
-            }
-            try review.apply(toApply, latest: review.result, drafts: context.drafts()) { applied[$0] = $1 }
-        } catch {
-            failure = error.localizedDescription
-        }
-        // A failure partway can leave some files written.
-        if !applied.isEmpty {
-            context.onApply()
-            if failure == nil {
-                switch await context.commit(service, target.host.id, Set(applied.keys), message, thenPush) {
-                case .made(let hash):
-                    committed = hash
-                case .failed(let reason):
-                    failure = "The files were retrieved but not committed. \(reason)"
-                }
-            }
+        var failure: String?, output: String?
+        do { try await body() } catch is CancellationError {} catch {
+            // A commit that waits there says why itself.
+            if !(error is HostSync.Paused) || sync.hostCommit(root: context.root, host: host.id) == nil { failure = error.localizedDescription }
+            output = (error as? HostSync.CommitStopped)?.output
         }
         isCommitting = false
-        if !applied.isEmpty {
-            // Publish the updated host menu and badge before reloading the remote list.
-            await target.sync.noteRetrieved(applied, for: target.root, from: target.host)
-        }
-        await finish(context, target.sync, root: target.root, host: target.host, failure: failure)
+        await finish(context, sync, root: context.root, host: host, failure: failure, isCommit: true)
+        if target?.root == context.root, target?.host.id == host.id { commitOutput = output }
     }
 
+    /// The synced folder's ID, by which a commit there can be canceled.
+    var folderID: String? { folder?.id }
+
     /// Ends what set `isApplying`: read the list again, then say what went wrong.
-    private func finish(_ context: RemoteChangesContext, _ sync: HostSync, root: URL, host: ExecutionHostProfile, failure: String?) async {
+    private func finish(_ context: RemoteChangesContext, _ sync: HostSync, root: URL, host: ExecutionHostProfile, failure: String?, isCommit: Bool = false) async {
         isApplying = false
         activity = nil
-        let shown = next ?? (sync, root, host, context.drafts)
+        // Commits can come from another host than the one shown.
+        let shown = next ?? (target.map { $0.root == root ? ($0.sync, root, $0.host, context.drafts) : nil } ?? nil) ?? (sync, root, host, context.drafts)
         next = nil
         await refresh(shown.sync, root: shown.root, host: shown.host, drafts: shown.drafts, force: true,
                       prefetchPolicy: context.prefetchPolicy, isHostBusy: context.isHostBusy,
                       onPrefetchReady: context.onPrefetchReady)
-        if shown.root == root {
-            self.failure = failure
-            if let failure { context.onCommitError(failure) }
+        guard shown.root == root, target.map({ $0.root == root }) ?? true else { return }
+        let isShown = target?.host.id == host.id
+        if isShown { self.failure = failure }
+        if isCommit, isShown {
+            commitFailure = failure
+        } else if let failure {
+            // Another host may have been picked meanwhile.
+            context.onMoveError(isShown || failure.contains(host.name) ? failure : "\(host.name): \(failure)")
         }
     }
 
     /// Apply the host's version of `paths` to the local files, merged with local edits. One file that
-    /// conflicts or may hold secrets asks first (`confirming`), and `confirmed` is the answer. Among
-    /// several, those stay on the host.
+    /// conflicts asks first (`confirming`), and `confirmed` is the answer. Among several, conflicting
+    /// files stay on the host.
     func applyLocally(_ paths: Set<String>, _ context: RemoteChangesContext, confirmed: Confirmation? = nil, pane: String? = nil) async {
         guard !paths.isEmpty, !isApplying, let target, let list, let folder else { return }
         if let confirmed, confirmed.host != target.host.id { return }
@@ -989,12 +1040,11 @@ public final class RemoteChangesState: ObservableObject {
         prefetchTask = nil
         isApplying = true
         activity = "Applying \(paths.count == 1 ? "1 file" : "\(paths.count) files") locally from \(target.host.name)…"
-        (problem, failure, committed) = (nil, nil, nil)
+        (problem, failure, commitFailure, commitOutput) = (nil, nil, nil, nil)
         // Loads still on their way would change what's being applied.
         generation += 1
         loading = []
         isRefreshing = false
-        let approved = confirmed?.isSecret == true ? paths : []
         var applied: [String: String] = [:]
         var failure: String?
         do {
@@ -1008,12 +1058,11 @@ public final class RemoteChangesState: ObservableObject {
             compared.files = files.filter { paths.contains($0.key) }
             let missing = paths.subtracting(compared.files.keys)
             if !missing.isEmpty {
-                let result = try await target.source.contents(of: missing, in: list, folder: folder.id, approved: approved)
+                let result = try await target.source.contents(of: missing, in: list, folder: folder.id)
                 compared.files.merge(result.files) { $1 }
                 for file in result.omitted where file.reason != .overLimit { unreadable[file.path] = file.reason }
                 if paths.count == 1, let reason = result.omitted.first?.reason {
-                    if reason.canCopyAnyway { confirming = .init(path: paths.first!, host: target.host.id, isSecret: true, replacement: nil, pane: pane) }
-                    else { throw GitSnapshot.Failure.refused("\(paths.first!) can’t be applied locally: \(reason.label).") }
+                    throw GitSnapshot.Failure.refused("\(paths.first!) can’t be applied locally: \(reason.label).")
                 }
             }
             let drafts = context.drafts(), root = target.root, position = folder.uses.count, wanted = compared
@@ -1029,15 +1078,15 @@ public final class RemoteChangesState: ObservableObject {
             } else {
                 review = try await Task.detached(priority: .userInitiated) {
                     try ChangeRetrieval(result: wanted, root: root, drafts: drafts, key: key, position: position,
-                                        offersTheirs: true, approved: approved, isPartial: true, storage: storage)
+                                        offersTheirs: true, isPartial: true, storage: storage)
                 }.value
             }
             var chosen = Set<String>()
             for item in review.items {
                 if let warning = item.warning {
                     if paths.count == 1 { throw GitSnapshot.Failure.refused("\(item.id): \(warning)") }
-                } else if item.caution != nil, confirmed?.replaces != true {
-                    if paths.count == 1 { confirming = .init(path: item.id, host: target.host.id, isSecret: !approved.isEmpty, replacement: review, pane: pane) }
+                } else if item.caution != nil, confirmed == nil {
+                    if paths.count == 1 { confirming = .init(path: item.id, host: target.host.id, replacement: review, pane: pane) }
                 } else {
                     chosen.insert(item.id)
                 }
@@ -1058,7 +1107,7 @@ public final class RemoteChangesState: ObservableObject {
             entries.removeAll { applied[$0.path] != nil }
             omitted.removeAll { applied[$0.path] != nil }
             context.onApply()
-            await target.sync.noteRetrieved(applied, copiedAnyway: approved, for: target.root, from: target.host)
+            await target.sync.noteRetrieved(applied, for: target.root, from: target.host)
         }
         await finish(context, target.sync, root: target.root, host: target.host, failure: failure)
     }
@@ -1070,7 +1119,7 @@ public final class RemoteChangesState: ObservableObject {
         prefetchTask = nil
         isApplying = true
         activity = "Moving \(changes.count == 1 ? "1 file" : "\(changes.count) files") to \(host.name)…"
-        (problem, failure, committed) = (nil, nil, nil)
+        (problem, failure, commitFailure, commitOutput) = (nil, nil, nil, nil)
         generation += 1
         loading = []
         isRefreshing = false
@@ -1172,7 +1221,7 @@ public final class RemoteChangesState: ObservableObject {
 
     private static func movableVersion(_ path: String, root: URL) throws -> String {
         do { return try ChangeRetrieval.movableVersion(path, root: root) } catch {
-            throw GitServiceError.refused("\(path) can’t be moved. Only text files up to 1 MB without likely secrets can come back from a host.")
+            throw GitServiceError.refused("\(path) can’t be moved. Only text files up to 1 MB can come back from a host.")
         }
     }
 }
@@ -1190,17 +1239,42 @@ public struct RemoteChangesSection: View {
 
     public var body: some View {
         let record = sync.record(root: context.root, host: host.id)
+        let waitingCommit = sync.hostCommit(root: context.root, host: host.id)
         Section {
+            if state.changedCount > 0, waitingCommit == nil, let commit = context.commit {
+                SyncedCommitBox(state: state, context: context, commitContext: commit, host: host)
+                    .listRowBackground(Color.clear)
+            }
+            if let activity = state.activity {
+                HostCommitProgress(text: activity, cancel: state.folderID.flatMap { folder in
+                    sync.committing.contains(folder) ? { Task { await sync.cancelCommit(folder, root: context.root, on: host) } } : nil
+                })
+                .listRowBackground(Color.clear)
+            }
+            if let failure = state.commitFailure {
+                CommitFailureNote(failure: failure, output: state.commitOutput) { state.dismissCommitFailure() }.listRowBackground(Color.clear)
+            }
             if let problem = state.problem {
                 Label(problem, systemImage: "exclamationmark.triangle")
                     .foregroundStyle(.red)
                     .listRowBackground(Color.clear)
             }
             if let head = record.changes?.head {
-                Label("Syncing is paused. \(head)", systemImage: "pause.circle")
+                Label("Syncing is paused. \(record.changes?.commits?.summary ?? head)", systemImage: "pause.circle")
                     .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
                     .listRowBackground(Color.clear)
+                if record.changes?.commits != nil {
+                    Button("Bring Commits Here") { Task { await state.bringCommits(context, sync: sync, host: host) } }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .disabled(state.isApplying || sync.activity[host.id] != nil)
+                        .help("Add the commits made on \(host.name) to your branch here, then go on syncing")
+                        .accessibilityIdentifier("PreBringHostCommits")
+                        .listRowBackground(Color.clear)
+                }
             }
+            if let waitingCommit, let made = waitingCommit.made { waiting(waitingCommit, made) }
             if let list = state.list {
                 if state.entries.isEmpty {
                     Text(state.omitted.isEmpty ? "No remote changes" : "No retrievable text changes")
@@ -1212,7 +1286,7 @@ public struct RemoteChangesSection: View {
                             .listRowBackground(Color.clear)
                     }
                     if list.count > list.entries.count {
-                        Text("Showing the first \(list.entries.count) of \(list.count) changed files.")
+                        Text("Showing the first \(list.entries.count) of \(list.count) changed files. Commit includes all of them.")
                             .font(.caption)
                             .foregroundStyle(.paneSecondary)
                             .listRowBackground(Color.clear)
@@ -1225,21 +1299,14 @@ public struct RemoteChangesSection: View {
         if !state.omitted.isEmpty {
             Section {
                 ForEach(state.omitted, id: \.path) { file in
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(verbatim: file.path)
-                                .lineLimit(1)
-                                .truncationMode(.middle)
-                            Text(file.reason.label)
-                                .font(.caption)
-                                .foregroundStyle(.paneSecondary)
-                        }
-                        if file.reason.canCopyAnyway {
-                            Spacer(minLength: 8)
-                            applyLocallyButton(file.path) {
-                                state.confirming = .init(path: file.path, host: host.id, isSecret: true, replacement: nil)
-                            }
-                        }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(verbatim: file.path)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                        Text(file.reason.label)
+                            .font(.caption)
+                            .foregroundStyle(.paneSecondary)
+                        yourEdits(file.path)
                     }
                     .listRowBackground(Color.clear)
                 }
@@ -1252,6 +1319,33 @@ public struct RemoteChangesSection: View {
                 }
             }
         }
+    }
+
+    /// A commit made there that this device doesn't have yet.
+    @ViewBuilder private func waiting(_ commit: HostSyncRecord.HostCommit, _ made: SyncedCommit) -> some View {
+        Group {
+            if let additions = made.additions {
+                HookAdditionsNote(additions: additions, detail: "It stays on \(host.name). Undo Commit keeps every edit there, so you can check them and commit again.")
+            } else {
+                Label("Commit \(made.commit.value.prefix(7)) is on \(host.name), not on this device yet." + (commit.problem.map { " " + $0 } ?? ""),
+                      systemImage: commit.problem == nil ? "arrow.down.circle" : "exclamationmark.triangle")
+                    .foregroundStyle(commit.problem == nil ? AnyShapeStyle(.primary) : AnyShapeStyle(.orange))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("PreHostCommitWaiting")
+            }
+            HStack(spacing: 8) {
+                if made.additions == nil {
+                    Button("Try Again") { Task { await state.bringHostCommit(context, sync: sync, host: host) } }
+                }
+                Button("Undo Commit") { Task { await state.undoHostCommit(context, sync: sync, host: host) } }
+                    .help("Take the commit back on \(host.name) and keep its edits there")
+                    .accessibilityIdentifier("PreHostCommitUndo")
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .disabled(state.isApplying)
+        }
+        .listRowBackground(Color.clear)
     }
 
     private var header: some View {
@@ -1342,6 +1436,15 @@ public struct RemoteChangesSection: View {
             .accessibilityLabel("Apply \(path) Locally")
     }
 
+    @ViewBuilder private func yourEdits(_ path: String) -> some View {
+        if state.includesYourEdits(path) {
+            Text("Includes your edits")
+                .font(.caption)
+                .foregroundStyle(.paneSecondary)
+                .help("The version on \(host.name) builds on edits you made here. Committing it there commits them too.")
+        }
+    }
+
     private func row(_ entry: HostChangeList.Entry) -> some View {
         let path = entry.path, item = state.items[path]
         let diff = SmartEntry.RemoteDiff(host: host.id, path: path).entry
@@ -1362,6 +1465,7 @@ public struct RemoteChangesSection: View {
                 applyLocallyButton(path) { Task { await state.applyLocally([path], context) } }
             }
             .contextMenu { ChangeOpenMenu { context.openDiff(diff, $0) } }
+            yourEdits(path)
             if let warning = item?.warning { Text(warning).font(.caption).foregroundStyle(.orange) }
             if let caution = item?.caution {
                 Text(caution + " Applying it locally asks before replacing your version.").font(.caption).foregroundStyle(.orange)

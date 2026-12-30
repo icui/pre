@@ -75,7 +75,7 @@ extension WorkspaceWindowModel {
 
     private func performGitWrite<S: Sendable, T>(_ service: S, refreshStatus: Bool, handle: (GitServiceError) -> Bool,
                                        _ body: (S) async throws -> T) async -> T? {
-        defer { if refreshStatus { refreshGit() } }
+        defer { if refreshStatus { refreshGit(immediate: true) } }
         do {
             let result = try await body(service)
             gitActionError = nil
@@ -110,15 +110,11 @@ extension WorkspaceWindowModel {
             drafts: { [weak self] in self?.unsavedDrafts(in: root) ?? [:] },
             policy: settings.remotePrefetchPolicy,
             isHostBusy: { [weak self] hostID in self?.isHostBusy(hostID) ?? false },
-            onReady: { [weak self] in self?.scheduleAutoCommitMessageIfNeeded() }
+            onReady: { [weak self] in self?.draftHostCommitMessage() }
         )
     }
 
     func commitSuggestionContextKey(for git: GitWorkspace, options: CommitOptions) -> CommitSuggestionContextKey {
-        let remoteKey: RemoteCommitSuggestionKey? =
-            git.status.changes.isEmpty && git.operation == nil && !options.amend
-                ? remoteChangesState.suggestionKey(for: git.root)
-                : nil
         return CommitSuggestionContextKey(
             root: git.root,
             oid: git.status.oid,
@@ -128,8 +124,7 @@ extension WorkspaceWindowModel {
             unstagedLineStats: git.unstagedLineStats,
             untrackedLineStats: git.untrackedLineStats,
             scope: options.scope,
-            operation: git.operation,
-            remote: remoteKey
+            operation: git.operation
         )
     }
 
@@ -217,23 +212,11 @@ extension WorkspaceWindowModel {
         if commitOptions.amend { return }
         let options = commitOptions
         let contextKey = commitSuggestionContextKey(for: git, options: options)
-        let targetsRemote = contextKey.remote != nil
         let plan = GitCommit.plan(message: "x", status: git.status, options: options, head: git.head,
                                   operation: git.operation)
-        if targetsRemote {
-            // Only auto-generate for remote changes once diffs have been prefetched or opened.
-            guard contextKey.remote?.hasLoadedDiffs == true else {
-                if suggestedCommitMessageKey != contextKey {
-                    suggestedCommitMessage = nil
-                    suggestedCommitMessageKey = nil
-                }
-                return
-            }
-        } else {
-            guard plan.blocker == nil else {
-                clearAutoCommitMessage()
-                return
-            }
+        guard plan.blocker == nil else {
+            clearAutoCommitMessage()
+            return
         }
         let provider = intelligenceProvider
         guard provider.availability().isAvailable else {
@@ -277,22 +260,14 @@ extension WorkspaceWindowModel {
                   self.commitSuggestionContextKey(for: currentGit, options: self.commitOptions) == contextKey else {
                 return
             }
-            let request: CommitMessageRequest
-            if targetsRemote {
-                guard let remoteRequest = self.remoteChangesState.commitMessageRequest(
-                    for: currentGit.root, branch: currentGit.status.branch
-                ) else { return }
-                request = remoteRequest
-            } else {
-                var newCommitOptions = self.commitOptions
-                newCommitOptions.amend = false
-                let currentPlan = GitCommit.plan(message: "x", status: currentGit.status, options: newCommitOptions,
-                                                 head: currentGit.head, operation: currentGit.operation)
-                guard currentPlan.blocker == nil else { return }
-                request = await GitCommitMessageBuilder.build(
-                    for: currentGit, plan: currentPlan, amend: false, service: self.hostGit(at: currentGit.root)
-                )
-            }
+            var newCommitOptions = self.commitOptions
+            newCommitOptions.amend = false
+            let currentPlan = GitCommit.plan(message: "x", status: currentGit.status, options: newCommitOptions,
+                                             head: currentGit.head, operation: currentGit.operation)
+            guard currentPlan.blocker == nil else { return }
+            let request = await GitCommitMessageBuilder.build(
+                for: currentGit, plan: currentPlan, amend: false, service: self.hostGit(at: currentGit.root)
+            )
             guard !Task.isCancelled,
                   self.autoGenerateCommitMessageEnabled,
                   self.git?.root == root,
@@ -324,10 +299,9 @@ extension WorkspaceWindowModel {
         guard let git, !isGeneratingCommitMessage, !isCommitting else { return }
         let options = commitOptions
         let contextKey = commitSuggestionContextKey(for: git, options: options)
-        let targetsRemote = contextKey.remote != nil
         let plan = GitCommit.plan(message: "x", status: git.status, options: options, head: git.head,
                                   operation: git.operation)
-        guard targetsRemote || plan.blocker == nil else { return }
+        guard plan.blocker == nil else { return }
         let provider = intelligenceProvider
         guard provider.availability().isAvailable else { return }
 
@@ -353,45 +327,14 @@ extension WorkspaceWindowModel {
                 isGeneratingCommitMessage = false
                 commitMessageTask = nil
             }
-            let request: CommitMessageRequest
-            var requestRemoteKey: RemoteCommitSuggestionKey?
-            if targetsRemote {
-                if !self.remoteChangesState.hasLoadedDiffs {
-                    _ = await self.remoteChangesState.ensureDiffsForCommitMessage(
-                        for: git.root,
-                        drafts: { [weak self] in self?.unsavedDrafts(in: git.root) ?? [:] },
-                        maxBytes: max(4 << 20, self.settings.remotePrefetchPolicy.maxBytes)
-                    )
-                }
-                guard !Task.isCancelled, self.git?.root == root,
-                      let currentRemoteKey = self.remoteChangesState.suggestionKey(for: git.root),
-                      let expectedRemoteKey = contextKey.remote,
-                      currentRemoteKey.matchesTarget(expectedRemoteKey),
-                      let remoteRequest = self.remoteChangesState.commitMessageRequest(
-                          for: git.root, branch: git.status.branch
-                      ) else {
-                    if !Task.isCancelled, self.git?.root == root,
-                       self.remoteChangesState.suggestionKey(for: git.root)?.hostID == contextKey.remote?.hostID {
-                        self.gitActionError = "Couldn’t generate a commit message."
-                    }
-                    return
-                }
-                requestRemoteKey = currentRemoteKey
-                request = remoteRequest
-            } else {
-                request = await GitCommitMessageBuilder.build(
-                    for: git, plan: plan, amend: options.amend, service: self.hostGit(at: git.root)
-                )
-            }
+            let request = await GitCommitMessageBuilder.build(
+                for: git, plan: plan, amend: options.amend, service: self.hostGit(at: git.root)
+            )
             guard !Task.isCancelled, self.git?.root == root else { return }
             if let generated = await provider.generateCommitMessage(request) {
                 guard !Task.isCancelled, let currentGit = self.git, currentGit.root == root else { return }
                 let finalKey = self.commitSuggestionContextKey(for: currentGit, options: self.commitOptions)
-                if let requestRemoteKey {
-                    guard let currentRemote = finalKey.remote, currentRemote.matchesTarget(requestRemoteKey) else { return }
-                }
-                if self.autoGenerateCommitMessageEnabled, !options.amend,
-                   requestRemoteKey != nil || finalKey == contextKey {
+                if self.autoGenerateCommitMessageEnabled, !options.amend, finalKey == contextKey {
                     self.suggestedCommitMessage = generated
                     self.suggestedCommitMessageKey = finalKey
                 }
@@ -399,10 +342,6 @@ extension WorkspaceWindowModel {
                     self.commitMessage = generated
                 }
             } else if !Task.isCancelled, self.git?.root == root {
-                if let requestRemoteKey,
-                   self.remoteChangesState.suggestionKey(for: root)?.matchesTarget(requestRemoteKey) != true {
-                    return
-                }
                 self.gitActionError = "Couldn’t generate a commit message."
             }
         }
@@ -433,35 +372,14 @@ extension WorkspaceWindowModel {
         }
     }
 
-    /// Commits files Remote Changes just wrote, always in the repository they're in. The window's own state changes
-    /// only while that project is still open. After a failure the files stay under Working Changes, with the message.
-    func commitRetrieved(_ paths: Set<String>, from hostID: UUID, message: String, options: CommitOptions, thenPush: Bool, service: any GitService) async -> RemoteChangesContext.CommitResult {
-        var isOpen: Bool { git?.root == service.root }
-        guard !isOpen || !isCommitting else { return .failed("Another commit is running.") }
-        let previous = git?.status.oid
-        // Cleared even if the window has another project open by then, or Commit would stay disabled there.
-        let marksCommitting = isOpen
-        if marksCommitting { isCommitting = true }
-        defer {
-            if marksCommitting { isCommitting = false }
-            if isOpen { refreshGit() }
-        }
-        let made: String
-        do {
-            made = try await service.commit(paths: paths, message: message, signOff: options.signOff, skipHooks: options.skipHooks)
-        } catch {
-            if isOpen, GitCommit.isBlank(commitMessage) { commitMessage = message }
-            return .failed(error.localizedDescription)
-        }
-        if isOpen {
-            gitActionError = nil
-            if commitMessage == message { commitMessage = "" }
-            clearAutoCommitMessage()
-            lastCommit = MadeCommit(hash: made, previous: previous == "(initial)" ? nil : previous, message: message, amended: false)
-            await markCommittedChatReviews(in: service.root, amendedFrom: nil, retrievedFrom: (hostID, paths))
-            if thenPush { await pushNow() }
-        }
-        return .made(made)
+    /// A commit made on a host is on the branch here.
+    func noteHostCommit(_ made: MadeCommit, on host: UUID) {
+        gitActionError = nil
+        remoteChangesState.noteCommitted(made.message, on: host)
+        lastCommit = made
+        refreshGit(immediate: true)
+        guard let root = git?.root else { return }
+        Task { await markCommittedChatReviews(in: root, amendedFrom: nil) }
     }
 
     /// Marks unreviewed agent runs as reviewed when their non-reverted files were included in
@@ -469,8 +387,7 @@ extension WorkspaceWindowModel {
     /// their host).
     private func markCommittedChatReviews(
         in root: URL,
-        amendedFrom: String?,
-        retrievedFrom: (host: UUID, paths: Set<String>)? = nil
+        amendedFrom: String?
     ) async {
         guard let mainFolder,
               chats.sessions.contains(where: { $0.reviews.contains(where: { !$0.isReviewed }) }) else { return }
@@ -507,7 +424,7 @@ extension WorkspaceWindowModel {
             normalize: { canonical(resolvedMain, $0) },
             normalizeHostPath: { canonical(resolvedRoot, $0) },
             isPendingOnHost: { [hostSync] hostID, path, editedAt in
-                hostSync.isPendingOnHost(hostID, path: path, editedAt: editedAt, in: root, retrievedFrom: retrievedFrom)
+                hostSync.isPendingOnHost(hostID, path: path, editedAt: editedAt, in: root)
             }
         ) > 0 {
             chats = updated
@@ -541,7 +458,7 @@ extension WorkspaceWindowModel {
     }
 
     /// Pushes; when the remote has commits this branch lacks, offers Pull or Force Push.
-    private func pushNow() async {
+    func pushNow() async {
         guard let git, git.pushArguments != nil else { return }
         var rejected = false
         let pushed = await runRemote("Pushing…", handle: { error in
@@ -870,127 +787,145 @@ extension WorkspaceWindowModel {
         if let window { alert.beginSheetModal(for: window, completionHandler: handle) } else { handle(alert.runModal()) }
     }
 
+    /// Reads Git state again. A request during a refresh lets it finish and then runs one more, so
+    /// steady file changes (a chat or a build) can't keep the counts from updating. `immediate`
+    /// replaces a running refresh, whose result a Git write or a new folder has made stale.
     func refreshGit(immediate: Bool = false) {
+        if !immediate, let gitRefresh, !gitRefresh.isCancelled {
+            gitRefreshPending = true
+            return
+        }
         gitRefresh?.cancel()
+        gitRefresh = nil
+        gitRefreshPending = false
         guard let mainFolder else { return }
         gitRefresh = Task {
             if !immediate {
                 try? await Task.sleep(for: .milliseconds(200))
             }
             guard !Task.isCancelled else { return }
-            let root: URL
-            do {
-                let found = try await HostGitService.repositoryRoot(containing: mainFolder) { args, stdin, environment in
-                    await self.runProcess("git", arguments: args, workingDirectory: mainFolder,
-                                          environmentAdditions: environment, stdin: stdin, refreshStatus: false)
-                }
-                guard !Task.isCancelled else { return }
-                guard let found else {
-                    git = nil
-                    gitProblem = ""
-                    pruneUnavailableGitEntries()
-                    refreshGitHub()
-                    return
-                }
-                root = found
-            } catch {
-                guard !Task.isCancelled else { return }
+            gitRefreshPending = false
+            await readGit(in: mainFolder)
+            guard !Task.isCancelled else { return }
+            gitRefresh = nil
+            if gitRefreshPending { refreshGit() }
+        }
+    }
+
+    private func readGit(in mainFolder: URL) async {
+        let root: URL
+        do {
+            let found = try await HostGitService.repositoryRoot(containing: mainFolder) { args, stdin, environment in
+                await self.runProcess("git", arguments: args, workingDirectory: mainFolder,
+                                      environmentAdditions: environment, stdin: stdin, refreshStatus: false)
+            }
+            guard !Task.isCancelled else { return }
+            guard let found else {
                 git = nil
-                gitProblem = (error as? GitServiceError)?.message ?? error.localizedDescription
+                gitProblem = ""
                 pruneUnavailableGitEntries()
                 refreshGitHub()
                 return
             }
-            let service = hostGit(at: root)
-            let status: GitStatus
-            do { status = try await service.status() } catch {
-                guard !Task.isCancelled else { return }
-                gitProblem = (error as? GitServiceError)?.message ?? error.localizedDescription
-                pendingAutoCommitMessageAfterAgentEdit = false
-                return
-            }
+            root = found
+        } catch {
             guard !Task.isCancelled else { return }
-            let commits: [SmartEntry] = ((try? await service.history(limit: SettingKey.loadedCommitCount)) ?? []).map { entry in
-                SmartEntry(id: "git-commit/" + entry.id, kind: .commit, title: entry.subject.isEmpty ? "Untitled commit" : entry.subject)
-            }
-            let branches = ((try? await service.branches()) ?? []).map(\.name)
-            let remotes = (try? await service.remotes()) ?? []
-            let operation = try? await service.operation()
-            let worktrees = (try? await service.worktrees()) ?? []
-            let removing = worktreeCreationState.removingPaths
-            var worktreeChangeCounts: [String: Int] = [:]
-            var othersToCheck: [GitWorktree] = []
-            for wt in worktrees where !wt.isBare && !wt.isPrunable && !removing.contains(wt.path) {
-                if wt.matches(folder: root) {
-                    worktreeChangeCounts[wt.path] = status.changes.count
-                } else {
-                    othersToCheck.append(wt)
-                }
-            }
-            if !othersToCheck.isEmpty {
-                let counts = await withTaskGroup(of: (String, Int?).self) { group in
-                    for wt in othersToCheck {
-                        group.addTask {
-                            (wt.path, try? await self.hostGit(at: wt.url).status().changes.count)
-                        }
-                    }
-                    var result: [String: Int] = [:]
-                    for await (path, count) in group {
-                        if let count { result[path] = count }
-                    }
-                    return result
-                }
-                for (path, count) in counts { worktreeChangeCounts[path] = count }
-            }
-            var mergeMessage: String?
-            if operation == .merge, git?.operation != .merge, GitCommit.isBlank(commitMessage) {
-                mergeMessage = (try? await service.mergeMessage()) ?? nil
-            }
-            let hasStaged = status.changes.contains { !$0.conflicted && $0.index != "." }
-            let hasUnstaged = status.changes.contains { !$0.conflicted && $0.worktree != "." && $0.worktree != "?" }
-            let stagedLineStats = hasStaged ? (try? await service.lineStats(staged: true)) ?? [:] : [:]
-            let unstagedLineStats = hasUnstaged ? (try? await service.lineStats(staged: false)) ?? [:] : [:]
-            let untrackedPaths = status.changes.filter { $0.worktree == "?" }.prefix(500).map(\.path)
-            let untrackedLineStats: [String: GitLineStat] = untrackedPaths.isEmpty ? [:] : await Task.detached(priority: .utility) {
-                var stats: [String: GitLineStat] = [:]
-                let fm = FileManager.default
-                for path in untrackedPaths {
-                    let url = root.appending(path: path, directoryHint: .notDirectory)
-                    guard let attrs = try? fm.attributesOfItem(atPath: url.path),
-                          attrs[.type] as? FileAttributeType == .typeRegular,
-                          let size = (attrs[.size] as? NSNumber)?.intValue,
-                          size <= (1 << 20),
-                          let data = try? Data(contentsOf: url),
-                          let stat = GitLineStat.forUntracked(data) else { continue }
-                    stats[path] = stat
-                }
-                return stats
-            }.value
-            guard !Task.isCancelled else { return }
-            gitProblem = ""
-            // A fresh volume may have no per-user Trash until the first item is moved there.
-            let canTrashUntracked = !untrackedPaths.isEmpty && (try? FileManager.default.url(
-                for: .trashDirectory, in: .userDomainMask, appropriateFor: root, create: true
-            )) != nil
-            git = GitWorkspace(root: root, status: status, canTrashUntracked: canTrashUntracked,
-                               commits: commits, branches: branches,
-                               remotes: remotes, operation: operation,
-                               worktrees: worktrees,
-                               worktreeChangeCounts: worktreeChangeCounts,
-                               stagedLineStats: stagedLineStats,
-                               unstagedLineStats: unstagedLineStats,
-                               untrackedLineStats: untrackedLineStats)
+            git = nil
+            gitProblem = (error as? GitServiceError)?.message ?? error.localizedDescription
+            pruneUnavailableGitEntries()
             refreshGitHub()
-            // Fill in Git's merge message once, when a merge stops on a conflict.
-            if let mergeMessage, GitCommit.isBlank(commitMessage) {
-                commitMessage = mergeMessage
-                mergePrefill = mergeMessage
+            return
+        }
+        let service = hostGit(at: root)
+        let status: GitStatus
+        do { status = try await service.status() } catch {
+            guard !Task.isCancelled else { return }
+            gitProblem = (error as? GitServiceError)?.message ?? error.localizedDescription
+            pendingAutoCommitMessageAfterAgentEdit = false
+            return
+        }
+        guard !Task.isCancelled else { return }
+        let commits: [SmartEntry] = ((try? await service.history(limit: SettingKey.loadedCommitCount)) ?? []).map { entry in
+            SmartEntry(id: "git-commit/" + entry.id, kind: .commit, title: entry.subject.isEmpty ? "Untitled commit" : entry.subject)
+        }
+        let branches = ((try? await service.branches()) ?? []).map(\.name)
+        let remotes = (try? await service.remotes()) ?? []
+        let operation = try? await service.operation()
+        let worktrees = (try? await service.worktrees()) ?? []
+        let removing = worktreeCreationState.removingPaths
+        var worktreeChangeCounts: [String: Int] = [:]
+        var othersToCheck: [GitWorktree] = []
+        for wt in worktrees where !wt.isBare && !wt.isPrunable && !removing.contains(wt.path) {
+            if wt.matches(folder: root) {
+                worktreeChangeCounts[wt.path] = status.changes.count
+            } else {
+                othersToCheck.append(wt)
             }
-            if pendingAutoCommitMessageAfterAgentEdit {
-                pendingAutoCommitMessageAfterAgentEdit = false
-                if !hasRunningWriteChat {
-                    scheduleAutoCommitMessageIfNeeded()
+        }
+        if !othersToCheck.isEmpty {
+            let counts = await withTaskGroup(of: (String, Int?).self) { group in
+                for wt in othersToCheck {
+                    group.addTask {
+                        (wt.path, try? await self.hostGit(at: wt.url).status().changes.count)
+                    }
                 }
+                var result: [String: Int] = [:]
+                for await (path, count) in group {
+                    if let count { result[path] = count }
+                }
+                return result
+            }
+            for (path, count) in counts { worktreeChangeCounts[path] = count }
+        }
+        var mergeMessage: String?
+        if operation == .merge, git?.operation != .merge, GitCommit.isBlank(commitMessage) {
+            mergeMessage = (try? await service.mergeMessage()) ?? nil
+        }
+        let hasStaged = status.changes.contains { !$0.conflicted && $0.index != "." }
+        let hasUnstaged = status.changes.contains { !$0.conflicted && $0.worktree != "." && $0.worktree != "?" }
+        let stagedLineStats = hasStaged ? (try? await service.lineStats(staged: true)) ?? [:] : [:]
+        let unstagedLineStats = hasUnstaged ? (try? await service.lineStats(staged: false)) ?? [:] : [:]
+        let untrackedPaths = status.changes.filter { $0.worktree == "?" }.prefix(500).map(\.path)
+        let untrackedLineStats: [String: GitLineStat] = untrackedPaths.isEmpty ? [:] : await Task.detached(priority: .utility) {
+            var stats: [String: GitLineStat] = [:]
+            let fm = FileManager.default
+            for path in untrackedPaths {
+                let url = root.appending(path: path, directoryHint: .notDirectory)
+                guard let attrs = try? fm.attributesOfItem(atPath: url.path),
+                      attrs[.type] as? FileAttributeType == .typeRegular,
+                      let size = (attrs[.size] as? NSNumber)?.intValue,
+                      size <= (1 << 20),
+                      let data = try? Data(contentsOf: url),
+                      let stat = GitLineStat.forUntracked(data) else { continue }
+                stats[path] = stat
+            }
+            return stats
+        }.value
+        guard !Task.isCancelled else { return }
+        gitProblem = ""
+        // A fresh volume may have no per-user Trash until the first item is moved there.
+        let canTrashUntracked = !untrackedPaths.isEmpty && (try? FileManager.default.url(
+            for: .trashDirectory, in: .userDomainMask, appropriateFor: root, create: true
+        )) != nil
+        git = GitWorkspace(root: root, status: status, canTrashUntracked: canTrashUntracked,
+                           commits: commits, branches: branches,
+                           remotes: remotes, operation: operation,
+                           worktrees: worktrees,
+                           worktreeChangeCounts: worktreeChangeCounts,
+                           stagedLineStats: stagedLineStats,
+                           unstagedLineStats: unstagedLineStats,
+                           untrackedLineStats: untrackedLineStats)
+        refreshGitHub()
+        // Fill in Git's merge message once, when a merge stops on a conflict.
+        if let mergeMessage, GitCommit.isBlank(commitMessage) {
+            commitMessage = mergeMessage
+            mergePrefill = mergeMessage
+        }
+        // A pending refresh has newer edits to describe.
+        if pendingAutoCommitMessageAfterAgentEdit, !gitRefreshPending {
+            pendingAutoCommitMessageAfterAgentEdit = false
+            if !hasRunningWriteChat {
+                scheduleAutoCommitMessageIfNeeded()
             }
         }
     }
@@ -1642,6 +1577,8 @@ struct GitContent: View {
         if hash == model.git?.status.oid {
             Button("Undo Commit") { model.undoHeadCommit(hash) }
                 .disabled(model.git?.operation != nil || model.isCommittingRemoteChanges)
+            Button("Amend…") { model.amendLastCommit() }
+                .disabled(model.git?.operation != nil || model.isCommittingRemoteChanges)
         }
         Button("Revert to This Commit") { model.revertToCommit(hash, subject: entry.title) }
             .disabled(hash == model.git?.status.oid || model.git?.operation != nil || model.isCommittingRemoteChanges)
@@ -1651,7 +1588,7 @@ struct GitContent: View {
 
     private func workingChanges(_ repo: GitWorkspace) -> some View {
         HostWorkingChanges(sync: model.hostSync, context: model.remoteChangesContext(repo)) { remoteChanges, remoteSection in
-            GitWorkingChangesList(model: model, repo: repo, remoteChanges: remoteChanges) {
+            GitWorkingChangesList(model: model, repo: repo, remoteChanges: remoteChanges, showsLocalHeader: remoteSection?.isExpected == true) {
                 GitHubPullRequestRow(model: model, repo: repo)
             } banner: {
                 if let mainCheckout = repo.mainCheckout {

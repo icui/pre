@@ -466,7 +466,7 @@ private struct BlankSlotLeaf: View {
                             Button("Reset Split Sizes") { model.resetSplitSizes() }
                                 .disabled(!canResetSplits)
                             Divider()
-                            shortcutsMenu
+                            customizeButton
                             if canRemove {
                                 Divider()
                                 Button("Remove Empty Pane") { model.removeBlankSlot(pane) }
@@ -568,7 +568,7 @@ private struct BlankSlotLeaf: View {
                 onRemove: { model.removeBlankSlot(pane) }
             ) {
                 Divider()
-                shortcutsMenu
+                customizeButton
             }
         }
         .accessibilityElement(children: .contain)
@@ -576,14 +576,10 @@ private struct BlankSlotLeaf: View {
         .accessibilityHint("Restore the previous pane, open an active item, or adjust the layout.")
     }
 
-    /// Which tiles the pane shows and in how many columns, saved to the global settings.
-    private var shortcutsMenu: some View {
-        EmptyPaneShortcutsMenu(
-            chosen: EmptyPaneShortcut.resolved(model.settings.stringArray(for: .emptyPaneShortcuts)),
-            columns: model.emptyPaneShortcutColumns,
-            onToggle: { model.toggleEmptyPaneShortcut($0) },
-            onSetColumns: { model.setEmptyPaneShortcutColumns($0) }
-        )
+    private var customizeButton: some View {
+        Button(HeaderCustomization.emptyPaneTitle + "…", systemImage: HeaderCustomization.symbolName) {
+            model.headerCustomization = .emptyPane
+        }
     }
 
     private func restoreTooltip(_ restore: WorkspaceWindowModel.BlankSlotRestoreTarget) -> String {

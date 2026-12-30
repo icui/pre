@@ -2,9 +2,9 @@
   "needsHumanCheck" : [
 
   ],
-  "next" : "",
+  "next" : "Start with host worktree hooks (66), then synced folder commits with a clean device (63). Mixed local and host edits (64) and bringing back independently created host commits (65) each depend on 63.",
   "schemaVersion" : 1,
-  "summary" : "Mac and iPad share workspace navigation, gestures, task controls, Settings, the chat UI and the run location button. Local editing and Git, server deployment, synced folders, host terminals, remote builds, remote chats on both clients (steps 8 and 59), Changed Files for remote turns (step 29) and bringing chat changes back (step 33) are done. The physical iPad steps (39–46) are marked done. Step 14 stays deferred pending a separate decision.\n\nThe next feature is quick worktrees on execution hosts (steps 60–62): one click under Run On creates and switches to a worktree, its commits return as a local branch, and it can be merged and deleted from Changes. Its folder is kept for the next worktree, so build caches survive. The editor stays on the local files. Tasks, terminals and chats otherwise share one synced folder per workspace and host.\n\nWorktree chats that run locally on Mac (step 51) are archived. Step 52 depended on it and is still deferred.\n\nRemote recovery evidence, direct Linux timings and incremental cache reuse are in docs/remote-recovery-validation.md.",
-  "updatedAt" : "2026-12-29T21:30:32.795Z",
-  "updatedBy" : "human"
+  "summary" : "Mac and iPad share workspace navigation, gestures, task controls, Settings, the chat UI and the run location button. Local editing and Git, server deployment, synced folders, host terminals, remote builds, remote chats on both clients (steps 8 and 59), Changed Files for remote turns (step 29) and bringing chat changes back (step 33) are done. The physical iPad steps (39–46) are marked done. Step 14 stays deferred pending a separate decision.\n\nQuick host worktrees, returning commits as local branches, merging, conflict resolution and deletion are complete (60–62). The editor stays on local files. Tasks, terminals and chats otherwise share one synced folder per workspace and host.\n\nDecision 28 proposes committing where edits are made with that machine’s active hooks. The person chooses what to include. Hooks may modify files but must never silently expand that choice. The device controls its local branch.\n\nWorktree chats that run locally on Mac (step 51) are archived. Step 52 depended on it and is still deferred.\n\nRemote recovery evidence, direct Linux timings and incremental cache reuse are in docs/remote-recovery-validation.md.",
+  "updatedAt" : "2026-12-30T03:45:21.869Z",
+  "updatedBy" : "agent:codex"
 }

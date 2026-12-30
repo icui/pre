@@ -75,12 +75,14 @@ public final class ServerOwner {
     }
     /// Synced checkouts shared by runs in the same worktree.
     private var checkouts: [Identity<Worktree>: Checkout] = [:]
-    /// The latest sync of each workspace's synced folder, while it runs.
-    private var syncing: [Identity<Workspace>: Task<SyncedFolder, Error>] = [:]
+    /// The latest sync of, or commit in, each workspace's synced folder, while it runs.
+    private var syncing: [Identity<Workspace>: Task<Void, Never>] = [:]
     /// The latest worktree being made, committed, cleaned or deleted in each workspace, while it runs.
     private var worktreeWork: [Identity<Workspace>: Task<ServerMessage.Reply, Error>] = [:]
     /// Worktrees whose files Pre itself is changing now. Chats there wait.
     private var changing: [Identity<Worktree>: Task<ServerMessage.Reply, Error>] = [:]
+    /// Commits being made in worktrees with their hooks, by worktree ID.
+    private var commits: [String: AccountCommit] = [:]
     private let log: (String) -> Void
 
     private struct Checkout {
@@ -342,7 +344,7 @@ public final class ServerOwner {
                 return try await self.store.sync(snapshot, branch: branch, host: host, replacing: replacing, in: workspace)
             }
             // A task in a folder with host changes starts from those too, so it's captured then.
-            checkouts[folder.worktree.id] = folder.changes == nil
+            checkouts[folder.worktree.id] = folder.changes == nil && folder.commit == nil
                 ? Checkout(path: folder.path, snapshot: snapshot, tree: folder.worktree) : nil
             return .syncedFolder(folder)
         case .moveSyncedFolder(let host, let requested):
@@ -367,11 +369,42 @@ public final class ServerOwner {
             return try await worktreeInTurn(workspace) {
                 .hostWorktree(try await self.store.createWorktree(at: commit, names: names, baseBranch: baseBranch, host: host, in: workspace))
             }
-        case .commitWorktree(let id, let revision, let message, let author):
+        case .commitWorktree(let id, let revision, let message, let author, let skippingHooks):
+            guard commits[id] == nil else { throw ServerFailure.git(message: "Another commit is being made in this worktree. Try again when it’s done.") }
+            let run = AccountCommit()
+            commits[id] = run
+            defer { commits[id] = nil }
+            // Hooks can take minutes, so other worktrees don't wait for them.
+            return try await worktreeInTurn(workspace, changing: id, holdsOthers: false) {
+                .commitResult(try await self.store.commit(id, revision: revision, message: message, author: author, skippingHooks: skippingHooks,
+                                                          environment: await self.resolvedHostEnvironment(), run: run, in: workspace))
+            }
+        case .settleHookAdditions(let id, let commit, let undoing):
             return try await worktreeInTurn(workspace, changing: id) {
-                try await self.store.commit(id, revision: revision, message: message, author: author, in: workspace)
+                try await self.store.settleHookAdditions(id, commit: commit, undoing: undoing, in: workspace)
                 return .ok
             }
+        case .checkSyncedCommit(let revision, let paths):
+            return .syncedCommitCheck(try await store.checkSyncedCommit(revision, paths: paths, environment: await resolvedHostEnvironment(), in: workspace))
+        case .commitSyncedFolder(let revision, let leavingOut, let message, let author, let signingOff, let skippingHooks):
+            guard let folder = store.syncedWorktree(workspace) else { throw ServerFailure.notPrepared }
+            let id = folder.value.uuidString.lowercased(), run = AccountCommit()
+            guard commits[id] == nil else { throw ServerFailure.git(message: "Another commit is being made in the synced copy. Try again when it’s done.") }
+            commits[id] = run
+            defer { commits[id] = nil }
+            // The next task starts from the new commit, so it's captured then.
+            checkouts[folder] = nil
+            return .commitResult(try await inTurn(workspace) {
+                try await self.waitToChangeSyncedFolder(of: workspace)
+                return try await self.store.commitSyncedFolder(revision, leavingOut: Set(leavingOut), message: message, author: author, signingOff: signingOff,
+                                                               skippingHooks: skippingHooks, environment: await self.resolvedHostEnvironment(), run: run, in: workspace)
+            })
+        case .undoSyncedCommit(let commit):
+            try await inTurn(workspace) {
+                try await self.waitToChangeSyncedFolder(of: workspace)
+                try await self.store.undoSyncedCommit(commit, in: workspace)
+            }
+            return .ok
         case .checkMerge(let id, let target):
             return try await worktreeInTurn(workspace, changing: id) {
                 try self.refuseWhileTaskRuns(in: id)
@@ -414,8 +447,8 @@ public final class ServerOwner {
             checkouts[worktree.id] = nil
             let info = try startTerminal(worktree, path: path, columns: columns, rows: rows)
             return .run(info: info)
-        case .reviewWorktree(let id, let run, let cursor, let approved, let paths, let omitsBefore):
-            return .worktreeChanges(try await store.changes(id, run: run, after: cursor, approved: approved, paths: paths,
+        case .reviewWorktree(let id, let run, let cursor, let paths, let omitsBefore):
+            return .worktreeChanges(try await store.changes(id, run: run, after: cursor, paths: paths,
                                                             omitsBefore: omitsBefore, in: workspace))
         case .listChanges(let id):
             return .changeList(try await store.changeList(id, in: workspace))
@@ -423,7 +456,11 @@ public final class ServerOwner {
             await savingChats[run]?.task.value
             return .worktreeChanges(try await store.runChanges(run, in: id, after: cursor, workspace))
         case .worktrees:
-            return .worktrees(list: try await store.worktrees(workspace))
+            // One that ends meanwhile may have been read before the files its hooks added were recorded.
+            let before = Set(commits.keys)
+            var list = try await store.worktrees(workspace)
+            for index in list.indices { list[index].isCommitting = before.contains(list[index].id) || commits[list[index].id] != nil }
+            return .worktrees(list: list)
         case .agentModels(let rawProvider, let executable, let profile):
             guard let provider = AgentProvider(rawValue: rawProvider) else {
                 throw ServerFailure.invalidRequest(message: "Unknown agent provider: \(rawProvider)")
@@ -467,6 +504,28 @@ public final class ServerOwner {
             }
             let file = try await Task.detached { try HostFileReader.read(path, name: requested, offset: offset) }.value
             return .file(data: file.data, isTruncated: file.isTruncated, stamp: file.stamp)
+        case .readForRevert(let id, let path):
+            guard let folder = try await store.folder(of: id, in: workspace) else { throw ServerFailure.notPrepared }
+            return .revertTarget(try await Task.detached { try HostFileReverter.read(path, in: folder) }.value)
+        case .revertFile(let id, let path, let expected, let contents):
+            let write = {
+                guard let folder = try await self.store.folder(of: id, in: workspace) else { throw ServerFailure.notPrepared }
+                try await Task.detached { try HostFileReverter.write(contents, to: path, expecting: expected, in: folder) }.value
+            }
+            if let synced = store.syncedWorktree(workspace), synced.value.uuidString.lowercased() == id {
+                try await inTurn(workspace) {
+                    try await self.waitToChangeSyncedFolder(of: workspace)
+                    try await write()
+                }
+            } else {
+                _ = try await worktreeInTurn(workspace, changing: id) {
+                    try await write()
+                    return .ok
+                }
+            }
+            // The next task starts from the reverted file, so it's captured then.
+            if let worktree = UUID(uuidString: id) { checkouts[Identity(worktree)] = nil }
+            return .ok
         case .removeWorktree(let id, let discardingChanges):
             let removed = UUID(uuidString: id).map { Identity<Worktree>($0) }
             return try await worktreeInTurn(workspace, changing: id) {
@@ -484,14 +543,15 @@ public final class ServerOwner {
 
     /// Change a workspace's synced folder one request at a time: each sync compares it with what the
     /// one before wrote, where that left it.
-    private func inTurn(_ workspace: Identity<Workspace>, _ body: @escaping () async throws -> SyncedFolder) async throws -> SyncedFolder {
+    private func inTurn<T: Sendable>(_ workspace: Identity<Workspace>, _ body: @escaping () async throws -> T) async throws -> T {
         let previous = syncing[workspace]
         let work = Task {
-            _ = await previous?.result
+            await previous?.value
             return try await body()
         }
-        syncing[workspace] = work
-        defer { if syncing[workspace] == work { syncing[workspace] = nil } }
+        let done = Task { _ = await work.result }
+        syncing[workspace] = done
+        defer { if syncing[workspace] == done { syncing[workspace] = nil } }
         return try await work.value
     }
 
@@ -504,13 +564,15 @@ public final class ServerOwner {
     }
 
     /// Make or change a workspace's worktrees one request at a time. `changing` names the one whose files
-    /// change, which no editing chat may be using.
-    private func worktreeInTurn(_ workspace: Identity<Workspace>, changing id: String? = nil,
+    /// change, which no editing chat may be using. Without `holdsOthers`, only that one's next request waits.
+    private func worktreeInTurn(_ workspace: Identity<Workspace>, changing id: String? = nil, holdsOthers: Bool = true,
                                 _ body: @escaping () async throws -> ServerMessage.Reply) async throws -> ServerMessage.Reply {
         let previous = worktreeWork[workspace]
         let worktree = id.flatMap { UUID(uuidString: $0) }.map { Identity<Worktree>($0) }
+        let same = worktree.flatMap { changing[$0] }
         let work = Task {
             _ = await previous?.result
+            _ = await same?.result
             if let worktree {
                 guard !self.chats.isEditing(worktree) else { throw ServerFailure.folderHeld }
                 await self.waitForSavedChats(in: worktree)
@@ -518,7 +580,7 @@ public final class ServerOwner {
             }
             return try await body()
         }
-        worktreeWork[workspace] = work
+        if holdsOthers { worktreeWork[workspace] = work }
         if let worktree { changing[worktree] = work }
         defer {
             if worktreeWork[workspace] == work { worktreeWork[workspace] = nil }
@@ -603,9 +665,13 @@ public final class ServerOwner {
         case .closeChat(let session):
             chats.close(session: session, in: workspace)
             return .ok
-        case .importCommit, .createWorktree, .commitWorktree, .mergeBase, .cancelMerge, .cleanWorktree, .removeIdleFolders,
-             .checkMerge, .exportCommits, .beginClone, .haves, .checkFolder, .importSnapshot, .syncedFolder, .syncFolder, .moveSyncedFolder, .keepOnHost, .start,
-             .startTerminal, .startChat, .agentModels, .agentUsage, .agentSkills, .worktrees, .reviewWorktree, .listChanges, .chatChanges, .readFile, .removeWorktree:
+        case .cancelCommit(let id):
+            guard store.hasWorktree(id, in: workspace) else { throw ServerFailure.notPrepared }
+            commits[id]?.cancel()
+            return .ok
+        case .importCommit, .createWorktree, .commitWorktree, .commitSyncedFolder, .undoSyncedCommit, .settleHookAdditions, .mergeBase, .cancelMerge, .cleanWorktree, .removeIdleFolders,
+             .checkMerge, .checkSyncedCommit, .exportCommits, .beginClone, .haves, .checkFolder, .importSnapshot, .syncedFolder, .syncFolder, .moveSyncedFolder, .keepOnHost, .start,
+             .startTerminal, .startChat, .agentModels, .agentUsage, .agentSkills, .worktrees, .reviewWorktree, .listChanges, .chatChanges, .readFile, .readForRevert, .revertFile, .removeWorktree:
             throw ServerFailure.invalidRequest(message: "not a synchronous operation")
         case .runs:
             return .runs(list: runs.values.filter { $0.worktree.workspace == workspace }
@@ -919,7 +985,7 @@ public final class ServerOwner {
         repeat {
             // One that already began finishes first. From here on an editing turn holds the next one.
             while isChanging() {
-                if let work = changing[worktree.id] { _ = await work.result } else { _ = await syncing[workspace]?.result }
+                if let work = changing[worktree.id] { _ = await work.result } else { await syncing[workspace]?.value }
                 await Task.yield()
             }
             await waitForSavedChats(in: worktree.id)
@@ -1090,8 +1156,8 @@ public final class ServerOwner {
 extension ServerRequest.Operation {
     var recordsOutcome: Bool {
         switch self {
-        case .upload, .importCommit, .createWorktree, .commitWorktree, .mergeBase, .cancelMerge, .cleanWorktree, .removeIdleFolders,
-             .importSnapshot, .syncFolder, .moveSyncedFolder, .keepOnHost, .start, .startChat, .chatInput, .startTerminal, .startDirectoryTerminal, .stop, .removeWorktree: true
+        case .upload, .importCommit, .createWorktree, .commitWorktree, .commitSyncedFolder, .undoSyncedCommit, .settleHookAdditions, .mergeBase, .cancelMerge, .cleanWorktree, .removeIdleFolders,
+             .importSnapshot, .syncFolder, .moveSyncedFolder, .keepOnHost, .start, .startChat, .chatInput, .startTerminal, .startDirectoryTerminal, .stop, .revertFile, .removeWorktree: true
         default: false
         }
     }
@@ -1099,9 +1165,9 @@ extension ServerRequest.Operation {
     /// Operations that run asynchronously (Git, process starts, and CLI probes).
     var isAsyncOperation: Bool {
         switch self {
-        case .importCommit, .createWorktree, .commitWorktree, .mergeBase, .cancelMerge, .cleanWorktree, .removeIdleFolders,
-             .checkMerge, .exportCommits, .beginClone, .haves, .checkFolder, .importSnapshot, .syncedFolder, .syncFolder, .moveSyncedFolder, .keepOnHost, .start, .startChat, .startTerminal,
-             .agentModels, .agentUsage, .agentSkills, .worktrees, .reviewWorktree, .listChanges, .chatChanges, .readFile, .removeWorktree: true
+        case .importCommit, .createWorktree, .commitWorktree, .commitSyncedFolder, .undoSyncedCommit, .settleHookAdditions, .mergeBase, .cancelMerge, .cleanWorktree, .removeIdleFolders,
+             .checkMerge, .checkSyncedCommit, .exportCommits, .beginClone, .haves, .checkFolder, .importSnapshot, .syncedFolder, .syncFolder, .moveSyncedFolder, .keepOnHost, .start, .startChat, .startTerminal,
+             .agentModels, .agentUsage, .agentSkills, .worktrees, .reviewWorktree, .listChanges, .chatChanges, .readFile, .readForRevert, .revertFile, .removeWorktree: true
         default: false
         }
     }

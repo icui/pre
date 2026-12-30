@@ -49,7 +49,8 @@ extension HostSync {
     func returnCommits(of all: [ManagedWorktreeStatus], _ project: Identity<Workspace>, _ root: URL, over connection: HostConnection, _ host: UUID) async {
         await forgetBranches(project, root, host)
         for status in all {
-            guard let branch = status.branch, status.problem == nil, !status.isOnOtherBranch, let commit = status.head else { continue }
+            // A commit that may still be undone there waits, also while its last hooks run: what they added isn't known yet.
+            guard let branch = status.branch, branch.hookAdditions == nil, !status.isCommitting, status.problem == nil, !status.isOnOtherBranch, let commit = status.head else { continue }
             var here = record(project, host).branches?[status.id] ?? ReturnedBranch(name: branch.name)
             // The branch appears with the first commit of its own.
             guard (commit != branch.base && commit != branch.target) || here.commit != nil else { continue }
@@ -57,7 +58,7 @@ extension HostSync {
             defer { tellReturned(status.id, since: before, project, root, host) }
             do {
                 if here.commit != commit {
-                    try await receive(commit, of: status.id, base: branch.base, root, over: connection)
+                    try await receive(commit, of: status.id, root, over: connection)
                     here.commit = commit
                     here.problem = nil
                     save(here, of: status.id, project, host)
@@ -80,7 +81,7 @@ extension HostSync {
         if here?.commit != before.commit || here?.left != before.left || (before.hold != nil && here?.hold == nil) { commitsReturned?(root) }
     }
 
-    private func receive(_ commit: CommitID, of worktree: String, base: CommitID, _ root: URL, over connection: HostConnection) async throws {
+    func receive(_ commit: CommitID, of worktree: String, _ root: URL, over connection: HostConnection) async throws {
         let known = try await git.branches.known(commit, root)
         guard !known.isHere else { return try await git.branches.receive(nil, commit, worktree, root) }
         returning.insert(worktree)

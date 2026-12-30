@@ -56,7 +56,7 @@ extension HostSyncTests {
             s.sync.worktreeNotice = nil
             let base = s.context(state)
             let context = RemoteChangesContext(root: s.repo, chosenHost: nil, localRevision: 0, state: state, service: base.service, drafts: { [:] }, onApply: {},
-                                               changeCheckout: checkout, commit: base.commit)
+                                               changeCheckout: checkout)
             await s.sync.mergeWorktree(id, deleting: deleting, on: s.host, context: context)
             return s.sync.worktreeNotice?.message
         }

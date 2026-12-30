@@ -13,6 +13,8 @@ public final class HostWorktreeChanges: ObservableObject {
         let changed: Int?
         let head: CommitID?
         let conflicts: [String]?
+        /// Hooks can change and stage files without a commit.
+        let isCommitting: Bool
         let ended: Int
     }
 
@@ -39,7 +41,10 @@ public final class HostWorktreeChanges: ObservableObject {
     @Published private(set) var refreshing: Set<String> = []
     /// Why the last commit in a worktree wasn't made.
     @Published public private(set) var failures: [String: String] = [:]
-    @Published private(set) var committing: Set<String> = []
+    /// What hooks or Git printed then.
+    @Published public private(set) var outputs: [String: String] = [:]
+    /// Worktrees whose commits skip the checking hooks, until it's turned off.
+    @Published public var skipsHooks: Set<String> = []
     @Published public var messages: [String: String] = [:]
     /// Contents by worktree and path, for the revision in `lists`.
     @Published private var changes: [String: [String: RunFileChange]] = [:]
@@ -51,7 +56,8 @@ public final class HostWorktreeChanges: ObservableObject {
     }
 
     func reset() {
-        (lists, problems, failures, messages, changes, omitted) = ([:], [:], [:], [:], [:], [:])
+        (lists, problems, failures, outputs, messages, changes, omitted) = ([:], [:], [:], [:], [:], [:], [:])
+        skipsHooks = []
         (branches, compared) = ([:], [:])
     }
 
@@ -73,12 +79,6 @@ public final class HostWorktreeChanges: ObservableObject {
     /// Commits on the worktree's branch that the branch it started from doesn't have here, as far as is known.
     func unmergedCommits(_ status: ManagedWorktreeStatus, isHere: Bool) -> Int {
         isHere ? branches[status.id]?.commitCount ?? status.newCommits : status.newCommits
-    }
-
-    /// Everything it committed is on the branch it started from here, as last compared. False before its first commit.
-    func isMerged(_ status: ManagedWorktreeStatus, sync: HostSync, root: URL, host: UUID) -> Bool {
-        status.changedFiles == 0 && status.conflicts == nil && !status.isOnOtherBranch && branches[status.id]?.commitCount == 0
-            && sync.hasAllCommits(of: status, root: root, host: host)
     }
 
     public func refresh(_ worktree: String, sync: HostSync, root: URL, host: ExecutionHostProfile) async {
@@ -103,7 +103,7 @@ public final class HostWorktreeChanges: ObservableObject {
               list.entries.contains(where: { $0.path == path }) else { return }
         do {
             let result = try await sync.changesSource(root: root, host: host).source
-                .contents(of: [path], in: list, folder: worktree, approved: [])
+                .contents(of: [path], in: list, folder: worktree)
             let review = await Task.detached(priority: .userInitiated) {
                 RunReview(host: result, afterMessageID: nil, reported: [], elsewhere: [])
             }.value
@@ -116,15 +116,37 @@ public final class HostWorktreeChanges: ObservableObject {
         }
     }
 
-    public func commit(_ worktree: String, sync: HostSync, root: URL, host: ExecutionHostProfile) async {
-        guard let list = lists[worktree], !committing.contains(worktree) else { return }
-        committing.insert(worktree)
-        defer { committing.remove(worktree) }
-        failures[worktree] = nil
+    public func commit(_ worktree: String, holdsHost: Bool = false, sync: HostSync, root: URL, host: ExecutionHostProfile) async {
+        guard let list = lists[worktree], !sync.committing.contains(worktree) else { return }
+        (failures[worktree], outputs[worktree]) = (nil, nil)
+        let message = messages[worktree]
         do {
-            try await sync.commit(worktree, revision: list.revision, message: messages[worktree] ?? "", root: root, on: host)
-            messages[worktree] = nil
+            let result = try await sync.commit(worktree, revision: list.revision, message: message ?? "",
+                                               skippingHooks: skipsHooks.contains(worktree), holdsHost: holdsHost, root: root, on: host)
+            if result.commit != nil {
+                // Undoing it brings the message back.
+                if let additions = result.additions { undoMessages[additions.commit] = message }
+                // The next one may have been typed while hooks ran.
+                if messages[worktree] == message { messages[worktree] = nil }
+            } else {
+                failures[worktree] = result.isCanceled ? "Commit canceled. Nothing was committed."
+                    : "A hook or Git on \(host.name) stopped the commit. Check the files, then commit again."
+                outputs[worktree] = result.output.isEmpty ? nil : TerminalText.plain(result.output)
+            }
         } catch { failures[worktree] = error.localizedDescription }
+        await refresh(worktree, sync: sync, root: root, host: host)
+    }
+
+    func dismissFailure(_ worktree: String) { (failures[worktree], outputs[worktree]) = (nil, nil) }
+
+    private var undoMessages: [CommitID: String] = [:]
+
+    public func settle(_ additions: HookAdditions, in worktree: String, undoing: Bool, sync: HostSync, root: URL, host: ExecutionHostProfile) async {
+        await sync.settle(additions, in: worktree, undoing: undoing, root: root, on: host)
+        // Still there when that failed.
+        guard sync.status(of: worktree, root: root, host: host.id)?.branch?.hookAdditions?.commit != additions.commit else { return }
+        let message = undoMessages.removeValue(forKey: additions.commit)
+        if undoing, messages[worktree] == nil { messages[worktree] = message }
         await refresh(worktree, sync: sync, root: root, host: host)
     }
 }
@@ -142,6 +164,11 @@ extension HostSync {
 public struct HostChangesSections: View {
     let remote: RemoteChangesSection?
     let worktrees: HostWorktreeSections
+
+    /// Whether a host has a copy or worktree of this project, so its sections can appear.
+    @MainActor public var isExpected: Bool {
+        remote != nil || !worktrees.sync.hostsWithWorktrees(root: worktrees.context.root).isEmpty
+    }
 
     public var body: some View {
         remote
@@ -165,8 +192,8 @@ public struct HostWorktreeSections: View {
         sync.hostsWithWorktrees(root: context.root).flatMap { host in
             sync.worktrees(root: context.root, host: host.id)
                 .filter {
-                    $0.changedFiles != 0 || $0.isOnOtherBranch || $0.problem != nil || $0.conflicts != nil
-                        || state.isMerged($0, sync: sync, root: context.root, host: host.id)
+                    $0.changedFiles != 0 || $0.isOnOtherBranch || $0.problem != nil || $0.conflicts != nil || $0.isCommitting
+                        || $0.branch?.hookAdditions != nil || sync.committing.contains($0.id) || state.failures[$0.id] != nil
                         || state.unmergedCommits($0, isHere: sync.hasAllCommits(of: $0, root: context.root, host: host.id)) > 0
                 }.map { Row(host: host, status: $0) }
         }
@@ -186,11 +213,17 @@ private struct HostWorktreeSection: View {
 
     private var branch: String { status.branch?.name ?? status.label }
     private var entries: [HostChangeList.Entry] { state.lists[status.id]?.entries ?? [] }
-    private var isBusy: Bool { state.committing.contains(status.id) || sync.activity[host.id] != nil }
+    private var isCommitting: Bool { sync.committing.contains(status.id) || status.isCommitting }
+    private var isBusy: Bool { isCommitting || sync.activity[host.id] != nil }
 
     var body: some View {
         Section {
             Group {
+                if !entries.isEmpty || status.conflicts != nil, !status.isOnOtherBranch, status.problem == nil, status.branch?.hookAdditions == nil { commitBox }
+                if isCommitting {
+                    HostCommitProgress(text: "Committing on \(host.name)…") { Task { await sync.cancelCommit(status.id, root: context.root, on: host) } }
+                }
+                if let failure = state.failures[status.id] { CommitFailureNote(failure: failure, output: state.outputs[status.id]) { state.dismissFailure(status.id) } }
                 if let problem = status.problem ?? state.problems[status.id] {
                     Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.red)
                 }
@@ -200,18 +233,28 @@ private struct HostWorktreeSection: View {
                         .foregroundStyle(.orange)
                 }
                 commits
+                if let additions = status.branch?.hookAdditions { added(additions) }
                 merging
                 ForEach(entries) { row($0) }
                 if let list = state.lists[status.id], list.count > list.entries.count {
                     Text("Showing the first \(list.entries.count) of \(list.count) changed files. Commit includes all of them.")
                         .font(.caption).foregroundStyle(.paneSecondary)
                 }
-                if !entries.isEmpty || status.conflicts != nil, !status.isOnOtherBranch, status.problem == nil { commitBox }
+                if let path = state.lists[status.id]?.stagedOnly.first {
+                    Text("\(path) has a staged version that differs from the file. Commit or unstage it in a terminal there first.")
+                        .font(.caption).foregroundStyle(.orange)
+                }
             }
             .listRowBackground(Color.clear)
         } header: { header }
-        .task(id: HostWorktreeChanges.Key(worktree: status.id, changed: status.changedFiles, head: status.head, conflicts: status.conflicts, ended: sync.workEnded[host.id] ?? 0)) {
+        .task(id: HostWorktreeChanges.Key(worktree: status.id, changed: status.changedFiles, head: status.head, conflicts: status.conflicts, isCommitting: status.isCommitting, ended: sync.workEnded[host.id] ?? 0)) {
             await refresh()
+        }
+        .task(id: status.isCommitting) {
+            // Nothing says when a commit another device started, or one from before a restart, is done.
+            while status.isCommitting, !sync.committing.contains(status.id), (try? await Task.sleep(for: .seconds(5))) != nil {
+                await sync.refreshWorktrees(root: context.root, on: host)
+            }
         }
     }
 
@@ -286,6 +329,19 @@ private struct HostWorktreeSection: View {
         }
     }
 
+    /// Files in the last commit that nobody chose.
+    @ViewBuilder private func added(_ additions: HookAdditions) -> some View {
+        HookAdditionsNote(additions: additions, detail: "Undo Commit keeps every edit, so you can check them and commit again. The commit doesn’t come to this device until you choose.")
+        buttons {
+            Button("Undo Commit") { settle(additions, undoing: true) }.accessibilityIdentifier("PreWorktreeUndoCommit")
+            Button("Keep Commit") { settle(additions, undoing: false) }.accessibilityIdentifier("PreWorktreeKeepCommit")
+        }
+    }
+
+    private func settle(_ additions: HookAdditions, undoing: Bool) {
+        Task { await state.settle(additions, in: status.id, undoing: undoing, sync: sync, root: context.root, host: host) }
+    }
+
     /// Merging it into the branch it started from, or the merge in progress there.
     @ViewBuilder private var merging: some View {
         if status.problem == nil, !status.isOnOtherBranch, let base = status.branch?.baseBranch {
@@ -301,12 +357,6 @@ private struct HostWorktreeSection: View {
                             .help("Open a new chat in this worktree with a prompt to send")
                     }
                     Button("Cancel Merge…") { Task { await sync.cancelMerge(status, root: context.root, on: host) } }
-                }
-            } else if state.isMerged(status, sync: sync, root: context.root, host: host.id) {
-                HStack(spacing: 6) {
-                    Label("Merged into \(base)", systemImage: "checkmark.circle").accessibilityIdentifier("PreWorktreeMerged")
-                    Spacer(minLength: 8)
-                    Button("Delete…") { Task { _ = await sync.deleteWorktree(status, root: context.root, on: host) } }.disabled(isBusy)
                 }
             } else {
                 buttons {
@@ -334,7 +384,7 @@ private struct HostWorktreeSection: View {
         let diff = SmartEntry.RemoteDiff(host: host.id, path: entry.path, worktree: status.id).entry
         return Button { context.openDiff(diff, .forClick) } label: {
             HStack(spacing: 6) {
-                GitStatusLabel(code: entry.code, compact: true)
+                GitStatusLabel(code: entry.statusCode)
                 Text(entry.path).lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 8)
                 let stat = GitLineStat(added: entry.added, removed: entry.removed)
@@ -351,31 +401,62 @@ private struct HostWorktreeSection: View {
     private var commitBox: some View {
         // As Git would name the merge.
         let written = status.conflicts == nil ? "" : "Merge branch '\(status.branch?.baseBranch ?? "")' into \(branch)"
-        let message = Binding(get: { state.messages[status.id] ?? written }, set: { state.messages[status.id] = $0 })
-        return VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 8) {
-                TextField("Commit message", text: message, axis: .vertical)
-                    .lineLimit(1...5)
-                    #if os(iOS)
-                    .textFieldStyle(.plain)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 6)
-                    .paneInputSurface()
-                    #else
-                    .textFieldStyle(.roundedBorder)
-                    #endif
-                    .accessibilityIdentifier("PreWorktreeCommitMessage")
-                Button("Commit") { Task {
-                    state.messages[status.id] = message.wrappedValue
-                    await state.commit(status.id, sync: sync, root: context.root, host: host)
-                } }
-                    .disabled(isBusy || status.conflicts?.isEmpty == false || state.refreshing.contains(status.id) || message.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    .accessibilityIdentifier("PreWorktreeCommit")
+        let message = state.messages[status.id] ?? written
+        let hasConflicts = status.conflicts?.isEmpty == false
+        let count = state.lists[status.id]?.count ?? entries.count
+        return CommitMessageBox(
+            message: Binding(get: { state.messages[status.id] ?? written }, set: { state.messages[status.id] = $0 }),
+            isDisabled: isBusy || hasConflicts || state.refreshing.contains(status.id) || GitCommit.isBlank(message), optionsDisabled: isBusy,
+            hostBox: "worktree " + status.id, shortcutEnabled: context.commit?.shortcutEnabled ?? true, identifier: "PreWorktreeCommit"
+        ) {
+            Task {
+                state.messages[status.id] = message
+                await state.commit(status.id, sync: sync, root: context.root, host: host)
             }
-            Text(status.conflicts?.isEmpty == false ? "Resolve the conflicts to commit." : "Commits every file above to \(branch) on \(host.name), with your name and email. Your commit signing and hooks don’t run there.")
-                .font(.caption).foregroundStyle(.paneSecondary).fixedSize(horizontal: false, vertical: true)
-            if let failure = state.failures[status.id] { Text(failure).font(.caption).foregroundStyle(.orange) }
+        } leading: {
+            NoCommitScope()
+        } options: {
+            Toggle("Skip Hooks", isOn: Binding(get: { state.skipsHooks.contains(status.id) }, set: { skips in
+                if skips { state.skipsHooks.insert(status.id) } else { state.skipsHooks.remove(status.id) }
+            }))
+        } caption: {
+            Text(hasConflicts ? "Resolve the conflicts to commit."
+                 : "Commits \(count == 1 ? "1 file" : "\(count) files") to \(branch) on \(host.name), unsigned" + (state.skipsHooks.contains(status.id) ? " · Hooks skipped" : ""))
+                .fixedSize(horizontal: false, vertical: true)
         }
+    }
+}
+
+/// Files hooks added to a commit that nobody chose.
+struct HookAdditionsNote: View {
+    let additions: HookAdditions
+    let detail: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Label("A hook added \(additions.count == 1 ? "a file" : "\(additions.count) files") you didn’t choose to the last commit:", systemImage: "exclamationmark.triangle")
+                .foregroundStyle(.orange)
+            Text(additions.files.prefix(10).joined(separator: "\n") + (additions.count > 10 ? "\n…and \(additions.count - 10) more" : "")).textSelection(.enabled)
+            Text(detail).font(.caption).foregroundStyle(.paneSecondary)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityIdentifier("PreWorktreeHookAdditions")
+    }
+}
+
+/// What Git or a hook on a host printed when it stopped a commit.
+struct CommitOutput: View {
+    let text: String
+
+    var body: some View {
+        ScrollView {
+            Text(text).font(.caption.monospaced()).textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading).padding(6)
+        }
+        .frame(maxHeight: 160)
+        .fixedSize(horizontal: false, vertical: true)
+        .paneInputSurface()
+        .accessibilityIdentifier("PreWorktreeCommitOutput")
     }
 }
 

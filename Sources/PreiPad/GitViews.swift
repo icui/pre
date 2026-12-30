@@ -41,7 +41,7 @@ struct IPadChangesView: View {
 
     private func workingChanges(_ repo: GitWorkspace) -> some View {
         HostWorkingChanges(sync: model.hostSync, context: model.remoteChangesContext(repo)) { remoteChanges, remoteSection in
-            GitWorkingChangesList(model: model, repo: repo, remoteChanges: remoteChanges) {
+            GitWorkingChangesList(model: model, repo: repo, remoteChanges: remoteChanges, showsLocalHeader: remoteSection?.isExpected == true) {
                 EmptyView()
             } banner: {
                 if !model.gitStaleLocks.isEmpty {
@@ -155,6 +155,10 @@ struct IPadChangesView: View {
                 ContextMenuItem.button("Undo Commit", systemImage: "arrow.uturn.backward",
                                        disabled: repo.operation != nil || model.isCommittingRemoteChanges) {
                     model.undoHeadCommit(commit.hash)
+                }
+                ContextMenuItem.button("Amend…", systemImage: "pencil",
+                                       disabled: repo.operation != nil || model.isCommittingRemoteChanges) {
+                    model.amendLastCommit()
                 }
             }
             ContextMenuItem.button("Revert to This Commit", systemImage: "clock.arrow.circlepath",

@@ -30,9 +30,9 @@ private struct HostSyncReviewPresenter: ViewModifier {
                     }) { retrieval in
                         RetrieveSheet(source: retrieval.source, worktree: retrieval.folder, root: retrieval.root, drafts: { drafts(retrieval.root) },
                                       hasKnownChanges: retrieval.hasKnownChanges,
-                                      replace: retrieval.showChanges.map { show in { showChanges = show } }) { files, copiedAnyway, isCurrent in
+                                      replace: retrieval.showChanges.map { show in { showChanges = show } }) { files, isCurrent in
                             onApply()
-                            Task { await sync.noteRetrieved(files, copiedAnyway: copiedAnyway, isCurrent: isCurrent, for: retrieval.root, from: retrieval.host) }
+                            Task { await sync.noteRetrieved(files, isCurrent: isCurrent, for: retrieval.root, from: retrieval.host) }
                         }
                     }
                     .alert("Couldn’t Retrieve Changes", isPresented: Binding(get: { sync.retrievalProblem != nil }, set: { if !$0 { sync.retrievalProblem = nil } })) {
@@ -46,6 +46,12 @@ private struct HostSyncReviewPresenter: ViewModifier {
                         Button(removal.folder.isDisposable ? "Remove" : "Remove Anyway", role: .destructive) { Task { await sync.confirm(removal) } }
                         Button("Cancel", role: .cancel) {}.keyboardShortcut(.defaultAction)
                     } message: { removal in Text(removal.message) }
+            }
+            .background {
+                Color.clear
+                    .alert("Couldn’t Bring Commits Here", isPresented: Binding(get: { sync.bringProblem != nil }, set: { if !$0 { sync.bringProblem = nil } })) {
+                        Button("OK") {}
+                    } message: { Text(sync.bringProblem ?? "") }
             }
             .background {
                 Color.clear
@@ -69,8 +75,22 @@ private struct HostSyncReviewPresenter: ViewModifier {
                             Button("Cancel", role: .cancel) { question.finish(.declined) }.keyboardShortcut(.defaultAction)
                         } else {
                             Button(question.button) { question.finish(.accepted) }.keyboardShortcut(.defaultAction)
+                            if let alternative = question.alternative { Button(alternative) { question.finish(.alternative) } }
                             Button("Cancel", role: .cancel) { question.finish(.declined) }
                         }
+                    } message: { Text($0.message) }
+            }
+            .background {
+                Color.clear
+                    .alert(sync.worktreeNaming?.title ?? "", isPresented: Binding(get: { sync.worktreeNaming != nil }, set: { if !$0 { sync.worktreeNaming?.finish(false) } }),
+                           presenting: sync.worktreeNaming) { question in
+                        TextField("Branch name", text: $sync.worktreeName)
+                            .autocorrectionDisabled()
+                            #if os(iOS)
+                            .textInputAutocapitalization(.never)
+                            #endif
+                        Button(question.button) { question.finish(.accepted) }.keyboardShortcut(.defaultAction)
+                        Button("Cancel", role: .cancel) { question.finish(.declined) }
                     } message: { Text($0.message) }
             }
             .background {
@@ -181,7 +201,7 @@ struct HostSyncReviewSheet: View {
         case .approveCommits(let preview): commitsApproval(preview)
         case .move(let path, _): move(from: path)
         case .files(let files):
-            text(review.task.map { "“\($0)” won’t see these files unless you allow them. Selected files keep syncing as they change. You can allow skipped files later under Synced Copy on \(review.host) in the location button’s menu." }
+            text(review.task.map { "“\($0)” won’t see these files unless you allow them. Selected files keep syncing as they change. You can allow skipped files later under Synced Copy in the location button’s menu." }
                  ?? "Allowed files are sent from now on, as they change.")
             FilePicks(review: review, files: files)
         case .hostChanges(let changes, let path, let isPaused):
@@ -193,6 +213,7 @@ struct HostSyncReviewSheet: View {
                 HostFilePicks(review: review, files: changes.files)
             }
             if changes.count > changes.files.count { text("And \(changes.count - changes.files.count) more. Selecting every file listed includes them.") }
+            if changes.commits != nil { text("To keep those commits, cancel and choose Bring Commits Here in Changes or the location button’s menu.") }
             text(changes.needsWholeReplacement
                  ? "Replacing makes the synced copy match this device. The host’s edits, new files and any unbranched commits are lost. Ignored files stay, except where this device sends a file with the same path."
                  : "Retrieve Changes brings the host’s versions here. Replacing the selected files discards the host’s versions; files that aren’t on this device are deleted there.")
@@ -293,14 +314,11 @@ private struct FilePicks: View {
     @ObservedObject var review: HostSyncReview
     let files: [String]
 
-    /// What Select All picks: secrets are chosen one by one.
-    private var ordinary: [String] { files.filter { !GitTransfer.looksSecret($0) } }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            if ordinary.count > 1 {
-                let all = review.selected.isSuperset(of: ordinary)
-                Button(all ? "Select None" : "Select All") { if all { review.selected = [] } else { review.selected.formUnion(ordinary) } }
+            if files.count > 1 {
+                let all = review.selected.isSuperset(of: files)
+                Button(all ? "Select None" : "Select All") { if all { review.selected = [] } else { review.selected.formUnion(files) } }
                     .buttonStyle(.borderless)
             }
             ScrollView {
@@ -308,12 +326,7 @@ private struct FilePicks: View {
                     ForEach(files, id: \.self) { path in
                         Toggle(isOn: Binding(get: { review.selected.contains(path) },
                                              set: { if $0 { review.selected.insert(path) } else { review.selected.remove(path) } })) {
-                            HStack(spacing: 6) {
-                                Text(path).lineLimit(1).truncationMode(.middle)
-                                if GitTransfer.looksSecret(path) {
-                                    Label("may hold a secret", systemImage: "key").font(.caption).foregroundStyle(.orange).fixedSize()
-                                }
-                            }
+                            Text(path).lineLimit(1).truncationMode(.middle)
                         }
                         #if os(macOS)
                         .toggleStyle(.checkbox)
@@ -423,21 +436,27 @@ public struct HostSyncMenu: View {
     public var body: some View {
         let record = sync.record(root: root, host: host.id)
         let busy = sync.activity[host.id]
-        Section { items(record, busy: busy) }
-    }
-
-    @ViewBuilder private func items(_ record: HostSyncRecord, busy: String?) -> some View {
-        Text(busy ?? Self.state(record))
-        Button(record.pending == nil ? "Update Synced Copy" : "Review and Update Synced Copy…", action: syncNow).disabled(busy != nil)
-        if record.synced != nil, !(omitsKnownChanges && record.changes != nil) {
-            Button(Self.retrieveTitle(record)) { Task { await sync.retrieve(root, from: host, showChanges: showChanges) } }.disabled(busy != nil)
-        }
-        if !record.held.isEmpty {
-            Button(record.held.count == 1 ? "1 File Not Sent…" : "\(record.held.count) Files Not Sent…", action: reviewFiles).disabled(busy != nil)
+        Section {
+            Text(busy ?? Self.state(record))
+            Button(record.pending == nil ? "Update Synced Copy" : "Review and Update Synced Copy…", action: syncNow).disabled(busy != nil)
+            if record.synced != nil, !(omitsKnownChanges && record.changes != nil) {
+                Button(Self.retrieveTitle(record)) { Task { await sync.retrieve(root, from: host, showChanges: showChanges) } }.disabled(busy != nil)
+            }
+            if !record.held.isEmpty {
+                Button(record.held.count == 1 ? "1 File Not Sent…" : "\(record.held.count) Files Not Sent…", action: reviewFiles).disabled(busy != nil)
+            }
+            #if os(iOS)
+            if record.approved {
+                Toggle("Pause Syncing",
+                       isOn: Binding(get: { record.pausesSaves == true }, set: { sync.setPaused($0, for: root, on: host) }))
+            }
+            #endif
         }
         if record.synced != nil {
-            Button("Move Synced Copy…") { Task { await sync.move(root, on: host) } }.disabled(busy != nil)
-            Button("Remove Synced Copy…", role: .destructive) { Task { await sync.askToRemove(root, from: host) } }.disabled(busy != nil)
+            Section {
+                Button("Move Synced Copy…") { Task { await sync.move(root, on: host) } }.disabled(busy != nil)
+                Button("Remove Synced Copy…", role: .destructive) { Task { await sync.askToRemove(root, from: host) } }.disabled(busy != nil)
+            }
         }
     }
 

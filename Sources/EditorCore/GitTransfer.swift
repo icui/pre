@@ -127,16 +127,6 @@ public enum GitTransfer {
 
     public typealias Failure = GitSnapshot.Failure
 
-    /// Name-like paths that usually hold secrets, flagged in the untracked list.
-    public static func looksSecret(_ path: String) -> Bool {
-        let name = (path as NSString).lastPathComponent.lowercased()
-        return secretNames.contains(name) || name.hasPrefix(".env.") || secretSuffixes.contains(where: name.hasSuffix)
-    }
-
-    private static let secretNames: Set = [".env", ".netrc", ".npmrc", ".pypirc", "credentials", "credentials.json",
-                                           "id_rsa", "id_ed25519", "id_ecdsa"]
-    private static let secretSuffixes = [".pem", ".key", ".p12", ".keystore"]
-
     public static func privateFile(_ path: String, commit: String) -> Failure {
         .refused("Can’t send \(path) in commit \(commit.prefix(9)). Pre never sends .pre files, even if a later commit deletes them.")
     }

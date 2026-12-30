@@ -300,7 +300,7 @@ struct IPadChat: View {
                 }
                 .overlay(alignment: .topLeading) {
                     if (model.chatText[id] ?? "").isEmpty {
-                        Text(ChatComposerPrompt.text(isRunning: session.isRunning, willSteer: model.willSteerChat(session), hostName: model.chatPlaceTitle(session)))
+                        Text(ChatComposerPrompt.text(isRunning: session.isRunning, willSteer: model.willSteerChat(session)))
                             .lineLimit(1)
                             .foregroundStyle(.paneTertiary).allowsHitTesting(false).accessibilityHidden(true)
                     }

@@ -25,11 +25,81 @@ public struct WorktreeBranch: Codable, Equatable, Hashable, Sendable {
     public let baseBranch: String
     /// That branch's latest commit on the client, as last sent for a merge.
     public var target: CommitID?
+    /// Set while its last commit has files a hook added and nobody has kept or undone it yet.
+    public var hookAdditions: HookAdditions?
 
     public init(name: String, base: CommitID, baseBranch: String) {
         self.name = name
         self.base = base
         self.baseBranch = baseBranch
+    }
+}
+
+/// Files hooks put in a commit beyond the ones the person chose.
+public struct HookAdditions: Codable, Equatable, Hashable, Sendable {
+    public let commit: CommitID
+    /// What undoing goes back to.
+    public let parent: CommitID
+    /// All of them in the host's record, the first `listed` in a status.
+    public var files: [String]
+    public let count: Int
+
+    public static let listed = 50
+
+    public init(commit: CommitID, parent: CommitID, files: [String]) {
+        self.commit = commit
+        self.parent = parent
+        self.files = files
+        count = files.count
+    }
+}
+
+/// A commit Pre made in the synced folder that the client doesn't have yet. Until it does, nothing is synced.
+public struct SyncedCommit: Codable, Equatable, Hashable, Sendable {
+    public let commit: CommitID
+    /// Where HEAD was, which is the client's commit.
+    public let parent: CommitID
+    /// Files hooks added that nobody chose. The client then never takes the commit.
+    public var additions: HookAdditions?
+    /// The version both sides last had of each file that isn't `parent`'s, as `HostFile.version` names it. Of the files in the
+    /// commit, and of those the host put back as `parent` has them, which the client's then become too.
+    public let bases: [String: String]
+
+    public init(commit: CommitID, parent: CommitID, additions: HookAdditions? = nil, bases: [String: String] = [:]) {
+        self.commit = commit
+        self.parent = parent
+        self.additions = additions
+        self.bases = bases
+    }
+}
+
+/// What to know before committing in the synced folder.
+public struct SyncedCommitCheck: Codable, Equatable, Sendable {
+    /// The host's checkout has hooks that `git commit` runs.
+    public let hasHooks: Bool
+    /// The changed files that the client may have edited too, without line counts. Empty when it didn't name its own.
+    public let overlaps: [HostChangeList.Entry]
+
+    public init(hasHooks: Bool, overlaps: [HostChangeList.Entry] = []) {
+        self.hasHooks = hasHooks
+        self.overlaps = overlaps
+    }
+}
+
+/// How a commit on a host went, once its checks passed and Git and the hooks ran.
+public struct HostCommitResult: Codable, Equatable, Sendable {
+    /// nil when a hook or Git stopped it, or it was canceled in time. What the hooks changed and staged is still there.
+    public let commit: CommitID?
+    /// What was printed when no commit was made.
+    public let output: String
+    public let isCanceled: Bool
+    public let additions: HookAdditions?
+
+    public init(commit: CommitID?, output: String = "", isCanceled: Bool = false, additions: HookAdditions? = nil) {
+        self.commit = commit
+        self.output = output
+        self.isCanceled = isCanceled
+        self.additions = additions
     }
 }
 
@@ -115,6 +185,8 @@ public struct ManagedWorktreeStatus: Codable, Equatable, Sendable, Identifiable 
     public var newCommits = 0
     /// Files still to resolve in a merge in progress there, or nil without one.
     public var conflicts: [String]?
+    /// Git and its hooks are making a commit there now.
+    public var isCommitting = false
     /// An emptied folder kept for the next worktree.
     public var isIdle = false
     /// Why Pre can't vouch that it owns this copy. It is then never changed or removed.

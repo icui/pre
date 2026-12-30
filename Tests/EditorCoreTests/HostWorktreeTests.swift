@@ -111,8 +111,8 @@ extension HostSyncTests {
         #expect(try await delete(s, old.chosen))
         #expect(gone == [old.chosen.id] && s.sync.hasIdleFolders(root: s.repo, host: s.host.id))
         #expect(s.sync.worktrees(root: s.repo, host: s.host.id).isEmpty)
-        for path in [".env", "deep", "new.txt", ".pre"] { #expect(!exists(old.path + "/" + path), "\(path)") }
-        #expect(read(old.path + "/a.txt") == "a\n" && exists(old.path + "/kept.log") && exists(old.path + "/.venv/lib/cacert.pem"))
+        for path in ["new.txt", ".pre"] { #expect(!exists(old.path + "/" + path), "\(path)") }
+        #expect(read(old.path + "/a.txt") == "a\n" && exists(old.path + "/.env") && exists(old.path + "/kept.log") && exists(old.path + "/.venv/lib/cacert.pem"))
         #expect(s.sync.worktreeProblem(RunDestinationPreference(host: .remote(id: s.host.id, name: "Scratch"), worktree: old.chosen), root: s.repo) != nil)
 
         // The next branch doesn't ignore logs or `.venv` any more.

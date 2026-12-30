@@ -4,7 +4,7 @@ Ask a question about your code, or about how Pre works, without leaving the wind
 
 ## Chat on iPad
 
-In a project, tap **⋯ → New Chat** or press **⌘K**. If the project has no host, tap **Choose Host**. This sets **Run On** for tasks, terminals and new chats. After its first message, a chat stays on that host. The empty message field names the host.
+In a project, tap **⋯ → New Chat** or press **⌘K**. If the project has no host, tap **Choose Host**. This sets **Run On** for tasks, terminals and new chats. After its first message, a chat stays on that host. The [location button](#chat-on-a-host) in the chat’s header names it.
 
 New chats use the agent, model and permission level in **Settings → Agents**. Tap the model button beside the message field to choose an agent, a model from the host’s installed CLI, or a thinking effort level, or tap **Configure Models…** to show or hide models. Tap the permission menu beside it to choose the permission level for the next message. To switch accounts, choose a [host profile](#remote-host-profiles) under **Settings → Agents → Profiles**. The choice applies to the project on that host, and changing accounts starts a new session with recent chat history. When the profile isn't the default, its name appears beside the model button; tap it to open those settings.
 
@@ -78,7 +78,15 @@ Press Return to send. While a reply is streaming, anything you send is queued an
 
 ## Chat on a host
 
-A new chat runs where **Run On** points in the [location button's menu](04-terminal-and-tasks.md#choose-where-work-runs): this Mac or a host. Its header and empty message field name the host. Until you send the first message, the chat follows changes to that choice. After that it stays where it started, and changing the choice affects only new chats.
+A new chat runs where **Run On** points in the [location button's menu](04-terminal-and-tasks.md#choose-where-work-runs): this Mac or a host. The location button in the chat’s header names the place. Until you send the first message, the chat follows changes to that choice. After that it stays where it started, and changing the choice affects only new chats.
+
+Click or tap the location button for its menu:
+
+- Before the first message, it has the **Run On** choices.
+- After that, **Show Changes** opens [**Changes**](05-git.md#changes-in-a-host-worktree). A worktree with changes has its own section there, below your local files, to review and commit them.
+- When the chat’s place differs from **Run On**, the button is tinted. **Run New Work Here** sets **Run On** to the chat’s place for new tasks, terminals and chats. The chat itself never moves.
+
+In a narrow pane the button shows only its icon. On the Mac it appears once you’ve added a host. To hide it, choose **Customize Header…** from the header’s menu and turn off **Chat Location**.
 
 On a host, the agent works in the workspace's [synced copy](10-execution-hosts.md#the-synced-copy). It uses the CLI installed there and that CLI's own sign-in, or the [host profile](#remote-host-profiles) you chose for the project. Pre brings the folder up to date before every message and asks to approve syncing the first time.
 
@@ -89,7 +97,7 @@ To keep a chat apart from the synced copy, choose or make a [worktree](10-execut
 - **Stopping a reply.** If the host can’t confirm Stop, the chat stays active. Reconnect and try Stop again before closing it.
 - **Newer edits.** If a commit or branch switch on the host paused syncing, or another chat is editing the folder, the chat uses the folder as it is and says so.
 - **Changed on both sides.** If a file changed here and on the host, Pre asks before the message goes out.
-- **The agent's edits** stay in the synced copy. A **Changed N files on** host card below the reply shows what that reply changed; click a file to open its diff as a popup, or in a blank or provisional pane in a split layout (**⌥-click** for a pane, **⌘-click** for a split to the right). Right-click for the same choices. **Show in Changes** opens [Working Changes](05-git.md#remote-changes) with that host selected. The Remote section includes edits from other runs too. For a saved run, choose **… → Retrieve Changes…** there. **Revert** and **Commit…** are for chats on this Mac. Binary, large and private files (such as `.env`) are only counted, and a card with any can’t be stacked. **Changes unavailable** means Pre couldn’t get the reply’s changes; use **Show in Changes** to see the current edits on the host.
+- **The agent's edits** stay in the synced copy. A **Changed N files on** host card below the reply shows what that reply changed; click a file to open its diff as a popup, or in a blank or provisional pane in a split layout (**⌥-click** for a pane, **⌘-click** for a split to the right). Right-click for the same choices. **Show in Changes** opens [Working Changes](05-git.md#remote-changes) with that host selected. The Remote section includes edits from other runs too. For a saved run, choose **… → Retrieve Changes…** there. **Revert Run…** and **Revert File…** [put files back on the host](#revert-a-runs-changes). **Commit…** is for chats on this Mac. Binary, large and private files (such as `.env`) are only counted, and a card with any can’t be stacked. **Changes unavailable** means Pre couldn’t get the reply’s changes; use **Show in Changes** to see the current edits on the host.
 - **File links** open your local file, or the host's version, read only, when the file was changed or added there or is outside the synced copy. See [Local and remote versions](05-git.md#local-and-remote-versions).
 
 ### Claude Code and Antigravity on a Mac host
@@ -277,7 +285,9 @@ Click **Revert Run…** on a card to put every file it changed back to its versi
 - If you edited the file after the run, your edits are kept and only the run's changes are undone.
 - If you edited the same lines the run changed (or lines right next to them), the sheet shows each overlap with your version, the agent's and the one from before the run. Choose **Keep Yours** or **Use Before Run** for each.
 
-Reverted files are marked **Reverted** on the card, and the chat notes what was reverted. Open editors update to show the reverted text, and ⌘Z in the editor brings the agent's version back. Save or discard unsaved edits in a file before reverting it.
+For a chat on a host, Pre reverts the files in the synced copy or worktree there, and the sheet shows overlaps with whatever is on the host now. Files on your device don't change, including edits you already brought here with **Apply Locally** or **Retrieve Changes…**. If a file changes again before you confirm, or a reply is editing files there, Pre leaves it alone and says so in the chat. Files whose line endings Git converts on the host can't be reverted.
+
+Reverted files are marked **Reverted** on the card, and the chat notes what was reverted. On this Mac, open editors update to show the reverted text, and ⌘Z in the editor brings the agent's version back. Save or discard unsaved edits in a file before reverting it.
 
 Revert only restores file contents. It doesn't undo commands the agent ran, commits, installed packages, or changes outside the main folder, in `.git`, `.pre` or ignored files. Binary files and files over 1 MB can't be reverted, and a recreated file gets default permissions.
 

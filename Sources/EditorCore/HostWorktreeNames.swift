@@ -21,4 +21,24 @@ public enum HostWorktreeNames {
         }
         return names
     }
+
+    /// Why `name` can't be a new branch beside those in `taken`, or nil when it can. Follows `git check-ref-format`.
+    public static func problem(with name: String, taken: Set<String>) -> String? {
+        if name.isEmpty { return "Enter a name." }
+        let isForbidden = name.unicodeScalars.contains { $0.value <= 32 || $0.value == 127 || "~^:?*[\\".unicodeScalars.contains($0) }
+        let hasBadPart = name.split(separator: "/", omittingEmptySubsequences: false).contains { $0.isEmpty || $0.hasPrefix(".") || $0.hasSuffix(".lock") }
+        if isForbidden || hasBadPart || name.contains("..") || name.contains("@{") || name.hasPrefix("-") || name.hasSuffix(".") || name == "@" || name == "HEAD" {
+            return "“\(name)” can’t be a branch name. Use letters, numbers, hyphens and slashes, without spaces."
+        }
+        let own = name.lowercased()
+        // Git can't keep both `topic` and `topic/one`.
+        for branch in taken.sorted() {
+            let other = branch.lowercased()
+            if other == own { return "There’s already a branch named “\(branch)”. Enter another name." }
+            if other.hasPrefix(own + "/") || own.hasPrefix(other + "/") {
+                return "Git can’t have “\(name)” beside the branch “\(branch)”. Enter another name."
+            }
+        }
+        return nil
+    }
 }

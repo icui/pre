@@ -9,19 +9,21 @@ public struct RunLocationMenu: View {
     public struct Actions {
         /// nil is this device (`HostsModel.localTarget`); without a worktree, the host's synced copy.
         let choose: (ExecutionHostProfile?, ChosenWorktree?) -> Void
-        let newWorktree: (ExecutionHostProfile) -> Void
+        let newWorktree: (ExecutionHostProfile, _ asksForName: Bool) -> Void
         let syncNow: (ExecutionHostProfile, _ showingChanges: Bool) -> Void
         let reviewFiles: (ExecutionHostProfile) -> Void
+        let bringCommits: (ExecutionHostProfile) -> Void
         let addHost: () -> Void
         let manageHosts: () -> Void
 
         public init(choose: @escaping (ExecutionHostProfile?, ChosenWorktree?) -> Void,
-                    newWorktree: @escaping (ExecutionHostProfile) -> Void, syncNow: @escaping (ExecutionHostProfile, Bool) -> Void,
-                    reviewFiles: @escaping (ExecutionHostProfile) -> Void, addHost: @escaping () -> Void, manageHosts: @escaping () -> Void) {
+                    newWorktree: @escaping (ExecutionHostProfile, Bool) -> Void, syncNow: @escaping (ExecutionHostProfile, Bool) -> Void,
+                    reviewFiles: @escaping (ExecutionHostProfile) -> Void, bringCommits: @escaping (ExecutionHostProfile) -> Void, addHost: @escaping () -> Void, manageHosts: @escaping () -> Void) {
             self.choose = choose
             self.newWorktree = newWorktree
             self.syncNow = syncNow
             self.reviewFiles = reviewFiles
+            self.bringCommits = bringCommits
             self.addHost = addHost
             self.manageHosts = manageHosts
         }
@@ -68,49 +70,62 @@ public struct RunLocationMenu: View {
         if !changed.isEmpty {
             Section {
                 ForEach(changed) { host in
-                    Button(HostSyncMenu.retrieveTitle(sync.record(root: root, host: host.id), from: host.name), systemImage: "arrow.down.doc") {
+                    let source = changed.count == 1 && host.id == chosen?.id ? nil : host.name
+                    if let commits = sync.record(root: root, host: host.id).changes?.commits {
+                        Button { actions.bringCommits(host) } label: {
+                            Text(source.map { "Bring Commits Here from \($0)" } ?? "Bring Commits Here")
+                            Text("Sync is paused. " + commits.summary)
+                            Image(systemName: "arrow.down.circle")
+                        }
+                        .disabled(sync.activity[host.id] != nil)
+                    }
+                    Button(HostSyncMenu.retrieveTitle(sync.record(root: root, host: host.id), from: source), systemImage: "arrow.down.doc") {
                         Task { await sync.retrieve(root, from: host) { actions.syncNow(host, true) } }
                     }
                     .disabled(sync.activity[host.id] != nil)
                 }
             }
         }
-        let used = hosts.list.hosts.filter { !sync.worktrees(root: root, host: $0.id).isEmpty || sync.hasIdleFolders(root: root, host: $0.id) }
-        if !used.isEmpty {
-            Section {
-                ForEach(used) { host in
-                    Menu("Worktrees on \(host.name)", systemImage: "arrow.triangle.branch") {
-                        ForEach(sync.worktrees(root: root, host: host.id)) { status in
-                            Menu(status.branch?.name ?? status.label) { HostWorktreeActions(sync: sync, root: root, host: host, status: status) }
-                        }
-                        if sync.hasIdleFolders(root: root, host: host.id) {
-                            Divider()
-                            Button("Remove Idle Folders…", role: .destructive) { Task { await sync.removeIdleFolders(root: root, on: host) } }
-                                .disabled(sync.activity[host.id] != nil)
-                        }
-                    }
-                }
-            }
-        }
         if let chosen {
             Section {
-                Menu("Synced Copy on \(chosen.name)", systemImage: "arrow.triangle.2.circlepath") {
+                Button { actions.newWorktree(chosen, false) } label: {
+                    Text("New Worktree")
+                    if let worktreeProblem { Text(worktreeProblem) }
+                    Image(systemName: "plus.square.on.square")
+                }
+                .disabled(worktreeProblem != nil || sync.activity[chosen.id] != nil)
+                let worktrees = sync.worktrees(root: root, host: chosen.id)
+                let hasIdle = sync.hasIdleFolders(root: root, host: chosen.id)
+                Menu("Worktrees", systemImage: "arrow.triangle.branch") {
+                    Button("New Worktree with Name…") { actions.newWorktree(chosen, true) }
+                        .disabled(worktreeProblem != nil || sync.activity[chosen.id] != nil)
+                    if !worktrees.isEmpty { Divider() }
+                    ForEach(worktrees) { status in
+                        Menu(status.branch?.name ?? status.label) { HostWorktreeActions(sync: sync, root: root, host: chosen, status: status) }
+                    }
+                    if hasIdle {
+                        Divider()
+                        Button("Remove Idle Folders…", role: .destructive) { Task { await sync.removeIdleFolders(root: root, on: chosen) } }
+                            .disabled(sync.activity[chosen.id] != nil)
+                    }
+                }
+                Menu {
                     HostSyncMenu(sync: sync, root: root, host: chosen, omitsKnownChanges: true,
                                  syncNow: { actions.syncNow(chosen, false) }, showChanges: { actions.syncNow(chosen, true) },
                                  reviewFiles: { actions.reviewFiles(chosen) })
+                } label: {
+                    Text("Synced Copy")
+                    if let step = sync.activity[chosen.id] { Text(step) }
+                    Image(systemName: "arrow.triangle.2.circlepath")
                 }
-                #if os(iOS)
-                let record = sync.record(root: root, host: chosen.id)
-                if record.approved {
-                    Toggle("Pause Syncing", systemImage: "pause.circle",
-                           isOn: Binding(get: { record.pausesSaves == true }, set: { sync.setPaused($0, for: root, on: chosen) }))
-                }
-                #endif
             }
         }
         Section {
-            Button("Add Host…", systemImage: "plus", action: actions.addHost)
-            Button("Manage Hosts…", systemImage: "server.rack", action: actions.manageHosts)
+            if hosts.list.hosts.isEmpty {
+                Button("Add Host…", systemImage: "plus", action: actions.addHost)
+            } else {
+                Button("Manage Hosts…", systemImage: "server.rack", action: actions.manageHosts)
+            }
         }
     }
 
@@ -122,6 +137,7 @@ public struct RunLocationMenu: View {
                 Text("In your folder")
             }
         }
+        let multipleHosts = hosts.list.hosts.count > 1
         ForEach(hosts.list.hosts) { host in
             Toggle(isOn: Binding(get: { chosen?.id == host.id && worktree == nil }, set: { _ in actions.choose(host, nil) })) {
                 Text(host.name)
@@ -135,20 +151,12 @@ public struct RunLocationMenu: View {
                 let own = ChosenWorktree(id: status.id, branch: status.branch?.name ?? status.label)
                 Toggle(isOn: Binding(get: { chosen?.id == host.id && worktree?.id == own.id }, set: { _ in actions.choose(host, own) })) {
                     Text(own.branch)
-                    Text("Worktree on \(host.name)")
+                    Text(multipleHosts ? "Worktree on \(host.name)" : "Worktree")
                     #if os(iOS)
                     Image(systemName: "arrow.triangle.branch")
                     #endif
                 }
             }
-            Button { actions.newWorktree(host) } label: {
-                Text("New Worktree on \(host.name)")
-                if let worktreeProblem { Text(worktreeProblem) }
-                #if os(iOS)
-                Image(systemName: "plus.square.on.square")
-                #endif
-            }
-            .disabled(worktreeProblem != nil || sync.activity[host.id] != nil)
         }
         if hosts.localTarget == nil, chosen == nil {
             Text("Tasks, terminals and chats need a host. Your files stay on this iPad.")
@@ -173,6 +181,6 @@ struct HostWorktreeActions: View {
             Button("Clean Folder…") { Task { await sync.cleanWorktree(status, root: root, on: host) } }
             Button("Delete Worktree…", role: .destructive) { Task { _ = await sync.deleteWorktree(status, root: root, on: host) } }
         }
-        .disabled(sync.activity[host.id] != nil)
+        .disabled(sync.activity[host.id] != nil || sync.committing.contains(status.id) || status.isCommitting)
     }
 }

@@ -47,7 +47,9 @@ Losing a connection never affects editing.
 
 A worktree is a separate folder on the host with its own branch. Use one to let an agent or a build work without touching the synced copy or your files here.
 
-Click the location button and choose **New Worktree on** the host under **Run On**. Pre makes a worktree on a new branch with a short name, starting at your latest commit, and switches **Run On** to it. New tasks, terminals and chats run there, and the button shows the host and branch, such as **nuc · quiet-harbor**. Work you already started stays where it is.
+Click the location button, choose the host if needed, and choose **New Worktree**. Pre makes a worktree on a new branch with a short name, starting at your latest commit, and switches **Run On** to it. New tasks, terminals and chats run there, and the button shows the host and branch, such as **nuc · quiet-harbor**. Work you already started stays where it is.
+
+To name it yourself, choose **Worktrees › New Worktree with Name…** instead. If the name can't be used, Pre says why and asks again.
 
 - **Only commits are sent**: your branch's latest commit and its history. Uncommitted edits stay here, and Pre says so when you have any. Later saves and commits here don't reach the worktree either.
 - **On a host this workspace hasn't used**, Pre asks to send its commits and where to keep its folders. This doesn't approve the synced copy, which still asks on first use.
@@ -59,12 +61,12 @@ Review and commit a worktree's changes in [**Changes**](05-git.md#changes-in-a-h
 
 ### Delete or clean a worktree
 
-Choose **Worktrees on** the host in the location button's menu, then the branch:
+Choose **Worktrees** in the location button's menu, then the branch:
 
 - **Delete Worktree…** deletes the worktree and its branch on the host. Stop its tasks, terminals and replies first. If it has uncommitted changes, commits or Pre's own files, or it's on another branch, Pre says so and asks again. Commits already on this device stay here. Pre says whether the local branch is merged, and **Delete with Local Branch** deletes that too. If the local branch couldn't be updated to include them, Pre keeps them in another local branch, such as `quiet-harbor-2`. If you were running there, **Run On** goes back to the synced copy.
 - **Clean Folder…** deletes the files Git ignores, such as build output, dependencies and `.env`. Use it when a build seems to pick up old files.
 
-After a delete, Pre keeps the folder with its ignored files so the next worktree builds faster, but removes likely secrets such as `.env`. Files inside a wholly ignored folder, such as `node_modules` or `.venv`, stay. Pre keeps up to two such folders per workspace and host. **Remove Idle Folders…** deletes them.
+After a delete, Pre keeps the folder with its ignored files so the next worktree builds faster. Pre keeps up to two such folders per workspace and host. **Remove Idle Folders…** deletes them.
 
 ## On iPad
 
@@ -84,9 +86,9 @@ Tap **Hosts…** in **Home** or **Workspace (⋯)**, or **Manage Hosts…** in t
 
 ## The synced copy
 
-Syncing goes one way, from this device to the host. Use [**Remote Changes**](05-git.md#remote-changes) in **Changes** or [**Retrieve Changes…**](05-git.md#retrieve-changes) to bring host edits back.
+Syncing goes one way, from this device to the host. To bring host edits back, [commit them on the host](05-git.md#commit-on-the-host) from **Changes**, or use [**Remote Changes**](05-git.md#remote-changes) or [**Retrieve Changes…**](05-git.md#retrieve-changes) to get only the files.
 
-Each workspace gets a synced copy on each host it uses: one folder there that follows your files. Tasks, terminals and chats there share it, except those in a [worktree](#worktrees-on-a-host). Pre brings it up to date as you save while connected (combining rapid saves, waiting quietly while offline and sending the current state once on reconnect; on the Mac, saving connects to the workspace's host if needed), before each task and each chat message, when you open a terminal, and when you choose **Synced Copy on** the host → **Update Synced Copy** in the location button’s menu. It updates files under shells that are already open, writes only what differs and leaves ignored files such as build caches alone. If another Git command holds a lock in the synced copy, Pre retries briefly and marks sync pending under **Synced Copy on** the host if it is still busy.
+Each workspace gets a synced copy on each host it uses: one folder there that follows your files. Tasks, terminals and chats there share it, except those in a [worktree](#worktrees-on-a-host). Pre brings it up to date as you save while connected (combining rapid saves, waiting quietly while offline and sending the current state once on reconnect; on the Mac, saving connects to the workspace's host if needed), before each task and each chat message, when you open a terminal, and when you choose **Synced Copy → Update Synced Copy** in the location button’s menu. It updates files under shells that are already open, writes only what differs and leaves ignored files such as build caches alone. If another Git command holds a lock in the synced copy, Pre retries briefly and marks sync pending under **Synced Copy** if it is still busy.
 
 While a chat that can edit without asking (**Accept Edits**, **Auto** or **Full Access**) is replying, updates to the folder wait until its reply ends. A task, terminal or chat you start meanwhile uses the folder as it is and says so.
 
@@ -94,7 +96,7 @@ The first time, Pre shows what goes to that host and asks. After that it doesn't
 
 ### Pause syncing on iPad
 
-Turn on **Pause Syncing** in the location button’s menu to keep saves on the iPad, for example while a build is using the folder. It applies to this project on this host until you turn it off, and then Pre sends your files as they are. Tasks, new terminals and **Update Synced Copy** still update the folder while syncing is paused.
+Turn on **Synced Copy → Pause Syncing** in the location button’s menu to keep saves on the iPad, for example while a build is using the folder. It applies to this project on this host until you turn it off, and then Pre sends your files as they are. Tasks, new terminals and **Update Synced Copy** still update the folder while syncing is paused.
 
 ### Choose where synced copies go
 
@@ -112,12 +114,16 @@ Changes made on the host never come back by themselves, and Pre never writes ove
 
 - **Changed only on the host**: the file stays as it is there, staged or not, while your other files sync. The location button’s menu shows how many the last sync found, as **Retrieve 3 Changed Files…**.
 - **Changed here and on the host**: neither version is replaced. A terminal says so when it opens. A task asks first: run with the host's versions, or select files to replace. If you commit or switch branches here before you settle it, the whole folder waits.
-- **A commit, branch switch or unfinished merge on the host**: nothing syncs until you replace the host's copy.
+- **Commits made on the host** by an agent or in a terminal: nothing syncs until you choose **Bring Commits Here** in **Changes** or the location button’s menu. It's offered when they directly follow your latest commit (see [Bring commits made on the host](05-git.md#bring-commits-made-on-the-host)).
+- **Diverged commits, a branch switch or an unfinished merge on the host**: nothing syncs until you settle it there or replace the host's copy.
+- **A commit you made from Changes**: nothing syncs until it's on this device or you undo it. That usually takes a moment.
 
 To settle them:
 
+- **Commit** under **Remote** in **Changes** commits them there and brings the commit here (see [Commit on the host](05-git.md#commit-on-the-host)).
+- **Bring Commits Here** moves your branch to commits already made there, without replacing anything on the host.
 - **Apply Locally** under **Remote** in **Changes** merges one file or all of them into your local files (see [Apply locally and move to a host](05-git.md#apply-locally-and-move-to-a-host)).
-- **Retrieve Changes…** brings the host's versions here (see [Retrieve Changes](05-git.md#retrieve-changes)). Those files then count as synced. Under **Settings → Hosts → Remote Changes**, **Prefetch Remote Changes** (enabled by default, up to 300 files and 16 MB) keeps changed text files ready in memory once remote work settles so diffs, remote commits and drafted commit messages are ready without modifying your local folder.
+- **Retrieve Changes…** brings the host's versions here (see [Retrieve Changes](05-git.md#retrieve-changes)). Those files then count as synced. Under **Settings → Hosts → Remote Changes**, **Prefetch Remote Changes** (enabled by default, up to 300 files and 16 MB) keeps changed text files ready in memory once remote work settles so diffs and drafted commit messages are ready without modifying your local folder.
 - **Replace with Local…** in the Retrieve Changes sheet lists the files changed on the host. **Replace with Local** there discards the host's version of the selected files. A file that isn't on this device is deleted there.
 - **Replace Synced Copy with Local** discards all the host's edits, new files and unbranched commits. Ignored files stay, except where this device sends a file with the same path.
 
@@ -130,7 +136,7 @@ Approving sync for a workspace and host covers its synced copy. A [worktree](#wo
 - **Git history** includes all commits reachable from HEAD, including unpushed commits and files deleted later. The host receives any secrets in that history without a separate prompt.
 - **Tracked changes and staged files** sync automatically. Staging a skipped file such as `.env` includes it in the next transfer.
 - **Unsaved edits**: only when you choose them for a run. Saving other files in the background leaves an uploaded unsaved buffer alone on the host, even after you reopen Pre. Saving that file, or the next **Update Synced Copy** or run without unsaved edits, updates it to the saved version if the host still matches.
-- **Untracked files** wait for your choice. A task asks before it starts. **Select All** leaves likely secrets such as `.env` and `*.pem` for you to select individually. Allowed files keep syncing as they change. To allow a skipped file later, open **Files Not Sent…** under **Synced Copy on** the host in the location button’s menu.
+- **Untracked files** wait for your choice. A task asks before it starts. Allowed files keep syncing as they change. To allow a skipped file later, open **Files Not Sent…** under **Synced Copy** in the location button’s menu.
 
 If an outgoing commit contains a `.pre` file, Pre blocks the transfer and shows the path and commit. Deleting the file in a later commit still leaves it in history.
 
@@ -150,12 +156,12 @@ The folder is a detached, locked checkout, so your branch names stay free. If yo
 
 ### Move the synced copy
 
-Choose **Synced Copy on** the host → **Move Synced Copy…** in the location button’s menu, enter the new folder and choose **Move**. Pre suggests a place in the host's current **Synced copies** location. Everything in the folder goes along, including edits made on the host and build caches, and nothing is sent again. Some build tools remember full paths and may need a clean build afterwards.
+Choose **Synced Copy → Move Synced Copy…** in the location button’s menu, enter the new folder and choose **Move**. Pre suggests a place in the host's current **Synced copies** location. Everything in the folder goes along, including edits made on the host and build caches, and nothing is sent again. Some build tools remember full paths and may need a clean build afterwards.
 
 Stop the folder's tasks and close its terminals first. The new place must be on the same disk. To use another disk, [retrieve any changes](05-git.md#retrieve-changes) you want to keep, remove the synced copy and sync again.
 
 ### Remove the synced copy
 
-Choose **Synced Copy on** the host → **Remove Synced Copy…** in the location button’s menu. Pre deletes the folder on the host after you confirm, and warns you if files were changed there. Your files here don't change.
+Choose **Synced Copy → Remove Synced Copy…** in the location button’s menu. Pre deletes the folder on the host after you confirm, and warns you if files were changed there. Your files here don't change.
 
 A folder in use can't be removed. Stop its tasks and close its terminals first. The next task, terminal or chat asks where to put the folder and makes it again, without the build caches.

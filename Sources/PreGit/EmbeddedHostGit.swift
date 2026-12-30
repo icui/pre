@@ -37,7 +37,8 @@ extension HostGit {
                 return GitIdentity(name: author.name, email: author.email)
             }
         },
-        branches: .embedded)
+        branches: .embedded,
+        syncedCommits: .embedded)
     }
 
     private static func work<T: Sendable>(_ body: @escaping @Sendable () throws -> T) async throws -> T {

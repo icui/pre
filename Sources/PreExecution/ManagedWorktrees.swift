@@ -49,6 +49,8 @@ public struct RunWorktree: Codable, Equatable, Hashable, Sendable, Identifiable 
     public struct Sync: Codable, Equatable, Hashable, Sendable {
         /// The version being written. If that stopped partway, files holding it are Pre's own work.
         public var pending: GitBaseline?
+        /// The commit Pre made here last, until the client has it.
+        public var commit: SyncedCommit?
 
         public init(pending: GitBaseline? = nil) { self.pending = pending }
     }
@@ -152,6 +154,7 @@ public struct ManagedWorktrees: Sendable {
             needed.insert(record.baseline.snapshot.value)
             if let target = record.branch?.target { needed.insert(target.value) }
             if let pending = record.sync?.pending { needed.insert(pending.snapshot.value) }
+            if let made = record.sync?.commit { needed.insert(made.commit.value) }
             needed.formUnion(record.uses.compactMap { $0.approvedBaseline?.value })
         }
         return needed
@@ -291,6 +294,11 @@ public struct ManagedWorktrees: Sendable {
             }
             let head = await head(of: record)
             status.headMoved = head != record.baseline.head
+            // A later commit there settled it.
+            if let additions = record.branch?.hookAdditions {
+                status.branch?.hookAdditions?.files = Array(additions.files.prefix(HookAdditions.listed))
+                if additions.commit != head { status.branch?.hookAdditions = nil }
+            }
             if let branch = record.branch {
                 status.head = head
                 status.currentBranch = await currentBranch(of: record)
@@ -448,8 +456,8 @@ extension ManagedWorktrees {
         return try await GitBaselines.changesBatch(from: base, to: tree, after: cursor, in: checkout, git: git)
     }
 
-    public func changes(_ id: String, run: ProcessRunID?, approved: Set<String> = []) async throws -> WorktreeChanges {
-        guard let all = try await WorktreeChanges.collect({ try await changesBatch(id, run: run, after: $0, approved: approved) }) else {
+    public func changes(_ id: String, run: ProcessRunID?) async throws -> WorktreeChanges {
+        guard let all = try await WorktreeChanges.collect({ try await changesBatch(id, run: run, after: $0) }) else {
             throw GitBaselineError.refused("The synced copy changed. Try again.")
         }
         return all
@@ -462,12 +470,35 @@ extension ManagedWorktrees {
         }
         defer { withExtendedLifetime(lease) {} }
         try await verify(record)
-        let tree = try await GitBaselines.workingTree(at: record.path, head: await head(of: record), untracked: .all, git: git)
-        return try await GitBaselines.changeList(from: await comparedWith(record), to: tree, in: checkout, git: git)
+        let head = await head(of: record), base = await comparedWith(record)
+        // Git can't say what's staged until every conflict is.
+        guard record.branch != nil, try await !hasUnmerged(record) else {
+            let tree = try await GitBaselines.workingTree(at: record.path, head: head, untracked: .all, git: git)
+            var list = try await GitBaselines.changeList(from: base, to: tree, in: checkout, git: git)
+            // From the client's commit: HEAD may have commits of the host's own.
+            if record.branch == nil, let last = record.sync?.commit?.commit ?? record.baseline.head {
+                let edited = Set(try await GitBaselines.changedPaths(from: last.value, to: base, in: checkout, git: git))
+                for index in list.entries.indices { list.entries[index].includesClientEdits = edited.contains(list.entries[index].path) }
+            }
+            return list
+        }
+        let trees = try await GitBaselines.trees(at: record.path, head: head, untracked: .all, git: git)
+        var list = try await GitBaselines.changeList(from: base, to: trees.working, in: checkout, git: git)
+        let staged = Set(try await GitBaselines.changedPaths(from: base, to: trees.index, in: checkout, git: git))
+        guard !staged.isEmpty else { return list }
+        let differs = Set(try await GitBaselines.changedPaths(from: trees.index, to: trees.working, in: checkout, git: git))
+        let changed = Set(try await GitBaselines.changedPaths(from: base, to: trees.working, in: checkout, git: git))
+        list.entries = list.entries.map { entry in
+            var entry = entry
+            if staged.contains(entry.path) { entry.staging = differs.contains(entry.path) ? .partial : .staged }
+            return entry
+        }
+        list.stagedOnly = staged.subtracting(changed).sorted()
+        return list
     }
 
     /// Later batches read the tree the first one captured, whatever was edited since.
-    public func changesBatch(_ id: String, run: ProcessRunID?, after cursor: WorktreeChanges.Cursor?, approved: Set<String> = [],
+    public func changesBatch(_ id: String, run: ProcessRunID?, after cursor: WorktreeChanges.Cursor?,
                              limitingTo paths: Set<String>? = nil, omitsBefore: Bool = false) async throws -> WorktreeChanges {
         guard let record = record(id), let lease = WorktreeLease.take(on: record.state) else {
             throw ManagedWorktreeError.unknown(id)
@@ -488,7 +519,7 @@ extension ManagedWorktrees {
             tree = try await GitBaselines.workingTree(at: record.path, head: await head(of: record), untracked: .all, git: git)
         }
         return try await GitBaselines.changesBatch(from: base, to: tree, after: cursor, in: checkout, git: git, limitingTo: paths,
-                                                   approved: approved, omitsBefore: omitsBefore)
+                                                   omitsBefore: omitsBefore)
     }
 }
 
@@ -497,14 +528,6 @@ extension GitBaselines {
     public static func isLFSPointer(_ data: Data) -> Bool {
         data.starts(with: "version https://git-lfs.github.com/spec/v1".utf8)
             || data.starts(with: "version https://hawser.github.com/spec/v1".utf8)
-    }
-
-    /// Whether a PEM private key is in the text, also inside JSON or a string literal. Code that only
-    /// names the header, such as this, has no key data after it.
-    public static func holdsPrivateKey(_ text: String) -> Bool {
-        text.contains("PRIVATE KEY-----") && text.range(
-            of: #"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----(?:\\[rn]|[^A-Za-z0-9])*(?:Proc-Type|[A-Za-z0-9+/]{16})"#,
-            options: .regularExpression) != nil
     }
 
     public struct FilePair: Sendable {
@@ -552,7 +575,6 @@ extension GitBaselines {
             let counts = lines[pair.path]
             let omission: WorktreeChanges.Omission.Reason? =
                 !WorktreeChanges.isSafe(pair.path) ? .path
-                : WorktreeChanges.looksSecret(pair.path) ? .secretName
                 : !pair.regular ? .link
                 : pair.hashes.contains { sizes[$0] ?? 0 > WorktreeChanges.maxFileBytes } ? .tooLarge
                 : counts != nil && counts?.added == nil ? .binary : nil
@@ -585,7 +607,7 @@ extension GitBaselines {
     /// versions are named by hash only; they still count toward the limits.
     public static func changesBatch(from base: String, to tree: String, after cursor: WorktreeChanges.Cursor?, in checkout: String,
                                     git: GitRunner, limitingTo paths: Set<String>? = nil,
-                                    approved: Set<String> = [], omitsBefore: Bool = false) async throws -> WorktreeChanges {
+                                    omitsBefore: Bool = false) async throws -> WorktreeChanges {
         var result = WorktreeChanges(baseline: base, revision: tree)
         let pairs = try await filePairs(from: base, to: tree, in: checkout, git: git)
             .filter { paths?.contains($0.path) ?? true }
@@ -602,8 +624,6 @@ extension GitBaselines {
             let pair = pairs[index]
             func omit(_ reason: WorktreeChanges.Omission.Reason) { result.omitted.append(.init(path: pair.path, reason: reason)) }
             guard WorktreeChanges.isSafe(pair.path) else { omit(.path); continue }
-            let isApproved = approved.contains(pair.path)
-            guard isApproved || !WorktreeChanges.looksSecret(pair.path) else { omit(.secretName); continue }
             guard pair.regular else { omit(.link); continue }
             let counts = pair.hashes.map { sizes[$0] ?? 0 }
             let bytes = counts.reduce(0, +)
@@ -623,8 +643,7 @@ extension GitBaselines {
                 }
                 guard let data = blobs[hash] else { throw GitBaselineError.refused("Incomplete Git batch response.") }
                 if isLFSPointer(data) { problem = .lfs; break }
-                guard !data.contains(0), let text = String(data: data, encoding: .utf8) else { problem = .binary; break }
-                if !isApproved, holdsPrivateKey(text) { problem = .privateKey; break }
+                guard !data.contains(0), String(data: data, encoding: .utf8) != nil else { problem = .binary; break }
                 versions.append(data)
             }
             if let problem { omit(problem); continue }
@@ -639,7 +658,7 @@ extension GitBaselines {
     }
 
     /// Check sizes before asking Git for contents so oversized blobs never enter the batch.
-    private static func blobSizes(_ hashes: Set<String>, in checkout: String, git: GitRunner) async throws -> [String: Int] {
+    static func blobSizes(_ hashes: Set<String>, in checkout: String, git: GitRunner) async throws -> [String: Int] {
         guard !hashes.isEmpty else { return [:] }
         let query = Data((hashes.joined(separator: "\n") + "\n").utf8)
         let info = try await git.text(["cat-file", "--batch-check"], in: checkout, stdin: query)

@@ -40,12 +40,21 @@ extension WorkspaceWindowModel: RemoteChatCoordinator {
         }()
     }
 
-    /// The host the message field names. Nil while there's nowhere but this Mac.
+    /// The place the chat's header and VoiceOver name. Nil while there's nowhere but this Mac.
     func chatPromptHost(_ session: ChatSession) -> String? {
         let place = chatPlace(session)
         guard session.provider.agentProvider != nil,
               place.host != .thisMac || !ExecutionHostsModel.shared.list.hosts.isEmpty else { return nil }
         return place.title
+    }
+
+    /// Opens Changes at Working Changes, where the synced copy and each worktree have a section.
+    func showChanges(of session: ChatSession) {
+        guard let git else { return }
+        UserDefaults.standard.set(ChangesListKind.working.rawValue, forKey: ChangesLayoutKeys.list)
+        // Remote Changes shows one host at a time; worktrees have their own sections.
+        if let place = session.place, place.worktree == nil, let host = place.host.hostID { remoteChangesState.pickedHost = host }
+        openLink(git.changes(remoteCount: remoteChangeCount), from: session.id)
     }
 
     /// Why the chat can't go on, or nil. A chat never moves to another host or back to this Mac.
@@ -257,18 +266,23 @@ extension WorkspaceWindowModel: RemoteChatCoordinator {
         if restart { return startChatTurnOver(id, draft, history: history) }
         // Updates to the folder waited for an editing turn. In any other, a command the person allowed
         // may have changed files without reporting it; syncing notes those, so links to them can say so.
-        if let mainFolder, case .host(let hostID) = account.target,
+        if let session = chats.session(id), case .host(let hostID) = account.target,
            let host = ExecutionHostsModel.shared.list.hosts.first(where: { $0.id == hostID }) {
-            if chats.session(id)?.place?.worktree != nil {
-                // The synced copy had no part in it.
-                hostSync.noteWorktreeWorkEnded(root: syncedRoot, on: hostID)
-            } else {
-                hostSync.noteSaved(in: mainFolder, root: syncedRoot, savedPaths: [], on: host)
-                scheduleRemotePrefetch()
-            }
+            hostFilesChanged(in: session, on: host)
         }
         guard let provider = chats.session(id)?.provider else { return startWaitingWrites() }
         await chatTurnEnded(id, provider: provider, account: account, startedAt: startedAt)
+    }
+
+    func hostFilesChanged(in session: ChatSession, on host: ExecutionHostProfile) {
+        guard let mainFolder else { return }
+        if session.place?.worktree != nil {
+            // The synced copy had no part in it.
+            hostSync.noteWorktreeWorkEnded(root: syncedRoot, on: host.id)
+        } else {
+            hostSync.noteSaved(in: mainFolder, root: syncedRoot, savedPaths: [], on: host)
+            scheduleRemotePrefetch()
+        }
     }
 
     // MARK: Following

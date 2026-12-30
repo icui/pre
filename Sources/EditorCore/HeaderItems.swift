@@ -1,8 +1,10 @@
 import Foundation
 
-/// A control that Customize Toolbar or Customize Header can show, hide and move.
+/// A control or tile that a Customize sheet can show, hide and move.
 public protocol HeaderItem: RawRepresentable<String>, CaseIterable, Hashable, Sendable {
     var title: String { get }
+    /// When a turned-on item appears, if not always.
+    var condition: String? { get }
     static var defaultOrder: [Self] { get }
     static var defaultHidden: [Self] { get }
     static var orderKey: SettingKey<[String]> { get }
@@ -109,6 +111,7 @@ public enum PaneHeaderItem: String, HeaderItem {
     case explorerView
     case newFile
     case newFolder
+    case chatLocation
     case chatBackgroundTasks
     case chatUsage
     case chatOutline
@@ -132,6 +135,7 @@ public enum PaneHeaderItem: String, HeaderItem {
         case .explorerView: "Explorer View"
         case .newFile: "New File"
         case .newFolder: "New Folder"
+        case .chatLocation: "Chat Location"
         case .chatBackgroundTasks: "Background Tasks"
         case .chatUsage: "Usage"
         case .chatOutline: "Outline"
@@ -180,7 +184,7 @@ public enum PaneHeaderItem: String, HeaderItem {
         case .settings: [.settingsControls]
         case .tasksEditor: [.tasksEditorControls]
         case .find: [.findControls]
-        case .chat: [.chatBackgroundTasks, .chatUsage, .chatOutline]
+        case .chat: [.chatLocation, .chatBackgroundTasks, .chatUsage, .chatOutline]
         case .terminal: [.changedFiles, .terminalRerun]
         case .build: [.changedFiles, .taskRun, .taskProblems, .taskEdit]
         case let kind? where kind.showsExplorer: [.explorerView, .newFile, .newFolder]
@@ -188,6 +192,10 @@ public enum PaneHeaderItem: String, HeaderItem {
         }
         return items.filter { !unavailable.contains($0) }
     }
+}
+
+public extension HeaderItem {
+    var condition: String? { nil }
 }
 
 /// The saved order and visibility of header items. Items missing from the saved order take their

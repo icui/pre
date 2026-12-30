@@ -177,6 +177,11 @@ enum RemoteBuildProbe {
             var isElsewhere: Bool
             /// nil without a merge in progress.
             var conflicts: [String]?
+            var isCommitting: Bool
+            var added: [String]?
+            var staging: [String]?
+            var output: String?
+            var message: String?
         }
         /// Where runs go, as the toolbar names it.
         var place: String?
@@ -198,6 +203,17 @@ enum RemoteBuildProbe {
         var gitModified: [String]
         var hostProjectID: String?
         var message: String?
+        /// Files changed in the synced copy, a commit there that isn't here yet, and what went wrong.
+        var remote: [String]
+        var hostCommit: String?
+        var hostCommitProblem: String?
+        var hostCommitAdded: [String]?
+        /// Commits made there without Pre that can come here, and why they didn't.
+        var hostOwnCommits: Int?
+        var bringProblem: String?
+        var remoteFailure: String?
+        var isCommitting: Bool
+        var commitMessage: String
         var problem: String?
     }
 
@@ -246,6 +262,7 @@ enum RemoteBuildProbe {
                 }
                 let repo = model.git?.root, chosenHost = model.runHost
                 let listed = repo.flatMap { root in chosenHost.map { model.hostSync?.worktrees(root: root, host: $0.id) ?? [] } } ?? []
+                let waiting = repo.flatMap { root in chosenHost.flatMap { model.hostSync?.hostCommit(root: root, host: $0.id) } }
                 let draft = model.chats.sessions.first { model.chatText[$0.id]?.isEmpty == false }
                 let status = Status(
                     runs: runs,
@@ -253,7 +270,10 @@ enum RemoteBuildProbe {
                     stalePrompt: stalePrompt,
                     place: model.runPlace?.title,
                     worktrees: listed.map {
-                        .init(branch: $0.branch?.name ?? $0.label, path: $0.path, changed: $0.changedFiles, newCommits: $0.newCommits, isElsewhere: $0.isOnOtherBranch, conflicts: $0.conflicts)
+                        .init(branch: $0.branch?.name ?? $0.label, path: $0.path, changed: $0.changedFiles, newCommits: $0.newCommits, isElsewhere: $0.isOnOtherBranch, conflicts: $0.conflicts,
+                              isCommitting: $0.isCommitting, added: $0.branch?.hookAdditions?.files,
+                              staging: model.remoteChanges.worktrees.lists[$0.id]?.entries.map { "\($0.statusCode) \($0.path)" },
+                              output: model.remoteChanges.worktrees.outputs[$0.id], message: model.remoteChanges.worktrees.messages[$0.id])
                     },
                     chatDraft: draft.flatMap { model.chatText[$0.id] },
                     chatPlace: draft?.place?.worktree?.branch,
@@ -273,6 +293,15 @@ enum RemoteBuildProbe {
                     gitModified: gitModified,
                     hostProjectID: hostProjectID,
                     message: model.message,
+                    remote: (model.remoteChanges.entries.map(\.path) + model.remoteChanges.omitted.map(\.path)).sorted(),
+                    hostCommit: waiting?.made?.commit.value,
+                    hostCommitProblem: waiting?.problem,
+                    hostCommitAdded: waiting?.made?.additions?.files,
+                    hostOwnCommits: repo.flatMap { root in chosenHost.flatMap { model.hostSync?.record(root: root, host: $0.id).changes?.commits?.count } },
+                    bringProblem: model.hostSync?.bringProblem,
+                    remoteFailure: model.remoteChanges.failure,
+                    isCommitting: model.isCommittingRemoteChanges,
+                    commitMessage: chosenHost.flatMap { model.remoteChanges.messages[$0.id] } ?? model.commitMessage,
                     problem: problem
                 )
                 try? FileManager.default.createDirectory(at: HostProbe.folder, withIntermediateDirectories: true)
@@ -389,12 +418,12 @@ enum RemoteBuildProbe {
             }
             model.hostSync?.review?.finish(true)
         case "decline": model.hostSync?.review?.finish(false)
-        case "new_worktree": if let host = model.runHost { model.newHostWorktree(on: host) }
+        case "new_worktree": if let host = model.runHost { model.newHostWorktree(on: host, asksForName: false) }
         case "choose":
             guard let host = model.runHost, let root = model.git?.root else { return }
             let worktree = words.count > 1 ? model.hostSync?.worktrees(root: root, host: host.id).first { $0.branch?.name == words[1] } : nil
             model.chooseRunHost(host.id, worktree: worktree.map { ChosenWorktree(id: $0.id, branch: words[1]) })
-        case "delete", "clean", "commit", "open", "diff", "refresh_section", "merge", "merge_delete", "update", "cancel_merge":
+        case "delete", "clean", "commit", "open", "diff", "refresh_section", "merge", "merge_delete", "update", "cancel_merge", "commit_skipping", "cancel_commit", "undo_commit", "keep_commit":
             guard let host = model.runHost, let root = model.git?.root, let sync = model.hostSync,
                   let status = sync.worktrees(root: root, host: host.id).first(where: { $0.branch?.name == words[1] }) else { return }
             switch words[0] {
@@ -408,12 +437,31 @@ enum RemoteBuildProbe {
             case "cancel_merge": Task { await sync.cancelMerge(status, root: root, on: host) }
             case "refresh_section": await model.remoteChanges.worktrees.refresh(status.id, sync: sync, root: root, host: host)
             case "diff": model.openLink(SmartEntry.RemoteDiff(host: host.id, path: words[2], worktree: status.id).entry)
-            case "commit":
+            case "cancel_commit": Task { await sync.cancelCommit(status.id, root: root, on: host) }
+            case "undo_commit", "keep_commit":
+                guard let additions = status.branch?.hookAdditions else { return }
+                await model.remoteChanges.worktrees.settle(additions, in: status.id, undoing: words[0] == "undo_commit", sync: sync, root: root, host: host)
+            case "commit", "commit_skipping":
                 let changes = model.remoteChanges.worktrees
                 await changes.refresh(status.id, sync: sync, root: root, host: host)
                 changes.messages[status.id] = words[2]
-                await changes.commit(status.id, sync: sync, root: root, host: host)
+                changes.skipsHooks = words[0] == "commit" ? [] : [status.id]
+                // Canceled by a later command.
+                Task { await changes.commit(status.id, sync: sync, root: root, host: host) }
             default: model.openWorktreeFile(words[2], line: 1, in: ChosenWorktree(id: status.id, branch: words[1]), on: host.id)
+            }
+        case "commit_on_host", "bring_host_commit", "bring_commits", "undo_host_commit":
+            guard let repo = model.git, let host = model.runHost, let sync = model.hostSync else { return }
+            let context = model.remoteChangesContext(repo), changes = model.remoteChanges
+            // The question is answered by the next command.
+            Task {
+                switch words[0] {
+                case "commit_on_host": await changes.commitOnHost(context, message: words[1])
+                case "bring_commits":
+                    await changes.bringCommits(context, sync: sync, host: host)
+                case "bring_host_commit": await changes.bringHostCommit(context, sync: sync, host: host)
+                default: await changes.undoHostCommit(context, sync: sync, host: host)
+                }
             }
         case "remove_idle":
             if let host = model.runHost, let root = model.git?.root, let sync = model.hostSync { Task { await sync.removeIdleFolders(root: root, on: host) } }
@@ -421,9 +469,11 @@ enum RemoteBuildProbe {
         case "dismiss":
             model.hostSync?.worktreeNotice = nil
             model.hostSync?.worktreeProblem = nil
+            model.hostSync?.bringProblem = nil
         case "terminal": if let host = model.runHost { model.newHostTerminal(on: host, worktree: model.runWorktree) }
         case "close_terminals": for session in model.terminals.sessions { model.closeEntry(session.id, confirmed: true) }
         case "refresh": if let host = model.runHost, let root = model.git?.root { await model.hostSync?.refreshWorktrees(root: root, on: host) }
+        case "refresh_git": model.refreshGit()
         case "changes_pane": if let repo = model.git { model.openLink(repo.changes(remoteCount: model.remoteChangeCount)) }
         case "remove_hosts":
             for old in hosts.list.hosts { hosts.remove(old.id) }

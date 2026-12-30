@@ -505,14 +505,7 @@ private struct IPadCardContent: View {
                           active: model.blankSlotActiveEntries(), columns: model.emptyPaneShortcutColumns,
                           run: { model.runEmptyPaneShortcut($0, pane: nil) },
                           open: { model.openFromView($0) }, unpin: model.toggleEmptyPanePinnedFolder,
-                          close: model.closePopup) {
-                EmptyPaneShortcutsMenu(
-                    available: IPadModel.emptyPaneShortcutChoices, chosen: model.chosenEmptyPaneShortcuts,
-                    columns: model.emptyPaneShortcutColumns,
-                    onToggle: { model.toggleEmptyPaneShortcut($0) },
-                    onSetColumns: { model.setEmptyPaneShortcutColumns($0) }
-                )
-            }
+                          customize: { model.headerCustomization = .emptyPane }, close: model.closePopup)
         } else {
             standardCard
         }
@@ -530,6 +523,31 @@ private struct IPadCardContent: View {
     }
 }
 
+/// Keep the pointer region on the handle itself, inside the canvas positioning modifier.
+private struct DividerPointer: UIViewRepresentable {
+    let horizontal: Bool
+
+    func makeUIView(context: Context) -> Handle {
+        let view = Handle()
+        view.addInteraction(UIPointerInteraction(delegate: view))
+        return view
+    }
+
+    func updateUIView(_ view: Handle, context: Context) {
+        view.horizontal = horizontal
+    }
+
+    final class Handle: UIView, UIPointerInteractionDelegate {
+        var horizontal = false
+
+        func pointerInteraction(_ interaction: UIPointerInteraction, styleFor region: UIPointerRegion) -> UIPointerStyle? {
+            let style = UIPointerStyle(shape: horizontal ? .verticalBeam(length: 20) : .horizontalBeam(length: 20))
+            style.accessories = horizontal ? [.arrow(.left), .arrow(.right)] : [.arrow(.top), .arrow(.bottom)]
+            return style
+        }
+    }
+}
+
 /// The gap between two panes. Dragging resizes 1:1 and saves on release; a double tap animates
 /// back to half.
 private struct DividerHandle: View {
@@ -541,15 +559,14 @@ private struct DividerHandle: View {
     var body: some View {
         let width = divider.horizontal ? max(divider.frame.width, 20) : divider.frame.width
         let height = divider.horizontal ? divider.frame.height : max(divider.frame.height, 20)
-        Color.clear
-            .contentShape(Rectangle())
+        DividerPointer(horizontal: divider.horizontal)
             .frame(width: width, height: height)
-            .position(x: origin.x + divider.frame.midX, y: origin.y + divider.frame.midY)
+            .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 2, coordinateSpace: .named(MainAreaView.space))
                 .updating(drag) { value, state, _ in state = .init(id: divider.id, fraction: fraction(value)) }
                 .onEnded { model.setSplitFraction(Double(fraction($0)), for: divider.id) })
             .onTapGesture(count: 2) { model.resetSplitFraction(for: divider.id) }
-            .hoverEffect(.highlight)
+            .position(x: origin.x + divider.frame.midX, y: origin.y + divider.frame.midY)
             .accessibilityLabel(divider.horizontal ? "Vertical split divider" : "Horizontal split divider")
             .accessibilityHint("Drag to resize. Double-tap to reset.")
     }
@@ -832,21 +849,11 @@ private struct PaneHeader: View {
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
-            HStack(spacing: 8) {
-                history
-                draggableTitle.frame(minWidth: 94, idealWidth: 94)
-                status
-                fileModePicker
-                Group {
-                    saveButton
-                    entryControls
-                    cardControls
-                }
-                .paneHeaderButtons()
-            }
+            fullHeader(showsPlace: true)
+            fullHeader(showsPlace: false)
             HStack(spacing: 8) {
                 draggableTitle
-                status
+                status(showsPlace: false)
                 Menu {
                     historyMenuItems
                     fileModeMenuItem
@@ -883,6 +890,21 @@ private struct PaneHeader: View {
         }
     }
 
+    private func fullHeader(showsPlace: Bool) -> some View {
+        HStack(spacing: 8) {
+            history
+            draggableTitle.frame(minWidth: 94, idealWidth: 94)
+            status(showsPlace: showsPlace)
+            fileModePicker
+            Group {
+                saveButton
+                entryControls
+                cardControls
+            }
+            .paneHeaderButtons()
+        }
+    }
+
     private var draggableTitle: some View {
         let isProvisional = pane.map { model.area.layout.isProvisional($0) } ?? false
         return Group {
@@ -907,10 +929,22 @@ private struct PaneHeader: View {
         .onTapGesture(count: 2) { if let pane { model.commitProvisional(pane) } }
     }
 
-    @ViewBuilder private var status: some View {
+    /// `showsPlace` names a chat's place beside its icon.
+    @ViewBuilder private func status(showsPlace: Bool) -> some View {
         if let entry, let terminal = model.hostTerminal(entry.id) { HostTerminalStatus(terminal.remote) }
-        if let entry, let session = model.chats.session(entry.id), model.showsPaneHeaderItem(.chatUsage),
-           let account = model.usageAccount(session) {
+        if let entry, let session = model.chats.session(entry.id) {
+            ForEach(model.settings.paneHeaderControls(for: .chat), id: \.self) { item in
+                switch item {
+                case .chatLocation: IPadChatLocationButton(session: session, showsName: showsPlace)
+                case .chatUsage: usage(session)
+                default: EmptyView()
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func usage(_ session: ChatSession) -> some View {
+        if let account = model.usageAccount(session) {
             AgentUsageBadge(provider: session.provider, account: account, modelValue: model.chatModel(session).option.value,
                             refresh: { model.refreshHostUsage(for: session.provider, account: account, trigger: $0) },
                             showAllProviders: { model.showAgentSetting(SettingKey<String>.agentDefaultProvider.rawValue) })
@@ -1206,14 +1240,10 @@ private struct BlankPane: View {
     let pane: MainAreaLayout.PaneID?
     var isFocused: Bool = false
 
-    private func shortcutItem() -> ContextMenuItem {
-        .emptyPaneShortcuts(
-            available: IPadModel.emptyPaneShortcutChoices,
-            chosen: model.chosenEmptyPaneShortcuts,
-            columns: model.emptyPaneShortcutColumns,
-            onToggle: { model.toggleEmptyPaneShortcut($0) },
-            onSetColumns: { model.setEmptyPaneShortcutColumns($0) }
-        )
+    private func customizeItem() -> ContextMenuItem {
+        .button(HeaderCustomization.emptyPaneTitle + "…", systemImage: HeaderCustomization.symbolName) {
+            model.headerCustomization = .emptyPane
+        }
     }
 
     /// The ⋯ menu: the context menu without Restore, which has its own button beside it.
@@ -1229,13 +1259,9 @@ private struct BlankPane: View {
                 onRemove: { model.requestClose(pane, collapseSlot: true) }
             ) {
                 Divider()
-                EmptyPaneShortcutsMenu(
-                    available: IPadModel.emptyPaneShortcutChoices,
-                    chosen: model.chosenEmptyPaneShortcuts,
-                    columns: model.emptyPaneShortcutColumns,
-                    onToggle: { model.toggleEmptyPaneShortcut($0) },
-                    onSetColumns: { model.setEmptyPaneShortcutColumns($0) }
-                )
+                Button(HeaderCustomization.emptyPaneTitle + "…", systemImage: HeaderCustomization.symbolName) {
+                    model.headerCustomization = .emptyPane
+                }
             }
         } label: {
             Label("Layout Options", systemImage: "ellipsis")
@@ -1386,10 +1412,10 @@ private struct BlankPane: View {
                     onResetSplits: { model.perform(.resetSplitSizes) },
                     canRemove: canRemove,
                     onRemove: { model.requestClose(pane, collapseSlot: true) },
-                    shortcuts: shortcutItem()
+                    customize: customizeItem()
                 )
             } else {
-                shortcutItem()
+                customizeItem()
             }
         }
         .accessibilityElement(children: .contain)

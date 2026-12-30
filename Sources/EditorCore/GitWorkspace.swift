@@ -157,6 +157,11 @@ public struct GitWorkspace: Equatable, Sendable {
         }
     }
 
+    /// Whether the files here have a commit box: something to commit, a merge to finish, or a commit to amend.
+    public func offersCommit(_ options: CommitOptions) -> Bool {
+        !status.changes.isEmpty || operation == .merge || options.amend
+    }
+
     /// Total added and removed line counts across all files in a Changes section.
     public func totalLineStat(for group: String) -> GitLineStat? {
         let total = GitLineStat.total(of: diffs(group).compactMap { lineStat(for: $0) })
@@ -222,12 +227,10 @@ public struct CommitSuggestionContextKey: Equatable, Sendable {
     public let untrackedLineStats: [String: GitLineStat]
     public let scope: CommitScope
     public let operation: GitOperation?
-    public let remote: RemoteCommitSuggestionKey?
 
     public init(root: URL, oid: String, branch: String, changes: [GitChange],
                 stagedLineStats: [String: GitLineStat], unstagedLineStats: [String: GitLineStat],
-                untrackedLineStats: [String: GitLineStat], scope: CommitScope, operation: GitOperation?,
-                remote: RemoteCommitSuggestionKey? = nil) {
+                untrackedLineStats: [String: GitLineStat], scope: CommitScope, operation: GitOperation?) {
         self.root = root
         self.oid = oid
         self.branch = branch
@@ -237,6 +240,5 @@ public struct CommitSuggestionContextKey: Equatable, Sendable {
         self.untrackedLineStats = untrackedLineStats
         self.scope = scope
         self.operation = operation
-        self.remote = remote
     }
 }

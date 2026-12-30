@@ -197,6 +197,7 @@ extension WorkspaceWindowModel {
             commitMessage = ""
             clearAutoCommitMessage()
             commitOptions = .remembered
+            remoteChangesState.resetCommit()
             gitActionError = nil
         case .worktrees:
             if !worktreeCreationState.isCreating {

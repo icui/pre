@@ -203,7 +203,8 @@ public struct SettingDescriptor: Equatable, Hashable, Sendable, Identifiable {
     public var isMenuOnly: Bool { Self.menuOnlyKeys.contains(key) }
 
     private static let menuOnlyKeys: Set<String> = [
-        SettingKey<[String]>.emptyPaneShortcuts.rawValue,
+        SettingKey<[String]>.emptyPaneShortcutOrder.rawValue,
+        SettingKey<[String]>.emptyPaneHiddenShortcuts.rawValue,
         SettingKey<Int>.emptyPaneShortcutColumns.rawValue,
         SettingKey<[String]>.emptyPanePinnedFolders.rawValue,
         SettingKey<[String]>.titlebarOrder.rawValue,
@@ -242,7 +243,8 @@ public extension SmartEntry.Kind {
 
 public extension SettingKey where Value == [String] {
     static let sidebarGroupOrder = SettingKey<[String]>("sidebar.groupOrder")
-    static let emptyPaneShortcuts = SettingKey<[String]>("mainArea.emptyPaneShortcuts")
+    static let emptyPaneShortcutOrder = SettingKey<[String]>("mainArea.emptyPaneShortcutOrder")
+    static let emptyPaneHiddenShortcuts = SettingKey<[String]>("mainArea.emptyPaneHiddenShortcuts")
     static let emptyPanePinnedFolders = SettingKey<[String]>("mainArea.emptyPanePinnedFolders")
     static let titlebarOrder = SettingKey<[String]>("titlebar.order")
     static let titlebarHiddenItems = SettingKey<[String]>("titlebar.hiddenItems")
@@ -579,10 +581,14 @@ public struct SettingsRegistry: Equatable, Sendable {
             scope: .workspace),
 
         // MARK: Workspace
-        SettingDescriptor(key: SettingKey.emptyPaneShortcuts.rawValue, title: "Empty Pane Shortcuts",
-            description: "Buttons shown in an empty pane slot: \(EmptyPaneShortcut.allCases.map(\.rawValue).joined(separator: ", ")).",
+        SettingDescriptor(key: SettingKey.emptyPaneShortcutOrder.rawValue, title: "Empty Pane Shortcut Order",
+            description: "Empty pane shortcuts in order. Shortcuts left out take their default place. Change it in Customize Empty Pane.",
+            section: .workspace, valueType: .stringArray, defaultValue: .array([]),
+            scope: .global),
+        SettingDescriptor(key: SettingKey.emptyPaneHiddenShortcuts.rawValue, title: "Hidden Empty Pane Shortcuts",
+            description: "Empty pane shortcuts to hide: \(EmptyPaneShortcut.allCases.map(\.rawValue).joined(separator: ", ")). Change them in Customize Empty Pane.",
             section: .workspace, valueType: .stringArray,
-            defaultValue: .array(EmptyPaneShortcut.defaults.map { .string($0.rawValue) }),
+            defaultValue: .array(EmptyPaneShortcut.defaultHidden.map { .string($0.rawValue) }),
             scope: .global),
         SettingDescriptor(key: SettingKey.emptyPaneShortcutColumns.rawValue, title: "Shortcut Columns",
             description: "Maximum number of icon tile columns shown in an empty pane (\(EmptyPaneShortcut.columnRange.lowerBound)–\(EmptyPaneShortcut.columnRange.upperBound)).",

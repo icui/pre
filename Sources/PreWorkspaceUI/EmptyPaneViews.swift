@@ -20,71 +20,7 @@ extension EmptyPaneShortcut {
     }
 }
 
-/// The Shortcuts submenu of an empty pane: which tiles it shows, and in how many columns.
-public struct EmptyPaneShortcutsMenu: View {
-    let available: [EmptyPaneShortcut]
-    let chosen: [EmptyPaneShortcut]
-    let columns: Int
-    let onToggle: (EmptyPaneShortcut) -> Void
-    let onSetColumns: (Int) -> Void
-
-    public init(
-        available: [EmptyPaneShortcut] = EmptyPaneShortcut.allCases,
-        chosen: [EmptyPaneShortcut],
-        columns: Int,
-        onToggle: @escaping (EmptyPaneShortcut) -> Void,
-        onSetColumns: @escaping (Int) -> Void
-    ) {
-        self.available = available
-        self.chosen = chosen
-        self.columns = columns
-        self.onToggle = onToggle
-        self.onSetColumns = onSetColumns
-    }
-
-    public var body: some View {
-        Menu("Shortcuts") {
-            ForEach(available, id: \.self) { shortcut in
-                Toggle(shortcut.title, isOn: Binding(
-                    get: { chosen.contains(shortcut) },
-                    set: { _ in onToggle(shortcut) }
-                ))
-            }
-            Divider()
-            Menu("Columns") {
-                ForEach(Array(EmptyPaneShortcut.columnRange), id: \.self) { count in
-                    Toggle("\(count) Columns", isOn: Binding(
-                        get: { columns == count },
-                        set: { isOn in if isOn { onSetColumns(count) } }
-                    ))
-                }
-            }
-        }
-    }
-}
-
 extension ContextMenuItem {
-    /// `EmptyPaneShortcutsMenu` for the iPad's in-place context menu.
-    public static func emptyPaneShortcuts(
-        available: [EmptyPaneShortcut],
-        chosen: [EmptyPaneShortcut],
-        columns: Int,
-        onToggle: @escaping @MainActor (EmptyPaneShortcut) -> Void,
-        onSetColumns: @escaping @MainActor (Int) -> Void
-    ) -> ContextMenuItem {
-        .submenu("Shortcuts") {
-            available.map { shortcut in
-                .toggle(title: shortcut.title, isOn: chosen.contains(shortcut)) { onToggle(shortcut) }
-            }
-            ContextMenuItem.divider
-            ContextMenuItem.submenu("Columns") {
-                EmptyPaneShortcut.columnRange.map { count in
-                    .toggle(title: "\(count) Columns", isOn: columns == count) { onSetColumns(count) }
-                }
-            }
-        }
-    }
-
     public static func emptyPanePin(isPinned: Bool, toggle: @escaping @MainActor () -> Void) -> ContextMenuItem {
         .button(ContextMenuLabels.emptyPanePinTitle(isPinned: isPinned),
                 systemImage: ContextMenuLabels.sidebarPinSymbol(isPersistent: isPinned), action: toggle)
@@ -245,7 +181,7 @@ private struct EmptyPaneActiveRow: View {
 }
 
 /// A floating empty pane has no split or restoration controls. The chosen entry takes its place.
-public struct PopupLauncher<MenuContent: View>: View {
+public struct PopupLauncher: View {
     @Environment(\.iconPack) private var iconPack
     private let shortcuts: [EmptyPaneShortcut]
     private let folders: [SmartEntry]
@@ -255,11 +191,11 @@ public struct PopupLauncher<MenuContent: View>: View {
     private let open: (SmartEntry) -> Void
     private let unpin: (URL) -> Void
     private let close: () -> Void
-    private let menu: MenuContent
+    private let customize: () -> Void
 
     public init(shortcuts: [EmptyPaneShortcut], folders: [SmartEntry], active: [SmartEntry], columns: Int,
                 run: @escaping (EmptyPaneShortcut) -> Void, open: @escaping (SmartEntry) -> Void,
-                unpin: @escaping (URL) -> Void, close: @escaping () -> Void, @ViewBuilder menu: () -> MenuContent) {
+                unpin: @escaping (URL) -> Void, customize: @escaping () -> Void, close: @escaping () -> Void) {
         self.shortcuts = shortcuts
         self.folders = folders
         self.active = active
@@ -268,7 +204,7 @@ public struct PopupLauncher<MenuContent: View>: View {
         self.open = open
         self.unpin = unpin
         self.close = close
-        self.menu = menu()
+        self.customize = customize
     }
 
     public var body: some View {
@@ -278,8 +214,8 @@ public struct PopupLauncher<MenuContent: View>: View {
                     .labelStyle(.titleAndIcon)
                     .font(.headline)
                 Spacer()
-                Menu("Customize", systemImage: "ellipsis") { menu }
-                    .menuStyle(.button)
+                PaneHeaderButton(HeaderCustomization.emptyPaneTitle + "…", systemImage: HeaderCustomization.symbolName,
+                                 action: customize)
                 PaneHeaderButton("Close", systemImage: "xmark", action: close)
             }
             .paneHeaderButtons()
@@ -308,7 +244,7 @@ public struct PopupLauncher<MenuContent: View>: View {
                                 }
                             }
                         } else if active.isEmpty {
-                            Menu("Choose Shortcuts") { menu }
+                            Button("Choose Shortcuts…", action: customize)
                         }
                         if !active.isEmpty {
                             EmptyPaneActiveSection(entries: active, onSelect: open)

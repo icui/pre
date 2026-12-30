@@ -1,0 +1,18 @@
+{
+  "archived" : false,
+  "blockerNote" : "",
+  "blockerStepIDs" : [
+    "66"
+  ],
+  "completionCheck" : "From Mac and iPad, a host edit including a binary file and more than 500 files commits on the host, appears on the checked-out branch, and the next sync doesn't pause. A host hook runs. With signing on for Mac, the local commit verifies and the host moves to it. After a dropped connection the commit returns on reconnect. A device commit made meanwhile is never overwritten, and undoing the host commit keeps its files. Targeted tests cover the expected HEAD and pause rules. A hook that stages an excluded file stops the return before transfer. The person sees the file named and can recover without losing edits.",
+  "id" : "63",
+  "instruction" : "Replace commitAll for a device with no uncommitted changes. Keep the same Commit button.\n\n1. Sync, then check that both sides are on the same commit and the host files match the revision the person reviewed.\n2. Before committing, name secret-looking files and private keys and leave them out unless approved. If the device has active hooks and the host doesn't, say Hooks aren't set up on this host.\n3. Commit on the host with step 66's operation and the chosen Sign Off and Skip Hooks options. Record the new HEAD as Pre's own, so sync waits for the device instead of reporting HEAD moved. HEAD stays detached and a private ref holds the commit.\n4. Before transfer, including on reconnect, compare the paths changed by the host commit against its parent with the approved file list. If a hook included an excluded or unrelated file, stop and name the unexpected files. Leave the device branch untouched and offer to undo the latest host commit while keeping edits for review and retry. Download the commit with the worktree export and receive code.\n5. If signing is on, re-sign it on the device with the same tree, parent, message and author. If signing fails, leave the branch alone and allow a retry.\n6. Check the branch, HEAD and clean state again, and that no ignored local file would be overwritten. Then fast-forward and record the files as agreed. The next sync moves the host to the device's HEAD.\n\nIf the connection drops, finish the return after reconnecting. If the device got another commit first and the host commit is still the latest there, offer to undo the host commit while keeping its files, sync, and commit again.\n\nRemove commitAll and the code only it used. Keep Retrieve Changes and Apply Locally. Do it on Mac and iPad and update docs/help/05-git.md and docs/help/10-execution-hosts.md.",
+  "notes" : "Hooks run on the host, so this also works from iPad in repositories with hooks, which embedded Git otherwise refuses to commit in.",
+  "order" : 89.5,
+  "priority" : "normal",
+  "schemaVersion" : 1,
+  "status" : "started",
+  "title" : "[Deep] Commit synced folder changes on the host and fast-forward the device",
+  "updatedAt" : "2026-12-30T05:29:10.172Z",
+  "updatedBy" : "human"
+}

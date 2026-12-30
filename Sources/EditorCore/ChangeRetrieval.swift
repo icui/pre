@@ -44,8 +44,6 @@ public struct ChangeRetrieval: Sendable {
     private let root: URL
     private let ledger: URL
     private let position: Int
-    /// Files that may hold secrets, which the person chose to copy anyway.
-    private let approved: Set<String>
     private var receipts: [String: Receipt]
 
     private static func load(_ url: URL) throws -> [String: Receipt] {
@@ -59,12 +57,8 @@ public struct ChangeRetrieval: Sendable {
         var executable: Bool { permissions & 0o100 != 0 }
     }
 
-    private static func isAllowed(_ path: String, _ approved: Set<String>) -> Bool {
-        WorktreeChanges.isSafe(path) && (approved.contains(path) || !WorktreeChanges.looksSecret(path))
-    }
-
-    private static func read(_ path: String, root: URL, approved: Set<String>) throws -> LocalFile? {
-        guard isAllowed(path, approved) else { throw GitSnapshot.Failure.refused("Unsafe path.") }
+    private static func read(_ path: String, root: URL) throws -> LocalFile? {
+        guard WorktreeChanges.isSafe(path) else { throw GitSnapshot.Failure.refused("Unsafe path.") }
         var url = root
         let components = path.components(separatedBy: "/")
         for (i, name) in components.enumerated() {
@@ -91,7 +85,7 @@ public struct ChangeRetrieval: Sendable {
         let receipts = (try? load(ledger(key, list.baseline, in: storage))) ?? [:]
         return list.entries.filter { entry in
             if let receipt = receipts[entry.path], hostVersion(receipt.version) == entry.after { return false }
-            guard let local = try? read(entry.path, root: root, approved: [entry.path]) else {
+            guard let local = try? read(entry.path, root: root) else {
                 // Missing here, or something `read` refuses, which stays listed.
                 return !entry.after.hasPrefix("000000") || WorktreeFiles.exists(root.appendingPathComponent(entry.path).path)
             }
@@ -120,24 +114,20 @@ public struct ChangeRetrieval: Sendable {
     }
 
     /// The file here as `HostFile.version` names it. Throws unless the host could send it back:
-    /// a text file up to 1 MB that doesn't look secret.
+    /// a text file up to 1 MB at a safe path.
     public static func movableVersion(_ path: String, root: URL) throws -> String {
-        let local = try read(path, root: root, approved: [])
-        if let local, GitBaselines.holdsPrivateKey(String(decoding: local.data, as: UTF8.self)) {
-            throw GitSnapshot.Failure.refused("\(path) contains a private key.")
-        }
+        let local = try read(path, root: root)
         return hostVersion(local?.data, executable: local?.executable ?? false)
     }
 
     /// `isPartial`: `result` holds only some of the changed files, so a missing one says nothing.
     /// With `offersTheirs`, a file that can't be merged may be applied as it is there, with a caution.
     public init(result: WorktreeChanges, root: URL, drafts: [String: Data], key: String, position: Int, offersTheirs: Bool = false,
-                approved: Set<String> = [], isPartial: Bool = false,
+                isPartial: Bool = false,
                 storage: URL = HostProjectIDs.defaultURL().deletingLastPathComponent().appendingPathComponent("Retrieval")) throws {
         self.result = result
         self.root = root
         self.position = position
-        self.approved = approved
         ledger = Self.ledger(key, result.baseline, in: storage)
         receipts = try Self.load(ledger)
         var files = result.files
@@ -149,7 +139,7 @@ public struct ChangeRetrieval: Sendable {
             }
         }
         for path in files.keys.sorted() {
-            guard let file = files[path], Self.isAllowed(path, approved) else { continue }
+            guard let file = files[path], WorktreeChanges.isSafe(path) else { continue }
             let prior = receipts[path]
             if let prior, prior.position > position || prior.revision == result.revision { continue }
             let base = prior == nil ? file.before : prior?.version.after
@@ -157,7 +147,7 @@ public struct ChangeRetrieval: Sendable {
             guard base != file.after || baseExecutable != file.afterExecutable else { continue }
             var blocked: String?, conflict: String?
             var local: LocalFile?
-            do { local = try Self.read(path, root: root, approved: approved) }
+            do { local = try Self.read(path, root: root) }
             catch { blocked = error.localizedDescription }
             var current = local?.data
             let localExecutable = local?.executable ?? false
@@ -204,7 +194,7 @@ public struct ChangeRetrieval: Sendable {
         guard latest == result, try Self.load(ledger) == receipts,
               Set(choices.map { $0.id.lowercased() }).count == selected.count else { throw stale }
         func check(_ item: Item) throws {
-            let local = try Self.read(item.id, root: root, approved: approved)
+            let local = try Self.read(item.id, root: root)
             guard item.warning == nil, drafts[item.id] == nil, local?.data == item.current,
                   local?.permissions == item.permissions else { throw stale }
         }

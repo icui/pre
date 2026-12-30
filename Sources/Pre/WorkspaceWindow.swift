@@ -71,6 +71,8 @@ final class WorkspaceWindowModel: ObservableObject {
     @Published var remoteAction: String?
     var gitRevision = 0
     var gitRefresh: Task<Void, Never>?
+    /// Something changed since the running refresh began reading.
+    var gitRefreshPending = false
     /// GitHub state for the selected remote: gh access and the current branch's pull request.
     @Published var gitHub = GitHubState()
     var gitHubRefresh: Task<Void, Never>?
@@ -190,9 +192,9 @@ final class WorkspaceWindowModel: ObservableObject {
     /// While remote changes are retrieved and committed, whatever moves the branch is disabled and refused.
     @Published private(set) var isCommittingRemoteChanges = false
     /// Keeps this workspace's synced folders on hosts up to date.
-    let hostSync = HostSync(hosts: ExecutionHostsModel.shared, git: .system, folder: AppSupport.folder())
+    let hostSync = HostSync(hosts: ExecutionHostsModel.shared, git: .system { await AppEnvironmentStore.shared.environment() }, folder: AppSupport.folder())
     @Published var terminalOptions: TerminalOptionsModel?
-    /// The open Customize Toolbar or Customize Header sheet.
+    /// The open Customize sheet.
     @Published var headerCustomization: HeaderCustomization?
     var directWorktrees: [URL: Worktree] = [:]
     var taskControllers: [SmartEntry.ID: TerminalController] = [:]
@@ -316,6 +318,8 @@ final class WorkspaceWindowModel: ObservableObject {
         $chats.map(PlanStepChat.linked).removeDuplicates().sink { [plan] in plan.stepChats = $0 }.store(in: &subscriptions)
         hostSync.worktreesGone = { [weak self] in self?.leaveWorktrees($1, on: $0) }
         hostSync.commitsReturned = { [weak self] in if $0 == self?.git?.root { self?.refreshGit() } }
+        hostSync.checkoutMoved = { [weak self] in if $0 == self?.git?.root { self?.refreshGit(immediate: true) } }
+        hostSync.hostCommitTaken = { [weak self] in if $0 == self?.git?.root { self?.noteHostCommit($2, on: $1) } }
         hostSync.openChat = { [weak self] in self?.newChat(prompt: $1, attachments: [], place: $0) }
         hostSync.followWorktrees(for: $git).store(in: &subscriptions)
         hostSync.remoteChangeCount(for: $git).assign(to: &$remoteChangeCount)
@@ -1760,9 +1764,9 @@ final class WorkspaceWindowModel: ObservableObject {
         open(entry, asPopup: false, provisional: false)
     }
 
-    /// The empty pane's quick-create buttons chosen in Settings, minus those this window can't run.
+    /// The empty pane's shortcut tiles chosen in Customize Empty Pane, minus those this window can't run.
     var emptyPaneShortcuts: [EmptyPaneShortcut] {
-        EmptyPaneShortcut.resolved(settings.stringArray(for: .emptyPaneShortcuts)).filter(canRunEmptyPaneShortcut)
+        settings.emptyPaneShortcuts.filter(canRunEmptyPaneShortcut)
     }
 
     func canRunEmptyPaneShortcut(_ shortcut: EmptyPaneShortcut) -> Bool {
@@ -1774,21 +1778,9 @@ final class WorkspaceWindowModel: ObservableObject {
         }
     }
 
-    /// Turns an empty pane shortcut on or off in the global settings.
-    func toggleEmptyPaneShortcut(_ shortcut: EmptyPaneShortcut) {
-        let current = EmptyPaneShortcut.resolved(settings.stringArray(for: .emptyPaneShortcuts))
-        let updated = EmptyPaneShortcut.toggled(shortcut, in: current)
-        SettingsManager.shared.setGlobal(.array(updated.map(SettingValue.string)), forKey: SettingKey.emptyPaneShortcuts.rawValue)
-    }
-
     /// Maximum number of icon tile columns shown in an empty pane.
     var emptyPaneShortcutColumns: Int {
         EmptyPaneShortcut.clampedColumns(settings.int(for: .emptyPaneShortcutColumns))
-    }
-
-    func setEmptyPaneShortcutColumns(_ columns: Int) {
-        let clamped = EmptyPaneShortcut.clampedColumns(columns)
-        SettingsManager.shared.setGlobal(.int(clamped), forKey: SettingKey.emptyPaneShortcutColumns.rawValue)
     }
 
     /// Workspace folders pinned as shortcut tiles in an empty pane.
@@ -2166,7 +2158,7 @@ final class WorkspaceWindowModel: ObservableObject {
         try? PreFolder.applyGitSetting(main: main, keepOutOfGit: keepsDotPreOutOfGit)
         window?.representedURL = main
         restoreWorkspaceSize()
-        refreshGit()
+        refreshGit(immediate: true)
         restoreHostTerminals(main: main)
         restoreRemoteTasks(main: main)
         restoreArea(main: main)

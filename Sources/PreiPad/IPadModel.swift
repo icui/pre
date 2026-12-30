@@ -151,6 +151,8 @@ final class IPadModel: ObservableObject {
             hostSync = hosts.map { HostSync(hosts: $0, git: .embedded(signature: Self.commitSignature), folder: .applicationSupportDirectory) }
             hostSync?.worktreesGone = { [weak self] in self?.leaveWorktrees($1, on: $0) }
             hostSync?.commitsReturned = { [weak self] in if $0 == self?.git?.root { self?.refreshGit() } }
+            hostSync?.checkoutMoved = { [weak self] in if $0 == self?.git?.root { self?.refreshContents() } }
+            hostSync?.hostCommitTaken = { [weak self] in if $0 == self?.git?.root { self?.noteHostCommit($2, on: $1) } }
             hostSync?.openChat = { [weak self] in self?.newChat(in: $0, prompt: $1) }
             worktreeSubscription = hostSync?.followWorktrees(for: $git)
             countSubscription = hostSync?.remoteChangeCount(for: $git).sink { [weak self] in
@@ -165,7 +167,7 @@ final class IPadModel: ObservableObject {
     /// Keeps projects' synced folders on hosts up to date.
     private(set) var hostSync: HostSync?
     @Published private(set) var remoteChangeCount = 0
-    /// While remote changes are retrieved and committed, whatever moves the branch is disabled and refused.
+    /// While remote changes are committed on their host and brought here, whatever moves the branch is disabled and refused.
     @Published private(set) var isCommittingRemoteChanges = false
     private var countSubscription: AnyCancellable?
     private var worktreeSubscription: AnyCancellable?
@@ -213,7 +215,7 @@ final class IPadModel: ObservableObject {
     // MARK: Host terminals (implemented in IPadTerminals.swift)
     @Published var terminals = TerminalSessions()
     @Published var terminalOptions: TerminalOptionsModel?
-    /// The open Customize Toolbar or Customize Header sheet.
+    /// The open Customize sheet.
     @Published var headerCustomization: HeaderCustomization?
     @Published var terminalAlert: IPadTerminalAlert?
     /// Made when first shown.
@@ -237,11 +239,11 @@ final class IPadModel: ObservableObject {
     }
 
     /// New Worktree under Run On: runs go there from now on.
-    func newHostWorktree(on host: ExecutionHostProfile) {
+    func newHostWorktree(on host: ExecutionHostProfile, asksForName: Bool) {
         guard let project = selectedProject, let root = workspace?.root, let hostSync else { return }
         let hasUnsavedEdits = !unsavedDrafts(in: git?.root ?? root).isEmpty
         Task {
-            await hostSync.newWorktree(for: root, on: host, hasUnsavedEdits: hasUnsavedEdits) {
+            await hostSync.newWorktree(for: root, on: host, asksForName: asksForName, hasUnsavedEdits: hasUnsavedEdits) {
                 // Another project may have been opened meanwhile; its choice stays.
                 if selectedProject == project { chooseRunHost(host.id, worktree: $0) }
             }
@@ -406,19 +408,12 @@ final class IPadModel: ObservableObject {
 
     // MARK: Empty pane shortcuts
 
-    /// Shortcuts the iPad can offer; it has no Worktrees view, and Home is only for empty windows.
-    static let emptyPaneShortcutChoices = EmptyPaneShortcut.allCases.filter { $0 != .worktrees && $0 != .home }
-
     /// The project's pinned folders from its `.pre/settings.json`, shared with the Mac.
     @Published private var emptyPanePins: [String] = []
 
-    var chosenEmptyPaneShortcuts: [EmptyPaneShortcut] {
-        EmptyPaneShortcut.resolved(settings.stringArray(for: .emptyPaneShortcuts))
-    }
-
     /// The chosen shortcuts, minus those this project can't run.
     var emptyPaneShortcuts: [EmptyPaneShortcut] {
-        chosenEmptyPaneShortcuts.filter { shortcut in
+        settings.emptyPaneShortcuts.filter { shortcut in
             switch shortcut {
             case .changes: workspace != nil && (git != nil || gitRepositoryError != nil)
             case .history: workspace != nil
@@ -428,19 +423,10 @@ final class IPadModel: ObservableObject {
         }
     }
 
-    func toggleEmptyPaneShortcut(_ shortcut: EmptyPaneShortcut) {
-        set(SettingKey<[String]>.emptyPaneShortcuts.rawValue,
-            to: .array(EmptyPaneShortcut.toggled(shortcut, in: chosenEmptyPaneShortcuts).map(SettingValue.string)))
-    }
-
     func showsPaneHeaderItem(_ item: PaneHeaderItem) -> Bool { settings.shows(item) }
 
     var emptyPaneShortcutColumns: Int {
         EmptyPaneShortcut.clampedColumns(settings.int(for: .emptyPaneShortcutColumns))
-    }
-
-    func setEmptyPaneShortcutColumns(_ columns: Int) {
-        set(SettingKey<Int>.emptyPaneShortcutColumns.rawValue, to: .int(EmptyPaneShortcut.clampedColumns(columns)))
     }
 
     func runEmptyPaneShortcut(_ shortcut: EmptyPaneShortcut, pane: MainAreaLayout.PaneID?) {

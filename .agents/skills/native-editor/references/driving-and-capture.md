@@ -80,3 +80,5 @@ Device Hub’s accessibility tree lists the simulated iPad’s toolbar, menus, s
 On iPad, touch and hold on a SwiftUI `Menu` opens the same menu as a tap, even with `compactContextMenu` attached, so put hold-only actions in that menu. A menu that opens upward reverses its items unless it has `.menuOrder(.fixed)`.
 
 In a grouped SwiftUI Form on iPad, apply `.environment(\.editMode, .constant(.active))` to the Form itself for native `ForEach.onMove` handles. Applying it only to the rows left the handles missing in the iPadOS 27.3 simulator.
+
+For an iPad probe launched with `xcrun simctl launch --stdout=/tmp/probe.log`, read the output under the simulator’s data root at `"$(xcrun simctl getenv booted HOME)/tmp/probe.log"`. The absolute path is relative to the simulated device.

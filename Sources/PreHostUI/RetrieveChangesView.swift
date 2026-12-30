@@ -23,14 +23,14 @@ public final class HostWorktreeSource {
 
     public var place: String { host.name }
 
-    private func connected<T>(_ body: (HostConnection) async throws -> T) async throws -> T {
+    func connected<T>(_ body: (HostConnection) async throws -> T) async throws -> T {
         let connection = try await backend.open(host, workspace: project()) { _ in }
         defer { connection.close() }
         return try await body(connection)
     }
 
-    public func changes(_ id: String, run: ProcessRunID?, approved: Set<String> = []) async throws -> WorktreeChanges {
-        try await connected { try await review(id, run: run, approved: approved, over: $0) }
+    public func changes(_ id: String, run: ProcessRunID?) async throws -> WorktreeChanges {
+        try await connected { try await review(id, run: run, over: $0) }
     }
 
     func readFile(_ path: String, in worktree: String? = nil) async throws -> (data: Data, isTruncated: Bool) {
@@ -64,10 +64,10 @@ public final class HostWorktreeSource {
 
     /// The contents of `paths` as `list` described them. When `maxBytes` is set, stops collecting
     /// batches once total content bytes reach the budget and trims retained files to fit.
-    func contents(of paths: Set<String>, in list: HostChangeList, folder id: String, approved: Set<String>,
+    func contents(of paths: Set<String>, in list: HostChangeList, folder id: String,
                   maxBytes: Int? = nil) async throws -> WorktreeChanges {
         let result = try await connected {
-            try await review(id, run: nil, approved: approved, paths: paths, start: .init(startOf: list.revision),
+            try await review(id, run: nil, paths: paths, start: .init(startOf: list.revision),
                              maxBytes: maxBytes, over: $0)
         }
         guard result.baseline == list.baseline else { throw Self.moved }
@@ -77,11 +77,11 @@ public final class HostWorktreeSource {
     private static let moved = GitSnapshot.Failure.refused("Files changed. Retrieve again.")
 
     /// Versions from before the change come from the repository here. The host sends the ones it lacks.
-    private func review(_ id: String, run: ProcessRunID?, approved: Set<String>, paths: Set<String>? = nil,
+    private func review(_ id: String, run: ProcessRunID?, paths: Set<String>? = nil,
                         start: WorktreeChanges.Cursor? = nil, maxBytes: Int? = nil,
                         over connection: HostConnection) async throws -> WorktreeChanges {
         var all = try await collect(over: connection, maxBytes: maxBytes) {
-            .reviewWorktree(worktree: id, run: run, after: $0 ?? start, approved: approved, paths: paths, omitsBefore: self.localBlobs != nil)
+            .reviewWorktree(worktree: id, run: run, after: $0 ?? start, paths: paths, omitsBefore: self.localBlobs != nil)
         }
         let wanted = Set(all.files.values.compactMap(\.beforeHash))
         guard let localBlobs, !wanted.isEmpty else {
@@ -97,7 +97,7 @@ public final class HostWorktreeSource {
         if !missing.isEmpty {
             let again = WorktreeChanges.Cursor(startOf: try CommitID(all.revision))
             let sent = try await collect(over: connection, maxBytes: maxBytes) {
-                .reviewWorktree(worktree: id, run: run, after: $0 ?? again, approved: approved, paths: missing)
+                .reviewWorktree(worktree: id, run: run, after: $0 ?? again, paths: missing)
             }
             guard sent.baseline == all.baseline, sent.revision == all.revision else { throw Self.moved }
             if maxBytes == nil {
@@ -186,8 +186,6 @@ extension WorktreeChanges.Omission.Reason {
     var label: String {
         switch self {
         case .path: "Private or unsupported path"
-        case .secretName: "May hold secrets"
-        case .privateKey: "Contains a private key"
         case .link: "Link or submodule"
         case .lfs: "Git LFS pointer"
         case .binary: "Not UTF-8 text"
@@ -207,23 +205,15 @@ struct RetrieveSheet: View {
     let hasKnownChanges: Bool
     /// Goes on to choose host versions to discard, after this closes. Nil when that's where this came from.
     let replace: (() -> Void)?
-    let onApply: ([String: String], Set<String>, Bool) -> Void
+    let onApply: ([String: String], Bool) -> Void
     @Environment(\.dismiss) private var dismiss
     @StateObject private var state = Selection()
     private final class Selection: ObservableObject {
-        @Published var request = Request()
+        @Published var run: ProcessRunID?
         @Published var review: ChangeRetrieval?
         @Published var selected = Set<String>()
         @Published var problem: String?
         @Published var applying = false
-        /// What `review` last showed.
-        var shown: Request?
-    }
-
-    private struct Request: Hashable {
-        var run: ProcessRunID?
-        /// Files that may hold secrets, chosen with Copy Anyway.
-        var approved = Set<String>()
     }
 
     private var previewsChanges: Bool {
@@ -235,7 +225,7 @@ struct RetrieveSheet: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Retrieve Changes").font(.title2.bold())
             Text("Synced copy · \(source.place) → \(root.lastPathComponent)")
-            Picker("Result", selection: Binding(get: { state.request.run }, set: { state.request = Request(run: $0) })) {
+            Picker("Result", selection: $state.run) {
                 Text("Current files").tag(ProcessRunID?.none)
                 ForEach(worktree.uses.filter { worktree.savedResults.contains($0.run) }.reversed(), id: \.run) { use in
                     Text("\(use.label) · \(use.started.formatted())").tag(Optional(use.run))
@@ -273,24 +263,15 @@ struct RetrieveSheet: View {
                     if !review.result.omitted.isEmpty {
                         Section {
                             ForEach(review.result.omitted, id: \.path) { file in
-                                HStack {
-                                    VStack(alignment: .leading) {
-                                        Text(verbatim: file.path).textSelection(.enabled)
-                                        Text(file.reason.label).font(.caption).foregroundStyle(.secondary)
-                                    }
-                                    if file.reason.canCopyAnyway {
-                                        Spacer()
-                                        Button("Copy Anyway") { state.request.approved.insert(file.path) }
-                                            .buttonStyle(.bordered)
-                                            .help("Show this file above, selected to copy with Apply Selected")
-                                            .accessibilityLabel("Copy \(file.path) anyway")
-                                    }
+                                VStack(alignment: .leading) {
+                                    Text(verbatim: file.path).textSelection(.enabled)
+                                    Text(file.reason.label).font(.caption).foregroundStyle(.secondary)
                                 }
                             }
                         } header: {
                             Text("Omitted files (\(review.result.skipped))")
                         } footer: {
-                            if state.request.run == nil, review.result.omitted.contains(where: { $0.reason == .overLimit }) {
+                            if state.run == nil, review.result.omitted.contains(where: { $0.reason == .overLimit }) {
                                 Text("For files over the retrieval limit, apply the changes above, sync, then retrieve again.")
                             }
                         }
@@ -303,7 +284,7 @@ struct RetrieveSheet: View {
             Spacer()
             HStack {
                 Button("Cancel") { dismiss() }
-                if let replace, state.request.run == nil, hasKnownChanges || previewsChanges {
+                if let replace, state.run == nil, hasKnownChanges || previewsChanges {
                     Button("Replace with Local…") {
                         replace()
                         dismiss()
@@ -313,14 +294,14 @@ struct RetrieveSheet: View {
                 Button("Apply Selected (\(state.selected.count))") {
                     guard let review = state.review else { return }
                     state.applying = true
-                    let isCurrent = state.request.run == nil
+                    let isCurrent = state.run == nil
                     Task {
                         defer { state.applying = false }
                         do {
-                            let latest = try await source.changes(worktree.id, run: state.request.run, approved: state.request.approved)
+                            let latest = try await source.changes(worktree.id, run: state.run)
                             // A failure partway can leave some files written.
                             var applied: [String: String] = [:]
-                            defer { onApply(applied, state.request.approved, isCurrent) }
+                            defer { onApply(applied, isCurrent) }
                             try review.apply(state.selected, latest: latest, drafts: drafts()) { applied[$0] = $1 }
                             dismiss()
                         } catch { state.problem = error.localizedDescription }
@@ -337,26 +318,19 @@ struct RetrieveSheet: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(PaneColors.canvasBackground)
         #endif
-        .task(id: state.request) {
-            let request = state.request
-            // Copy Anyway keeps what was selected; another result starts over.
-            let previous = state.shown?.run == request.run ? state.shown : nil
-            let kept = previous == nil ? [] : state.selected
+        .task(id: state.run) {
+            let run = state.run
             state.review = nil
             state.problem = nil
+            state.selected = []
             do {
                 let project = try HostProjectIDs.identity(for: root)
-                let result = try await source.changes(worktree.id, run: request.run, approved: request.approved)
+                let result = try await source.changes(worktree.id, run: run)
                 try Task.checkCancellation()
-                let position = worktree.uses.firstIndex { $0.run == request.run } ?? worktree.uses.count
+                let position = worktree.uses.firstIndex { $0.run == run } ?? worktree.uses.count
                 let review = try ChangeRetrieval(result: result, root: root, drafts: drafts(),
                                                  key: "\(project.value)/\(worktree.id)", position: position,
-                                                 offersTheirs: true, approved: request.approved)
-                let added = request.approved.subtracting(previous?.approved ?? [])
-                state.selected = Set(review.items.filter {
-                    $0.warning == nil && $0.caution == nil && (kept.contains($0.id) || added.contains($0.id))
-                }.map(\.id))
-                state.shown = request
+                                                 offersTheirs: true)
                 state.review = review
             } catch {
                 if !Task.isCancelled { state.problem = error.localizedDescription }

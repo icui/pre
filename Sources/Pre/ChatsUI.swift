@@ -1394,6 +1394,7 @@ struct ChatView: View {
     @StateObject private var transcriptScroll = TranscriptScrollState()
     /// Adding or removing hosts changes the message field's prompt.
     @ObservedObject private var hosts = ExecutionHostsModel.shared
+    @ObservedObject private var destinations = RunDestinations.shared
     @ObservedObject private var hostSkills = HostSkillStore.shared
     @FocusState private var composerFocused: Bool
     @StateObject private var modelAnchor = ModelAnchorState()
@@ -1937,7 +1938,7 @@ struct ChatView: View {
                 addContextButton
                 let willSteer = session.map(window.willSteerChat) == true
                 let hostName = session.flatMap(window.chatPromptHost)
-                TextField(ChatComposerPrompt.text(isRunning: session?.isRunning == true, willSteer: willSteer, hostName: hostName),
+                TextField(ChatComposerPrompt.text(isRunning: session?.isRunning == true, willSteer: willSteer),
                           text: $composer.text, axis: .vertical)
                     .textFieldStyle(.plain)
                     .lineLimit(1...8)
@@ -2122,11 +2123,15 @@ private struct RunReviewCard: View {
         return nil
     }
 
+    /// A reply is running there, so its files can't be reverted yet.
+    private var isHostBusy: Bool { hostName != nil && window.chats.session(chatID)?.isRunning == true }
+
     /// The worktree on it, with its own section in Changes.
     private var worktree: ChosenWorktree? { window.chats.session(chatID)?.place?.worktree }
 
     private final class CardState: ObservableObject {
         @Published var revert: RunRevertRequest?
+        @Published var hostRevert: HostRevertRequest?
         @Published var showCommitPopover = false
         @Published var isAgentReviewExpanded = true
         @Published var explicitReviewSelection: AgentModelStore.ReviewModelChoice?
@@ -2181,9 +2186,11 @@ private struct RunReviewCard: View {
                 window.applyRevert(request.plans, choices: choices, reviewID: review.id, chatID: chatID)
             }
         }
+        .sheet(item: $state.hostRevert) { HostRevertSheet(request: $0, chatID: chatID, model: window) }
     }
 
     private func startRevert(_ paths: Set<String>) {
+        guard hostName == nil else { return state.hostRevert = HostRevertRequest(review, paths: paths) }
         state.revert = RunRevertRequest(plans: window.planRevert(review, paths: paths), changes: review.changes)
     }
 
@@ -2215,13 +2222,15 @@ private struct RunReviewCard: View {
                         }
                         .fixedSize()
                     }
-                } else if !open.isEmpty {
+                }
+                if !open.isEmpty {
                     Button("Revert Run…") {
                         startRevert(Set(open.map(\.path)))
                     }
                     .controlSize(.small)
                     .fixedSize()
-                    .help("Restore the files this run changed to their versions from before it")
+                    .disabled(isHostBusy)
+                    .help("Restore the files this run changed\(hostName.map { " on \($0)" } ?? "") to their versions from before it")
                 }
                 if !review.isReviewed {
                     Button("Mark as Reviewed") {
@@ -2498,11 +2507,9 @@ private struct RunReviewCard: View {
                 Divider()
                 Button("Open File") { window.openRunChange(change.path, line: change.hunks.first?.focusLine ?? 1, chatID: chatID) }
             }
-            if hostName == nil {
-                Divider()
-                Button("Revert File…") { startRevert([change.path]) }
-                    .disabled(review.revertedPaths.contains(change.path))
-            }
+            Divider()
+            Button("Revert File…") { startRevert([change.path]) }
+                .disabled(review.revertedPaths.contains(change.path) || isHostBusy)
         }
         .accessibilityLabel("\(change.path), \(change.kind.rawValue)\(change.isReported ? "" : ", observed during this run")\(review.revertedPaths.contains(change.path) ? ", reverted" : "")")
     }
@@ -2520,6 +2527,7 @@ struct RunChangeDiffView: View {
 
     @MainActor private final class ViewState: ObservableObject {
         @Published var revert: RunRevertRequest?
+        @Published var hostRevert: HostRevertRequest?
         let findController = SegmentedFindController()
         private var cachedDiff: (hunks: [DiffHunk], document: SplitDiffDocument)?
 
@@ -2590,14 +2598,17 @@ struct RunChangeDiffView: View {
                             .accessibilityLabel("Next Changed File")
                         }
                     }
-                    if !isReverted, window.chats.session(chatID)?.place?.host.hostID == nil {
+                    if !isReverted {
+                        let session = window.chats.session(chatID), isOnHost = session?.place?.host.hostID != nil
                         Button("Revert File…") {
+                            if isOnHost { return state.hostRevert = HostRevertRequest(review, paths: [change.path]) }
                             state.revert = RunRevertRequest(
                                 plans: window.planRevert(review, paths: [change.path]),
                                 changes: review.changes
                             )
                         }
                         .controlSize(.small)
+                        .disabled(isOnHost && session?.isRunning == true)
                         .help("Restore \(change.path) to its version from before this run")
                     }
                     if change.kind != .deleted {
@@ -2635,6 +2646,7 @@ struct RunChangeDiffView: View {
                     window.applyRevert(request.plans, choices: choices, reviewID: review.id, chatID: chatID)
                 }
             }
+            .sheet(item: $state.hostRevert) { HostRevertSheet(request: $0, chatID: chatID, model: window) }
         } else {
             ContentUnavailableView(
                 "Change Unavailable",

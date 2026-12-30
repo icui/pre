@@ -1,0 +1,18 @@
+{
+  "archived" : false,
+  "blockerNote" : "",
+  "blockerStepIDs" : [
+    "63"
+  ],
+  "completionCheck" : "With an uncommitted device edit to one file and a host edit to another, Commit Host Changes includes only the host's file and the device edit stays uncommitted. A host edit on top of a synced device edit commits with the label shown. A later device edit to the same file merges, or stops with the device's files and branch unchanged. Device staging blocks only the host commit. Confirm both choices show the correct files, and a single destination still shows Commit. If a host hook runs git add -A and includes a device-only edit, step 63 stops the return and the local edit remains uncommitted. Targeted tests cover the per-file decision.",
+  "id" : "64",
+  "instruction" : "On Mac and iPad, when both local and synced folder changes exist, offer Commit Local Changes and Commit Host Changes. Show which files each choice includes. Keep a single Commit button when only one destination has changes. Keep local staging behavior for local commits. Document both choices in docs/help/05-git.md.\n\nFor Commit Host Changes, extend step 63 to a device with uncommitted edits, deciding per file with the last synced version as the base.\n\n- Leave files only the device edited out of the commit. They stay uncommitted on both sides. Say in help that hooks checking the whole folder still see them.\n- For a file edited on both sides, take the committed version if the device still has the last synced or the same version. Label it Includes your edits before committing.\n- If the device changed it again since the sync, merge three ways. Check before committing where possible. On a conflict, leave the device's files and branch alone and let the person resolve it.\n- Refuse the host commit if the device has staged changes, so staging choices aren't lost.",
+  "notes" : "",
+  "order" : 89.75,
+  "priority" : "normal",
+  "schemaVersion" : 1,
+  "status" : "started",
+  "title" : "[Deep] Commit host changes while the device has uncommitted edits",
+  "updatedAt" : "2026-12-30T06:32:19.532Z",
+  "updatedBy" : "human"
+}

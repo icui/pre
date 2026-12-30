@@ -10,7 +10,7 @@ import PreCore
 
 /// Runs Git in a folder and returns its standard output. Each side supplies its own: the Mac its
 /// process runner with the person's environment, Pre Server `GitProcess` with a fixed one.
-/// Every runner disables hooks and passes `--literal-pathspecs`.
+/// Every runner disables hooks (only `AccountCommit` runs them) and passes `--literal-pathspecs`.
 public struct GitRunner: Sendable {
     public typealias Body = @Sendable (_ directory: String, _ arguments: [String], _ environment: [String: String], _ stdin: Data?) async throws -> Data
     private let body: Body
@@ -234,7 +234,7 @@ public enum GitBaselines {
     }
 
     /// Run `body` with `GIT_INDEX_FILE` set to a private copy of the checkout's index.
-    private static func withIndexCopy<T: Sendable>(of checkout: String, git: GitRunner,
+    static func withIndexCopy<T: Sendable>(of checkout: String, git: GitRunner,
                                                    _ body: @Sendable ([String: String]) async throws -> T) async throws -> T {
         let live = try await git.text(["rev-parse", "--path-format=absolute", "--git-path", "index"], in: checkout)
         return try await withScratch { scratch in

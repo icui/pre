@@ -2,7 +2,8 @@ import Foundation
 
 /// Newline-delimited JSON over the owner socket (and the bridge's standard input and output).
 /// The operation set is closed: run management and Git snapshot exchange for this session's
-/// workspace, and reading one file a person opens. There is no file write or listing.
+/// workspace, and reading one file a person opens. The only file write is `revertFile`, which a
+/// person confirms, and there is no listing.
 ///
 /// `status`, `retire` and `stopAll` (with `OwnerStatus` and `ActivationReport`) are the bootstrap
 /// subset: every release must keep their wire shape unchanged, because a new bridge uses them to
@@ -11,7 +12,7 @@ import Foundation
 /// Raise `version` with every other change to the wire or its meaning, optional fields included:
 /// a client works through a busy owner from another release when the versions match.
 public enum ServerProtocol {
-    public static let version = 38
+    public static let version = 45
     public static let serverVersion = "0.5.0-dev"
     /// Largest `upload` chunk, so every line stays under the owner's 4 MB limit.
     public static let maxChunk = 1024 * 1024
@@ -66,6 +67,14 @@ public struct HostFileStamp: Codable, Equatable, Sendable {
     }
 }
 
+/// A file a chat turn changed, as it is before a revert.
+public enum HostRevertTarget: Codable, Equatable, Sendable {
+    case missing
+    case contents(Data)
+    /// Pre won't write there; the reason is shown to the person.
+    case unavailable(reason: String)
+}
+
 /// One connection is one session for one workspace. `hello` binds it; every later request
 /// is checked against that workspace.
 public struct ServerRequest: Codable, Equatable, Sendable {
@@ -110,7 +119,9 @@ public struct ServerRequest: Codable, Equatable, Sendable {
         /// afterwards writing only files that differ, also while shells and tasks use it. Ignored
         /// files stay. Files changed on the host are kept and reported, unless `replacing` names
         /// exactly those versions. Nothing is written after a commit or branch switch there, or
-        /// when HEAD or `branch` (the client's) changed while a file differs on both sides. Refused
+        /// when HEAD or `branch` (the client's) changed while a file differs on both sides. Commits made there
+        /// that follow the client's are named in `HostChanges.commits`, and once the client's history has
+        /// them they count as synced. Refused
         /// with `folderHeld` while a chat turn that may edit runs there.
         case syncFolder(host: Identity<ExecutionHost>, snapshot: CommitID, branch: String?, replacing: HostReplacement)
         /// Move the workspace's synced folder to `folder` on the same disk, with everything in it.
@@ -130,9 +141,23 @@ public struct ServerRequest: Codable, Equatable, Sendable {
         /// folder when there is one. `baseBranch` is the client's branch it starts from (reply `hostWorktree`).
         case createWorktree(host: Identity<ExecutionHost>, commit: CommitID, names: [String], baseBranch: String)
         /// Commit everything `listChanges` showed at `revision`. Refused with `folderHeld` while a chat turn
-        /// that may edit runs there, and when files changed since or another branch is checked out.
-        case commitWorktree(worktree: String, revision: CommitID, message: String, author: GitIdentity)
-        /// Bundle `commit`, on the branch the worktree was made with, and its history as
+        /// that may edit runs there, and when files changed since or another branch is checked out. Runs the hooks
+        /// active there, without the checking ones when `skippingHooks` (reply `commitResult`).
+        case commitWorktree(worktree: String, revision: CommitID, message: String, author: GitIdentity, skippingHooks: Bool)
+        /// What to ask before committing everything `listChanges` showed at `revision` in the synced folder (reply `syncedCommitCheck`).
+        /// `paths` are the client's uncommitted and unsaved files, sent when the list was cut off.
+        case checkSyncedCommit(revision: CommitID, paths: Set<String>?)
+        /// Commit what `listChanges` showed at `revision` in the synced folder, except `leavingOut`, on top of the client's
+        /// commit. Files only the client edited are left out too. Refused as `commitWorktree` is, and while the client has
+        /// staged changes. Until the client has the commit, `syncFolder` writes nothing and names it (reply `commitResult`).
+        case commitSyncedFolder(revision: CommitID, leavingOut: [String], message: String, author: GitIdentity, signingOff: Bool, skippingHooks: Bool)
+        /// Take back the commit `commitSyncedFolder` made, which must still be the latest, and keep every edit.
+        case undoSyncedCommit(commit: CommitID)
+        /// End the commit being made in a worktree with its hooks, if there is one. `commitWorktree` then replies.
+        case cancelCommit(worktree: String)
+        /// Keep a commit hooks added files to, or undo it and keep every edit. Refused once `commit` isn't the last one.
+        case settleHookAdditions(worktree: String, commit: CommitID, undoing: Bool)
+        /// Bundle `commit`, on the branch the worktree was made with or made in the synced folder (by Pre or not), and its history as
         /// `refs/pre/commits/<commit>`, without what the client has in `haves`. Refused once another branch or none
         /// is checked out there. `readClone` then returns it in pieces (reply `ok`).
         case exportCommits(worktree: String, commit: CommitID, haves: [CommitID])
@@ -203,8 +228,7 @@ public struct ServerRequest: Codable, Equatable, Sendable {
         /// This workspace's managed worktrees, with the runs that used each and what holds it.
         case worktrees
         /// Its text changes since the last sync, or those a run left, one batch per request.
-        /// `approved` names files the person chose to copy although they may hold secrets.
-        case reviewWorktree(worktree: String, run: ProcessRunID?, after: WorktreeChanges.Cursor? = nil, approved: Set<String> = [],
+        case reviewWorktree(worktree: String, run: ProcessRunID?, after: WorktreeChanges.Cursor? = nil,
                             paths: Set<String>? = nil, omitsBefore: Bool = false)
         /// The files a retained worktree changed since its baseline, without contents.
         case listChanges(worktree: String)
@@ -214,6 +238,11 @@ public struct ServerRequest: Codable, Equatable, Sendable {
         /// person opened it: `/…`, `~/…`, or a path in `worktree`, or in this workspace's synced folder without one. Never reachable
         /// by an agent: its plan connection doesn't greet.
         case readFile(path: String, worktree: String? = nil, offset: Int64 = 0)
+        /// A file in a worktree as it is now, for working out what reverting a chat turn's change to it does (reply `revertTarget`).
+        case readForRevert(worktree: String, path: String)
+        /// Put a file in a worktree back to `contents`, or delete it when nil, because a person confirmed it. Nothing is
+        /// written unless it still holds `expected` (nil: missing). Refused with `folderHeld` while a chat turn that may edit runs there.
+        case revertFile(worktree: String, path: String, expected: Data?, contents: Data?)
         /// Delete a worktree and its files. Refused while it's in use and, unless
         /// `discardingChanges`, when it holds anything worth keeping (`worktreeHasWork`). One made with a
         /// branch loses that too, and its folder is kept idle with its other ignored files while
@@ -466,11 +495,14 @@ public enum ServerMessage: Codable, Equatable, Sendable {
         case syncedFolder(SyncedFolder?)
         case hostWorktree(HostWorktree)
         case mergeCheck(HostMergeCheck)
+        case commitResult(HostCommitResult)
+        case syncedCommitCheck(SyncedCommitCheck)
         case worktrees(list: [ManagedWorktreeStatus])
         case worktreeChanges(WorktreeChanges)
         case changeList(HostChangeList)
         /// Up to `ServerProtocol.maxFileRead` bytes. `isTruncated` when the file has more after them.
         case file(data: Data, isTruncated: Bool, stamp: HostFileStamp)
+        case revertTarget(HostRevertTarget)
         case ok
         case failure(reason: ServerFailure)
     }

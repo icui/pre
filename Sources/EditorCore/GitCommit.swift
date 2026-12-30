@@ -92,8 +92,15 @@ public struct CommitPlan: Equatable, Sendable {
     /// One line saying what will be committed.
     public let summary: String
     public let buttonTitle: String
-    /// How many files the commit takes in beyond what the amended commit already has.
-    public let fileCount: Int
+    /// The files the commit takes in beyond what the amended commit already has.
+    public let files: [String]
+    public var fileCount: Int { files.count }
+
+    /// "a.swift, b.swift, c.swift and 3 more", without folders, for a line that says what a commit takes in. `count` is more than `files` when only the first are known.
+    public static func names(_ files: [String], count: Int? = nil) -> String {
+        let shown = files.prefix(3).map { ($0 as NSString).lastPathComponent }, rest = max(count ?? files.count, files.count) - shown.count
+        return shown.joined(separator: ", ") + (rest > 0 ? " and \(rest) more" : "")
+    }
 }
 
 extension GitCommit {
@@ -113,11 +120,12 @@ extension GitCommit {
             // Amending only adds what is staged, so it never sweeps in edits by surprise.
             scope = !staged.isEmpty || amend ? .staged : .tracked
         }
-        let count = switch scope {
-        case .staged, .automatic: staged.count
-        case .tracked: tracked.count
-        case .all: tracked.count + untracked.count
+        let included = switch scope {
+        case .staged, .automatic: staged
+        case .tracked: tracked
+        case .all: tracked + untracked
         }
+        let count = included.count
 
         let blocker: String? = if status.changes.contains(where: \.conflicted) {
             "Resolve conflicts before committing."
@@ -157,7 +165,7 @@ extension GitCommit {
         }
         let title = amend ? "Amend" : merging ? "Commit Merge" : scope == .staged ? "Commit" : "Commit All"
         let request = GitCommitRequest(scope: scope, amend: amend, signOff: options.signOff, skipHooks: options.skipHooks)
-        return CommitPlan(request: request, blocker: blocker, summary: summary, buttonTitle: title, fileCount: count)
+        return CommitPlan(request: request, blocker: blocker, summary: summary, buttonTitle: title, files: included.map(\.path))
     }
 
     /// The prefilled message for a revert to `commit`, such as `Revert to 1a2b3c4 (Fix login)`.

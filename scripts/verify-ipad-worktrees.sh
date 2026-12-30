@@ -2,7 +2,9 @@
 # iPad simulator check of worktrees on an execution host (-PreiPadBuildProbe) on an SSH alias
 # (PRE_LIVE_ALIAS, default nuc): makes one before the workspace ever synced, runs a task and a terminal
 # in it, commits there, gets the commits back as a local branch, changes its branch in a terminal, deletes
-# it and reuses its folder, merges one after a conflict and deletes it, and checks that uncommitted files never leave the iPad and the synced copy still asks first.
+# it and reuses its folder, merges one after a conflict and deletes it, commits with hooks active there, commits in the synced copy and brings that here, and checks that uncommitted files never leave the iPad and the synced copy still asks first.
+# `commits` as the argument checks only committing in the synced copy, and `mixed` only that with uncommitted edits here.
+# `own` checks only commits made there without Pre.
 set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 export DEVELOPER_DIR="${PRE_XCODE_DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
@@ -93,6 +95,7 @@ returned() {
 checkout() { SGIT symbolic-ref HEAD; SGIT rev-parse HEAD; SGIT status --porcelain=v1; }
 shot() { "$ROOT_DIR/scripts/capture-ipad-sim.sh" "$ROOT_DIR/build/screenshots/worktrees-$1.png" >/dev/null 2>&1 || true; }
 
+if [ "${1:-}" != commits ] && [ "${1:-}" != mixed ] && [ "${1:-}" != own ]; then
 # 1. New Worktree on a host that never got this workspace, with tracked and new files uncommitted.
 printf 'cache/\n.env\n.venv/\n' > "$SAMPLE/.gitignore"
 SGIT add .gitignore; SGIT commit -qm ignores
@@ -174,7 +177,7 @@ echo "     $(value 's["question"]')"
 tell "answer no"
 until_ "cancelling keeps it" "s.get('question') is None and len(s['worktrees']) == 1"
 
-# 5. Delete it with secrets, caches and .pre there, then make another in the same folder.
+# 5. Delete it with ignored files, caches and .pre there, then make another in the same folder.
 on "cd '$TREE' && mkdir -p cache .venv/lib .pre && echo built > cache/out.o && echo KEY=1 > .env && echo pem > .venv/lib/cacert.pem && echo x > .pre/state && echo left > untracked.txt"
 tell "choose $A"
 until_ "it is chosen" "s.get('place') == 'probe · $A'"
@@ -186,7 +189,7 @@ echo "     $(value 's["question"]')"
 tell "answer yes"
 until_ "it is gone and runs go to the synced copy" "not s['worktrees'] and s['hasIdle'] and s.get('place') == 'probe' and 'was deleted' in (s.get('notice') or '')"
 tell "dismiss"
-check "ignored files stayed, and its work and secrets went" "cd '$TREE' && test -f cache/out.o && test -f .venv/lib/cacert.pem && ! test -e .env && ! test -e .pre && ! test -e untracked.txt && ! grep -q host-work README.md"
+check "ignored files stayed, and its work and .pre went" "cd '$TREE' && test -f cache/out.o && test -f .venv/lib/cacert.pem && test -f .env && ! test -e .pre && ! test -e untracked.txt && ! grep -q host-work README.md"
 check "its branch is gone" "! git -C ~/pre-ipad-probe show-ref --verify -q 'refs/heads/$A'"
 # The next branch no longer ignores cache/.
 printf '.env\n.venv/\n' > "$SAMPLE/.gitignore"; SGIT commit -qm "stop ignoring cache" .gitignore
@@ -273,3 +276,227 @@ until_ "it is merged and deleted" "not s['worktrees'] and s['hasIdle'] and s.get
     && ! SGIT show-ref --verify -q "refs/heads/$C" && SGIT fsck --strict >/dev/null 2>&1 \
     && echo "PASS $BASE has both sides, its uncommitted edits stayed and the local branch is gone" || { echo "FAIL the local merge"; SGIT status; exit 1; }
 check "its branch is gone there" "! git -C ~/pre-ipad-probe show-ref --verify -q 'refs/heads/$C'"
+
+# 9. Commits run the hooks active there (set here through core.hooksPath).
+tell "new_worktree"
+until_ "a worktree with hooks" "len(s['worktrees']) == 1 and s.get('place') == 'probe · ' + s['worktrees'][0]['branch']"
+D="$(value 's["worktrees"][0]["branch"]')"; TREE="$(value 's["worktrees"][0]["path"]')"
+tell "dismiss"
+HOOKS="\$HOME/pre-ipad-probe-worktrees/hooks"
+hook() { on "mkdir -p \"$HOOKS\" && cat > \"$HOOKS/pre-commit\" && chmod +x \"$HOOKS/pre-commit\""; }
+on "git -C '$TREE' config core.hooksPath \"$HOOKS\" && echo edit >> '$TREE/README.md'"
+HOST_TIP="$(on "git -C '$TREE' rev-parse HEAD")"
+printf '#!/bin/sh\necho hook >> README.md; git add README.md; echo not-allowed; exit 1\n' | hook
+tell "commit $D hooked"
+until_ "a hook stops the commit, and its output, staging and the message are there" "s['worktrees'][0].get('output') == 'not-allowed' and s['worktrees'][0].get('staging') == ['M. README.md'] and s['worktrees'][0].get('message') == 'hooked'"
+check "no commit was made and its edit stayed" "test \$(git -C '$TREE' rev-parse HEAD) = $HOST_TIP && grep -qx hook '$TREE/README.md'"
+tell "changes_pane"; sleep 4; shot hook-stopped
+printf '#!/bin/sh\necho made > made.txt; git add -A\n' | hook
+tell "commit $D hooked"
+until_ "a file the hook added is named" "s['worktrees'][0].get('added') == ['made.txt']"
+[ -z "$(SGIT branch --list "$D")" ] && echo "PASS the commit waits there" || { echo "FAIL the commit came early"; exit 1; }
+sleep 1; shot hook-added
+tell "undo_commit $D"
+until_ "undoing brings the message back" "s['worktrees'][0].get('added') is None and s['worktrees'][0].get('message') == 'hooked' and s['worktrees'][0]['changed'] == 2"
+check "every edit stayed" "test \$(git -C '$TREE' rev-parse HEAD) = $HOST_TIP && grep -qx hook '$TREE/README.md' && test -f '$TREE/made.txt'"
+printf '#!/bin/sh\ntrap "" TERM; while :; do sleep 1; done\n' | hook
+tell "commit $D hooked"; sleep 2; tell "refresh"
+until_ "a hanging hook shows" "s['worktrees'][0]['isCommitting']"
+sleep 1; shot hook-running
+tell "cancel_commit $D"
+until_ "it is canceled" "not s['worktrees'][0]['isCommitting'] and 'canceled' in (s.get('worktreeProblem') or '')"
+check "nothing was committed or left running" "test \$(git -C '$TREE' rev-parse HEAD) = $HOST_TIP && ! pgrep -f '[h]ooks/pre-commit'"
+tell "commit_skipping $D skipped"
+until_ "Skip Hooks commits" "s['worktrees'][0]['changed'] == 0 and s['worktrees'][0]['newCommits'] == 1"
+CHECKOUT="$(checkout)"
+returned "$D" "and the commit comes back"
+fi
+
+# 10. Commit in the synced copy with its hooks, and bring the commit to the branch checked out here.
+printf '.env\n' > "$SAMPLE/.gitignore"
+echo gone > "$SAMPLE/gone.txt"
+SGIT add -A; SGIT commit -qm "before host commits"
+HOOKS="\$HOME/pre-ipad-probe-worktrees/hooks"
+hook() { on "mkdir -p \"$HOOKS\" && cat > \"$HOOKS/pre-commit\" && chmod +x \"$HOOKS/pre-commit\""; }
+here() { SGIT rev-parse HEAD; }
+there() { on 'git -C ~/pre-ipad-probe rev-parse HEAD'; }
+tell "choose"; sleep 1; tell "sync"
+for _ in $(seq 40); do
+    case "$(value 's.get("review") or s.get("syncState") or ""')" in
+        approve:*) tell "accept" ;;
+        # The state can still be from before this commit.
+        *updated*) [ "$(there)" = "$(here)" ] && break ;;
+    esac; sleep 1
+done
+until_ "the synced copy is up to date" "s.get('review') is None and 'updated' in (s.get('syncState') or '')"
+[ "$(there)" = "$(here)" ] || { echo "FAIL the host has another commit"; exit 1; }
+on "cd ~/pre-ipad-probe && git config core.hooksPath \"$HOOKS\" && echo host-edit >> README.md && head -c 5000 /dev/urandom > image.bin && rm gone.txt"
+printf '#!/bin/sh\necho formatted >> README.md; git add README.md\n' | hook
+tell "changes_pane"; sleep 1; tell "sync"
+until_ "its changes are listed, the binary file too" "s['remote'] == ['README.md', 'gone.txt', 'image.bin']"
+sleep 1; shot synced-changes
+clean() { [ -z "$(SGIT status --porcelain)" ]; }
+settled() {
+    until_ "$1" "not s['isCommitting'] and s.get('hostCommit') is None and s['remote'] == [] and s.get('remoteFailure') is None"
+    { [ "$(here)" = "$(there)" ] && clean && SGIT fsck --strict >/dev/null 2>&1; } && echo "PASS both sides are at the same commit" || { echo "FAIL the sides differ"; SGIT status; exit 1; }
+}
+if [ "${1:-}" != mixed ] && [ "${1:-}" != own ]; then
+tell "commit_on_host first"
+settled "the commit came here"
+[ "$(SGIT log -1 --format='%s %an')" = "first Probe" ] && [ "$(SGIT show HEAD:README.md | tail -1)" = formatted ] && [ ! -e "$SAMPLE/gone.txt" ] \
+    && [ "$(shasum < "$SAMPLE/image.bin")" = "$(on 'cat ~/pre-ipad-probe/image.bin' | shasum)" ] && echo "PASS with the hook's change and the binary file" || { echo "FAIL its contents"; exit 1; }
+
+BEFORE="$(here)"
+printf '#!/bin/sh\necho made > made.txt; git add -A\n' | hook
+on "echo more >> ~/pre-ipad-probe/README.md"
+tell "sync"
+until_ "another edit is listed" "s['remote'] == ['README.md']"
+tell "commit_on_host second"
+until_ "a file the hook added stops the return" "s.get('hostCommitAdded') == ['made.txt'] and not s['isCommitting']"
+[ "$(here)" = "$BEFORE" ] && clean && ! SGIT cat-file -e "$(there)" 2>/dev/null && echo "PASS nothing of it came here" || { echo "FAIL the commit came"; exit 1; }
+sleep 1; shot synced-added
+tell "undo_host_commit"
+until_ "undoing brings the message and changes back" "s.get('hostCommit') is None and s['commitMessage'] == 'second' and s['remote'] == ['README.md', 'made.txt']"
+on "rm ~/pre-ipad-probe/made.txt"
+
+# An ignored file here is in the way, then moved.
+printf '#!/bin/sh\nexit 0\n' | hook
+echo local.txt >> "$SAMPLE/.git/info/exclude"; echo mine > "$SAMPLE/local.txt"
+on "echo theirs > ~/pre-ipad-probe/local.txt"
+tell "sync"
+until_ "a file ignored here is listed" "s['remote'] == ['README.md', 'local.txt']"
+tell "commit_on_host third"
+until_ "an ignored file here is named" "'local.txt' in (s.get('hostCommitProblem') or '') and not s['isCommitting']"
+[ "$(here)" = "$BEFORE" ] && clean && [ "$(cat "$SAMPLE/local.txt")" = mine ] && echo "PASS it was left alone" || { echo "FAIL it was overwritten"; exit 1; }
+sleep 1; shot synced-waiting
+rm "$SAMPLE/local.txt"; tell "bring_host_commit"
+settled "trying again brings it"
+
+# A commit made here meanwhile.
+printf '#!/bin/sh\nsleep 5\n' | hook
+on "echo slow >> ~/pre-ipad-probe/README.md"
+tell "sync"
+until_ "another change" "s['remote'] == ['README.md']"
+tell "commit_on_host fourth"
+until_ "it is committing" "s['isCommitting']"
+until_ "the hook runs" "'Committing' in (s.get('syncState') or '')"
+sleep 1; shot synced-committing
+echo own > "$SAMPLE/own.txt"; SGIT add own.txt; SGIT commit -qm own; OWN="$(here)"
+until_ "it waits" "'another commit since' in (s.get('hostCommitProblem') or '')"
+[ "$(here)" = "$OWN" ] && echo "PASS the commit here stayed" || { echo "FAIL it moved"; exit 1; }
+tell "undo_host_commit"
+until_ "its change is back" "s.get('hostCommit') is None and s['remote'] == ['README.md']"
+printf '#!/bin/sh\nexit 0\n' | hook
+tell "commit_on_host fourth"
+settled "committing again works"
+[ "$(SGIT rev-parse HEAD^)" = "$OWN" ] && echo "PASS on top of it" || { echo "FAIL the history"; exit 1; }
+
+# The app goes away while the hook runs.
+printf '#!/bin/sh\nsleep 4\n' | hook
+on "echo dropped >> ~/pre-ipad-probe/README.md"
+tell "sync"
+until_ "one more change" "s['remote'] == ['README.md']"
+BEFORE="$(here)"
+tell "commit_on_host fifth"
+until_ "it is committing" "'Committing' in (s.get('syncState') or '')"
+sleep 1; xcrun simctl terminate booted "$ID"
+for _ in $(seq 20); do [ "$(there)" != "$BEFORE" ] && break; sleep 0.5; done
+[ "$(there)" != "$BEFORE" ] && [ "$(here)" = "$BEFORE" ] && echo "PASS the host finished it alone" || { echo "FAIL no commit"; exit 1; }
+launch
+for _ in $(seq 40); do [ "$(here)" != "$BEFORE" ] && break; sleep 0.5; done
+[ "$(here)" != "$BEFORE" ] && echo "PASS it came by itself after a relaunch" || { echo "FAIL it waited"; cat "$PROBE/build.json"; exit 1; }
+tell "changes_pane"
+settled "nothing waits any more"
+else
+on "cd ~/pre-ipad-probe && git checkout -q -- . && rm image.bin"
+fi
+
+dirty() { SGIT status --porcelain | sed 's/^ *//' | tr '\n' ',' ; }
+if [ "${1:-}" != own ]; then
+# 11. The same with uncommitted edits here.
+printf '#!/bin/sh\nexit 0\n' | hook
+printf 'one\ntwo\nthree\nfour\nfive\n' > "$SAMPLE/mixed.txt"; echo here > "$SAMPLE/only-here.txt"; echo there > "$SAMPLE/only-there.txt"
+echo first > "$SAMPLE/undone.txt"; printf '\0a\r\n' > "$SAMPLE/photo.bin"
+SGIT add -A; SGIT commit -qm "before mixed edits"
+echo uncommitted >> "$SAMPLE/only-here.txt"; printf 'ONE\ntwo\nthree\nfour\nfive\n' > "$SAMPLE/mixed.txt"
+echo edited > "$SAMPLE/undone.txt"; printf '\0b\r\n' > "$SAMPLE/photo.bin"
+tell "sync"
+for _ in $(seq 40); do on "grep -q ONE ~/pre-ipad-probe/mixed.txt" && [ "$(there)" = "$(here)" ] && break; sleep 0.5; done
+on "cd ~/pre-ipad-probe && echo host >> only-there.txt && printf 'ONE\ntwo\nthree\nfour\nFIVE\n' > mixed.txt && git checkout -q -- undone.txt && printf '\\0c\\r\\n' > photo.bin"
+tell "changes_pane"; sleep 1; tell "sync"
+until_ "only the host's own changes are listed" "s['remote'] == ['mixed.txt', 'only-there.txt', 'photo.bin', 'undone.txt']"
+tell "refresh_git"; sleep 3; shot mixed-choices
+
+BEFORE="$(here)"; SGIT add only-here.txt
+tell "commit_on_host staged"
+until_ "staged changes here stop it" "'staged changes' in (s.get('remoteFailure') or '') and not s['isCommitting']"
+[ "$(there)" = "$BEFORE" ] && [ "$(SGIT diff --cached --name-only)" = only-here.txt ] && echo "PASS nothing was committed or unstaged" || { echo "FAIL staging"; exit 1; }
+tell "refresh_git"; sleep 2; shot mixed-staged
+SGIT reset -q
+
+# The same file is edited here once more while the hook runs.
+printf '#!/bin/sh\nsleep 5\n' | hook
+tell "commit_on_host sixth"
+until_ "the hook runs" "'Committing' in (s.get('syncState') or '')"
+printf 'ONE\nTWO\nthree\nfour\nfive\n' > "$SAMPLE/mixed.txt"
+until_ "the commit came here" "not s['isCommitting'] and s.get('hostCommit') is None and s['remote'] == [] and s.get('remoteFailure') is None"
+[ "$(here)" = "$(there)" ] && [ "$(SGIT show --format=%s --name-only | tr '\n' ',')" = "sixth,,mixed.txt,only-there.txt,photo.bin," ] \
+    && [ "$(SGIT show HEAD:mixed.txt | tr '\n' ,)" = "ONE,two,three,four,FIVE," ] && echo "PASS it has only the host's files" || { echo "FAIL its files"; SGIT show; exit 1; }
+[ "$(dirty)" = "M mixed.txt,M only-here.txt," ] && [ "$(tr '\n' , < "$SAMPLE/mixed.txt")" = "ONE,TWO,three,four,FIVE," ] && SGIT fsck --strict >/dev/null 2>&1 \
+    && [ "$(cat "$SAMPLE/undone.txt")" = first ] && [ "$(xxd -p "$SAMPLE/photo.bin")" = 00630d0a ] \
+    && echo "PASS the edits here stay uncommitted, merged" || { echo "FAIL the files here"; dirty; cat "$SAMPLE/mixed.txt"; exit 1; }
+for _ in $(seq 20); do on "grep -q TWO ~/pre-ipad-probe/mixed.txt" && break; sleep 0.5; done
+check "and go to the host as before" "grep -q TWO ~/pre-ipad-probe/mixed.txt && grep -q uncommitted ~/pre-ipad-probe/only-here.txt"
+
+# A conflict made while the hook runs.
+on "echo again >> ~/pre-ipad-probe/only-there.txt"
+tell "sync"
+until_ "another change" "s['remote'] == ['only-there.txt']"
+BEFORE="$(here)"
+tell "commit_on_host seventh"
+until_ "the hook runs" "'Committing' in (s.get('syncState') or '')"
+echo different >> "$SAMPLE/only-there.txt"; WANT="$(dirty)"
+until_ "a conflict keeps it on the host" "'only-there.txt' in (s.get('hostCommitProblem') or '') and not s['isCommitting']"
+[ "$(here)" = "$BEFORE" ] && [ "$(dirty)" = "$WANT" ] && [ "$(tail -1 "$SAMPLE/only-there.txt")" = different ] && echo "PASS files and branch here are unchanged" || { echo "FAIL they changed"; exit 1; }
+sleep 1; shot mixed-conflict
+printf 'there\nhost\nagain\n' > "$SAMPLE/only-there.txt"; tell "bring_host_commit"
+until_ "it comes once that's settled" "not s['isCommitting'] and s.get('hostCommit') is None and s['remote'] == []"
+[ "$(here)" = "$(there)" ] && [ "$(dirty)" = "M mixed.txt,M only-here.txt," ] && echo "PASS both sides are at the same commit" || { echo "FAIL the sides differ"; dirty; exit 1; }
+SGIT add -A; SGIT commit -qm "before commits there"
+fi
+
+# 12. Commits made in the synced copy without Pre come here with Bring Commits Here.
+printf 'one\ntwo\nthree\nfour\nfive\n' > "$SAMPLE/own.txt"; echo here > "$SAMPLE/mine.txt"
+SGIT add -A; SGIT commit -qm "before own commits"
+printf 'ONE\ntwo\nthree\nfour\nfive\n' > "$SAMPLE/own.txt"; echo uncommitted >> "$SAMPLE/mine.txt"
+tell "sync"
+for _ in $(seq 40); do on "grep -q ONE ~/pre-ipad-probe/own.txt" && [ "$(there)" = "$(here)" ] && break; sleep 0.5; done
+BEFORE="$(here)"
+OWN='git -c user.name=Host -c user.email=host@pre.local -c core.hooksPath=/dev/null'
+on "cd ~/pre-ipad-probe && printf 'ONE\ntwo\nthree\nfour\nFIVE\n' > own.txt && $OWN commit -qm eighth own.txt && echo new > new.txt && git add new.txt && $OWN commit -qm ninth new.txt"
+printf 'ONE\nTWO\nthree\nfour\nfive\n' > "$SAMPLE/own.txt"
+tell "changes_pane"; sleep 1; tell "sync"
+until_ "two commits are offered" "s.get('hostOwnCommits') == 2"
+# The sync's question about replacing the host's copy.
+until_ "syncing asks before replacing them" "(s.get('review') or '').startswith('hostChanges:')"
+tell "decline"
+until_ "declining keeps them" "s.get('review') is None and s.get('hostOwnCommits') == 2 and 'paused' in (s.get('syncState') or '')"
+[ "$(here)" = "$BEFORE" ] && echo "PASS the branch waits for the button" || { echo "FAIL it moved"; exit 1; }
+sleep 1; shot own-offered
+THERE="$(there)"; tell "bring_commits"
+until_ "they came here" "not s['isCommitting'] and s.get('hostOwnCommits') is None and s.get('bringProblem') is None and 'updated' in (s.get('syncState') or '')"
+[ "$(here)" = "$THERE" ] && [ "$(there)" = "$THERE" ] && [ "$(SGIT log -1 --format='%s %an')" = "ninth Host" ] && SGIT fsck --strict >/dev/null 2>&1 \
+    && echo "PASS both sides are at the commits as they were made" || { echo "FAIL the sides differ"; exit 1; }
+[ "$(dirty)" = "M mine.txt,M own.txt," ] && [ "$(tr '\n' , < "$SAMPLE/own.txt")" = "ONE,TWO,three,four,FIVE," ] && echo "PASS the edits here stay uncommitted, merged" || { echo "FAIL the files here"; dirty; exit 1; }
+check "and syncing went on" "grep -q TWO ~/pre-ipad-probe/own.txt && grep -q uncommitted ~/pre-ipad-probe/mine.txt"
+
+on "cd ~/pre-ipad-probe && echo theirs > new.txt && $OWN commit -qm tenth new.txt"
+echo mine > "$SAMPLE/new.txt"; WANT="$(dirty)"
+tell "bring_commits"
+until_ "a conflicting edit here stops the next one" "'new.txt changed here' in (s.get('bringProblem') or '') and not s['isCommitting']"
+[ "$(here)" = "$THERE" ] && [ "$(dirty)" = "$WANT" ] && [ "$(cat "$SAMPLE/new.txt")" = mine ] && echo "PASS nothing here changed" || { echo "FAIL it changed"; exit 1; }
+sleep 1; shot own-conflict
+SGIT add new.txt; SGIT commit -qm Mine new.txt; BEFORE="$(here)"
+tell "dismiss"; sleep 2; tell "bring_commits"
+until_ "diverged commits are refused" "'directly follow' in (s.get('bringProblem') or '') and not s['isCommitting'] and s.get('hostOwnCommits') is None"
+[ "$(here)" = "$BEFORE" ] && check "both sides stay as they are" "test \$(git -C ~/pre-ipad-probe log -1 --format=%s) = tenth"

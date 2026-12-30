@@ -36,6 +36,25 @@ public struct HostSyncRecord: Codable, Equatable, Sendable {
     /// Host versions already brought back here, by path (`HostFile.version`). The next sync may
     /// write over exactly those.
     public var settled: [String: String] = [:]
+    /// A commit asked for in the synced folder, until this device has it or it's undone. While the host has
+    /// it, it writes nothing there.
+    public var hostCommit: HostCommit?
+
+    public struct HostCommit: Codable, Equatable, Sendable {
+        /// Undoing the commit brings it back.
+        public let message: String
+        /// nil until the host said so. It may not have been made.
+        public var made: SyncedCommit?
+        /// Where the branch here moved to: `made`, or that commit signed here.
+        public var returned: CommitID?
+        /// Why this device doesn't have it yet.
+        public var problem: String?
+
+        public init(message: String, made: SyncedCommit? = nil) {
+            self.message = message
+            self.made = made
+        }
+    }
 
     public init() {}
 
@@ -86,10 +105,9 @@ public struct HostSyncRecord: Codable, Equatable, Sendable {
     }
 
     /// `files` were retrieved from the synced folder, so they're this workspace's now and go back
-    /// with the next sync. Keep likely secrets in the untracked picker until allowed or staged.
-    /// Pass `isCurrent: false` when retrieving an earlier saved run result so newer cached host
-    /// versions aren't retired.
-    public mutating func noteRetrieved(_ files: [String: String], copiedAnyway: Set<String>, isCurrent: Bool = true) {
+    /// with the next sync. Pass `isCurrent: false` when retrieving an earlier saved run result so
+    /// newer cached host versions aren't retired.
+    public mutating func noteRetrieved(_ files: [String: String], isCurrent: Bool = true) {
         settled.merge(files) { $1 }
         // The next sync may be paused. Retire cached entries whose live version was just retrieved,
         // or only exact version matches for saved run results.
@@ -101,14 +119,11 @@ public struct HostSyncRecord: Codable, Equatable, Sendable {
             remaining.files.removeAll(where: matches)
             remaining.count -= retrieved.count
             remaining.conflicts -= retrieved.count(where: \.isConflict)
-            // Copy Anyway files were omitted from the host's text preview count.
-            let counted = retrieved.count { !copiedAnyway.contains($0.path) }
-            remaining.retrievableCount = max(0, remaining.retrievableCount - counted)
+            remaining.retrievableCount = max(0, remaining.retrievableCount - retrieved.count)
             changes = remaining.count == 0 && !remaining.needsWholeReplacement ? nil : remaining
         }
-        let ordinary = files.keys.filter { !GitTransfer.looksSecret($0) }
-        allowed.formUnion(ordinary)
-        skipped.subtract(ordinary)
+        allowed.formUnion(files.keys)
+        skipped.subtract(files.keys)
     }
 
     /// Host versions the next sync may write over. A file not sent from here would be deleted there.
@@ -170,6 +185,7 @@ public struct HostGit: Sendable {
     public let commitBundle: @Sendable (_ commit: CommitID, _ haves: [CommitID], _ root: URL) async throws -> Data?
     public let identity: @Sendable (_ root: URL) async throws -> GitIdentity
     public let branches: WorktreeBranchGit
+    public let syncedCommits: SyncedCommitGit
 
     public init(repositoryRoot: @escaping @Sendable (URL) async throws -> URL,
                 initialize: @escaping @Sendable (URL) async throws -> Void,
@@ -184,7 +200,8 @@ public struct HostGit: Sendable {
                 commitPreview: @escaping @Sendable (URL) async throws -> GitTransfer.CommitPreview,
                 commitBundle: @escaping @Sendable (CommitID, [CommitID], URL) async throws -> Data?,
                 identity: @escaping @Sendable (URL) async throws -> GitIdentity,
-                branches: WorktreeBranchGit) {
+                branches: WorktreeBranchGit,
+                syncedCommits: SyncedCommitGit) {
         self.repositoryRoot = repositoryRoot
         self.initialize = initialize
         self.preview = preview
@@ -199,29 +216,36 @@ public struct HostGit: Sendable {
         self.commitBundle = commitBundle
         self.identity = identity
         self.branches = branches
+        self.syncedCommits = syncedCommits
     }
 
     #if os(macOS)
-    public static let system = HostGit(
-        repositoryRoot: { try await GitTransfer.repositoryRoot($0) },
-        initialize: { try await GitTransfer.initialize($0) },
-        preview: { try await GitTransfer.preview(workspace: $0, drafts: $1) },
-        summary: { try await GitTransfer.summary(of: $0) },
-        capture: { try await GitTransfer.capture($0, untracked: $1, drafts: $2) },
-        blob: { path, snapshot, root in
-            try await GitSnapshot.runner.data(["cat-file", "blob", "\(snapshot.value):\(path)"], in: root.path)
-        },
-        blobs: { try await GitBaselines.blobs($0, in: $1.path, git: GitSnapshot.runner) },
-        ignored: { paths, root in
-            guard !paths.isEmpty else { return [] }
-            let output = try await GitSnapshot.runner.data(["ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--"] + paths.sorted(), in: root.path)
-            return Set(output.split(separator: 0).map { String(decoding: $0, as: UTF8.self) })
-        },
-        bundle: { try await GitTransfer.bundle($0, excluding: $1, root: $2) },
-        release: { await GitTransfer.release($0, root: $1) },
-        commitPreview: { try await GitTransfer.commitPreview(workspace: $0) },
-        commitBundle: { try await GitTransfer.bundle(commit: $0, excluding: $1, root: $2) },
-        identity: { try await GitTransfer.identity(root: $0) },
-        branches: .system)
+    public static let system = system { nil }
+
+    /// `environment` is what commits made on this Mac run in, or nil for the app's own.
+    public static func system(environment: @escaping @Sendable () async -> [String: String]?) -> HostGit {
+        HostGit(
+            repositoryRoot: { try await GitTransfer.repositoryRoot($0) },
+            initialize: { try await GitTransfer.initialize($0) },
+            preview: { try await GitTransfer.preview(workspace: $0, drafts: $1) },
+            summary: { try await GitTransfer.summary(of: $0) },
+            capture: { try await GitTransfer.capture($0, untracked: $1, drafts: $2) },
+            blob: { path, snapshot, root in
+                try await GitSnapshot.runner.data(["cat-file", "blob", "\(snapshot.value):\(path)"], in: root.path)
+            },
+            blobs: { try await GitBaselines.blobs($0, in: $1.path, git: GitSnapshot.runner) },
+            ignored: { paths, root in
+                guard !paths.isEmpty else { return [] }
+                let output = try await GitSnapshot.runner.data(["ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--"] + paths.sorted(), in: root.path)
+                return Set(output.split(separator: 0).map { String(decoding: $0, as: UTF8.self) })
+            },
+            bundle: { try await GitTransfer.bundle($0, excluding: $1, root: $2) },
+            release: { await GitTransfer.release($0, root: $1) },
+            commitPreview: { try await GitTransfer.commitPreview(workspace: $0) },
+            commitBundle: { try await GitTransfer.bundle(commit: $0, excluding: $1, root: $2) },
+            identity: { try await GitTransfer.identity(root: $0) },
+            branches: .system,
+            syncedCommits: .system(environment: environment))
+    }
     #endif
 }

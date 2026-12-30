@@ -125,6 +125,7 @@ struct EntryCardContent: View {
     var expand: (() -> Void)?
     var beginDrag: () -> Void = {}
     var endDrag: () -> Void = {}
+    @State private var hasNarrowHeader = false
 
     var body: some View {
         if entry?.kind == .popupLauncher {
@@ -132,14 +133,7 @@ struct EntryCardContent: View {
                           active: window.blankSlotActiveEntries(), columns: window.emptyPaneShortcutColumns,
                           run: { window.runBlankSlotAction($0, pane: nil) },
                           open: { window.openFromView($0) }, unpin: window.toggleEmptyPanePinnedFolder,
-                          close: close) {
-                EmptyPaneShortcutsMenu(
-                    chosen: EmptyPaneShortcut.resolved(window.settings.stringArray(for: .emptyPaneShortcuts)),
-                    columns: window.emptyPaneShortcutColumns,
-                    onToggle: { window.toggleEmptyPaneShortcut($0) },
-                    onSetColumns: { window.setEmptyPaneShortcutColumns($0) }
-                )
-            }
+                          customize: { window.headerCustomization = .emptyPane }, close: close)
         } else {
             standardCard
         }
@@ -192,6 +186,7 @@ struct EntryCardContent: View {
             }
             .padding(.horizontal, PopupMetrics.titleInset)
             .frame(height: PopupMetrics.headerHeight)
+            .onGeometryChange(for: Bool.self) { $0.size.width < 480 } action: { hasNarrowHeader = $0 }
             .contentShape(Rectangle())
             .contextMenu {
                 PaneHeaderContextMenu(
@@ -226,6 +221,10 @@ struct EntryCardContent: View {
         case .settingsControls: SettingsHeaderControls(window: window, state: window.settingsViewState)
         case .tasksEditorControls: TasksEditorHeaderControls(window: window, state: window.tasksEditorState)
         case .findControls: FindHeaderControls(window: window, state: window.findViewState)
+        case .chatLocation:
+            if let session = window.chats.session(entry.id), window.chatPromptHost(session) != nil {
+                MacChatLocationButton(window: window, session: session, showsName: !hasNarrowHeader)
+            }
         case .chatBackgroundTasks:
             if let session = window.chats.session(entry.id) {
                 ChatBackgroundTasksButton(tasks: window.backgroundTasks(session))
