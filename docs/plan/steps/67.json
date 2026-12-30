@@ -11,8 +11,8 @@
   "order" : 89.625,
   "priority" : "normal",
   "schemaVersion" : 1,
-  "status" : "todo",
+  "status" : "started",
   "title" : "[Deep] Add the branch-keyed host worktree engine beside the old sync engine",
-  "updatedAt" : "2026-12-30T20:41:52.315Z",
-  "updatedBy" : "agent:claude"
+  "updatedAt" : "2026-12-30T20:44:25.044Z",
+  "updatedBy" : "human"
 }
