@@ -183,6 +183,8 @@ public final class HostSync: ObservableObject {
     @Published public var removal: HostSyncRemoval?
     /// Why the synced folder couldn't be removed.
     @Published public var removalProblem: String?
+    /// Worktrees this window is committing in. Hooks can take minutes, so the rest of the host isn't held up.
+    @Published var committing: Set<String> = []
     /// A worktree the person was asked about deleting or cleaning.
     @Published public var worktreeQuestion: HostWorktreeQuestion?
     /// New Worktree with Name, and what's typed there.

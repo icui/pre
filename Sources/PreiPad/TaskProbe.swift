@@ -177,6 +177,11 @@ enum RemoteBuildProbe {
             var isElsewhere: Bool
             /// nil without a merge in progress.
             var conflicts: [String]?
+            var isCommitting: Bool
+            var added: [String]?
+            var staging: [String]?
+            var output: String?
+            var message: String?
         }
         /// Where runs go, as the toolbar names it.
         var place: String?
@@ -253,7 +258,10 @@ enum RemoteBuildProbe {
                     stalePrompt: stalePrompt,
                     place: model.runPlace?.title,
                     worktrees: listed.map {
-                        .init(branch: $0.branch?.name ?? $0.label, path: $0.path, changed: $0.changedFiles, newCommits: $0.newCommits, isElsewhere: $0.isOnOtherBranch, conflicts: $0.conflicts)
+                        .init(branch: $0.branch?.name ?? $0.label, path: $0.path, changed: $0.changedFiles, newCommits: $0.newCommits, isElsewhere: $0.isOnOtherBranch, conflicts: $0.conflicts,
+                              isCommitting: $0.isCommitting, added: $0.branch?.hookAdditions?.files,
+                              staging: model.remoteChanges.worktrees.lists[$0.id]?.entries.map { "\($0.statusCode) \($0.path)" },
+                              output: model.remoteChanges.worktrees.outputs[$0.id], message: model.remoteChanges.worktrees.messages[$0.id])
                     },
                     chatDraft: draft.flatMap { model.chatText[$0.id] },
                     chatPlace: draft?.place?.worktree?.branch,
@@ -394,7 +402,7 @@ enum RemoteBuildProbe {
             guard let host = model.runHost, let root = model.git?.root else { return }
             let worktree = words.count > 1 ? model.hostSync?.worktrees(root: root, host: host.id).first { $0.branch?.name == words[1] } : nil
             model.chooseRunHost(host.id, worktree: worktree.map { ChosenWorktree(id: $0.id, branch: words[1]) })
-        case "delete", "clean", "commit", "open", "diff", "refresh_section", "merge", "merge_delete", "update", "cancel_merge":
+        case "delete", "clean", "commit", "open", "diff", "refresh_section", "merge", "merge_delete", "update", "cancel_merge", "commit_skipping", "cancel_commit", "undo_commit", "keep_commit":
             guard let host = model.runHost, let root = model.git?.root, let sync = model.hostSync,
                   let status = sync.worktrees(root: root, host: host.id).first(where: { $0.branch?.name == words[1] }) else { return }
             switch words[0] {
@@ -408,11 +416,17 @@ enum RemoteBuildProbe {
             case "cancel_merge": Task { await sync.cancelMerge(status, root: root, on: host) }
             case "refresh_section": await model.remoteChanges.worktrees.refresh(status.id, sync: sync, root: root, host: host)
             case "diff": model.openLink(SmartEntry.RemoteDiff(host: host.id, path: words[2], worktree: status.id).entry)
-            case "commit":
+            case "cancel_commit": Task { await sync.cancelCommit(status.id, root: root, on: host) }
+            case "undo_commit", "keep_commit":
+                guard let additions = status.branch?.hookAdditions else { return }
+                await model.remoteChanges.worktrees.settle(additions, in: status.id, undoing: words[0] == "undo_commit", sync: sync, root: root, host: host)
+            case "commit", "commit_skipping":
                 let changes = model.remoteChanges.worktrees
                 await changes.refresh(status.id, sync: sync, root: root, host: host)
                 changes.messages[status.id] = words[2]
-                await changes.commit(status.id, sync: sync, root: root, host: host)
+                changes.skipsHooks = words[0] == "commit" ? [] : [status.id]
+                // Canceled by a later command.
+                Task { await changes.commit(status.id, sync: sync, root: root, host: host) }
             default: model.openWorktreeFile(words[2], line: 1, in: ChosenWorktree(id: status.id, branch: words[1]), on: host.id)
             }
         case "remove_idle":

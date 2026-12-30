@@ -171,6 +171,6 @@ struct HostWorktreeActions: View {
             Button("Clean Folder…") { Task { await sync.cleanWorktree(status, root: root, on: host) } }
             Button("Delete Worktree…", role: .destructive) { Task { _ = await sync.deleteWorktree(status, root: root, on: host) } }
         }
-        .disabled(sync.activity[host.id] != nil)
+        .disabled(sync.activity[host.id] != nil || sync.committing.contains(status.id) || status.isCommitting)
     }
 }

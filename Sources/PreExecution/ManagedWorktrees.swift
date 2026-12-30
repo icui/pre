@@ -291,6 +291,11 @@ public struct ManagedWorktrees: Sendable {
             }
             let head = await head(of: record)
             status.headMoved = head != record.baseline.head
+            // A later commit there settled it.
+            if let additions = record.branch?.hookAdditions {
+                status.branch?.hookAdditions?.files = Array(additions.files.prefix(HookAdditions.listed))
+                if additions.commit != head { status.branch?.hookAdditions = nil }
+            }
             if let branch = record.branch {
                 status.head = head
                 status.currentBranch = await currentBranch(of: record)
@@ -462,8 +467,25 @@ extension ManagedWorktrees {
         }
         defer { withExtendedLifetime(lease) {} }
         try await verify(record)
-        let tree = try await GitBaselines.workingTree(at: record.path, head: await head(of: record), untracked: .all, git: git)
-        return try await GitBaselines.changeList(from: await comparedWith(record), to: tree, in: checkout, git: git)
+        let head = await head(of: record), base = await comparedWith(record)
+        // Git can't say what's staged until every conflict is.
+        guard record.branch != nil, try await !hasUnmerged(record) else {
+            let tree = try await GitBaselines.workingTree(at: record.path, head: head, untracked: .all, git: git)
+            return try await GitBaselines.changeList(from: base, to: tree, in: checkout, git: git)
+        }
+        let trees = try await GitBaselines.trees(at: record.path, head: head, untracked: .all, git: git)
+        var list = try await GitBaselines.changeList(from: base, to: trees.working, in: checkout, git: git)
+        let staged = Set(try await GitBaselines.changedPaths(from: base, to: trees.index, in: checkout, git: git))
+        guard !staged.isEmpty else { return list }
+        let differs = Set(try await GitBaselines.changedPaths(from: trees.index, to: trees.working, in: checkout, git: git))
+        let changed = Set(try await GitBaselines.changedPaths(from: base, to: trees.working, in: checkout, git: git))
+        list.entries = list.entries.map { entry in
+            var entry = entry
+            if staged.contains(entry.path) { entry.staging = differs.contains(entry.path) ? .partial : .staged }
+            return entry
+        }
+        list.stagedOnly = staged.subtracting(changed).sorted()
+        return list
     }
 
     /// Later batches read the tree the first one captured, whatever was edited since.

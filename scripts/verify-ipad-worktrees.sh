@@ -2,7 +2,7 @@
 # iPad simulator check of worktrees on an execution host (-PreiPadBuildProbe) on an SSH alias
 # (PRE_LIVE_ALIAS, default nuc): makes one before the workspace ever synced, runs a task and a terminal
 # in it, commits there, gets the commits back as a local branch, changes its branch in a terminal, deletes
-# it and reuses its folder, merges one after a conflict and deletes it, and checks that uncommitted files never leave the iPad and the synced copy still asks first.
+# it and reuses its folder, merges one after a conflict and deletes it, commits with hooks active there, and checks that uncommitted files never leave the iPad and the synced copy still asks first.
 set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 export DEVELOPER_DIR="${PRE_XCODE_DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
@@ -273,3 +273,37 @@ until_ "it is merged and deleted" "not s['worktrees'] and s['hasIdle'] and s.get
     && ! SGIT show-ref --verify -q "refs/heads/$C" && SGIT fsck --strict >/dev/null 2>&1 \
     && echo "PASS $BASE has both sides, its uncommitted edits stayed and the local branch is gone" || { echo "FAIL the local merge"; SGIT status; exit 1; }
 check "its branch is gone there" "! git -C ~/pre-ipad-probe show-ref --verify -q 'refs/heads/$C'"
+
+# 9. Commits run the hooks active there (set here through core.hooksPath).
+tell "new_worktree"
+until_ "a worktree with hooks" "len(s['worktrees']) == 1 and s.get('place') == 'probe · ' + s['worktrees'][0]['branch']"
+D="$(value 's["worktrees"][0]["branch"]')"; TREE="$(value 's["worktrees"][0]["path"]')"
+tell "dismiss"
+HOOKS="\$HOME/pre-ipad-probe-worktrees/hooks"
+hook() { on "mkdir -p \"$HOOKS\" && cat > \"$HOOKS/pre-commit\" && chmod +x \"$HOOKS/pre-commit\""; }
+on "git -C '$TREE' config core.hooksPath \"$HOOKS\" && echo edit >> '$TREE/README.md'"
+HOST_TIP="$(on "git -C '$TREE' rev-parse HEAD")"
+printf '#!/bin/sh\necho hook >> README.md; git add README.md; echo not-allowed; exit 1\n' | hook
+tell "commit $D hooked"
+until_ "a hook stops the commit, and its output, staging and the message are there" "s['worktrees'][0].get('output') == 'not-allowed' and s['worktrees'][0].get('staging') == ['M. README.md'] and s['worktrees'][0].get('message') == 'hooked'"
+check "no commit was made and its edit stayed" "test \$(git -C '$TREE' rev-parse HEAD) = $HOST_TIP && grep -qx hook '$TREE/README.md'"
+tell "changes_pane"; sleep 4; shot hook-stopped
+printf '#!/bin/sh\necho made > made.txt; git add -A\n' | hook
+tell "commit $D hooked"
+until_ "a file the hook added is named" "s['worktrees'][0].get('added') == ['made.txt']"
+[ -z "$(SGIT branch --list "$D")" ] && echo "PASS the commit waits there" || { echo "FAIL the commit came early"; exit 1; }
+sleep 1; shot hook-added
+tell "undo_commit $D"
+until_ "undoing brings the message back" "s['worktrees'][0].get('added') is None and s['worktrees'][0].get('message') == 'hooked' and s['worktrees'][0]['changed'] == 2"
+check "every edit stayed" "test \$(git -C '$TREE' rev-parse HEAD) = $HOST_TIP && grep -qx hook '$TREE/README.md' && test -f '$TREE/made.txt'"
+printf '#!/bin/sh\ntrap "" TERM; while :; do sleep 1; done\n' | hook
+tell "commit $D hooked"; sleep 2; tell "refresh"
+until_ "a hanging hook shows" "s['worktrees'][0]['isCommitting']"
+sleep 1; shot hook-running
+tell "cancel_commit $D"
+until_ "it is canceled" "not s['worktrees'][0]['isCommitting'] and 'canceled' in (s.get('worktreeProblem') or '')"
+check "nothing was committed or left running" "test \$(git -C '$TREE' rev-parse HEAD) = $HOST_TIP && ! pgrep -f '[h]ooks/pre-commit'"
+tell "commit_skipping $D skipped"
+until_ "Skip Hooks commits" "s['worktrees'][0]['changed'] == 0 and s['worktrees'][0]['newCommits'] == 1"
+CHECKOUT="$(checkout)"
+returned "$D" "and the commit comes back"

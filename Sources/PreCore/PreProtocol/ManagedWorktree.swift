@@ -25,11 +25,49 @@ public struct WorktreeBranch: Codable, Equatable, Hashable, Sendable {
     public let baseBranch: String
     /// That branch's latest commit on the client, as last sent for a merge.
     public var target: CommitID?
+    /// Set while its last commit has files a hook added and nobody has kept or undone it yet.
+    public var hookAdditions: HookAdditions?
 
     public init(name: String, base: CommitID, baseBranch: String) {
         self.name = name
         self.base = base
         self.baseBranch = baseBranch
+    }
+}
+
+/// Files hooks put in a commit beyond the ones the person chose.
+public struct HookAdditions: Codable, Equatable, Hashable, Sendable {
+    public let commit: CommitID
+    /// What undoing goes back to.
+    public let parent: CommitID
+    /// All of them in the host's record, the first `listed` in a status.
+    public var files: [String]
+    public let count: Int
+
+    public static let listed = 50
+
+    public init(commit: CommitID, parent: CommitID, files: [String]) {
+        self.commit = commit
+        self.parent = parent
+        self.files = files
+        count = files.count
+    }
+}
+
+/// How a commit on a host went, once its checks passed and Git and the hooks ran.
+public struct HostCommitResult: Codable, Equatable, Sendable {
+    /// nil when a hook or Git stopped it, or it was canceled in time. What the hooks changed and staged is still there.
+    public let commit: CommitID?
+    /// What was printed when no commit was made.
+    public let output: String
+    public let isCanceled: Bool
+    public let additions: HookAdditions?
+
+    public init(commit: CommitID?, output: String = "", isCanceled: Bool = false, additions: HookAdditions? = nil) {
+        self.commit = commit
+        self.output = output
+        self.isCanceled = isCanceled
+        self.additions = additions
     }
 }
 
@@ -115,6 +153,8 @@ public struct ManagedWorktreeStatus: Codable, Equatable, Sendable, Identifiable 
     public var newCommits = 0
     /// Files still to resolve in a merge in progress there, or nil without one.
     public var conflicts: [String]?
+    /// Git and its hooks are making a commit there now.
+    public var isCommitting = false
     /// An emptied folder kept for the next worktree.
     public var isIdle = false
     /// Why Pre can't vouch that it owns this copy. It is then never changed or removed.

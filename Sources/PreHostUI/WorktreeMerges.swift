@@ -64,6 +64,8 @@ extension HostSync {
         guard let status = status(of: id, root: root, host: host.id), let branch = status.branch else { throw refused("This worktree was deleted.") }
         if let problem = status.problem { throw refused(problem) }
         guard !status.isOnOtherBranch else { throw refused("This worktree isn’t on \(branch.name) any more. Switch back to it in a terminal there first.") }
+        guard !status.isCommitting else { throw refused("A commit is being made in this worktree. Try again when it’s done.") }
+        guard branch.hookAdditions == nil else { throw refused("A hook added files to its last commit. Choose Undo Commit or Keep Commit in Changes first.") }
         guard status.conflicts == nil else { throw refused("A merge is in progress in this worktree. Commit or cancel it first.") }
         return (status, branch)
     }
@@ -149,8 +151,8 @@ extension HostSync {
                         button: "Commit and Continue") else { throw CancellationError() }
         state.messages[status.id] = message
         // Commits exactly the list just counted.
-        await state.commit(status.id, sync: self, root: context.root, host: host)
-        if let failure = state.failures[status.id] { throw refused(failure) }
+        await state.commit(status.id, holdsHost: true, sync: self, root: context.root, host: host)
+        if let failure = state.failures[status.id] { throw refused(state.outputs[status.id].map { failure + "\n\n" + String($0.suffix(600)) } ?? failure) }
     }
 
     /// The branch it merges into must be the one checked out here.

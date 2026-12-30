@@ -129,52 +129,6 @@ extension ManagedWorktrees {
         try await GitBaselines.verify(baseline.snapshot, at: path, git: git)
     }
 
-    // MARK: Committing
-
-    /// Commit the files as `revision` has them, without hooks or signing.
-    public func commit(_ id: String, revision: CommitID, message: String, author: GitIdentity) async throws -> CommitID {
-        guard let record = record(id), let branch = record.branch, let lease = WorktreeLease.take(on: record.state) else {
-            throw ManagedWorktreeError.unknown(id)
-        }
-        defer { withExtendedLifetime(lease) {} }
-        try await verify(record)
-        guard await currentBranch(of: record) == branch.name, let head = await head(of: record) else {
-            throw ManagedWorktreeError.refused("This worktree isn’t on \(branch.name) any more. Switch back to it in a terminal first.")
-        }
-        let operation = try await GitBaselines.operation(at: record.path, git: git), merged = try await mergeHeads(in: record)
-        if let operation, operation != "merge" {
-            throw ManagedWorktreeError.refused("A \(operation) is in progress in this worktree. Finish or abort it in a terminal first.")
-        }
-        if let path = try await unresolvedFiles(in: record).first {
-            throw ManagedWorktreeError.refused("\(path) still has a conflict. Resolve it, then commit. If it’s resolved, stage it with git add (or git rm) in a terminal there.")
-        }
-        guard !author.name.isEmpty, !author.email.isEmpty, !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            throw ManagedWorktreeError.refused("A commit needs a message, a name and an email address.")
-        }
-        let tree = try await GitBaselines.workingTree(at: record.path, head: head, untracked: .all, git: git)
-        guard tree == revision.value else {
-            throw ManagedWorktreeError.refused("Files in this worktree changed since you looked. Check them, then commit again.")
-        }
-        // Files shown as changed are committed as they are on disk. One that's only staged isn't shown.
-        let shown = Set(try await GitBaselines.changedPaths(from: head.value, to: tree, in: record.path, git: git))
-        // Git can't say what's staged until every conflict is.
-        let hasUnmerged = try await !git.data(["ls-files", "--unmerged", "-z"], in: record.path).isEmpty
-        if !hasUnmerged, let path = try await stagedOnly(in: record).subtracting(shown).sorted().first {
-            throw ManagedWorktreeError.refused("\(path) has a staged version that differs from the file. Commit or unstage it in a terminal there first.")
-        }
-        // A merge can end with the files as they were.
-        if merged.isEmpty, try await git.text(["rev-parse", head.value + "^{tree}"], in: record.path) == tree {
-            throw ManagedWorktreeError.refused("There’s nothing to commit.")
-        }
-        let made = try CommitID(try await git.text(["commit-tree", tree] + ([head.value] + merged).flatMap { ["-p", $0] } + ["-F", "-"], in: record.path,
-                                                   environment: author.environment, stdin: Data((message + "\n").utf8)))
-        try await GitBaselines.retryingLock { [git] in _ = try await git.data(["read-tree", "--reset", tree], in: record.path) }
-        _ = try await git.data(["update-ref", "-m", "commit", "refs/heads/" + branch.name, made.value, head.value], in: record.path)
-        if !merged.isEmpty { _ = try await git.data(["merge", "--quit"], in: record.path) }
-        _ = try? await git.data(["update-index", "-q", "--refresh"], in: record.path)
-        return made
-    }
-
     // MARK: Deleting
 
     /// What only this worktree has, in words, or nil when nothing would be missed.

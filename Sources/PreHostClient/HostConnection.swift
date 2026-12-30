@@ -483,9 +483,21 @@ public final class HostConnection {
         return made
     }
 
-    /// Commit what `listChanges` showed at `revision` on the worktree's branch.
-    public func commitWorktree(_ id: String, revision: CommitID, message: String, author: GitIdentity) async throws {
-        try await confirm(.commitWorktree(worktree: id, revision: revision, message: message, author: author))
+    /// Commit what `listChanges` showed at `revision` on the worktree's branch, with the hooks active there.
+    public func commitWorktree(_ id: String, revision: CommitID, message: String, author: GitIdentity, skippingHooks: Bool) async throws -> HostCommitResult {
+        guard case .commitResult(let result) = try await performOnce(.commitWorktree(worktree: id, revision: revision, message: message, author: author,
+                                                                                     skippingHooks: skippingHooks)) else {
+            throw HostConnectionError.unexpected("commitWorktree")
+        }
+        return result
+    }
+
+    public func cancelCommit(in id: String) async throws {
+        guard case .ok = try await call(.cancelCommit(worktree: id)) else { throw HostConnectionError.unexpected("cancelCommit") }
+    }
+
+    public func settleHookAdditions(in id: String, commit: CommitID, undoing: Bool) async throws {
+        try await confirm(.settleHookAdditions(worktree: id, commit: commit, undoing: undoing))
     }
 
     /// Whether the worktree merges cleanly with a sent commit of the branch it started from.

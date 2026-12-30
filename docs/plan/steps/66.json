@@ -11,8 +11,8 @@
   "order" : 89.25,
   "priority" : "normal",
   "schemaVersion" : 1,
-  "status" : "todo",
+  "status" : "started",
   "title" : "Run active host hooks for host worktree commits",
-  "updatedAt" : "2026-12-30T04:27:07.487Z",
-  "updatedBy" : "agent:claude"
+  "updatedAt" : "2026-12-30T04:48:43.959Z",
+  "updatedBy" : "human"
 }

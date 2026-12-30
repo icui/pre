@@ -259,7 +259,7 @@ public enum GitHubCheckLog {
         var lines: [String] = []
         var step: String?
         for rawLine in raw.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline) {
-            var line = stripANSI(String(rawLine)).replacingOccurrences(of: "\u{FEFF}", with: "")
+            var line = TerminalText.plain(String(rawLine)).replacingOccurrences(of: "\u{FEFF}", with: "")
             let fields = line.split(separator: "\t", maxSplits: 2, omittingEmptySubsequences: false)
             if fields.count == 3 {
                 let lineStep = String(fields[1])
@@ -278,16 +278,19 @@ public enum GitHubCheckLog {
         return lines.joined(separator: "\n")
     }
 
-    private static func stripANSI(_ text: String) -> String {
-        guard text.contains("\u{1B}") else { return text }
-        return text.replacingOccurrences(of: "\u{1B}\\[[0-9;?]*[A-Za-z]", with: "", options: .regularExpression)
-    }
-
     /// `2026-12-06T00:47:22.1234567Z text` → `text`.
     private static func dropTimestamp(_ text: String) -> String {
         guard let range = text.range(of: #"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z ?"#, options: .regularExpression)
         else { return text }
         return String(text[range.upperBound...])
+    }
+}
+
+/// Text a command printed, without colors and cursor movement.
+public enum TerminalText {
+    public static func plain(_ text: String) -> String {
+        guard text.contains("\u{1B}") else { return text }
+        return text.replacingOccurrences(of: "\u{1B}\\[[0-9;?]*[A-Za-z]", with: "", options: .regularExpression)
     }
 }
 

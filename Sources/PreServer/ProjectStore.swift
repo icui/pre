@@ -356,8 +356,21 @@ final class ProjectStore {
         }
     }
 
-    func commit(_ id: String, revision: CommitID, message: String, author: GitIdentity, in workspace: Identity<Workspace>) async throws {
-        try await mapped { _ = try await manager(workspace).commit(id, revision: revision, message: message, author: author) }
+    func commit(_ id: String, revision: CommitID, message: String, author: GitIdentity, skippingHooks: Bool, environment: [String: String],
+                run: AccountCommit, in workspace: Identity<Workspace>) async throws -> HostCommitResult {
+        try await mapped {
+            var result = try await manager(workspace).commit(id, revision: revision, message: message, author: author, skippingHooks: skippingHooks,
+                                                             environment: environment, run: run)
+            if var additions = result.additions {
+                additions.files = Array(additions.files.prefix(HookAdditions.listed))
+                result = HostCommitResult(commit: result.commit, additions: additions)
+            }
+            return result
+        }
+    }
+
+    func settleHookAdditions(_ id: String, commit: CommitID, undoing: Bool, in workspace: Identity<Workspace>) async throws {
+        try await mapped { try await manager(workspace).settleHookAdditions(id, commit: commit, undoing: undoing) }
     }
 
     func checkMerge(_ id: String, target: CommitID, in workspace: Identity<Workspace>) async throws -> HostMergeCheck {
@@ -416,6 +429,10 @@ final class ProjectStore {
     /// The synced folder's worktree, or nil before its first sync.
     func syncedWorktree(_ workspace: Identity<Workspace>) -> Identity<Worktree>? {
         (try? manager(workspace).syncedFolder).flatMap { UUID(uuidString: $0.id) }.map { Identity($0) }
+    }
+
+    func hasWorktree(_ id: String, in workspace: Identity<Workspace>) -> Bool {
+        (try? manager(workspace).record(id)) != nil
     }
 
     /// Where a worktree is, or the synced folder without one.

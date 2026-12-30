@@ -11,10 +11,24 @@ public struct HostChangeList: Codable, Equatable, Sendable {
         public let removed: Int
         /// Why it can't be retrieved, as far as that shows without reading it.
         public let omission: WorktreeChanges.Omission.Reason?
+        /// Whether the change is staged, for a worktree on its own branch. nil when it isn't.
+        public var staging: Staging?
         public var id: String { path }
+
+        public enum Staging: String, Codable, Sendable { case staged, partial }
 
         /// The status letter shown beside the path.
         public var code: String { before.hasPrefix("000000") ? "A" : after.hasPrefix("000000") ? "D" : "M" }
+
+        /// `code` as Git's two status columns, so a badge can show what's staged.
+        public var statusCode: String {
+            switch staging {
+            case .staged: code + "."
+            // The badge shows the second letter. AA and DD would be conflicts.
+            case .partial: "M" + code
+            case nil: "." + code
+            }
+        }
 
         public init(path: String, before: String, after: String, added: Int = 0, removed: Int = 0,
                     omission: WorktreeChanges.Omission.Reason? = nil) {
@@ -33,8 +47,10 @@ public struct HostChangeList: Codable, Equatable, Sendable {
     public let baseline: String
     /// The tree the entries describe. Their contents can still be read after later edits.
     public let revision: CommitID
-    public let entries: [Entry]
+    public var entries: [Entry]
     public let count: Int
+    /// Files whose staged version is neither the last commit's nor the one on disk, which isn't changed.
+    public var stagedOnly: [String] = []
 
     public init(baseline: String, revision: CommitID, entries: [Entry], count: Int) {
         self.baseline = baseline

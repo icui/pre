@@ -251,10 +251,11 @@ extension HostSync {
 
     // MARK: Changing
 
-    private func change(_ worktree: String?, root: URL, on host: ExecutionHostProfile, _ doing: String,
+    /// Without `doing`, other work on the host can go on meanwhile.
+    private func change(_ worktree: String?, root: URL, on host: ExecutionHostProfile, _ doing: String?,
                         _ body: @MainActor (HostConnection) async throws -> Void) async throws {
-        activity[host.id] = doing
-        defer { activity[host.id] = nil }
+        if let doing { activity[host.id] = doing }
+        defer { if doing != nil { activity[host.id] = nil } }
         let project = try HostProjectIDs.identity(for: root, in: projectsURL)
         let connection = try await hosts.backend.open(host, workspace: project) { _ in }
         defer { connection.close() }
@@ -269,12 +270,40 @@ extension HostSync {
         await returnInTurn(project, host.id) { [self] in await forgetBranches(project, root, host.id) }
     }
 
-    /// Commit what was shown at `revision`, on the host with this device's name and email.
-    public func commit(_ worktree: String, revision: CommitID, message: String, root: URL, on host: ExecutionHostProfile) async throws {
+    /// Commit what was shown at `revision`, on the host with this device's name and email and the hooks active there.
+    /// `holdsHost` keeps anything else from starting on the host, for a commit that's part of a merge.
+    @discardableResult
+    public func commit(_ worktree: String, revision: CommitID, message: String, skippingHooks: Bool = false, holdsHost: Bool = false, root: URL,
+                       on host: ExecutionHostProfile) async throws -> HostCommitResult {
+        committing.insert(worktree)
+        defer { committing.remove(worktree) }
         let author = try await git.identity(root)
-        try await change(worktree, root: root, on: host, "Committing on \(host.name)…") {
-            try await $0.commitWorktree(worktree, revision: revision, message: message, author: author)
+        var result: HostCommitResult?
+        try await change(worktree, root: root, on: host, holdsHost ? "Committing on \(host.name)…" : nil) {
+            result = try await $0.commitWorktree(worktree, revision: revision, message: message, author: author, skippingHooks: skippingHooks)
         }
+        await refreshWorktrees(root: root, on: host)
+        guard let result else { throw HostConnectionError.unexpected("commitWorktree") }
+        return result
+    }
+
+    /// End a commit whose hooks take too long, whichever device started it.
+    public func cancelCommit(_ worktree: String, root: URL, on host: ExecutionHostProfile) async {
+        do {
+            let project = try HostProjectIDs.identity(for: root, in: projectsURL)
+            let connection = try await hosts.backend.open(host, workspace: project) { _ in }
+            defer { connection.close() }
+            try await connection.cancelCommit(in: worktree)
+        } catch { await tell("Couldn’t Cancel the Commit", error.localizedDescription) }
+    }
+
+    /// Keep the last commit with the files hooks added, or undo it there and keep every edit.
+    public func settle(_ additions: HookAdditions, in worktree: String, undoing: Bool, root: URL, on host: ExecutionHostProfile) async {
+        do {
+            try await change(worktree, root: root, on: host, undoing ? "Undoing the commit…" : "Keeping the commit…") {
+                try await $0.settleHookAdditions(in: worktree, commit: additions.commit, undoing: undoing)
+            }
+        } catch { await tell(undoing ? "Couldn’t Undo the Commit" : "Couldn’t Keep the Commit", error.localizedDescription) }
         await refreshWorktrees(root: root, on: host)
     }
 

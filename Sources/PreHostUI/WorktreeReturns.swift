@@ -49,7 +49,8 @@ extension HostSync {
     func returnCommits(of all: [ManagedWorktreeStatus], _ project: Identity<Workspace>, _ root: URL, over connection: HostConnection, _ host: UUID) async {
         await forgetBranches(project, root, host)
         for status in all {
-            guard let branch = status.branch, status.problem == nil, !status.isOnOtherBranch, let commit = status.head else { continue }
+            // A commit that may still be undone there waits, also while its last hooks run: what they added isn't known yet.
+            guard let branch = status.branch, branch.hookAdditions == nil, !status.isCommitting, status.problem == nil, !status.isOnOtherBranch, let commit = status.head else { continue }
             var here = record(project, host).branches?[status.id] ?? ReturnedBranch(name: branch.name)
             // The branch appears with the first commit of its own.
             guard (commit != branch.base && commit != branch.target) || here.commit != nil else { continue }

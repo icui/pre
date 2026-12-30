@@ -206,7 +206,14 @@ If a remote file changed on the host after you looked at it, Pre writes nothing 
 
 Each [worktree on a host](10-execution-hosts.md#worktrees-on-a-host) with uncommitted changes or unmerged commits has its own section in **Working Changes**, named after its branch and host. Click or tap a file to see its diff.
 
-Enter a message and choose **Commit** in that section to commit all its files to the worktree's branch, on the host. The commit has your Git name and email, but your commit signing and hooks don't run there.
+Enter a message and choose **Commit** in that section to commit all its files to the worktree's branch, on the host. The commit has your Git name and email. It isn't signed.
+
+Git hooks that are active in the worktree run as they do for `git commit` there, with your account's tools on the host. Pre never turns hooks on. To commit without `pre-commit` and `commit-msg`, turn on **Skip Hooks** in the menu beside the message, as for local commits.
+
+- **A hook stops the commit.** Its output appears above the message, which stays. Files the hook changed or staged are kept and the list refreshes, with a checkmark on staged files. Check them, then choose **Commit** again.
+- **A hook takes too long.** Choose **Cancel Commit**. If the commit was already made, it stays.
+- **A hook changes files after the commit.** They stay in the list as uncommitted changes.
+- **A hook adds files you didn't choose.** Pre names them. **Undo Commit** takes the commit back and keeps every edit, so you can check the files and commit again. **Keep Commit** accepts it. Until you choose, the commit doesn't come to this device and you can't merge the worktree.
 
 If someone switched branches or detached HEAD in a terminal there, the section says so. You can't commit, and new commits don't come to this device, until you switch back to the worktree's branch.
 
