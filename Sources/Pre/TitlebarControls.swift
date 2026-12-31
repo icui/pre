@@ -113,7 +113,7 @@ private struct MacBranchControl: View {
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        TitlebarBranchControl(repo: repo,
+        TitlebarBranchControl(repo: repo, switchingTo: model.switchingBranch,
                               worktrees: .init(open: { model.openWorktree($0, openWindow: openWindow) },
                                                manage: { model.open(repo.worktreesEntry) }),
                               switchBranch: { model.switchBranch($0) },

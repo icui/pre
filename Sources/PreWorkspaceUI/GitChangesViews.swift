@@ -11,6 +11,8 @@ public protocol GitChangesModel: ObservableObject {
     var gitActionError: String? { get set }
     /// The remote command running now ("Fetching…"); one runs at a time.
     var remoteAction: String? { get }
+    /// The branch being checked out, until the window has read it.
+    var switchingBranch: String? { get }
     var isCommitting: Bool { get }
     var commitShortcutEnabled: Bool { get }
     var lastCommit: MadeCommit? { get }
@@ -177,7 +179,7 @@ public struct GitWorkingChangesList<Model: GitChangesModel, BranchAccessory: Vie
     private var branchMenu: some View {
         Menu {
             ForEach(repo.branches, id: \.self) { name in
-                Toggle(name, isOn: Binding(get: { name == repo.status.branch },
+                Toggle(name, isOn: Binding(get: { name == model.switchingBranch ?? repo.status.branch },
                                            set: { _ in model.switchBranch(name) }))
             }
             if !repo.branches.isEmpty { Divider() }
@@ -210,7 +212,7 @@ public struct GitWorkingChangesList<Model: GitChangesModel, BranchAccessory: Vie
                 }
             }
         } label: {
-            let name = [repo.status.branch, repo.status.branch == "(detached)" ? String(repo.status.oid.prefix(8)) : ""]
+            let name = model.switchingBranch ?? [repo.status.branch, repo.status.branch == "(detached)" ? String(repo.status.oid.prefix(8)) : ""]
                 .filter { !$0.isEmpty }.joined(separator: " ")
             #if os(iOS)
             // In a List, a menu's Label loses its title on iPad and stretches the row.
@@ -224,6 +226,7 @@ public struct GitWorkingChangesList<Model: GitChangesModel, BranchAccessory: Vie
         }
         .borderlessMenu()
         .fixedSize()
+        .disabled(model.switchingBranch != nil)
         .help("Switch, create, merge, cherry-pick or delete a branch")
     }
 
@@ -323,7 +326,8 @@ struct GitRemoteButtons<Model: GitChangesModel>: View {
     let repo: GitWorkspace
 
     var body: some View {
-        let busy = model.remoteAction != nil
+        // Until the switch ends, Git may still be on the branch before it.
+        let busy = model.remoteAction != nil || model.switchingBranch != nil
         let upstream = repo.status.upstream
         HStack(spacing: 10) {
             if let action = model.remoteAction {
@@ -423,7 +427,7 @@ public struct GitCommitBox<Model: GitChangesModel>: View {
         let options = model.commitOptions
         let plan = GitCommit.plan(message: model.effectiveCommitMessage, status: repo.status, options: options,
                                   head: repo.head, operation: repo.operation)
-        let commitDisabled = plan.blocker != nil || model.isCommitting
+        let commitDisabled = plan.blocker != nil || model.isCommitting || model.switchingBranch != nil
         CommitMessageBox(
             message: $model.commitMessage,
             placeholder: options.amend ? "Message for the amended commit" : "Commit message",

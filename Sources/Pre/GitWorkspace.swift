@@ -325,7 +325,7 @@ extension WorkspaceWindowModel {
     /// Commits as the commit box's plan says; the field clears only on success, so a failed
     /// commit (a hook, missing identity) keeps the message.
     func commit(thenPush: Bool = false) {
-        guard let git, !isCommitting else { return }
+        guard let git, !isCommitting, switchingBranch == nil else { return }
         let message = effectiveCommitMessage
         let options = commitOptions
         let plan = GitCommit.plan(message: message, status: git.status, options: options, head: git.head,
@@ -408,12 +408,12 @@ extension WorkspaceWindowModel {
     /// Pulls with the user's `pull.rebase`/`pull.ff` choice, or merges when they made none.
     /// A conflict leaves Git mid-merge or mid-rebase, which the Changes view shows.
     func pull() {
-        guard remoteAction == nil else { return }
+        guard remoteAction == nil, switchingBranch == nil else { return }
         Task { await runRemote("Pulling…") { try await $0.pull() } }
     }
 
     func push() {
-        guard remoteAction == nil else { return }
+        guard remoteAction == nil, switchingBranch == nil else { return }
         Task { await pushNow() }
     }
 
@@ -538,8 +538,17 @@ extension WorkspaceWindowModel {
     }
 
     func switchBranch(_ name: String) {
-        guard name != git?.status.branch else { return }
-        Task { await runGitWrite { try await $0.switchBranch(name) } }
+        guard name != git?.status.branch, switchingBranch == nil else { return }
+        switchingBranch = name
+        Task {
+            defer { switchingBranch = nil }
+            guard await runGitWrite({ try await $0.switchBranch(name) }) != nil else { return }
+            // A newer refresh can replace the one the switch started.
+            while git?.status.branch != name, let refresh = gitRefresh {
+                await refresh.value
+                if gitRefresh == refresh { break }
+            }
+        }
     }
 
     /// Merges `name` into the current branch. Conflicts leave Git mid-merge, which Changes shows, or can be

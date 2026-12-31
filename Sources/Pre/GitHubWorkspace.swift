@@ -747,7 +747,7 @@ extension WorkspaceWindowModel {
     /// Pushes the branch if GitHub doesn't have all of it yet, then runs `gh pr create`.
     /// The title and body stay in place until gh succeeds.
     func createPullRequest() {
-        guard let git, let repository = gitHub.repository, !isCreatingPullRequest else { return }
+        guard let git, let repository = gitHub.repository, !isCreatingPullRequest, switchingBranch == nil else { return }
         let branch = gitHub.branch
         let draft = pullRequestDrafts[branch] ?? GitHubPullRequestDraft()
         if let blocker = draft.blocker(branch: branch) {
@@ -1630,7 +1630,7 @@ struct CreatePullRequestView: View {
                 Button(draft.isDraft ? "Create Draft" : "Create") { model.createPullRequest() }
                     .keyboardShortcut(.return, modifiers: .command)
                     .buttonStyle(.borderedProminent)
-                    .disabled(blocker != nil || model.isCreatingPullRequest || model.remoteAction != nil)
+                    .disabled(blocker != nil || model.isCreatingPullRequest || model.remoteAction != nil || model.switchingBranch != nil)
                     .help(blocker ?? "Create the pull request on GitHub (⌘Return)")
             }
         }
