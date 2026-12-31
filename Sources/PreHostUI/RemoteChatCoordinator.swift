@@ -244,8 +244,13 @@ public extension RemoteChatCoordinator {
     }
 
     func closeRemoteSession(_ session: ChatSession) {
-        guard let saved = session.agentSessionID, !saved.isEmpty, let root = chatRoot, let hosts = chatHosts,
-              let host = hosts.list.hosts.first(where: { $0.id == session.place?.host.hostID }),
+        guard let saved = session.agentSessionID, let hostID = session.place?.host.hostID else { return }
+        closeRemoteSession(saved, on: hostID)
+    }
+
+    func closeRemoteSession(_ saved: String, on hostID: UUID) {
+        guard !saved.isEmpty, let root = chatRoot, let hosts = chatHosts,
+              let host = hosts.list.hosts.first(where: { $0.id == hostID }),
               let project = HostProjectIDs.known(for: root, on: host.id) else { return }
         Task {
             guard let connection = try? await hosts.backend.open(host, workspace: project, progress: { _ in }) else { return }

@@ -1014,12 +1014,10 @@ extension WorkspaceWindowModel {
         return attachment
     }
 
-    private static let reviewPrompt = "Review changes. If you disagree with a decision the author’s reply states, name that decision and give a concrete reason. Don’t modify files or run commands that change the workspace; report findings only."
-
     /// Opens a Plan chat with the chosen model and a run's changed files attached for review.
     func reviewRunChanges(_ review: RunReview, chatID: SmartEntry.ID, provider: ChatProvider, model: String?) {
         newChat(
-            prompt: Self.reviewPrompt,
+            prompt: RunReview.reviewPrompt,
             attachments: [reviewAttachment(review, chatID: chatID)],
             permission: .plan,
             provider: provider,
@@ -1038,7 +1036,7 @@ extension WorkspaceWindowModel {
         chats.update(chatID) { $0.setAgentReview(initial, in: review.id) }
 
         let adapter = chatAdapter(for: provider, in: mainFolder)
-        let draft = ChatDraft(text: Self.reviewPrompt, attachments: [reviewAttachment(review, chatID: chatID)],
+        let draft = ChatDraft(text: RunReview.reviewPrompt, attachments: [reviewAttachment(review, chatID: chatID)],
                               permission: .plan)
         let request = ChatTurnRequest(history: [], message: draft, permission: .plan,
                                       resumeSessionID: nil, model: model, effort: nil, planServer: nil)
@@ -1143,16 +1141,8 @@ extension WorkspaceWindowModel {
     /// chat's agent can evaluate the findings and decide what to change.
     func sendAutoReviewToChat(_ reviewID: UUID, chatID: SmartEntry.ID) {
         guard let session = chats.session(chatID), !session.isFinished,
-              let agentReview = session.reviews.first(where: { $0.id == reviewID })?.agentReview else { return }
-        let trimmed = agentReview.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-        let draft = ChatDraft(
-            text: "Review feedback from \(agentReview.modelName). Evaluate each finding and fix what matters. Where you disagree with a finding, don’t settle it yourself: ask the person with your interactive question tool, giving the finding, your reason, and the choice to fix it or keep it as is.",
-            displayText: "Sent review from \(agentReview.modelName)",
-            attachments: [.agentReview(trimmed, reviewer: agentReview.modelName)],
-            permission: session.permission,
-            skills: session.pinnedSkills
-        )
+              let draft = session.reviews.first(where: { $0.id == reviewID })?.agentReview?
+                .feedback(permission: session.permission, skills: session.pinnedSkills) else { return }
         chats.update(chatID) { session in
             session.updateAgentReview(in: reviewID) { $0.sentBack = true }
             if session.isRunning || session.writeWait != nil {
@@ -2110,7 +2100,6 @@ struct ChatView: View {
 /// One run's changed files below the message it ended after: each file expands to its diff,
 /// and each change opens in its file. Reviewing is separate from whether a run is going.
 private struct RunReviewCard: View {
-    @ObservedObject private var models = AgentModelStore.shared
     let review: RunReview
     let chatID: SmartEntry.ID
     let isLatest: Bool
@@ -2133,8 +2122,6 @@ private struct RunReviewCard: View {
         @Published var revert: RunRevertRequest?
         @Published var hostRevert: HostRevertRequest?
         @Published var showCommitPopover = false
-        @Published var isAgentReviewExpanded = true
-        @Published var explicitReviewSelection: AgentModelStore.ReviewModelChoice?
     }
 
     var body: some View {
@@ -2157,7 +2144,7 @@ private struct RunReviewCard: View {
                         .foregroundStyle(.paneSecondary)
                 }
                 Spacer(minLength: 8)
-                if !review.changesUnavailable, !review.changes.isEmpty { reviewInMenu }
+                if !review.changesUnavailable, !review.changes.isEmpty { reviewButton }
             }
             ForEach(review.changes) { change in
                 fileRow(change)
@@ -2176,7 +2163,15 @@ private struct RunReviewCard: View {
             actionsFooter
             if let agentReview = review.agentReview {
                 Divider()
-                agentReviewSection(agentReview)
+                RunAgentReviewSection(agentReview, approval: window.reviewApprovals[review.id], isChatFinished: isChatFinished) {
+                    window.stopAutoReview(review.id, chatID: chatID)
+                } sendToChat: {
+                    window.sendAutoReviewToChat(review.id, chatID: chatID)
+                } answer: { request, decision in
+                    window.answerReviewApproval(review.id, request: request, decision: decision)
+                } reply: { text in
+                    ChatReplyView(text: text).environment(\.chatReplyMarkdown, text)
+                }
             }
         }
         .padding(10)
@@ -2260,211 +2255,23 @@ private struct RunReviewCard: View {
         window.chats.session(chatID)?.isFinished == true
     }
 
-    private var reviewInSelection: (provider: ChatProvider, model: AgentModelOption)? {
-        let avoiding: AgentModelStore.ReviewModelChoice? = window.chats.session(chatID).map { session in
-            let effectiveModel = AgentModelChoice.resolve(
-                chat: session.model,
-                setting: window.modelSetting(session.provider)
-            ) ?? AgentModelOption.defaultValue
-            return AgentModelStore.ReviewModelChoice(provider: session.provider, model: effectiveModel)
+    private var reviewButton: some View {
+        let avoiding = window.chats.session(chatID).map { session in
+            AgentModelStore.ReviewModelChoice(
+                provider: session.provider,
+                model: AgentModelChoice.resolve(chat: session.model, setting: window.modelSetting(session.provider))
+                    ?? AgentModelOption.defaultValue)
         }
-        return models.reviewInSelection(
-            avoiding: avoiding,
-            explicit: state.explicitReviewSelection
-        )
-    }
-
-    private var hasVisibleReviewModel: Bool {
-        [ChatProvider.claude, .codex, .antigravity].contains { provider in
-            models.models(for: provider).contains { models.shows($0, for: provider) }
-        }
-    }
-
-    private func reviewButtonLabel(_ selection: (provider: ChatProvider, model: AgentModelOption)?) -> String {
-        guard let selection else { return "Review" }
-        let modelLabel = ChatModelLabel.label(selection.model, nil, selection.provider)
-        return "Review · \(modelLabel)"
-    }
-
-    private func reviewButtonHelp(_ selection: (provider: ChatProvider, model: AgentModelOption)?) -> String {
-        guard let selection else { return "Choose a model to review this run’s changes" }
-        let target = selection.model.isDefault
-            ? selection.provider.shortName
-            : "\(selection.provider.shortName) · \(selection.model.displayName)"
-        if !isChatFinished && models.reviewInAutoSendBack {
-            return "Review in \(target) and auto-send findings back to this chat"
-        }
-        return "Open a Plan chat in \(target) to review this run’s changes"
-    }
-
-    private func runReview(_ selection: (provider: ChatProvider, model: AgentModelOption)) {
-        models.setReviewInSelection(provider: selection.provider, model: selection.model.value)
-        if !isChatFinished && models.reviewInAutoSendBack {
-            state.isAgentReviewExpanded = true
-            window.startAutoReview(review, chatID: chatID, provider: selection.provider,
-                                   model: selection.model.value, modelDisplayName: selection.model.displayName,
-                                   autoApproveCommands: models.reviewInAutoApproveCommands)
-        } else {
-            window.reviewRunChanges(review, chatID: chatID, provider: selection.provider, model: selection.model.value)
-        }
-    }
-
-    @ViewBuilder
-    private var reviewInMenuItems: some View {
-        if !isChatFinished {
-            Toggle("Auto-send back to this chat", isOn: $models.reviewInAutoSendBack)
-            Toggle("Auto-approve commands", isOn: $models.reviewInAutoApproveCommands)
-                .disabled(!models.reviewInAutoSendBack)
-            Divider()
-        }
-        ForEach([ChatProvider.claude, .codex, .antigravity], id: \.self) { provider in
-            let choices = models.models(for: provider).filter { models.shows($0, for: provider) }
-            if !choices.isEmpty {
-                Section(provider.shortName) {
-                    ForEach(choices) { model in
-                        Button(model.displayName) {
-                            state.explicitReviewSelection = AgentModelStore.ReviewModelChoice(
-                                provider: provider, model: model.value
-                            )
-                            runReview((provider, model))
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    private var reviewInMenu: some View {
-        let selection = reviewInSelection
-        return Group {
-            if let selection {
-                Menu {
-                    reviewInMenuItems
-                } label: {
-                    Text(reviewButtonLabel(selection))
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                } primaryAction: {
-                    runReview(selection)
-                }
+        return RunReviewButton(isChatFinished: isChatFinished, avoiding: avoiding) { choice, sendsBack in
+            if sendsBack {
+                window.startAutoReview(review, chatID: chatID, provider: choice.provider,
+                                       model: choice.model.value, modelDisplayName: choice.model.displayName,
+                                       autoApproveCommands: AgentModelStore.shared.reviewInAutoApproveCommands)
             } else {
-                Menu {
-                    reviewInMenuItems
-                } label: {
-                    Text(reviewButtonLabel(nil))
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                }
+                window.reviewRunChanges(review, chatID: chatID, provider: choice.provider, model: choice.model.value)
             }
         }
-        .menuStyle(.button)
-        .fixedSize()
-        .disabled(selection == nil && !hasVisibleReviewModel)
-        .help(reviewButtonHelp(selection))
-        .accessibilityIdentifier("PreRunReviewButton")
-        .task { await models.refreshCodexCatalog(codexHome: window.agentProfile?.configFolder(for: .codex)) }
-    }
-
-    @ViewBuilder
-    private func agentReviewSection(_ agentReview: RunAgentReview) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) {
-                Button {
-                    state.isAgentReviewExpanded.toggle()
-                } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: state.isAgentReviewExpanded ? "chevron.down" : "chevron.right")
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(.paneSecondary)
-                            .frame(width: 10)
-                        agentReviewStatusIcon(agentReview)
-                        Text(agentReviewTitle(agentReview))
-                            .font(.callout.weight(.medium))
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                        if let activity = agentReview.activity, !activity.isEmpty, agentReview.status == .running {
-                            Text(activity)
-                                .font(.caption)
-                                .foregroundStyle(.paneSecondary)
-                                .lineLimit(1)
-                                .truncationMode(.middle)
-                        } else if agentReview.sentBack {
-                            Text("Sent to chat")
-                                .font(.caption)
-                                .foregroundStyle(.paneSecondary)
-                        }
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                Spacer(minLength: 8)
-                if agentReview.status == .running {
-                    Button("Stop") { window.stopAutoReview(review.id, chatID: chatID) }
-                        .controlSize(.small)
-                } else if !isChatFinished, !agentReview.sentBack,
-                          !agentReview.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    Button("Send to Chat") { window.sendAutoReviewToChat(review.id, chatID: chatID) }
-                        .controlSize(.small)
-                }
-            }
-            if state.isAgentReviewExpanded {
-                if let approval = window.reviewApprovals[review.id] {
-                    HStack(spacing: 8) {
-                        Image(systemName: "hand.raised")
-                            .foregroundStyle(.orange)
-                        Text("\(approval.toolName): \(approval.summary)")
-                            .font(.caption)
-                            .lineLimit(2)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        Button("Allow") { window.answerReviewApproval(review.id, request: approval, decision: .approveOnce) }
-                            .controlSize(.small)
-                        Button("Deny") { window.answerReviewApproval(review.id, request: approval, decision: .deny) }
-                            .controlSize(.small)
-                    }
-                    .padding(8)
-                    .background(RoundedRectangle(cornerRadius: 6).fill(Color.orange.opacity(0.08)))
-                }
-                if !agentReview.text.isEmpty {
-                    ChatReplyView(text: agentReview.text)
-                        .environment(\.chatReplyMarkdown, agentReview.text)
-                        .padding(.leading, 16)
-                } else if agentReview.status == .running {
-                    Text("Waiting for review…")
-                        .font(.caption)
-                        .foregroundStyle(.paneSecondary)
-                        .padding(.leading, 16)
-                }
-                if agentReview.status == .failed, let error = agentReview.error, !error.isEmpty {
-                    Text(error)
-                        .font(.caption)
-                        .foregroundStyle(.red)
-                        .padding(.leading, 16)
-                }
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func agentReviewStatusIcon(_ agentReview: RunAgentReview) -> some View {
-        switch agentReview.status {
-        case .running:
-            ProgressView().controlSize(.mini)
-        case .completed:
-            Image(systemName: "checkmark.circle").foregroundStyle(.green)
-        case .stopped:
-            Image(systemName: "stop.circle").foregroundStyle(.paneSecondary)
-        case .failed:
-            Image(systemName: "xmark.octagon").foregroundStyle(.red)
-        }
-    }
-
-    private func agentReviewTitle(_ agentReview: RunAgentReview) -> String {
-        switch agentReview.status {
-        case .running: "Reviewing in \(agentReview.modelName)…"
-        case .completed: "Review · \(agentReview.modelName)"
-        case .stopped: "Review stopped · \(agentReview.modelName)"
-        case .failed: "Review failed · \(agentReview.modelName)"
-        }
+        .task { await AgentModelStore.shared.refreshCodexCatalog(codexHome: window.agentProfile?.configFolder(for: .codex)) }
     }
 
     @ViewBuilder

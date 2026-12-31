@@ -178,4 +178,18 @@ import Testing
         #expect(sessions.session(chat)?.run.badge == .done)
         #expect(others.allSatisfy { sessions.session($0)?.run.badge == .review })
     }
+
+    @Test func undeliveredReviewFindingsGoBackToTheirCard() throws {
+        var sessions = ChatSessions()
+        var session = sessions.add(provider: .codex, permission: .ask)
+        session.addReview(changes: [RunFileChange(path: "a.swift", kind: .modified, before: .text("a"), after: .text("b"), isReported: true)])
+        let id = try #require(session.reviews.first?.id)
+        let review = RunAgentReview(provider: .claude, modelName: "Claude", status: .completed, text: "Finding", sentBack: true)
+        session.setAgentReview(review, in: id)
+        let feedback = try #require(review.feedback(permission: .ask, skills: []))
+        let typed = ChatDraft(text: "Typed", permission: .ask)
+        #expect(session.takeBackFeedback(in: [feedback, typed]) == [typed])
+        #expect(session.reviews.first?.agentReview?.sentBack == false)
+        #expect(session.reviews.first?.agentReview?.text == "Finding")
+    }
 }

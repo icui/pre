@@ -1,6 +1,7 @@
 import Foundation
 import PreCore
 import PreExecution
+import PreHostClient
 
 /// How much a run snapshot may hold. A file past `maxFileBytes`, a binary file, or one read
 /// after `maxTotalBytes` is spent is still listed (size and modification date), so a change
@@ -202,6 +203,9 @@ public struct RunReview: Identifiable, Equatable, Codable, Sendable {
         "Pre couldn’t get this turn’s changes from \(host). " + "Changes shows what’s uncommitted there" + (branch.map { " while \($0) is checked out here." } ?? ".")
     }
 
+    /// What a reviewer is asked, with the run's changes attached.
+    public static let reviewPrompt = "Review changes. If you disagree with a decision the author’s reply states, name that decision and give a concrete reason. Don’t modify files or run commands that change the workspace; report findings only."
+
     public let id: UUID
     /// The transcript message the run ended after; the review card shows below it.
     public let afterMessageID: UUID?
@@ -327,6 +331,8 @@ public struct RunAgentReview: Identifiable, Equatable, Codable, Sendable {
     public var activity: String?
     /// True once the completed review has been sent (or queued) back to the origin chat.
     public var sentBack: Bool
+    /// The review's run on a host while it goes on there, to follow it again after a relaunch.
+    public var hostRecord: HostTaskRecord?
 
     public init(id: UUID = UUID(), provider: ChatProvider, modelName: String,
                 status: Status = .running, text: String = "", error: String? = nil,
@@ -339,6 +345,19 @@ public struct RunAgentReview: Identifiable, Equatable, Codable, Sendable {
         self.error = error
         self.activity = activity
         self.sentBack = sentBack
+    }
+
+    /// The findings as a message to the chat whose changes were reviewed, or nil without any.
+    public func feedback(permission: AgentPermissionLevel, skills: [String]) -> ChatDraft? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        return ChatDraft(
+            text: "Review feedback from \(modelName). Evaluate each finding and fix what matters. Where you disagree with a finding, don’t settle it yourself: ask the person with your interactive question tool, giving the finding, your reason, and the choice to fix it or keep it as is.",
+            displayText: "Sent review from \(modelName)",
+            attachments: [.agentReview(trimmed, reviewer: modelName)],
+            permission: permission,
+            skills: skills
+        )
     }
 }
 
