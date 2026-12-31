@@ -35,8 +35,10 @@ public struct BranchWorktreeStatus: Codable, Equatable, Sendable, Identifiable {
     public var hasSavedState = false
     /// The merge, cherry-pick or revert in progress there.
     public var operation: String?
-    /// Files still to resolve in a merge in progress, or nil without one.
+    /// Files still to resolve in a merge or cherry-pick in progress, or nil without one.
     public var conflicts: [String]?
+    /// The message of the commit being cherry-picked.
+    public var pickedMessage: String?
     /// Set while its last commit has files a hook added and nobody has kept or undone it yet.
     public var hookAdditions: HookAdditions?
     /// A run or a shell holds it.
@@ -89,7 +91,7 @@ public struct EnsuredBranchWorktree: Codable, Equatable, Sendable {
     }
 }
 
-/// What merging into a branch's worktree did.
+/// What merging or cherry-picking into a branch's worktree did.
 public struct BranchMergeResult: Codable, Equatable, Sendable {
     /// The worktree's last commit now: the merge, or what was there before with `conflicts`.
     public let commit: CommitID

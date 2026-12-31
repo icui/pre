@@ -260,7 +260,8 @@ public struct BranchWorktreeManager: Sendable {
         }
         do {
             status.operation = try await GitBaselines.operation(at: record.path, git: git)
-            if status.operation == "merge" { status.conflicts = try await folder.unresolvedFiles() }
+            if ["merge", "cherry-pick"].contains(status.operation) { status.conflicts = try await folder.unresolvedFiles() }
+            if status.operation == "cherry-pick" { status.pickedMessage = try? await git.text(["log", "-1", "--format=%B", "CHERRY_PICK_HEAD"], in: record.path) }
             status.hasSavedState = try await folder.hasSavedState(comparedWith: "HEAD")
             let edits = try await folder.edits()
             status.changedFiles = edits.files.count
@@ -427,21 +428,72 @@ public struct BranchWorktreeManager: Sendable {
         return try update(record.id) { ($0.hookAdditions, $0.merging) = (nil, nil) }
     }
 
-    /// Merge `commit`, the client's tip of `source`, into the worktree. Conflicts leave the merge in progress there, to resolve or cancel.
-    public func merge(_ commit: CommitID, of source: String, into branch: String, author: GitIdentity) async throws -> BranchMergeResult {
+    /// Its record and latest commit, with nothing unfinished there, so that `commit` can be combined with it.
+    private func takeClean(_ branch: String, for commit: CommitID) async throws -> (record: Record, head: CommitID, lease: WorktreeLease) {
         try await requireCommit(commit)
         let (record, head, lease) = try await take(branch)
-        defer { withExtendedLifetime(lease) {} }
-        if let operation = try await GitBaselines.operation(at: record.path, git: git) {
-            throw ManagedWorktreeError.refused("A \(operation) is in progress in the host’s “\(branch)”. Finish or cancel it first.")
-        }
+        try await requireNoOperation(record, branch)
         // Cancelling then brings back exactly what was here.
         guard try await folder(record.path).edits().isEmpty else {
             throw ManagedWorktreeError.refused("The host’s “\(branch)” has uncommitted changes. Commit them first.")
         }
+        try requireKept(record, head)
+        return (record, head, lease)
+    }
+
+    private func requireNoOperation(_ record: Record, _ branch: String) async throws {
+        guard let operation = try await GitBaselines.operation(at: record.path, git: git) else { return }
+        throw ManagedWorktreeError.refused("A \(operation) is in progress in the host’s “\(branch)”. Finish or cancel it first.")
+    }
+
+    private func requireKept(_ record: Record, _ head: CommitID) throws {
         guard record.hookAdditions?.commit != head else {
             throw ManagedWorktreeError.refused("A hook added files to the last commit. Choose Undo Commit or Keep Commit first.")
         }
+    }
+
+    /// Apply an imported commit's change on top of the worktree's last commit, keeping its author and message. Conflicts leave the
+    /// cherry-pick in progress there, to resolve or cancel.
+    public func cherryPick(_ commit: CommitID, onto branch: String, author: GitIdentity) async throws -> BranchMergeResult {
+        let (record, head, lease) = try await takeClean(branch, for: commit)
+        defer { withExtendedLifetime(lease) {} }
+        let folder = folder(record.path)
+        if let parent = try? CommitID(try await git.text(["rev-parse", "--verify", "--quiet", commit.value + "^"], in: checkout)) {
+            let ignored = try await ignoredInTheWay(record, from: parent, to: commit, besides: [])
+            guard ignored.isEmpty else { throw Self.inTheWay(ignored) }
+        }
+        do {
+            _ = try await git.data(["-c", "commit.gpgsign=false", "cherry-pick", commit.value], in: record.path, environment: author.environment)
+        } catch {
+            guard try await GitBaselines.operation(at: record.path, git: git) == "cherry-pick" else { throw error }
+            let conflicts = try await folder.unresolvedFiles(), edits = try await folder.edits()
+            guard conflicts.isEmpty, edits.isEmpty else { return BranchMergeResult(commit: head, conflicts: conflicts) }
+            _ = try await git.data(["cherry-pick", "--abort"], in: record.path)
+            throw ManagedWorktreeError.refused("“\(branch)” already has the changes from \(commit.value.prefix(7)).")
+        }
+        return BranchMergeResult(commit: await folder.head() ?? head, conflicts: [])
+    }
+
+    /// Give every file the version an imported `commit` has, uncommitted, if the worktree is still in the `seen` state whose uncommitted
+    /// changes the person agreed to lose. Files Git doesn't track stay, except where the commit has one.
+    public func restore(_ branch: String, to commit: CommitID, seen: String) async throws {
+        try await requireCommit(commit)
+        let (record, head, lease) = try await take(branch)
+        defer { withExtendedLifetime(lease) {} }
+        try await requireNoOperation(record, branch)
+        let edits = try await folder(record.path).edits()
+        guard edits.state == seen else { throw ManagedWorktreeError.refused("The host’s “\(branch)” changed since you looked. Check it, then try again.") }
+        let ignored = try await ignoredInTheWay(record, from: head, to: commit, besides: edits.files)
+        guard ignored.isEmpty else { throw Self.inTheWay(ignored) }
+        try await GitBaselines.retryingLock { [git] in
+            _ = try await git.data(["restore", "--quiet", "--source=" + commit.value, "--staged", "--worktree", "--", "."], in: record.path)
+        }
+    }
+
+    /// Merge `commit`, the client's tip of `source`, into the worktree. Conflicts leave the merge in progress there, to resolve or cancel.
+    public func merge(_ commit: CommitID, of source: String, into branch: String, author: GitIdentity) async throws -> BranchMergeResult {
+        let (record, head, lease) = try await takeClean(branch, for: commit)
+        defer { withExtendedLifetime(lease) {} }
         let ignored = try await ignoredInTheWay(record, from: head, to: commit, besides: [])
         guard ignored.isEmpty else { throw Self.inTheWay(ignored) }
         let message = source == branch ? "Merge device and host commits on \(branch)" : "Merge branch '\(source)' into \(branch)"
@@ -459,14 +511,16 @@ public struct BranchWorktreeManager: Sendable {
         return BranchMergeResult(commit: await folder(record.path).head() ?? head, conflicts: [])
     }
 
-    /// Put the worktree back to its last commit, dropping a merge in progress and what was done to resolve it. Edits to other files stay.
+    /// Put the worktree back to its last commit, dropping a merge or cherry-pick in progress and what was done to resolve it. Edits to
+    /// other files stay.
     public func cancelMerge(_ branch: String) async throws {
         let (record, _, lease) = try await take(branch)
         defer { withExtendedLifetime(lease) {} }
+        if let picking = await folder(record.path).pickHead() { return try await folder(record.path).cancel("cherry-pick", of: picking) }
         let heads = try await folder(record.path).mergeHeads()
         guard !heads.isEmpty else { throw ManagedWorktreeError.refused("There’s no merge in progress in the host’s “\(branch)”.") }
         if let merging = record.merging, heads == [merging.value] {
-            try await folder(record.path).cancelMerge(of: merging)
+            try await folder(record.path).cancel("merge", of: merging)
         } else {
             _ = try await git.data(["merge", "--abort"], in: record.path)
         }
@@ -522,15 +576,30 @@ public struct BranchWorktreeManager: Sendable {
         return try await GitBaselines.changesBatch(from: head.value, to: tree, after: cursor, in: checkout, git: git, limitingTo: paths, omitsBefore: omitsBefore)
     }
 
-    /// Commit the files as `revision` has them, with the hooks active there and without signing.
-    public func commit(_ branch: String, revision: CommitID, message: String, author: GitIdentity, signingOff: Bool, skippingHooks: Bool,
+    /// Commit the files as `revision` has them, except those in `leavingOut`, with the hooks active there and without signing. `amending`
+    /// is the last commit when they go into that one.
+    public func commit(_ branch: String, revision: CommitID, leavingOut: Set<String> = [], amending: CommitID? = nil, message: String, author: GitIdentity, signingOff: Bool, skippingHooks: Bool,
                        environment: [String: String], run: AccountCommit) async throws -> HostCommitResult {
         let (record, _, lease) = try await take(branch)
         defer { withExtendedLifetime(lease) {} }
-        let result = try await folder(record.path).commit(on: branch, unsettled: record.hookAdditions, revision: revision, message: message, author: author,
+        let result = try await folder(record.path).commit(on: branch, unsettled: record.hookAdditions, revision: revision, leavingOut: leavingOut, amending: amending,
+                                                          message: message, author: author,
                                                           signingOff: signingOff, skippingHooks: skippingHooks, environment: environment, run: run)
         if result.commit != nil { try update(record.id) { ($0.hookAdditions, $0.merging) = (result.additions, nil) } }
         return result
+    }
+
+    /// Take the last commit off the branch and keep every edit. A merge is in progress again then.
+    public func undo(_ commit: CommitID, on branch: String) async throws {
+        let (record, head, lease) = try await take(branch)
+        defer { withExtendedLifetime(lease) {} }
+        guard head == commit else { throw ManagedWorktreeError.refused("The host’s “\(branch)” has another last commit now. Nothing was undone.") }
+        try requireKept(record, head)
+        try await requireNoOperation(record, branch)
+        guard let parent = try? CommitID(try await git.text(["rev-parse", "--verify", "--quiet", commit.value + "^"], in: checkout)) else {
+            throw ManagedWorktreeError.refused("The first commit of a branch can’t be undone on a host.")
+        }
+        try await folder(record.path).undo(commit, to: parent, added: [], moving: ["refs/heads/" + branch])
     }
 
     /// Keep a commit hooks added files to, or take it off the branch and keep every edit.

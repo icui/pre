@@ -186,6 +186,8 @@ public final class HostBranchSync: ObservableObject {
         case merge(String)
         /// Of uncommitted files there.
         case move
+        /// To the branch's commits or files there, such as a cherry-pick.
+        case change
 
         var verb: String {
             switch self {
@@ -194,6 +196,7 @@ public final class HostBranchSync: ObservableObject {
             case .terminal: "Open"
             case .merge: "Merge"
             case .move: "Move"
+            case .change: "Continue"
             }
         }
     }
@@ -459,10 +462,16 @@ public final class HostBranchSync: ObservableObject {
 
     private final class Files: Sendable { let found = Mutex<[String]>([]) }
 
-    /// Move the branch here forward to the host's `commit`, which is only ahead. Returns the files in the way, and then nothing changed.
-    func bring(_ commit: CommitID, to branch: String, _ context: HostBranchContext, _ host: UUID, over connection: HostConnection) async throws -> [String] {
+    /// Move the branch here forward to the host's `commit`, which is only ahead, or from `old` when that commit was amended there.
+    /// Returns the files in the way, and then nothing changed.
+    func bring(_ commit: CommitID, to branch: String, replacing old: CommitID? = nil, _ context: HostBranchContext, _ host: UUID, over connection: HostConnection) async throws -> [String] {
+        try await receive(commit, of: branch, context.root, host, over: connection)
+        return try await move(branch, to: commit, replacing: old, context)
+    }
+
+    /// The same for a commit that's here.
+    func move(_ branch: String, to commit: CommitID, replacing old: CommitID? = nil, _ context: HostBranchContext) async throws -> [String] {
         let root = context.root, local = try await tip(branch, root), drafts = context.drafts()
-        try await receive(commit, of: branch, root, host, over: connection)
         // An editor's unsaved text would be about files that changed under it.
         if !drafts.isEmpty, try await context.branch() == branch {
             let changed = Set(try await context.service.compareBranch(base: local.value, branch: commit.value).files.flatMap { [$0.path, $0.original].compactMap { $0 } })
@@ -471,7 +480,7 @@ public final class HostBranchSync: ObservableObject {
         }
         let blocking = Files(), transfers = git.transfers
         try await context.changeCheckout { _ in
-            let files = try await transfers.fastForward(branch, commit, root)
+            let files = if let old { try await transfers.replace(branch, old, commit, root) } else { try await transfers.fastForward(branch, commit, root) }
             blocking.found.withLock { $0 = files }
         }
         return blocking.found.withLock { $0 }
@@ -508,6 +517,14 @@ public final class HostBranchSync: ObservableObject {
         }
         if standings[key]?[branch] != standing { standings[key, default: [:]][branch] = standing }
         return standing
+    }
+
+    /// The host's commit took the place of `old`, which is still the last one here. Follow it, unless files here are in the way.
+    func followAmended(_ standing: HostBranchStanding?, from old: CommitID, _ context: HostBranchContext, _ host: ExecutionHostProfile, over connection: HostConnection) async throws {
+        guard let standing, standing.relation == .diverged, standing.local == old else { return }
+        let blocking = try await bring(standing.host, to: standing.branch, replacing: old, context, host.id, over: connection)
+        guard blocking.isEmpty else { throw refused(Self.inTheWay(blocking, host: host.name)) }
+        try await compare(standing.branch, context, host, over: connection)
     }
 
     /// Read what's on `host` again, and compare the branch checked out here and the `shown` one. Never asks or moves anything.
@@ -617,8 +634,13 @@ public final class HostBranchSync: ObservableObject {
             case .settleHooks(let additions):
                 let (_, answer) = try await ask(.hookAdditions(additions), branch, host, work, wanted: wanted)
                 activity[host.id] = answer == .undoCommit ? "Undoing the commit…" : "Keeping the commit…"
-                try await connected(root, host) { try await $0.settleHookAdditions(inBranch: branch, commit: additions.commit, undoing: answer == .undoCommit) }
-                if answer == .keepCommit { onCommit?(HostBranchPlace(host: host.id, branch: branch)) }
+                try await connected(root, host) {
+                    try await $0.settleHookAdditions(inBranch: branch, commit: additions.commit, undoing: answer == .undoCommit)
+                    guard answer == .keepCommit else { return }
+                    try await list(root, host, over: $0)
+                    noteCommitted(branch, root, host)
+                    try await followAmended(compare(branch, context, host, over: $0), from: additions.parent, context, host, over: $0)
+                }
 
             case .bringCommits:
                 guard let head = status.head else { throw refused("“\(branch)” has no commits on \(host.name).") }
@@ -747,31 +769,53 @@ public final class HostBranchSync: ObservableObject {
         result.isCanceled ? "Commit canceled. Nothing was committed." : "A hook or Git on \(host) stopped the commit. Check the files, then commit again."
     }
 
-    private func commitNow(_ branch: String, revision: CommitID, message: String, signingOff: Bool, skippingHooks: Bool, _ root: URL, _ host: ExecutionHostProfile) async throws -> HostCommitResult {
+    /// A commit that stays took everything that was uncommitted there.
+    private func noteCommitted(_ branch: String, _ root: URL, _ host: ExecutionHostProfile) {
+        if status(of: branch, root: root, host: host.id)?.isClean == true { onCommit?(HostBranchPlace(host: host.id, branch: branch)) }
+    }
+
+    private func commitNow(_ branch: String, revision: CommitID, leavingOut: Set<String> = [], amending: CommitID? = nil, message: String, signingOff: Bool, skippingHooks: Bool, _ root: URL, _ host: ExecutionHostProfile) async throws -> HostCommitResult {
         let place = HostBranchPlace(host: host.id, branch: branch)
         guard committing.insert(place).inserted else { throw refused("Another commit is being made there. Try again when it’s done.") }
         defer { committing.remove(place) }
         let author = try await git.identity(root)
         let result = try await connected(root, host) {
-            try await $0.commit(branch: branch, revision: revision, message: message, author: author, signingOff: signingOff, skippingHooks: skippingHooks)
+            try await $0.commit(branch: branch, revision: revision, leavingOut: leavingOut, amending: amending, message: message, author: author, signingOff: signingOff, skippingHooks: skippingHooks)
         }
         // With files a hook added, it can still be undone.
-        if result.commit != nil, result.additions == nil { onCommit?(place) }
+        if result.commit != nil, result.additions == nil, leavingOut.isEmpty { onCommit?(place) }
         return result
     }
 
-    /// Commit what was shown at `revision` with the host's hooks, then see how both sides stand. The branch here moves forward only when
-    /// the host is just ahead and no file here is in the way. Hooks can take minutes, so nothing waits for it.
-    func commit(_ branch: String, revision: CommitID, message: String, signingOff: Bool, skippingHooks: Bool, _ context: HostBranchContext, on host: ExecutionHostProfile) async throws -> HostCommitResult {
-        let result = try await commitNow(branch, revision: revision, message: message, signingOff: signingOff, skippingHooks: skippingHooks, context.root, host)
+    /// Commit what was shown at `revision`, except `leavingOut`, with the host's hooks, then see how both sides stand. The branch here
+    /// moves forward only when the host is just ahead, or amended the last commit here, and no file here is in the way. Hooks can take
+    /// minutes, so nothing waits for it. `files` are those committed.
+    func commit(_ branch: String, revision: CommitID, files: Set<String> = [], leavingOut: Set<String> = [], amending: CommitID? = nil, message: String, signingOff: Bool, skippingHooks: Bool,
+                _ context: HostBranchContext, on host: ExecutionHostProfile) async throws -> HostCommitResult {
+        if let amending { try await checkAmending(amending, on: branch, with: files, context, host) }
+        let result = try await commitNow(branch, revision: revision, leavingOut: leavingOut, amending: amending, message: message, signingOff: signingOff, skippingHooks: skippingHooks, context.root, host)
         guard result.commit != nil else { return result }
         await act("The Commit Is Only on \(host.name)", on: host) { [self] in
             try await connected(context.root, host, "Bringing the commit here…") {
                 try await list(context.root, host, over: $0)
-                try await compare(branch, bringing: true, context, host, over: $0)
+                let standing = try await compare(branch, bringing: true, context, host, over: $0)
+                if let amending { try await followAmended(standing, from: amending, context, host, over: $0) }
             }
         }
         return result
+    }
+
+    /// The branch here has to follow once the commit is replaced, so nothing here may be in the way of that.
+    private func checkAmending(_ commit: CommitID, on branch: String, with files: Set<String>, _ context: HostBranchContext, _ host: ExecutionHostProfile) async throws {
+        let local = try await tip(branch, context.root)
+        guard let standing = standing(of: branch, root: context.root, host: host.id), standing.host == commit, standing.local == local,
+              standing.relation == .equal || standing.relation == .remoteAhead else {
+            throw refused("“\(branch)” has commits here that \(host.name) doesn’t have, or changed since you looked. Refresh and combine both sides, then amend.")
+        }
+        guard standing.relation == .equal, try await context.branch() == branch else { return }
+        let edited = Set(try await context.service.status().changes.flatMap { [$0.path, $0.original].compactMap { $0 } }).union(context.drafts())
+        let blocking = edited.intersection(files).sorted()
+        guard blocking.isEmpty else { throw refused(Self.inTheWay(blocking, host: host.name)) }
     }
 
     /// End a commit whose hooks take too long, whichever device started it.
@@ -787,9 +831,10 @@ public final class HostBranchSync: ObservableObject {
         await act(undoing ? "Couldn’t Undo the Commit" : "Couldn’t Keep the Commit", on: host) { [self] in
             try await connected(context.root, host, undoing ? "Undoing the commit…" : "Keeping the commit…") {
                 try await $0.settleHookAdditions(inBranch: branch, commit: additions.commit, undoing: undoing)
-                if !undoing { onCommit?(HostBranchPlace(host: host.id, branch: branch)) }
                 try await list(context.root, host, over: $0)
-                try await compare(branch, bringing: !undoing, context, host, over: $0)
+                if !undoing { noteCommitted(branch, context.root, host) }
+                let standing = try await compare(branch, bringing: !undoing, context, host, over: $0)
+                if !undoing { try await followAmended(standing, from: additions.parent, context, host, over: $0) }
             }
         }
     }

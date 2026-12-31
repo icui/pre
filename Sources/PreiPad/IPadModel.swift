@@ -237,6 +237,19 @@ final class IPadModel: ObservableObject {
         return runHost
     }
 
+    /// Runs `body` with this project's host, if its branch changes there. False when it changes here, also to finish a merge, rebase or
+    /// cherry-pick stopped here.
+    func onGitHost(_ body: @escaping @MainActor (HostBranchSync, ExecutionHostProfile, HostBranchContext) async -> Void) -> Bool {
+        guard let git, git.operation == nil else { return false }
+        do {
+            guard let host = try gitHost() else { return false }
+            guard let hostBranches, let context = hostBranchContext(git.root) else { throw GitServiceError.refused("Embedded Git isn’t available in this build.") }
+            gitActionError = nil
+            Task { await body(hostBranches, host, context) }
+        } catch { gitActionError = error.localizedDescription }
+        return true
+    }
+
     /// Whether commits are made on this project's host now, and then says so. A merge, rebase or cherry-pick stopped here is finished here.
     func commitsOnHost() -> Bool {
         guard git?.operation == nil, selectedProject.flatMap({ library.project($0)?.runHost }) != nil else { return false }

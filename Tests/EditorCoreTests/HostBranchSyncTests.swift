@@ -736,6 +736,185 @@ import Testing
         #expect(management.sections.count == 1 && management.sections[0].problem == nil && management.sections[0].entries == [] && management.isMeasured)
     }
 
+    @Test func chosenFilesAreCommittedAmendedAndUndoneOnTheHost() async throws {
+        let s = try await Setup()
+        defer { s.end() }
+        s.choosesHost = true
+        let path = try await s.start(), initial = try await s.head(), place = HostBranchPlace(host: s.host.id, branch: "main")
+        var reviewed = 0
+        s.sync.onCommit = { _ in reviewed += 1 }
+        func commit(_ message: String) async {
+            await s.changes.refresh("main", sync: s.sync, root: s.repo, host: s.host)
+            await s.changes.commit("main", message: message, sync: s.sync, context: s.context, host: s.host)
+        }
+        // b.txt has one version staged and another on disk. Leaving it out keeps both.
+        try s.write("one\n", "a.txt", at: path)
+        try s.write("staged\n", "b.txt", at: path)
+        try await s.git("add", "b.txt", at: path)
+        try s.write("disk\n", "b.txt", at: path)
+        try s.write("new\n", "new.txt", at: path)
+        await s.changes.refresh("main", sync: s.sync, root: s.repo, host: s.host)
+        s.changes.include(["b.txt", "new.txt"], false, in: place)
+        await commit("Only a")
+        #expect(s.changes.failures[place] == nil && s.notices.isEmpty && reviewed == 0)
+        let first = try await s.head()
+        #expect(try await s.head(at: path) == first)
+        #expect(try await s.git("show", "--format=", "--name-only", "HEAD") == "a.txt")
+        #expect(try await s.git("show", ":b.txt", at: path) == "staged")
+        #expect(s.read("b.txt", at: path) == "disk\n" && s.read("b.txt") == "b\n" && s.status()?.changedFiles == 2)
+        #expect(s.changes.leavingOut(place).isEmpty)
+
+        // Amending replaces it on both sides, and an edit here stays.
+        try s.write("mine\n", "mine.txt")
+        await s.changes.amend(sync: s.sync, context: s.context, host: s.host)
+        #expect(s.changes.messages[place] == "Only a")
+        s.changes.include(["b.txt"], false, in: place)
+        await commit("Two files")
+        #expect(s.changes.failures[place] == nil && s.notices.isEmpty)
+        let amended = try await s.head()
+        #expect(amended != first && s.standing()?.relation == .equal)
+        #expect(try await s.head("HEAD^") == initial)
+        #expect(try await s.head(at: path) == amended)
+        #expect(try await s.git("show", "--format=", "--name-only", "HEAD") == "a.txt\nnew.txt")
+        #expect(s.read("new.txt") == "new\n" && s.read("mine.txt") == "mine\n")
+
+        // An edit here in the way of what's amended stops it before anything changes.
+        try s.write("here\n", "b.txt")
+        await s.changes.amend(sync: s.sync, context: s.context, host: s.host)
+        await commit("Three files")
+        #expect(s.changes.failures[place]?.contains("b.txt") == true)
+        #expect(try await s.head(at: path) == amended)
+        try s.write("b\n", "b.txt")
+        s.changes.stopAmending(place)
+        s.changes.messages[place] = nil
+
+        // An edit here in the way of undoing does too.
+        try s.write("here\n", "a.txt")
+        await s.changes.undoCommit(amended, sync: s.sync, context: s.context, host: s.host)
+        #expect(s.notices.count == 1 && s.notices.last?.contains("a.txt") == true)
+        #expect(try await s.head() == amended)
+        #expect(try await s.head(at: path) == amended)
+        try s.write("one\n", "a.txt")
+        await s.changes.undoCommit(amended, sync: s.sync, context: s.context, host: s.host)
+        #expect(s.notices.count == 1, "\(s.notices)")
+        #expect(s.changes.messages[place] == "Two files" && s.standing()?.relation == .equal)
+        #expect(try await s.head() == initial)
+        #expect(try await s.head(at: path) == initial)
+        #expect(s.read("a.txt") == "a\n" && s.read("new.txt") == nil && s.read("mine.txt") == "mine\n")
+        #expect(s.read("a.txt", at: path) == "one\n" && s.read("b.txt", at: path) == "disk\n" && s.read("new.txt", at: path) == "new\n")
+        // Not the first commit of all.
+        await s.changes.undoCommit(initial, sync: s.sync, context: s.context, host: s.host)
+        #expect(s.notices.count == 2)
+        #expect(try await s.head() == initial)
+        await commit("All")
+        #expect(reviewed == 1 && s.status()?.isClean == true)
+    }
+
+    @Test func anAmendedCommitWithHookFilesComesHereOnceKept() async throws {
+        let s = try await Setup()
+        defer { s.end() }
+        s.choosesHost = true
+        let path = try await s.start(), place = HostBranchPlace(host: s.host.id, branch: "main")
+        try await s.commit("one\n", "a.txt")
+        let first = try await s.head()
+        await s.changes.amend(sync: s.sync, context: s.context, host: s.host)
+        try s.write("#!/bin/sh\necho made > made.txt; git add made.txt\n", "hooks/pre-commit", at: s.home)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: s.home + "/hooks/pre-commit")
+        try await s.git("config", "core.hooksPath", s.home + "/hooks", at: path)
+        for undoes in [true, false] {
+            await s.changes.refresh("main", sync: s.sync, root: s.repo, host: s.host)
+            await s.changes.commit("main", message: "Amended", sync: s.sync, context: s.context, host: s.host)
+            #expect(s.changes.failures[place] == nil)
+            let additions = try #require(s.status()?.hookAdditions)
+            #expect(additions.files == ["made.txt"])
+            #expect(try await s.head() == first)
+            await s.changes.settle(additions, in: "main", undoing: undoes, sync: s.sync, context: s.context, host: s.host)
+            guard undoes else { continue }
+            #expect(try await s.head(at: path) == first)
+            try? FileManager.default.removeItem(atPath: path + "/made.txt")
+            await s.changes.amend(sync: s.sync, context: s.context, host: s.host)
+        }
+        #expect(s.notices.isEmpty && s.standing()?.relation == .equal && s.read("made.txt") == "made\n")
+        let head = try await s.head()
+        #expect(head != first)
+        #expect(try await s.head(at: path) == head)
+    }
+
+    @Test func aCherryPickHappensOnTheChosenHost() async throws {
+        let s = try await Setup()
+        defer { s.end() }
+        s.choosesHost = true
+        let path = try await s.start(), place = HostBranchPlace(host: s.host.id, branch: "main")
+        try await s.git("switch", "--quiet", "-c", "side")
+        try await s.commit("side\n", "b.txt")
+        try await s.commit("theirs\n", "a.txt")
+        try await s.git("switch", "--quiet", "main")
+        // The author stays, and the person who picks is the committer.
+        await s.sync.cherryPick("side^", s.context, on: s.host)
+        #expect(s.notices.isEmpty && s.read("b.txt") == "side\n" && s.standing()?.relation == .equal)
+        #expect(try await s.git("log", "-1", "--format=%s|%an|%cn", at: path) == "Edit b.txt|T|Person")
+        let picked = try await s.head()
+        #expect(try await s.head(at: path) == picked)
+        // Again: there's nothing left to apply.
+        await s.sync.cherryPick("side^", s.context, on: s.host)
+        #expect(s.notices.count == 1 && s.notices.last?.contains("already has") == true && s.status()?.isClean == true)
+
+        try await s.commit("ours\n", "a.txt")
+        let ours = try await s.head()
+        for finishes in [false, true] {
+            s.replies = [.accepted]
+            await s.sync.cherryPick("side", s.context, on: s.host)
+            #expect(s.status()?.operation == "cherry-pick" && s.status()?.conflicts == ["a.txt"])
+            #expect(s.status()?.pickedMessage?.hasPrefix("Edit a.txt") == true && s.chats.last?.prompt.contains("cherry-pick onto main") == true)
+            #expect(try await s.head() == ours)
+            if finishes { continue }
+            // Canceling keeps an edit to another file.
+            try s.write("other\n", "b.txt", at: path)
+            s.replies = [.accepted]
+            await s.sync.cancelMerge("main", s.context, on: s.host)
+            #expect(s.status()?.operation == nil && s.read("a.txt", at: path) == "ours\n" && s.read("b.txt", at: path) == "other\n" && s.status()?.changedFiles == 1)
+            try s.write("side\n", "b.txt", at: path)
+        }
+        try s.write("both\n", "a.txt", at: path)
+        await s.changes.refresh("main", sync: s.sync, root: s.repo, host: s.host)
+        await s.changes.commit("main", message: "Picked", sync: s.sync, context: s.context, host: s.host)
+        #expect(s.changes.failures[place] == nil && s.notices.count == 1 && s.read("a.txt") == "both\n" && s.status()?.operation == nil)
+        #expect(try await s.git("log", "-1", "--format=%s|%an|%cn") == "Picked|T|Person")
+    }
+
+    @Test func revertingAndPulledCommitsGoToTheChosenHost() async throws {
+        let s = try await Setup()
+        defer { s.end() }
+        s.choosesHost = true
+        let path = try await s.start(), initial = try await s.head(), place = HostBranchPlace(host: s.host.id, branch: "main")
+        try await s.commit("two\n", "a.txt")
+        try await s.commit("added\n", "c.txt")
+        let head = try await s.head()
+        await s.sync.sendPulled(s.context, on: s.host)
+        #expect(try await s.head(at: path) == head)
+        #expect(s.offered.count == 1 && s.questions.isEmpty)
+
+        try s.write("edit\n", "b.txt", at: path)
+        try s.write("own\n", "own.txt", at: path)
+        await s.changes.revert(to: initial, subject: "Initial", sync: s.sync, context: s.context, host: s.host)
+        #expect(s.questions.count == 1 && s.questions.last?.contains("2 uncommitted files") == true && s.read("b.txt", at: path) == "edit\n")
+        s.replies = [.accepted]
+        await s.changes.revert(to: initial, subject: "Initial", sync: s.sync, context: s.context, host: s.host)
+        #expect(s.notices.isEmpty && s.changes.messages[place]?.hasPrefix("Revert to") == true)
+        #expect(s.read("a.txt", at: path) == "a\n" && s.read("b.txt", at: path) == "b\n" && s.read("c.txt", at: path) == nil && s.read("own.txt", at: path) == "own\n")
+        // Nothing here changes until it's committed.
+        #expect(s.read("a.txt") == "two\n")
+        #expect(try await s.head() == head)
+        #expect(try await s.head(at: path) == head)
+
+        // Uncommitted files there hold pulled commits back, and only the button says so.
+        try await s.commit("later\n", "a.txt")
+        await s.sync.sendPulled(s.context, on: s.host)
+        #expect(s.notices.isEmpty && s.standing()?.relation == .localAhead)
+        await s.sync.sendCommits(s.context, on: s.host)
+        #expect(s.notices.count == 1 && s.notices.last?.contains("uncommitted edits") == true)
+    }
+
     @Test func anUnsettledHookCommitStaysOnTheHost() async throws {
         let s = try await Setup()
         defer { s.end() }

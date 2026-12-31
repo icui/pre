@@ -700,7 +700,7 @@ extension IPadModel: GitChangesModel {
     /// Turning on Amend fills an empty field with the last commit's message; turning it off
     /// takes it back out if it wasn't edited.
     func setAmend(_ on: Bool) {
-        if on, commitsOnHost() { return }
+        if on, onGitHost({ [self] sync, host, context in await hostChanges.amend(sync: sync, context: context, host: host) }) { return }
         commitOptions.amend = on
         if on {
             cancelAutoCommitMessageGeneration()
@@ -719,7 +719,7 @@ extension IPadModel: GitChangesModel {
     }
 
     func undoLastCommit() {
-        guard let made = lastCommit, let branch = git?.status.branch, !commitsOnHost() else { return }
+        guard let made = lastCommit, let branch = git?.status.branch, !undoOnHost(made.hash) else { return }
         let hash = made.hash
         let previous = made.previous
         let restoredMessage = made.message
@@ -736,10 +736,14 @@ extension IPadModel: GitChangesModel {
         }
     }
 
+    private func undoOnHost(_ hash: String) -> Bool {
+        onGitHost { [self] sync, host, context in await hostChanges.undoCommit(hash, sync: sync, context: context, host: host) }
+    }
+
     /// Undoes the latest commit however it was made: the branch moves back one commit,
     /// its changes stay staged and its message returns to an empty field.
     func undoHeadCommit(_ hash: String) {
-        guard let git, git.status.oid == hash, git.operation == nil, !commitsOnHost() else { return }
+        guard let git, git.status.oid == hash, git.operation == nil, !undoOnHost(hash) else { return }
         Task {
             guard let detail = await runGitWrite({ service -> GitCommitDetail in
                 let detail = try await service.commitDetail(hash)
@@ -788,6 +792,7 @@ extension IPadModel: GitChangesModel {
     func cherryPick(_ ref: String) {
         let ref = ref.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !ref.isEmpty, git?.operation == nil else { return }
+        if onGitHost({ sync, host, context in await sync.cherryPick(ref, context, on: host) }) { return }
         Task { await runGitWrite({ try await $0.cherryPick(ref) }, reloadFiles: true) }
     }
 
@@ -800,6 +805,8 @@ extension IPadModel: GitChangesModel {
     /// so committing undoes every later change without rewriting history.
     func revertToCommit(_ hash: String, subject: String) {
         guard let git, git.operation == nil, hash != git.status.oid else { return }
+        // Asks once it knows what's there.
+        if onGitHost({ [self] sync, host, context in await hostChanges.revert(to: hash, subject: subject, sync: sync, context: context, host: host) }) { return }
         gitConfirmation = .revertTo(hash: hash, subject: subject)
     }
 
@@ -826,7 +833,10 @@ extension IPadModel: GitChangesModel {
 
     /// Fast-forwards, or merges and commits; a conflict leaves the merge in Changes.
     func pull() {
-        Task { await runRemote("Pulling…", retry: { [weak self] in self?.pull() }, reloadFiles: true) { try await $0.pull() } }
+        Task {
+            guard await runRemote("Pulling…", retry: { [weak self] in self?.pull() }, reloadFiles: true, { try await $0.pull() }) else { return }
+            _ = onGitHost { sync, host, context in await sync.sendPulled(context, on: host) }
+        }
     }
 
     func push() {
@@ -845,12 +855,13 @@ extension IPadModel: GitChangesModel {
     /// Runs one remote command at a time. Refused or missing credentials ask for new ones and
     /// run it again; a push the remote rejects as behind offers Pull or Force Push. Local work
     /// is never touched by a failure here.
+    @discardableResult
     private func runRemote(_ title: String, retry: @escaping @MainActor () -> Void, reloadFiles: Bool,
-                           _ body: @escaping @Sendable (any GitService) async throws -> Void) async {
-        guard remoteAction == nil else { return }
+                           _ body: @escaping @Sendable (any GitService) async throws -> Void) async -> Bool {
+        guard remoteAction == nil else { return false }
         guard let service = gitService else {
             gitActionError = gitRepositoryError ?? "No Git repository is open."
-            return
+            return false
         }
         let root = git?.root
         let branch = git?.status.branch
@@ -863,6 +874,7 @@ extension IPadModel: GitChangesModel {
         do {
             try await body(service)
             saveEnteredCredentials()
+            return true
         } catch {
             // Reads the server's key first, so what follows still checks the project in front.
             let serverRequest = await GitServerRequest.make(for: error, retry: retry)
@@ -871,7 +883,7 @@ extension IPadModel: GitChangesModel {
             guard git?.root == root, git?.status.branch == branch else {
                 pendingGitCredentials = [:]
                 gitActionError = error.localizedDescription
-                return
+                return false
             }
             if case GitServiceError.pushRejected = error {
                 pushRejectedBranch = branch
@@ -881,6 +893,7 @@ extension IPadModel: GitChangesModel {
             } else {
                 handleRemoteFailure(error, retry: retry)
             }
+            return false
         }
     }
 

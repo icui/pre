@@ -22,6 +22,7 @@ extension BranchTransferGit {
         },
         relation: { local, remote, root in try await work { try GitRepository.open(at: root).relation(of: local, to: remote) } },
         fastForward: { branch, commit, root in try await work { try GitRepository.open(at: root).fastForward(branch: branch, to: commit) } },
+        replace: { branch, old, new, root in try await work { try GitRepository.open(at: root).replace(branch: branch, from: old, to: new) } },
         holders: { commit, root in try await work { try GitRepository.open(at: root).localBranches(having: commit) } },
         subjects: { commit, other, root in try await work { try GitRepository.open(at: root).subjects(of: commit, notIn: other) } },
         snapshot: { paths, root in try await work { try GitRepository.open(at: root).snapshot(of: paths) } },
@@ -250,6 +251,17 @@ extension GitRepository {
         guard let tip = try refTarget(name).map({ try CommitID($0) }) else { throw BranchTransferGit.missing(branch) }
         if tip == commit { return [] }
         guard try relation(of: tip, to: commit) == .remoteAhead else { throw BranchTransferGit.diverged(branch) }
+        return try move(branch, from: tip, to: commit)
+    }
+
+    func replace(branch: String, from old: CommitID, to new: CommitID) throws -> [String] {
+        guard let tip = try refTarget("refs/heads/" + branch).map({ try CommitID($0) }) else { throw BranchTransferGit.missing(branch) }
+        guard tip == old else { throw BranchTransferGit.moved(branch) }
+        return try move(branch, from: tip, to: new)
+    }
+
+    private func move(_ branch: String, from tip: CommitID, to commit: CommitID) throws -> [String] {
+        let name = "refs/heads/" + branch
         var target = try Self.oid(commit)
         guard try currentBranch() == branch, let root = workingDirectory else {
             var ref: OpaquePointer?, made: OpaquePointer?, old = try Self.oid(tip)

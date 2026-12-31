@@ -91,6 +91,8 @@ enum HostStep: Sendable {
     case bring
     /// The same with only part of the transfer, which must fail and leave every ref as it was.
     case bringCut
+    /// The same when the host's commit takes the place of the last one here, amended or undone.
+    case bringReplacing
     /// Merges the host's commit into the branch here.
     case mergeHost
     /// Merges a branch that's here.
@@ -402,6 +404,10 @@ let contractCases: [ContractCase] = [
     .init("take.move-edits", "branches", .write(.takeCommits([
         .here(["stash", "-q"]), .hereFile("shared.txt", "mine\n"), .hereFile("deep/new.txt", "mine\n"), .hereFile("staged.txt", "mine\n"), .here(["add", "staged.txt"]),
         .here(["rm", "-q", "main.txt"]), .hereFile("stays.txt", "mine\n"), .moveEdits(["deep/new.txt", "main.txt", "shared.txt", "staged.txt"])]))),
+    .init("take.replaced", "branches", .write(.takeCommits([
+        .here(["stash", "-q"]), .commit("a.txt", "1\n"), .bring, .hereFile("mine.txt", "mine\n"), .hereFile("a.txt", "1\n"),
+        .commit("deep/b.txt", "2\n"), .host(["reset", "-q", "--soft", "HEAD~2"]), .host(["commit", "-q", "-m", "amended"]), .bringReplacing,
+        .hereFile("a.txt", "mine\n"), .host(["reset", "-q", "--hard", "HEAD~1"]), .bringReplacing, .hereFile("a.txt", "1\n"), .bringReplacing]))),
     .init("take.diverged", "branches", .write(.takeCommits([
         .here(["stash", "-q"]), .here(["commit", "-q", "--allow-empty", "-m", "own"]), .commit("a.txt", "1\n"), .bring, .mergeHost]))),
     .init("take.conflict", "branches", .write(.takeCommits([

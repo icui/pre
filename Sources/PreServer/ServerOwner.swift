@@ -431,6 +431,20 @@ public final class ServerOwner {
             return try await branchInTurn(branch, workspace, refusingTasks: true) {
                 .branchMerge(try await self.store.inBranches(of: workspace) { try await $0.merge(commit, of: source, into: branch, author: author) })
             }
+        case .cherryPickIntoBranchWorktree(let branch, let commit, let author):
+            return try await branchInTurn(branch, workspace, refusingTasks: true) {
+                .branchMerge(try await self.store.inBranches(of: workspace) { try await $0.cherryPick(commit, onto: branch, author: author) })
+            }
+        case .restoreBranchWorktree(let branch, let commit, let state):
+            return try await branchInTurn(branch, workspace, refusingTasks: true) {
+                try await self.store.inBranches(of: workspace) { try await $0.restore(branch, to: commit, seen: state) }
+                return .ok
+            }
+        case .undoBranchCommit(let branch, let commit):
+            return try await branchInTurn(branch, workspace, refusingTasks: true) {
+                try await self.store.inBranches(of: workspace) { try await $0.undo(commit, on: branch) }
+                return .ok
+            }
         case .cancelBranchMerge(let branch):
             return try await branchInTurn(branch, workspace, refusingTasks: true) {
                 try await self.store.inBranches(of: workspace) { try await $0.cancelMerge(branch) }
@@ -447,13 +461,13 @@ public final class ServerOwner {
             return .worktreeChanges(try await onceMade(in: workspace) {
                 try await self.store.inBranches(of: workspace) { try await $0.changesBatch(branch, after: cursor, limitingTo: paths, omitsBefore: omitsBefore) }
             })
-        case .commitBranch(let branch, let revision, let message, let author, let signingOff, let skippingHooks):
+        case .commitBranch(let branch, let revision, let leavingOut, let amending, let message, let author, let signingOff, let skippingHooks):
             let key = Branch(workspace: workspace, name: branch), run = AccountCommit()
             guard commits[key] == nil else { throw ServerFailure.git(message: "Another commit is being made on the host’s “\(branch)”. Try again when it’s done.") }
             commits[key] = run
             defer { commits[key] = nil }
             return try await branchInTurn(branch, workspace, holdsOthers: false) {
-                .commitResult(try await self.store.commitBranch(branch, revision: revision, message: message, author: author, signingOff: signingOff, skippingHooks: skippingHooks,
+                .commitResult(try await self.store.commitBranch(branch, revision: revision, leavingOut: leavingOut, amending: amending, message: message, author: author, signingOff: signingOff, skippingHooks: skippingHooks,
                                                                 environment: await self.resolvedHostEnvironment(), run: run, in: workspace))
             }
         case .settleBranchHookAdditions(let branch, let commit, let undoing):
@@ -609,7 +623,7 @@ public final class ServerOwner {
             commits[Branch(workspace: workspace, name: branch)]?.cancel()
             return .ok
         case .importCommit, .beginClone, .haves, .start, .startTerminal, .startChat, .agentModels, .agentUsage, .agentSkills, .chatChanges, .readFile, .readForRevert, .revertFile,
-             .listBranchWorktrees, .worktreePlaces, .setWorktreeLocation, .setProjectFolder, .ensureBranchWorktree, .resetBranchWorktree, .mergeIntoBranchWorktree, .cancelBranchMerge, .moveEditsIntoBranch, .listBranchChanges, .reviewBranch, .commitBranch,
+             .listBranchWorktrees, .worktreePlaces, .setWorktreeLocation, .setProjectFolder, .ensureBranchWorktree, .resetBranchWorktree, .mergeIntoBranchWorktree, .cherryPickIntoBranchWorktree, .restoreBranchWorktree, .undoBranchCommit, .cancelBranchMerge, .moveEditsIntoBranch, .listBranchChanges, .reviewBranch, .commitBranch,
              .settleBranchHookAdditions, .exportBranchCommits, .cleanBranchWorktree, .removeBranchWorktree:
             throw ServerFailure.invalidRequest(message: "not a synchronous operation")
         case .runs:
@@ -1076,7 +1090,7 @@ extension ServerRequest.Operation {
     var recordsOutcome: Bool {
         switch self {
         case .upload, .importCommit, .start, .startChat, .chatInput, .startTerminal, .startDirectoryTerminal, .stop, .revertFile,
-             .setWorktreeLocation, .setProjectFolder, .ensureBranchWorktree, .resetBranchWorktree, .mergeIntoBranchWorktree, .cancelBranchMerge, .moveEditsIntoBranch, .commitBranch, .settleBranchHookAdditions, .cleanBranchWorktree, .removeBranchWorktree: true
+             .setWorktreeLocation, .setProjectFolder, .ensureBranchWorktree, .resetBranchWorktree, .mergeIntoBranchWorktree, .cherryPickIntoBranchWorktree, .restoreBranchWorktree, .undoBranchCommit, .cancelBranchMerge, .moveEditsIntoBranch, .commitBranch, .settleBranchHookAdditions, .cleanBranchWorktree, .removeBranchWorktree: true
         default: false
         }
     }
@@ -1086,7 +1100,7 @@ extension ServerRequest.Operation {
         switch self {
         case .importCommit, .beginClone, .haves, .start, .startChat, .startTerminal,
              .agentModels, .agentUsage, .agentSkills, .chatChanges, .readFile, .readForRevert, .revertFile,
-             .listBranchWorktrees, .worktreePlaces, .setWorktreeLocation, .setProjectFolder, .ensureBranchWorktree, .resetBranchWorktree, .mergeIntoBranchWorktree, .cancelBranchMerge, .moveEditsIntoBranch, .listBranchChanges, .reviewBranch, .commitBranch,
+             .listBranchWorktrees, .worktreePlaces, .setWorktreeLocation, .setProjectFolder, .ensureBranchWorktree, .resetBranchWorktree, .mergeIntoBranchWorktree, .cherryPickIntoBranchWorktree, .restoreBranchWorktree, .undoBranchCommit, .cancelBranchMerge, .moveEditsIntoBranch, .listBranchChanges, .reviewBranch, .commitBranch,
              .settleBranchHookAdditions, .exportBranchCommits, .cleanBranchWorktree, .removeBranchWorktree: true
         default: false
         }

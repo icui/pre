@@ -150,6 +150,7 @@ struct HostBranchReviewSheet: View {
         case .terminal: "The terminal"
         case .merge: "The merge"
         case .move: "The move"
+        case .change: "The change"
         }
     }
 

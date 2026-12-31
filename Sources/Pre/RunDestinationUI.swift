@@ -108,6 +108,19 @@ extension WorkspaceWindowModel {
         return host
     }
 
+    /// Runs `body` with the chosen host, if this workspace's branch changes there. False when it changes here, also to finish a merge,
+    /// rebase or cherry-pick stopped here.
+    func onGitHost(_ body: @escaping @MainActor (ExecutionHostProfile, HostBranchContext) async -> Void) -> Bool {
+        guard let git, git.operation == nil else { return false }
+        do {
+            guard let host = try gitHost() else { return false }
+            gitActionError = nil
+            let context = hostBranchContext(git.root)
+            Task { await body(host, context) }
+        } catch { gitActionError = error.localizedDescription }
+        return true
+    }
+
     /// Whether commits are made on the chosen host now, and then says so. A merge, rebase or cherry-pick stopped here is finished here.
     func commitsOnHost() -> Bool {
         guard git?.operation == nil, runDestinationPreference.host != .thisMac else { return false }

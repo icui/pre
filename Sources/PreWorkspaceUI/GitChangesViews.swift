@@ -94,7 +94,7 @@ public struct GitCommitHost {
     let move: @MainActor ([GitChange]) -> Void
 
     public static func explanation(_ host: String) -> String {
-        "With \(host) chosen under Run On, commits are made there, in Changes. Amending and undoing them isn’t available yet."
+        "With \(host) chosen under Run On, commits are made there, in Changes."
     }
 
     public init(name: String, isBusy: Bool, move: @escaping @MainActor ([GitChange]) -> Void) {

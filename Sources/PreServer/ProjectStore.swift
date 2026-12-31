@@ -334,10 +334,10 @@ final class ProjectStore {
         return try await inBranches(of: workspace) { try await $0.statuses() }
     }
 
-    func commitBranch(_ branch: String, revision: CommitID, message: String, author: GitIdentity, signingOff: Bool, skippingHooks: Bool,
+    func commitBranch(_ branch: String, revision: CommitID, leavingOut: Set<String>, amending: CommitID?, message: String, author: GitIdentity, signingOff: Bool, skippingHooks: Bool,
                       environment: [String: String], run: AccountCommit, in workspace: Identity<Workspace>) async throws -> HostCommitResult {
         try await inBranches(of: workspace) {
-            Self.listing(try await $0.commit(branch, revision: revision, message: message, author: author, signingOff: signingOff, skippingHooks: skippingHooks,
+            Self.listing(try await $0.commit(branch, revision: revision, leavingOut: leavingOut, amending: amending, message: message, author: author, signingOff: signingOff, skippingHooks: skippingHooks,
                                              environment: environment, run: run))
         }
     }

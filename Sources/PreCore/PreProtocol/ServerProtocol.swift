@@ -12,7 +12,7 @@ import Foundation
 /// Raise `version` with every other change to the wire or its meaning, optional fields included:
 /// a client works through a busy owner from another release when the versions match.
 public enum ServerProtocol {
-    public static let version = 51
+    public static let version = 52
     public static let serverVersion = "0.5.0-dev"
     /// Largest `upload` chunk, so every line stays under the owner's 4 MB limit.
     public static let maxChunk = 1024 * 1024
@@ -193,7 +193,11 @@ public struct ServerRequest: Codable, Equatable, Sendable {
         /// Merge an imported commit of the client's branch `source`, which can be `branch` itself, into the worktree, which must have
         /// nothing uncommitted. Conflicts stay there in a merge in progress. Refused as a reset is (reply `branchMerge`).
         case mergeIntoBranchWorktree(branch: String, commit: CommitID, source: String, author: GitIdentity)
-        /// Drop a merge in progress there with everything done to resolve it.
+        /// Apply an imported commit's change on top of the worktree's last commit, on the same terms (reply `branchMerge`).
+        case cherryPickIntoBranchWorktree(branch: String, commit: CommitID, author: GitIdentity)
+        /// Give every file there the version an imported commit has, uncommitted. `state` and refusals are as for a reset.
+        case restoreBranchWorktree(branch: String, commit: CommitID, state: String)
+        /// Drop a merge or cherry-pick in progress there with everything done to resolve it.
         case cancelBranchMerge(branch: String)
         /// Put the files an imported `commit` changes from its parent into the worktree, uncommitted. The parent must be the last commit
         /// there. Nothing is written when a file there has other changes. Refused as a reset is.
@@ -202,12 +206,14 @@ public struct ServerRequest: Codable, Equatable, Sendable {
         case listBranchChanges(branch: String)
         /// The contents of those, one batch per request (reply `worktreeChanges`).
         case reviewBranch(branch: String, after: WorktreeChanges.Cursor? = nil, paths: Set<String>? = nil, omitsBefore: Bool = false)
-        /// Commit everything `listBranchChanges` showed at `revision`, with the hooks active there, without the
-        /// checking ones when `skippingHooks` (reply `commitResult`). Refused with `folderHeld` while a chat turn that may edit runs there,
+        /// Commit what `listBranchChanges` showed at `revision`, except the files in `leavingOut`, with the hooks active there, without the
+        /// checking ones when `skippingHooks`. `amending` is the last commit there when it's replaced (reply `commitResult`). Refused with `folderHeld` while a chat turn that may edit runs there,
         /// and when files changed since or another branch is checked out.
-        case commitBranch(branch: String, revision: CommitID, message: String, author: GitIdentity, signingOff: Bool, skippingHooks: Bool)
+        case commitBranch(branch: String, revision: CommitID, leavingOut: Set<String>, amending: CommitID?, message: String, author: GitIdentity, signingOff: Bool, skippingHooks: Bool)
         /// End the commit being made there with its hooks, if there is one. `commitBranch` then replies.
         case cancelBranchCommit(branch: String)
+        /// Take the last commit, which has to be `commit`, off the branch there and keep every edit. Refused as a reset is.
+        case undoBranchCommit(branch: String, commit: CommitID)
         /// Keep a commit hooks added files to, or undo it and keep every edit. Refused once `commit` isn't the last one.
         case settleBranchHookAdditions(branch: String, commit: CommitID, undoing: Bool)
         /// Bundle `commit` of a branch and its history as `refs/pre/commits/<commit>`, without what the client has in `haves`.

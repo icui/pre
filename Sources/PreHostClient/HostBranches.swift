@@ -53,6 +53,24 @@ extension HostConnection {
         return result
     }
 
+    /// Apply a sent commit's change on top of the worktree's last commit. Conflicts stay there to resolve.
+    public func cherryPick(_ commit: CommitID, ontoBranch branch: String, author: GitIdentity) async throws -> BranchMergeResult {
+        guard case .branchMerge(let result) = try await performOnce(.cherryPickIntoBranchWorktree(branch: branch, commit: commit, author: author)) else {
+            throw HostConnectionError.unexpected("cherryPickIntoBranchWorktree")
+        }
+        return result
+    }
+
+    /// Give every file there the version a sent commit has, uncommitted, after the person saw what it has in `status` and agreed to lose it.
+    public func restore(_ status: BranchWorktreeStatus, to commit: CommitID) async throws {
+        guard let state = status.state else { throw HostConnectionError.failure(.git(message: status.problem ?? "The host’s changes can’t be read.")) }
+        try await confirm(.restoreBranchWorktree(branch: status.branch, commit: commit, state: state))
+    }
+
+    /// Take the last commit off the branch there and keep every edit.
+    public func undoCommit(_ commit: CommitID, inBranch branch: String) async throws { try await confirm(.undoBranchCommit(branch: branch, commit: commit)) }
+
+    /// Also cancels a cherry-pick.
     public func cancelMerge(inBranch branch: String) async throws { try await confirm(.cancelBranchMerge(branch: branch)) }
 
     /// Write the files `commit`, already sent, changes from its parent into the worktree, uncommitted. Asking again after a lost reply is safe.
@@ -71,9 +89,10 @@ extension HostConnection {
         return changes
     }
 
-    /// Commit what `changes(inBranch:)` showed at `revision`, with the hooks active there.
-    public func commit(branch: String, revision: CommitID, message: String, author: GitIdentity, signingOff: Bool, skippingHooks: Bool) async throws -> HostCommitResult {
-        guard case .commitResult(let result) = try await performOnce(.commitBranch(branch: branch, revision: revision, message: message, author: author,
+    /// Commit what `changes(inBranch:)` showed at `revision`, except the files in `leavingOut`, with the hooks active there. `amending` is
+    /// the last commit there when it's replaced.
+    public func commit(branch: String, revision: CommitID, leavingOut: Set<String> = [], amending: CommitID? = nil, message: String, author: GitIdentity, signingOff: Bool, skippingHooks: Bool) async throws -> HostCommitResult {
+        guard case .commitResult(let result) = try await performOnce(.commitBranch(branch: branch, revision: revision, leavingOut: leavingOut, amending: amending, message: message, author: author,
                                                                                    signingOff: signingOff, skippingHooks: skippingHooks)) else {
             throw HostConnectionError.unexpected("commitBranch")
         }

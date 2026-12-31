@@ -409,7 +409,10 @@ extension WorkspaceWindowModel {
     /// A conflict leaves Git mid-merge or mid-rebase, which the Changes view shows.
     func pull() {
         guard remoteAction == nil else { return }
-        Task { await runRemote("Pulling…") { try await $0.pull() } }
+        Task {
+            guard await runRemote("Pulling…", { try await $0.pull() }) else { return }
+            _ = onGitHost { [self] host, context in await hostBranches.sendPulled(context, on: host) }
+        }
     }
 
     func push() {
@@ -467,7 +470,7 @@ extension WorkspaceWindowModel {
     /// Checking Amend fills an empty field with the last commit's message; unchecking takes
     /// it back out if it wasn't edited.
     func setAmend(_ on: Bool) {
-        if on, commitsOnHost() { return }
+        if on, onGitHost({ [self] host, context in await hostChanges.amend(sync: hostBranches, context: context, host: host) }) { return }
         commitOptions.amend = on
         if on {
             guard let service = gitService, GitCommit.isBlank(commitMessage) else { return }
@@ -486,7 +489,8 @@ extension WorkspaceWindowModel {
     /// Moves the branch back to before the commit Pre just made, keeping its changes staged.
     /// A plain commit's message returns to the field; an amended one stays as it was.
     func undoLastCommit() {
-        guard let made = lastCommit, git?.status.oid == made.hash, git?.operation == nil, !commitsOnHost() else { return }
+        guard let made = lastCommit, git?.status.oid == made.hash, git?.operation == nil else { return }
+        if undoOnHost(made.hash) { return }
         Task {
             guard await runGitWrite({ try await $0.undoCommit(previous: made.previous) }) != nil else { return }
             if !made.amended && GitCommit.isBlank(commitMessage) { commitMessage = made.message }
@@ -494,10 +498,14 @@ extension WorkspaceWindowModel {
         }
     }
 
+    private func undoOnHost(_ hash: String) -> Bool {
+        onGitHost { [self] host, context in await hostChanges.undoCommit(hash, sync: hostBranches, context: context, host: host) }
+    }
+
     /// Undoes the latest commit however it was made (Pre, an agent, the terminal): the branch
     /// moves back one commit, its changes stay staged and its message returns to an empty field.
     func undoHeadCommit(_ hash: String) {
-        guard let git, git.status.oid == hash, git.operation == nil, !commitsOnHost() else { return }
+        guard let git, git.status.oid == hash, git.operation == nil, !undoOnHost(hash) else { return }
         Task {
             guard let detail = await runGitWrite({ service -> GitCommitDetail in
                 let detail = try await service.commitDetail(hash)
@@ -561,7 +569,9 @@ extension WorkspaceWindowModel {
 
     /// Cherry-picks a commit or branch tip onto the current branch.
     func cherryPick(_ ref: String) {
-        guard git?.operation == nil else { return }
+        let ref = ref.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !ref.isEmpty, git?.operation == nil else { return }
+        if onGitHost({ [self] host, context in await hostBranches.cherryPick(ref, context, on: host) }) { return }
         Task { await runGitWrite { try await $0.cherryPick(ref) } }
     }
 
@@ -646,6 +656,8 @@ extension WorkspaceWindowModel {
     /// committing undoes every later change without rewriting history. Always asks first.
     func revertToCommit(_ hash: String, subject: String) {
         guard let git, git.operation == nil, hash != git.status.oid else { return }
+        // Asks once it knows what's there.
+        if onGitHost({ [self] host, context in await hostChanges.revert(to: hash, subject: subject, sync: hostBranches, context: context, host: host) }) { return }
         let run: @MainActor () -> Void = { [weak self] in
             Task {
                 guard let self, await self.runGitWrite({ try await $0.revertTo(hash) }) != nil else { return }

@@ -98,32 +98,44 @@ extension HostBranchSync {
     /// Merge a commit of `source` here into the host's `branch`. Without conflicts the result comes here too. With them the merge
     /// stays in progress there to resolve, and this throws `CancellationError`.
     private func mergeOnHost(_ commit: CommitID, of source: String, into branch: String, _ context: HostBranchContext, _ host: ExecutionHostProfile) async throws {
-        let root = context.root, author = try await git.identity(root)
-        let result = try await connected(root, host, "Merging on \(host.name)…") { connection in
+        let author = try await git.identity(context.root)
+        try await combineOnHost(commit, "merge", of: source, into: branch, context, host) {
+            try await $0.merge(commit, of: source, intoBranch: branch, author: author)
+        }
+    }
+
+    /// Runs `body`, a merge or cherry-pick of a commit here, on the host. `source` is the branch merged.
+    private func combineOnHost(_ commit: CommitID, _ verb: String, of source: String? = nil, into branch: String, _ context: HostBranchContext, _ host: ExecutionHostProfile,
+                               _ body: (HostConnection) async throws -> BranchMergeResult) async throws {
+        let root = context.root
+        let result = try await connected(root, host, verb == "merge" ? "Merging on \(host.name)…" : "Cherry-picking on \(host.name)…") { connection in
             try await send(commit, root, over: connection)
-            let result = try await connection.merge(commit, of: source, intoBranch: branch, author: author)
+            let result = try await body(connection)
             try await list(root, host, over: connection)
             guard result.conflicts.isEmpty else { return result }
             if let standing = try await compare(branch, bringing: true, context, host, over: connection), !standing.blocking.isEmpty {
-                throw refused("The merge was made on \(host.name). " + Self.inTheWay(standing.blocking, host: host.name).replacingOccurrences(of: " Nothing was changed.", with: ""))
+                throw refused("The \(verb) was made on \(host.name). " + Self.inTheWay(standing.blocking, host: host.name).replacingOccurrences(of: " Nothing was changed.", with: ""))
             }
             return result
         }
         guard !result.conflicts.isEmpty else { return }
         activity[host.id] = nil
         switch await ask("“\(branch)” Has Conflicts on \(host.name)",
-                         "\(Self.names(result.conflicts))\n\nThe merge is in progress there. Resolve with Chat opens a new chat in that worktree, with a prompt for you to review and send.",
-                         button: "Resolve with Chat", alternative: "Cancel Merge", isAlternativeDestructive: true, cancel: "Later") {
-        case .accepted: openResolvingChat(branch, result.conflicts, merging: source, on: host)
+                         "\(Self.names(result.conflicts))\n\nThe \(verb) is in progress there. Resolve with Chat opens a new chat in that worktree, with a prompt for you to review and send.",
+                         button: "Resolve with Chat", alternative: Self.cancelTitle(verb), isAlternativeDestructive: true, cancel: "Later") {
+        case .accepted: openResolvingChat(branch, result.conflicts, verb, merging: source, on: host)
         case .alternative: try await cancelMergeNow(branch, context, host)
         case .declined: break
         }
         throw CancellationError()
     }
 
+    static func cancelTitle(_ verb: String) -> String { verb == "merge" ? "Cancel Merge" : "Cancel Cherry-Pick" }
+
     /// A new chat in the worktree with a prompt about its conflicts, not sent.
-    func openResolvingChat(_ branch: String, _ conflicts: [String], merging source: String? = nil, on host: ExecutionHostProfile) {
+    func openResolvingChat(_ branch: String, _ conflicts: [String], _ verb: String = "merge", merging source: String? = nil, on host: ExecutionHostProfile) {
         let merge = switch source {
+        case _ where verb != "merge": "A \(verb) onto \(branch) is in progress"
         case nil: "A merge into \(branch) is in progress"
         case branch: "I’m merging commits from my device into \(branch). The merge is in progress"
         case let source?: "I’m merging \(source) into \(branch). The merge is in progress"
@@ -133,20 +145,21 @@ extension HostBranchSync {
 
             \(conflicts.map { "- " + $0 }.joined(separator: "\n"))
 
-            Resolve them, keeping what both sides meant to do, and stage each file once it’s resolved. Then tell me what you decided for each file. Don’t commit or abort the merge. I’ll review and commit it.
+            Resolve them, keeping what both sides meant to do, and stage each file once it’s resolved. Then tell me what you decided for each file. Don’t commit or abort the \(verb). I’ll review and commit it.
             """)
     }
 
     public func cancelMerge(_ branch: String, _ context: HostBranchContext, on host: ExecutionHostProfile) async {
-        await act("Couldn’t Cancel the Merge", on: host) { [self] in
-            guard await ask("Cancel the Merge in “\(branch)” on \(host.name)?", "The worktree goes back to its last commit. Everything done to resolve conflicts is lost.",
-                            button: "Cancel Merge", isDestructive: true, cancel: "Keep Merging") == .accepted else { return }
+        let isPick = status(of: branch, root: context.root, host: host.id)?.operation == "cherry-pick", name = isPick ? "Cherry-Pick" : "Merge"
+        await act("Couldn’t Cancel the \(name)", on: host) { [self] in
+            guard await ask("Cancel the \(name) in “\(branch)” on \(host.name)?", "The worktree goes back to its last commit. Everything done to resolve conflicts is lost.",
+                            button: "Cancel \(name)", isDestructive: true, cancel: "Not Now") == .accepted else { return }
             try await cancelMergeNow(branch, context, host)
         }
     }
 
     private func cancelMergeNow(_ branch: String, _ context: HostBranchContext, _ host: ExecutionHostProfile) async throws {
-        try await connected(context.root, host, "Canceling the merge…") {
+        try await connected(context.root, host, "Canceling…") {
             try await $0.cancelMerge(inBranch: branch)
             try await list(context.root, host, over: $0)
         }
@@ -235,6 +248,21 @@ extension HostBranchSync {
         }
     }
 
+    /// Send commits from here to the branch's worktree, made if there's none, and bring the host's here. Afterwards both sides are at the
+    /// same commit, and nothing there is unfinished.
+    @discardableResult
+    private func level(_ branch: String, _ context: HostBranchContext, _ host: ExecutionHostProfile, over connection: HostConnection) async throws -> BranchWorktreeStatus {
+        let root = context.root, ours = try await tip(branch, root)
+        try await send(ours, root, over: connection)
+        let ensured = try await connection.ensureBranchWorktree(branch, at: ours)
+        try await list(root, host, over: connection)
+        try requireSettled(ensured.status, host)
+        if ensured.relation == .localAhead { throw refused("Your latest commits on “\(branch)” can’t go to \(host.name) now. " + (ensured.hold.map { Self.explanation($0) } ?? "")) }
+        try await match(branch, context, host, over: connection)
+        guard let status = status(of: branch, root: root, host: host.id) else { throw refused("“\(branch)” has no worktree on \(host.name) any more.") }
+        return status
+    }
+
     /// Bring the host's commits on `branch` here. Afterwards the branch here has everything the host's has.
     private func match(_ branch: String, _ context: HostBranchContext, _ host: ExecutionHostProfile, over connection: HostConnection) async throws {
         guard let standing = try await compare(branch, bringing: true, context, host, over: connection) else { return }
@@ -274,13 +302,7 @@ extension HostBranchSync {
         let unsaved = context.drafts().intersection(paths).sorted()
         guard unsaved.isEmpty else { throw refused("These files have unsaved edits:\n\n\(Self.names(unsaved))\n\nSave them, then try again.") }
         try await connected(root, host, "Moving files to \(host.name)…") { connection in
-            let ours = try await tip(branch, root)
-            try await send(ours, root, over: connection)
-            let ensured = try await connection.ensureBranchWorktree(branch, at: ours)
-            try await list(root, host, over: connection)
-            try requireSettled(ensured.status, host)
-            if ensured.relation == .localAhead { throw refused("Your latest commits on “\(branch)” can’t go to \(host.name) now. " + (ensured.hold.map { Self.explanation($0) } ?? "")) }
-            try await match(branch, context, host, over: connection)
+            try await level(branch, context, host, over: connection)
             let snapshot = try await git.transfers.snapshot(paths, root)
             try await send(snapshot, root, over: connection)
             try await connection.moveEdits(snapshot, intoBranch: branch)
@@ -290,6 +312,117 @@ extension HostBranchSync {
             try await compare(branch, context, host, over: connection)
             // The same number of files may have other contents now.
             workEnded[host.id, default: 0] += 1
+        }
+    }
+
+    // MARK: Changing the branch there
+
+    /// Runs `body` with the branch checked out here, once this project may use `host`.
+    private func change(_ failure: String, _ context: HostBranchContext, on host: ExecutionHostProfile, _ body: @escaping (String) async throws -> Void) async -> Bool {
+        await act(failure, on: host) { [self] in
+            guard let branch = try await context.branch() else { throw refused("Check out a branch first.") }
+            try await requireNoOperation(context)
+            if try !approvedHosts(root: context.root).contains(where: { $0.id == host.id }) { try await approve(branch, host, .change, context.root) { true } }
+            try await body(branch)
+        }
+    }
+
+    /// Get both sides to the same commit. Returns its branch and the commit, or nil when that didn't work and the person was told why.
+    func prepareToAmend(_ context: HostBranchContext, on host: ExecutionHostProfile) async -> (branch: String, commit: CommitID)? {
+        var found: (String, CommitID)?
+        _ = await change("Couldn’t Amend", context, on: host) { [self] branch in
+            let status = try await connected(context.root, host, "Checking “\(branch)”…") { try await level(branch, context, host, over: $0) }
+            found = status.head.map { (branch, $0) }
+        }
+        return found
+    }
+
+    /// Take the last commit, which has to be `commit`, off the branch on both sides. Its changes stay on the host, uncommitted. Returns the
+    /// branch and the commit's message, or nil when nothing was undone.
+    func undoCommit(_ commit: String, _ context: HostBranchContext, on host: ExecutionHostProfile) async -> (branch: String, message: String)? {
+        var undone: (String, String)?
+        _ = await change("Couldn’t Undo the Commit", context, on: host) { [self] branch in
+            let root = context.root
+            try await connected(root, host, "Undoing the commit…") { connection in
+                let status = try await level(branch, context, host, over: connection), commit = try CommitID(commit)
+                guard status.head == commit else { throw refused("“\(branch)” has a newer commit. Nothing was undone.") }
+                let detail = try await context.service.commitDetail(commit.value)
+                guard let first = detail.parents.first else { throw refused("The first commit of a branch can’t be undone on a host.") }
+                // Here first: if the host then refuses or can't be reached, its commit just comes back.
+                let blocking = try await move(branch, to: CommitID(first), replacing: commit, context)
+                guard blocking.isEmpty else { throw refused(Self.inTheWay(blocking, host: host.name)) }
+                do { try await connection.undoCommit(commit, inBranch: branch) } catch {
+                    _ = try? await list(root, host, over: connection)
+                    _ = try? await compare(branch, bringing: true, context, host, over: connection)
+                    throw error
+                }
+                undone = (branch, detail.message)
+                try await list(root, host, over: connection)
+                try await compare(branch, context, host, over: connection)
+            }
+        }
+        return undone
+    }
+
+    /// Apply the change of a commit here, or of a branch's last one, to the branch checked out here, on the host. The result comes here too.
+    public func cherryPick(_ ref: String, _ context: HostBranchContext, on host: ExecutionHostProfile) async {
+        _ = await change("Couldn’t Cherry-Pick", context, on: host) { [self] branch in
+            let detail = try await context.service.commitDetail(ref), commit = try CommitID(detail.id), author = try await git.identity(context.root)
+            guard detail.parents.count < 2 else { throw refused("\(detail.id.prefix(7)) is a merge, which can’t be cherry-picked. Pick the commits it merged instead.") }
+            let status = try await connected(context.root, host, "Checking “\(branch)”…") { try await level(branch, context, host, over: $0) }
+            guard status.isClean else { throw refused("“\(branch)” has uncommitted changes on \(host.name). Commit them in Changes first, then cherry-pick again.") }
+            try await combineOnHost(commit, "cherry-pick", into: branch, context, host) { try await $0.cherryPick(commit, ontoBranch: branch, author: author) }
+        }
+    }
+
+    /// Give every file on the host the version it has in `commit`, uncommitted, after asking. Returns the branch, or nil when nothing changed.
+    func restore(_ commit: String, _ context: HostBranchContext, on host: ExecutionHostProfile) async -> String? {
+        var restored: String?
+        _ = await change("Couldn’t Revert", context, on: host) { [self] branch in
+            let root = context.root, commit = try CommitID(commit)
+            let seen = try await connected(root, host, "Checking “\(branch)”…") { connection in
+                let status = try await level(branch, context, host, over: connection)
+                try await send(commit, root, over: connection)
+                return status
+            }
+            let files = (seen.changedFiles ?? 0) + seen.stagedOnly
+            activity[host.id] = nil
+            guard await ask("Revert “\(branch)” to \(commit.value.prefix(7)) on \(host.name)?",
+                            "Every file there gets the version it has in this commit, for you to review and commit. Newer commits stay in the history."
+                                + (files == 0 ? "" : "\n\nThis replaces changes in \(files == 1 ? "1 uncommitted file" : "\(files) uncommitted files") there. New files that aren’t in this commit stay."),
+                            button: "Revert", isDestructive: files > 0) == .accepted else { throw CancellationError() }
+            try await connected(root, host, "Reverting…") { connection in
+                // Refused if anything there changed since it was looked at.
+                try await connection.restore(seen, to: commit)
+                try await list(root, host, over: connection)
+            }
+            // The same number of files may have other contents now.
+            workEnded[host.id, default: 0] += 1
+            restored = branch
+        }
+        return restored
+    }
+
+    /// Send new commits here, such as pulled ones, to the branch's worktree.
+    public func sendCommits(_ context: HostBranchContext, on host: ExecutionHostProfile) async {
+        _ = await change("Couldn’t Send Commits to \(host.name)", context, on: host) { [self] branch in
+            try await connected(context.root, host, "Sending commits…") { try await level(branch, context, host, over: $0) }
+        }
+    }
+
+    /// The same after a pull, if there's a worktree. It asks and says nothing: Changes shows commits that couldn't go.
+    public func sendPulled(_ context: HostBranchContext, on host: ExecutionHostProfile) async {
+        try? await inTurn { [self] in
+            defer { activity[host.id] = nil }
+            guard try approvedHosts(root: context.root).contains(where: { $0.id == host.id }), let branch = try await context.branch() else { return }
+            try await connected(context.root, host, "Sending commits…") { connection in
+                guard try await list(context.root, host, over: connection).contains(where: { $0.branch == branch }) else { return }
+                let ours = try await tip(branch, context.root)
+                try await send(ours, context.root, over: connection)
+                _ = try await connection.ensureBranchWorktree(branch, at: ours)
+                try await list(context.root, host, over: connection)
+                try await compare(branch, context, host, over: connection)
+            }
         }
     }
 

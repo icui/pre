@@ -33,13 +33,15 @@ public final class AccountCommit: @unchecked Sendable {
 
     /// Commit what's staged at `path`. Returns what was printed. Only the branch says whether there's a commit:
     /// canceling can come too late, and a hook that runs afterwards can fail.
-    func commit(at path: String, message: String, author: GitIdentity, signingOff: Bool = false, skippingHooks: Bool, environment: [String: String]) async throws -> String {
+    func commit(at path: String, message: String, author: GitIdentity, amending: Bool = false, signingOff: Bool = false, skippingHooks: Bool, environment: [String: String]) async throws -> String {
         try await GitBaselines.withScratch { [self] scratch in
             let printed = scratch + "/printed"
             // Printed to a file, so that something a hook leaves running doesn't hold up the commit.
             var arguments = ["-c", #"out=$1; shift; exec git "$@" >"$out" 2>&1"#, "sh", printed,
                              "-c", "maintenance.auto=false", "-c", "gc.auto=0",
                              "commit", "--quiet", "--no-gpg-sign", "--cleanup=whitespace", "-F", "-"]
+            // The author and date stay the first ones.
+            if amending { arguments.append("--amend") }
             if signingOff { arguments.append("--signoff") }
             if skippingHooks { arguments.append("--no-verify") }
             let base = Self.cleaned(environment)
@@ -75,19 +77,20 @@ public final class AccountCommit: @unchecked Sendable {
 }
 
 extension GitBaselines {
-    /// Commit `tree`, the files the person chose as they saw them, on top of `head` in `checkout`. Hooks may
-    /// change those files. Any others they put in the commit are named in `additions`.
+    /// Commit `tree`, the files the person chose as they saw them, on top of `head` in `checkout`, or in its place when
+    /// `amending`. Hooks may change those files. Any others they put in the commit are named in `additions`. `staged` are
+    /// versions of other files to stage again afterwards.
     ///
     /// Without a commit, everything is staged as it was before, apart from what the hooks staged.
-    static func commit(tree: String, on head: CommitID, in checkout: String, message: String, author: GitIdentity, signingOff: Bool = false, skippingHooks: Bool,
-                       environment: [String: String], run: AccountCommit, git: GitRunner) async throws -> HostCommitResult {
+    static func commit(tree: String, on head: CommitID, in checkout: String, message: String, author: GitIdentity, amending: Bool = false, signingOff: Bool = false, skippingHooks: Bool,
+                       staged: [(path: String, mode: String, hash: String)] = [], environment: [String: String], run: AccountCommit, git: GitRunner) async throws -> HostCommitResult {
         let chosen = Set(try await changedPaths(from: head.value, to: tree, in: checkout, git: git))
         return try await withIndexCopy(of: checkout, git: git) { before in
             try await retryingLock { _ = try await git.data(["read-tree", "--reset", tree], in: checkout) }
             _ = try? await git.data(["update-index", "-q", "--refresh"], in: checkout)
             let printed: String
             do {
-                printed = try await run.commit(at: checkout, message: message, author: author, signingOff: signingOff, skippingHooks: skippingHooks, environment: environment)
+                printed = try await run.commit(at: checkout, message: message, author: author, amending: amending, signingOff: signingOff, skippingHooks: skippingHooks, environment: environment)
             } catch {
                 try? await restoreStaged(before, committing: tree, in: checkout, git: git)
                 throw error
@@ -98,7 +101,10 @@ extension GitBaselines {
                 return HostCommitResult(commit: nil, output: printed, isCanceled: run.isCanceled)
             }
             // Against where the branch was: a hook may have amended the commit or made another.
-            let added = try await changedPaths(from: head.value, to: made.value, in: checkout, git: git).filter { !chosen.contains($0) }
+            let committed = Set(try await changedPaths(from: head.value, to: made.value, in: checkout, git: git)), added = committed.subtracting(chosen).sorted()
+            let others = staged.filter { !committed.contains($0.path) }
+            // The commit is made either way, and the files on disk still have their edits.
+            try? await retryingLock { try await stage(others, in: checkout, git: git) }
             return HostCommitResult(commit: made, additions: added.isEmpty ? nil : HookAdditions(commit: made, parent: head, files: added))
         }
     }

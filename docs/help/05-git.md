@@ -214,11 +214,11 @@ If a pull stops with conflicts here, finish or abort it here. The usual commit b
 
 ### Commit on a host
 
-Enter a message in the section's commit box and choose **Commit**. It commits every file listed there, then moves your branch here forward to the new commit. Your uncommitted edits stay as they are.
+Enter a message in the section's commit box and choose **Commit**. It commits the files listed there, then moves your branch here forward to the new commit. Your uncommitted edits stay as they are.
 
+- **Choose files.** Use the checkmark beside a file to leave it out. It stays uncommitted on the host. A file’s context menu also has **Include Only This File** and **Include All Files**. A merge or cherry-pick always takes every file.
 - The commit has your Git name and email, but it isn't signed.
 - **⌘Return** commits the box you're typing in, otherwise your branch on the chosen host.
-- **Amend** and **Undo Commit** aren't available for these commits yet.
 - If a file changed on the host after you looked, nothing is committed. Check the list and commit again.
 - If files here are in the way, the commit waits on the host and Pre names them. Move them elsewhere or discard them, then choose **Bring Commits Here**.
 
@@ -227,6 +227,21 @@ Git hooks that are active on the host run as they do for `git commit` there. To 
 - **A hook stops the commit.** Its output appears below the commit box, and your message stays. Check the files, then commit again.
 - **A hook takes too long.** Choose **Cancel Commit**. If the commit was already made, it stays.
 - **A hook adds files you didn't choose.** Pre names them. **Undo Commit** takes the commit back and keeps every edit. **Keep Commit** accepts it. Until you choose, the commit doesn't come to this device.
+
+### Amend, undo, cherry-pick and revert on a host
+
+With a host chosen, these happen there too, and your branch here follows. If the host can't be reached, nothing changes.
+
+- **Amend Last Commit** is in the commit options menu, the section's **…** menu and Commit History. Edit the message, choose files and choose **Amend**.
+- **Undo Last Commit** (**Undo Commit** in Commit History) takes the commit off your branch on both sides. Its changes stay on the host, uncommitted, and its message returns to an empty commit box.
+- **Cherry-Pick Commit** applies a commit from this device on the host. Commit the host's uncommitted files first. If there are conflicts, resolve them [as for a merge](#resolve-conflicts-with-a-chat) and commit, or choose **Cancel Cherry-Pick**.
+- **Revert to This Commit** gives every file on the host the version it has in that commit, for you to review and commit. Pre asks first and says how many uncommitted files it replaces.
+
+If files here are in the way of amending or undoing, Pre names them and changes nothing. If you already pushed a commit you then amend or undo, or another device has it, that copy keeps the old commit.
+
+### Pulled commits
+
+After **Pull**, Pre sends the new commits to your branch's worktree on the chosen host. If something there is in the way, such as uncommitted files, the section says how many commits aren't there yet. Choose **Send Commits** once it's sorted out.
 
 ### Commits made in a terminal or by an agent
 

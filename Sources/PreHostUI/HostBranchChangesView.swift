@@ -17,6 +17,12 @@ public final class HostBranchChanges: ObservableObject {
     @Published public var messages: [HostBranchPlace: String] = [:]
     @Published public var skipsHooks: Set<HostBranchPlace> = []
     @Published public var signsOff: Set<HostBranchPlace> = []
+    /// Files left out of the next commit.
+    @Published public private(set) var leftOut: [HostBranchPlace: Set<String>] = [:]
+    /// The commit the next one replaces. It counts only while it's the last one.
+    @Published private var amends: [HostBranchPlace: CommitID] = [:]
+    /// The message Amend filled in, taken out again if it wasn't edited.
+    private var amendPrefills: [HostBranchPlace: String] = [:]
     /// Commits made here are signed.
     @Published private(set) var signsHere = false
     /// Contents by path, for the revision in `lists`.
@@ -36,6 +42,7 @@ public final class HostBranchChanges: ObservableObject {
         (lists, problems, failures, outputs, messages) = ([:], [:], [:], [:], [:])
         (contents, omitted, skipsHooks, signsOff, undoMessages) = ([:], [:], [], [], [:])
         (shownFiles, reads, readOrder) = ([:], [:], [])
+        (leftOut, amends, amendPrefills) = ([:], [:], [:])
     }
 
     // MARK: Files opened by themselves
@@ -147,20 +154,75 @@ public final class HostBranchChanges: ObservableObject {
         }
     }
 
-    /// Commit everything listed, there. `HostBranchSync.commit` then brings it here or leaves both tips to combine.
+    // MARK: What the next commit has
+
+    /// Listed files that stay uncommitted.
+    func leavingOut(_ place: HostBranchPlace) -> Set<String> {
+        guard let left = leftOut[place], !left.isEmpty, let list = lists[place] else { return [] }
+        return left.intersection(list.entries.map(\.path))
+    }
+
+    func include(_ paths: [String], _ isIncluded: Bool, in place: HostBranchPlace) {
+        if isIncluded { leftOut[place]?.subtract(paths) } else { leftOut[place, default: []].formUnion(paths) }
+    }
+
+    func includeOnly(_ path: String, in place: HostBranchPlace) {
+        leftOut[place] = Set(lists[place]?.entries.map(\.path) ?? []).subtracting([path])
+    }
+
+    func amending(_ place: HostBranchPlace, at head: CommitID?) -> CommitID? { amends[place].flatMap { $0 == head ? $0 : nil } }
+
+    /// Replace the last commit of the branch checked out here with the next one, once both sides are at it. Its message goes in an empty box.
+    public func amend(sync: HostBranchSync, context: HostBranchContext, host: ExecutionHostProfile) async {
+        guard let (branch, commit) = await sync.prepareToAmend(context, on: host) else { return }
+        let place = HostBranchPlace(host: host.id, branch: branch)
+        amends[place] = commit
+        guard GitCommit.isBlank(messages[place] ?? ""), let message = try? await context.service.commitDetail(commit.value).message, amends[place] == commit else { return }
+        (messages[place], amendPrefills[place]) = (message, message)
+    }
+
+    func stopAmending(_ place: HostBranchPlace) {
+        if let prefill = amendPrefills.removeValue(forKey: place), messages[place] == prefill { messages[place] = nil }
+        amends[place] = nil
+    }
+
+    /// Undo the last commit of the branch checked out here on both sides. Its message goes back in an empty box.
+    public func undoCommit(_ commit: String, sync: HostBranchSync, context: HostBranchContext, host: ExecutionHostProfile) async {
+        guard let (branch, message) = await sync.undoCommit(commit, context, on: host) else { return }
+        prefill(message, in: branch, on: host)
+        await refresh(branch, sync: sync, root: context.root, host: host)
+    }
+
+    /// Give the host's files the versions they have in a commit, with a message saying so in an empty box.
+    public func revert(to commit: String, subject: String, sync: HostBranchSync, context: HostBranchContext, host: ExecutionHostProfile) async {
+        guard let branch = await sync.restore(commit, context, on: host) else { return }
+        prefill(GitCommit.revertToMessage(hash: commit, subject: subject), in: branch, on: host)
+        await refresh(branch, sync: sync, root: context.root, host: host)
+    }
+
+    private func prefill(_ message: String, in branch: String, on host: ExecutionHostProfile) {
+        let place = HostBranchPlace(host: host.id, branch: branch)
+        stopAmending(place)
+        if GitCommit.isBlank(messages[place] ?? "") { messages[place] = message }
+    }
+
+    /// Commit the files listed there that aren't left out. `HostBranchSync.commit` then brings it here or leaves both tips to combine.
     public func commit(_ branch: String, message: String, sync: HostBranchSync, context: HostBranchContext, host: ExecutionHostProfile) async {
         let place = HostBranchPlace(host: host.id, branch: branch)
         guard let list = lists[place], !sync.isCommitting(branch, on: host.id) else { return }
         dismissFailure(place)
-        let typed = messages[place]
+        let typed = messages[place], status = sync.status(of: branch, root: context.root, host: host.id)
+        // A merge or cherry-pick takes every file.
+        let left = status?.operation == nil ? leavingOut(place) : [], amending = status?.operation == nil ? amending(place, at: status?.head) : nil
         do {
-            let result = try await sync.commit(branch, revision: list.revision, message: message, signingOff: signsOff.contains(place),
+            let result = try await sync.commit(branch, revision: list.revision, files: Set(list.entries.map(\.path)).subtracting(left), leavingOut: left, amending: amending, message: message, signingOff: signsOff.contains(place),
                                                skippingHooks: skipsHooks.contains(place), context, on: host)
             if result.commit != nil {
                 // Undoing it brings the message back.
                 if let additions = result.additions { undoMessages[additions.commit] = message }
                 // The next one may have been typed while hooks ran.
                 if messages[place] == typed { messages[place] = nil }
+                (leftOut[place], amends[place], amendPrefills[place]) = (nil, nil, nil)
             } else {
                 failures[place] = HostBranchSync.stopped(result, on: host.name)
                 outputs[place] = result.output.isEmpty ? nil : TerminalText.plain(result.output)
@@ -246,7 +308,7 @@ public struct HostBranchChangesView: View {
                 let status = sync.status(of: branch, root: context.root, host: host.id)
                 if host.id == context.gitHost {
                     if let status {
-                        HostBranchSection(sync: sync, state: state, context: context, host: host, status: status, shortcutEnabled: shortcutEnabled, openDiff: openDiff)
+                        HostBranchSection(sync: sync, state: state, context: context, host: host, status: status, isChosen: true, shortcutEnabled: shortcutEnabled, openDiff: openDiff)
                     } else { missing(branch, on: host) }
                 } else if let status, hasNews(status, host.id) { elsewhere(status, on: host) }
             }
@@ -337,6 +399,8 @@ private struct HostBranchSection: View {
     let context: HostBranchContext
     let host: ExecutionHostProfile
     let status: BranchWorktreeStatus
+    /// The branch checked out here on the chosen host. Its commits can be amended, undone and sent.
+    var isChosen = false
     let shortcutEnabled: Bool
     let openDiff: (SmartEntry, LinkPlacement) -> Void
 
@@ -346,12 +410,16 @@ private struct HostBranchSection: View {
     private var entries: [HostChangeList.Entry] { list?.entries ?? [] }
     private var isCommitting: Bool { sync.isCommitting(branch, on: host.id) || status.isCommitting }
     private var isBusy: Bool { isCommitting || sync.activity[host.id] != nil }
-    private var isMerging: Bool { status.operation == "merge" }
+    /// A merge or cherry-pick that a commit finishes.
+    private var isMerging: Bool { status.operation == "merge" || isPicking }
+    private var isPicking: Bool { status.operation == "cherry-pick" }
+    private var amending: CommitID? { isMerging ? nil : state.amending(place, at: status.head) }
+    private var leftOut: Set<String> { isMerging ? [] : state.leavingOut(place) }
 
     var body: some View {
         Section {
             Group {
-                if !entries.isEmpty || isMerging, status.problem == nil, status.hookAdditions == nil { commitBox }
+                if !entries.isEmpty || isMerging || amending != nil, status.problem == nil, status.hookAdditions == nil { commitBox }
                 if isCommitting {
                     HostCommitProgress(text: "Committing on \(host.name)…") { Task { await sync.cancelCommit(branch, root: context.root, on: host) } }
                 }
@@ -371,7 +439,7 @@ private struct HostBranchSection: View {
                 ForEach(entries) { row($0) }
                 if status.isClean, status.hookAdditions == nil, list != nil, entries.isEmpty { Text("No changes").foregroundStyle(.paneSecondary) }
                 if let list, list.count > list.entries.count {
-                    Text("Showing the first \(list.entries.count) of \(list.count) changed files. Commit includes all of them.")
+                    Text("Showing the first \(list.entries.count) of \(list.count) changed files. Commit includes the ones that aren’t shown.")
                         .font(.caption).foregroundStyle(.paneSecondary)
                 }
                 if let path = list?.stagedOnly.first {
@@ -416,7 +484,14 @@ private struct HostBranchSection: View {
             }
             if status.problem == nil {
                 Menu {
-                    Button("Reset Host to Local…", systemImage: "arrow.uturn.backward", role: .destructive) { resolve(.resetHost) }.disabled(isBusy)
+                    if canChangeLast, let head = status.head {
+                        Button("Undo Last Commit", systemImage: "arrow.uturn.backward") {
+                            Task { await state.undoCommit(head.value, sync: sync, context: context, host: host) }
+                        }
+                        .disabled(isBusy)
+                        if amending == nil { Button("Amend Last Commit", systemImage: "pencil") { setAmending(true) }.disabled(isBusy) }
+                    }
+                    Button("Reset Host to Local…", systemImage: "arrow.uturn.backward.circle", role: .destructive) { resolve(.resetHost) }.disabled(isBusy)
                 } label: { Image(systemName: "ellipsis.circle") }
                     #if os(macOS)
                     .menuStyle(.borderlessButton)
@@ -429,20 +504,27 @@ private struct HostBranchSection: View {
         .accessibilityIdentifier("PreHostBranchSection")
     }
 
-    /// A merge in progress there, or something only a terminal there can finish.
+    private var canChangeLast: Bool { isChosen && status.operation == nil && status.hookAdditions == nil && status.head != nil }
+
+    private func setAmending(_ on: Bool) {
+        if on { Task { await state.amend(sync: sync, context: context, host: host) } } else { state.stopAmending(place) }
+    }
+
+    /// A merge or cherry-pick in progress there, or something only a terminal there can finish.
     @ViewBuilder private var operation: some View {
         if isMerging {
             let conflicts = status.conflicts ?? []
-            Label(conflicts.isEmpty ? "Merging · No conflicts left. Commit to finish." : "Merging · \(conflicts.count == 1 ? "1 file" : "\(conflicts.count) files") to resolve",
+            let doing = isPicking ? "Cherry-picking" : "Merging"
+            Label(conflicts.isEmpty ? "\(doing) · No conflicts left. Commit to finish." : "\(doing) · \(conflicts.count == 1 ? "1 file" : "\(conflicts.count) files") to resolve",
                   systemImage: conflicts.isEmpty ? "checkmark.circle" : "exclamationmark.triangle")
                 .foregroundStyle(conflicts.isEmpty ? AnyShapeStyle(.primary) : AnyShapeStyle(.orange))
                 .help(conflicts.joined(separator: "\n"))
             buttons {
                 if !conflicts.isEmpty, sync.openChat != nil {
-                    Button("Resolve with Chat") { sync.openResolvingChat(branch, conflicts, on: host) }
+                    Button("Resolve with Chat") { sync.openResolvingChat(branch, conflicts, status.operation ?? "merge", on: host) }
                         .help("Open a new chat in this worktree with a prompt to send")
                 }
-                Button("Cancel Merge…") { Task { await sync.cancelMerge(branch, context, on: host) } }
+                Button(HostBranchSync.cancelTitle(status.operation ?? "merge") + "…") { Task { await sync.cancelMerge(branch, context, on: host) } }
             }
         } else if let operation = status.operation {
             Label("A \(operation) is in progress. Finish or cancel it in a terminal there.", systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
@@ -452,7 +534,12 @@ private struct HostBranchSection: View {
     /// Commits only one side has.
     @ViewBuilder private func commits(_ standing: HostBranchStanding) -> some View {
         switch standing.relation {
-        case .equal, .localAhead: EmptyView()
+        case .equal: EmptyView()
+        case .localAhead:
+            if isChosen {
+                Label("\(Self.count(standing.localCommits)) not on \(host.name) yet", systemImage: "arrow.up.circle").help(standing.localCommits.joined(separator: "\n"))
+                buttons { Button("Send Commits") { Task { await sync.sendCommits(context, on: host) } } }
+            }
         case .remoteAhead:
             Label("\(Self.count(standing.hostCommits)) not on this device", systemImage: "arrow.down.circle").help(standing.hostCommits.joined(separator: "\n"))
             if !standing.blocking.isEmpty {
@@ -494,32 +581,56 @@ private struct HostBranchSection: View {
     }
 
     private func row(_ entry: HostChangeList.Entry) -> some View {
-        let diff = SmartEntry.HostFile(place, path: entry.path).entry
-        return Button { openDiff(diff, .forClick) } label: {
-            HStack(spacing: 6) {
-                GitStatusLabel(code: entry.statusCode)
-                Text(entry.path).lineLimit(1).truncationMode(.middle)
-                Spacer(minLength: 8)
-                let stat = GitLineStat(added: entry.added, removed: entry.removed)
-                if let omission = entry.omission {
-                    Text(omission.label).font(.caption).foregroundStyle(.paneSecondary)
-                } else if stat.isNonZero { GitLineStatLabel(stat: stat) }
+        let diff = SmartEntry.HostFile(place, path: entry.path).entry, isIncluded = !leftOut.contains(entry.path)
+        return HStack(spacing: 6) {
+            Button { openDiff(diff, .forClick) } label: {
+                HStack(spacing: 6) {
+                    GitStatusLabel(code: entry.statusCode)
+                    Text(entry.path).lineLimit(1).truncationMode(.middle)
+                    Spacer(minLength: 8)
+                    let stat = GitLineStat(added: entry.added, removed: entry.removed)
+                    if let omission = entry.omission {
+                        Text(omission.label).font(.caption).foregroundStyle(.paneSecondary)
+                    } else if stat.isNonZero { GitLineStatLabel(stat: stat) }
+                }
+                .opacity(isIncluded ? 1 : 0.5)
+                .contentShape(Rectangle())
             }
-            .contentShape(Rectangle())
+            .buttonStyle(.plain)
+            if !isMerging {
+                Button(isIncluded ? "Leave Out of Commit" : "Include in Commit", systemImage: isIncluded ? "checkmark.circle.fill" : "circle") {
+                    state.include([entry.path], !isIncluded, in: place)
+                }
+                .labelStyle(.iconOnly).buttonStyle(.borderless).foregroundStyle(isIncluded ? AnyShapeStyle(.tint) : AnyShapeStyle(.paneSecondary))
+                .disabled(isCommitting)
+                .help(isIncluded ? "In the next commit. Click to leave it out." : "Left out of the next commit. Click to include it.")
+            }
         }
-        .buttonStyle(.plain)
-        .contextMenu { ChangeOpenMenu { openDiff(diff, $0) } }
+        .contextMenu {
+            ChangeOpenMenu { openDiff(diff, $0) }
+            if !isMerging {
+                Divider()
+                Button(isIncluded ? "Leave Out of Commit" : "Include in Commit") { state.include([entry.path], !isIncluded, in: place) }
+                // Files past the ones listed can't be left out.
+                if let list, list.count == list.entries.count, list.count > 1 { Button("Include Only This File") { state.includeOnly(entry.path, in: place) } }
+                if !leftOut.isEmpty { Button("Include All Files") { state.include(Array(leftOut), true, in: place) } }
+            }
+        }
     }
 
     private var commitBox: some View {
-        let written = isMerging ? "Merge into \(branch)" : ""
+        let written = isPicking ? (status.pickedMessage ?? "") : isMerging ? "Merge into \(branch)" : ""
         let message = state.messages[place] ?? written, hasConflicts = status.conflicts?.isEmpty == false
-        let count = list?.count ?? entries.count
+        let total = list?.count ?? entries.count, count = total - leftOut.count, isAmending = amending != nil
+        let files = leftOut.isEmpty ? (count == 1 ? "1 file" : "\(count) files") : "\(count) of \(total) files"
+        let target = "\(branch) on \(host.name)"
+        let action = !isAmending ? "Commits \(files) to \(target)" : count == 0 ? "Changes the message of the last commit of \(target)" : "Adds \(files) to the last commit of \(target)"
         let notes = [state.signsHere ? "Unsigned, as it’s made on the host" : nil, state.signsOff.contains(place) ? "Signed off" : nil,
                      state.skipsHooks.contains(place) ? "Hooks skipped" : nil].compactMap { $0 }
         return CommitMessageBox(
             message: Binding(get: { state.messages[place] ?? written }, set: { state.messages[place] = $0 }),
-            isDisabled: isBusy || hasConflicts || list == nil || state.refreshing.contains(place) || GitCommit.isBlank(message), optionsDisabled: isBusy,
+            buttonTitle: isAmending ? "Amend" : "Commit",
+            isDisabled: isBusy || (count == 0 && !isMerging && !isAmending) || hasConflicts || list == nil || state.refreshing.contains(place) || GitCommit.isBlank(message), optionsDisabled: isBusy,
             hostBox: "branch \(host.id) \(branch)", shortcutEnabled: shortcutEnabled, identifier: "PreHostBranchCommit"
         ) {
             // ⌘Return can keep the action from when the button was enabled, so read the message now.
@@ -527,11 +638,12 @@ private struct HostBranchSection: View {
         } leading: {
             NoCommitScope()
         } options: {
+            if canChangeLast { Toggle("Amend Last Commit", isOn: Binding(get: { isAmending }, set: { setAmending($0) })) }
             Toggle("Sign Off", isOn: contains(\.signsOff))
             Toggle("Skip Hooks", isOn: contains(\.skipsHooks))
         } caption: {
             Text(hasConflicts ? "Resolve the conflicts to commit."
-                 : (["Commits \(count == 1 ? "1 file" : "\(count) files") to \(branch) on \(host.name)"] + notes).joined(separator: " · "))
+                 : ([action] + notes).joined(separator: " · "))
                 .fixedSize(horizontal: false, vertical: true)
         }
     }

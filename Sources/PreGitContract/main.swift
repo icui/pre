@@ -117,7 +117,7 @@ func takeCommits(_ steps: [HostStep], _ backend: any GitContractBackend, _ repo:
     func refs() async -> [String] { await Observer.state(repo).filter { $0.hasPrefix("ref ") } }
     func line(_ args: [String], in folder: URL) async -> String { await HostGit.run(args, in: folder).stdoutText.trimmingCharacters(in: .newlines) }
 
-    func bring(cut: Bool = false) async throws {
+    func bring(cut: Bool = false, replacing: Bool = false) async throws {
         let tip = try CommitID(await line(["rev-parse", "HEAD"], in: host)), branch = await line(["symbolic-ref", "--short", "HEAD"], in: host)
         let known = try await transfers.known(tip, repo)
         values.append("here \(known.isHere)")
@@ -144,7 +144,7 @@ func takeCommits(_ steps: [HostStep], _ backend: any GitContractBackend, _ repo:
         values.append("first commit \(try await transfers.checkout(repo).initialCommit)")
         values.append("holders \(try await transfers.holders(tip, repo))")
         values.append("only here \(try await transfers.subjects(local, tip, repo)), only there \(try await transfers.subjects(tip, local, repo))")
-        do { values.append("in the way \(try await transfers.fastForward(branch, tip, repo))") } catch { values.append("refused \(error.localizedDescription)") }
+        do { values.append("in the way \(replacing ? try await transfers.replace(branch, local, tip, repo) : try await transfers.fastForward(branch, tip, repo))") } catch { values.append("refused \(error.localizedDescription)") }
         values += await refs()
         values.append("status " + (await line(["status", "--porcelain", "--ignored"], in: repo)).replacingOccurrences(of: "\n", with: ", "))
     }
@@ -152,7 +152,9 @@ func takeCommits(_ steps: [HostStep], _ backend: any GitContractBackend, _ repo:
     for step in steps {
         switch step {
         case .commit(let path, let text):
-            try Data(text.utf8).write(to: host.appending(path: path))
+            let file = host.appending(path: path)
+            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data(text.utf8).write(to: file)
             try await hostGit(["add", "-f", "--", path], in: host)
             try await hostGit(["commit", "-q", "-m", path], in: host)
         case .host(let args): try await hostGit(args, in: host)
@@ -178,6 +180,7 @@ func takeCommits(_ steps: [HostStep], _ backend: any GitContractBackend, _ repo:
             values.append("status " + (await line(["status", "--porcelain", "--untracked-files=all"], in: repo)).replacingOccurrences(of: "\n", with: ", "))
         case .bring: try await bring()
         case .bringCut: try await bring(cut: true)
+        case .bringReplacing: try await bring(replacing: true)
         case .mergeHost, .mergeBranch:
             guard let service = (backend as? ServiceBackend)?.service(repo) else { throw ContractError.notImplemented("merging a commit") }
             do {

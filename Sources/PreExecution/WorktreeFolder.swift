@@ -170,10 +170,15 @@ struct WorktreeFolder: Sendable {
         }.keys.sorted()
     }
 
-    /// Take back a merge of `commit` that Pre started with nothing uncommitted: the files it changed or that conflicted go back to
-    /// the last commit. Edits made since to any other file stay.
-    func cancelMerge(of commit: CommitID) async throws {
-        let paths = try await mergePaths(of: commit)
+    /// The commit being cherry-picked, if one is.
+    func pickHead() async -> CommitID? {
+        try? CommitID(try await git.text(["rev-parse", "--verify", "--quiet", "CHERRY_PICK_HEAD^{commit}"], in: path))
+    }
+
+    /// Take back a merge of `commit`, or a cherry-pick of it, that was started with nothing uncommitted: the files it changed or that
+    /// conflicted go back to the last commit. Edits made since to any other file stay.
+    func cancel(_ verb: String, of commit: CommitID) async throws {
+        let paths = try await mergePaths(of: commit, isPick: verb == "cherry-pick")
         func names(_ arguments: [String]) async throws -> [String] {
             try await git.data(arguments + ["--name-only", "-z", "--no-renames", "--no-ext-diff"], in: path).split(separator: 0).map { String(decoding: $0, as: UTF8.self) }
         }
@@ -184,32 +189,32 @@ struct WorktreeFolder: Sendable {
             // It also refuses over a file of the merge that was edited but not staged.
             let resolving = Data(Set(try await names(["diff"])).intersection(paths).sorted().map { $0 + "\0" }.joined().utf8)
             if !resolving.isEmpty { _ = try await git.data(["add", "--all", "--force", "--pathspec-from-file=-", "--pathspec-file-nul"], in: path, stdin: resolving) }
-            _ = try await git.data(["merge", "--abort"], in: path)
+            _ = try await git.data([verb, "--abort"], in: path)
         }
     }
 
-    /// The files merging `commit` changes from the last commit, or leaves with conflicts.
-    private func mergePaths(of commit: CommitID) async throws -> Set<String> {
+    /// The files merging or picking `commit` changes from the last commit, or leaves with conflicts.
+    private func mergePaths(of commit: CommitID, isPick: Bool) async throws -> Set<String> {
         let output: Data
         do {
-            output = try await git.data(["merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", "HEAD", commit.value], in: path)
+            output = try await git.data(["merge-tree", "--write-tree", "--name-only", "--no-messages", "-z"] + (isPick ? ["--merge-base=" + commit.value + "^"] : []) + ["HEAD", commit.value], in: path)
         } catch let failure as GitProcess.Failure where failure.status == 1 {
             output = failure.output
         } catch let failure as GitProcess.Failure where failure.status == 129 {
-            throw ManagedWorktreeError.refused("Cancelling this merge without losing other edits needs Git 2.38 or later on the host. Update Git there, then try again.")
+            throw ManagedWorktreeError.refused("Cancelling this without losing other edits needs Git \(isPick ? "2.40" : "2.38") or later on the host. Update Git there, then try again.")
         }
         // The tree comes first, then the files with conflicts.
         var fields = output.split(separator: 0).map { String(decoding: $0, as: UTF8.self) }
-        guard !fields.isEmpty else { throw ManagedWorktreeError.refused("Couldn’t tell which files the merge changed.") }
+        guard !fields.isEmpty else { throw ManagedWorktreeError.refused("Couldn’t tell which files it changed.") }
         let tree = fields.removeFirst()
         return Set(fields).union(try await GitBaselines.changedPaths(from: "HEAD", to: tree, in: path, git: git))
     }
 
     // MARK: Committing
 
-    /// Commit the files as `revision` has them, with the hooks active there and without signing. Refused while the last
-    /// commit has files a hook added, in `unsettled`.
-    func commit(on branch: String, unsettled: HookAdditions?, revision: CommitID, message: String, author: GitIdentity, signingOff: Bool = false,
+    /// Commit the files as `revision` has them, except those in `leavingOut`, with the hooks active there and without signing. With
+    /// `amending`, the last commit, they go into that one. Refused while the last commit has files a hook added, in `unsettled`.
+    func commit(on branch: String, unsettled: HookAdditions?, revision: CommitID, leavingOut: Set<String> = [], amending: CommitID? = nil, message: String, author: GitIdentity, signingOff: Bool = false,
                 skippingHooks: Bool, environment: [String: String], run: AccountCommit) async throws -> HostCommitResult {
         guard await self.branch() == branch, let head = await self.head() else {
             throw ManagedWorktreeError.refused("This worktree isn’t on \(branch) any more. Switch back to it in a terminal first.")
@@ -218,7 +223,11 @@ struct WorktreeFolder: Sendable {
             throw ManagedWorktreeError.refused("A hook added files to the last commit. Choose Undo Commit or Keep Commit first.")
         }
         let operation = try await GitBaselines.operation(at: path, git: git), merged = try await mergeHeads()
-        if let operation, operation != "merge" {
+        guard amending == nil || amending == head else { throw ManagedWorktreeError.refused("“\(branch)” has a newer commit. Nothing was amended.") }
+        if let operation, amending != nil || !leavingOut.isEmpty {
+            throw ManagedWorktreeError.refused("A \(operation) is in progress. Commit all of its files, or cancel it, first.")
+        }
+        if let operation, !["merge", "cherry-pick"].contains(operation) {
             throw ManagedWorktreeError.refused("A \(operation) is in progress in this worktree. Finish or abort it in a terminal first.")
         }
         if let file = try await unresolvedFiles().first {
@@ -234,13 +243,20 @@ struct WorktreeFolder: Sendable {
         // Files shown as changed are committed as they are on disk. One that's only staged isn't.
         let shown = Set(try await GitBaselines.changedPaths(from: head.value, to: tree, in: path, git: git))
         // Git can't say what's staged until every conflict is.
-        if try await !hasUnmerged(), let file = try await stagedOnly().subtracting(shown).sorted().first {
+        if leavingOut.isEmpty, try await !hasUnmerged(), let file = try await stagedOnly().subtracting(shown).sorted().first {
             throw ManagedWorktreeError.refused("\(file) has a staged version that differs from the file. Commit or unstage it in a terminal there first.")
         }
         // A merge can end with the files as they were.
-        if merged.isEmpty, shown.isEmpty { throw ManagedWorktreeError.refused("There’s nothing to commit.") }
-        return try await GitBaselines.commit(tree: tree, on: head, in: path, message: message, author: author,
-                                             signingOff: signingOff, skippingHooks: skippingHooks, environment: environment, run: run, git: git)
+        if merged.isEmpty, amending == nil, shown.subtracting(leavingOut).isEmpty { throw ManagedWorktreeError.refused("There’s nothing to commit.") }
+        var chosen = tree, staged: [(path: String, mode: String, hash: String)] = []
+        if !leavingOut.isEmpty {
+            chosen = try await GitBaselines.tree(on: head.value, with: shown.subtracting(leavingOut), of: tree, in: path, git: git)
+            let index = try await GitBaselines.trees(at: path, head: head, git: git).index
+            staged = try await GitBaselines.filePairs(from: head.value, to: index, in: path, git: git)
+                .filter { leavingOut.contains($0.path) || !shown.contains($0.path) }.map { ($0.path, $0.modes[1], $0.hashes[1]) }
+        }
+        return try await GitBaselines.commit(tree: chosen, on: head, in: path, message: message, author: author, amending: amending != nil,
+                                             signingOff: signingOff, skippingHooks: skippingHooks, staged: staged, environment: environment, run: run, git: git)
     }
 
     /// Point `ref`, `update-ref`'s arguments that name one, from `commit` back at `parent` and keep every edit.
@@ -352,6 +368,17 @@ extension GitBaselines {
             if WorktreeFiles.exists(file) { return name }
         }
         return nil
+    }
+
+    /// The tree of `head` with only `paths` as `other` has them.
+    static func tree(on head: String, with paths: Set<String>, of other: String, in checkout: String, git: GitRunner) async throws -> String {
+        let pairs = try await filePairs(from: head, to: other, in: checkout, git: git).filter { paths.contains($0.path) }.map { ($0.path, $0.modes[1], $0.hashes[1]) }
+        return try await withScratch { scratch in
+            let env = ["GIT_INDEX_FILE": scratch + "/index"]
+            _ = try await git.data(["read-tree", head], in: checkout, environment: env)
+            try await stage(pairs, in: checkout, environment: env, git: git)
+            return try await git.text(["write-tree"], in: checkout, environment: env)
+        }
     }
 
     /// Another Git command (a prompt's `git status`, say) can hold the index for a moment.
