@@ -191,5 +191,16 @@ import Testing
         #expect(session.takeBackFeedback(in: [feedback, typed]) == [typed])
         #expect(session.reviews.first?.agentReview?.sentBack == false)
         #expect(session.reviews.first?.agentReview?.text == "Finding")
+
+        // Still connecting to a host: only findings leave the saved transcript.
+        session.setAgentReview(review, in: id)
+        session.messages = [ChatMessage(role: .user, text: "Fix it"), ChatMessage(role: .assistant, text: "Done")]
+        session.send(feedback)
+        session.takeBackUnconfirmedFeedback()
+        #expect(session.messages.map(\.text) == ["Fix it", "Done"])
+        #expect(!session.isRunning && session.reviews.first?.agentReview?.sentBack == false)
+        session.send(typed)
+        session.takeBackUnconfirmedFeedback()
+        #expect(session.messages.last?.text == "Typed" && session.isRunning)
     }
 }

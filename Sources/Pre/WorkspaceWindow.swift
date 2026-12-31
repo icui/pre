@@ -135,6 +135,9 @@ final class WorkspaceWindowModel: ObservableObject {
     @Published var loadingHostChanges: Set<SmartEntry.ID> = []
     /// Running inline auto-reviews from `RunReviewCard` ("Review in…" auto mode), keyed by `RunReview.id`.
     var reviewTasks: [UUID: Task<Void, Never>] = [:]
+    /// The same on hosts: those being started, and those running (HostRunReviews.swift).
+    var reviewStarts: [UUID: Task<Void, Never>] = [:]
+    var remoteReviews: [UUID: RemoteChat] = [:]
     /// Controls for running inline auto-reviews, keyed by `RunReview.id`.
     var reviewControls: [UUID: ChatTurnControl] = [:]
     /// Pending approval request from an inline auto-review, keyed by `RunReview.id`.

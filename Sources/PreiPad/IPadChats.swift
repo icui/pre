@@ -9,6 +9,9 @@ extension IPadModel: RemoteChatCoordinator {
     var chatWorkspace: URL? { workspace?.root }
     var chatRoot: URL? { git?.root ?? chatWorkspace }
     var chatHosts: HostsModel? { hosts }
+    var chatBranches: HostBranchSync? { hostBranches }
+    var hostAgentProfiles: HostAgentProfileStore { hostProfiles }
+    func hostCommand(_ provider: AgentProvider) -> String { Self.hostExecutable(provider, settings) }
     func hostChatTarget(_ session: ChatSession) -> HostChatTarget? {
         chatHost(session).map { host in
             HostChatTarget(host: host, profile: chatProfileName(for: host),
@@ -121,7 +124,7 @@ extension IPadModel: RemoteChatCoordinator {
     /// Moves a chat to past chats, stopping its reply. One with nothing in it is removed instead.
     func finishStoppedChat(_ id: String) {
         guard let chat = chats.session(id), !chat.isFinished else { return }
-        stopAutoReviews(in: id)
+        for review in chats.session(id)?.reviews ?? [] { stopHostReview(review.id, in: id) }
         if chatStarts[id] != nil || !chat.queue.isEmpty { stopChat(id) }
         chatPlanTokens[id] = nil
         closeRemoteSession(chat)
@@ -140,7 +143,7 @@ extension IPadModel: RemoteChatCoordinator {
 
     /// Deletes a chat, its transcript and its panes (e.g. a past chat from History).
     func removeChat(_ id: SmartEntry.ID) {
-        stopAutoReviews(in: id)
+        for review in chats.session(id)?.reviews ?? [] { stopHostReview(review.id, in: id) }
         stopChat(id)
         if let session = chats.session(id) { closeRemoteSession(session) }
         removeFromLayout(id)
@@ -245,7 +248,7 @@ extension IPadModel: RemoteChatCoordinator {
         saveChats(includeDrafts: true)
         for task in chatStarts.values { task.cancel() }
         detachRemoteChats()
-        detachReviews()
+        detachHostReviews()
         chatArchive.reset()
     }
 
@@ -267,7 +270,7 @@ extension IPadModel: RemoteChatCoordinator {
         for session in chats.sessions where session.hostRun != nil && remoteChats[session.id] == nil {
             followChat(session.id)
         }
-        resumeReviews()
+        resumeHostReviews()
     }
 
     /// The branch the chat runs on: the one it started on, or the one checked out here before its first message.
@@ -500,7 +503,7 @@ extension IPadModel: RemoteChatCoordinator {
     }
 
     /// The command the host looks up on its own PATH.
-    static func hostExecutable(_ provider: AgentProvider, _ settings: ResolvedSettings) -> String {
+    private static func hostExecutable(_ provider: AgentProvider, _ settings: ResolvedSettings) -> String {
         // Test switch: never a real CLI.
         return UserDefaults.standard.bool(forKey: "PreAgentFixturesOnly")
             ? "fake-\(provider.descriptor.defaultExecutableName ?? provider.rawValue)-server.sh" : settings.hostExecutable(provider.descriptor)

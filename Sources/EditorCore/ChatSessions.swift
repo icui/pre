@@ -682,6 +682,14 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
         }
     }
 
+    /// Takes the last message back out of the transcript if it's review findings, for a copy saved before a host has them.
+    public mutating func takeBackUnconfirmedFeedback() {
+        guard let sent = messages.last(where: { $0.role == .user }) else { return }
+        let draft = ChatDraft(text: sent.text, displayText: sent.displayText, attachments: sent.attachments,
+                              permission: sent.permission ?? permission, skills: sent.skills)
+        if takeBackFeedback(in: [draft]).isEmpty { takeBack(sent.id) }
+    }
+
     // MARK: Turns
 
     /// Adds the person's message and starts a turn. A turn already running queues it instead;

@@ -13,6 +13,11 @@ public protocol RemoteChatCoordinator: AnyObject {
     var loadingHostChanges: Set<String> { get set }
     /// The plan access each chat was given, kept while Pre runs so its agent stays open between messages.
     var chatPlanTokens: [String: UUID] { get set }
+    /// Inline reviews on hosts (HostRunReviews.swift), by `RunReview.id`: those being started, and those running.
+    var reviewStarts: [UUID: Task<Void, Never>] { get set }
+    var remoteReviews: [UUID: RemoteChat] { get set }
+    var reviewControls: [UUID: ChatTurnControl] { get set }
+    var reviewApprovals: [UUID: AgentApprovalRequest] { get set }
     var plan: PlanModel { get }
     var settings: ResolvedSettings { get }
     /// The skills on this device.
@@ -20,6 +25,15 @@ public protocol RemoteChatCoordinator: AnyObject {
     var chatWorkspace: URL? { get }
     var chatRoot: URL? { get }
     var chatHosts: HostsModel? { get }
+    var chatBranches: HostBranchSync? { get }
+    var hostAgentProfiles: HostAgentProfileStore { get }
+    func hostBranchContext() async throws -> HostBranchContext
+    /// The account to use on `host`, decided from the host's profiles as they are now.
+    func trustedAccount(for provider: AgentProvider, on host: ExecutionHostProfile, over connection: HostConnection) async throws -> AgentAccountBinding
+    /// The command a host looks up on its own PATH.
+    func hostCommand(_ provider: AgentProvider) throws -> String
+    /// Sends a finished review's findings to the chat they're about, after its running reply if there is one.
+    func sendAutoReviewToChat(_ reviewID: UUID, in id: String)
     /// The host the chat runs on, or will with its first message. Nil on this device.
     func hostChatTarget(_ session: ChatSession) -> HostChatTarget?
     var area: MainAreaState { get }

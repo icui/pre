@@ -11,6 +11,9 @@ extension WorkspaceWindowModel: RemoteChatCoordinator {
     var chatWorkspace: URL? { mainFolder }
     var chatRoot: URL? { git?.root ?? mainFolder }
     var chatHosts: HostsModel? { ExecutionHostsModel.shared }
+    var chatBranches: HostBranchSync? { hostBranches }
+    var hostAgentProfiles: HostAgentProfileStore { HostAgentProfileStore.shared }
+    func hostCommand(_ provider: AgentProvider) throws -> String { try hostExecutable(provider.descriptor.provider) }
     func checkpointChats() { saveChats() }
     func remoteStateChanged(_ id: String) { remoteChatStates[id] = remoteChats[id]?.run.state }
     func remoteEvent(_ event: AgentEvent, in id: String) {
@@ -182,14 +185,7 @@ extension WorkspaceWindowModel: RemoteChatCoordinator {
         let connection = ready.connection
         do {
             if git == nil { refreshGit(immediate: true) }
-            // Which sign-in to use is decided from the host's list as it is now.
-            let store = HostAgentProfileStore.shared
-            store.note(try await connection.agentProfiles(), on: hostID)
-            let resolved = resolvedAgentAccount(for: .remote(id: host.id, name: host.name), provider: provider)
-            guard !resolved.isMissingHostProfile else {
-                throw NotStarted(errorDescription: "The agent profile “\(resolved.binding.displayName)” is no longer on \(host.name). Choose another in Settings › Agents › Profiles.")
-            }
-            let account = resolved.binding
+            let account = try await trustedAccount(for: provider, on: host, over: connection)
             if let before = chats.session(id), let bound = before.accountBinding, !bound.isSameAccount(as: account) {
                 closeHostSession(of: before)
             }
@@ -214,6 +210,16 @@ extension WorkspaceWindowModel: RemoteChatCoordinator {
             connection.close()
             throw error
         }
+    }
+
+    /// Which sign-in to use is decided from the host's list as it is now.
+    func trustedAccount(for provider: AgentProvider, on host: ExecutionHostProfile, over connection: HostConnection) async throws -> AgentAccountBinding {
+        HostAgentProfileStore.shared.note(try await connection.agentProfiles(), on: host.id)
+        let resolved = resolvedAgentAccount(for: .remote(id: host.id, name: host.name), provider: provider)
+        guard !resolved.isMissingHostProfile else {
+            throw NotStarted(errorDescription: "The agent profile “\(resolved.binding.displayName)” is no longer on \(host.name). Choose another in Settings › Agents › Profiles.")
+        }
+        return resolved.binding
     }
 
     /// The command the host looks up on its own PATH. A path set here names a file on this Mac.

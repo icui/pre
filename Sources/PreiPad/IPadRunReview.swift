@@ -68,7 +68,7 @@ struct IPadRunReviewCard: View {
                                       interruption: model.reviewProblem(review.id).map { problem in
                                           (problem, { model.remoteReviews[review.id]?.run.retry() })
                                       }) {
-                    model.stopAutoReview(review.id, in: session.id)
+                    model.stopHostReview(review.id, in: session.id)
                 } sendToChat: {
                     model.sendAutoReviewToChat(review.id, in: session.id)
                 } answer: { request, decision in
@@ -92,7 +92,7 @@ struct IPadRunReviewCard: View {
             scope: model.chatModelScope(session)
         ) { choice, sendsBack in
             if sendsBack {
-                model.startAutoReview(review, in: session.id, provider: choice.provider, model: choice.model,
+                model.startHostReview(review, in: session.id, provider: choice.provider, model: choice.model,
                                       autoApproveCommands: AgentModelStore.shared.reviewInAutoApproveCommands)
             } else {
                 model.reviewRunChanges(review, in: session.id, provider: choice.provider, model: choice.model.value)
