@@ -6,6 +6,7 @@ import SwiftUI
 /// `GitService`, so the views never build Git commands themselves.
 @MainActor
 public protocol GitChangesModel: ObservableObject {
+    var area: MainAreaState { get }
     var commitMessage: String { get set }
     var commitOptions: CommitOptions { get set }
     var gitActionError: String? { get set }
@@ -106,152 +107,25 @@ public struct GitCommitHost {
     }
 }
 
-/// Working Changes: the branch menu and remote buttons, an operation in progress, the last
-/// error, the commit box while there's something to commit here, the Conflicts, Staged, Unstaged
-/// and Untracked groups with their stage, unstage and discard buttons, and the sections of
-/// execution hosts below, each with its own commit box under its header.
-/// Platform extras come in as views: `branchAccessory` under the branch row (the Mac's pull
-/// request row), `banner` as its own row (the Mac's worktree link) and `rowMenu` as each file
-/// row's context menu.
-public struct GitWorkingChangesList<Model: GitChangesModel, BranchAccessory: View, Banner: View, RemoteSection: View, RowMenu: View>: View {
+/// The repository controls stay above both the working tree and the branch comparison.
+struct GitRepositoryBar<Model: GitChangesModel>: View {
     @ObservedObject var model: Model
     let repo: GitWorkspace
-    /// Names the files here, once a host's sections can follow them.
-    let showsLocalHeader: Bool
-    /// Nil when commits are made here, also while a merge, rebase or cherry-pick here has to be finished.
-    let commitHost: GitCommitHost?
-    let branchAccessory: BranchAccessory
-    let banner: Banner
-    let remoteSection: RemoteSection
-    let rowMenu: (SmartEntry, GitChange?, String) -> RowMenu
-    let compactRowMenu: (@MainActor (SmartEntry, GitChange?, String) -> [ContextMenuItem])?
 
-    public init(model: Model, repo: GitWorkspace, showsLocalHeader: Bool = false, commitHost: GitCommitHost? = nil,
-                @ViewBuilder branchAccessory: () -> BranchAccessory,
-                @ViewBuilder banner: () -> Banner,
-                @ViewBuilder remoteSection: () -> RemoteSection,
-                @ViewBuilder rowMenu: @escaping (SmartEntry, GitChange?, String) -> RowMenu) {
-        self.model = model
-        self.repo = repo
-        self.showsLocalHeader = showsLocalHeader
-        self.commitHost = repo.operation == nil ? commitHost : nil
-        self.branchAccessory = branchAccessory()
-        self.banner = banner()
-        self.remoteSection = remoteSection()
-        self.rowMenu = rowMenu
-        self.compactRowMenu = nil
-    }
-
-    public init(model: Model, repo: GitWorkspace, showsLocalHeader: Bool = false, commitHost: GitCommitHost? = nil,
-                @ViewBuilder branchAccessory: () -> BranchAccessory,
-                @ViewBuilder banner: () -> Banner,
-                @ViewBuilder remoteSection: () -> RemoteSection,
-                @ContextMenuItemsBuilder compactRowMenu: @escaping @MainActor (SmartEntry, GitChange?, String) -> [ContextMenuItem])
-    where RowMenu == EmptyView {
-        self.model = model
-        self.repo = repo
-        self.showsLocalHeader = showsLocalHeader
-        self.commitHost = repo.operation == nil ? commitHost : nil
-        self.branchAccessory = branchAccessory()
-        self.banner = banner()
-        self.remoteSection = remoteSection()
-        self.rowMenu = { _, _, _ in EmptyView() }
-        self.compactRowMenu = compactRowMenu
-    }
-
-    public var body: some View {
-        List {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    branchMenu
-                    if repo.operation == nil, !otherBranches.isEmpty {
-                        mergeMenu
-                    }
-                    Spacer()
-                    GitRemoteButtons(model: model, repo: repo)
-                }
-                .disabled(model.branchMerge?.phase == .running)
-                if let merge = model.branchMerge, repo.operation == nil {
-                    mergeFeedback(merge)
-                }
-                branchAccessory
-            }
-            .listRowBackground(Color.clear)
-            banner
-                .listRowBackground(Color.clear)
-            if let operation = repo.operation {
-                operationRow(operation)
-                    .listRowBackground(Color.clear)
-            }
-            if let error = model.gitActionError {
-                HStack(alignment: .firstTextBaseline) {
-                    Label(error, systemImage: "exclamationmark.triangle")
-                        .foregroundStyle(.red)
-                        .popupSafeTextSelection()
-                    Spacer()
-                    Button("Dismiss") { model.gitActionError = nil }
-                        .buttonStyle(.borderless)
-                }
-                .listRowBackground(Color.clear)
-            }
-            if commitHost != nil { remoteSection }
-            if let commitHost {
-                if !repo.status.changes.isEmpty { deviceHeader(commitHost) }
-            } else if showsLocalHeader {
-                Section { localCommit } header: { Text("Local") }
-            } else {
-                localCommit
-            }
-            ForEach(GitWorkspace.groups, id: \.self) { group in
-                let entries = repo.diffs(group)
-                if !entries.isEmpty {
-                    section(group, entries: entries)
-                }
-            }
-            if commitHost == nil { remoteSection }
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            controls.labelStyle(.titleAndIcon)
+            controls.labelStyle(.iconOnly)
         }
-        #if os(iOS)
-        .listStyle(.plain)
-        #endif
-        .scrollContentBackground(.hidden)
+        .disabled(model.branchMerge?.phase == .running)
     }
 
-    private func deviceHeader(_ host: GitCommitHost) -> some View {
-        Section {
-            Text("These files aren’t on \(host.name), so work there doesn’t see them. Move them there to commit them.")
-                .font(.caption)
-                .foregroundStyle(.paneSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .listRowBackground(Color.clear)
-        } header: {
-            HStack(spacing: 6) {
-                Text("On This Device")
-                Spacer()
-                Button("Move All to \(host.name)") { host.move(repo.status.changes) }
-                    .buttonStyle(.borderless)
-                    .font(.caption)
-                    .disabled(host.isBusy)
-                    .accessibilityIdentifier("PreMoveAllToHost")
-            }
-        }
-    }
-
-    /// The commit box, or what a clean folder says instead.
-    @ViewBuilder private var localCommit: some View {
-        if repo.offersCommit(model.commitOptions) {
-            GitCommitBox(model: model, repo: repo)
-                .listRowSeparator(showsLocalHeader ? .automatic : .hidden, edges: .top)
-                .listRowBackground(Color.clear)
-        } else if model.lastCommit?.hash == repo.status.oid, repo.operation == nil {
-            LastCommitLine(model: model)
-                .font(.caption)
-                .foregroundStyle(.paneSecondary)
-                .listRowBackground(Color.clear)
-        }
-        if repo.status.changes.isEmpty {
-            Text(showsLocalHeader ? "No local changes" : "Working tree clean")
-                .foregroundStyle(.paneSecondary)
-                .listRowBackground(Color.clear)
+    private var controls: some View {
+        HStack(spacing: 12) {
+            branchMenu.labelStyle(.titleAndIcon)
+            Spacer(minLength: 0)
+            GitRemoteButtons(model: model, repo: repo)
+                .fixedSize()
         }
     }
 
@@ -263,6 +137,7 @@ public struct GitWorkingChangesList<Model: GitChangesModel, BranchAccessory: Vie
             }
             if !repo.branches.isEmpty { Divider() }
             Button("New Branch…") { model.newBranch() }
+            if repo.operation == nil, !otherBranches.isEmpty { mergeMenu }
             let others = otherBranches
             if !others.isEmpty {
                 Menu("Cherry-Pick Branch Tip") {
@@ -298,7 +173,8 @@ public struct GitWorkingChangesList<Model: GitChangesModel, BranchAccessory: Vie
         .borderlessMenu()
         .lineLimit(1)
         .disabled(model.switchingBranch != nil)
-        .help("Switch, create, cherry-pick or delete a branch")
+        .fontWeight(.semibold)
+        .help("Switch, create, merge, cherry-pick or delete a branch")
     }
 
     private var otherBranches: [String] { repo.branches.filter { $0 != repo.status.branch } }
@@ -310,16 +186,159 @@ public struct GitWorkingChangesList<Model: GitChangesModel, BranchAccessory: Vie
                     Button(name) { model.mergeBranch(name) }
                 }
             }
-        } label: {
-            HStack(spacing: 4) {
-                Image(systemName: "arrow.triangle.merge")
-                Text("Merge")
+        } label: { Label("Merge", systemImage: "arrow.triangle.merge") }
+        .disabled(model.isCommitting || model.remoteAction != nil || model.switchingBranch != nil)
+    }
+}
+
+public enum HostChangesPlacement { case inline, list, footer }
+
+public extension EnvironmentValues {
+    @Entry var hostChangesPlacement: HostChangesPlacement = .inline
+}
+
+/// Working Changes keeps the commit destination visible as the files scroll.
+public struct GitWorkingChangesList<Model: GitChangesModel, Banner: View, RemoteSection: View, RowMenu: View>: View {
+    @ObservedObject var model: Model
+    let repo: GitWorkspace
+    /// Names the files here, once a host's sections can follow them.
+    let showsLocalHeader: Bool
+    /// Nil when commits are made here, also while a merge, rebase or cherry-pick here has to be finished.
+    let commitHost: GitCommitHost?
+    let banner: Banner
+    let remoteSection: RemoteSection
+    let rowMenu: (SmartEntry, GitChange?, String) -> RowMenu
+    let compactRowMenu: (@MainActor (SmartEntry, GitChange?, String) -> [ContextMenuItem])?
+
+    public init(model: Model, repo: GitWorkspace, showsLocalHeader: Bool = false, commitHost: GitCommitHost? = nil,
+                @ViewBuilder banner: () -> Banner,
+                @ViewBuilder remoteSection: () -> RemoteSection,
+                @ViewBuilder rowMenu: @escaping (SmartEntry, GitChange?, String) -> RowMenu) {
+        self.model = model
+        self.repo = repo
+        self.showsLocalHeader = showsLocalHeader
+        self.commitHost = repo.operation == nil ? commitHost : nil
+        self.banner = banner()
+        self.remoteSection = remoteSection()
+        self.rowMenu = rowMenu
+        self.compactRowMenu = nil
+    }
+
+    public init(model: Model, repo: GitWorkspace, showsLocalHeader: Bool = false, commitHost: GitCommitHost? = nil,
+                @ViewBuilder banner: () -> Banner,
+                @ViewBuilder remoteSection: () -> RemoteSection,
+                @ContextMenuItemsBuilder compactRowMenu: @escaping @MainActor (SmartEntry, GitChange?, String) -> [ContextMenuItem])
+    where RowMenu == EmptyView {
+        self.model = model
+        self.repo = repo
+        self.showsLocalHeader = showsLocalHeader
+        self.commitHost = repo.operation == nil ? commitHost : nil
+        self.banner = banner()
+        self.remoteSection = remoteSection()
+        self.rowMenu = { _, _, _ in EmptyView() }
+        self.compactRowMenu = compactRowMenu
+    }
+
+    @Environment(\.openGitEntries) private var openEntries
+    @Environment(\.collapsedGitGroups) private var collapsed
+    @State private var footerHeight: CGFloat = 0
+
+    public var body: some View {
+        GeometryReader { geometry in
+            VStack(spacing: 0) {
+                files
+                // Keep the list usable even above the keyboard or in a short history split.
+                ScrollView {
+                    VStack(spacing: 0) {
+                        if commitHost != nil {
+                            remoteSection.environment(\.hostChangesPlacement, .footer)
+                        } else if repo.offersCommit(model.commitOptions) {
+                            GitCommitBox(model: model, repo: repo).commitFooter()
+                        }
+                    }
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { footerHeight = $0 }
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .frame(height: min(footerHeight, geometry.size.height * 0.55))
             }
         }
-        .borderlessMenu()
-        .fixedSize()
-        .disabled(model.isCommitting || model.remoteAction != nil || model.switchingBranch != nil)
-        .help("Merge another branch into “\(repo.status.branch)”")
+    }
+
+    private var files: some View {
+        List {
+            if let merge = model.branchMerge, repo.operation == nil {
+                mergeFeedback(merge).listRowBackground(Color.clear)
+            }
+            banner
+                .listRowBackground(Color.clear)
+            if let operation = repo.operation {
+                operationRow(operation)
+                    .listRowBackground(Color.clear)
+            }
+            if let error = model.gitActionError {
+                HStack(alignment: .firstTextBaseline) {
+                    Label(error, systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(.red)
+                        .popupSafeTextSelection()
+                    Spacer()
+                    Button("Dismiss") { model.gitActionError = nil }
+                        .buttonStyle(.borderless)
+                }
+                .listRowBackground(Color.clear)
+            }
+            if commitHost != nil { remoteSection.environment(\.hostChangesPlacement, .list) }
+            if let commitHost {
+                if !repo.status.changes.isEmpty { deviceHeader(commitHost) }
+            } else {
+                if showsLocalHeader { Text("Local").font(.headline).listRowBackground(Color.clear) }
+                localStatus
+            }
+            ForEach(GitWorkspace.groups, id: \.self) { group in
+                let entries = repo.diffs(group)
+                if !entries.isEmpty {
+                    section(group, entries: entries)
+                }
+            }
+            if commitHost == nil { remoteSection }
+        }
+        #if os(iOS)
+        .listStyle(.plain)
+        #endif
+        .scrollContentBackground(.hidden)
+    }
+
+    private func deviceHeader(_ host: GitCommitHost) -> some View {
+        Section {
+            Text("These files aren’t on \(host.name), so work there doesn’t see them. Move them there to commit them.")
+                .font(.caption)
+                .foregroundStyle(.paneSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .listRowBackground(Color.clear)
+        } header: {
+            HStack(spacing: 6) {
+                Text("On This Device")
+                Spacer()
+                Button("Move All to \(host.name)") { host.move(repo.status.changes) }
+                    .buttonStyle(.borderless)
+                    .font(.caption)
+                    .disabled(host.isBusy)
+                    .accessibilityIdentifier("PreMoveAllToHost")
+            }
+        }
+    }
+
+    @ViewBuilder private var localStatus: some View {
+        if !repo.offersCommit(model.commitOptions), model.lastCommit?.hash == repo.status.oid, repo.operation == nil {
+            LastCommitLine(model: model)
+                .font(.caption)
+                .foregroundStyle(.paneSecondary)
+                .listRowBackground(Color.clear)
+        }
+        if repo.status.changes.isEmpty {
+            Text(showsLocalHeader ? "No local changes" : "Working tree clean")
+                .foregroundStyle(.paneSecondary)
+                .listRowBackground(Color.clear)
+        }
     }
 
     @ViewBuilder private func mergeFeedback(_ merge: BranchMerge) -> some View {
@@ -398,74 +417,115 @@ public struct GitWorkingChangesList<Model: GitChangesModel, BranchAccessory: Vie
 
     private func section(_ group: String, entries: [SmartEntry]) -> some View {
         let action = GitIndexAction(group: group)
+        let isCollapsed = collapsed.wrappedValue.contains(group)
         return Section {
-            ForEach(entries) { diff in
-                let change = repo.status.changes.first { $0.path == diff.title }
-                HStack {
-                    Button { model.showChanges(diff, of: change, group: group) } label: {
-                        HStack(spacing: 6) {
-                            GitStatusLabel(code: repo.code(for: diff), compact: true)
-                            Text(diff.title)
-                        }
-                    }
-                    Spacer(minLength: 8)
-                    if let stat = repo.lineStat(for: diff), stat.isNonZero {
-                        GitLineStatLabel(stat: stat)
-                    }
-                    if let change {
-                        // The same order as the section header.
-                        if GitFileCommand.available(in: group, canTrashUntracked: repo.canTrashUntracked).contains(.discard) {
-                            Button { model.discard([change]) } label: {
-                                Image(systemName: "arrow.uturn.backward.circle")
-                            }
-                            .buttonStyle(.borderless)
-                            .help("Discard Changes…")
-                            .accessibilityLabel("Discard Changes to \(diff.title)")
-                        }
-                        if let commitHost {
-                            Button { commitHost.move([change]) } label: { Image(systemName: "arrow.up.circle") }
-                                .buttonStyle(.borderless)
-                                .disabled(commitHost.isBusy)
-                                .help("Move to \(commitHost.name)")
-                                .accessibilityLabel("Move \(diff.title) to \(commitHost.name)")
-                        }
-                        // Staged files have to be unstaged before they can be discarded.
-                        if commitHost == nil || action == .unstage {
-                            Button { action.run(on: [change], model: model) } label: {
-                                Image(systemName: action.symbol)
-                            }
-                            .buttonStyle(.borderless)
-                            .help(action.title)
-                            .accessibilityLabel("\(action.title) \(diff.title)")
-                        }
-                    }
+            if !isCollapsed {
+                ForEach(entries) { diff in
+                    fileRow(diff, group: group, action: action)
                 }
-                .modifier(PlatformRowMenu(swiftUIMenu: { rowMenu(diff, change, group) },
-                                          compactMenu: compactRowMenu.map { builder in { builder(diff, change, group) } }))
-                .listRowBackground(Color.clear)
             }
         } header: {
             HStack(spacing: 6) {
-                Text(group)
-                Text("\(entries.count)")
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.paneSecondary)
+                Button {
+                    if isCollapsed { collapsed.wrappedValue.remove(group) }
+                    else { collapsed.wrappedValue.insert(group) }
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: isCollapsed ? "chevron.forward" : "chevron.down")
+                            .font(.caption2.bold()).frame(width: 11)
+                        Text(group).fontWeight(.semibold)
+                        Text(entries.count, format: .number)
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.paneSecondary)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityValue(isCollapsed ? "Collapsed" : "Expanded")
+                Spacer(minLength: 0)
                 if let total = repo.totalLineStat(for: group) {
                     GitLineStatLabel(stat: total)
-                }
-                Spacer()
-                if GitFileCommand.available(in: group, canTrashUntracked: repo.canTrashUntracked).contains(.discard) {
-                    Button("Discard All") { model.discard(repo.changes(in: group)) }
-                        .buttonStyle(.borderless)
-                        .font(.caption)
                 }
                 if commitHost == nil || action == .unstage {
                     Button(action.allTitle) { action.run(on: repo.changes(in: group), model: model) }
                         .buttonStyle(.borderless)
                         .font(.caption)
                 }
+                if GitFileCommand.available(in: group, canTrashUntracked: repo.canTrashUntracked).contains(.discard) {
+                    Menu {
+                        Button("Discard All…", role: .destructive) { model.discard(repo.changes(in: group)) }
+                    } label: { Image(systemName: "ellipsis.circle") }
+                    .borderlessMenu().menuIndicator(.hidden).fixedSize()
+                    .accessibilityLabel("More actions for \(group)")
+                }
+            }
+            .textCase(nil)
+            .padding(.vertical, 3)
+        }
+    }
+
+    private func fileRow(_ diff: SmartEntry, group: String, action: GitIndexAction) -> some View {
+        let change = repo.status.changes.first { $0.path == diff.title }
+        return HStack(spacing: 8) {
+            Button { model.showChanges(diff, of: change, group: group) } label: {
+                HStack(spacing: 6) {
+                    GitStatusLabel(code: repo.code(for: diff), compact: true)
+                    GitFileName(diff.title)
+                    Spacer(minLength: 0)
+                    if let stat = repo.lineStat(for: diff), stat.isNonZero {
+                        GitLineStatLabel(stat: stat, aligned: true)
+                    }
+                }
+                .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(diff.title)
+            if let change {
+                if let commitHost {
+                    Button { commitHost.move([change]) } label: { Image(systemName: "arrow.up.circle") }
+                        .buttonStyle(.borderless)
+                        .disabled(commitHost.isBusy)
+                        .help("Move to \(commitHost.name)")
+                        .accessibilityLabel("Move \(diff.title) to \(commitHost.name)")
+                }
+                // Staged files have to be unstaged before they can be discarded.
+                if commitHost == nil || action == .unstage {
+                    Button { action.run(on: [change], model: model) } label: {
+                        Image(systemName: action.symbol)
+                    }
+                    .buttonStyle(.borderless)
+                    .help(action.title)
+                    .accessibilityLabel("\(action.title) \(diff.title)")
+                }
             }
         }
+        .modifier(PlatformRowMenu(swiftUIMenu: { rowMenu(diff, change, group) },
+                                  compactMenu: compactRowMenu.map { builder in { builder(diff, change, group) } }))
+        .listRowSeparator(.hidden)
+        .listRowBackground(openEntries.contains(diff.id) ? Color.accentColor.opacity(0.12) : Color.clear)
+    }
+}
+
+/// Favor the filename when a long directory competes for space.
+public struct GitFileName: View {
+    let path: String
+
+    public init(_ path: String) { self.path = path }
+
+    public var body: some View {
+        HStack(spacing: 6) {
+            if let slash = path.lastIndex(of: "/") {
+                Text(verbatim: String(path[path.index(after: slash)...])).layoutPriority(1)
+                Text(verbatim: String(path[..<slash]))
+                    .font(.caption).foregroundStyle(.paneSecondary)
+            } else {
+                Text(verbatim: path)
+            }
+        }
+        .lineLimit(1).truncationMode(.middle)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(path)
     }
 }
 
@@ -485,33 +545,35 @@ struct GitRemoteButtons<Model: GitChangesModel>: View {
                 Text(action).foregroundStyle(.paneSecondary)
             }
             Button { model.fetch() } label: {
-                Image(systemName: "arrow.triangle.2.circlepath")
+                Label("Fetch", systemImage: "arrow.triangle.2.circlepath")
             }
             .disabled(busy || repo.remotes.isEmpty)
             .help(repo.remotes.isEmpty ? "No remotes to fetch from" : "Fetch from all remotes")
             .accessibilityLabel("Fetch")
             Button { model.pull() } label: {
-                count(repo.status.behind, systemImage: "arrow.down")
+                count("Pull", repo.status.behind, systemImage: "arrow.down")
             }
             .disabled(busy || upstream.isEmpty)
             .help(upstream.isEmpty ? "This branch has no upstream to pull from"
                   : "Pull from \(upstream)" + (repo.status.behind > 0 ? " (\(repo.status.behind) behind)" : ""))
             .accessibilityLabel("Pull")
+            .accessibilityValue("\(repo.status.behind) behind")
             Button { model.push() } label: {
-                count(repo.status.ahead, systemImage: "arrow.up")
+                count("Push", repo.status.ahead, systemImage: "arrow.up")
             }
             .disabled(busy || repo.pushArguments == nil)
             .help(repo.pushTarget.map { upstream.isEmpty ? "Publish this branch to \($0)" : "Push to \($0)"
                     + (repo.status.ahead > 0 ? " (\(repo.status.ahead) ahead)" : "") }
                   ?? (repo.remotes.isEmpty ? "No remote to push to" : "Choose a remote: none is named origin"))
             .accessibilityLabel("Push")
+            .accessibilityValue("\(repo.status.ahead) ahead")
         }
         .buttonStyle(.borderless)
     }
 
-    private func count(_ n: Int, systemImage: String) -> some View {
+    private func count(_ title: String, _ n: Int, systemImage: String) -> some View {
         HStack(spacing: 2) {
-            Image(systemName: systemImage)
+            Label(title, systemImage: systemImage)
             if n > 0 { Text("\(n)").monospacedDigit() }
         }
     }
@@ -594,19 +656,17 @@ public struct GitCommitBox<Model: GitChangesModel>: View {
                 }
                 .pickerStyle(.inline)
             } label: {
-                Text(options.scope == .automatic ? "Automatic: \(plan.scope == .staged ? "Staged" : "All")" : options.scope.title)
+                Text(options.scope == .automatic ? "Automatic · \(plan.scope == .staged ? "Staged" : "Tracked")" : options.scope.title)
                     .lineLimit(1)
                     .truncationMode(.tail)
             }
             .borderlessMenu()
             .help(options.scope.help)
             .accessibilityLabel("What to commit")
-            Toggle("Amend", isOn: Binding(get: { options.amend }, set: { model.setAmend($0) }))
-                .checkboxToggle()
-                .fixedSize()
+        } options: {
+            Toggle("Amend Last Commit", isOn: Binding(get: { options.amend }, set: { model.setAmend($0) }))
                 .disabled(repo.head == nil)
                 .help("Replace the last commit with this message and anything staged")
-        } options: {
             Toggle("Sign Off", isOn: $model.commitOptions.signOff)
             Toggle("Skip Hooks", isOn: $model.commitOptions.skipHooks)
             Divider()
@@ -628,63 +688,6 @@ public struct GitCommitBox<Model: GitChangesModel>: View {
         .onAppear { model.scheduleAutoCommitMessageIfNeeded() }
         .onChange(of: autoGenerateTrigger) { _, _ in
             model.scheduleAutoCommitMessageIfNeeded()
-        }
-        // No cancel on disappear: List recycles this row when it scrolls out of view, which
-        // used to drop the draft. The task checks the repo state before storing its result.
-    }
-}
-
-/// Lays out the commit box's 4 controls (scope, Amend, tools, Commit) on one row when wide enough
-/// (Changes pane), or splits cleanly into two balanced rows in narrow panes and popovers:
-/// Row 1: scope (leading) + Amend (trailing); Row 2: tools (leading) + Commit (trailing).
-struct GitCommitControlsLayout: Layout {
-    var spacing: CGFloat = 10
-    var minGap: CGFloat = 12
-    var rowSpacing: CGFloat = 6
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        guard subviews.count == 4 else { return .zero }
-        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
-        let oneRowWidth = sizes[0].width + spacing + sizes[1].width + minGap + sizes[2].width + spacing + sizes[3].width
-        let available = proposal.width ?? oneRowWidth
-        if oneRowWidth <= available {
-            let height = sizes.map(\.height).max() ?? 0
-            return CGSize(width: proposal.width ?? oneRowWidth, height: height)
-        }
-        let row1Height = max(sizes[0].height, sizes[1].height)
-        let row2Height = max(sizes[2].height, sizes[3].height)
-        return CGSize(width: available, height: row1Height + rowSpacing + row2Height)
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        guard subviews.count == 4 else { return }
-        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
-        let oneRowWidth = sizes[0].width + spacing + sizes[1].width + minGap + sizes[2].width + spacing + sizes[3].width
-        if oneRowWidth <= bounds.width {
-            let midY = bounds.midY
-            subviews[0].place(at: CGPoint(x: bounds.minX, y: midY), anchor: .leading,
-                              proposal: ProposedViewSize(sizes[0]))
-            subviews[1].place(at: CGPoint(x: bounds.minX + sizes[0].width + spacing, y: midY), anchor: .leading,
-                              proposal: ProposedViewSize(sizes[1]))
-            subviews[3].place(at: CGPoint(x: bounds.maxX, y: midY), anchor: .trailing,
-                              proposal: ProposedViewSize(sizes[3]))
-            subviews[2].place(at: CGPoint(x: bounds.maxX - sizes[3].width - spacing, y: midY), anchor: .trailing,
-                              proposal: ProposedViewSize(sizes[2]))
-        } else {
-            let row1Height = max(sizes[0].height, sizes[1].height)
-            let row2Height = max(sizes[2].height, sizes[3].height)
-            let row1MidY = bounds.minY + row1Height / 2
-            let row2MidY = bounds.minY + row1Height + rowSpacing + row2Height / 2
-            let maxScopeWidth = max(0, bounds.width - sizes[1].width - spacing)
-            let scopeWidth = min(sizes[0].width, maxScopeWidth)
-            subviews[0].place(at: CGPoint(x: bounds.minX, y: row1MidY), anchor: .leading,
-                              proposal: ProposedViewSize(width: scopeWidth, height: sizes[0].height))
-            subviews[1].place(at: CGPoint(x: bounds.maxX, y: row1MidY), anchor: .trailing,
-                              proposal: ProposedViewSize(sizes[1]))
-            subviews[2].place(at: CGPoint(x: bounds.minX, y: row2MidY), anchor: .leading,
-                              proposal: ProposedViewSize(sizes[2]))
-            subviews[3].place(at: CGPoint(x: bounds.maxX, y: row2MidY), anchor: .trailing,
-                              proposal: ProposedViewSize(sizes[3]))
         }
     }
 }
@@ -729,20 +732,26 @@ private enum GitIndexAction {
 public struct GitLineStatLabel: View {
     let stat: GitLineStat
 
-    public init(stat: GitLineStat) {
+    let aligned: Bool
+
+    public init(stat: GitLineStat, aligned: Bool = false) {
         self.stat = stat
+        self.aligned = aligned
     }
 
     public var body: some View {
         HStack(spacing: 4) {
-            if stat.added > 0 {
-                Text("+\(stat.added)").foregroundStyle(GitToneColors.added)
+            if aligned || stat.added > 0 {
+                Text(stat.added > 0 ? "+\(stat.added)" : "").foregroundStyle(GitToneColors.added)
+                    .frame(minWidth: aligned ? 34 : nil, alignment: .trailing)
             }
-            if stat.removed > 0 {
-                Text("−\(stat.removed)").foregroundStyle(GitToneColors.removed)
+            if aligned || stat.removed > 0 {
+                Text(stat.removed > 0 ? "−\(stat.removed)" : "").foregroundStyle(GitToneColors.removed)
+                    .frame(minWidth: aligned ? 34 : nil, alignment: .trailing)
             }
         }
         .font(.caption.monospacedDigit())
+        .fixedSize()
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(stat.added) added, \(stat.removed) removed")
     }
@@ -750,17 +759,14 @@ public struct GitLineStatLabel: View {
 
 /// Mac control styles the Changes views use, with the platform default on iPad.
 extension View {
+    public func commitFooter() -> some View {
+        padding(.horizontal, 12).padding(.vertical, 5)
+            .overlay(alignment: .top) { Divider() }
+    }
+
     @ViewBuilder func borderlessMenu() -> some View {
         #if os(macOS)
         menuStyle(.borderlessButton)
-        #else
-        self
-        #endif
-    }
-
-    @ViewBuilder func checkboxToggle() -> some View {
-        #if os(macOS)
-        toggleStyle(.checkbox)
         #else
         self
         #endif

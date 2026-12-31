@@ -299,7 +299,20 @@ public struct HostBranchChangesView: View {
         self.chooseHost = chooseHost
     }
 
-    public var body: some View {
+    @Environment(\.hostChangesPlacement) private var placement
+
+    @ViewBuilder public var body: some View {
+        if placement == .footer {
+            if let branch, let host = sync.hosts.list.hosts.first(where: { $0.id == context.gitHost }),
+               let status = sync.status(of: branch, root: context.root, host: host.id) {
+                HostBranchSection(sync: sync, state: state, context: context, host: host, status: status, isChosen: true, shortcutEnabled: shortcutEnabled, openDiff: openDiff)
+            }
+        } else {
+            sections
+        }
+    }
+
+    private var sections: some View {
         ForEach(sync.hosts.list.hosts) { host in
             if let status = shownStatus(host.id) {
                 HostBranchSection(sync: sync, state: state, context: context, host: host, status: status, shortcutEnabled: shortcutEnabled, openDiff: openDiff)
@@ -416,10 +429,25 @@ private struct HostBranchSection: View {
     private var amending: CommitID? { isMerging ? nil : state.amending(place, at: status.head) }
     private var leftOut: Set<String> { isMerging ? [] : state.leavingOut(place) }
 
+    @Environment(\.hostChangesPlacement) private var placement
+    @Environment(\.openGitEntries) private var openEntries
+
+    private var offersCommit: Bool {
+        (!entries.isEmpty || isMerging || amending != nil) && status.problem == nil && status.hookAdditions == nil
+    }
+
     var body: some View {
+        if placement == .footer {
+            if offersCommit { commitBox.commitFooter() }
+        } else {
+            section
+        }
+    }
+
+    private var section: some View {
         Section {
             Group {
-                if !entries.isEmpty || isMerging || amending != nil, status.problem == nil, status.hookAdditions == nil { commitBox }
+                if offersCommit && (!isChosen || placement == .inline) { commitBox }
                 if isCommitting {
                     HostCommitProgress(text: "Committing on \(host.name)…") { Task { await sync.cancelCommit(branch, root: context.root, on: host) } }
                 }
@@ -586,12 +614,12 @@ private struct HostBranchSection: View {
             Button { openDiff(diff, .forClick) } label: {
                 HStack(spacing: 6) {
                     GitStatusLabel(code: entry.statusCode)
-                    Text(entry.path).lineLimit(1).truncationMode(.middle)
+                    GitFileName(entry.path)
                     Spacer(minLength: 8)
                     let stat = GitLineStat(added: entry.added, removed: entry.removed)
                     if let omission = entry.omission {
                         Text(omission.label).font(.caption).foregroundStyle(.paneSecondary)
-                    } else if stat.isNonZero { GitLineStatLabel(stat: stat) }
+                    } else if stat.isNonZero { GitLineStatLabel(stat: stat, aligned: true) }
                 }
                 .opacity(isIncluded ? 1 : 0.5)
                 .contentShape(Rectangle())
@@ -606,6 +634,7 @@ private struct HostBranchSection: View {
                 .help(isIncluded ? "In the next commit. Click to leave it out." : "Left out of the next commit. Click to include it.")
             }
         }
+        .listRowBackground(openEntries.contains(diff.id) ? Color.accentColor.opacity(0.12) : Color.clear)
         .contextMenu {
             ChangeOpenMenu { openDiff(diff, $0) }
             if !isMerging {
@@ -636,7 +665,7 @@ private struct HostBranchSection: View {
             // ⌘Return can keep the action from when the button was enabled, so read the message now.
             Task { await state.commit(branch, message: state.messages[place] ?? written, sync: sync, context: context, host: host) }
         } leading: {
-            NoCommitScope()
+            EmptyView()
         } options: {
             if canChangeLast { Toggle("Amend Last Commit", isOn: Binding(get: { isAmending }, set: { setAmending($0) })) }
             Toggle("Sign Off", isOn: contains(\.signsOff))

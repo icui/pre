@@ -269,24 +269,31 @@ public struct BranchChangesList<RowMenu: View>: View {
         }
     }
 
+    @Environment(\.openGitEntries) private var openEntries
+
     private func row(_ file: GitBranchDiff.File, stat: GitLineStat?) -> some View {
         let entry = SmartEntry.branchDiff(path: file.path)
         return HStack {
             Button { open(entry) } label: {
                 HStack(spacing: 6) {
                     GitStatusLabel(code: String(file.status), compact: true)
-                    Text(file.path).lineLimit(1).truncationMode(.middle)
+                    GitFileName(file.path)
                     if let original = file.original {
                         Text("from \(original)")
                             .font(.caption)
                             .foregroundStyle(.paneSecondary)
                             .lineLimit(1).truncationMode(.middle)
                     }
+                    Spacer(minLength: 0)
+                    if let stat, stat.isNonZero { GitLineStatLabel(stat: stat, aligned: true) }
                 }
+                .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
+                .contentShape(Rectangle())
             }
-            Spacer(minLength: 8)
-            if let stat, stat.isNonZero { GitLineStatLabel(stat: stat) }
+            .buttonStyle(.plain)
+            .help(file.path)
         }
+        .listRowBackground(openEntries.contains(entry.id) ? Color.accentColor.opacity(0.12) : Color.clear)
         .modifier(PlatformRowMenu(swiftUIMenu: { rowMenu(entry, file) },
                                   compactMenu: compactRowMenu.map { builder in { builder(entry, file) } }))
     }

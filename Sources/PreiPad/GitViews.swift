@@ -20,7 +20,9 @@ struct IPadChangesView: View {
                 Button("Retry") { model.refreshGit() }
             }
         } else if let repo = model.git {
-            GitChangesLayout {
+            GitChangesLayout(model: model, repo: repo) {
+                EmptyView()
+            } workingChanges: {
                 workingChanges(repo)
             } branchChanges: {
                 branchChanges(repo)
@@ -42,8 +44,6 @@ struct IPadChangesView: View {
     private func workingChanges(_ repo: GitWorkspace) -> some View {
         IPadHostChanges(repo: repo) { showsLocalHeader, hostChanges in
             GitWorkingChangesList(model: model, repo: repo, showsLocalHeader: showsLocalHeader, commitHost: model.commitHost(repo)) {
-                EmptyView()
-            } banner: {
                 if !model.gitStaleLocks.isEmpty {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Label("Stale Git lock found: \(model.gitStaleLocks.joined(separator: ", "))",
