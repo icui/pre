@@ -43,11 +43,17 @@ public final class HostWorktreeManagement: ObservableObject, Identifiable {
 }
 
 extension HostBranchSync {
-    /// "3 worktrees · 1.2 GB", as far as it's known.
-    public func worktreeSummary(root: URL, host: UUID) -> String? {
+    /// "3 worktrees", for the location menu.
+    func worktreeCount(root: URL, host: UUID) -> String? {
         let count = worktrees(root: root, host: host).count
         guard count > 0 else { return nil }
-        return [count == 1 ? "1 worktree" : "\(count) worktrees", sizes[Key(root: root, host: host)].map(HostWorktreeManagement.bytes)].compactMap { $0 }.joined(separator: " · ")
+        return count == 1 ? "1 worktree" : "\(count) worktrees"
+    }
+
+    /// "3 worktrees · 1.2 GB", as far as it's known.
+    func worktreeSummary(root: URL, host: UUID) -> String? {
+        guard let count = worktreeCount(root: root, host: host) else { return nil }
+        return [count, sizes[Key(root: root, host: host)].map(HostWorktreeManagement.bytes)].compactMap { $0 }.joined(separator: " · ")
     }
 
     /// Open Manage Host Worktrees.

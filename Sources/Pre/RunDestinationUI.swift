@@ -261,7 +261,6 @@ struct MacRunLocationMenu: View {
             HostBranchLocationMenu(sync: window.hostBranches, context: window.hostBranchContext(root), host: hosts.list.hosts.first { $0.id == host.hostID },
                                    branch: window.git?.checkedOutBranch, problem: window.runHostProblem(host),
                                    choose: { window.chooseRunHost($0) },
-                                   showChanges: { window.showWorkingChanges() },
                                    addHost: { window.isAddingRunHost = true },
                                    manageHosts: { window.showHostSettings() })
         }

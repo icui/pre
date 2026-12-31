@@ -111,9 +111,10 @@ You choose only the place. The branch is always the one checked out here, so swi
 
 With a host chosen, the menu also has, for your branch's worktree there:
 
-- **Show Changes**, with the number of uncommitted files, to [review and commit them](05-git.md#changes-on-a-host).
 - **Bring Commits Here**, when the host has commits you don't.
-- **Reset Host to Local…**, **Clean Ignored Files…** and **Delete Worktree…**.
+- **Reset or Clean Up**, with **Reset Host to Local…**, **Clean Ignored Files…** and **Delete Worktree…**.
+
+To review and commit uncommitted files there, open [**Changes**](05-git.md#changes-on-a-host).
 
 **Manage Host Worktrees…** [lists every branch's worktree](10-execution-hosts.md#manage-host-worktrees) and the space they take. Once this project is set up on a host, it's in the menu even when **This Mac** is chosen. **Add Host…** (when no hosts are set up yet) adds a host and chooses it for this workspace. Otherwise **Manage Hosts…** opens **Settings → Hosts**.
 

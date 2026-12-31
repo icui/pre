@@ -83,13 +83,12 @@ public struct HostBranchLocationMenu: View {
     let branch: String?
     let problem: String?
     let choose: (ExecutionHostProfile?) -> Void
-    let showChanges: () -> Void
     let addHost: () -> Void
     let manageHosts: () -> Void
 
     /// `host` is nil on this device, or with a `problem` saying why the host chosen before can't be used.
     public init(sync: HostBranchSync, context: HostBranchContext, host: ExecutionHostProfile?, branch: String?, problem: String? = nil,
-                choose: @escaping (ExecutionHostProfile?) -> Void, showChanges: @escaping () -> Void, addHost: @escaping () -> Void, manageHosts: @escaping () -> Void) {
+                choose: @escaping (ExecutionHostProfile?) -> Void, addHost: @escaping () -> Void, manageHosts: @escaping () -> Void) {
         hosts = sync.hosts
         self.sync = sync
         self.context = context
@@ -97,7 +96,6 @@ public struct HostBranchLocationMenu: View {
         self.branch = branch
         self.problem = problem
         self.choose = choose
-        self.showChanges = showChanges
         self.addHost = addHost
         self.manageHosts = manageHosts
     }
@@ -127,8 +125,7 @@ public struct HostBranchLocationMenu: View {
         if let host, let branch {
             Section("“\(branch)” on \(host.name)") {
                 if let status = sync.status(of: branch, root: context.root, host: host.id) {
-                    Button(status.changedFiles.map { $0 > 0 ? "Show Changes (\($0))" : "Show Changes" } ?? "Show Changes", systemImage: "plusminus", action: showChanges)
-                    HostBranchActions(sync: sync, context: context, host: host, status: status)
+                    HostBranchActions(sync: sync, context: context, host: host, status: status, groupsDestructive: true)
                 } else { Text("Its worktree is made at the first run.") }
             }
         }
@@ -137,7 +134,7 @@ public struct HostBranchLocationMenu: View {
             Section {
                 Button { Task { await sync.manage(context) } } label: {
                     Text("Manage Host Worktrees…")
-                    if let host, let summary = sync.worktreeSummary(root: context.root, host: host.id) { Text(summary) }
+                    if let host, let count = sync.worktreeCount(root: context.root, host: host.id) { Text(count) }
                     Image(systemName: "square.stack.3d.up")
                 }
             }
@@ -158,20 +155,28 @@ struct HostBranchActions: View {
     let context: HostBranchContext
     let host: ExecutionHostProfile
     let status: BranchWorktreeStatus
+    /// Puts those that delete something in a submenu.
+    var groupsDestructive = false
 
     var body: some View {
         let relation = sync.standing(of: status.branch, root: context.root, host: host.id)?.relation
         Group {
-            if status.problem == nil {
-                if relation == .remoteAhead {
-                    Button("Bring Commits Here", systemImage: "arrow.down.circle") { Task { await sync.pull(status.branch, context, on: host) } }
-                }
-                Button("Reset Host to Local…", systemImage: "arrow.uturn.backward", role: .destructive) { Task { await sync.resolve(.resetHost, status.branch, context, on: host) } }
-                Button("Clean Ignored Files…", systemImage: "paintbrush", role: .destructive) { Task { await sync.clean(status.branch, context, on: host) } }
+            if status.problem == nil, relation == .remoteAhead {
+                Button("Bring Commits Here", systemImage: "arrow.down.circle") { Task { await sync.pull(status.branch, context, on: host) } }
             }
-            Button("Delete Worktree…", systemImage: "trash", role: .destructive) { Task { await sync.delete(status.branch, context, on: host) } }
+            if groupsDestructive {
+                Menu("Reset or Clean Up", systemImage: "ellipsis.circle") { destructive }
+            } else { destructive }
         }
         .disabled(sync.activity[host.id] != nil || sync.isCommitting(status.branch, on: host.id) || status.isCommitting)
+    }
+
+    @ViewBuilder private var destructive: some View {
+        if status.problem == nil {
+            Button("Reset Host to Local…", systemImage: "arrow.uturn.backward", role: .destructive) { Task { await sync.resolve(.resetHost, status.branch, context, on: host) } }
+            Button("Clean Ignored Files…", systemImage: "paintbrush", role: .destructive) { Task { await sync.clean(status.branch, context, on: host) } }
+        }
+        Button("Delete Worktree…", systemImage: "trash", role: .destructive) { Task { await sync.delete(status.branch, context, on: host) } }
     }
 }
 
