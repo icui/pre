@@ -89,6 +89,8 @@ enum HostStep: Sendable {
     case here([String])
     /// Writes a file here without committing it.
     case hereFile(String, String)
+    /// Checks a branch out in a linked worktree here, where the steps after it happen.
+    case hereLinked(String)
     /// Brings the host's commit here, as `HostBranchSync` does.
     case bring
     /// The same with only part of the transfer, which must fail and leave every ref as it was.
@@ -451,6 +453,8 @@ let contractCases: [ContractCase] = [
         .here(["commit", "-q", "-m", "own"]), .commit("a.txt", "1\n"), .bring, .mergeHost]))),
     .init("take.not-checked-out", "branches", .write(.takeCommits([
         .here(["stash", "-q"]), .here(["branch", "side"]), .host(["switch", "-q", "-c", "side"]), .commit("a.txt", "1\n"), .bring]))),
+    .init("take.linked-worktree", "branches", .write(.takeCommits([
+        .here(["stash", "-q"]), .here(["branch", "side"]), .host(["switch", "-q", "-c", "side"]), .hereLinked("side"), .commit("a.txt", "1\n"), .bring]))),
     .init("take.replaced-branch-folder", "branches", .write(.takeCommits([
         .here(["stash", "-q"]), .here(["branch", "side/one"]), .host(["switch", "-q", "-c", "side/one"]), .commit("a.txt", "1\n"), .bring,
         .here(["branch", "-D", "side/one"]), .here(["branch", "side"]), .host(["switch", "-q", "--detach"]), .host(["branch", "-q", "-D", "side/one"]),

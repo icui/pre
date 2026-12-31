@@ -127,9 +127,14 @@ public final class GitRepository {
         return GitRepository(repository!)
     }
 
-    /// The Git directory, such as `<root>/.git`.
+    /// The Git directory, such as `<root>/.git`. A linked worktree has its own, without objects or branches.
     public var gitDirectory: URL {
         URL(fileURLWithPath: String(cString: git_repository_path(pointer)), isDirectory: true)
+    }
+
+    /// The Git directory all worktrees share, with the objects and branches.
+    public var commonDirectory: URL {
+        URL(fileURLWithPath: String(cString: git_repository_commondir(pointer)), isDirectory: true)
     }
 
     public var workingDirectory: URL? {

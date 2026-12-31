@@ -119,7 +119,7 @@ extension GitRepository {
         var options = git_indexer_options()
         try GitError.check(git_indexer_options_init(&options, UInt32(GIT_INDEXER_OPTIONS_VERSION)))
         options.verify = 1
-        let packs = gitDirectory.appending(path: "objects/pack")
+        let packs = commonDirectory.appending(path: "objects/pack")
         try FileManager.default.createDirectory(at: packs, withIntermediateDirectories: true)
         var indexer: OpaquePointer?
         // The object database supplies the bases of deltas against history that was left out.

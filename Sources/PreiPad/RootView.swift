@@ -212,7 +212,13 @@ private struct SidebarEntryRow: View {
                             modeSymbol: entry.url.map { model.previews.contains($0) } == true ? "eye" : nil) {
                 SmartEntryIcon(entry: decorated, isInPane: isInPane, emphasized: false)
             } trailing: {
-                SmartEntryBadgeSlot(badge: decorated.badge, emphasized: false)
+                if entry.kind == .changes, case .count(let count) = decorated.badge {
+                    Text(count, format: .number)
+                        .font(.subheadline.monospacedDigit())
+                        .fixedSize()
+                } else {
+                    SmartEntryBadgeSlot(badge: decorated.badge, emphasized: false)
+                }
                 // Room for the Run or Stop button drawn over the row.
                 if isConfiguredTask { Color.clear.frame(width: Self.trailingButtonWidth - 12, height: 1) }
             }

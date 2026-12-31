@@ -2,6 +2,8 @@
 
 Inspect diffs, stage individual hunks, commit changes, manage branches, and work in parallel checkouts from **Changes** and **Worktrees**.
 
+On iPad, **Changes** in the sidebar and toolbar shows the same file count, including changes on hosts for the current branch. The number disappears when there are no changes.
+
 ## Workspaces
 
 Open the root of a Git project and use **Main** at the top of the sidebar. Choose **New Workspace…** and enter a branch name. An existing branch opens at its own tip. A new one starts at the current commit. You can give the workspace a different name.

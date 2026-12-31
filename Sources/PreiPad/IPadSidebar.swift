@@ -67,10 +67,8 @@ extension IPadModel {
     private var unorderedEntries: [SmartEntry] {
         guard let mainEntry else { return [.home(pinned: true)] + recent.entries.filter { $0.kind != .home } }
         var entries = [mainEntry]
-        if let git {
-            entries.append(git.changes(remoteCount: remoteChangeCount))
-        } else if gitRepositoryError != nil {
-            entries.append(.changes(count: 0))
+        if git != nil || gitRepositoryError != nil {
+            entries.append(.changes(count: changedFileCount))
         }
         entries.append(.plan(for: plan.document))
         entries += chats.sidebarEntries + terminalSidebarEntries + taskSidebarEntries
