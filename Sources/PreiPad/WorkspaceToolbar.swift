@@ -63,8 +63,8 @@ struct WorkspaceToolbarFit {
                  .changes where model.git == nil && model.gitRepositoryError == nil,
                  .activity where activity.isEmpty, .problems where model.problems.totalCount == 0:
                 continue
-            case .changes where model.toolbarChangeCount > 0:
-                needed += Self.textWidth("\(model.toolbarChangeCount)", limit: 40)
+            case .changes where model.changedFileCount > 0:
+                needed += Self.textWidth("\(model.changedFileCount)", limit: 40)
             case .problems:
                 needed += model.problems.errorCount > 0 && model.problems.warningCount > 0 ? 45 : 10
             case .runTask:
@@ -112,11 +112,6 @@ struct WorkspaceToolbarFit {
 extension IPadModel {
     var toolbarActivity: [WindowActivityItem] {
         WindowActivityItem.items(chats: chats.sessions, runningTasks: taskRuns.running)
-    }
-
-    var toolbarChangeCount: Int {
-        guard let git else { return 0 }
-        return git.status.changes.count + remoteChangeCount
     }
 }
 
@@ -219,7 +214,7 @@ private struct WorkspaceToolbarControl: View {
             }
         case .changes:
             if let repo = model.git {
-                TitlebarChangesControl(count: model.toolbarChangeCount) {
+                TitlebarChangesControl(count: model.changedFileCount) {
                     model.open(repo.changes(remoteCount: model.remoteChangeCount))
                 }
             } else if model.gitRepositoryError != nil {

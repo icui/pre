@@ -365,6 +365,10 @@ final class IPadModel: ObservableObject {
             reconcileMerge(previous: oldValue)
         }
     }
+    var changedFileCount: Int {
+        guard let git else { return 0 }
+        return git.status.changes.count + remoteChangeCount
+    }
     @Published var gitRepositoryError: String?
     @Published var gitLimitations: [String] = []
     @Published var gitStaleLocks: [String] = []
@@ -1003,7 +1007,7 @@ final class IPadModel: ObservableObject {
         if let history = terminalHistory.first(where: { $0.id == id }) { return history.entry }
         if let session = terminals.session(id) { return session.entry }
         if let task = taskEntry(id: id) { return task }
-        if id == "persistent.changes" { return git?.changes ?? .changes(count: 0) }
+        if id == "persistent.changes" { return .changes(count: changedFileCount) }
         if id == SmartEntry.problemsID { return .problems(count: problems.totalCount) }
         if id == SmartEntry.historyID, workspace != nil { return .history() }
         if id == SmartEntry.findID { return .find() }
@@ -1047,7 +1051,10 @@ final class IPadModel: ObservableObject {
     /// The sidebar badge: unsaved edits take precedence, otherwise the Git status badge.
     func decorated(_ entry: SmartEntry) -> SmartEntry {
         var entry = entry
-        if entry.kind == .file, let url = entry.url {
+        if entry.kind == .changes {
+            let count = changedFileCount
+            entry.badge = count > 0 ? .count(count) : nil
+        } else if entry.kind == .file, let url = entry.url {
             if buffers[url]?.isEdited == true {
                 entry.badge = .unsaved
             } else if let code = git?.badge(for: url) {

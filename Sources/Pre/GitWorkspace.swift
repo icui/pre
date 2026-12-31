@@ -576,7 +576,10 @@ extension WorkspaceWindowModel {
 
     func performSyncAndMerge(_ base: String) async throws -> BranchMerge? {
         let host = try gitHost(), context = try await hostBranchContext()
-        return await afterRefresh(hostBranches.syncAndMerge(base, on: host, context))
+        let merge = await hostBranches.syncAndMerge(base, on: host, context)
+        // `base` can move in another workspace, which refreshes only that one.
+        refreshGit(immediate: true)
+        return await afterRefresh(merge)
     }
 
     /// The result shows only while it matches what the window has read.
