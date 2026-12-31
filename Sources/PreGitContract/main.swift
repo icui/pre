@@ -108,13 +108,14 @@ func performAll(_ op: WriteOp, _ backend: any GitContractBackend, _ repo: URL) a
 
 /// A host's own copy of a branch that's here too. The host's side is host Git for every backend, as Pre
 /// Server makes its bundles.
-func takeCommits(_ steps: [HostStep], _ backend: any GitContractBackend, _ repo: URL) async throws -> [String] {
+func takeCommits(_ steps: [HostStep], _ backend: any GitContractBackend, _ main: URL) async throws -> [String] {
+    var repo = main
     guard let transfers = (backend as? ServiceBackend)?.transfers else { throw ContractError.notImplemented("taking commits") }
     let host = repo.deletingLastPathComponent().appending(path: "worktree", directoryHint: .isDirectory)
     let bundle = repo.deletingLastPathComponent().appending(path: "take.bundle"), id = UUID(uuidString: "00000000-0000-0000-0000-00000000000A")!
     try await hostGit(["clone", "-q", repo.path, host.path], in: repo.deletingLastPathComponent())
     var values: [String] = []
-    func refs() async -> [String] { await Observer.state(repo).filter { $0.hasPrefix("ref ") } }
+    func refs() async -> [String] { await Observer.state(main).filter { $0.hasPrefix("ref ") } }
     func line(_ args: [String], in folder: URL) async -> String { await HostGit.run(args, in: folder).stdoutText.trimmingCharacters(in: .newlines) }
 
     func bring(cut: Bool = false, replacing: Bool = false) async throws {
@@ -163,6 +164,10 @@ func takeCommits(_ steps: [HostStep], _ backend: any GitContractBackend, _ repo:
             let file = repo.appending(path: path)
             try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
             try Data(text.utf8).write(to: file)
+        case .hereLinked(let branch):
+            let linked = main.deletingLastPathComponent().appending(path: "linked", directoryHint: .isDirectory)
+            try await hostGit(["worktree", "add", "-q", linked.path, branch], in: main)
+            repo = linked
         case .moveEdits(let paths):
             let snapshot = try await transfers.snapshot(paths, repo)
             values.append("snapshot \(snapshot)")

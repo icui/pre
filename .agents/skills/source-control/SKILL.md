@@ -41,7 +41,7 @@ Local iPad repositories have no `git` executable. The provisional backend is lib
 
 `compareBranch(base:branch:)` and `GitPatchSource.branch` also take another branch or a commit instead of HEAD. Uncommitted edits in a host's worktree open as `branch-diff/<host>/<branch>/<path>` (`SmartEntry.HostFile`), read from the host when opened.
 
-**Receiving a host's commits** (`EditorCore/BranchTransferGit.swift`, `PreGit/EmbeddedBranchTransfer.swift`): on embedded Git, a thin bundle’s pack goes through `git_indexer_new` with the repository’s object database (it supplies the missing delta bases) and `verify = 1` (connectivity); nothing is visible until the indexer commits, so an interrupted import changes nothing.
+**Receiving a host's commits** (`EditorCore/BranchTransferGit.swift`, `PreGit/EmbeddedBranchTransfer.swift`): on embedded Git, a thin bundle’s pack goes through `git_indexer_new` with the repository’s object database (it supplies the missing delta bases) and `verify = 1` (connectivity); nothing is visible until the indexer commits, so an interrupted import changes nothing. The pack goes in `commonDirectory`, not `gitDirectory`: in a linked worktree (any extra iPad workspace) the latter is `.git/worktrees/<id>`, where Git never looks for objects.
 
 ## Colors
 
