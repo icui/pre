@@ -120,19 +120,6 @@ extension IPadModel {
     }
 }
 
-/// Follows the model itself: the navigation bar doesn't build an item again while the list of items stays the same.
-private struct ToolbarBranchControl: View {
-    @ObservedObject var model: IPadModel
-    let showsName: Bool
-
-    var body: some View {
-        if let repo = model.git {
-            TitlebarBranchControl(repo: repo, switchingTo: model.switchingBranch, showsName: showsName, switchBranch: { model.switchBranch($0) }, newBranch: { model.newBranch() },
-                                  openChanges: { model.open(repo.changes) })
-        }
-    }
-}
-
 /// The command bar, and the title bar controls the person chose on either side of it.
 /// By default Git is leading and status, actions, and host are trailing beside the ⋯ menu.
 struct WorkspaceToolbar: ToolbarContent {
@@ -152,13 +139,13 @@ struct WorkspaceToolbar: ToolbarContent {
         }
     }
 
-    /// Neighbors that share a background. `separated` is part of the identity because iPadOS ignores
-    /// a `ToolbarSpacer` toggled on later inside an existing `ForEach` element.
+    /// Neighbors that share a background. All of it is the identity because iPadOS ignores an item or
+    /// a `ToolbarSpacer` added later inside an existing `ForEach` element.
     private struct Block: Identifiable {
         var items: [TitlebarItem]
         var separated: Bool
         var head: TitlebarItem { items[0] }
-        var id: String { "\(head.rawValue)-\(separated)" }
+        var id: String { items.map(\.rawValue).joined(separator: "+") + "-\(separated)" }
     }
 
     private func blocks(on side: TitlebarSide, fit: WorkspaceToolbarFit) -> [Block] {
@@ -209,10 +196,24 @@ struct WorkspaceToolbar: ToolbarContent {
         }
     }
 
-    @ViewBuilder private func control(_ item: TitlebarItem, _ fit: WorkspaceToolbarFit) -> some View {
+    private func control(_ item: TitlebarItem, _ fit: WorkspaceToolbarFit) -> some View {
+        WorkspaceToolbarControl(model: model, item: item, showsName: fit.named.contains(item))
+    }
+}
+
+/// Follows the model itself: the navigation bar doesn't build an item again while the list of items stays the same.
+private struct WorkspaceToolbarControl: View {
+    @ObservedObject var model: IPadModel
+    let item: TitlebarItem
+    let showsName: Bool
+
+    var body: some View {
         switch item {
         case .branch:
-            ToolbarBranchControl(model: model, showsName: fit.named.contains(.branch))
+            if let repo = model.git {
+                TitlebarBranchControl(repo: repo, switchingTo: model.switchingBranch, showsName: showsName, switchBranch: { model.switchBranch($0) }, newBranch: { model.newBranch() },
+                                      openChanges: { model.open(repo.changes) })
+            }
         case .changes:
             if let repo = model.git {
                 TitlebarChangesControl(count: model.toolbarChangeCount) {
@@ -221,7 +222,7 @@ struct WorkspaceToolbar: ToolbarContent {
             }
         case .activity:
             TitlebarActivityControl(items: model.toolbarActivity, activeEntry: model.area.activeEntry,
-                                    showsTitle: fit.named.contains(.activity)) {
+                                    showsTitle: showsName) {
                 model.open($0.entry, unhide: $0.kind != .runningTask)
             }
         case .problems:
@@ -239,7 +240,7 @@ struct WorkspaceToolbar: ToolbarContent {
         case .splitRight: TitlebarActionButton(.splitRight) { model.perform(.splitRight) }
         case .splitBelow: TitlebarActionButton(.splitBelow) { model.perform(.splitBelow) }
         case .newPopup: TitlebarActionButton(.newPopup) { model.newPopup() }
-        case .host: RunLocationButton(showsName: fit.named.contains(.host))
+        case .host: RunLocationButton(showsName: showsName)
         case .sidebarToggle, .pullRequest, .inputBox: EmptyView()
         }
     }
