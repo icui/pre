@@ -514,11 +514,12 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
         return entry
     }
 
-    /// The row detail: the provider, with the permission level when it differs from Ask.
+    /// The row detail: the provider and host, then the permission level when it differs from Ask.
+    /// Rows cut off the end, so the least important part goes last.
     public var detail: String {
         if writeWait != nil { return "Waiting to edit · \(provider.shortName)" }
         let name = place?.host.hostID == nil ? provider.shortName : "\(provider.shortName) · \(place!.host.displayName)"
-        return permission == .ask ? name : "\(permission.shortName) · \(name)"
+        return permission == .ask ? name : "\(name) · \(permission.shortName)"
     }
 
     /// A chat's title: the first line of its first message, shortened.

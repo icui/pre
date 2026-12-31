@@ -78,7 +78,7 @@ struct AgentPermissionsTests {
         #expect(switchedToCodex)
         #expect(session.permission == .acceptEdits)
         #expect(session.model == nil && session.effort == nil)
-        #expect(session.detail == "Accept Edits · Codex")
+        #expect(session.detail == "Codex · Accept Edits")
 
         session.permission = .plan
         let switchedToAntigravity = session.select(provider: .antigravity)

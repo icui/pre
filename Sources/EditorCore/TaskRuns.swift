@@ -768,12 +768,13 @@ public struct TaskRun: Identifiable, Equatable, Sendable {
         case .exited(let code): "Exited (\(code))"
         case .stopped: "Stopped"
         }
+        // Rows cut off the end, so the result comes before the place.
         var detail = statusText
-        if host != .thisMac { detail += " · \(placeTitle)" }
         if problemCount > 0 {
             let noun = problemCount == 1 ? "problem" : "problems"
             detail += " · \(problemCount) \(noun)"
         }
+        if host != .thisMac { detail += " · \(placeTitle)" }
         return SmartEntry(
             id: id,
             kind: .build,
