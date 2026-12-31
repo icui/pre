@@ -49,6 +49,42 @@ public extension ChatImages {
         return CGImageDestinationFinalize(destination) ? output as Data : nil
     }
 
+    /// Points a saved chat's images at `main` when the folder they were saved under is gone. iPadOS
+    /// moves an app's own folder when the app is updated.
+    static func relocate(_ session: inout ChatSession, main: URL, fileManager: FileManager = .default) {
+        for index in session.messages.indices {
+            session.messages[index].attachments = relocated(session.messages[index].attachments, main: main, fileManager: fileManager)
+        }
+        for index in session.pinnedContext.indices {
+            let pin = session.pinnedContext[index]
+            session.pinnedContext[index] = PinnedChatContext(
+                attachment: relocated([pin.attachment], main: main, fileManager: fileManager)[0], source: pin.source)
+        }
+        if let steer = session.pendingSteer {
+            session.pendingSteer?.attachments = relocated(steer.attachments, main: main, fileManager: fileManager)
+        }
+    }
+
+    static func relocated(_ attachments: [ChatAttachment], main: URL, fileManager: FileManager = .default) -> [ChatAttachment] {
+        attachments.map { attachment in
+            guard attachment.kind == .image, let path = attachment.path, !fileManager.fileExists(atPath: path) else { return attachment }
+            let here = folder(main: main).appending(path: (path as NSString).lastPathComponent, directoryHint: .notDirectory).path
+            guard fileManager.fileExists(atPath: here) else { return attachment }
+            var moved = attachment
+            moved.path = here
+            return moved
+        }
+    }
+
+    /// Removes the file of an image taken off a message or unpinned, unless the chat still shows or
+    /// sends it: `unsent` is what its message field holds.
+    static func deleteIfUnused(_ attachment: ChatAttachment, in session: ChatSession, unsent: [ChatAttachment], main: URL) {
+        let used = session.messages.flatMap(\.attachments) + session.pinnedContext.map(\.attachment)
+            + session.queue.flatMap(\.attachments) + (session.pendingSteer?.attachments ?? []) + unsent
+        guard !used.contains(where: { $0.path == attachment.path }) else { return }
+        delete([attachment], main: main)
+    }
+
     /// Removes a chat's image files; only files inside `.pre/chats/images/` are touched.
     static func delete(_ attachments: [ChatAttachment], main: URL, fileManager: FileManager = .default) {
         let folder = folder(main: main).standardizedFileURL.path + "/"

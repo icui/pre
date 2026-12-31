@@ -12,6 +12,8 @@ Press Return to send your message, or Shift-Return on a hardware keyboard to sta
 
 Open a file, return to the chat and tap **+** beside the message field to pin a copy of its text. You can also touch and hold a file in the sidebar and choose **Add to Context**. Tap **×** on the pill to remove it. To attach something from an earlier message, touch and hold its pill and choose **Use Again**.
 
+To send an image, copy it, then press **⌘V** in the message field, or touch and hold the field and choose **Paste**. See [Images](#images).
+
 To attach a [skill](#skills), tap **+ → Attach Skill**, or type `/` at the start of a message or a new line and tap a match. With a hardware keyboard, use ↑ or ↓ to move the highlight, Tab or Return to attach and Escape to dismiss the list. On iPad, Pre offers its bundled skills, the project's own, and those [installed on the host](#skills-installed-for-a-cli) for the chat's agent.
 
 Send another message during a reply to add it to the reply (Codex and Antigravity) or queue it (Claude Code). Use **Allow** or **Deny** when asked, or **Stop** to interrupt the reply. A second editing chat waits for the first unless you choose **Send Now**.
@@ -22,7 +24,7 @@ Tap **Review** on the card to open a Plan chat on the same host and branch with 
 
 Tap a file link in a reply to open the file. If the host's version may differ from yours, or the file isn't in the project, you see [the host's version](05-git.md#files-on-a-host), read only. Tap **Copy** above a code block or table to copy it. If you scroll up during a reply, the chat stays where you are; tap the down arrow to return to the latest message. The usage badge in the pane header shows the account’s limits and updates automatically when a chat opens, after a reply finishes, or when you tap **Refresh**.
 
-When you leave the project window or move Pre to the background, Pre saves unsent text from every workspace in that window on this iPad. If you reopen the project or iPadOS relaunches Pre, messages still connecting and queued follow-ups appear before any text you were typing. Review the draft and tap **Send** when ready.
+When you leave the project window or move Pre to the background, Pre saves unsent text and images from every workspace in that window on this iPad. If you reopen the project or iPadOS relaunches Pre, messages still connecting and queued follow-ups appear before any text you were typing. Review the draft and tap **Send** when ready.
 
 Tap a chat in the sidebar to reopen it, drag it into a pane or touch and hold to peek. Choose **Finish Chat** from the sidebar menu to move it to past chats and leave it open, or **Close Chat** (or close its pane with **×** or **⌘W**) to also take it out of the main area. Minimize the pane (**−**) to keep the chat active. Pre asks first if a reply is running. A chat with nothing in it disappears when you dismiss its popup, or minimize or close its pane. Saved messages remain readable offline. Pre reconnects to a running reply when you return.
 
@@ -72,7 +74,9 @@ Press **⌘V** in the message field to paste text copied from a web page or docu
 
 Attach an image file from **+**, an open image pane's suggested pill, **Add to Context** / **Add to Chat**, or **New Chat with File**, or copy a screenshot or image (or image files in Finder) and press ⌘V in the message field. Each image becomes a pill with a thumbnail; click **×** to remove it, or click the pill to pin it for later messages. You can send an image with or without text. The sent message shows the images above your text; click one to open it.
 
-Pre saves attached images in `.pre/chats/images/`, downscaled to at most 2000 pixels on the longest side, and deletes them when you remove the chat. Claude Code, Codex and Antigravity receive the image itself. When text is also on the clipboard, ⌘V pastes the text. The Edit › Paste menu item pastes text only.
+Pre saves attached images in `.pre/chats/images/`, downscaled to at most 2000 pixels on the longest side, and deletes them when you remove the chat. Claude Code, Codex and Antigravity receive the image itself. When text is also on the clipboard, ⌘V pastes the text. On Mac, the Edit › Paste menu item pastes text only.
+
+In a [chat on a host](#chat-on-a-host), Pre sends the images to the host with your message. On iPad, touch and hold a pill and choose **Pin to This Chat** to keep the image for later messages. Tap a sent image to view it, or touch and hold it and choose **Use Again**.
 
 ## Send, follow up and stop
 

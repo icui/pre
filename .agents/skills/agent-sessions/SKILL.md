@@ -171,6 +171,7 @@ Common types in `AgentEvents.swift`: `AgentUserInputRequest`, `AgentUserInputQue
 - Claude stream-json `user` line: `content` becomes `[{type:image, source:{type:base64, media_type, data}}, {type:text, text}]` (`ClaudeControlCodec.userMessage(_:images:)`). Not yet checked live.
 - Codex `turn/start` `input`: `{"type":"localImage","path":"<abs>"}` (offline schema `LocalImageUserInput`, codex-cli 0.171.0). Not yet checked live.
 - Antigravity: every recorded `initialize` reports `promptCapabilities.image: true`; `session/prompt` gets `{"type":"image","mimeType","data"}` after the text block. Not yet checked live.
+- Host chats: `RemoteChat.upload` sends each image's bytes before the turn or steer, and `HostChats.place` writes them on the host. On iPad, `IPadChatField` overrides `canPerformAction` and `paste` (a plain `UITextView` offers Paste only for text), and `IPadModel.chatImages` holds unsent images, saved with the drafts. iPadOS moves the app's container on update, so `ChatImages.relocate` repairs saved absolute paths on load.
 - `fake-claude-server.sh` appends ` (<n> images)` to its reply text for array content.
 
 ## Agent profiles (accounts per folder)

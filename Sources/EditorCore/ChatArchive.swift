@@ -141,7 +141,11 @@ public enum ChatArchive {
     public static func load(main: URL, fileManager: FileManager = .default) -> [ChatSession] {
         let files = (try? fileManager.contentsOfDirectory(at: folder(main: main), includingPropertiesForKeys: nil)) ?? []
         return files.filter { $0.pathExtension == "json" }
-            .compactMap { (try? Data(contentsOf: $0)).flatMap(decode) }
+            .compactMap { file in
+                guard var session = (try? Data(contentsOf: file)).flatMap(decode) else { return nil }
+                ChatImages.relocate(&session, main: main, fileManager: fileManager)
+                return session
+            }
             .sorted { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) }
     }
 
@@ -155,7 +159,8 @@ public enum ChatArchive {
 
     public static func delete(_ id: SmartEntry.ID, main: URL, fileManager: FileManager = .default) {
         guard let url = url(main: main, id: id) else { return }
-        if let session = (try? Data(contentsOf: url)).flatMap(decode) {
+        if var session = (try? Data(contentsOf: url)).flatMap(decode) {
+            ChatImages.relocate(&session, main: main, fileManager: fileManager)
             ChatImages.delete(session.messages.flatMap(\.attachments) + session.pinnedContext.map(\.attachment),
                               main: main, fileManager: fileManager)
         }

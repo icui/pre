@@ -2,6 +2,7 @@
 import EditorCore
 import PreHostUI
 import PreWorkspaceUI
+import QuickLook
 import SwiftUI
 
 struct IPadChat: View {
@@ -18,6 +19,8 @@ struct IPadChat: View {
     @State private var isScrolling = false
     /// Messages there were when the person scrolled up.
     @State private var seenCount = 0
+    /// A sent image being looked at.
+    @State private var shownImage: URL?
 
     private static let rowHeight: CGFloat = 34
 
@@ -44,6 +47,7 @@ struct IPadChat: View {
                 }
             }
             .onAppear { model.chats.markRead([id]) }
+            .quickLookPreview($shownImage)
         }
     }
 
@@ -74,7 +78,9 @@ struct IPadChat: View {
             }
             chatTranscript(session, expanded: $expanded) { IPadChatText(content: .plain($0)) } reply: {
                 IPadChatReply(text: $0)
-            } images: { _ in EmptyView() } attachments: { message in
+            } images: { message in
+                messageImages(message)
+            } attachments: { message in
                 messageAttachments(message)
             } after: { item in
                 itemReviews(item, in: session)
@@ -168,12 +174,40 @@ struct IPadChat: View {
     }
 
     @ViewBuilder
+    private func messageImages(_ message: ChatMessage) -> some View {
+        let images = message.attachments.filter { $0.kind == .image }
+        if !images.isEmpty {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(images) { image in
+                        if let path = image.path {
+                            Button { shownImage = URL(fileURLWithPath: path) } label: {
+                                ChatImageThumbnail(path: path, maxPixelSize: 480)
+                                    .aspectRatio(contentMode: .fit)
+                                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                                    .frame(maxWidth: 240, maxHeight: 160)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(image.title)
+                            .contextMenu {
+                                Button("Use Again", systemImage: "pin") { model.pin(image, to: id) }
+                            }
+                        }
+                    }
+                }
+            }
+            .defaultScrollAnchor(.trailing)
+        }
+    }
+
+    @ViewBuilder
     private func messageAttachments(_ message: ChatMessage) -> some View {
-        if !message.skills.isEmpty || !message.attachments.isEmpty || message.helpTopic != nil {
+        let attachments = message.attachments.filter { $0.kind != .image }
+        if !message.skills.isEmpty || !attachments.isEmpty || message.helpTopic != nil {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 6) {
                     ForEach(message.skills, id: \.self) { ChatSkillPill(name: $0) }
-                    ForEach(message.attachments) { attachment in
+                    ForEach(attachments) { attachment in
                         ChatCompactAttachmentPill(attachment: attachment)
                             .contextMenu {
                                 Button("Use Again", systemImage: "pin") { model.pin(attachment, to: id) }
@@ -259,10 +293,12 @@ struct IPadChat: View {
         let skills = model.chatSkills(session)
         let matches = slashDismissed ? [] : session.slashMatches(in: text, catalog: skills)
         let selected = matches.isEmpty ? nil : matches[min(slashIndex, matches.count - 1)]
+        let images = model.chatImages[id] ?? []
+        let isPasting = model.pastingImages[id] != nil
         let isChoosingSkill = text.slashLine.hasPrefix("/")
         let refreshKey = "\(choosingModel)|\(host.id.uuidString)|\(profileName ?? "")|\(session.provider.rawValue)"
         return VStack(alignment: .leading, spacing: 8) {
-            if !session.pinnedContext.isEmpty || !session.pinnedSkills.isEmpty {
+            if !session.pinnedContext.isEmpty || !session.pinnedSkills.isEmpty || !images.isEmpty || isPasting {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
                         ForEach(session.pinnedSkills, id: \.self) { name in
@@ -274,9 +310,18 @@ struct IPadChat: View {
                         }
                         ForEach(session.pinnedContext) { pin in
                             ChatCompactAttachmentPill(attachment: pin.attachment, isPinned: true) {
-                                update { $0.pinnedContext.removeAll { $0.id == pin.id } }
+                                model.removeAttachment(pin.attachment, from: id)
                             }
                         }
+                        ForEach(images) { image in
+                            ChatCompactAttachmentPill(attachment: image) {
+                                model.removeAttachment(image, from: id)
+                            }
+                            .contextMenu {
+                                Button("Pin to This Chat", systemImage: "pin") { model.pin(image, to: id) }
+                            }
+                        }
+                        if isPasting { ProgressView().controlSize(.small).accessibilityLabel("Adding image") }
                     }
                 }
             }
@@ -294,7 +339,8 @@ struct IPadChat: View {
                         }
                     }
                 ), hostName: model.chatPlaceTitle(session) ?? host.name,
-                              matchKey: matches.isEmpty ? nil : { handleMatchKey($0, matches) }) {
+                              matchKey: matches.isEmpty ? nil : { handleMatchKey($0, matches) },
+                              pasteImages: { model.pasteImages($0, into: id) }) {
                     model.sendChat(id)
                 }
                 .overlay(alignment: .topLeading) {
@@ -456,7 +502,7 @@ struct IPadChat: View {
             }
             .buttonStyle(.plain)
             .foregroundStyle(.tint)
-            .disabled((model.chatText[id] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            .disabled(!model.canSendChat(session))
             .accessibilityLabel(session.isRunning ? (model.willSteerChat(session) ? "Add to the reply" : "Queue follow-up") : "Send")
         }
     }

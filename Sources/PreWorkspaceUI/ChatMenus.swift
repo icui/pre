@@ -1,4 +1,5 @@
 import EditorCore
+import ImageIO
 import SwiftUI
 
 /// Where a cached agent model catalog came from: this Mac's local CLIs or a remote execution host
@@ -587,7 +588,14 @@ public struct ChatCompactAttachmentPill: View {
 
     public var body: some View {
         HStack(spacing: 4) {
-            Image(systemName: symbol)
+            if attachment.kind == .image, let path = attachment.path {
+                ChatImageThumbnail(path: path, maxPixelSize: 64)
+                    .aspectRatio(contentMode: .fill)
+                    .frame(width: 18, height: 18)
+                    .clipShape(RoundedRectangle(cornerRadius: 3))
+            } else {
+                Image(systemName: symbol)
+            }
             Text(attachment.title)
                 .lineLimit(1)
             if isPinned {
@@ -625,6 +633,42 @@ public struct ChatCompactAttachmentPill: View {
         case .pane: "macwindow"
         case .image: "photo"
         }
+    }
+}
+
+/// An image attachment's picture, read at `maxPixelSize` away from the main thread. A photo symbol
+/// stands in until then, and when the file is gone.
+public struct ChatImageThumbnail: View {
+    let path: String
+    let maxPixelSize: Int
+    @State private var image: CGImage?
+
+    public init(path: String, maxPixelSize: Int) {
+        self.path = path
+        self.maxPixelSize = maxPixelSize
+    }
+
+    public var body: some View {
+        Group {
+            if let image {
+                Image(decorative: image, scale: 1).resizable()
+            } else {
+                Image(systemName: "photo")
+            }
+        }
+        .task(id: path) {
+            let (path, size) = (path, maxPixelSize)
+            image = await Task.detached { Self.read(path, size) }.value
+        }
+    }
+
+    nonisolated private static func read(_ path: String, _ size: Int) -> CGImage? {
+        guard let source = CGImageSourceCreateWithURL(URL(fileURLWithPath: path) as CFURL, nil) else { return nil }
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: size,
+        ] as CFDictionary)
     }
 }
 

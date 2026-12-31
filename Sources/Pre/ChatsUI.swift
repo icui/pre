@@ -1883,6 +1883,7 @@ struct ChatView: View {
                             if pin.source == nil { composer.attachments.append(pin.attachment) }
                         }, remove: {
                             removePin(pin)
+                            deleteUnusedImage(pin.attachment)
                         })
                     }
                     ForEach(composer.attachments) { attachment in
@@ -1890,6 +1891,7 @@ struct ChatView: View {
                             window.pinChatContext(attachment, to: chatID)
                         }, remove: {
                             composer.attachments.removeAll { $0.id == attachment.id }
+                            deleteUnusedImage(attachment)
                         })
                     }
                     ForEach(suggestions) { suggestion in
@@ -1903,6 +1905,11 @@ struct ChatView: View {
                 }
             }
         }
+    }
+
+    private func deleteUnusedImage(_ attachment: ChatAttachment) {
+        guard let main = window.mainFolder, let session else { return }
+        ChatImages.deleteIfUnused(attachment, in: session, unsent: composer.attachments, main: main)
     }
 
     private func removePin(_ pin: PinnedChatContext) {

@@ -4,6 +4,7 @@ import PreHostClient
 import PreHostUI
 import PreWorkspaceUI
 import SwiftUI
+import UniformTypeIdentifiers
 
 extension IPadModel: RemoteChatCoordinator {
     var chatWorkspace: URL? { workspace?.root }
@@ -34,13 +35,95 @@ extension IPadModel: RemoteChatCoordinator {
     }
 
     func restoreToComposer(_ drafts: [ChatDraft], in id: String) {
-        // The composer keeps only text, so findings go back to their card.
+        // The composer keeps only text and images, so findings go back to their card.
         var drafts = drafts
         chats.update(id) { drafts = $0.takeBackFeedback(in: drafts) }
         guard !drafts.isEmpty else { return }
         chatText[id] = (drafts.map(\.text) + [chatText[id] ?? ""]).filter { !$0.isEmpty }.joined(separator: "\n")
+        chatImages[id] = unsentImages(drafts, in: id)
     }
 
+    /// The images of messages that weren't sent, before those already in the message field. Pinned ones stay pinned.
+    private func unsentImages(_ drafts: [ChatDraft], in id: String) -> [ChatAttachment] {
+        var seen = Set((chats.session(id)?.pinnedContext ?? []).map(\.attachment.id))
+        return (drafts.flatMap(\.attachments).filter { $0.kind == .image } + (chatImages[id] ?? [])).filter { seen.insert($0.id).inserted }
+    }
+
+    /// Attaches images pasted into the message field (`IPadChatField`), saved under `.pre/chats/images/`.
+    func pasteImages(_ providers: [NSItemProvider], into id: String) {
+        guard let root = workspace?.root, let project = workspace?.id, chats.session(id) != nil else { return }
+        // Keeps access to the project's folder if it closes before the images are saved.
+        let access = folder
+        if let pane = area.layout.pane(containing: id) { commitProvisional(pane) }
+        pastingImages[id, default: 0] += 1
+        Task {
+            var failed = false
+            for provider in providers {
+                let data = await Self.imageData(provider)
+                let name = provider.suggestedName
+                let saved = await Task.detached {
+                    data.flatMap { try? ChatImages.save($0, title: name ?? "", main: root) }
+                }.value
+                guard var image = saved else { failed = true; continue }
+                if image.title.isEmpty {
+                    let count = ((chats.session(id)?.pinnedContext ?? []).map(\.attachment) + (chatImages[id] ?? [])).count { $0.kind == .image }
+                    image.title = "Image \(count + 1)"
+                }
+                if !keepPasted(image, in: id, project: project) { ChatImages.delete([image], main: root) }
+            }
+            withExtendedLifetime(access) {}
+            let left = (pastingImages[id] ?? 1) - 1
+            pastingImages[id] = left > 0 ? left : nil
+            if failed { message = "Pre couldn’t read the pasted image." }
+        }
+    }
+
+    /// Adds a pasted image to the unsent message and saves it. If the project closed meanwhile, it goes
+    /// to the window that has it open now, or into its saved drafts. False when the chat is gone.
+    private func keepPasted(_ image: ChatAttachment, in id: String, project: Identity<Workspace>) -> Bool {
+        guard chats.session(id) != nil else { return false }
+        if let open = projects.windows.allObjects.first(where: { $0.workspace?.id == project }) {
+            guard open.chats.session(id) != nil else { return false }
+            open.chatImages[id, default: []].append(image)
+            open.saveChats(includeDrafts: true)
+            return true
+        }
+        chatImages[id, default: []].append(image)
+        let url = chatDraftsURL(project)
+        guard let data = try? Data(contentsOf: url), var drafts = try? JSONDecoder().decode(SavedDrafts.self, from: data) else { return false }
+        drafts.images[id, default: []].append(image)
+        return (try? JSONEncoder().encode(drafts).write(to: url, options: .atomic)) != nil
+    }
+
+    /// Takes a pill off the message field, with its image file when nothing else in the chat uses it.
+    func removeAttachment(_ attachment: ChatAttachment, from id: String) {
+        chatImages[id]?.removeAll { $0.id == attachment.id }
+        chats.update(id) { $0.pinnedContext.removeAll { $0.id == attachment.id } }
+        saveChats(includeDrafts: true)
+        if let root = workspace?.root, let session = chats.session(id) {
+            ChatImages.deleteIfUnused(attachment, in: session, unsent: chatImages[id] ?? [], main: root)
+        }
+    }
+
+    private static func imageData(_ provider: NSItemProvider) async -> Data? {
+        guard let type = provider.registeredTypeIdentifiers.first(where: { UTType($0)?.conforms(to: .image) == true }) else { return nil }
+        return await withCheckedContinuation { continuation in
+            _ = provider.loadDataRepresentation(forTypeIdentifier: type) { data, _ in continuation.resume(returning: data) }
+        }
+    }
+
+    /// Whether there's something to send. An image can go without text.
+    func canSendChat(_ session: ChatSession) -> Bool {
+        pastingImages[session.id] == nil
+            && (!(chatText[session.id] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                || !(chatImages[session.id] ?? []).isEmpty || session.pinnedContext.contains { $0.attachment.kind == .image })
+    }
+
+    /// Forgets a removed chat's unsent message.
+    private func discardDraft(_ id: String) {
+        chatText[id] = nil
+        if let images = chatImages.removeValue(forKey: id), let root = workspace?.root { ChatImages.delete(images, main: root) }
+    }
 
     /// A chat with what Settings › Agents starts new ones with.
     func addChat(provider: ChatProvider? = nil, permission: AgentPermissionLevel? = nil, skills: [String] = [],
@@ -82,6 +165,7 @@ extension IPadModel: RemoteChatCoordinator {
             $0.pinnedContext.removeAll { $0.attachment.path == file.path && $0.attachment.title == file.title }
             $0.pinnedContext.append(PinnedChatContext(attachment: file, source: nil))
         }
+        chatImages[id]?.removeAll { $0.id == file.id }
         saveChats()
     }
 
@@ -109,6 +193,7 @@ extension IPadModel: RemoteChatCoordinator {
 
     private func hasDraft(_ id: String) -> Bool {
         !(chatText[id] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || !(chatImages[id] ?? []).isEmpty || pastingImages[id] != nil
     }
 
     /// Finish Chat from the menu. A running reply asks first.
@@ -132,7 +217,7 @@ extension IPadModel: RemoteChatCoordinator {
             withAnimation(reduceMotion ? nil : Motion.spring) {
                 removeFromLayout(id)
                 chats.remove(id)
-                chatText[id] = nil
+                discardDraft(id)
             }
         } else {
             // A saved chat changes sections. Don't carry the swipe animation into Past Chats.
@@ -148,7 +233,7 @@ extension IPadModel: RemoteChatCoordinator {
         if let session = chats.session(id) { closeRemoteSession(session) }
         removeFromLayout(id)
         chats.remove(id)
-        chatText[id] = nil
+        discardDraft(id)
         pins.remove(id)
         sidebarClose.remove(id)
         unreadEntries.removeAll { $0 == id }
@@ -160,7 +245,7 @@ extension IPadModel: RemoteChatCoordinator {
     func removeEmptyChats(_ ids: [String]) {
         for id in ids where !area.shownEntries.contains(id) && isEmptyChat(id) {
             chats.remove(id)
-            chatText[id] = nil
+            discardDraft(id)
         }
     }
 
@@ -182,9 +267,10 @@ extension IPadModel: RemoteChatCoordinator {
             hasRunningReview: loadingHostChanges.contains(session.id) || session.reviews.contains { $0.agentReview?.status == .running }))
     }
 
-    // Keep unsent text on this device. Draft-only chats have no transcript to reopen.
+    // Keep unsent text and images on this device. Draft-only chats have no transcript to reopen.
     private struct SavedDrafts: Codable {
         var text: [String: String]
+        var images: [String: [ChatAttachment]]
         var unsaved: [Data]
     }
 
@@ -217,14 +303,19 @@ extension IPadModel: RemoteChatCoordinator {
         guard includeDrafts, let selectedProject = workspace?.id else { return }
         let url = chatDraftsURL(selectedProject)
         do {
-            var drafts = SavedDrafts(text: [:], unsaved: [])
+            var drafts = SavedDrafts(text: [:], images: [:], unsaved: [])
             for session in snapshot.sessions {
                 let text = draftText(session)
-                guard !text.isEmpty else { continue }
-                drafts.text[session.id] = text
+                let images = unsentImages(session.queue, in: session.id)
+                // A paste still being saved adds its image to this file if the project closes first (`keepPasted`).
+                let isPasting = pastingImages[session.id] != nil
+                guard !text.isEmpty || !images.isEmpty || isPasting else { continue }
+                if isPasting { drafts.images[session.id] = [] }
+                if !text.isEmpty { drafts.text[session.id] = text }
+                if !images.isEmpty { drafts.images[session.id] = images }
                 if savedChats[session.id] == nil { drafts.unsaved.append(try ChatArchive.encode(session)) }
             }
-            if drafts.text.isEmpty {
+            if drafts.text.isEmpty, drafts.images.isEmpty {
                 if FileManager.default.fileExists(atPath: url.path) { try FileManager.default.removeItem(at: url) }
             } else {
                 try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -258,8 +349,13 @@ extension IPadModel: RemoteChatCoordinator {
         chats.restore(saved)
         if let selectedProject = workspace?.id, let data = try? Data(contentsOf: chatDraftsURL(selectedProject)),
            let drafts = try? JSONDecoder().decode(SavedDrafts.self, from: data) {
-            chats.restore(drafts.unsaved.compactMap(ChatArchive.decode))
+            chats.restore(drafts.unsaved.compactMap(ChatArchive.decode).map {
+                var session = $0
+                ChatImages.relocate(&session, main: root)
+                return session
+            })
             chatText = drafts.text
+            chatImages = drafts.images.mapValues { ChatImages.relocated($0, main: root) }
         }
         savedChats = Dictionary(saved.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         for session in saved where session.pendingSteer != nil { recoverSteer(session.id) }
@@ -383,10 +479,11 @@ extension IPadModel: RemoteChatCoordinator {
 
     func sendChat(_ id: String) {
         guard let session = chats.session(id), let host = chatHost(session),
-              let text = chatText[id], !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+              canSendChat(session) else { return }
         if let pane = area.layout.pane(containing: id) { commitProvisional(pane) }
+        let text = chatText[id] ?? "", images = chatImages.removeValue(forKey: id) ?? []
         chatText[id] = ""
-        send(ChatDraft(text: text, attachments: session.pinnedContext.map(\.attachment), permission: session.permission,
+        send(ChatDraft(text: text, attachments: session.pinnedContext.map(\.attachment) + images, permission: session.permission,
                        skills: sendableSkills(session)), in: session, on: host)
     }
 
@@ -648,6 +745,7 @@ extension IPadModel: RemoteChatCoordinator {
         chats.update(id) { $0.queue = $0.takeBackFeedback(in: $0.queue) }
         guard let session = chats.session(id) else { return }
         chatText[id] = draftText(session)
+        chatImages[id] = unsentImages(session.queue, in: id)
         chats.update(id) {
             $0.queue.removeAll()
             $0.writeWait = nil

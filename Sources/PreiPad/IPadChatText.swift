@@ -287,6 +287,8 @@ struct IPadChatField: UIViewRepresentable {
     let hostName: String
     /// Set while skills match the `/name` being typed: gets the keys that move through and choose them.
     var matchKey: ((MatchKey) -> Bool)?
+    /// Gets the clipboard's images when it holds no text.
+    let pasteImages: ([NSItemProvider]) -> Void
     let send: () -> Void
 
     enum MatchKey { case up, down, choose, dismiss, space }
@@ -321,6 +323,7 @@ struct IPadChatField: UIViewRepresentable {
     func updateUIView(_ view: Field, context: Context) {
         context.coordinator.parent = self
         view.matchKey = matchKey
+        view.pasteImages = pasteImages
         if view.text != text { view.text = text }
         view.accessibilityLabel = ChatComposerPrompt.accessibilityLabel(hostName: hostName)
     }
@@ -336,6 +339,21 @@ struct IPadChatField: UIViewRepresentable {
     final class Field: UITextView {
         fileprivate var insertsNewline = false
         fileprivate var matchKey: ((MatchKey) -> Bool)?
+        fileprivate var pasteImages: (([NSItemProvider]) -> Void)?
+
+        /// Text on the clipboard always wins, as on the Mac.
+        private var hasImagesToPaste: Bool { UIPasteboard.general.hasImages && !UIPasteboard.general.hasStrings }
+
+        /// A plain text view offers Paste only for text.
+        override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+            if action == #selector(paste(_:)), isEditable, hasImagesToPaste { return true }
+            return super.canPerformAction(action, withSender: sender)
+        }
+
+        override func paste(_ sender: Any?) {
+            guard hasImagesToPaste, let pasteImages else { return super.paste(sender) }
+            pasteImages(UIPasteboard.general.itemProviders)
+        }
 
         /// The matches follow the end of the draft, so keys go to them only while the cursor is there.
         fileprivate func takes(_ key: MatchKey) -> Bool {

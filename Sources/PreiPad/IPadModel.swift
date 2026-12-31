@@ -185,6 +185,10 @@ final class IPadModel: ObservableObject {
         }
     }
     @Published var chatText: [String: String] = [:]
+    /// Images pasted into each chat's message field, not sent yet.
+    @Published var chatImages: [String: [ChatAttachment]] = [:]
+    /// Pastes still being read and saved. The message waits for them.
+    @Published var pastingImages: [String: Int] = [:]
     /// A chat with a running reply being closed or finished, while Pre asks whether to stop it.
     @Published var closingChat: ClosingChat?
     /// Panes whose running work the person is being asked about before they close.
