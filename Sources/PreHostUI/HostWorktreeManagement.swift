@@ -13,6 +13,8 @@ public final class HostWorktreeManagement: ObservableObject, Identifiable {
         /// False until sizes were read.
         public internal(set) var isMeasured = false
         public internal(set) var problem: String?
+        /// Where new worktrees go.
+        public internal(set) var folder: String?
         public var id: UUID { host.id }
     }
 
@@ -72,6 +74,8 @@ extension HostBranchSync {
         }
         do {
             try await connected(root, host) { connection in
+                let project = try project(root, host), folder = try await connection.worktreePlaces().projects.first { $0.id == project }?.folder
+                show { $0.folder = folder }
                 for measuring in [false, true] {
                     let entries = try await entries(try await list(root, host, over: connection, measuringSize: measuring), management.context)
                     // Sizes read before stay until there are new ones.
@@ -94,6 +98,14 @@ extension HostBranchSync {
             entries.append(HostWorktreeEntry(status, active: active, isOnThisDevice: try await git.transfers.tip(status.branch, root) != nil, holders: holders, bases: bases))
         }
         return entries
+    }
+
+    /// Put this project's new worktrees on `host` in `folder`. Those there stay where they are.
+    func changeFolder(_ folder: String, _ management: HostWorktreeManagement, on host: ExecutionHostProfile) async {
+        await act("Couldn’t Change the Project Folder", on: host) { [self] in
+            try await connected(management.context.root, host, "Changing the project folder…") { try await $0.setProjectFolder(folder) }
+        }
+        await load(management)
     }
 
     // MARK: All at once

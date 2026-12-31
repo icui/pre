@@ -45,11 +45,12 @@ struct TestWorktree {
 }
 
 extension HostConnection {
-    /// Sends `repo`'s branch and gets its worktree in `~/<root>/app-worktrees/<branch>`, as a run would.
+    /// Sends `repo`'s branch and gets its worktree in `~/<root>/app/<branch>`, as a run would.
     func worktree(for repo: URL, in workspace: Identity<Workspace>, host: UUID = UUID(), root: String = "work") async throws -> TestWorktree {
         let here = try await BranchTransferGit.system.checkout(repo)
         let sent = try await send(commit: here.head) { try await GitTransfer.bundle(commit: here.head, excluding: $0, root: repo) }
-        let ensured = try await ensureBranchWorktree(here.branch, at: here.head, root: "~/" + root, project: "app")
+        try await setProjectFolder("~/\(root)/app")
+        let ensured = try await ensureBranchWorktree(here.branch, at: here.head)
         guard let id = ensured.status.worktree else { throw HostConnectionError.unexpected("ensureBranchWorktree") }
         return TestWorktree(ensured: ensured, worktree: Worktree(id: id, workspace: workspace, host: Identity(host)), project: sent.project)
     }

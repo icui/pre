@@ -81,8 +81,13 @@ public final class HostBranchReview: ObservableObject, Identifiable {
     public let host: String
     /// The task, chat or terminal waiting for the answer.
     public let work: HostBranchSync.Work
-    /// The folder for worktrees, for `approve`.
+    /// The project folder for worktrees, for `approve`.
     @Published public var folder = ""
+    /// For `approve`: a project already on the host, or nil for one of its own.
+    @Published public var project: Identity<Workspace>? { didSet { if project != oldValue { folder = options?.folder(of: project) ?? folder } } }
+    public internal(set) var options: HostProjectOptions?
+    /// A project other devices use keeps its folder here, unless the host can't use it.
+    var isFolderFixed: Bool { project != nil && problem == nil }
     @Published public var message = ""
     @Published public var signsOff = false
     @Published public var skipsHooks = false
@@ -229,17 +234,15 @@ public final class HostBranchSync: ObservableObject {
 
     let hosts: HostsModel
     let git: HostGit
-    private let approvalsURL: URL
     private let projectsURL: URL
     /// One at a time, as each may ask something.
     private var last: Task<Void, Never>?
     var lastAnswer = ContinuousClock.now - .seconds(1)
 
-    /// `folder` keeps which host folders were approved, and `projects` the repositories' identities.
-    public init(hosts: HostsModel, git: HostGit, folder: URL, projects: URL = HostProjectIDs.defaultURL()) {
+    /// `projects` keeps which hosts were approved.
+    public init(hosts: HostsModel, git: HostGit, projects: URL = HostProjectIDs.defaultURL()) {
         self.hosts = hosts
         self.git = git
-        approvalsURL = HostFolderApprovals.url(in: folder)
         projectsURL = projects
     }
 
@@ -293,13 +296,8 @@ public final class HostBranchSync: ObservableObject {
 
     /// The hosts this project's commits may go to.
     public func approvedHosts(root: URL) throws -> [ExecutionHostProfile] {
-        guard let project = HostProjectIDs.known(for: root, in: projectsURL) else { return [] }
-        let approvals = try HostFolderApprovals.load(from: approvalsURL)
-        return hosts.list.hosts.filter { approvals.root(of: project, on: $0.id) != nil }
-    }
-
-    func approvedFolder(_ root: URL, _ host: UUID) throws -> String? {
-        try HostProjectIDs.known(for: root, in: projectsURL).flatMap { try HostFolderApprovals.load(from: approvalsURL).root(of: $0, on: host) }
+        let projects = try HostProjectIDs.load(from: projectsURL)
+        return hosts.list.hosts.filter { projects.project(for: root, on: $0.id) != nil }
     }
 
     /// Its worktree was deleted.
@@ -385,19 +383,23 @@ public final class HostBranchSync: ObservableObject {
 
     // MARK: The host
 
-    func project(_ root: URL) throws -> Identity<Workspace> { try HostProjectIDs.identity(for: root, in: projectsURL) }
+    /// The project `root` was approved for on `host`.
+    func project(_ root: URL, _ host: ExecutionHostProfile) throws -> Identity<Workspace> {
+        guard let project = try HostProjectIDs.load(from: projectsURL).project(for: root, on: host.id) else { throw refused("This project isn’t approved for \(host.name) yet. Run something there first.") }
+        return project
+    }
 
     func connected<T>(_ root: URL, _ host: ExecutionHostProfile, _ doing: String? = nil, _ body: (HostConnection) async throws -> T) async throws -> T {
         if let doing { activity[host.id] = doing }
-        let connection = try await open(root, host)
+        let connection = try await open(project(root, host), host)
         defer { connection.close() }
         do { return try await body(connection) } catch HostConnectionError.failure(.folderHeld) {
             throw refused("An agent is editing files there. Try again when it’s done.")
         }
     }
 
-    private func open(_ root: URL, _ host: ExecutionHostProfile) async throws -> HostConnection {
-        try await hosts.backend.open(host, workspace: project(root)) { [weak self] stage in
+    private func open(_ project: Identity<Workspace>, _ host: ExecutionHostProfile) async throws -> HostConnection {
+        try await hosts.backend.open(host, workspace: project) { [weak self] stage in
             guard let self, activity[host.id] != nil else { return }
             switch stage {
             case .connecting: break
@@ -557,14 +559,13 @@ public final class HostBranchSync: ObservableObject {
         var failure: (message: String, problem: String, output: String?, signsOff: Bool, skipsHooks: Bool)?
         while true {
             guard wanted() else { throw CancellationError() }
-            let project = try project(root)
-            guard let folder = try HostFolderApprovals.load(from: approvalsURL).root(of: project, on: host.id) else {
-                try await approve(project, branch, host, work, root, problem: folderProblem, wanted)
+            guard let project = try HostProjectIDs.load(from: projectsURL).project(for: root, on: host.id) else {
+                try await approve(branch, host, work, root, problem: folderProblem, wanted)
                 continue
             }
             let local = try await tip(branch, root)
             activity[host.id] = "Connecting to \(host.name)…"
-            let connection = try await open(root, host)
+            let connection = try await open(project, host)
             var keepsConnection = false
             defer { if !keepsConnection { connection.close() } }
             guard wanted() else { throw CancellationError() }
@@ -572,9 +573,9 @@ public final class HostBranchSync: ObservableObject {
             try await send(local, root, over: connection, wanted: wanted)
             let ensured: EnsuredBranchWorktree
             do {
-                ensured = try await connection.ensureBranchWorktree(branch, at: local, root: folder, project: root.lastPathComponent)
+                ensured = try await connection.ensureBranchWorktree(branch, at: local)
             } catch HostConnectionError.failure(.folderUnavailable(let message)) {
-                try HostFolderApprovals.setRoot(nil, of: project, on: host.id, in: approvalsURL)
+                try HostProjectIDs.set(nil, for: root, on: host.id, in: projectsURL)
                 folderProblem = message
                 continue
             }
@@ -678,19 +679,48 @@ public final class HostBranchSync: ObservableObject {
         }
     }
 
-    /// Ask to send this project's commits to `host`, and where its worktrees go. The host checks the folder when the first one is made.
-    private func approve(_ project: Identity<Workspace>, _ branch: String, _ host: ExecutionHostProfile, _ work: Work, _ root: URL, problem: String?, _ wanted: () -> Bool) async throws {
+    /// Ask to send this project's commits to `host`, and where its worktrees go. Only the choice of folder goes there before that. When
+    /// another device already sent a project with the same first commit, sharing its worktrees is offered first.
+    private func approve(_ branch: String, _ host: ExecutionHostProfile, _ work: Work, _ root: URL, problem: String?, _ wanted: () -> Bool) async throws {
         let preview = try await git.transfers.checkout(root)
-        var folder = try HostFolderApprovals.load(from: approvalsURL).suggestion(on: host.id), problem = problem
+        var problem = problem, last: HostBranchReview?
         while true {
+            activity[host.id] = "Connecting to \(host.name)…"
+            let places = try await places(on: host)
+            let options = HostProjectOptions(places, initialCommit: preview.initialCommit, name: root.lastPathComponent)
             let (review, _) = try await ask(.approve(preview), branch, host, work, wanted: wanted) {
-                $0.folder = folder
+                $0.options = options
+                $0.project = options.matches.first?.id
+                $0.folder = options.folder(of: $0.project)
+                // What was entered stays, unless another device sent the project meanwhile.
+                if let last, last.options?.matches == options.matches { ($0.project, $0.folder) = (last.project, last.folder) }
                 $0.problem = problem
             }
-            folder = review.folder
-            if let chosen = ExecutionHostList.folder(folder) { return try HostFolderApprovals.setRoot(chosen, of: project, on: host.id, in: approvalsURL) }
-            problem = "Start with ~/ or /, such as ~/worktrees."
+            last = review
+            guard let folder = ExecutionHostList.folder(review.folder) else {
+                problem = "Start with ~/ or /, such as ~/worktrees."
+                continue
+            }
+            let project = review.project ?? Identity()
+            if review.project == nil || folder != options.folder(of: project) {
+                do {
+                    let connection = try await open(project, host)
+                    defer { connection.close() }
+                    try await connection.setProjectFolder(folder, initialCommit: preview.initialCommit)
+                } catch HostConnectionError.failure(.folderUnavailable(let message)) {
+                    problem = message
+                    continue
+                }
+            }
+            return try HostProjectIDs.set(project, for: root, on: host.id, in: projectsURL)
         }
+    }
+
+    /// Asked as this device, not for a project.
+    private func places(on host: ExecutionHostProfile) async throws -> HostWorktreePlaces {
+        let connection = try await open(hosts.list.device, host)
+        defer { connection.close() }
+        return try await connection.worktreePlaces()
     }
 
     // MARK: Committing on the host

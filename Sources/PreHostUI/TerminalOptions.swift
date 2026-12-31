@@ -39,7 +39,7 @@ public final class TerminalOptionsModel: ObservableObject, Identifiable {
     let missingHost: String?
     private let backend: any HostBackend
     private let fallbackWorkspace: Identity<Workspace>
-    private let project: () throws -> Identity<Workspace>
+    private let project: (UUID) -> Identity<Workspace>?
     private let shown: Set<ProcessRunID>
     private let initialSize: (columns: Int, rows: Int)
     private let choose: (Choice) -> Void
@@ -51,7 +51,7 @@ public final class TerminalOptionsModel: ObservableObject, Identifiable {
     /// terminals already open here. With no `hostID` where only hosts run shells, the person chooses one.
     public init(hosts: HostsModel, hostID: UUID?, branch: String?, missingHost: String? = nil, runsLocally: Bool, shown: Set<ProcessRunID>,
                 initialSize: (columns: Int, rows: Int) = (80, 24),
-                project: @escaping () throws -> Identity<Workspace>, choose: @escaping (Choice) -> Void) {
+                project: @escaping (UUID) -> Identity<Workspace>?, choose: @escaping (Choice) -> Void) {
         self.hosts = hosts.list.hosts
         backend = hosts.backend
         fallbackWorkspace = hosts.list.device
@@ -94,7 +94,7 @@ public final class TerminalOptionsModel: ObservableObject, Identifiable {
         work = Task { [weak self] in
             guard let self else { return }
             do {
-                let workspaceID = (try? project()) ?? fallbackWorkspace
+                let workspaceID = project(host.id) ?? fallbackWorkspace
                 let open = try await backend.open(host, workspace: workspaceID) { _ in }
                 guard !Task.isCancelled, !isClosed else { return open.close() }
                 connection = open
@@ -126,7 +126,7 @@ public final class TerminalOptionsModel: ObservableObject, Identifiable {
                     if let existing = connection, existing.isOpen {
                         openConnection = existing
                     } else {
-                        let workspaceID = (try? project()) ?? fallbackWorkspace
+                        let workspaceID = project(host.id) ?? fallbackWorkspace
                         openConnection = try await backend.open(host, workspace: workspaceID) { _ in }
                         connection = openConnection
                     }

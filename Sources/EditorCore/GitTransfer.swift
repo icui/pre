@@ -10,16 +10,18 @@ public enum GitTransfer {
         public let root: URL
         public let workspace: URL
         public let head: CommitID
+        public let initialCommit: CommitID
         public let branch: String
         public let commits: Int
         public let unpushed: Int
         public let hasRemotes: Bool
 
-        public init(root: URL, workspace: URL, head: CommitID, branch: String,
+        public init(root: URL, workspace: URL, head: CommitID, initialCommit: CommitID, branch: String,
                     commits: Int, unpushed: Int, hasRemotes: Bool) {
             self.root = root
             self.workspace = workspace
             self.head = head
+            self.initialCommit = initialCommit
             self.branch = branch
             self.commits = commits
             self.unpushed = unpushed
@@ -113,7 +115,8 @@ public enum GitTransfer {
         var problems = try await historyProblems(root)
         if let submodules = try await submoduleProblem(root) { problems.append(submodules) }
         if let problem = problems.first { throw Failure.refused(problem) }
-        return CommitPreview(root: root, workspace: workspace, head: head, branch: branch,
+        let initial = try await git.text(["--no-replace-objects", "rev-list", "--first-parent", "--max-parents=0", head.value], in: r)
+        return CommitPreview(root: root, workspace: workspace, head: head, initialCommit: try CommitID(initial), branch: branch,
                              commits: Int(try await git.text(["rev-list", "--count", head.value], in: r)) ?? 0,
                              unpushed: Int(try await git.text(["rev-list", "--count", head.value, "--not", "--remotes"], in: r)) ?? 0,
                              hasRemotes: try await !git.text(["remote"], in: r).isEmpty)
@@ -152,16 +155,23 @@ public enum GitTransfer {
     }
 }
 
-/// This device's identity for each repository it sends to hosts, so every transfer of the same
-/// repository lands in the same host checkout. Kept in Application Support by repository root,
-/// never in the repository or its `.pre/`.
+/// Which project on each host this device's checkouts were approved for, on this device only. Without an entry nothing may be
+/// sent there. Where the worktrees go, and which project is which, is kept on the host for every device.
 public struct HostProjectIDs: Codable, Equatable, Sendable {
-    public private(set) var projects: [String: UUID] = [:]
+    /// By checkout, then host.
+    private var projects: [String: [String: UUID]] = [:]
 
     public init() {}
 
+    public struct Unreadable: Error, Equatable, LocalizedError {
+        public let path: String
+        public var errorDescription: String? {
+            "Pre can’t read which hosts you approved, so nothing is sent. Repair or move away \(path), then try again."
+        }
+    }
+
     public static func defaultURL() -> URL {
-        AppSupport.folder().appending(path: "HostProjects.json", directoryHint: .notDirectory)
+        AppSupport.folder().appending(path: "HostWorkspaces.json", directoryHint: .notDirectory)
     }
 
     /// Also keys `HostAgentProfileBindings` and `TaskTrustStore`.
@@ -181,22 +191,27 @@ public struct HostProjectIDs: Codable, Equatable, Sendable {
         return FileNode.canonical(root).path
     }
 
-    /// The identity `root` was sent under before, if any.
-    public static func known(for root: URL, in url: URL = defaultURL()) -> Identity<Workspace>? {
-        (try? JSONDecoder().decode(HostProjectIDs.self, from: Data(contentsOf: url)))?.projects[key(for: root)].map { Identity($0) }
+    /// No file means nothing was approved yet. One that can't be read is an error, or it would look the same.
+    public static func load(from url: URL = defaultURL()) throws -> HostProjectIDs {
+        do { return try JSONDecoder().decode(HostProjectIDs.self, from: Data(contentsOf: url)) }
+        catch let error as CocoaError where error.code == .fileReadNoSuchFile { return HostProjectIDs() }
+        catch { throw Unreadable(path: url.path) }
     }
 
-    /// The identity for `root`, made and saved the first time.
-    public static func identity(for root: URL, in url: URL = defaultURL()) throws -> Identity<Workspace> {
-        var store = (try? JSONDecoder().decode(HostProjectIDs.self, from: Data(contentsOf: url))) ?? HostProjectIDs()
-        let key = key(for: root)
-        if let id = store.projects[key] { return Identity(id) }
-        let id = UUID()
-        store.projects[key] = id
+    public func project(for root: URL, on host: UUID) -> Identity<Workspace>? { projects[Self.key(for: root)]?[host.uuidString].map { Identity($0) } }
+
+    /// The project `root` uses on `host`, if it was approved.
+    public static func known(for root: URL, on host: UUID, in url: URL = defaultURL()) -> Identity<Workspace>? {
+        (try? load(from: url))?.project(for: root, on: host)
+    }
+
+    /// Approve `host` for `root`, or take that back with nil. An unreadable file is never written over.
+    public static func set(_ project: Identity<Workspace>?, for root: URL, on host: UUID, in url: URL = defaultURL()) throws {
+        var store = try load(from: url)
+        store.projects[key(for: root), default: [:]][host.uuidString] = project?.value
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         try encoder.encode(store).write(to: url, options: .atomic)
-        return Identity(id)
     }
 }

@@ -14,7 +14,7 @@ extension AgentUsageStore {
             guard let agent = provider.agentProvider,
                   let host = ExecutionHostsModel.shared.list.hosts.first(where: { $0.id == hostID }),
                   let executable = try? window.hostExecutable(provider) else { return }
-            let workspace = window.hostWorkspaceID
+            let workspace = window.hostWorkspaceID(on: hostID)
             refreshIfNeeded(for: provider, account: resolvedAccount, trigger: trigger) {
                 guard let connection = try? await ExecutionHostsModel.shared.backend.open(host, workspace: workspace, progress: { _ in }) else {
                     return nil

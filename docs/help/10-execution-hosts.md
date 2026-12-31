@@ -57,7 +57,16 @@ Work on a host needs a Git repository with at least one commit and a branch chec
 
 ### The first run on a host
 
-The first time a project uses a host, Pre shows how many commits it will send and asks where to keep worktrees, for example `~/worktrees`, where `~` is your home folder there. The branch `main` of a project named `app` then goes in `~/worktrees/app-worktrees/main`. Pre refuses a folder inside another Git repository. After that, new commits go to this host without asking.
+The first time a project uses a host, Pre shows how many commits it will send and the **project folder** for its worktrees there. For a project named `app` that's `~/worktrees/app`, where `~` is your home folder on the host, and the branch `main` goes in `~/worktrees/app/main`. You can enter another folder, but not one inside a Git repository. After that, new commits go to this host without asking.
+
+Each device asks once. If another device already sent a project with the same first commit, Pre suggests its folder, so both devices share one worktree for each branch, even if your local folders have different names. For a fork you want to keep apart, choose **Use a Separate Folder**.
+
+### Where worktrees go
+
+The host keeps these choices, so they apply to all your devices. Changing one affects only new worktrees; existing ones stay where they are and keep working.
+
+- **For new projects**: connect the host in **Settings → Hosts**, then click **Change…** next to **Worktree location**. It starts as `~/worktrees`.
+- **For one project**: choose **Manage Host Worktrees…** in the location button's menu, then click **Change…** next to **Project folder**.
 
 Pre sends the branch's whole history, including files deleted later. If an old commit holds a password or key, the host gets it too.
 
@@ -92,7 +101,7 @@ Stop a worktree's tasks and replies and close its terminals before you clean or 
 
 Pre never deletes a worktree by itself, because another of your devices may still use it. When you delete a branch or a [local worktree](05-git.md#work-on-a-separate-checkout) here, Pre asks whether to delete what it has on each host too.
 
-Leave `~/.pre/projects/` on the host alone. It holds the Git data behind the worktrees.
+Leave `~/.pre/projects/` on the host alone. It holds the Git data behind the worktrees and each project's folder.
 
 ### If a worktree can't be used
 

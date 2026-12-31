@@ -66,8 +66,8 @@ extension HostWorktreeSource {
 
 public extension RemoteChatCoordinator {
     private func revertSource(_ session: ChatSession) throws -> (source: HostWorktreeSource, host: ExecutionHostProfile, branch: String) {
-        guard let root = chatRoot, let hosts = chatHosts, let project = HostProjectIDs.known(for: root),
-              let host = hosts.list.hosts.first(where: { $0.id == session.place?.host.hostID }), let branch = session.place?.branch else {
+        guard let root = chatRoot, let hosts = chatHosts, let host = hosts.list.hosts.first(where: { $0.id == session.place?.host.hostID }),
+              let project = HostProjectIDs.known(for: root, on: host.id), let branch = session.place?.branch else {
             throw GitSnapshot.Failure.refused("The host this chat ran on is no longer set up on this device.")
         }
         return (HostWorktreeSource(host: host, backend: hosts.backend) { project }, host, branch)

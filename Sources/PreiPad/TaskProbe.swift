@@ -274,7 +274,7 @@ enum RemoteBuildProbe {
             terminals: model.terminals.sessions.map { "\($0.entry.title)|\($0.entry.detail ?? "")|\($0.host?.path ?? "")|\($0.starting?.failure ?? "")" },
             activeEntry: model.area.activeEntry, gitHead: model.git.flatMap { $0.status.oid.isEmpty ? nil : $0.status.oid },
             gitModified: model.git?.status.changes.map(\.path).sorted() ?? [], gitOperation: model.git?.operation.map { "\($0)" }, gitError: model.gitActionError,
-            hostProjectID: model.hasGitDirectory ? model.workspace.flatMap { try? HostProjectIDs.identity(for: $0.root).value.uuidString } : nil,
+            hostProjectID: model.hasGitDirectory ? model.workspace.flatMap { workspace in host.flatMap { HostProjectIDs.known(for: workspace.root, on: $0.id)?.value.uuidString } } : nil,
             changeCount: model.remoteChangeCount, message: model.message, problem: problem
         )
     }
@@ -412,7 +412,8 @@ enum RemoteBuildProbe {
     /// Approves the first use of a host, with a folder the script can remove.
     static func acceptFolder(_ model: IPadModel) {
         guard let review = model.hostBranches?.review, case .approve = review.kind else { return }
-        review.folder = "~/pre-ipad-probe"
+        review.project = nil
+        review.folder = "~/pre-ipad-probe/Sample"
         review.finish(.approve)
     }
 

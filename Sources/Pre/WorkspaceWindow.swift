@@ -190,7 +190,7 @@ final class WorkspaceWindowModel: ObservableObject {
     @Published var isAddingRunHost = false
     @Published private(set) var remoteChangeCount = 0
     /// The branches of this project on hosts, and the one transfer going on.
-    let hostBranches = HostBranchSync(hosts: ExecutionHostsModel.shared, git: .system { await AppEnvironmentStore.shared.environment() }, folder: AppSupport.folder())
+    let hostBranches = HostBranchSync(hosts: ExecutionHostsModel.shared, git: .system { await AppEnvironmentStore.shared.environment() })
     @Published var terminalOptions: TerminalOptionsModel?
     /// The open Customize sheet.
     @Published var headerCustomization: HeaderCustomization?

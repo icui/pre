@@ -11,7 +11,7 @@ on() { ssh -o BatchMode=yes -- "$ALIAS" "$@"; }
 PROJECT_ID=""
 APPSUP=""
 BACKUP_DIR=""
-STATE_FILES=(execution-hosts.json known_hosts trusted-tasks.json HostTasks.json HostTerminals.json HostProjects.json HostApprovals.json)
+STATE_FILES=(execution-hosts.json known_hosts trusted-tasks.json HostTasks.json HostTerminals.json HostWorkspaces.json)
 
 cleanup() {
     xcrun simctl terminate booted "$ID" >/dev/null 2>&1 || true
@@ -81,9 +81,14 @@ SGIT() { git -C "$SAMPLE" -c user.name=Probe -c user.email=probe@pre.local -c co
 HGIT() { on "git -C '$1' -c user.name=h -c user.email=h@h $2"; }
 shot() { "$ROOT_DIR/scripts/capture-ipad-sim.sh" "$ROOT_DIR/build/screenshots/$1.png" >/dev/null 2>&1 || true; }
 
-rm -rf "$SAMPLE" "$APPSUP/HostTasks.json" "$APPSUP/HostTerminals.json" "$PROBE/build-command.txt" "$PROBE/build.json"
+rm -rf "$SAMPLE" "$APPSUP/HostWorkspaces.json" "$APPSUP/HostTasks.json" "$APPSUP/HostTerminals.json" "$PROBE/build-command.txt" "$PROBE/build.json"
 launch; sleep 2
 tell "setup $H $U $P"
-until_ "setup made a repository and tasks" "s.get('gitHead') is not None and s.get('hostProjectID') is not None"
-PROJECT_ID="$(value 's["hostProjectID"]')"
-TREES="$(on 'echo ~')/pre-ipad-probe/Sample-worktrees"
+until_ "setup made a repository and tasks" "s.get('gitHead') is not None"
+# Approves the first run, which makes the project on the host.
+accept_project() {
+    tell "accept"
+    until_ "the host project is approved" "s.get('hostProjectID') is not None"
+    PROJECT_ID="$(value 's["hostProjectID"]')"
+}
+TREES="$(on 'echo ~')/pre-ipad-probe/Sample"

@@ -151,7 +151,7 @@ public struct BranchWorktreeManager: Sendable {
         let holders = try await holders(), records = try records()
         if let holder = holders.first(where: { $0.branch == branch }) {
             if WorktreeFiles.exists(holder.path) { return try await record(of: holder, holding: branch, in: records).get() }
-            // `<root>/<project>-worktrees/<branch>`. With the root gone too, its disk may only be unmounted.
+            // `<root>/<project>/<branch>`. With the root gone too, its disk may only be unmounted.
             let root = ((holder.path as NSString).deletingLastPathComponent as NSString).deletingLastPathComponent
             guard WorktreeFiles.isDirectory(root) else {
                 throw ManagedWorktreeError.refused("The host’s folder for “\(branch)”, \(holder.path), can’t be reached. Its disk may not be mounted.")

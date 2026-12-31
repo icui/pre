@@ -42,10 +42,11 @@ import Testing
         }
 
         /// As a run on the branch checked out here would.
-        @discardableResult func ensure(root: String = "~/work", project: String = "app") async throws -> EnsuredBranchWorktree {
+        @discardableResult func ensure() async throws -> EnsuredBranchWorktree {
             let here = try await git.checkout(repo)
             try await send(here.head)
-            return try await connection.ensureBranchWorktree(here.branch, at: here.head, root: root, project: project)
+            try await connection.setProjectFolder("~/work/app", initialCommit: here.initialCommit)
+            return try await connection.ensureBranchWorktree(here.branch, at: here.head)
         }
 
         /// Get the host's commits of a branch and move the local one. Returns the files in the way.
@@ -97,7 +98,7 @@ import Testing
         func record() throws -> String {
             records + "/" + (try #require(try FileManager.default.contentsOfDirectory(atPath: records).first { $0.hasSuffix(".json") }))
         }
-        var folders: [String] { ((try? FileManager.default.contentsOfDirectory(atPath: home + "/work/app-worktrees")) ?? []).sorted() }
+        var folders: [String] { ((try? FileManager.default.contentsOfDirectory(atPath: home + "/work/app")) ?? []).sorted() }
 
         func end() {
             owner.shutdown()
@@ -116,7 +117,7 @@ import Testing
         let host = try Host(), mac = try await host.device()
         defer { host.end() }
         let made = try await mac.ensure()
-        let path = host.home + "/work/app-worktrees/main"
+        let path = host.home + "/work/app/main"
         #expect(made.relation == .equal && made.hold == nil && made.status.path == path && made.status.isClean && made.status.worktree != nil && !made.status.inUse)
         #expect(try await mac.run("symbolic-ref", "HEAD", at: path) == "refs/heads/main")
         #expect(try await mac.ensure().status == made.status)
@@ -157,8 +158,8 @@ import Testing
         }
         #expect(host.folders == ["main", "topic-one", "topic-one-2"])
         #expect(try await mac.connection.branchWorktrees().map(\.branch) == ["main", "topic-one", "topic/one"])
-        #expect(await message { _ = try await mac.connection.ensureBranchWorktree("topic", at: third, root: "~/work", project: "app") }.contains("“topic/one”"))
-        #expect(await message { _ = try await mac.connection.ensureBranchWorktree("x", at: third, root: "~/.pre/x", project: "app") }.contains("~/.pre"))
+        #expect(await message { _ = try await mac.connection.ensureBranchWorktree("topic", at: third) }.contains("“topic/one”"))
+        #expect(await message { _ = try await mac.connection.setProjectFolder("~/.pre/x") }.contains("~/.pre"))
     }
 
     @Test func commitsMadeThereComeBackOnlyWhereNothingIsInTheWay() async throws {
@@ -347,11 +348,11 @@ import Testing
         try await mac.commit("*.slow filter=slow\n", ".gitattributes")
         let tip = try await mac.commit("slow\n", "x.slow")
         try await mac.send(tip)
-        let connection = mac.connection, folder = host.home + "/work/app-worktrees/slow"
-        async let first = connection.ensureBranchWorktree("slow", at: tip, root: "~/work", project: "app")
+        let connection = mac.connection, folder = host.home + "/work/app/slow"
+        async let first = connection.ensureBranchWorktree("slow", at: tip)
         for _ in 0..<200 where !FileManager.default.fileExists(atPath: folder) { try await Task.sleep(for: .milliseconds(10)) }
         #expect(FileManager.default.fileExists(atPath: folder) && !FileManager.default.fileExists(atPath: folder + "/x.slow"))
-        async let second = connection.ensureBranchWorktree("slow", at: tip, root: "~/work", project: "app")
+        async let second = connection.ensureBranchWorktree("slow", at: tip)
         async let list = connection.branchWorktrees()
         async let changes = connection.changes(inBranch: "slow")
         async let cleaned: Void = connection.cleanBranchWorktree("slow")
@@ -426,7 +427,7 @@ import Testing
         #expect(FileManager.default.fileExists(atPath: made.path))
         // The device has it, though it names a commit the host doesn't know too.
         #expect(await remove(haves: [own, newer]) == "")
-        #expect(host.folders == [] && !FileManager.default.fileExists(atPath: host.home + "/work/app-worktrees"))
+        #expect(host.folders == [] && !FileManager.default.fileExists(atPath: host.home + "/work/app"))
         #expect(try await mac.connection.branchWorktrees() == [])
         #expect(try await mac.ensure().relation == .equal)
     }
@@ -473,14 +474,14 @@ import Testing
     @Test func approvalsThatCantBeReadArentTakenAsNone() throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: "approvals-" + UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }
-        let url = HostFolderApprovals.url(in: folder), project = Identity<Workspace>(), host = UUID()
-        #expect(try HostFolderApprovals.load(from: url).root(of: project, on: host) == nil)
-        try HostFolderApprovals.setRoot("~/work", of: project, on: host, in: url)
-        let loaded = try HostFolderApprovals.load(from: url)
-        #expect(loaded.root(of: project, on: host) == "~/work" && loaded.root(of: project, on: UUID()) == nil)
+        let url = folder.appending(path: "projects.json"), project = Identity<Workspace>(), host = UUID()
+        #expect(try HostProjectIDs.load(from: url).project(for: folder, on: host) == nil)
+        try HostProjectIDs.set(project, for: folder, on: host, in: url)
+        let loaded = try HostProjectIDs.load(from: url)
+        #expect(loaded.project(for: folder, on: host) == project && loaded.project(for: folder, on: UUID()) == nil)
         try Data("{".utf8).write(to: url)
-        #expect(throws: HostFolderApprovals.Unreadable.self) { try HostFolderApprovals.load(from: url) }
-        #expect(throws: HostFolderApprovals.Unreadable.self) { try HostFolderApprovals.setRoot("~/x", of: project, on: host, in: url) }
+        #expect(throws: HostProjectIDs.Unreadable.self) { try HostProjectIDs.load(from: url) }
+        #expect(throws: HostProjectIDs.Unreadable.self) { try HostProjectIDs.set(project, for: folder, on: host, in: url) }
         #expect(try Data(contentsOf: url) == Data("{".utf8))
     }
 }

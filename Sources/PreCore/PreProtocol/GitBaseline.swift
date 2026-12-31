@@ -25,6 +25,33 @@ public struct GitBaseline: Codable, Equatable, Hashable, Sendable {
     public static func snapshotRef(_ snapshot: CommitID) -> String { "refs/pre/snapshots/\(snapshot)" }
 }
 
+/// A project whose worktrees are on a host, for every device that uses it there.
+public struct HostProjectPlace: Codable, Hashable, Sendable {
+    public let id: Identity<Workspace>
+    /// Where its branches' worktrees go, `~/…` when it's in the home folder.
+    public let folder: String
+    /// The first commit of its history, following first parents.
+    public let initialCommit: CommitID
+
+    public init(id: Identity<Workspace>, folder: String, initialCommit: CommitID) {
+        self.id = id
+        self.folder = folder
+        self.initialCommit = initialCommit
+    }
+}
+
+/// Where worktrees go on a host.
+public struct HostWorktreePlaces: Codable, Equatable, Sendable {
+    /// New projects get a folder in here unless the person chooses another.
+    public let location: String
+    public let projects: [HostProjectPlace]
+
+    public init(location: String, projects: [HostProjectPlace]) {
+        self.location = location
+        self.projects = projects
+    }
+}
+
 /// The private repository that holds a project on a host, and whether this transfer made it.
 public struct HostProject: Codable, Equatable, Sendable {
     public let path: String

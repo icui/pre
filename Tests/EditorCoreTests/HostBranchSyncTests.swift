@@ -30,7 +30,7 @@ import Testing
             let folder = URL(fileURLWithPath: home + "/support")
             hosts = HostsModel(listURL: folder.appending(path: "hosts.json"), backend: ScratchBackend(line), localTarget: nil)
             hosts.add(host)
-            sync = HostBranchSync(hosts: hosts, git: .system, folder: folder, projects: folder.appending(path: "projects.json"))
+            sync = HostBranchSync(hosts: hosts, git: .system, projects: folder.appending(path: "projects.json"))
             sync.openChat = { [unowned self] in chats.append(($0, $1)) }
             // Delivered after the change, as a view would see it.
             sync.$review.compactMap { $0 }.receive(on: DispatchQueue.main).sink { [unowned self] review in
@@ -57,7 +57,9 @@ import Testing
             try await git("commit", "--quiet", "-m", "Initial")
         }
 
-        var context: HostBranchContext {
+        var context: HostBranchContext { context(at: repo) }
+
+        func context(at repo: URL) -> HostBranchContext {
             let service = HostGitService(root: repo) { [repo] arguments, stdin, environment in
                 await ProcessRunner.shared.run(ProcessRequest(executable: "/usr/bin/git", arguments: arguments, workingDirectory: repo, environmentAdditions: environment, stdin: stdin))
             }
@@ -118,6 +120,80 @@ import Testing
         return ""
     }
 
+    /// Another device with a clone in a folder of another name, and its own approvals. `answer` is for the approval.
+    private func other(_ s: Setup, _ name: String, _ answer: @escaping (HostBranchReview) -> Void) async throws -> HostBranchSync.Ready {
+        let clone = URL(fileURLWithPath: s.home + "/" + name)
+        try await s.git("clone", "--quiet", s.repo.path, clone.path)
+        let device = HostBranchSync(hosts: s.hosts, git: .system, projects: URL(fileURLWithPath: s.home + "/\(name)-support/projects.json"))
+        #expect(try device.approvedHosts(root: clone).isEmpty)
+        var asked = 0
+        let watcher = device.$review.compactMap { $0 }.receive(on: DispatchQueue.main).sink { review in
+            MainActor.assumeIsolated {
+                asked += 1
+                answer(review)
+                review.finish(asked < 4 ? .approve : nil)
+            }
+        }
+        defer { watcher.cancel() }
+        let ready = try await device.prepare(on: s.host, for: .task("Test"), s.context(at: clone))
+        ready.connection.close()
+        return ready
+    }
+
+    @Test func devicesShareAProjectOrKeepItSeparate() async throws {
+        let s = try await Setup()
+        defer { s.end() }
+        // First parents lead to the same commit whatever was merged in.
+        try await s.git("switch", "--quiet", "--orphan", "docs")
+        try await s.commit("docs", "docs.txt")
+        try await s.git("switch", "--quiet", "main")
+        try await s.git("merge", "--quiet", "--allow-unrelated-histories", "-m", "Merge docs", "docs")
+        let first = try #require(try await s.prepare({ #expect($0.options?.matches == []); return .approve }))
+        #expect(first.path == s.home + "/worktrees/app/main")
+        try await s.commit("from host", "b.txt", at: first.path)
+
+        let shared = try await other(s, "tablet") {
+            #expect($0.project == first.worktree.workspace && $0.folder == "~/worktrees/app" && $0.isFolderFixed)
+        }
+        #expect(shared.path == first.path && shared.worktree == first.worktree)
+        let hostHead = try await s.head(at: first.path)
+        #expect(try await s.head(at: s.home + "/tablet") == hostHead)
+
+        // Its own folder, even when it first asks for the one in use.
+        var problems: [String?] = []
+        let fork = try await other(s, "fork") {
+            problems.append($0.problem)
+            $0.project = nil
+            #expect($0.folder == (problems.count == 1 ? "~/worktrees/fork" : "~/worktrees/app"))
+            $0.folder = problems.count == 1 ? "~/worktrees/app" : "~/worktrees/fork"
+        }
+        #expect(problems.count == 2 && problems[1]?.contains("Another project") == true)
+        #expect(fork.path == s.home + "/worktrees/fork/main" && fork.worktree.workspace != first.worktree.workspace)
+    }
+
+    @Test func foldersForWorktreesCanBeChanged() async throws {
+        let s = try await Setup()
+        defer { s.end() }
+        let device = try await s.hosts.backend.open(s.host, workspace: s.hosts.list.device) { _ in }
+        defer { device.close() }
+        #expect(await message { try await device.setWorktreeLocation(s.repo.path) }.contains("inside the Git repository"))
+        #expect(try await device.setWorktreeLocation(s.home + "/big/").location == "~/big")
+        let main = try #require(try await s.prepare({ #expect($0.folder == "~/big/app"); return .approve }))
+
+        await s.sync.manage(s.context)
+        let management = try #require(s.sync.management)
+        await s.sync.load(management)
+        #expect(management.sections.first?.folder == "~/big/app")
+        await s.sync.changeFolder("~/else", management, on: s.host)
+        #expect(management.sections.first?.folder == "~/else" && s.notices.isEmpty)
+        // What's there stays and is still used. Only a new one goes to the new folder.
+        #expect(try await s.prepare()?.path == main.path)
+        try await s.git("switch", "--quiet", "-c", "topic")
+        #expect(try await s.prepare()?.path == s.home + "/else/topic")
+        await s.sync.load(management)
+        #expect(management.sections.first?.entries?.map(\.id) == ["main", "topic"])
+    }
+
     @Test func nothingIsSentBeforeItsApproved() async throws {
         let s = try await Setup()
         defer { s.end() }
@@ -129,7 +205,7 @@ import Testing
         var problem: String?
         let made1 = try await s.prepare({
             let offered = $0.folder
-            #expect(offered == "~/worktrees")
+            #expect(offered == "~/worktrees/app")
             $0.folder = "worktrees"
             let isAccepted = $0.canChoose(.approve)
             #expect(!isAccepted)
@@ -137,11 +213,11 @@ import Testing
             return .approve
         }, {
             problem = $0.problem
-            $0.folder = "~/work"
+            $0.folder = "~/work/app"
             return .approve
         })
         let ready = try #require(made1)
-        #expect(problem?.isEmpty == false && ready.path == s.home + "/work/app-worktrees/main" && ready.notice == nil && ready.branch == "main")
+        #expect(problem?.isEmpty == false && ready.path == s.home + "/work/app/main" && ready.notice == nil && ready.branch == "main")
         #expect(try await s.prepare() != nil && s.offered.isEmpty)
     }
 

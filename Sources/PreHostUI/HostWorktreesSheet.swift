@@ -50,6 +50,13 @@ struct HostWorktreesSheet: View {
             if let problem = section.problem {
                 Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
             }
+            if let folder = section.folder {
+                HostFolderRow(label: "Project folder", folder: folder,
+                              message: "New worktrees go here, from all your devices. Existing ones stay where they are.") { chosen in
+                    Task { await sync.changeFolder(chosen, management, on: section.host) }
+                }
+                .disabled(management.isLoading || isBusy)
+            }
             if let entries = section.entries {
                 if entries.isEmpty { Text("No worktrees").foregroundStyle(.secondary) }
                 ForEach(entries) { row($0, section) }

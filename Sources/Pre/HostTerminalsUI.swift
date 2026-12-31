@@ -34,7 +34,7 @@ extension WorkspaceWindowModel {
             runsLocally: true,
             shown: Set(terminals.sessions.compactMap { $0.host?.run.id }),
             initialSize: estimatedTerminalSize(),
-            project: { [weak self] in try HostProjectIDs.identity(for: self?.git?.root ?? mainFolder) },
+            project: { [weak self] in HostProjectIDs.known(for: self?.git?.root ?? mainFolder, on: $0) },
             choose: { [weak self] choice in self?.openTerminal(choice) })
     }
 
@@ -99,7 +99,7 @@ extension WorkspaceWindowModel {
                 let connection: HostConnection
                 var ready: HostBranchSync.Ready?
                 if start.directory != nil {
-                    let workspaceID = (try? HostProjectIDs.identity(for: git?.root ?? mainFolder)) ?? hosts.list.device
+                    let workspaceID = HostProjectIDs.known(for: git?.root ?? mainFolder, on: host.id) ?? hosts.list.device
                     connection = try await hosts.backend.open(host, workspace: workspaceID) { _ in }
                 } else {
                     let prepared = try await hostBranches.prepare(start.branch, on: host, for: .terminal, hostBranchContext(),

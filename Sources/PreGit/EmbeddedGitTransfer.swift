@@ -119,7 +119,15 @@ extension GitRepository {
             }
         }
         let (commits, unpushed) = try commitCounts(head: head)
-        return GitTransfer.CommitPreview(root: root, workspace: workspace, head: head, branch: branch,
+        var initial = try Self.oid(head)
+        while true {
+            var commit: OpaquePointer?
+            try GitError.check(git_commit_lookup(&commit, pointer, &initial))
+            defer { git_commit_free(commit) }
+            guard let parent = git_commit_parent_id(commit, 0) else { break }
+            initial = parent.pointee
+        }
+        return GitTransfer.CommitPreview(root: root, workspace: workspace, head: head, initialCommit: try CommitID(Self.hex(initial)), branch: branch,
                                          commits: commits, unpushed: unpushed, hasRemotes: try hasRemotes())
     }
 

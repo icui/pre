@@ -11,7 +11,7 @@ same() { [ "$(SGIT rev-parse "refs/heads/$1")" = "$(on "git -C '$TREES/$2' rev-p
 # 1. A worktree for each branch.
 tell "run Check"; until_ "the task asks for trust" "s.get('prompt') == 'approve:Check'"
 tell "approve"; until_ "the first use of the host asks" "s.get('review') == 'approve:main'"
-tell "accept"; until_ "main ran in its worktree" "r['task:Check']['folder'] == '$TREES/main' and r['task:Check']['state'] == 'exited(0)'"
+accept_project; until_ "main ran in its worktree" "r['task:Check']['folder'] == '$TREES/main' and r['task:Check']['state'] == 'exited(0)'"
 tell "new_branch topic"; until_ "switched here" "s.get('branch') == 'topic'"
 tell "rerun Check"; until_ "topic ran in its own" "s.get('review') is None and r['task:Check']['folder'] == '$TREES/topic' and r['task:Check']['state'] == 'exited(0)' and set(w) == {'main', 'topic'}"
 check "each is on its branch" "test \$(git -C '$TREES/main' symbolic-ref --short HEAD) = main && test \$(git -C '$TREES/topic' symbolic-ref --short HEAD) = topic"

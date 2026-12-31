@@ -249,7 +249,8 @@ extension PreServerTests {
         #expect(try await client.call(.upload(transfer: transfer, chunk: bundle)) == .ok)
         let imported = try await client.call(.importCommit(transfer: transfer, commit: head, size: bundle.count))
         guard case .project? = imported else { throw ServerFailure.git(message: "import failed: \(String(describing: imported))") }
-        guard case .ensuredBranchWorktree(let made)? = try await client.call(.ensureBranchWorktree(branch: "main", commit: head, root: "~/work", project: "src")),
+        _ = try await client.call(.setProjectFolder(folder: "~/work/src", initialCommit: head))
+        guard case .ensuredBranchWorktree(let made)? = try await client.call(.ensureBranchWorktree(branch: "main", commit: head)),
               let id = made.status.worktree else { throw ServerFailure.git(message: "no worktree") }
         return (Worktree(id: id, workspace: workspace, host: .init()), made.status.path)
     }
@@ -276,7 +277,7 @@ extension PreServerTests {
         let resolved = try #require(realpath(home, nil))
         let canonicalHome = String(cString: resolved)
         free(resolved)
-        #expect(checkout == canonicalHome + "/work/src-worktrees/main")
+        #expect(checkout == canonicalHome + "/work/src/main")
         guard case .run(let started)? = try await first.call(.start(worktree: tree, task: RemoteTaskSpec(argv: [
             "/bin/sh", "-c", "pwd; sleep 0.5; echo two >> file.txt; echo new > added.txt"]))) else {
             Issue.record("start failed"); return
@@ -309,7 +310,7 @@ extension PreServerTests {
         let replay = await again.readUntilFinished(started.run.id)
         // `pwd` may spell the folder /var/… rather than /private/var/….
         guard case .output(.stdout, let printed)? = replay.first else { Issue.record("no output"); return }
-        #expect(String(decoding: printed, as: UTF8.self).hasSuffix("/work/src-worktrees/main\n"))
+        #expect(String(decoding: printed, as: UTF8.self).hasSuffix("/work/src/main\n"))
         guard case .ready(let result) = ended.capture, let snapshot = ended.startSnapshot else { Issue.record("no result"); return }
         #expect(try await again.call(.stop(run: started.run.id)) == .ok)
         let repo = canonicalHome + "/.pre/projects/\(workspace.value.uuidString.lowercased())/repository"

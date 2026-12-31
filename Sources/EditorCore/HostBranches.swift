@@ -1,5 +1,25 @@
 import Foundation
 import PreCore
+import PreExecution
+
+/// Which project on a host a checkout can use, offered before its first run there.
+public struct HostProjectOptions: Equatable, Sendable {
+    /// Those with the same first commit, the likeliest one first: probably this project, sent from another device.
+    public let matches: [HostProjectPlace]
+    /// For a project of its own.
+    public let newFolder: String
+
+    /// `name` is the checkout's folder name.
+    public init(_ places: HostWorktreePlaces, initialCommit: CommitID, name: String) {
+        let base = (places.location as NSString).appendingPathComponent(BranchWorktreeManager.folderName(name)), taken = Set(places.projects.map(\.folder))
+        let same = places.projects.filter { $0.initialCommit == initialCommit }
+        matches = same.filter { $0.folder == base } + same.filter { $0.folder != base }
+        newFolder = taken.contains(base) ? (2...).lazy.map { "\(base)-\($0)" }.first { !taken.contains($0) }! : base
+    }
+
+    /// The folder of a match, or of a project of its own.
+    public func folder(of project: Identity<Workspace>?) -> String { matches.first { $0.id == project }?.folder ?? newFolder }
+}
 
 /// What has to happen before a run starts in a branch's worktree on a host. The host comes first, then the files here.
 public enum HostRunStep: Equatable, Sendable {

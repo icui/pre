@@ -85,6 +85,12 @@ struct HostSection: View {
                 LabeledContent("Release", value: info.release)
                 LabeledContent("Can run", value: info.capabilities.isEmpty ? "Nothing yet" : info.capabilities.map(\.label).joined(separator: ", "))
             }
+            if let location = session.worktreeLocation {
+                HostFolderRow(label: "Worktree location", folder: location,
+                              message: "Each new project gets a folder here, from all your devices. Existing projects stay where they are.") { session.setWorktreeLocation($0) }
+                    .accessibilityIdentifier("PreHostWorktreeLocation")
+            }
+            if let problem = session.locationProblem { Text(problem).font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
             if session.changedKeyTrustedInPre {
                 HStack {
                     Text("The old key was trusted in Pre. Forget it only if you know the host was reinstalled.")

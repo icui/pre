@@ -396,11 +396,11 @@ extension IPadModel {
         terminalOptions = TerminalOptionsModel(
             hosts: hosts, hostID: runHost?.id, branch: git?.checkedOutBranch, runsLocally: false,
             shown: Set(terminals.sessions.compactMap { $0.host?.run.id }),
-            project: {
+            project: { host in
                 #if canImport(PreGit)
-                return try HostProjectIDs.identity(for: EmbeddedGitTransfer.repositoryRoot(root))
+                return (try? EmbeddedGitTransfer.repositoryRoot(root)).flatMap { HostProjectIDs.known(for: $0, on: host) }
                 #else
-                throw GitSnapshot.Failure.refused("Embedded Git isn’t available in this build.")
+                return nil
                 #endif
             },
             choose: { [weak self] choice in
@@ -480,7 +480,7 @@ extension IPadModel {
                 let connection: HostConnection
                 var ready: HostBranchSync.Ready?
                 if start.directory != nil {
-                    let workspaceID = (try? HostProjectIDs.identity(for: git?.root ?? root)) ?? hosts.list.device
+                    let workspaceID = HostProjectIDs.known(for: git?.root ?? root, on: host.id) ?? hosts.list.device
                     connection = try await hosts.backend.open(host, workspace: workspaceID) { _ in }
                 } else {
                     let prepared = try await hostBranches.prepare(start.branch, on: host, for: .terminal, hostBranchContext(),

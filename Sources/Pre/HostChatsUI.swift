@@ -88,8 +88,8 @@ extension WorkspaceWindowModel: RemoteChatCoordinator {
         return .host(hostID, profile: chatProfileName(session))
     }
 
-    var hostWorkspaceID: Identity<Workspace> {
-        mainFolder.flatMap { try? HostProjectIDs.identity(for: chatRoot ?? $0) }
+    func hostWorkspaceID(on host: UUID) -> Identity<Workspace> {
+        mainFolder.flatMap { HostProjectIDs.known(for: chatRoot ?? $0, on: host) }
             ?? ExecutionHostsModel.shared.list.device
     }
 
@@ -99,7 +99,7 @@ extension WorkspaceWindowModel: RemoteChatCoordinator {
               let host = ExecutionHostsModel.shared.list.hosts.first(where: { $0.id == hostID }) else { return }
         let providers: [ChatProvider] = allProviders ? [.claude, .codex, .antigravity] : [session.provider]
         let profile = chatProfileName(session)
-        let workspace = hostWorkspaceID
+        let workspace = hostWorkspaceID(on: hostID)
         AgentModelStore.shared.refreshHostCatalogs(
             providers: providers,
             hostID: host.id,

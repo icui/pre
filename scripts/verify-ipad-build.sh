@@ -11,7 +11,7 @@ tell "run Check"
 until_ "the task asks for trust" "s.get('prompt') == 'approve:Check'"
 tell "approve"
 until_ "the first use of the host asks" "s.get('review') == 'approve:main'"
-tell "accept"
+accept_project
 until_ "it started in main's worktree" "r['task:Check']['folder'] == '$TREES/main' and r['task:Check'].get('branch') == 'main' and 'BUILD_START' in r['task:Check']['output']"
 RUN1_ID="$(value 'r["task:Check"]["runID"]')"
 

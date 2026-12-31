@@ -9,13 +9,31 @@ extension HostConnection {
         return list
     }
 
-    /// The worktree of `branch`, made or brought forward to `commit` where nothing is in the way. Send the commit first. `root` is the
-    /// approved folder on the host for projects' worktrees.
-    public func ensureBranchWorktree(_ branch: String, at commit: CommitID, root: String, project: String) async throws -> EnsuredBranchWorktree {
-        guard case .ensuredBranchWorktree(let ensured) = try await performOnce(.ensureBranchWorktree(branch: branch, commit: commit, root: root, project: project)) else {
+    /// The worktree of `branch`, made or brought forward to `commit` where nothing is in the way. Send the commit first, and
+    /// choose the project's folder.
+    public func ensureBranchWorktree(_ branch: String, at commit: CommitID) async throws -> EnsuredBranchWorktree {
+        guard case .ensuredBranchWorktree(let ensured) = try await performOnce(.ensureBranchWorktree(branch: branch, commit: commit)) else {
             throw HostConnectionError.unexpected("ensureBranchWorktree")
         }
         return ensured
+    }
+
+    /// Where worktrees go on this host. Sends nothing about any project.
+    public func worktreePlaces() async throws -> HostWorktreePlaces { try places(await call(.worktreePlaces)) }
+
+    /// Where new projects' folders go, for every device.
+    @discardableResult
+    public func setWorktreeLocation(_ location: String) async throws -> HostWorktreePlaces { try places(await performOnce(.setWorktreeLocation(location))) }
+
+    /// Where this workspace's new worktrees go, for every device. Makes it a project there if it isn't one.
+    @discardableResult
+    public func setProjectFolder(_ folder: String, initialCommit: CommitID? = nil) async throws -> HostWorktreePlaces {
+        try places(await performOnce(.setProjectFolder(folder: folder, initialCommit: initialCommit)))
+    }
+
+    private func places(_ reply: ServerMessage.Reply) throws -> HostWorktreePlaces {
+        guard case .worktreePlaces(let places) = reply else { throw HostConnectionError.unexpected("worktreePlaces") }
+        return places
     }
 
     /// Make the worktree exactly a sent commit, after the person saw what it has in `status` and agreed to lose it.

@@ -12,7 +12,7 @@ import Foundation
 /// Raise `version` with every other change to the wire or its meaning, optional fields included:
 /// a client works through a busy owner from another release when the versions match.
 public enum ServerProtocol {
-    public static let version = 49
+    public static let version = 50
     public static let serverVersion = "0.5.0-dev"
     /// Largest `upload` chunk, so every line stays under the owner's 4 MB limit.
     public static let maxChunk = 1024 * 1024
@@ -175,10 +175,17 @@ public struct ServerRequest: Codable, Equatable, Sendable {
         /// Every branch with a worktree here, as it is now (reply `branchWorktrees`). `measuringSize` reads every file's size,
         /// which can take a while.
         case listBranchWorktrees(measuringSize: Bool = false)
-        /// The worktree of `branch`, made at `<root>/<project>-worktrees/<branch>` the first time (`folderUnavailable` when it can't
+        /// Where new projects' worktrees go on this account, and every project's folder (reply `worktreePlaces`).
+        case worktreePlaces
+        /// Put new projects' folders in `location` from now on (reply `worktreePlaces`, or `folderUnavailable`).
+        case setWorktreeLocation(String)
+        /// Make this workspace a project here if it isn't one, and put its new worktrees in `folder`. Existing ones stay where they are.
+        /// `initialCommit` lets other devices find it (reply `worktreePlaces`, or `folderUnavailable`).
+        case setProjectFolder(folder: String, initialCommit: CommitID?)
+        /// The worktree of `branch`, made at `<project folder>/<branch>` the first time (`folderUnavailable` when it can't
         /// go there). `commit` is the client's tip, already imported. One that's only behind it and has nothing uncommitted is
         /// fast-forwarded. Any other stays as it is, and the reply says how the two stand (reply `ensuredBranchWorktree`).
-        case ensureBranchWorktree(branch: String, commit: CommitID, root: String, project: String)
+        case ensureBranchWorktree(branch: String, commit: CommitID)
         /// Make the worktree exactly `commit`, dropping its other commits, uncommitted files and any merge in progress. Ignored
         /// files and `.pre` stay. `state` is `BranchWorktreeStatus.state` as the person saw it, and nothing happens once it
         /// differs. Refused as `commitBranch` is, and while a task runs there (reply `branchWorktree`).
@@ -454,6 +461,7 @@ public enum ServerMessage: Codable, Equatable, Sendable {
         case commitResult(HostCommitResult)
         case branchWorktrees(list: [BranchWorktreeStatus])
         case branchWorktree(BranchWorktreeStatus)
+        case worktreePlaces(HostWorktreePlaces)
         case ensuredBranchWorktree(EnsuredBranchWorktree)
         case branchMerge(BranchMergeResult)
         case worktreeChanges(WorktreeChanges)

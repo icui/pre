@@ -140,6 +140,8 @@ func takeCommits(_ steps: [HostStep], _ backend: any GitContractBackend, _ repo:
         try await transfers.receive(known.isHere ? nil : bundle, tip, id, branch, repo)
         guard let local = try await transfers.tip(branch, repo) else { throw ContractError.failed("no \(branch) here") }
         values.append("relation \(try await transfers.relation(local, tip, repo))")
+        // Devices find each other's project on a host by this.
+        values.append("first commit \(try await transfers.checkout(repo).initialCommit)")
         values.append("holders \(try await transfers.holders(tip, repo))")
         values.append("only here \(try await transfers.subjects(local, tip, repo)), only there \(try await transfers.subjects(tip, local, repo))")
         values.append("conflicts \(try await transfers.conflicts(local, tip, repo))")

@@ -151,7 +151,7 @@ final class IPadModel: ObservableObject {
     weak var hosts: HostsModel? {
         didSet {
             #if canImport(PreGit)
-            hostBranches = hosts.map { HostBranchSync(hosts: $0, git: .embedded(signature: Self.commitSignature), folder: .applicationSupportDirectory) }
+            hostBranches = hosts.map { HostBranchSync(hosts: $0, git: .embedded(signature: Self.commitSignature)) }
             hostBranches?.openChat = { [weak self] place, prompt in
                 guard let self, let host = hosts?.list.hosts.first(where: { $0.id == place.host }) else { return }
                 newChat(in: ChatPlace(host: .remote(id: host.id, name: host.name), branch: place.branch, isFixed: true), prompt: prompt)

@@ -198,22 +198,25 @@ struct HostBranchReviewSheet: View {
     @ViewBuilder private func approval(_ preview: GitTransfer.CommitPreview) -> some View {
         text("Work on \(review.host) runs in a worktree: a folder there with your branch at its latest commit. Only commits go there. Uncommitted edits stay on this device.")
         VStack(alignment: .leading, spacing: 6) {
-            heading("Keep worktrees on \(review.host) in")
-            TextField("Folder", text: $review.folder, prompt: Text("~/worktrees"))
-                #if os(iOS)
-                .textFieldStyle(.plain)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 6)
-                .paneInputSurface()
-                .textInputAutocapitalization(.never)
-                #else
-                .textFieldStyle(.roundedBorder)
-                #endif
+            if let options = review.options, !options.matches.isEmpty {
+                heading("Project on \(review.host)")
+                Picker("Project", selection: $review.project) {
+                    ForEach(options.matches, id: \.id) { Text($0.folder).tag(Optional($0.id)) }
+                    Text("Use a Separate Folder").tag(Identity<Workspace>?.none)
+                }
                 .labelsHidden()
-                .autocorrectionDisabled()
-                .accessibilityIdentifier("PreHostBranchFolder")
-            if let folder = ExecutionHostList.folder(review.folder) {
-                text("This project’s go in \(folder)/\(preview.root.lastPathComponent)-worktrees, one for each branch you use there.")
+                #if os(macOS)
+                .pickerStyle(.radioGroup)
+                #endif
+                .accessibilityIdentifier("PreHostBranchProject")
+                text(review.project == nil ? "This copy gets worktrees of its own there, as a fork would."
+                    : "A project with the same first commit is already there, probably this one from another device. Both then share a worktree for each branch.")
+            }
+            if !review.isFolderFixed {
+                heading("Project folder on \(review.host)")
+                HostFolderField(folder: $review.folder)
+                    .accessibilityIdentifier("PreHostBranchFolder")
+                text("Each branch you use there gets a folder in it.\(review.project == nil ? "" : " A change applies to your other devices too.")")
             }
         }
         text("Sends \(preview.commits == 1 ? "1 commit" : "\(preview.commits) commits")\(preview.unpushed > 0 && preview.hasRemotes ? ", \(preview.unpushed) not pushed" : ""). New commits go there before each run, without asking again.")
@@ -270,5 +273,60 @@ private struct HostBranchLines: View {
         }
         .frame(height: min(CGFloat(rows.count) * 21, 126))
         .padding(.horizontal, -20)
+    }
+}
+
+/// A folder on a host, typed.
+struct HostFolderField: View {
+    @Binding var folder: String
+
+    var body: some View {
+        TextField("Folder", text: $folder, prompt: Text("~/worktrees"))
+            #if os(iOS)
+            .textFieldStyle(.plain)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+            .paneInputSurface()
+            .textInputAutocapitalization(.never)
+            #else
+            .textFieldStyle(.roundedBorder)
+            #endif
+            .labelsHidden()
+            .autocorrectionDisabled()
+    }
+}
+
+/// A host folder with a button that asks for another.
+struct HostFolderRow: View {
+    let label: String
+    let folder: String
+    /// What a change does.
+    let message: String
+    let change: (String) -> Void
+    @State private var isChanging = false
+    @State private var typed = ""
+
+    var body: some View {
+        LabeledContent(label) {
+            HStack {
+                Text(folder).lineLimit(1).truncationMode(.middle).textSelection(.enabled)
+                Button("Change…") {
+                    typed = folder
+                    isChanging = true
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel("Change \(label)")
+            }
+        }
+        .alert(label, isPresented: $isChanging) {
+            TextField("Folder", text: $typed)
+                #if os(iOS)
+                .textInputAutocapitalization(.never)
+                #endif
+                .autocorrectionDisabled()
+            Button("Change") { if let folder = ExecutionHostList.folder(typed) { change(folder) } }
+                .disabled(ExecutionHostList.folder(typed) == nil)
+            Button("Cancel", role: .cancel) {}
+        } message: { Text(message) }
     }
 }

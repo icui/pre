@@ -81,7 +81,8 @@ struct RemoteBuildTests {
         _ = try await store.importCommit(transfer, commit: head, size: bundle.count, in: workspace)
 
         // Make the worktree, then simulate an agent edit in place.
-        let prepared = try await store.ensureBranch("main", at: head, root: "~/work", project: "agent-proj", isBusy: { _ in false }, in: workspace).status
+        try await store.setFolder("~/work/agent-proj", initialCommit: head, of: workspace)
+        let prepared = try await store.ensureBranch("main", at: head, isBusy: { _ in false }, in: workspace).status
         try Data("agent-edit\n".utf8).write(to: URL(fileURLWithPath: prepared.path + "/main.txt"))
         try Data("agent-new\n".utf8).write(to: URL(fileURLWithPath: prepared.path + "/agent.txt"))
 
@@ -272,9 +273,11 @@ struct RemoteBuildTests {
         _ = try await rpc(c2, 2, .upload(transfer: t2, chunk: bundle2), instance: info2.instance)
         _ = try await rpc(c2, 3, .importCommit(transfer: t2, commit: c2Head, size: bundle2.count), instance: info2.instance)
 
+        _ = try await rpc(c1, 10, .setProjectFolder(folder: "~/work/rev-proj", initialCommit: nil), instance: info1.instance)
+
         // Both devices use the branch's one worktree, which only moves forward.
         func ensure(_ handle: FileHandle, _ head: CommitID, _ instance: UUID) async throws -> EnsuredBranchWorktree? {
-            guard case .ensuredBranchWorktree(let made) = try await rpc(handle, 4, .ensureBranchWorktree(branch: "main", commit: head, root: "~/work", project: "rev-proj"), instance: instance) else { return nil }
+            guard case .ensuredBranchWorktree(let made) = try await rpc(handle, 4, .ensureBranchWorktree(branch: "main", commit: head), instance: instance) else { return nil }
             return made
         }
         let prep1 = try #require(try await ensure(c1, c1Head, info1.instance)).status, prep2 = try #require(try await ensure(c2, c2Head, info2.instance)).status

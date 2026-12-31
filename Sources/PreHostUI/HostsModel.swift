@@ -144,6 +144,9 @@ public final class HostSession: ObservableObject {
     @Published public private(set) var fetchingKey = false
     /// After a changed key: Pre's own file holds the old key, which Forget removes.
     @Published public private(set) var changedKeyTrustedInPre = false
+    /// Where new projects' worktrees go on this host, for every device.
+    @Published public private(set) var worktreeLocation: String?
+    @Published public private(set) var locationProblem: String?
 
     public let backend: any HostBackend
     private let device: Identity<Workspace>
@@ -191,12 +194,13 @@ public final class HostSession: ObservableObject {
                 info = connection.info
                 artifact = connection.artifact
                 stage = nil
+                readLocation { try await $0.worktreePlaces() }
             } else if case .connecting = state {
                 // Keep the last stage text until the attempt reports its own.
             } else {
                 stage = nil
             }
-            if state != .connected { info = nil }
+            if state != .connected { (info, worktreeLocation, locationProblem) = (nil, nil, nil) }
             changedKeyTrustedInPre = false
             if case .stopped(.hostIdentity) = state {
                 let profile = self.profile
@@ -222,7 +226,20 @@ public final class HostSession: ObservableObject {
         controller = nil
         state = .idle
         stage = nil
-        info = nil
+        (info, worktreeLocation, locationProblem) = (nil, nil, nil)
+    }
+
+    public func setWorktreeLocation(_ location: String) { readLocation { try await $0.setWorktreeLocation(location) } }
+
+    private func readLocation(_ places: @escaping (HostConnection) async throws -> HostWorktreePlaces) {
+        guard let connection else { return }
+        locationProblem = nil
+        Task { [weak self] in
+            do {
+                let location = try await places(connection).location
+                if self?.connection === connection { self?.worktreeLocation = location }
+            } catch { if self?.connection === connection { self?.locationProblem = error.localizedDescription } }
+        }
     }
 
     /// Stop trying (while connecting or waiting to retry).

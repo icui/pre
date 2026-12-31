@@ -334,7 +334,7 @@ extension IPadModel: RemoteChatCoordinator {
     func refreshHostModels(_ providers: [ChatProvider], on host: ExecutionHostProfile) {
         guard let hosts else { return }
         let profile = chatProfileName(for: host)
-        let workspaceID = workspace.flatMap { try? HostProjectIDs.identity(for: git?.root ?? $0.root) } ?? hosts.list.device
+        let workspaceID = workspace.flatMap { HostProjectIDs.known(for: git?.root ?? $0.root, on: host.id) } ?? hosts.list.device
         AgentModelStore.shared.refreshHostCatalogs(
             providers: providers,
             hostID: host.id,
@@ -356,7 +356,7 @@ extension IPadModel: RemoteChatCoordinator {
     func refreshHostUsage(for provider: ChatProvider, account: AgentAccountBinding, trigger: AgentUsageRefreshTrigger) {
         guard case .host(let hostID) = account.target, let agent = provider.agentProvider,
               let hosts, let host = hosts.list.hosts.first(where: { $0.id == hostID }) else { return }
-        let workspaceID = workspace.flatMap { try? HostProjectIDs.identity(for: git?.root ?? $0.root) } ?? hosts.list.device
+        let workspaceID = workspace.flatMap { HostProjectIDs.known(for: git?.root ?? $0.root, on: host.id) } ?? hosts.list.device
         let executable = Self.hostExecutable(agent, settings)
         AgentUsageStore.shared.refreshIfNeeded(for: provider, account: account, trigger: trigger) { [weak self] in
             guard let connection = try? await hosts.backend.open(host, workspace: workspaceID, progress: { _ in }) else { return nil }

@@ -199,10 +199,9 @@ extension HostBranchSync {
                 openResolvingChat(source, status.conflicts ?? [], on: host)
                 throw CancellationError()
             }
-            guard let folder = try approvedFolder(root, host.id) else { throw refused("\(host.name) has no approved folder for this project.") }
             let moved = try await connected(root, host, "Checking “\(source)”…") { connection in
                 try await send(theirs, root, over: connection)
-                let ensured = try await connection.ensureBranchWorktree(source, at: theirs, root: folder, project: root.lastPathComponent)
+                let ensured = try await connection.ensureBranchWorktree(source, at: theirs)
                 // Someone still has to choose whether that commit stays.
                 guard ensured.status.hookAdditions == nil else {
                     throw refused("A hook on \(host.name) added files to the last commit on “\(source)”. Switch to it and choose Undo Commit or Keep Commit in Changes first.")

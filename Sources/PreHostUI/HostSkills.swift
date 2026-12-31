@@ -124,7 +124,7 @@ public extension RemoteChatCoordinator {
         guard let (key, target) = hostSkills(session), let hosts = chatHosts else { return }
         let store = HostSkillStore.shared, hasProject = session.place?.folder != nil
         guard store.isStale(key, maxAge: isChoosing ? 30 : 300, needsProject: hasProject) else { return }
-        let project = chatRoot.flatMap { try? HostProjectIDs.identity(for: $0) } ?? hosts.list.device
+        let project = chatRoot.flatMap { HostProjectIDs.known(for: $0, on: target.host.id) } ?? hosts.list.device
         // Not tied to the view that asked: closing it shouldn't drop the answer.
         Task {
             var opened: HostConnection?
