@@ -60,10 +60,10 @@ struct WorkspaceToolbarFit {
             var needed = Self.iconWidth
             switch item {
             case .host where model.hostBranches == nil, .branch where model.git == nil,
-                 .changes where model.toolbarChangeCount == 0,
+                 .changes where model.git == nil && model.gitRepositoryError == nil,
                  .activity where activity.isEmpty, .problems where model.problems.totalCount == 0:
                 continue
-            case .changes:
+            case .changes where model.toolbarChangeCount > 0:
                 needed += Self.textWidth("\(model.toolbarChangeCount)", limit: 40)
             case .problems:
                 needed += model.problems.errorCount > 0 && model.problems.warningCount > 0 ? 45 : 10
@@ -218,6 +218,10 @@ private struct WorkspaceToolbarControl: View {
             if let repo = model.git {
                 TitlebarChangesControl(count: model.toolbarChangeCount) {
                     model.open(repo.changes(remoteCount: model.remoteChangeCount))
+                }
+            } else if model.gitRepositoryError != nil {
+                TitlebarChangesControl(count: 0) {
+                    model.open(.changes(count: 0))
                 }
             }
         case .activity:

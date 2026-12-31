@@ -59,8 +59,7 @@ public enum TitlebarItem: String, HeaderItem {
     /// When a turned-on item appears, if not always.
     public var condition: String? {
         switch self {
-        case .branch: "In Git projects"
-        case .changes: "When files have changed"
+        case .branch, .changes: "In Git projects"
         case .pullRequest: "With an open pull request"
         case .activity: "While chats or tasks run"
         case .problems: "When there are problems"

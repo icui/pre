@@ -162,7 +162,7 @@ public struct TitlebarBranchControl: View {
 
 // MARK: - Changes
 
-/// Opens the workspace's Changes entry. Hidden when there are no uncommitted changes.
+/// Opens the workspace's Changes entry. Shows the count when there are uncommitted changes.
 public struct TitlebarChangesControl: View {
     let count: Int
     let open: () -> Void
@@ -173,21 +173,21 @@ public struct TitlebarChangesControl: View {
     }
 
     public var body: some View {
-        if count > 0 {
-            Button(action: open) {
-                HStack(spacing: 4) {
-                    Image(systemName: SmartEntry.Kind.changes.symbolName)
-                        .font(.titlebarSymbol(13))
+        Button(action: open) {
+            HStack(spacing: 4) {
+                Image(systemName: SmartEntry.Kind.changes.symbolName)
+                    .font(.titlebarSymbol(13))
+                if count > 0 {
                     Text("\(count)")
                         .font(.titlebarText(11.5))
                         .monospacedDigit()
                 }
             }
-            .titlebarButton(hasText: true)
-            .help("Open Changes (\(count) \(count == 1 ? "change" : "changes"))")
-            .accessibilityLabel("Changes: \(count)")
-            .accessibilityIdentifier("PreTitlebarChangesButton")
         }
+        .titlebarButton(hasText: count > 0)
+        .help(count > 0 ? "Open Changes (\(count) \(count == 1 ? "change" : "changes"))" : "Open Changes")
+        .accessibilityLabel(count > 0 ? "Changes: \(count)" : "Changes")
+        .accessibilityIdentifier("PreTitlebarChangesButton")
     }
 }
 

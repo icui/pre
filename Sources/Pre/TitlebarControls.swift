@@ -59,9 +59,7 @@ struct TitlebarSideControls: View {
         case .changes:
             if let repo = model.git {
                 let count = repo.status.changes.count + model.remoteChangeCount
-                if count > 0 {
-                    TitlebarChangesControl(count: count) { model.open(repo.changes(remoteCount: model.remoteChangeCount)) }
-                }
+                TitlebarChangesControl(count: count) { model.open(repo.changes(remoteCount: model.remoteChangeCount)) }
             }
         case .host:
             if model.mainFolder != nil {
