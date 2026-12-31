@@ -562,7 +562,7 @@ extension IPadModel: GitChangesModel {
 
     @discardableResult
     func runGitWrite<T>(_ action: @escaping @Sendable (any GitService) async throws -> T,
-                        reloadFiles: Bool = false) async -> T? {
+                        reloadFiles: Bool = false, beforeRefresh: () -> Void = {}) async -> T? {
         guard let service = gitService else {
             gitActionError = gitRepositoryError ?? "No Git repository is open."
             return nil
@@ -573,7 +573,9 @@ extension IPadModel: GitChangesModel {
             if reloadFiles { refreshContents() } else { refreshGit() }
         }
         do {
-            return try await action(service)
+            let result = try await action(service)
+            beforeRefresh()
+            return result
         } catch {
             gitActionError = error.localizedDescription
             return nil
@@ -760,7 +762,9 @@ extension IPadModel: GitChangesModel {
         switchingBranch = name
         Task {
             defer { switchingBranch = nil }
-            guard await runGitWrite({ try await $0.switchBranch(name) }, reloadFiles: true) != nil else { return }
+            // The branch's panes come first; files, status and history follow.
+            guard await runGitWrite({ try await $0.switchBranch(name) }, reloadFiles: true,
+                                    beforeRefresh: { reconcileBranchPanes(branch: name) }) != nil else { return }
             // A newer refresh can replace the one the switch started.
             while git?.status.branch != name, let refresh = gitRefresh {
                 await refresh.value

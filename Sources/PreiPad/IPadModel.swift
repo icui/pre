@@ -1673,11 +1673,17 @@ final class IPadModel: ObservableObject {
 
     private func reconcileBranchPanes(for git: GitWorkspace?) {
         guard let git else { return }
+        reconcileBranchPanes(branch: git.checkedOutBranch, branches: git.branches, operation: git.operation)
+    }
+
+    /// Also called as soon as a new branch is known, before the slower full Git refresh. An empty
+    /// `branches` keeps every saved layout; the refresh prunes deleted branches.
+    func reconcileBranchPanes(branch: String?, branches: [String] = [], operation: GitOperation? = nil) {
         let previous = branchLayouts
         let nextLayout = branchLayouts.reconcile(
-            branch: git.checkedOutBranch,
-            branches: git.branches,
-            operation: git.operation,
+            branch: branch,
+            branches: branches,
+            operation: operation,
             enabled: settings.bool(for: .separatePanesPerBranch),
             currentLayout: area.layout
         )

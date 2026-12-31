@@ -551,7 +551,11 @@ extension WorkspaceWindowModel {
         switchingBranch = name
         Task {
             defer { switchingBranch = nil }
-            guard await runGitWrite({ try await $0.switchBranch(name) }) != nil else { return }
+            let switched: Void? = await runGitWrite(refreshStatus: false) { try await $0.switchBranch(name) }
+            // The branch's panes come first; status, history and counts follow.
+            if switched != nil { reconcileBranchPanes(branch: name) }
+            refreshGit(immediate: true)
+            guard switched != nil else { return }
             // A newer refresh can replace the one the switch started.
             while git?.status.branch != name, let refresh = gitRefresh {
                 await refresh.value
@@ -838,13 +842,17 @@ extension WorkspaceWindowModel {
             pendingAutoCommitMessageAfterAgentEdit = false
             return
         }
+        let operation = try? await service.operation()
         guard !Task.isCancelled else { return }
+        // A switch made outside Pre (Terminal, an agent) shows its panes before the slower reads below.
+        if git?.root == root, !status.branch.isEmpty, status.branch != "(detached)", status.branch != git?.checkedOutBranch {
+            reconcileBranchPanes(branch: status.branch, operation: operation)
+        }
         let commits: [SmartEntry] = ((try? await service.history(limit: SettingKey.loadedCommitCount)) ?? []).map { entry in
             SmartEntry(id: "git-commit/" + entry.id, kind: .commit, title: entry.subject.isEmpty ? "Untitled commit" : entry.subject)
         }
         let branches = ((try? await service.branches()) ?? []).map(\.name)
         let remotes = (try? await service.remotes()) ?? []
-        let operation = try? await service.operation()
         let worktrees = (try? await service.worktrees()) ?? []
         let removing = worktreeCreationState.removingPaths
         var worktreeChangeCounts: [String: Int] = [:]
