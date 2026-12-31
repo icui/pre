@@ -210,6 +210,10 @@ extension WorkspaceWindowModel {
     func removeWorktree(_ worktree: GitWorktree) {
         guard let git, !worktree.isMain, !worktree.matches(folder: git.root),
               !worktreeCreationState.removingPaths.contains(worktree.path) else { return }
+        if let owner = WorkspaceRegistry.shared.window(for: worktree.url), owner.workspaces?.main !== owner {
+            gitActionError = "Use Delete Workspace in the sidebar to remove this checkout."
+            return
+        }
         if worktree.isPrunable {
             pruneWorktrees()
             return

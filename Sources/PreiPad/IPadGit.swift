@@ -761,13 +761,12 @@ extension IPadModel: GitChangesModel {
     }
 
     func switchBranch(_ name: String) {
+        if workspaces?.activate(branch: name) == true || workspaces?.canChangeBranch(self) == false { return }
         guard git?.status.branch != name, switchingBranch == nil else { return }
         switchingBranch = name
         Task {
             defer { switchingBranch = nil }
-            // The branch's panes come first; files, status and history follow.
-            guard await runGitWrite({ try await $0.switchBranch(name) }, reloadFiles: true,
-                                    beforeRefresh: { reconcileBranchPanes(branch: name) }) != nil else { return }
+            guard await runGitWrite({ try await $0.switchBranch(name) }, reloadFiles: true) != nil else { return }
             // A newer refresh can replace the one the switch started.
             while git?.status.branch != name, let refresh = gitRefresh {
                 await refresh.value
@@ -790,6 +789,7 @@ extension IPadModel: GitChangesModel {
     }
 
     func confirmCreateBranch() {
+        guard workspaces?.canChangeBranch(self) != false else { return }
         let name = newBranchName.trimmingCharacters(in: .whitespacesAndNewlines)
         let start = newBranchStart
         guard !name.isEmpty else { return }
@@ -811,7 +811,7 @@ extension IPadModel: GitChangesModel {
         let host = try gitHost(), context = try await hostBranchContext()
         // Nothing runs on an iPad itself.
         let merge = await hostBranches.mergeCurrent(into: target, deletingSource: deletingSource, isBusyHere: false, on: host, context,
-            switched: { [weak self] in self?.reconcileBranchPanes(branch: target) })
+            switched: {})
         // The result shows only while it matches what the window has read.
         while let refresh = gitRefresh {
             await refresh.value

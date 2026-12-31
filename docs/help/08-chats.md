@@ -22,7 +22,7 @@ Tap **Review** on the card to open a Plan chat on the same host and branch with 
 
 Tap a file link in a reply to open the file. If the host's version may differ from yours, or the file isn't in the project, you see [the host's version](05-git.md#files-on-a-host), read only. Tap **Copy** above a code block or table to copy it. If you scroll up during a reply, the chat stays where you are; tap the down arrow to return to the latest message. The usage badge in the pane header shows the account’s limits and updates automatically when a chat opens, after a reply finishes, or when you tap **Refresh**.
 
-Pre saves unsent text on this iPad when you leave the project window or move Pre to the background. If you reopen the project or iPadOS relaunches Pre, messages still connecting and queued follow-ups appear before any text you were typing. Review the draft and tap **Send** when ready.
+When you leave the project window or move Pre to the background, Pre saves unsent text from every workspace in that window on this iPad. If you reopen the project or iPadOS relaunches Pre, messages still connecting and queued follow-ups appear before any text you were typing. Review the draft and tap **Send** when ready.
 
 Tap a chat in the sidebar to reopen it, drag it into a pane or touch and hold to peek. Choose **Finish Chat** from the sidebar menu to move it to past chats and leave it open, or **Close Chat** (or close its pane with **×** or **⌘W**) to also take it out of the main area. Minimize the pane (**−**) to keep the chat active. Pre asks first if a reply is running. A chat with nothing in it disappears when you dismiss its popup, or minimize or close its pane. Saved messages remain readable offline. Pre reconnects to a running reply when you return.
 
@@ -80,7 +80,7 @@ Press Return to send. While a reply is streaming, anything you send is queued an
 
 ## Chat on a host
 
-A new chat runs where **Run On** points in the [location button's menu](04-terminal-and-tasks.md#choose-where-work-runs): this Mac or a host. On a host, the agent works in the [worktree of the branch](10-execution-hosts.md#a-worktree-for-each-branch) checked out here. Until you send the first message, the chat follows changes to the host and branch. After that it stays on both, so chats on different branches can run side by side.
+A new chat runs where **Run On** points in the [location button's menu](04-terminal-and-tasks.md#choose-where-work-runs): this Mac or a host. On a host, the agent uses the [workspace checkout](10-execution-hosts.md#workspace-checkouts). After the first message the chat keeps its host. If you switch branches in the workspace, the next turn of an ordinary chat follows the workspace and shows a branch change notice.
 
 The chat's header names the host. When another branch is checked out here, it also names the chat's branch, such as **nuc · topic**; click or tap it to switch to that branch. To hide it, choose **Customize Header…** from the header’s menu and turn off **Chat Location**.
 

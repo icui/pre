@@ -12,7 +12,7 @@ import Foundation
 /// Raise `version` with every other change to the wire or its meaning, optional fields included:
 /// a client works through a busy owner from another release when the versions match.
 public enum ServerProtocol {
-    public static let version = 53
+    public static let version = 54
     public static let serverVersion = "0.5.0-dev"
     /// Largest `upload` chunk, so every line stays under the owner's 4 MB limit.
     public static let maxChunk = 1024 * 1024
@@ -188,7 +188,7 @@ public struct ServerRequest: Codable, Equatable, Sendable {
         /// The worktree of `branch`, made at `<project folder>/<branch>` the first time (`folderUnavailable` when it can't
         /// go there). `commit` is the client's tip, already imported. One that's only behind it and has nothing uncommitted is
         /// fast-forwarded. Any other stays as it is, and the reply says how the two stand (reply `ensuredBranchWorktree`).
-        case ensureBranchWorktree(branch: String, commit: CommitID)
+        case ensureBranchWorktree(branch: String, commit: CommitID, checkout: WorkspaceCheckout? = nil)
         /// Make the worktree exactly `commit`, dropping its other commits, uncommitted files and any merge in progress. Ignored
         /// files and `.pre` stay. `state` is `BranchWorktreeStatus.state` as the person saw it, and nothing happens once it
         /// differs. Refused as `commitBranch` is, and while a task runs there (reply `branchWorktree`).

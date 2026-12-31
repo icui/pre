@@ -313,7 +313,7 @@ struct TasksEditorHeaderControls: View {
                   : "Reveal global tasks.json in Finder")
             .accessibilityLabel("Reveal in Finder")
 
-            if let mainFolder = window.mainFolder {
+            if let mainFolder = window.projectRoot {
                 CardHeaderCapsule(accessibilityLabel: "Tasks scope") {
                     ToolbarTextSegment(
                         title: "Workspace",
@@ -445,7 +445,7 @@ struct TasksEditorView: View {
                   systemImage: "wrench.and.screwdriver")
         } description: {
             Text(activeScope == .workspace
-                 ? "Add tasks for \(window.mainFolder?.lastPathComponent ?? "this workspace"). Configured workspace tasks appear in the sidebar and save to .pre/tasks.json."
+                 ? "Add tasks for \(window.projectRoot?.lastPathComponent ?? "this workspace"). Configured workspace tasks appear in the sidebar and save to .pre/tasks.json."
                  : "Global tasks are available from the Tasks menu and unified input box in every workspace.")
         } actions: {
             VStack(spacing: 10) {

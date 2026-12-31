@@ -103,3 +103,13 @@ public struct BranchMergeResult: Codable, Equatable, Sendable {
         self.conflicts = conflicts
     }
 }
+
+/// The last checkout confirmed by this device. A branch alone cannot identify a workspace.
+public struct WorkspaceCheckout: Codable, Equatable, Sendable {
+    public let id: Identity<Worktree>
+    public let branch: String
+    public init(id: Identity<Worktree>, branch: String) {
+        self.id = id
+        self.branch = branch
+    }
+}

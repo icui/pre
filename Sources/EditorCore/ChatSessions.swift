@@ -300,7 +300,7 @@ public struct ChatPlace: Codable, Equatable, Sendable {
 
     /// What a chat on `host` works with, before its first message.
     public static func explanation(host: String, branch: String?) -> String {
-        "It uses the CLI and account set up on \(host), and stays on \(branch.map { "the branch \($0)" } ?? "the branch checked out here"). Your new commits are sent before each message."
+        "It uses the CLI and account set up on \(host), and works in this workspace’s checkout there\(branch.map { ", on \($0) now" } ?? ""). Your new commits are sent before each message."
     }
 
     /// Whether both work on the same files, so only one of them edits at a time. A host has one

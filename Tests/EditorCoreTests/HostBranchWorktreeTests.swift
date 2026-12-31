@@ -113,6 +113,45 @@ import Testing
         return ""
     }
 
+    @Test func workspaceKeepsItsHostCheckout() async throws {
+        let host = try Host(), mac = try await host.device()
+        defer { host.end() }
+        let initial = try await mac.ensure().status
+        let id = try #require(initial.worktree)
+        let head = try #require(initial.head)
+        let binding = WorkspaceCheckout(id: id, branch: "main")
+        let next = try await mac.connection.ensureBranchWorktree("topic", at: head, checkout: binding).status
+        #expect(next.worktree == id && next.path == initial.path && next.branch == "topic")
+        let main = try await mac.ensure().status
+        #expect(main.worktree != id)
+        let topic = WorkspaceCheckout(id: id, branch: "topic")
+        // The worktree already on a branch wins over the workspace's own.
+        #expect(try await mac.connection.ensureBranchWorktree("main", at: head, checkout: topic).status.worktree == main.worktree)
+        try mac.write("pending", "scratch.txt", at: next.path)
+        let dirty = await message { _ = try await mac.connection.ensureBranchWorktree("other", at: head, checkout: topic) }
+        #expect(!dirty.isEmpty)
+        #expect(try await mac.status("topic")?.worktree == id)
+        #expect(mac.read("scratch.txt", at: next.path) == "pending")
+    }
+
+    @Test func aWorkspaceWhoseHostCheckoutIsGoneGetsAnother() async throws {
+        let host = try Host(), mac = try await host.device()
+        defer { host.end() }
+        let first = try await mac.ensure().status
+        let id = try #require(first.worktree), head = try #require(first.head)
+        let stale = WorkspaceCheckout(id: id, branch: "main")
+        // Another workspace or device moved it on.
+        _ = try await mac.connection.ensureBranchWorktree("topic", at: head, checkout: stale)
+        let second = try await mac.connection.ensureBranchWorktree("main", at: head, checkout: stale).status
+        #expect(second.worktree != id && second.branch == "main")
+        #expect(try await mac.status("topic")?.worktree == id)
+        // Deleted, then used on another branch.
+        let gone = WorkspaceCheckout(id: try #require(second.worktree), branch: "main")
+        try await mac.connection.removeBranchWorktree("main", haves: [head], discardingWork: true)
+        let third = try await mac.connection.ensureBranchWorktree("other", at: head, checkout: gone).status
+        #expect(third.worktree != nil && third.worktree != gone.id && third.worktree != id && third.branch == "other")
+    }
+
     @Test func aBranchGetsOneWorktreeThatFollowsThisDevice() async throws {
         let host = try Host(), mac = try await host.device()
         defer { host.end() }

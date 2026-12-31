@@ -414,3 +414,71 @@ public final class GitTransportCallbacks {
         return try body(&callbacks)
     }
 }
+
+extension GitRepository {
+    public func addWorkspace(at url: URL, branch: String, start: String?) throws {
+        guard !branch.hasPrefix("-") else { throw GitError(code: -1, message: "Invalid branch name.") }
+        var ref: OpaquePointer?
+        if let start {
+            var oid = git_oid(), commit: OpaquePointer?
+            try GitError.check(git_oid_fromstr(&oid, start))
+            try GitError.check(git_commit_lookup(&commit, pointer, &oid))
+            defer { git_commit_free(commit) }
+            try GitError.check(git_branch_create(&ref, pointer, branch, commit, 0))
+        } else {
+            try GitError.check(git_branch_lookup(&ref, pointer, branch, GIT_BRANCH_LOCAL))
+        }
+        defer { git_reference_free(ref) }
+        try Self.requireAvailable(ref)
+        var options = git_worktree_add_options(), tree: OpaquePointer?
+        try GitError.check(git_worktree_add_options_init(&options, UInt32(GIT_WORKTREE_ADD_OPTIONS_VERSION)))
+        options.ref = ref
+        try GitError.check(git_worktree_add(&tree, pointer, url.lastPathComponent, url.path, &options))
+        git_worktree_free(tree)
+    }
+
+    static func requireAvailable(_ ref: OpaquePointer?) throws {
+        guard git_branch_is_checked_out(ref) == 0 else {
+            throw GitError(code: -1, message: "That branch is already open in another checkout.")
+        }
+    }
+
+    public func removeWorkspace(at url: URL) throws {
+        var tree: OpaquePointer?
+        try GitError.check(git_worktree_lookup(&tree, pointer, url.lastPathComponent))
+        defer { git_worktree_free(tree) }
+        guard let path = git_worktree_path(tree),
+              URL(filePath: String(cString: path)).resolvingSymlinksInPath().path == url.resolvingSymlinksInPath().path,
+              try Self.open(at: url).status().entries.isEmpty else {
+            throw GitError(code: -1, message: "Check the workspace path and commit or discard changes first.")
+        }
+        var options = git_worktree_prune_options()
+        try GitError.check(git_worktree_prune_options_init(&options, UInt32(GIT_WORKTREE_PRUNE_OPTIONS_VERSION)))
+        options.flags = GIT_WORKTREE_PRUNE_VALID.rawValue | GIT_WORKTREE_PRUNE_WORKING_TREE.rawValue
+        try GitError.check(git_worktree_prune(tree, &options))
+    }
+}
+
+#if os(iOS)
+extension GitRepository {
+    /// iPadOS moves the app container on update. libgit2 writes two absolute links.
+    /// Repair only the pair belonging to this app-managed workspace.
+    public static func reconnectWorkspace(at url: URL, project: URL) throws {
+        let admin = project.appending(path: ".git/worktrees").appending(path: url.lastPathComponent)
+        let forward = url.appending(path: ".git")
+        let reverse = admin.appending(path: "gitdir")
+        // libgit2 includes a trailing slash on the worktree administration directory.
+        var target = try String(contentsOf: forward, encoding: .utf8).trimmingCharacters(in: .newlines)
+        if target.hasSuffix("/") { target.removeLast() }
+        let source = try String(contentsOf: reverse, encoding: .utf8).trimmingCharacters(in: .newlines)
+        guard target != "gitdir: " + admin.path || source != forward.path else { return }
+        guard target.hasPrefix("gitdir: "), target.hasSuffix("/.git/worktrees/" + url.lastPathComponent),
+              source.hasSuffix("/Library/Application Support/Worktrees/" + url.lastPathComponent + "/.git"),
+              !FileManager.default.fileExists(atPath: source) || source == forward.path else {
+            throw GitError(code: -1, message: "The checkout no longer belongs to this project.")
+        }
+        try ("gitdir: " + admin.path + "\n").write(to: forward, atomically: true, encoding: .utf8)
+        try (forward.path + "\n").write(to: reverse, atomically: true, encoding: .utf8)
+    }
+}
+#endif

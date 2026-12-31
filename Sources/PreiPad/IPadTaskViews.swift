@@ -164,7 +164,7 @@ struct IPadTaskView: View {
             let tasksFileURL: URL? = {
                 guard let task = model.configuredTask(for: run.id),
                       task.source == .workspace,
-                      let root = model.workspace?.root else { return nil }
+                      let root = model.projectRoot else { return nil }
                 let url = TasksFile.workspaceURL(mainFolder: root)
                 return FileManager.default.fileExists(atPath: url.path) ? url : nil
             }()
@@ -187,7 +187,10 @@ struct IPadTaskView: View {
                 onStop: { model.stopTask(run.id) },
                 onRerun: { model.rerunTask(run.id) },
                 onShowProblems: { model.showProblems() },
-                onEditTasks: tasksFileURL.map { url in { model.openFromView(model.entry(for: url, isDirectory: false), inPopup: inPopup) } }
+                onEditTasks: tasksFileURL.map { _ in {
+                    guard let entry = model.workspaceTasksEntry() else { return }
+                    model.openFromView(entry, inPopup: inPopup)
+                } }
             )
         }
     }

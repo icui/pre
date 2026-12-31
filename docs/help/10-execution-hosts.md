@@ -1,6 +1,6 @@
 # Execution hosts
 
-An execution host is a Mac or Linux computer you reach over SSH where Pre can run work. You edit on this device, and work on the host runs in a [worktree of your branch](#a-worktree-for-each-branch) there. Outside those worktrees, Pre never edits or browses the host's files; it only reads [a file you open](05-git.md#files-on-a-host) from a link. **Settings → Hosts** is where you add, connect, disconnect and remove hosts. Each workspace picks where its tasks, terminals and new chats run with the [location button](04-terminal-and-tasks.md#choose-where-work-runs) in its title bar. Hosts belong to this Mac, so they work with no folder open.
+An execution host is a Mac or Linux computer you reach over SSH where Pre can run work. You edit on this device, and work on the host runs in a [workspace checkout](#workspace-checkouts) there. Outside those worktrees, Pre never edits or browses the host's files; it only reads [a file you open](05-git.md#files-on-a-host) from a link. **Settings → Hosts** is where you add, connect, disconnect and remove hosts. Each workspace picks where its tasks, terminals and new chats run with the [location button](04-terminal-and-tasks.md#choose-where-work-runs) in its title bar. Hosts belong to this Mac, so they work with no folder open.
 
 ## Add a host
 
@@ -44,15 +44,15 @@ Jump hosts (`ProxyJump`) are checked by your own SSH configuration, which may ad
 
 Losing a connection never affects editing.
 
-## A worktree for each branch
+## Workspace checkouts
 
-Each branch you use on a host gets one worktree there: a separate folder with that branch checked out. Tasks, terminals and chats on the branch share it. You choose only the host; Pre uses the branch checked out here. Switch branches and new work goes to that branch's worktree, while work you already started stays in its own.
+Each [workspace](05-git.md#workspaces) uses a separate folder on the host. Its tasks, terminals and chats share that checkout. Switching workspaces leaves work running. If you change the branch within a workspace, Pre reuses its host folder when it next prepares work there. Finish running work and commit or discard host edits before changing branches. If its host folder was deleted, or another workspace or device now uses it for a different branch, the next run gets a new one.
 
 Only commits move between this device and the host. Pre sends new commits before each run and never copies files as you save.
 
 - **Uncommitted edits stay where they are**, here and on the host.
 - **Commits made on the host** come back to your branch. They aren't signed, even if you sign commits here. See [Changes on a host](05-git.md#changes-on-a-host).
-- **Build caches stay** in each worktree, so the first build of a branch takes longer than later ones.
+- **Build caches stay** in each worktree, so the first build in a workspace takes longer than later ones.
 
 Work on a host needs a Git repository with at least one commit and a branch checked out.
 
@@ -60,7 +60,7 @@ Work on a host needs a Git repository with at least one commit and a branch chec
 
 The first time a project uses a host, Pre shows how many commits it will send and the **project folder** for its worktrees there. For a project named `app` that's `~/worktrees/app`, where `~` is your home folder on the host, and the branch `main` goes in `~/worktrees/app/main`. You can enter another folder, but not one inside a Git repository. After that, new commits go to this host without asking.
 
-Each device asks once. If another device already sent a project with the same first commit, Pre suggests its folder, so both devices share one worktree for each branch, even if your local folders have different names. For a fork you want to keep apart, choose **Use a Separate Folder**.
+Each device asks once. If another device already sent a project with the same first commit, Pre suggests its folder, so both devices can use the same host checkout for a branch, even if your local folders have different names. For a fork you want to keep apart, choose **Use a Separate Folder**.
 
 ### Where worktrees go
 

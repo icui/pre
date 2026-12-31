@@ -18,7 +18,7 @@ extension FileBuffer {
 /// and Problems (PLAN step 14).
 extension WorkspaceWindowModel {
     var workspaceTasksURL: URL? {
-        mainFolder.map { TasksFile.workspaceURL(mainFolder: $0) }
+        projectRoot.map { TasksFile.workspaceURL(mainFolder: $0) }
     }
 
     var hasWorkspaceTasks: Bool {
@@ -1038,7 +1038,7 @@ extension WorkspaceWindowModel {
         let targetURL: URL
         let createPreFolder: URL?
         if scope == .workspace {
-            guard let mainFolder, let url = workspaceTasksURL else {
+            guard let mainFolder = projectRoot, let url = workspaceTasksURL else {
                 tasksEditorState.statusError = "Open a folder to save workspace tasks."
                 return false
             }
@@ -1072,7 +1072,7 @@ extension WorkspaceWindowModel {
 
     /// Creates the commented example `.pre/tasks.json` and loads it into the GUI Tasks Editor.
     func createExampleTasksInEditor() {
-        guard let mainFolder, let url = workspaceTasksURL else {
+        guard let mainFolder = projectRoot, let url = workspaceTasksURL else {
             NSSound.beep()
             return
         }
@@ -1104,7 +1104,7 @@ extension WorkspaceWindowModel {
     /// Tasks › Edit Workspace Tasks…: creates `.pre/tasks.json` from the example template if needed
     /// and opens it directly in this window's code editor.
     func editWorkspaceTasks() {
-        guard let mainFolder, let url = workspaceTasksURL else {
+        guard let mainFolder = projectRoot, let url = workspaceTasksURL else {
             NSSound.beep()
             return
         }
@@ -1140,7 +1140,7 @@ extension WorkspaceWindowModel {
     /// Tasks › Create Example Tasks File…: writes the commented example `.pre/tasks.json` (asking
     /// before overwriting an existing file) and opens it in this window.
     func createExampleTasks() {
-        guard let mainFolder, let url = workspaceTasksURL else {
+        guard let mainFolder = projectRoot, let url = workspaceTasksURL else {
             NSSound.beep()
             return
         }

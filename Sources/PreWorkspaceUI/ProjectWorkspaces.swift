@@ -1,0 +1,289 @@
+import Combine
+import EditorCore
+import SwiftUI
+
+@MainActor public protocol CheckoutModel: ObservableObject where ObjectWillChangePublisher == ObservableObjectPublisher {
+    var workspaces: ProjectWorkspaces<Self>? { get set }
+    var checkoutRoot: URL? { get }
+    var git: GitWorkspace? { get }
+    var checkoutBusy: Bool { get }
+    var checkoutHasEdits: Bool { get }
+    var checkoutEntries: [SmartEntry] { get }
+    func bindWorkspace(_ id: UUID)
+    func openCheckoutEntry(_ entry: SmartEntry)
+    func loadCheckout(_ url: URL, id: UUID) throws -> Self
+    func addCheckout(_ url: URL, branch: String, start: String?) async throws
+    func removeCheckout(_ url: URL) async throws
+    func offerHostRemoval(_ id: UUID, removed: URL) async
+    func refreshCheckout()
+    func closeCheckout()
+}
+
+/// One live model per checkout. The scene owns the group, even when its visible view is replaced.
+@MainActor public final class ProjectWorkspaces<Model: CheckoutModel>: ObservableObject {
+    struct Item: Codable, Identifiable {
+        let id: UUID
+        var name: String
+    }
+    struct Catalog: Codable {
+        var items: [Item]
+        var selected: UUID
+    }
+    public let main: Model
+    @Published public private(set) var active: Model
+    @Published private var catalog: Catalog
+    @Published var error: String?
+    @Published var working = false
+    private var models: [UUID: Model] = [:]
+    private var observations: [UUID: AnyCancellable] = [:]
+    private var key: String?
+    private var previous: UUID?
+    public var all: [Model] { models.isEmpty ? [main] : Array(models.values) }
+    var items: [Item] { catalog.items }
+    var selected: UUID { catalog.selected }
+    var current: Item { items.first { $0.id == selected } ?? items[0] }
+
+    public init(_ main: Model) {
+        self.main = main
+        active = main
+        let first = Item(id: UUID(), name: "Main")
+        catalog = Catalog(items: [first], selected: first.id)
+        main.workspaces = self
+    }
+
+    private func path(_ id: UUID) -> URL {
+        #if os(iOS)
+        let base = URL.applicationSupportDirectory.appending(path: "Worktrees")
+        #else
+        let base = GitWorktree.defaultWorktreesDirectory(for: main.checkoutRoot!)
+        #endif
+        return base.appending(path: id.uuidString, directoryHint: .isDirectory)
+    }
+
+    public func restore(key: String) {
+        guard self.key == nil, main.checkoutRoot != nil else { return }
+        let storage = "projectWorkspaces." + key
+        self.key = storage
+        if let data = UserDefaults.standard.data(forKey: storage),
+           let saved = try? JSONDecoder().decode(Catalog.self, from: data), !saved.items.isEmpty {
+            catalog = saved
+        }
+        let first = items[0].id
+        attach(main, first)
+        for item in items.dropFirst() {
+            do {
+                let url = path(item.id)
+                guard FileManager.default.fileExists(atPath: url.appending(path: ".git").path) else {
+                    throw GitServiceError.refused("Missing checkout at \(url.path)")
+                }
+                attach(try main.loadCheckout(url, id: item.id), item.id)
+            } catch { self.error = error.localizedDescription }
+        }
+        activate(models[selected] == nil ? first : selected)
+    }
+
+    private func attach(_ model: Model, _ id: UUID) {
+        model.workspaces = self
+        model.bindWorkspace(id)
+        models[id] = model
+        observations[id] = model.objectWillChange.sink { [weak self] _ in
+            self?.objectWillChange.send()
+        }
+    }
+
+    private func save() {
+        if let key, let data = try? JSONEncoder().encode(catalog) {
+            UserDefaults.standard.set(data, forKey: key)
+        }
+    }
+
+    func activate(_ id: UUID) {
+        guard let model = models[id] else { error = "This workspace’s checkout is unavailable."; return }
+        if active !== model { previous = catalog.selected }
+        catalog.selected = id
+        active = model
+        save()
+    }
+
+    public func show(_ model: Model) {
+        if let id = models.first(where: { $0.value === model })?.key { activate(id) }
+    }
+
+    public func activate(branch: String) -> Bool {
+        guard let pair = models.first(where: { $0.value.git?.checkedOutBranch == branch }) else { return false }
+        activate(pair.key)
+        return true
+    }
+
+    public func canChangeBranch(_ model: Model) -> Bool {
+        if model.checkoutHasEdits {
+            error = "Save or discard unsaved files before switching branches."
+            return false
+        }
+        if model.checkoutBusy || working {
+            error = "Finish running work before switching branches, or open another workspace."
+            return false
+        }
+        return true
+    }
+
+    func branch(_ id: UUID) -> String? { models[id]?.git?.checkedOutBranch }
+    var hasPrevious: Bool { previous.flatMap { models[$0] } != nil }
+    func back() { if let previous { activate(previous) } }
+
+    func rename(_ name: String) {
+        guard let i = items.firstIndex(where: { $0.id == selected }), !name.isEmpty else { return }
+        catalog.items[i].name = name
+        save()
+    }
+
+    func create(branch: String, name: String) async {
+        guard !working, let git = active.git else { return }
+        guard !branch.isEmpty else { error = "Enter a branch name."; return }
+        guard git.root.resolvingSymlinksInPath().path == active.checkoutRoot?.resolvingSymlinksInPath().path else {
+            error = "Open the root of the Git repository to create workspaces."
+            return
+        }
+        if activate(branch: branch) { return }
+        working = true
+        defer { working = false }
+        let item = Item(id: UUID(), name: name.isEmpty ? branch : name)
+        let url = path(item.id)
+        do {
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try await main.addCheckout(url, branch: branch, start: git.branches.contains(branch) ? nil : git.status.oid)
+            catalog.items.append(item)
+            save()
+            attach(try main.loadCheckout(url, id: item.id), item.id)
+            activate(item.id)
+            all.forEach { $0.refreshCheckout() }
+        } catch { self.error = error.localizedDescription }
+    }
+
+    func deleteCurrent() async {
+        let id = selected
+        guard !working, active !== main, let model = models[id] else { return }
+        guard !model.checkoutBusy, !model.checkoutHasEdits else {
+            error = "Finish running work and save your edits before deleting this workspace."
+            return
+        }
+        working = true
+        defer { working = false }
+        let url = path(id)
+        do {
+            try await main.removeCheckout(url)
+            model.closeCheckout()
+            observations[id] = nil
+            models[id] = nil
+            catalog.items.removeAll { $0.id == id }
+            activate(items[0].id)
+            all.forEach { $0.refreshCheckout() }
+            await main.offerHostRemoval(id, removed: url)
+        } catch { self.error = error.localizedDescription }
+    }
+
+    private func otherEntries(for model: Model) -> [(UUID, SmartEntry)] {
+        var seen = Set<String>()
+        return items.flatMap { item -> [(UUID, SmartEntry)] in
+            guard let other = models[item.id], other !== model else { return [] }
+            return other.checkoutEntries.compactMap { entry in
+                guard [.file, .folder, .chat, .terminal, .build].contains(entry.kind),
+                      entry.id != SmartEntry.terminalLauncherID, entry.id != SmartEntry.chatLauncherID else { return nil }
+                guard seen.insert("workspace/\(item.id)/\(entry.id)").inserted else { return nil }
+                return (item.id, entry)
+            }
+        }
+    }
+
+    public func sharedEntries(for model: Model) -> [SmartEntry] {
+        guard models.count > 1 else { return [] }
+        return otherEntries(for: model).map { id, entry in
+            let name = items.first { $0.id == id }?.name ?? ""
+            var row = SmartEntry(id: "workspace/\(id)/\(entry.id)", kind: entry.kind,
+                                 title: entry.title + " · " + name, detail: entry.detail, badge: entry.badge)
+            row.isUnread = entry.isUnread
+            row.chatProvider = entry.chatProvider
+            return row
+        }
+    }
+
+    @discardableResult public func route(_ id: String) -> Bool {
+        route(id) { $0.openCheckoutEntry($1) }
+    }
+
+    /// Resolve a shared row before placement. Even a stale row must never enter a local layout.
+    public func route(_ id: String, perform: (Model, SmartEntry) -> Void) -> Bool {
+        guard id.hasPrefix("workspace/") else { return false }
+        if let (owner, entry) = otherEntries(for: active).first(where: { "workspace/\($0.0)/\($0.1.id)" == id }) {
+            activate(owner)
+            perform(active, entry)
+        }
+        return true
+    }
+}
+
+private final class WorkspaceForm: ObservableObject {
+    @Published var branch = ""
+    @Published var name = ""
+    @Published var creating = false
+    @Published var renaming = false
+    @Published var deleting = false
+}
+
+public struct WorkspacePicker<Model: CheckoutModel>: View {
+    @ObservedObject var group: ProjectWorkspaces<Model>
+    @StateObject private var form = WorkspaceForm()
+    public init(_ group: ProjectWorkspaces<Model>) { self.group = group }
+
+    public var body: some View {
+        Menu {
+            ForEach(group.items) { item in
+                Button { group.activate(item.id) } label: {
+                    let branch = group.branch(item.id)
+                    let title = item.name + (branch == nil || branch == item.name ? "" : "  ·  " + (branch ?? ""))
+                    if group.selected == item.id { Label(title, systemImage: "checkmark") }
+                    else { Text(title) }
+                }
+            }
+            if group.hasPrevious { Button("Previous Workspace") { group.back() } }
+            Divider()
+            Button("New Workspace…") {
+                form.branch = ""
+                form.name = ""
+                form.creating = true
+            }
+            Button("Rename Workspace…") {
+                form.name = group.current.name
+                form.renaming = true
+            }
+            if group.active !== group.main {
+                Button("Delete Workspace…", role: .destructive) { form.deleting = true }
+            }
+        } label: {
+            Label(group.current.name, systemImage: "rectangle.3.group")
+                .lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .disabled(group.working)
+        .alert("New Workspace", isPresented: $form.creating) {
+            TextField("Branch", text: $form.branch)
+            TextField("Workspace name (optional)", text: $form.name)
+            Button("Cancel", role: .cancel) {}
+            Button("Open") {
+                Task { await group.create(branch: form.branch.trimmingCharacters(in: .whitespacesAndNewlines),
+                                          name: form.name.trimmingCharacters(in: .whitespacesAndNewlines)) }
+            }
+        } message: { Text("Enter an existing branch or a new branch to create from the current commit.") }
+        .alert("Rename Workspace", isPresented: $form.renaming) {
+            TextField("Name", text: $form.name)
+            Button("Cancel", role: .cancel) {}
+            Button("Rename") { group.rename(form.name.trimmingCharacters(in: .whitespacesAndNewlines)) }
+        }
+        .alert("Delete “\(group.current.name)”?", isPresented: $form.deleting) {
+            Button("Cancel", role: .cancel) {}
+            Button("Delete", role: .destructive) { Task { await group.deleteCurrent() } }
+        } message: { Text("Removes this checkout, including ignored files and local workspace history. The branch is kept.") }
+        .alert("Workspaces", isPresented: Binding(get: { group.error != nil }, set: { if !$0 { group.error = nil } })) {
+            Button("OK") { group.error = nil }
+        } message: { Text(group.error ?? "") }
+    }
+}

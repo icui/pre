@@ -246,11 +246,11 @@ final class ProjectStore {
         try await mapped { try await body(try branches(workspace)) }
     }
 
-    func ensureBranch(_ branch: String, at commit: CommitID, isBusy: @Sendable (String) async -> Bool,
+    func ensureBranch(_ branch: String, at commit: CommitID, checkout: WorkspaceCheckout? = nil, isBusy: @Sendable (String) async -> Bool,
                       in workspace: Identity<Workspace>) async throws -> EnsuredBranchWorktree {
         try RuntimeDirectory.ensurePrivate(base: home, components: Self.components(workspace) + ["branches"], uid: uid, verifyBase: true)
         return try await inBranches(of: workspace) {
-            try await $0.ensure(branch, at: commit, isBusy: isBusy) { try await self.branchFolder(workspace) }
+            try await $0.ensure(branch, at: commit, workspace: checkout, isBusy: isBusy) { try await self.branchFolder(workspace) }
         }
     }
 

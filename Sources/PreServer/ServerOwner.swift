@@ -428,10 +428,11 @@ public final class ServerOwner {
         case .setProjectFolder(let folder, let initialCommit):
             try await store.setFolder(folder, initialCommit: initialCommit, of: workspace)
             return .worktreePlaces(try store.places())
-        case .ensureBranchWorktree(let branch, let commit):
-            let id = try await branchID(branch, in: workspace)
+        case .ensureBranchWorktree(let branch, let commit, let checkout):
+            // The one on the branch, or the workspace's own, which moves there.
+            let id = try await branchID(branch, in: workspace) ?? checkout?.id.value.uuidString.lowercased()
             return try await worktreeInTurn(workspace, changing: id, refusesEditing: false) {
-                .ensuredBranchWorktree(try await self.store.ensureBranch(branch, at: commit, isBusy: { @MainActor id in
+                .ensuredBranchWorktree(try await self.store.ensureBranch(branch, at: commit, checkout: checkout, isBusy: { @MainActor id in
                     self.isTaskRunning(in: id) || UUID(uuidString: id).map { self.chats.isEditing(Identity($0)) } ?? false
                 }, in: workspace))
             }

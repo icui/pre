@@ -214,7 +214,7 @@ extension IPadModel: RemoteChatCoordinator {
             snapshot.update(chat.id) { $0.releasePlace() }
         }
         savedChats = ChatArchive.sync(snapshot, saved: savedChats, main: root, keepOutOfGit: true)
-        guard includeDrafts, let selectedProject else { return }
+        guard includeDrafts, let selectedProject = workspace?.id else { return }
         let url = chatDraftsURL(selectedProject)
         do {
             var drafts = SavedDrafts(text: [:], unsaved: [])
@@ -256,7 +256,7 @@ extension IPadModel: RemoteChatCoordinator {
         guard let root = workspace?.root else { return }
         let saved = ChatArchive.load(main: root)
         chats.restore(saved)
-        if let selectedProject, let data = try? Data(contentsOf: chatDraftsURL(selectedProject)),
+        if let selectedProject = workspace?.id, let data = try? Data(contentsOf: chatDraftsURL(selectedProject)),
            let drafts = try? JSONDecoder().decode(SavedDrafts.self, from: data) {
             chats.restore(drafts.unsaved.compactMap(ChatArchive.decode))
             chatText = drafts.text
@@ -443,7 +443,7 @@ extension IPadModel: RemoteChatCoordinator {
             var connection: HostConnection?
             defer { connection?.close() }
             do {
-                let ready = try await hostBranches.prepare(chats.session(id)?.place?.branch, on: host, for: .chat(session.title), hostBranchContext(), isWanted: wanted)
+                let ready = try await hostBranches.prepare(chats.session(id)?.place?.isFixed == true ? chats.session(id)?.place?.branch : nil, on: host, for: .chat(session.title), hostBranchContext(), isWanted: wanted)
                 connection = ready.connection
                 let account = try await trustedAccount(for: provider, on: host, over: ready.connection)
                 guard wanted() else { return }
@@ -453,6 +453,9 @@ extension IPadModel: RemoteChatCoordinator {
                 }
                 chats.update(id) {
                     $0.prepareForTurn(under: account)
+                    if let old = $0.place?.branch, old != ready.branch {
+                        $0.messages.append(ChatMessage(role: .notice, text: "Workspace switched from “\(old)” to “\(ready.branch)”."))
+                    }
                     $0.place?.folder = ready.path
                     $0.place?.branch = ready.branch
                     if let notice = ready.notice { $0.messages.append(ChatMessage(role: .notice, text: notice)) }

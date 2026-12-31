@@ -20,7 +20,7 @@ With the on-device model on, a finished command or a closed shell gets a short t
 
 ### Terminals on a host
 
-The location button in the title bar sets where this workspace’s work runs: **This Mac** or a host. With a host chosen, the sidebar’s **Terminal** entry shows its name and opens in the [worktree of your branch](10-execution-hosts.md#a-worktree-for-each-branch) there, with your new commits sent first. Its pane or popup opens right away and shows what the host is doing until the shell is ready; close the pane or dismiss the popup to cancel the launch. If the host can’t be reached, the pane says why and offers **Retry** (on the Mac, also **Open on This Mac** and **Options…**). If something has to be decided first, [Pre asks](10-execution-hosts.md#choices-before-a-run). Right-click **Terminal** to switch under **Run On** or choose **New Terminal with Options…**.
+The location button in the title bar sets where this workspace’s work runs: **This Mac** or a host. With a host chosen, the sidebar’s **Terminal** entry shows its name and opens in the [workspace checkout](10-execution-hosts.md#workspace-checkouts) there, with your new commits sent first. Its pane or popup opens right away and shows what the host is doing until the shell is ready; close the pane or dismiss the popup to cancel the launch. If the host can’t be reached, the pane says why and offers **Retry** (on the Mac, also **Open on This Mac** and **Options…**). If something has to be decided first, [Pre asks](10-execution-hosts.md#choices-before-a-run). Right-click **Terminal** to switch under **Run On** or choose **New Terminal with Options…**.
 
 Choose **Workspace → New Terminal with Options…** (on iPad, **Workspace (⋯) → New Terminal…**) to override the destination for one shell and pick:
 
@@ -35,7 +35,7 @@ The first time a project uses a host, Pre asks before sending anything there.
 
 The header of a host terminal notes the host's name and branch after the title (**Host folder** instead of a branch when the shell isn't in a worktree, and the current remote path once you `cd` out of its starting folder). On the Mac, hover over the title for the shell's current folder and running command, or right-click the header or inside the terminal for **Copy Remote Path**. If the connection drops, a bar above the terminal says why and offers **Retry**; it goes away once you're reconnected. Files you save here aren't sent. New commits go to the host before the next task, chat message or terminal there.
 
-- **The shell belongs to the host.** Closing the window, quitting Pre, sleep and a lost connection only detach. Pre reconnects and continues after the last output you saw. Nothing typed while disconnected is sent later. If the connection drops while you type, Pre says your last input may not have arrived and doesn't repeat it.
+- **The shell belongs to the host.** Closing the window, quitting Pre, sleep and a lost connection only detach. Pre reconnects and continues after the last output you saw. On iPad, leaving and returning to the app detaches and reconnects terminals across all workspaces in the window. Nothing typed while disconnected is sent later. If the connection drops while you type, Pre says your last input may not have arrived and doesn't repeat it.
 - **Long output.** The host keeps the last 2 MB for reattaching. A bar above the terminal says so when earlier output is missing.
 - **Ending it.** Type `exit`, or close the terminal with **×**, `⌘W` or **Close** on its sidebar row. To keep it running, minimize it (**−**) instead. Pre asks first if a command is still running, also for a terminal you haven’t opened since launch. If the host can't be reached, you can keep the terminal listed or remove it from Pre.
 - **Its files stay.** Edits made on a host stay there until you [commit them](05-git.md#commit-on-a-host), and the commit then comes to your branch.
@@ -105,9 +105,9 @@ When a task won’t run on **This Mac**, its run buttons name the host, such as 
 The location button in the title bar names where this workspace's tasks, terminals and new chats run. Click it and choose under **Run On**:
 
 - **This Mac** runs in your folder and works without Git.
-- **A host** runs in the [worktree of your branch](10-execution-hosts.md#a-worktree-for-each-branch) there. Tasks, terminals and chats on the branch share it. See [Chat on a host](08-chats.md#chat-on-a-host).
+- **A host** runs in the [workspace checkout](10-execution-hosts.md#workspace-checkouts) there. Tasks, terminals and chats on the branch share it. See [Chat on a host](08-chats.md#chat-on-a-host).
 
-You choose only the place. The branch is always the one checked out here, so switching branches also switches where new work on a host goes.
+Choose where work runs. Switching workspaces changes the checkout for new work. Switching branches within a workspace keeps its folder.
 
 To review, commit, bring here or reset work on the host, open [**Changes**](05-git.md#changes-on-a-host).
 
@@ -127,7 +127,7 @@ To change it for one run, choose **Run Task with Options…**. Pick the task and
 
 ### Remote builds on a host
 
-When you run a task on a remote host (macOS or Linux), it uses the [worktree of your branch](10-execution-hosts.md#a-worktree-for-each-branch) there.
+When you run a task on a remote host (macOS or Linux), it uses the [workspace checkout](10-execution-hosts.md#workspace-checkouts) there.
 
 - **Trust review**: Pre shows the host and command before the first run, and asks again if the task definition changes or you pick a different host.
 - **Commits first**: Pre sends your new commits, then starts the task. The task’s pane or popup opens right away and shows the progress; **Stop** cancels the start. If the task can’t start, its output says why. Ignored files stay, so build caches keep working.
@@ -164,7 +164,7 @@ Tasks run on the project’s host, never on the iPad itself. With no host chosen
 
 A task's pane shows its status, command, host and folder. Its header has **Stop** while it runs and **Rerun** after. **Rerun** uses the host the task last ran on, even if you have since chosen another. If that host was removed, choose another and start the task from **⋯ → Tasks**. The button stays dimmed while the new run is being sent. To remove a detected task’s run, touch and hold its sidebar row and choose **Close Build**; Pre asks first if it is still running. Tap a line with a `path:line` location, or a problem below the output, to open the file at that line. Remote compiler paths map back to your local project, and diagnostics for files edited after the build started are flagged as **Changed since run** and confirm before jumping. **Problems** lists every reported error and warning by file. The same 2 MB output and 1,000-problem limits apply.
 
-When a host is chosen, tasks run in the [worktree of your branch](10-execution-hosts.md#a-worktree-for-each-branch) there, with your new commits sent first. If you have uncommitted edits, [Pre asks](10-execution-hosts.md#choices-before-a-run) whether to commit them. Generated files stay on the host. Without a host (or while offline), local editing and Git remain available.
+When a host is chosen, tasks run in the [workspace checkout](10-execution-hosts.md#workspace-checkouts) there, with your new commits sent first. If you have uncommitted edits, [Pre asks](10-execution-hosts.md#choices-before-a-run) whether to commit them. Generated files stay on the host. Without a host (or while offline), local editing and Git remain available.
 
 ## Review changes on Mac
 

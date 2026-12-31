@@ -205,7 +205,7 @@ extension HostBranchSync {
         let there = try await connected(root, host, "Checking “\(source)”…") { connection in
             let ours = try await tip(target, root)
             try await send(ours, root, over: connection)
-            let ensured = try await connection.ensureBranchWorktree(target, at: ours)
+            let ensured = try await ensureWorkspace(target, at: ours, root: root, host: host, over: connection)
             let there = try await list(root, host, over: connection).first { $0.branch == source }
             try requireSettled(ensured.status, host)
             guard ensured.status.isClean else { throw refused("“\(target)” has uncommitted changes on \(host.name). Commit them in Changes first, then merge again.") }
@@ -340,7 +340,7 @@ extension HostBranchSync {
     private func level(_ branch: String, _ context: HostBranchContext, _ host: ExecutionHostProfile, over connection: HostConnection) async throws -> BranchWorktreeStatus {
         let root = context.root, ours = try await tip(branch, root)
         try await send(ours, root, over: connection)
-        let ensured = try await connection.ensureBranchWorktree(branch, at: ours)
+        let ensured = try await ensureWorkspace(branch, at: ours, root: context.root, host: host, over: connection)
         try await list(root, host, over: connection)
         try requireSettled(ensured.status, host)
         if ensured.relation == .localAhead { throw refused("Your latest commits on “\(branch)” can’t go to \(host.name) now. " + (ensured.hold.map { Self.explanation($0) } ?? "")) }
@@ -505,7 +505,7 @@ extension HostBranchSync {
                 guard try await list(context.root, host, over: connection).contains(where: { $0.branch == branch }) else { return }
                 let ours = try await tip(branch, context.root)
                 try await send(ours, context.root, over: connection)
-                _ = try await connection.ensureBranchWorktree(branch, at: ours)
+                _ = try await ensureWorkspace(branch, at: ours, root: context.root, host: host, over: connection)
                 try await list(context.root, host, over: connection)
                 try await compare(branch, context, host, over: connection)
             }
@@ -597,14 +597,26 @@ extension HostBranchSync {
         await offerDeletion(of: nil, in: removed, git: repository)
     }
 
-    /// `branch` is nil for all of them.
-    private func offerDeletion(of branch: String?, in root: URL, git repository: URL, besides done: UUID? = nil) async {
+    /// A managed workspace can share a host project with siblings. Only offer its own checkout.
+    public func offerWorkspaceDeletion(_ id: UUID, removed: URL, repository: URL) async {
+        await offerDeletion(of: nil, in: removed, git: repository, workspace: id)
+    }
+
+    private func offerDeletion(of branch: String?, in root: URL, git repository: URL, besides done: UUID? = nil,
+                               workspace: UUID? = nil) async {
         lastAnswer = .now
         guard let approved = try? approvedHosts(root: root).filter({ $0.id != done }), !approved.isEmpty else { return }
         let name = branch ?? root.lastPathComponent
         var stayed: [String] = []
         for host in approved {
-            func isListed(_ list: [BranchWorktreeStatus]) -> [BranchWorktreeStatus] { list.filter { branch == nil || $0.branch == branch } }
+            let binding = workspace.flatMap { try? boundCheckout($0, root: root, host: host) }
+            if workspace != nil && binding == nil { continue }
+            func isListed(_ list: [BranchWorktreeStatus]) -> [BranchWorktreeStatus] {
+                list.filter { status in
+                    if let binding { return status.worktree == binding.id && status.branch == binding.branch }
+                    return branch == nil || status.branch == branch
+                }
+            }
             let isUnknown = worktrees[Key(root: root, host: host.id)] == nil || !isListed(worktrees(root: root, host: host.id)).isEmpty
             do {
                 try await inTurn { [self] in

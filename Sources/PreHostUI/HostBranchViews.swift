@@ -215,7 +215,7 @@ struct HostBranchReviewSheet: View {
                 #endif
                 .accessibilityIdentifier("PreHostBranchProject")
                 text(review.project == nil ? "This copy gets worktrees of its own there, as a fork would."
-                    : "A project with the same first commit is already there, probably this one from another device. Both then share a worktree for each branch.")
+                    : "A project with the same first commit is already there, probably this one from another device. Both devices can then use the same host checkout for a branch.")
             }
             if !review.isFolderFixed {
                 heading("Project folder on \(review.host)")

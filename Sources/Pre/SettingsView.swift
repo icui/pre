@@ -111,7 +111,7 @@ private struct SettingsContent: View {
     }
 
     private var activeFileURL: URL {
-        if activeScope == .workspace, let mainFolder = window.mainFolder {
+        if activeScope == .workspace, let mainFolder = window.projectRoot {
             return SettingsFile.workspaceURL(mainFolder: mainFolder)
         }
         return settings.globalURL

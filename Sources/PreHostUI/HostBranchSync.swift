@@ -249,6 +249,43 @@ public final class HostBranchSync: ObservableObject {
     let hosts: HostsModel
     let git: HostGit
     private let projectsURL: URL
+    public var workspaceID: UUID?
+
+    private func bindingKey(_ workspace: UUID, _ host: UUID, _ project: Identity<Workspace>) -> String {
+        "workspaceCheckout.\(workspace).\(host).\(project.value)"
+    }
+
+    func boundCheckout(_ workspace: UUID, root: URL, host: ExecutionHostProfile) throws -> WorkspaceCheckout? {
+        let key = bindingKey(workspace, host.id, try project(root, host))
+        return try UserDefaults.standard.data(forKey: key).map { try JSONDecoder().decode(WorkspaceCheckout.self, from: $0) }
+    }
+
+    func ensureWorkspace(_ branch: String, at commit: CommitID, root: URL, host: ExecutionHostProfile,
+                         over connection: HostConnection) async throws -> EnsuredBranchWorktree {
+        guard let workspaceID, try await git.transfers.checkout(root).branch == branch else {
+            return try await connection.ensureBranchWorktree(branch, at: commit)
+        }
+        let key = bindingKey(workspaceID, host.id, try project(root, host))
+        let binding = try boundCheckout(workspaceID, root: root, host: host)
+        let result = try await connection.ensureBranchWorktree(branch, at: commit, checkout: binding)
+        if let id = result.status.worktree {
+            releaseCheckout(id, host: host.id, project: try project(root, host))
+            UserDefaults.standard.set(try JSONEncoder().encode(WorkspaceCheckout(id: id, branch: branch)), forKey: key)
+        }
+        return result
+    }
+
+    /// A worktree belongs to one workspace. Another that had it, and has left its branch since, gets its own on its next run
+    /// instead of moving this one away.
+    private func releaseCheckout(_ id: Identity<Worktree>, host: UUID, project: Identity<Workspace>) {
+        let defaults = UserDefaults.standard
+        for (key, value) in defaults.dictionaryRepresentation()
+        where key.hasPrefix("workspaceCheckout.") && key.hasSuffix(".\(host).\(project.value)") {
+            guard let data = value as? Data, let bound = try? JSONDecoder().decode(WorkspaceCheckout.self, from: data), bound.id == id else { continue }
+            defaults.removeObject(forKey: key)
+        }
+    }
+
     /// One at a time, as each may ask something.
     private var last: Task<Void, Never>?
     var lastAnswer = ContinuousClock.now - .seconds(1)
@@ -316,6 +353,11 @@ public final class HostBranchSync: ObservableObject {
 
     /// Its worktree was deleted.
     func forget(_ branch: String, _ root: URL, _ host: UUID) {
+        if let workspaceID, let profile = hosts.list.hosts.first(where: { $0.id == host }),
+           let binding = try? boundCheckout(workspaceID, root: root, host: profile), binding.branch == branch,
+           let project = try? project(root, profile) {
+            UserDefaults.standard.removeObject(forKey: bindingKey(workspaceID, host, project))
+        }
         let key = Key(root: root, host: host)
         worktrees[key]?.removeAll { $0.branch == branch }
         standings[key]?[branch] = nil
@@ -601,7 +643,7 @@ public final class HostBranchSync: ObservableObject {
             try await send(local, root, over: connection, wanted: wanted)
             let ensured: EnsuredBranchWorktree
             do {
-                ensured = try await connection.ensureBranchWorktree(branch, at: local)
+                ensured = try await ensureWorkspace(branch, at: local, root: root, host: host, over: connection)
             } catch HostConnectionError.failure(.folderUnavailable(let message)) {
                 connection.close()
                 // Its other worktrees may still work, so the approval stays when this is declined.

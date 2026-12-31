@@ -115,14 +115,7 @@ struct RootView: View {
             if phase == .active { model.refreshProjects() }
             // Back in the foreground: retry a host connection now instead of after its backoff.
             if phase == .active { hosts.noteWake() }
-            if phase == .active { model.resumeHostTerminals() }
-            // The auto-archive timer doesn't run in the background.
-            if phase == .active { model.noteChatActivity() }
-            // Another window can take focus while this scene remains visible on iPad.
-            if phase != .active { model.saveChats(includeDrafts: true) }
-            if phase == .background { model.suspendHostTerminals() }
-            // An animation may not finish while the scene is away.
-            if phase != .active { model.cards.settle() }
+            model.scenePhaseChanged(phase)
         }
     }
 }
@@ -139,6 +132,7 @@ private struct EntrySidebar: View {
     var body: some View {
         let list = model.sidebar
         List {
+            if model.git != nil, let group = model.workspaces { WorkspacePicker(group) }
             ForEach(list.visiblePersistent) { row($0) }
             if !list.recent.isEmpty {
                 Rectangle()
@@ -324,11 +318,11 @@ private struct SidebarEntryRow: View {
                     } else if let task = configuredTask {
                         Button(model.taskPlace?.title("Run") ?? "Run", systemImage: "play.fill") { model.runTask(task) }
                     }
-                    if let task = configuredTask, task.source == .workspace, let root = model.workspace?.root {
+                    if let task = configuredTask, task.source == .workspace, let root = model.projectRoot {
                         let tasksURL = TasksFile.workspaceURL(mainFolder: root)
                         if FileManager.default.fileExists(atPath: tasksURL.path) {
                             Button("Edit tasks.json", systemImage: "doc.text") {
-                                model.open(model.entry(for: tasksURL, isDirectory: false))
+                                model.editWorkspaceTasks()
                             }
                         }
                     }

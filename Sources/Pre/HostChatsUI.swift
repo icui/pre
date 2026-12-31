@@ -181,7 +181,7 @@ extension WorkspaceWindowModel: RemoteChatCoordinator {
             throw NotStarted(errorDescription: "The host is no longer in Settings › Hosts.")
         }
         let isWanted = { [weak self] in self?.chatControls[id] === waiting }
-        let ready = try await hostBranches.prepare(chats.session(id)?.place?.branch, on: host, for: .chat(title), hostBranchContext(), isWanted: isWanted)
+        let ready = try await hostBranches.prepare(chats.session(id)?.place?.isFixed == true ? chats.session(id)?.place?.branch : nil, on: host, for: .chat(title), hostBranchContext(), isWanted: isWanted)
         let connection = ready.connection
         do {
             if git == nil { refreshGit(immediate: true) }
@@ -192,6 +192,9 @@ extension WorkspaceWindowModel: RemoteChatCoordinator {
             guard isWanted() else { throw CancellationError() }
             chats.update(id) {
                 $0.prepareForTurn(under: account)
+                if let old = $0.place?.branch, old != ready.branch {
+                    $0.messages.append(ChatMessage(role: .notice, text: "Workspace switched from “\(old)” to “\(ready.branch)”."))
+                }
                 $0.place?.folder = ready.path
                 $0.place?.branch = ready.branch
                 if let notice = ready.notice { $0.messages.append(ChatMessage(role: .notice, text: notice)) }

@@ -168,7 +168,7 @@ Each pane's header has **‹ ›** once the pane has history to go back or forwa
 
 To show, hide or reorder the empty pane's tiles and set how many columns they use, tap its **⋯** (or touch and hold the pane) and pick **Customize Empty Pane…**. Drag a row by its handle to move it. The choices are the same as on the Mac except Worktrees and Home, and are saved on this iPad. **Plan** opens the plan in a pane, and **History** opens **History** (past chats and closed terminals). To add a folder as a tile, touch and hold it in the sidebar, an explorer or its pane header and choose **Pin to Empty Pane**. Pinned folders are saved with the project, so the Mac shows them too. Touch and hold the tile to unpin it.
 
-The iPad remembers each project's panes and recent entries for itself, separately from the Mac and outside the project folder, and restores them when you reopen the project. Unsaved edits stay in their window when you switch files or windows. If you close a window with unsaved file edits, choose **Cancel** to go back and save or **Discard Changes** to close it. Press **⌘S** to save the focused file.
+The iPad remembers each project's panes and recent entries for itself, separately from the Mac and outside the project folder, and restores them when you reopen the project. Unsaved edits stay in their window when you switch files or windows. If you close a window with unsaved file edits, choose **Cancel** to go back and save or **Discard Changes** to close it and discard unsaved file edits in every workspace in that window. Press **⌘S** to save the focused file.
 
 Pre won't overwrite something it didn't read:
 

@@ -50,8 +50,7 @@ final class IPadModel: ObservableObject {
     var library: ProjectLibrary { projects.library }
     var openWindow: OpenWindowAction?
     var resetWindow: (() -> Void)?
-    /// Set by `UISceneClosureConfirmation`'s Discard Changes action so `handleSceneDisconnect`
-    /// doesn't stash edits the person explicitly chose to discard.
+    /// Only the window's main model observes disconnect and owns its discard decision.
     var discardOnDisconnect = false
     private var warnedMissingFolder = false
     @Published private(set) var selectedProject: Identity<Workspace>?
@@ -79,7 +78,7 @@ final class IPadModel: ObservableObject {
             if oldValue.shownEntries != area.shownEntries { noteChatActivity() }
         }
     }
-    var branchLayouts = BranchPaneLayouts()
+    weak var workspaces: ProjectWorkspaces<IPadModel>?
     /// Files, folders and utilities opened in this project, most recent first: the sidebar's
     /// dynamic entries.
     @Published var recent = RecentFiles() { didSet { saveLayout() } }
@@ -359,7 +358,6 @@ final class IPadModel: ObservableObject {
     @Published var git: GitWorkspace? {
         didSet {
             reconcileMerge(previous: oldValue)
-            reconcileBranchPanes(for: git)
         }
     }
     @Published var gitRepositoryError: String?
@@ -440,13 +438,6 @@ final class IPadModel: ObservableObject {
                 }
                 if key == SettingKey<Int>.terminalHistoryLimit.rawValue {
                     window.updateTerminalHistory()
-                }
-                if key == SettingKey<Bool>.separatePanesPerBranch.rawValue,
-                   updated.bool(for: .separatePanesPerBranch) {
-                    let previous = window.branchLayouts
-                    window.branchLayouts.recordCurrent(window.area.layout, branch: window.git?.checkedOutBranch,
-                                                       operation: window.git?.operation, enabled: true)
-                    if window.branchLayouts != previous { window.saveLayout() }
                 }
             }
         } catch {
@@ -615,7 +606,8 @@ final class IPadModel: ObservableObject {
         isAddingHost = true
     }
 
-    var workspace: LocalWorkspace? { folder?.workspace }
+    private var linkedCheckout: LocalWorkspace?
+    var workspace: LocalWorkspace? { linkedCheckout ?? folder?.workspace }
 
     var projectTitle: String {
         selectedProject.flatMap { library.project($0)?.name } ?? workspace?.root.lastPathComponent ?? "Pre"
@@ -671,17 +663,31 @@ final class IPadModel: ObservableObject {
 
     var isConnected: Bool { projects.windows.contains(self) }
 
+    func scenePhaseChanged(_ phase: ScenePhase) {
+        for model in workspaces?.all ?? [self] {
+            if phase == .active {
+                model.resumeHostTerminals()
+                model.noteChatActivity()
+            } else {
+                // Another window can take focus without sending this one to the background.
+                model.saveChats(includeDrafts: true)
+                if phase == .background { model.suspendHostTerminals() }
+            }
+        }
+        if phase != .active { cards.settle() }
+    }
+
     @objc func handleSceneDisconnect(_ notification: Notification) {
         let scene = notification.object as? UIWindowScene
         let session = scene?.session
         let keepEdits = !discardOnDisconnect && session.map { UIApplication.shared.openSessions.contains($0) } == true
-        disconnect(stashEditsFor: keepEdits ? session?.persistentIdentifier : nil)
+        for model in workspaces?.all ?? [self] { model.disconnect(stashEditsFor: keepEdits ? session?.persistentIdentifier : nil) }
     }
 
     func disconnect(stashEditsFor sessionID: String? = nil) {
         guard isConnected else { return }
         NotificationCenter.default.removeObserver(self)
-        if let id = selectedProject {
+        if let id = workspace?.id {
             if let sessionID {
                 projects.stashEdits(buffers, for: id, sessionID: sessionID)
             } else {
@@ -725,6 +731,11 @@ final class IPadModel: ObservableObject {
             area.open(.home(pinned: true), provisional: false)
             return
         }
+        loadWorkspace(id)
+        workspaces?.restore(key: id.value.uuidString)
+    }
+
+    private func loadWorkspace(_ id: Identity<Workspace>) {
         let restoredEdits = projects.takeStashedEdits(for: id)
         if !restoredEdits.isEmpty {
             buffers = restoredEdits
@@ -966,6 +977,7 @@ final class IPadModel: ObservableObject {
     }
 
     func entry(id: SmartEntry.ID) -> SmartEntry? {
+        if id.hasPrefix("workspace/") { return workspaces?.sharedEntries(for: self).first { $0.id == id } }
         if id == SmartEntry.popupLauncher.id { return .popupLauncher }
         if id == SmartEntry.homeID { return workspace == nil ? .home(pinned: true) : nil }
         if id == mainEntry?.id { return mainEntry }
@@ -1055,6 +1067,7 @@ final class IPadModel: ObservableObject {
     /// or provisional slot and overflow to popups once every pane is permanent.
     func open(_ entry: SmartEntry, splitting edge: MainAreaLayout.Edge? = nil, fromSidebar: Bool = false,
               asPopup: Bool? = nil, unhide: Bool = true, provisional: Bool = true) {
+        if workspaces?.route(entry.id) == true { return }
         if entry.id == SmartEntry.terminalLauncherID {
             guard let host = runHost else { showTerminalOptions(); return }
             let openAsPopup = edge == nil && (asPopup ?? opensAsPopup(entry))
@@ -1169,6 +1182,7 @@ final class IPadModel: ObservableObject {
     }
 
     func showPopup(_ entry: SmartEntry, fromSidebar: Bool = false, sourceEntryID: SmartEntry.ID? = nil) {
+        if workspaces?.route(entry.id, perform: { owner, item in owner.showPopup(item) }) == true { return }
         if entry.id == SmartEntry.terminalLauncherID {
             guard let host = runHost else { showTerminalOptions(); return }
             newHostTerminal(on: host, asPopup: true, fromSidebar: fromSidebar,
@@ -1198,6 +1212,9 @@ final class IPadModel: ObservableObject {
     @discardableResult
     func drop(_ id: String, on pane: MainAreaLayout.PaneID?, zone: DropZone) -> Bool {
         defer { endDrag() }
+        if workspaces?.route(id, perform: { owner, entry in
+            _ = owner.drop(entry.id, on: owner.area.layout.focusedPane, zone: zone)
+        }) == true { return true }
         if id == SmartEntry.terminalLauncherID {
             guard let host = runHost else { showTerminalOptions(); return false }
             guard let root = workspace?.root else { return false }
@@ -1635,7 +1652,6 @@ final class IPadModel: ObservableObject {
         var hidden: [String]
         var unread: [String]
         var selectedTask: String?
-        var branchLayouts: BranchPaneLayouts?
     }
 
     /// Reads this device's layout for the project, keeping only entries that still exist.
@@ -1645,12 +1661,10 @@ final class IPadModel: ObservableObject {
         commandPalette.isOpen = false
         guard let workspace,
               let stored = Self.readLayout(layoutURL(id), root: FileNode.canonical(workspace.root).path) else {
-            branchLayouts = BranchPaneLayouts()
             area = MainAreaState()
             recent = RecentFiles()
             return
         }
-        branchLayouts = stored.branchLayouts ?? BranchPaneLayouts()
         selectedTaskLabel = stored.selectedTask
         var restored = RecentFiles()
         for id in stored.recent.reversed() {
@@ -1660,7 +1674,7 @@ final class IPadModel: ObservableObject {
             }
         }
         func keepPin(_ id: String) -> Bool {
-            MainAreaStore.exists(id) || branchLayouts.containsPane(id)
+            MainAreaStore.exists(id)
         }
         pins = SidebarPins(pinned: stored.pinned.filter(keepPin), unpinned: Set(stored.unpinned),
                            order: (stored.persistentOrder ?? []).filter(keepPin))
@@ -1678,62 +1692,6 @@ final class IPadModel: ObservableObject {
         self.area = area
         for entry in recent.entries where area.shownEntries.contains(entry.id) {
             if entry.kind == .file, let url = entry.url { load(url) }
-        }
-    }
-
-    private func reconcileBranchPanes(for git: GitWorkspace?) {
-        guard let git else { return }
-        reconcileBranchPanes(branch: git.checkedOutBranch, branches: git.branches, operation: git.operation)
-    }
-
-    /// Also called as soon as a new branch is known, before the slower full Git refresh. An empty
-    /// `branches` keeps every saved layout; the refresh prunes deleted branches.
-    func reconcileBranchPanes(branch: String?, branches: [String] = [], operation: GitOperation? = nil) {
-        let previous = branchLayouts
-        let nextLayout = branchLayouts.reconcile(
-            branch: branch,
-            branches: branches,
-            operation: operation,
-            enabled: settings.bool(for: .separatePanesPerBranch),
-            currentLayout: area.layout
-        )
-        guard let nextLayout else {
-            if branchLayouts != previous { saveLayout() }
-            return
-        }
-        applyBranchLayout(nextLayout)
-    }
-
-    private func applyBranchLayout(_ nextLayout: MainAreaLayout) {
-        guard let root = workspace?.root else { return }
-        let canonicalRoot = FileNode.canonical(root)
-        var updated = area
-        updated.replaceLayout(nextLayout)
-        updated.prune { id in
-            if id.hasPrefix("file:") || id.hasPrefix("folder:") {
-                guard MainAreaStore.exists(id) else { return false }
-                let path = String(id.drop { $0 != ":" }.dropFirst())
-                return path == canonicalRoot.path || path.hasPrefix(canonicalRoot.path + "/")
-            }
-            return id == mainEntry?.id || chats.session(id) != nil || terminals.session(id) != nil
-                || terminalHistory.contains { $0.id == id } || id == SmartEntry.historyID
-                || id == "persistent.changes" || id == SmartEntry.planID
-                || plan.stepEntry(id) != nil || entry(id: id) != nil
-        }
-        let protected = updated.shownEntries.union(pins.pinned).union(unreadEntries)
-        for id in updated.shownEntries {
-            guard !recent.entries.contains(where: { $0.id == id }),
-                  id != mainEntry?.id,
-                  let entry = Self.entry(fromStoredID: id, root: root), Self.isListedWhenOpened(entry) else { continue }
-            recent.record(entry, preserving: protected)
-            sidebarActivity.record(entry.id)
-        }
-        isRestoring = true
-        area = updated
-        isRestoring = false
-        saveLayout()
-        for entry in recent.entries where area.shownEntries.contains(entry.id) {
-            if entry.kind == .file, let url = entry.url { load(url, force: true) }
         }
     }
 
@@ -1780,14 +1738,11 @@ final class IPadModel: ObservableObject {
     }
 
     private func saveLayout() {
-        guard !isRestoring, let id = selectedProject, folder != nil else { return }
+        guard !isRestoring, let id = workspace?.id, folder != nil else { return }
         guard let root = workspace.map({ FileNode.canonical($0.root).path }) else { return }
-        branchLayouts.recordCurrent(area.layout, branch: git?.checkedOutBranch, operation: git?.operation,
-                                    enabled: settings.bool(for: .separatePanesPerBranch))
         let stored = StoredLayout(root: root, area: area, recent: recent.entries.map(\.id), pinned: pins.pinned,
                                   unpinned: pins.unpinned.sorted(), persistentOrder: pins.order.isEmpty ? nil : pins.order,
-                                  hidden: sidebarClose.hidden.sorted(), unread: unreadEntries, selectedTask: selectedTaskLabel,
-                                  branchLayouts: branchLayouts.isEmpty ? nil : branchLayouts)
+                                  hidden: sidebarClose.hidden.sorted(), unread: unreadEntries, selectedTask: selectedTaskLabel)
         let encoder = JSONEncoder()
         encoder.outputFormatting = .withoutEscapingSlashes
         do {
@@ -2030,8 +1985,8 @@ final class IPadModel: ObservableObject {
             editRanks[entry(for: url, isDirectory: false).id] = revision
             buffers[url]?.saved = DiskText(text: text, format: format, digest: digest)
             refreshGit()
-            // tasks.json or a build file may have changed the project's tasks.
-            reloadTasks()
+            // tasks.json, which its workspaces share, or a build file may have changed the project's tasks.
+            for model in workspaces?.all ?? [self] { model.reloadTasks() }
             reloadPlanAfterSave(url)
             return true
         case .failure(CoordinatedFileError.changedOnDisk):
@@ -2054,5 +2009,61 @@ final class IPadModel: ObservableObject {
         fileStates[url] = nil
         reads[url] = nil
     }
+}
+#endif
+
+#if os(iOS)
+extension IPadModel: CheckoutModel {
+    var checkoutRoot: URL? { workspace?.root }
+    var checkoutHasEdits: Bool { buffers.values.contains(where: \.isEdited) }
+    var checkoutBusy: Bool {
+        chats.sessions.contains { $0.isRunning } || !taskRuns.running.isEmpty ||
+        terminals.sessions.contains { $0.state == .busy } || switchingBranch != nil
+    }
+    var checkoutEntries: [SmartEntry] {
+        (recent.entries + chats.sidebarEntries + terminalSidebarEntries + taskRuns.runs.map(\.entry))
+            .filter { !sidebarClose.hidden.contains($0.id) }
+    }
+    func bindWorkspace(_ id: UUID) { hostBranches?.workspaceID = id }
+    func openCheckoutEntry(_ entry: SmartEntry) { open(entry, asPopup: false) }
+    func loadCheckout(_ url: URL, id: UUID) throws -> IPadModel {
+        #if canImport(PreGit)
+        if let root = checkoutRoot { try GitRepository.reconnectWorkspace(at: url, project: root) }
+        #endif
+        let child = IPadModel(projects: projects)
+        child.linkedCheckout = try LocalWorkspace(root: url, id: Identity(id))
+        child.folder = folder
+        child.selectedProject = selectedProject
+        child.settings = settings
+        child.hosts = hosts
+        child.workspaces = workspaces
+        projects.windows.add(child)
+        child.loadWorkspace(Identity(id))
+        return child
+    }
+    func addCheckout(_ url: URL, branch: String, start: String?) async throws {
+        #if canImport(PreGit)
+        guard let root = checkoutRoot else { throw GitServiceError.refused("Open a project first.") }
+        try await Task.detached {
+            try GitRepository.open(at: root).addWorkspace(at: url, branch: branch, start: start)
+        }.value
+        #else
+        throw GitServiceError.refused("Embedded Git is unavailable.")
+        #endif
+    }
+    func removeCheckout(_ url: URL) async throws {
+        #if canImport(PreGit)
+        guard let root = checkoutRoot else { throw GitServiceError.refused("Open a project first.") }
+        try await Task.detached { try GitRepository.open(at: root).removeWorkspace(at: url) }.value
+        #else
+        throw GitServiceError.refused("Embedded Git is unavailable.")
+        #endif
+    }
+    func offerHostRemoval(_ id: UUID, removed: URL) async {
+        guard let root = checkoutRoot else { return }
+        await hostBranches?.offerWorkspaceDeletion(id, removed: removed, repository: root)
+    }
+    func refreshCheckout() { refreshGit() }
+    func closeCheckout() { disconnect() }
 }
 #endif

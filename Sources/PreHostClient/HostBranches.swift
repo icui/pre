@@ -11,8 +11,8 @@ extension HostConnection {
 
     /// The worktree of `branch`, made or brought forward to `commit` where nothing is in the way. Send the commit first, and
     /// choose the project's folder.
-    public func ensureBranchWorktree(_ branch: String, at commit: CommitID) async throws -> EnsuredBranchWorktree {
-        guard case .ensuredBranchWorktree(let ensured) = try await performOnce(.ensureBranchWorktree(branch: branch, commit: commit)) else {
+    public func ensureBranchWorktree(_ branch: String, at commit: CommitID, checkout: WorkspaceCheckout? = nil) async throws -> EnsuredBranchWorktree {
+        guard case .ensuredBranchWorktree(let ensured) = try await performOnce(.ensureBranchWorktree(branch: branch, commit: commit, checkout: checkout)) else {
             throw HostConnectionError.unexpected("ensureBranchWorktree")
         }
         return ensured

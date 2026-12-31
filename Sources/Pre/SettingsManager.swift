@@ -90,7 +90,7 @@ final class SettingsManager: ObservableObject {
     /// Updates a single key in the given window's `.pre/settings.json` non-destructively,
     /// preserving unknown keys and `[lang]` blocks, and reloads the window's resolved settings.
     func setWorkspace(_ value: SettingValue?, forKey key: String, in window: WorkspaceWindowModel) {
-        guard let mainFolder = window.mainFolder else { return }
+        guard let mainFolder = window.projectRoot else { return }
         let url = SettingsFile.workspaceURL(mainFolder: mainFolder)
         do {
             try SettingsFile.update(
@@ -103,7 +103,7 @@ final class SettingsManager: ObservableObject {
                 keepOutOfGit: window.keepsDotPreOutOfGit
             )
             window.settingsViewState.workspaceWriteError = nil
-            window.reloadSettings()
+            for model in window.workspaces?.all ?? [window] { model.reloadSettings() }
         } catch {
             window.settingsViewState.workspaceWriteError = error.localizedDescription
         }
@@ -131,7 +131,7 @@ final class SettingsManager: ObservableObject {
 
     /// Opens the active workspace's `.pre/settings.json` in its Pre window.
     func openWorkspaceSettings(in window: WorkspaceWindowModel) {
-        guard let mainFolder = window.mainFolder else { return }
+        guard let mainFolder = window.projectRoot else { return }
         let url = SettingsFile.workspaceURL(mainFolder: mainFolder)
         do {
             try SettingsFile.ensureExists(
@@ -153,7 +153,7 @@ final class SettingsManager: ObservableObject {
     }
 
     func revealWorkspaceSettingsInFinder(in window: WorkspaceWindowModel) {
-        guard let mainFolder = window.mainFolder else { return }
+        guard let mainFolder = window.projectRoot else { return }
         let url = SettingsFile.workspaceURL(mainFolder: mainFolder)
         try? SettingsFile.ensureExists(
             at: url,

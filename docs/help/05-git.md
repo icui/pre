@@ -2,13 +2,23 @@
 
 Inspect diffs, stage individual hunks, commit changes, manage branches, and work in parallel checkouts from **Changes** and **Worktrees**.
 
+## Workspaces
+
+Open the root of a Git project and use **Main** at the top of the sidebar. Choose **New Workspace…** and enter a branch name. An existing branch opens at its own tip. A new one starts at the current commit. You can give the workspace a different name.
+
+Each workspace has its own checkout, open panes and splits. Use the menu to switch, rename, or return to the previous workspace. Switching leaves edits and running work in place. Open a recent file, chat, terminal or task run labeled with another workspace’s name to go there. Dragging a shared row opens it in its own workspace, using the focused pane there for placement. On iPad, **Peek** also switches to that workspace and opens a popup. An empty pane offers active items from the current workspace only. All workspaces use the project’s [tasks](04-terminal-and-tasks.md) and settings. On iPad, editing the tasks file switches to **Main**.
+
+Use the branch menu to change branches in place without changing the layout. Finish running work and save unsaved files first. To work in parallel, create another workspace.
+
+**Delete Workspace…** removes the additional local checkout and its local history, including ignored files. Commit or discard changes first. The local branch stays available. The original project folder stays in place.
+
 ## Clone a repository on iPad
 
 Choose **Projects › + › Clone Repository…**. Enter an HTTPS or SSH address, or choose **Copy from Host** for a repository that’s only on an execution host. Preview the branch, check the new folder name and destination, then choose **Clone** (**Copy** for a host). Use a new name even if an existing folder is empty.
 
 For a host, first verify it in **Settings › Hosts**. Enter the full physical path to a checkout owned by your SSH account. The checkout needs its own `.git` directory and a checked-out local branch with commits.
 
-This is a one-time copy of that branch’s committed history. Uncommitted changes, other branches, remotes and Git sign-ins stay on the host, and the copy doesn’t stay connected to the original. If the repository is also on a server such as GitHub, clone its URL instead so you can fetch and push. Turn on **Run on this host** to run the copy’s work there, in a [worktree of its branch](10-execution-hosts.md#a-worktree-for-each-branch).
+This is a one-time copy of that branch’s committed history. Uncommitted changes, other branches, remotes and Git sign-ins stay on the host, and the copy doesn’t stay connected to the original. If the repository is also on a server such as GitHub, clone its URL instead so you can fetch and push. Turn on **Run on this host** to run the copy’s work there, in a [worktree of its branch](10-execution-hosts.md#workspace-checkouts).
 
 ## Stage and commit changes
 
@@ -86,9 +96,7 @@ When On-Device Intelligence is available and **Auto-Generate Commit Message** is
 
 ## Branches and remotes
 
-In both **Working Changes** and **Branch Changes**, use the fixed toolbar to create or switch branches, **Fetch** remote updates, **Pull** incoming commits, and **Push** local commits. Use **Cherry-Pick** in the branch menu for a single commit. Turn on **Settings → General → Panes → Separate Panes per Branch** to keep a separate set of open panes for each branch.
-
-New or unvisited branches start with your current panes. When you return to a branch, pinned files open in its saved panes regain their pins even if they were missing on the other branch. Changes to panes while HEAD is detached leave saved branch layouts intact.
+In both **Working Changes** and **Branch Changes**, use the fixed toolbar to create or switch branches, **Fetch** remote updates, **Pull** incoming commits, and **Push** local commits. Use **Cherry-Pick** in the branch menu for a single commit. Choosing a branch open in another workspace takes you there.
 
 While a branch is being checked out, the title bar and **Changes** show its name with a spinner in the title bar, and you can’t commit on this device, merge, fetch, pull or push until it finishes.
 
@@ -156,7 +164,7 @@ Use Git worktrees to work on a second branch without stashing or disturbing your
 3. Open the linked worktree in its own Pre window to edit, chat, and run tasks independently.
 4. Choose **Open Main Checkout** (from **Workspace** or **⌘L**) whenever you want to return.
 
-A new worktree starts with the main checkout's choice under [**Run On**](04-terminal-and-tasks.md#choose-where-work-runs), then keeps its own choice. On a host it's a project of its own, with its own [worktrees there](10-execution-hosts.md#a-worktree-for-each-branch). When you remove a worktree here, Pre asks whether to delete those too.
+A new worktree starts with the main checkout's choice under [**Run On**](04-terminal-and-tasks.md#choose-where-work-runs), then keeps its own choice. On a host it's a project of its own, with its own [worktrees there](10-execution-hosts.md#workspace-checkouts). When you remove a worktree here, Pre asks whether to delete those too.
 
 ## Resolve a conflict
 
@@ -207,7 +215,7 @@ If a server's key later changes, Pre stops before sending anything. Tap **Forget
 
 ## Changes on a host
 
-Work on a host happens in [a worktree of your branch](10-execution-hosts.md#a-worktree-for-each-branch) there. With a host chosen under **Run On**, commits are made there, and **Working Changes** starts with a section for it, such as **main · nuc**. The commit box at the bottom names the branch and host. This works the same on Mac and iPad.
+Work on a host happens in [a workspace checkout](10-execution-hosts.md#workspace-checkouts) there. With a host chosen under **Run On**, commits are made there, and **Working Changes** starts with a section for it, such as **main · nuc**. The commit box at the bottom names the branch and host. This works the same on Mac and iPad.
 
 - **See a change.** Click or tap a file to open its diff as a popup, or in a blank or provisional pane in a split layout. On Mac, **⌥-click** opens it in a pane and **⌘-click** in a split to the right. Right-click or touch and hold for the same choices.
 - **Other branches.** Only the branch checked out here is shown in full. Others with uncommitted changes are listed under **Also Uncommitted on** the host. Choose **Switch** to check one out here. **Show in Changes** in a chat also shows that chat's branch.

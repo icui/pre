@@ -302,18 +302,6 @@ public struct MainAreaState: Equatable, Sendable, Codable {
         }
     }
 
-    /// Replaces the tiled layout (for example when switching to another branch's saved panes).
-    /// Any open popups stay open unless their entry now appears in the new layout, and their
-    /// return-to-pane snapshots are cleared because the underlying layout changed.
-    public mutating func replaceLayout(_ newLayout: MainAreaLayout) {
-        layout = newLayout
-        popups.removeAll { !$0.keepsPane && layout.pane(containing: $0.entry) != nil }
-        for index in popups.indices {
-            popups[index].layoutBefore = nil
-            popups[index].layoutAfter = nil
-        }
-    }
-
     /// Drops every entry for which `isValid` is false from the layout (collapsing its split),
     /// popup stack, and pane histories.
     public mutating func prune(keeping isValid: (String) -> Bool) {
@@ -331,7 +319,7 @@ public enum MainAreaStore {
         PreFolder.url(main: main).appending(path: "main-area.json", directoryHint: .notDirectory)
     }
 
-    public static let currentVersion = 2
+    public static let currentVersion = 3
 
     public struct File: Equatable, Codable, Sendable {
         public var version = MainAreaStore.currentVersion
@@ -353,12 +341,9 @@ public enum MainAreaStore {
         public var unread: [String]?
         /// Last selected task label for the title bar Run Task button. Absent when none was selected.
         public var selectedTask: String?
-        /// Per-branch pane layouts remembered when `mainArea.separatePanesPerBranch` is on.
-        public var branchLayouts: BranchPaneLayouts?
-
         public init(state: MainAreaState, recentFiles: [String], recentFolders: [String] = [], hidden: [String] = [],
                     pinned: [String] = [], unpinned: [String] = [], persistentOrder: [String] = [], unread: [String] = [],
-                    selectedTask: String? = nil, branchLayouts: BranchPaneLayouts? = nil) {
+                    selectedTask: String? = nil) {
             self.state = state
             self.recentFiles = recentFiles
             self.recentFolders = recentFolders
@@ -368,7 +353,6 @@ public enum MainAreaStore {
             self.persistentOrder = persistentOrder.isEmpty ? nil : persistentOrder
             self.unread = unread.isEmpty ? nil : unread
             self.selectedTask = selectedTask?.isEmpty == true ? nil : selectedTask
-            self.branchLayouts = branchLayouts?.isEmpty == true ? nil : branchLayouts
         }
     }
 
@@ -392,19 +376,18 @@ public enum MainAreaStore {
     }
 
     /// Entries whose file or folder no longer exists are dropped. `nil` when there is no file,
-    /// or it is unreadable or from a newer version.
+    /// or it is unreadable or from a different version.
     public static func load(main: URL, fileManager: FileManager = .default) -> File? {
         guard let data = try? Data(contentsOf: fileURL(main: main)),
               var file = try? JSONDecoder().decode(File.self, from: data),
-              file.version <= currentVersion else { return nil }
+              file.version == currentVersion else { return nil }
         file.state.prune { exists($0, fileManager: fileManager) }
         file.recentFiles.removeAll { !exists("file:" + $0, fileManager: fileManager) }
         file.recentFolders.removeAll { !exists("folder:" + $0, fileManager: fileManager) }
         file.hidden.removeAll { !exists($0, fileManager: fileManager) }
-        let savedPanes = file.branchLayouts
-        file.pinned.removeAll { !exists($0, fileManager: fileManager) && savedPanes?.containsPane($0) != true }
+        file.pinned.removeAll { !exists($0, fileManager: fileManager) }
         file.unpinned.removeAll { !exists($0, fileManager: fileManager) }
-        file.persistentOrder?.removeAll { !exists($0, fileManager: fileManager) && savedPanes?.containsPane($0) != true }
+        file.persistentOrder?.removeAll { !exists($0, fileManager: fileManager) }
         if file.persistentOrder?.isEmpty == true { file.persistentOrder = nil }
         file.unread?.removeAll { !exists($0, fileManager: fileManager) }
         return file
@@ -415,7 +398,6 @@ public enum MainAreaStore {
         let url = fileURL(main: main)
         if file.state.layout.isEmpty, file.recentFiles.isEmpty, file.recentFolders.isEmpty, file.hidden.isEmpty,
            file.pinned.isEmpty, file.unpinned.isEmpty, file.persistentOrder == nil, file.selectedTask == nil,
-           file.branchLayouts == nil,
            !FileManager.default.fileExists(atPath: url.path) { return }
         try PreFolder.prepare(main: main, keepOutOfGit: keepOutOfGit)
         let encoder = JSONEncoder()

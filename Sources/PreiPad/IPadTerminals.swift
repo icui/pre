@@ -322,7 +322,7 @@ extension IPadModel {
     private static let hostTerminalsURL = HostTerminalStore.url(in: .applicationSupportDirectory)
 
     private func updateHostTerminals(_ change: (inout HostTerminalStore, String) -> Void) {
-        guard let project = selectedProject else { return }
+        guard let project = workspace?.id else { return }
         var store = HostTerminalStore.load(from: Self.hostTerminalsURL)
         change(&store, project.value.uuidString)
         do { try store.save(to: Self.hostTerminalsURL) } catch {

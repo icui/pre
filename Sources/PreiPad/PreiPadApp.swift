@@ -141,14 +141,15 @@ private struct WindowContent: View {
 struct ProjectWindow: View {
     static let sceneID = "workspace"
 
-    @StateObject private var model: IPadModel
+    @StateObject private var group: ProjectWorkspaces<IPadModel>
+    private var model: IPadModel { group.active }
     @Binding var project: Identity<Workspace>?
     let resetToHome: () -> Void
     @Environment(\.openWindow) private var openWindow
 
     init(projects: IPadProjects, project: Binding<Identity<Workspace>?>, resetToHome: @escaping () -> Void) {
         let initial = project.wrappedValue
-        _model = StateObject(wrappedValue: projects.makeWindow(for: initial))
+        _group = StateObject(wrappedValue: ProjectWorkspaces(projects.makeWindow(for: initial)))
         _project = project
         self.resetToHome = resetToHome
     }
@@ -159,11 +160,16 @@ struct ProjectWindow: View {
             .focusedSceneObject(model)
             .background {
                 WindowSceneBridge(model: model, title: model.projectTitle,
-                                  hasEdits: model.buffers.values.contains(where: \.isEdited))
+                                  hasEdits: model.workspaces?.all.contains(where: \.checkoutHasEdits) ?? model.checkoutHasEdits)
             }
+            // Inside `id`, so each workspace gets these when it's shown.
             .onAppear {
                 model.openWindow = openWindow
                 model.resetWindow = resetToHome
+            }
+            .id(ObjectIdentifier(model))
+            .onAppear {
+                if let id = model.selectedProject { group.restore(key: id.value.uuidString) }
             }
             .onChange(of: model.selectedProject, initial: true) { _, id in project = id }
     }
@@ -181,10 +187,12 @@ private struct WindowSceneBridge: UIViewRepresentable {
         override func didMoveToWindow() {
             super.didMoveToWindow()
             guard let scene = window?.windowScene, let model else { return }
-            NotificationCenter.default.removeObserver(model, name: UIScene.didDisconnectNotification, object: nil)
-            NotificationCenter.default.addObserver(model, selector: #selector(IPadModel.handleSceneDisconnect(_:)),
+            // A switch replaces this view, but the scene and its close confirmation survive.
+            let owner = model.workspaces?.main ?? model
+            NotificationCenter.default.removeObserver(owner, name: UIScene.didDisconnectNotification, object: nil)
+            NotificationCenter.default.addObserver(owner, selector: #selector(IPadModel.handleSceneDisconnect(_:)),
                                                    name: UIScene.didDisconnectNotification, object: scene)
-            configure(scene, title: model.projectTitle, hasEdits: model.buffers.values.contains(where: \.isEdited))
+            configure(scene, title: model.projectTitle, hasEdits: model.workspaces?.all.contains(where: \.checkoutHasEdits) ?? model.checkoutHasEdits)
         }
 
         /// `UIWindowScene.isFullScreen` works only in Mac Catalyst, so compare sizes. Every
@@ -201,10 +209,11 @@ private struct WindowSceneBridge: UIViewRepresentable {
         func configure(_ scene: UIWindowScene, title: String, hasEdits: Bool) {
             if scene.title != title { scene.title = title }
             guard (scene.closureConfirmation != nil) != hasEdits else { return }
+            let owner = model?.workspaces?.main ?? model
             scene.closureConfirmation = hasEdits ? UISceneClosureConfirmation(
                 title: "Discard unsaved edits?", message: "Closing this window discards unsaved changes to files.",
-                actions: [UIAlertAction(title: "Discard Changes", style: .destructive) { [weak model] _ in
-                    model?.discardOnDisconnect = true
+                actions: [UIAlertAction(title: "Discard Changes", style: .destructive) { [weak owner] _ in
+                    owner?.discardOnDisconnect = true
                 }]
             ) : nil
         }

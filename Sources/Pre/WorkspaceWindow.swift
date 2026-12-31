@@ -15,7 +15,6 @@ final class WorkspaceWindowModel: ObservableObject {
     @Published var git: GitWorkspace? {
         didSet {
             reconcileMerge(previous: oldValue)
-            reconcileBranchPanes(for: git)
             gitRevision += 1
             guard oldValue?.root != git?.root else {
                 // Amend was meant for the commit that was HEAD.
@@ -312,7 +311,8 @@ final class WorkspaceWindowModel: ObservableObject {
     let intelligence = WorkspaceIntelligenceState()
     private var subscriptions = Set<AnyCancellable>()
     private var workspaceLanguages: URL? { mainFolder?.appending(path: ".pre/languages") }
-    private var workspaceSettingsURL: URL? { mainFolder.map { SettingsFile.workspaceURL(mainFolder: $0) } }
+    var projectRoot: URL? { workspaces?.main.mainFolder ?? mainFolder }
+    private var workspaceSettingsURL: URL? { projectRoot.map { SettingsFile.workspaceURL(mainFolder: $0) } }
 
     var configurationProblems: [String] {
         languageProblems + settingsProblems + tasksCatalog.problemMessages + [terminalHistoryError].compactMap { $0 }
@@ -430,12 +430,6 @@ final class WorkspaceWindowModel: ObservableObject {
             clearAutoCommitMessage()
         }
 
-        if resolved.bool(for: .separatePanesPerBranch) {
-            let previous = branchLayouts
-            branchLayouts.recordCurrent(area.layout, branch: git?.checkedOutBranch, operation: git?.operation, enabled: true)
-            if branchLayouts != previous { saveArea() }
-        }
-
         let nextKeepOut = resolved.bool(for: .workspaceKeepPreOutOfGit)
         let nextPlanFolder = resolved.string(for: .planFolder)
         if let main = folders.main {
@@ -532,7 +526,7 @@ final class WorkspaceWindowModel: ObservableObject {
             saveArea()
         }
     }
-    var branchLayouts = BranchPaneLayouts()
+    weak var workspaces: ProjectWorkspaces<WorkspaceWindowModel>?
     var layout: MainAreaLayout { area.layout }
     @Published var recentFiles = RecentFiles()
     /// File and folder entries added by Open All and not opened yet, in selection order. They show a
@@ -1431,6 +1425,7 @@ final class WorkspaceWindowModel: ObservableObject {
 
     /// Any entry the sidebar can show, for the views and drops that name one by ID.
     func entry(id: SmartEntry.ID) -> SmartEntry? {
+        if id.hasPrefix("workspace/") { return workspaces?.sharedEntries(for: self).first { $0.id == id } }
         if id == SmartEntry.popupLauncher.id { return .popupLauncher }
         guard var resolved = rawEntry(id: id) else { return nil }
         resolved.isPersistent = sidebarPins.isPersistent(resolved, hasMainFolder: hasMainFolderInSidebar)
@@ -1526,6 +1521,7 @@ final class WorkspaceWindowModel: ObservableObject {
     /// empty or provisional slot provisionally and overflow to popups once every pane is permanent.
     func open(_ entry: SmartEntry, splitting edge: MainAreaLayout.Edge? = nil,
               asPopup: Bool? = nil, unhide: Bool = true, provisional: Bool = true) {
+        if workspaces?.route(entry.id) == true { return }
         // Go › Terminal restores a dismissed launcher so it can be used again.
         if unhide, sidebarClose.hidden.contains(entry.id) {
             sidebarClose.unhide(entry.id)
@@ -1565,6 +1561,9 @@ final class WorkspaceWindowModel: ObservableObject {
 
     func drop(entryID: SmartEntry.ID, on pane: MainAreaLayout.PaneID?, zone: DropZone,
               committingMode: FileViewMode? = nil) {
+        if workspaces?.route(entryID, perform: { owner, entry in
+            owner.drop(entryID: entry.id, on: owner.area.layout.focusedPane, zone: zone, committingMode: committingMode)
+        }) == true { return }
         guard let entry = entry(id: entryID) ?? droppedFileOrFolder(id: entryID) else { return }
         // The rest of a multi-item explorer drag joins the sidebar as unread.
         openInBackground(EntryDragPointer.PointerView.takeBackgroundURLs())
@@ -1615,6 +1614,7 @@ final class WorkspaceWindowModel: ObservableObject {
     /// A popup opened: the entry leaves its pane unless `keepsPane` is true (a read-only Git
     /// diff peek over an open file). The sidebar selection stays on it as the row becomes the popup.
     func popupOpened(_ entry: SmartEntry, keepsPane: Bool, unhide: Bool) {
+        if workspaces?.route(entry.id) == true { return }
         if entry.kind == .popupLauncher {
             area.openPopup(entry)
             return
@@ -2156,12 +2156,13 @@ final class WorkspaceWindowModel: ObservableObject {
         guard let workspace = try? LocalWorkspace(root: url),
               folders.setMain(workspace.root), let main = folders.main else { return }
         localWorkspace = workspace
+        defer { if workspaces?.main === self { workspaces?.restore(key: main.path) } }
         columnVisibility = SidebarVisibility.isHidden(project: main.path) ? .detailOnly : .all
         reloadSettings()
         reloadTasks()
         plan.reload()
         restoreChats(main: main)
-        folders.setReferences(ReferenceStore.load(main: main))
+        folders.setReferences(ReferenceStore.load(main: projectRoot ?? main))
         // Follows the setting for an existing `.pre/`; a new one gets it when first written.
         try? PreFolder.applyGitSetting(main: main, keepOutOfGit: keepsDotPreOutOfGit)
         window?.representedURL = main
@@ -2217,11 +2218,9 @@ final class WorkspaceWindowModel: ObservableObject {
         guard let file = MainAreaStore.load(main: main) else {
             sidebarPins = SidebarPins()
             selectedTitlebarTaskLabel = nil
-            branchLayouts = BranchPaneLayouts()
             area = MainAreaState()
             return
         }
-        branchLayouts = file.branchLayouts ?? BranchPaneLayouts()
         var state = file.state
         // A reference removed since the layout was saved, or an entry kind Pre no longer has
         // (the old Workspaces entry), leaves nothing to show. Keep Git entries while `refreshGit()`
@@ -2278,62 +2277,6 @@ final class WorkspaceWindowModel: ObservableObject {
         if entries.contains(SmartEntry.githubID) { folders.isGitHubShown = true }
     }
 
-    private func reconcileBranchPanes(for git: GitWorkspace?) {
-        guard let git else { return }
-        reconcileBranchPanes(branch: git.checkedOutBranch, branches: git.branches, operation: git.operation)
-    }
-
-    /// Also called as soon as a new branch is known, before the slower full Git refresh. An empty
-    /// `branches` keeps every saved layout; the refresh prunes deleted branches.
-    func reconcileBranchPanes(branch: String?, branches: [String] = [], operation: GitOperation? = nil) {
-        let previous = branchLayouts
-        let nextLayout = branchLayouts.reconcile(
-            branch: branch,
-            branches: branches,
-            operation: operation,
-            enabled: settings.bool(for: .separatePanesPerBranch),
-            currentLayout: area.layout
-        )
-        guard let nextLayout else {
-            if branchLayouts != previous { saveArea() }
-            return
-        }
-        applyBranchLayout(nextLayout)
-    }
-
-    private func applyBranchLayout(_ nextLayout: MainAreaLayout) {
-        var updated = area
-        updated.replaceLayout(nextLayout)
-        updated.prune { id in
-            if id.hasPrefix("file:") || id.hasPrefix("folder:") {
-                return MainAreaStore.exists(id)
-            }
-            return Self.isGitEntryID(id) || entry(id: id) != nil
-        }
-        let protected = updated.shownEntries.union(sidebarPins.pinned).union(unreadEntries)
-        for id in updated.shownEntries {
-            if id.hasPrefix("file:") {
-                let url = FileNode.canonical(URL(filePath: String(id.dropFirst(5))))
-                if !recentFiles.entries.contains(where: { $0.id == id }) {
-                    recentFiles.record(SmartEntry.file(url, relativeTo: containingFolder(of: url)), preserving: protected)
-                }
-                buffers[url]?.diskChanged()
-            } else if id.hasPrefix("folder:") {
-                let url = FileNode.canonical(URL(filePath: String(id.dropFirst(7))))
-                if !folders.entries.contains(where: { $0.id == id }),
-                   !recentFiles.entries.contains(where: { $0.id == id }) {
-                    recentFiles.record(.folder(url, relativeTo: containingFolder(of: url)), preserving: protected)
-                }
-            }
-        }
-        syncShownToolFlags(for: updated.layout, pinned: sidebarPins.pinned)
-        let previous = area
-        area = updated
-        syncSelection()
-        dropMissingFiles()
-        if area == previous { saveArea() }
-    }
-
     static func isGitEntryID(_ id: String) -> Bool {
         id == "persistent.changes" || id == SmartEntry.worktreesID || id == SmartEntry.githubID || id.hasPrefix("git-commit/") || id.hasPrefix("git-diff/")
             || id.hasPrefix(SmartEntry.branchDiffPrefix)
@@ -2354,9 +2297,8 @@ final class WorkspaceWindowModel: ObservableObject {
     }
 
     func saveArea() {
-        guard !isRestoringArea, !deferAreaSave, persistsArea, let main = folders.main else { return }
-        branchLayouts.recordCurrent(area.layout, branch: git?.checkedOutBranch, operation: git?.operation,
-                                    enabled: settings.bool(for: .separatePanesPerBranch))
+        guard !isRestoringArea, !deferAreaSave, persistsArea, let main = folders.main,
+              FileManager.default.fileExists(atPath: main.path) else { return }
         do {
             try MainAreaStore.save(.init(state: area, recentFiles: recentFiles.entries.filter { $0.kind == .file }.compactMap { $0.url?.path },
                                          recentFolders: recentFiles.entries.filter { $0.kind == .folder }.compactMap { $0.url?.path },
@@ -2365,8 +2307,7 @@ final class WorkspaceWindowModel: ObservableObject {
                                          unpinned: Array(sidebarPins.unpinned),
                                          persistentOrder: sidebarPins.order,
                                          unread: unreadEntries.filter { id in recentFiles.index(of: id) != nil },
-                                         selectedTask: selectedTitlebarTaskLabel,
-                                         branchLayouts: branchLayouts),
+                                         selectedTask: selectedTitlebarTaskLabel),
                                    main: main, keepOutOfGit: keepsDotPreOutOfGit)
         } catch {
             NSLog("Pre: couldn't save the main area: \(error)")
@@ -2592,7 +2533,8 @@ final class WorkspaceWindowModel: ObservableObject {
         if let workspaceLanguages, SyntaxPreferences.affects(workspaceLanguages, events) { reloadLanguages() }
         if let workspaceSettingsURL, SettingsManager.affects(workspaceSettingsURL, events) { reloadSettings() }
         if let workspaceTasksURL, SettingsManager.affects(workspaceTasksURL, events) {
-            reloadTasks()
+            // The project's workspaces share the file, and only this folder's watcher sees it change.
+            for model in workspaces?.all ?? [self] { model.reloadTasks() }
         } else if let mainFolder,
                   TaskDetector.builtIn.markerFiles.contains(where: { SettingsManager.affects(mainFolder.appending(path: $0), events) }) {
             reloadTasks()
@@ -2785,7 +2727,7 @@ final class WorkspaceWindowModel: ObservableObject {
             let shown = area.layout.pane(containing: entry.id) != nil || area.popup?.entry == entry.id
             if shown || buffers[url]?.isDirty == true { continue }
             fileModes.removeValue(forKey: entry.id)
-            if !branchLayouts.containsPane(entry.id) { sidebarPins.remove(entry.id) }
+            sidebarPins.remove(entry.id)
             recentFiles.remove(entry.id)
             buffers[url] = nil
             if selection == entry.id { selection = area.focusedEntry }
@@ -2818,9 +2760,12 @@ final class WorkspaceWindowModel: ObservableObject {
     }
 
     private func saveReferences() {
-        guard let main = folders.main else { return }
+        guard let main = projectRoot else { return }
         do {
             try ReferenceStore.save(folders.references, main: main, keepOutOfGit: keepsDotPreOutOfGit)
+            for sibling in workspaces?.all ?? [] where sibling !== self {
+                sibling.folders.setReferences(folders.references)
+            }
         } catch {
             NSLog("Pre: couldn't save reference folders: \(error)")
         }
@@ -2886,6 +2831,7 @@ private struct SidebarColumn: View {
             }
             return model.selection
         } set: { value in
+            if let value, model.workspaces?.route(value) == true { return }
             guard model.area.popup == nil else { return }
             // Ignore the List echoing nil back while a left swipe temporarily hides the native pill
             // or during a structural row update while a pane is focused in the main area.
@@ -2900,7 +2846,12 @@ private struct SidebarColumn: View {
     }
 
     var body: some View {
-        SmartEntrySidebar(list: list, selection: displayedSelection, swipe: swipe)
+        VStack(spacing: 0) {
+            if model.git != nil, let group = model.workspaces {
+                WorkspacePicker(group).padding(.horizontal, 12).padding(.vertical, 6)
+            }
+            SmartEntrySidebar(list: list, selection: displayedSelection, swipe: swipe)
+        }
     }
 }
 
@@ -2910,8 +2861,19 @@ struct WorkspaceWindow: View {
     static let sceneID = "workspace"
 
     @Binding var folder: URL?
+    @StateObject private var group = ProjectWorkspaces(WorkspaceWindowModel())
+
+    var body: some View {
+        CheckoutWindow(folder: $folder, model: group.active)
+            .id(ObjectIdentifier(group.active))
+            .onDisappear { group.all.forEach { $0.closeCheckout() } }
+    }
+}
+
+private struct CheckoutWindow: View {
+    @Binding var folder: URL?
     @AppStorage(SidebarSource.defaultsKey) private var sourceName = SidebarSource.workspace
-    @StateObject private var model = WorkspaceWindowModel()
+    @ObservedObject var model: WorkspaceWindowModel
     @StateObject private var swipe = SwipeController()
     @Environment(\.openWindow) private var openWindow
 
@@ -3030,7 +2992,7 @@ struct WorkspaceWindow: View {
         }
         .onChange(of: folder) { if let folder { model.open(main: folder) } }
         .onChange(of: model.folders) {
-            if folder != model.mainFolder { folder = model.mainFolder }
+            if model.workspaces?.main === model, folder != model.mainFolder { folder = model.mainFolder }
             WorkspaceRegistry.shared.window(model, holds: model.mainFolder)
             refreshEntries()
         }
@@ -3081,13 +3043,14 @@ struct WorkspaceWindow: View {
                 window.titlebarSeparatorStyle = .none
                 swipe.window = window
                 model.window = window
+                if window.isKeyWindow { WorkspaceRegistry.shared.noteActive(model) }
                 WindowCloseGuard.install(on: window, model: model)
             }
         }
         .onAppear {
             model.persistsArea = sourceName == SidebarSource.workspace
             if let folder {
-                model.open(main: folder)
+                if model.mainFolder == nil { model.open(main: folder) }
             } else {
                 model.selection = SmartEntry.homeID
                 model.restoreUntitledDrafts(workspace: nil)
@@ -3096,7 +3059,10 @@ struct WorkspaceWindow: View {
             refreshEntries()
             model.refreshKeyResponder()
             let pendingFiles = WorkspaceRegistry.shared.takePendingFiles(for: model)
-            if !pendingFiles.isEmpty { model.openAll(pendingFiles) }
+            if !pendingFiles.isEmpty {
+                model.workspaces?.show(model)
+                model.openAll(pendingFiles)
+            }
             if let command = WorkspaceRegistry.shared.pendingUtility {
                 WorkspaceRegistry.shared.pendingUtility = nil
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
@@ -3104,17 +3070,7 @@ struct WorkspaceWindow: View {
                 }
             }
         }
-        .onDisappear {
-            model.stopWatcher()
-            model.gitRefresh?.cancel()
-            model.findViewState.cancelSearch()
-            model.intelligence.resetForWorkspaceChange()
-            model.closeAllTerminals()
-            model.saveChats()
-            model.closeAllChats()
-            model.closeAllTaskRuns()
-            WorkspaceRegistry.shared.windowClosed(model)
-        }
+        .onDisappear { model.window = nil }
     }
 
     private func popupEntryChanged() {
@@ -3170,6 +3126,7 @@ struct WorkspaceWindow: View {
         swipe.popupPoppedTo = { [weak model] id in model?.popupPoppedTo(id) }
         swipe.popupExpanded = { [weak model] mode in model?.expandPopup(committingMode: mode) }
         model.openSidebarCommand = { [weak model, weak swipe] entry, edge in
+            if model?.workspaces?.route(entry.id) == true { return }
             guard let model else { return }
             if entry.kind == .file {
                 let mode = FileViewMode.modeAfterRowClick(current: model.fileModes[entry.id],
@@ -3227,5 +3184,62 @@ struct WorkspaceWindow: View {
             swipe.dismissPopup()
             return true
         }
+    }
+}
+
+extension WorkspaceWindowModel: CheckoutModel {
+    var checkoutRoot: URL? { mainFolder }
+    var checkoutHasEdits: Bool { !unsavedBuffers.isEmpty }
+    var checkoutBusy: Bool {
+        chats.sessions.contains { $0.isRunning || !backgroundTasks($0).isEmpty } ||
+        !taskRuns.running.isEmpty || terminals.sessions.contains { $0.state == .busy } ||
+        switchingBranch != nil || isCommitting
+    }
+    var checkoutEntries: [SmartEntry] {
+        (gitFiles + chatSidebarEntries + terminalSidebarEntries + taskRuns.runs.map(\.entry))
+            .filter { !sidebarClose.hidden.contains($0.id) }
+    }
+    func bindWorkspace(_ id: UUID) { hostBranches.workspaceID = id }
+    func openCheckoutEntry(_ entry: SmartEntry) { open(entry, asPopup: false) }
+    func loadCheckout(_ url: URL, id: UUID) throws -> WorkspaceWindowModel {
+        let model = WorkspaceWindowModel()
+        model.workspaces = workspaces
+        model.open(main: url)
+        WorkspaceRegistry.shared.window(model, holds: model.mainFolder)
+        return model
+    }
+    func addCheckout(_ url: URL, branch: String, start: String?) async throws {
+        guard let root = mainFolder else { throw GitServiceError.refused("Open a project first.") }
+        let mode = start.map { GitWorktree.CreateMode.newBranch(name: branch, startPoint: $0) } ?? .existingBranch(name: branch)
+        try await hostGit(at: root).addWorktree(destination: url.path, mode: mode, lockReason: nil)
+        RunDestinations.shared.startWorktree(at: url, from: root)
+    }
+    func removeCheckout(_ url: URL) async throws {
+        guard let root = mainFolder else { throw GitServiceError.refused("Open a project first.") }
+        let child = workspaces?.all.first { $0.mainFolder?.path == url.path }
+        child?.persistsArea = false
+        do {
+            try await hostGit(at: root).removeWorktree(path: url.path, force: false)
+            GitWorktree.removeEmptyWorktreesDirectoryIfNeeded(forRemovedWorktree: url, mainCheckout: root)
+        } catch {
+            child?.persistsArea = true
+            throw error
+        }
+    }
+    func offerHostRemoval(_ id: UUID, removed: URL) async {
+        guard let root = checkoutRoot else { return }
+        await hostBranches.offerWorkspaceDeletion(id, removed: removed, repository: root)
+    }
+    func refreshCheckout() { refreshGit(immediate: true) }
+    func closeCheckout() {
+        stopWatcher()
+        gitRefresh?.cancel()
+        findViewState.cancelSearch()
+        intelligence.resetForWorkspaceChange()
+        closeAllTerminals()
+        if let mainFolder, FileManager.default.fileExists(atPath: mainFolder.path) { saveChats() }
+        closeAllChats()
+        closeAllTaskRuns()
+        WorkspaceRegistry.shared.windowClosed(self)
     }
 }

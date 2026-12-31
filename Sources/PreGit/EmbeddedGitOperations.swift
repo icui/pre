@@ -434,6 +434,7 @@ extension GitRepository {
         var ref: OpaquePointer?
         try GitError.check(git_branch_lookup(&ref, pointer, name, GIT_BRANCH_LOCAL))
         defer { git_reference_free(ref) }
+        try Self.requireAvailable(ref)
         var target: OpaquePointer?
         try GitError.check(git_reference_peel(&target, ref, GIT_OBJECT_COMMIT))
         defer { git_object_free(target) }

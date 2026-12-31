@@ -337,6 +337,18 @@ final class WindowCloseGuard: NSObject, NSWindowDelegate {
         let originalAllows = { self.original?.windowShouldClose?(sender) ?? true }
         if approved { approved = false; return originalAllows() }
         guard let model else { return originalAllows() }
+        // Finish edits and running work in hidden checkouts before closing their shared window.
+        if let other = model.workspaces?.all.first(where: {
+            $0 !== model && ($0.checkoutHasEdits || !$0.busyTerminals.isEmpty ||
+                $0.runningTaskRuns.contains { $0.host == .thisMac } || !$0.chatsWithBackgroundTasks.isEmpty)
+        }) {
+            model.workspaces?.show(other)
+            let alert = NSAlert()
+            alert.messageText = "This workspace still has unsaved edits or running work."
+            alert.informativeText = "Save or discard edits and finish running work, then close the window again."
+            alert.beginSheetModal(for: sender)
+            return false
+        }
         let closeNow = model.confirmWindowClose { [weak self, weak sender] in
             // The sheet is still attached while its handler runs, and a window with a
             // sheet refuses to close: close on the next turn of the run loop.

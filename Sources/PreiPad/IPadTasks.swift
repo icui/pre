@@ -135,12 +135,15 @@ extension IPadModel {
         return nil
     }
 
+    /// The project's own folder, whose `.pre/tasks.json` all its workspaces use.
+    var projectRoot: URL? { workspaces?.main.workspace?.root ?? workspace?.root }
+
     func reloadTasks() {
-        guard let root = workspace?.root else {
+        guard let root = workspace?.root, let projectRoot else {
             tasksCatalog = TasksCatalog(workspace: .empty(source: .workspace), global: .empty(source: .global), detected: [])
             return
         }
-        let catalog = TasksCatalog(workspace: TasksFile.load(url: TasksFile.workspaceURL(mainFolder: root), source: .workspace),
+        let catalog = TasksCatalog(workspace: TasksFile.load(url: TasksFile.workspaceURL(mainFolder: projectRoot), source: .workspace),
                                    global: .empty(source: .global),
                                    detected: TaskDetector.builtIn.detect(in: root))
         if catalog != tasksCatalog { tasksCatalog = catalog }
@@ -197,8 +200,14 @@ extension IPadModel {
         if let entry = workspaceTasksEntry() { openFromView(entry) }
     }
 
-    /// `.pre/tasks.json`, created from an example when there is none.
+    /// `.pre/tasks.json`, created from an example when there is none. The file is in the project's own folder, which another
+    /// workspace can't open, so from there this switches to that one and opens it itself.
     func workspaceTasksEntry() -> SmartEntry? {
+        if let workspaces, workspaces.main !== self, workspaces.main.workspace != nil {
+            workspaces.show(workspaces.main)
+            workspaces.main.editWorkspaceTasks()
+            return nil
+        }
         guard let root = workspace?.root else { return nil }
         let url = TasksFile.workspaceURL(mainFolder: root)
         do {

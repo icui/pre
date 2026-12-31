@@ -10,7 +10,7 @@ extension IPadModel {
 
     /// Without the row limits, for the command palette and Next Unread.
     func sidebarList(limitVisibleRows: Bool = true) -> SidebarList {
-        var list = SidebarList(entries: pins.apply(to: unorderedEntries), close: sidebarClose)
+        var list = SidebarList(entries: pins.apply(to: unorderedEntries + (workspaces?.sharedEntries(for: self) ?? [])), close: sidebarClose)
         guard workspace != nil else { return list }
         let mode = DynamicSidebarMode(rawValue: settings.string(for: .sidebarOrder)) ?? .groups
         let ranking = rankingRequest(for: list.recent, mode: mode)

@@ -18,8 +18,8 @@ public struct BranchWorktreeManager: Sendable {
     struct Record: Codable, Equatable, Sendable {
         let id: String
         let project: UUID
-        /// The branch it was made for. Someone can switch branches there.
-        let branch: String
+        /// The last branch checked out by Pre.
+        var branch: String
         let path: String
         let created: Date
         /// Runs that worked here, oldest first.
@@ -320,21 +320,52 @@ public struct BranchWorktreeManager: Sendable {
 
     /// The worktree of `branch`, made if there's none, and brought forward to `commit` when it's only behind and nothing there is in
     /// the way. `parent` names the folder for this project's worktrees. The caller makes or moves one at a time.
-    public func ensure(_ branch: String, at commit: CommitID, isBusy: @Sendable (String) async -> Bool, parent: @Sendable () async throws -> String) async throws -> EnsuredBranchWorktree {
+    ///
+    /// The worktree already on `branch` is always the one, as Git allows no second. Otherwise the `workspace`'s own moves to `branch`
+    /// while it's still where the client last saw it. One that was deleted, or that another workspace or device moved on, is replaced.
+    public func ensure(_ branch: String, at commit: CommitID, workspace: WorkspaceCheckout? = nil, isBusy: @Sendable (String) async -> Bool, parent: @Sendable () async throws -> String) async throws -> EnsuredBranchWorktree {
         try await requireCommit(commit)
         let record: Record
         if let found = try await find(branch) { record = found } else {
             try await check(branch)
-            record = try await make(branch, at: commit, in: try await parent())
+            if let workspace, let own = try await find(workspace.branch), own.id == workspace.id.value.uuidString.lowercased() {
+                record = try await switchCheckout(own.id, from: workspace.branch, to: branch, at: commit, isBusy: isBusy)
+            } else {
+                record = try await make(branch, at: commit, in: try await parent())
+            }
         }
         let (relation, hold) = try await bringForward(record, on: branch, to: commit, isBusy: isBusy)
         return EnsuredBranchWorktree(status: await status(of: record, on: branch), relation: relation, hold: hold)
     }
 
+    private func switchCheckout(_ id: String, from old: String, to branch: String, at commit: CommitID,
+                                isBusy: @Sendable (String) async -> Bool) async throws -> Record {
+        let (record, lease) = try await takeAlone(old)
+        defer { withExtendedLifetime(lease) {} }
+        guard record.id == id, record.branch == old else {
+            throw ManagedWorktreeError.refused("The workspace changed on another device. Check its branch on the host first.")
+        }
+        guard !(await isBusy(id)) else { throw ManagedWorktreeError.inUse(id) }
+        try await requireNoOperation(record, old)
+        guard let head = await folder(record.path).head(), try await folder(record.path).edits().isEmpty else {
+            throw ManagedWorktreeError.refused("Commit or discard edits on “\(old)” before changing this workspace’s branch.")
+        }
+        try requireKept(record, head)
+        let destination = await tip(branch) == nil ? ["--no-track", "-c", branch, commit.value] : ["--", branch]
+        _ = try await git.data(["switch", "--no-guess", "--no-overwrite-ignore"] + destination, in: record.path)
+        return try update(id) { $0.branch = branch }
+    }
+
     /// Holds the worktree only until it returns, so the status read next doesn't count that as in use.
     private func bringForward(_ record: Record, on branch: String, to commit: CommitID,
                               isBusy: @Sendable (String) async -> Bool) async throws -> (BranchRelation, EnsuredBranchWorktree.Hold?) {
-        guard let lease = WorktreeLease.take(on: state(record.id)) else { throw ManagedWorktreeError.inUse(record.id) }
+        // Moving it to this branch just let go of it, and a process starting then can keep that hold for a moment.
+        var lease = WorktreeLease.take(on: state(record.id))
+        for _ in 0..<4 where lease == nil {
+            try await Task.sleep(for: .milliseconds(200))
+            lease = WorktreeLease.take(on: state(record.id))
+        }
+        guard let lease else { throw ManagedWorktreeError.inUse(record.id) }
         defer { withExtendedLifetime(lease) {} }
         guard let head = await folder(record.path).head() else { throw ManagedWorktreeError.refused("“\(branch)” has no commits on the host.") }
         var relation = try await GitBaselines.relation(of: commit, to: head, in: checkout, git: git), hold: EnsuredBranchWorktree.Hold?

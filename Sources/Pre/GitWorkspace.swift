@@ -547,13 +547,12 @@ extension WorkspaceWindowModel {
     }
 
     func switchBranch(_ name: String) {
+        if workspaces?.activate(branch: name) == true || workspaces?.canChangeBranch(self) == false { return }
         guard name != git?.status.branch, switchingBranch == nil else { return }
         switchingBranch = name
         Task {
             defer { switchingBranch = nil }
             let switched: Void? = await runGitWrite(refreshStatus: false) { try await $0.switchBranch(name) }
-            // The branch's panes come first; status, history and counts follow.
-            if switched != nil { reconcileBranchPanes(branch: name) }
             refreshGit(immediate: true)
             guard switched != nil else { return }
             // A newer refresh can replace the one the switch started.
@@ -575,7 +574,7 @@ extension WorkspaceWindowModel {
         let isBusy = chats.sessions.contains { ($0.isRunning || !backgroundTasks($0).isEmpty) && $0.place?.hostBranch == nil }
             || taskRuns.running.contains { $0.host.hostID == nil } || !busyTerminals.isEmpty
         let merge = await hostBranches.mergeCurrent(into: target, deletingSource: deletingSource, isBusyHere: isBusy, on: host, context,
-            switched: { [weak self] in self?.reconcileBranchPanes(branch: target) })
+            switched: {})
         // The result shows only while it matches what the window has read.
         while let refresh = gitRefresh {
             await refresh.value
@@ -659,6 +658,7 @@ extension WorkspaceWindowModel {
 
     /// Asks for a name, then creates the branch at HEAD and switches to it.
     func newBranch() {
+        guard workspaces?.canChangeBranch(self) != false else { return }
         let alert = NSAlert()
         alert.messageText = "New Branch"
         alert.informativeText = "The branch starts at the current commit. Your changes come along."
@@ -740,7 +740,11 @@ extension WorkspaceWindowModel {
                     // A refused name is explained in the New Worktree form; Git's own errors show in Changes.
                     if state.validationError != nil { self.openFromView(git.worktreesEntry) }
                 } else {
-                    Task { await self.runGitWrite { try await $0.createBranch(name, at: hash) } }
+                    // After this sheet has closed, as the check may show an alert.
+                    DispatchQueue.main.async {
+                        guard self.workspaces?.canChangeBranch(self) != false else { return }
+                        Task { await self.runGitWrite { try await $0.createBranch(name, at: hash) } }
+                    }
                 }
             }
         }
@@ -858,10 +862,6 @@ extension WorkspaceWindowModel {
         }
         let operation = try? await service.operation()
         guard !Task.isCancelled else { return }
-        // A switch made outside Pre (Terminal, an agent) shows its panes before the slower reads below.
-        if git?.root == root, !status.branch.isEmpty, status.branch != "(detached)", status.branch != git?.checkedOutBranch {
-            reconcileBranchPanes(branch: status.branch, operation: operation)
-        }
         let commits: [SmartEntry] = ((try? await service.history(limit: SettingKey.loadedCommitCount)) ?? []).map { entry in
             SmartEntry(id: "git-commit/" + entry.id, kind: .commit, title: entry.subject.isEmpty ? "Untitled commit" : entry.subject)
         }

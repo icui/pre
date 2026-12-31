@@ -135,11 +135,12 @@ final class WorkspaceRegistry: ObservableObject {
             NSSound.beep()
             return
         }
-        noteRecent(url)
         if let existing = self.window(for: url) {
-            existing.window?.makeKeyAndOrderFront(nil)
+            noteRecent(existing.projectRoot ?? url)
+            bringForward(existing)
             return
         }
+        noteRecent(url)
         if let window, window.mainFolder == nil, !isOpen(url) {
             window.open(main: url)
         } else {
@@ -148,7 +149,20 @@ final class WorkspaceRegistry: ObservableObject {
         }
     }
 
-    /// Folders open as workspace windows; each file opens in the window whose main or reference
+    /// Shows `model`, switching its window to it when another workspace is showing there.
+    private func bringForward(_ model: WorkspaceWindowModel) {
+        let window = model.workspaces?.active.window ?? model.window
+        model.workspaces?.show(model)
+        window?.makeKeyAndOrderFront(nil)
+    }
+
+    /// Workspaces of one project share its reference folders, so for those the one showing counts.
+    private func owner(of file: URL) -> WorkspaceWindowModel? {
+        windows.first { model in model.mainFolder.map { DiskChanges.url(file, isAtOrUnder: $0) } ?? false }
+            ?? windows.first { model in model.containingFolder(of: file) != nil && (model.workspaces.map { $0.active === model } ?? true) }
+    }
+
+    /// Folders open as workspace windows; each file opens in the workspace whose main or reference
     /// folder holds it (including a folder opened by this same call), else the frontmost window,
     /// else a new Home window.
     func openFromOutside(_ urls: [URL], openWindow: OpenWindowAction) {
@@ -168,7 +182,7 @@ final class WorkspaceRegistry: ObservableObject {
         var byWindow: [(window: WorkspaceWindowModel, files: [URL])] = []
         var needsHome = false
         for file in files {
-            if let target = windows.first(where: { $0.containingFolder(of: file) != nil }) {
+            if let target = owner(of: file) {
                 if let index = byWindow.firstIndex(where: { $0.window === target }) {
                     byWindow[index].files.append(file)
                 } else {
@@ -189,7 +203,7 @@ final class WorkspaceRegistry: ObservableObject {
         }
         // Last to the front is the window holding the first file named.
         for (window, files) in byWindow.reversed() {
-            window.window?.makeKeyAndOrderFront(nil)
+            bringForward(window)
             window.openAll(files)
         }
         if needsHome { openWindow(id: WorkspaceWindow.sceneID) }
