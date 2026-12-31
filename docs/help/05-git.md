@@ -84,7 +84,9 @@ When On-Device Intelligence is available and **Auto-Generate Commit Message** is
 
 ## Branches and remotes
 
-Use the branch controls at the top of **Changes** to create or switch branches, **Fetch** remote updates, **Pull** incoming commits, and **Push** local commits. Use **Cherry-Pick** in the branch menu for a single commit.
+Use the branch controls at the top of **Changes** to create or switch branches, **Fetch** remote updates, **Pull** incoming commits, and **Push** local commits. Use **Cherry-Pick** in the branch menu for a single commit. Turn on **Settings → General → Panes → Separate Panes per Branch** to keep a separate set of open panes for each branch.
+
+New or unvisited branches start with your current panes. When you return to a branch, pinned files open in its saved panes regain their pins even if they were missing on the other branch. Changes to panes while HEAD is detached leave saved branch layouts intact.
 
 While a branch is being checked out, the title bar and **Changes** show its name with a spinner in the title bar, and you can’t commit on this device, merge, fetch, pull or push until it finishes.
 

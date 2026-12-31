@@ -3,7 +3,10 @@ import SwiftUI
 
 /// Settings › General › Panes.
 public struct PanesSettingsSection: View {
-    public static let keys = [SettingKey.utilitiesOpenAsPopups.rawValue]
+    public static let keys = [
+        SettingKey.utilitiesOpenAsPopups.rawValue,
+        SettingKey.separatePanesPerBranch.rawValue
+    ]
     let context: SettingsEditContext
 
     public init(context: SettingsEditContext) { self.context = context }
@@ -12,6 +15,7 @@ public struct PanesSettingsSection: View {
         if context.matchesAny(Self.keys) {
             Section("Panes") {
                 SettingSwitchRow(.utilitiesOpenAsPopups, context: context)
+                SettingSwitchRow(.separatePanesPerBranch, context: context)
             }
         }
     }

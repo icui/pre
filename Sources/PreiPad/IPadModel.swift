@@ -79,6 +79,7 @@ final class IPadModel: ObservableObject {
             if oldValue.shownEntries != area.shownEntries { noteChatActivity() }
         }
     }
+    var branchLayouts = BranchPaneLayouts()
     /// Files, folders and utilities opened in this project, most recent first: the sidebar's
     /// dynamic entries.
     @Published var recent = RecentFiles() { didSet { saveLayout() } }
@@ -351,7 +352,10 @@ final class IPadModel: ObservableObject {
 
     // MARK: Git state (implemented in IPadGit.swift)
     @Published var git: GitWorkspace? {
-        didSet { reconcileMerge(previous: oldValue) }
+        didSet {
+            reconcileMerge(previous: oldValue)
+            reconcileBranchPanes(for: git)
+        }
     }
     @Published var gitRepositoryError: String?
     @Published var gitLimitations: [String] = []
@@ -431,6 +435,13 @@ final class IPadModel: ObservableObject {
                 }
                 if key == SettingKey<Int>.terminalHistoryLimit.rawValue {
                     window.updateTerminalHistory()
+                }
+                if key == SettingKey<Bool>.separatePanesPerBranch.rawValue,
+                   updated.bool(for: .separatePanesPerBranch) {
+                    let previous = window.branchLayouts
+                    window.branchLayouts.recordCurrent(window.area.layout, branch: window.git?.checkedOutBranch,
+                                                       operation: window.git?.operation, enabled: true)
+                    if window.branchLayouts != previous { window.saveLayout() }
                 }
             }
         } catch {
@@ -1615,6 +1626,7 @@ final class IPadModel: ObservableObject {
         var hidden: [String]
         var unread: [String]
         var selectedTask: String?
+        var branchLayouts: BranchPaneLayouts?
     }
 
     /// Reads this device's layout for the project, keeping only entries that still exist.
@@ -1624,10 +1636,12 @@ final class IPadModel: ObservableObject {
         commandPalette.isOpen = false
         guard let workspace,
               let stored = Self.readLayout(layoutURL(id), root: FileNode.canonical(workspace.root).path) else {
+            branchLayouts = BranchPaneLayouts()
             area = MainAreaState()
             recent = RecentFiles()
             return
         }
+        branchLayouts = stored.branchLayouts ?? BranchPaneLayouts()
         selectedTaskLabel = stored.selectedTask
         var restored = RecentFiles()
         for id in stored.recent.reversed() {
@@ -1636,8 +1650,11 @@ final class IPadModel: ObservableObject {
                 sidebarActivity.record(entry.id)
             }
         }
-        pins = SidebarPins(pinned: stored.pinned.filter { MainAreaStore.exists($0) }, unpinned: Set(stored.unpinned),
-                           order: (stored.persistentOrder ?? []).filter { MainAreaStore.exists($0) })
+        func keepPin(_ id: String) -> Bool {
+            MainAreaStore.exists(id) || branchLayouts.containsPane(id)
+        }
+        pins = SidebarPins(pinned: stored.pinned.filter(keepPin), unpinned: Set(stored.unpinned),
+                           order: (stored.persistentOrder ?? []).filter(keepPin))
         sidebarClose = SidebarClose(hidden: Set(stored.hidden.filter { MainAreaStore.exists($0) }))
         unreadEntries = stored.unread.filter { restored.index(of: $0) != nil }
         recent = restored
@@ -1651,6 +1668,56 @@ final class IPadModel: ObservableObject {
         self.area = area
         for entry in recent.entries where area.shownEntries.contains(entry.id) {
             if entry.kind == .file, let url = entry.url { load(url) }
+        }
+    }
+
+    private func reconcileBranchPanes(for git: GitWorkspace?) {
+        guard let git else { return }
+        let previous = branchLayouts
+        let nextLayout = branchLayouts.reconcile(
+            branch: git.checkedOutBranch,
+            branches: git.branches,
+            operation: git.operation,
+            enabled: settings.bool(for: .separatePanesPerBranch),
+            currentLayout: area.layout
+        )
+        guard let nextLayout else {
+            if branchLayouts != previous { saveLayout() }
+            return
+        }
+        applyBranchLayout(nextLayout)
+    }
+
+    private func applyBranchLayout(_ nextLayout: MainAreaLayout) {
+        guard let root = workspace?.root else { return }
+        let canonicalRoot = FileNode.canonical(root)
+        var updated = area
+        updated.replaceLayout(nextLayout)
+        updated.prune { id in
+            if id.hasPrefix("file:") || id.hasPrefix("folder:") {
+                guard MainAreaStore.exists(id) else { return false }
+                let path = String(id.drop { $0 != ":" }.dropFirst())
+                return path == canonicalRoot.path || path.hasPrefix(canonicalRoot.path + "/")
+            }
+            return id == mainEntry?.id || chats.session(id) != nil || terminals.session(id) != nil
+                || terminalHistory.contains { $0.id == id } || id == SmartEntry.historyID
+                || id == "persistent.changes" || id == SmartEntry.planID
+                || plan.stepEntry(id) != nil || entry(id: id) != nil
+        }
+        let protected = updated.shownEntries.union(pins.pinned).union(unreadEntries)
+        for id in updated.shownEntries {
+            guard !recent.entries.contains(where: { $0.id == id }),
+                  id != mainEntry?.id,
+                  let entry = Self.entry(fromStoredID: id, root: root) else { continue }
+            recent.record(entry, preserving: protected)
+            sidebarActivity.record(entry.id)
+        }
+        isRestoring = true
+        area = updated
+        isRestoring = false
+        saveLayout()
+        for entry in recent.entries where area.shownEntries.contains(entry.id) {
+            if entry.kind == .file, let url = entry.url { load(url, force: true) }
         }
     }
 
@@ -1699,9 +1766,12 @@ final class IPadModel: ObservableObject {
     private func saveLayout() {
         guard !isRestoring, let id = selectedProject, folder != nil else { return }
         guard let root = workspace.map({ FileNode.canonical($0.root).path }) else { return }
+        branchLayouts.recordCurrent(area.layout, branch: git?.checkedOutBranch, operation: git?.operation,
+                                    enabled: settings.bool(for: .separatePanesPerBranch))
         let stored = StoredLayout(root: root, area: area, recent: recent.entries.map(\.id), pinned: pins.pinned,
                                   unpinned: pins.unpinned.sorted(), persistentOrder: pins.order.isEmpty ? nil : pins.order,
-                                  hidden: sidebarClose.hidden.sorted(), unread: unreadEntries, selectedTask: selectedTaskLabel)
+                                  hidden: sidebarClose.hidden.sorted(), unread: unreadEntries, selectedTask: selectedTaskLabel,
+                                  branchLayouts: branchLayouts.isEmpty ? nil : branchLayouts)
         let encoder = JSONEncoder()
         encoder.outputFormatting = .withoutEscapingSlashes
         do {
