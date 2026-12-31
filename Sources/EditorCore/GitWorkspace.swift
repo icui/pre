@@ -68,6 +68,8 @@ public struct GitWorkspace: Equatable, Sendable {
     public let commits: [SmartEntry]
     /// Local branch names.
     public let branches: [String]
+    /// The branch the current one was created from in Pre, if that's known.
+    public let recordedBase: String?
     /// Remote names, for publishing a branch that has no upstream yet.
     public let remotes: [String]
     /// A merge, rebase or cherry-pick Git stopped in the middle of.
@@ -85,7 +87,7 @@ public struct GitWorkspace: Equatable, Sendable {
     /// Changed files by absolute path.
     public let changesByPath: [String: GitChange]
 
-    public init(root: URL, status: GitStatus, canTrashUntracked: Bool, commits: [SmartEntry], branches: [String] = [],
+    public init(root: URL, status: GitStatus, canTrashUntracked: Bool, commits: [SmartEntry], branches: [String] = [], recordedBase: String? = nil,
          remotes: [String] = [], operation: GitOperation? = nil,
          worktrees: [GitWorktree] = [], worktreeChangeCounts: [String: Int] = [:],
          stagedLineStats: [String: GitLineStat] = [:],
@@ -96,6 +98,7 @@ public struct GitWorkspace: Equatable, Sendable {
         self.canTrashUntracked = canTrashUntracked
         self.commits = commits
         self.branches = branches
+        self.recordedBase = recordedBase
         self.remotes = remotes
         self.operation = operation
         self.worktrees = worktrees
@@ -147,6 +150,13 @@ public struct GitWorkspace: Equatable, Sendable {
             branches.contains(configured) ? configured : remotes.first { configured.hasPrefix($0 + "/") }.map { String(configured.dropFirst($0.count + 1)) }
         }
         return [name, "main", "master"].compactMap { $0 }.first(where: branches.contains)
+    }
+
+    /// Where the current branch goes back to: the branch it was created from, else the default branch. Nil on the default branch itself.
+    public func baseBranch(configuredDefault: String?) -> String? {
+        let main = defaultBranch(configured: configuredDefault)
+        guard let current = checkedOutBranch, current != main else { return nil }
+        return [recordedBase, main].compactMap { $0 }.first { $0 != current && branches.contains($0) }
     }
 
     /// Whether `branch` is checked out in another worktree on this device, so it can't be here too.

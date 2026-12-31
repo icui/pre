@@ -257,6 +257,42 @@ import Testing
         #expect(await git(["branch", "--show-current"], in: dir).stdoutText == "main\n")
     }
 
+    @Test func aBranchGoesBackWhereItWasCreatedFrom() async throws {
+        let dir = try await makeRepo()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        _ = await git(["commit", "-q", "--allow-empty", "-m", "init"], in: dir)
+        _ = await git(["branch", "-M", "main"], in: dir)
+        let repo = service(dir)
+        func base() async throws -> String? {
+            let status = try await repo.status()
+            return GitWorkspace(root: dir, status: status, canTrashUntracked: false, commits: [], branches: try await repo.branches().map(\.name),
+                                recordedBase: try await repo.branchBase(status.branch)).baseBranch(configuredDefault: nil)
+        }
+        #expect(try await base() == nil)
+        try await repo.createBranch("develop")
+        #expect(try await base() == "main")
+        try await repo.createBranch("feature.x/1")
+        #expect(try await base() == "develop")
+        // From a commit, or once its base is gone, it's the default branch.
+        try await repo.createBranch("fix", at: "HEAD")
+        #expect(try await repo.branchBase("fix") == nil)
+        #expect(try await base() == "main")
+        try await repo.switchBranch("feature.x/1")
+        try await repo.deleteBranch("develop", force: true)
+        #expect(try await base() == "main")
+        // Git forgets it with the branch, so a new one of that name starts over.
+        try await repo.switchBranch("main")
+        try await repo.deleteBranch("feature.x/1", force: true)
+        #expect(try await repo.branchBase("feature.x/1") == nil)
+        // A worktree's branch, from here and from a named branch.
+        let trees = dir.path + "-trees"
+        defer { try? FileManager.default.removeItem(atPath: trees) }
+        try await repo.addWorktree(destination: trees + "/a", mode: .newBranch(name: "a"), lockReason: nil)
+        try await repo.addWorktree(destination: trees + "/b", mode: .newBranch(name: "b", startPoint: "fix"), lockReason: nil)
+        #expect(try await repo.branchBase("a") == "main")
+        #expect(try await repo.branchBase("b") == "fix")
+    }
+
     @Test func rejectsBranchNamesGitWouldReadAsOptions() async {
         // Refused before Git runs, so no repository is needed.
         let git = HostGitService(root: URL(fileURLWithPath: "/nonexistent")) { _, _, _ in

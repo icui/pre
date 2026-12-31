@@ -92,12 +92,15 @@ New or unvisited branches start with your current panes. When you return to a br
 
 While a branch is being checked out, the title bar and **Changes** show its name with a spinner in the title bar, and you can’t commit on this device, merge, fetch, pull or push until it finishes.
 
-To finish a branch, open the branch menu in the title bar or **Changes** and choose where it goes:
+The branch menu in the title bar and **Changes** names the branch the current one was created from, such as `main`:
 
-- **Merge into** switches to the branch you pick and merges the current one into it.
-- **Merge into and Delete Branch** does the same, then deletes the merged branch without asking again. With a host chosen under **Run On**, its worktree there goes too, including ignored files such as `.env` and build output. A copy of the branch on a remote such as GitHub stays.
+- **Update from “main”** merges its latest commits on this device into your branch. To include commits from a remote, pull that branch first.
+- **Merge into “main” and Delete Branch** switches to it, merges your branch, then deletes your branch without asking again. With a host chosen under **Run On**, its worktree there goes too, including ignored files such as `.env` and build output. A copy of the branch on a remote such as GitHub stays.
+- **Merge into** switches to any branch you pick, merges yours into it and keeps yours.
 
-Commit or discard uncommitted files first. To delete the branch, also stop anything still running in it. If something is in the way, Pre says what before it changes anything. The branch is kept if the merge stops for conflicts. A branch that's open in another worktree on your Mac can't be picked.
+Pre remembers where a branch came from when you create it with **New Branch…** or **New Worktree**. For other branches, and once that branch is deleted, it uses the default branch.
+
+Before merging into another branch, commit or discard uncommitted files. To delete the branch, also stop anything still running in it. If something is in the way, Pre says what before it changes anything. The branch is kept if the merge stops for conflicts. A branch that's open in another worktree on your Mac can't be picked.
 
 To bring another branch into the current one, choose **Merge from** and select it. Pre shows progress, then tells you what merged or whether you were already up to date. Choose **Delete Branch…** to remove the source branch after confirmation, or **Dismiss** to keep it.
 

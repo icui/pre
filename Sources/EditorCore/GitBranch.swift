@@ -2,6 +2,9 @@ import Foundation
 
 /// Listing local branches for the branch menu. Writes go through `GitService`.
 public enum GitBranch {
+    /// Configuration that names the branch `name` was created from in Pre. Git itself doesn't record it, and deletes this with the branch.
+    public static func baseKey(_ name: String) -> String { "branch.\(name).pre-base" }
+
     /// Lists local branch names, NUL-terminated so any name parses. `lstrip=2` rather than
     /// `short`, which turns a branch into `heads/x` when a tag shares its name.
     public static let listArguments = ["for-each-ref", "--format=%(refname:lstrip=2)%00", "refs/heads/"]

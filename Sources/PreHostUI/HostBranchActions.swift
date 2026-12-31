@@ -306,7 +306,7 @@ extension HostBranchSync {
             guard deletingSource, status.branch == source else { continue }
             guard !status.inUse, !status.isCommitting else { throw refused("Something is still running in “\(source)” on \(host.name). Stop it first. Nothing was changed.") }
             guard !status.hasSavedState else {
-                throw refused("“\(source)” has saved chats, tasks or settings in its folder on \(host.name). To delete them too, choose Merge into, then Delete Branch. Nothing was changed.")
+                throw refused("“\(source)” has saved chats, tasks or settings in its folder on \(host.name). To delete them too, choose the branch under Merge into, then Delete Branch. Nothing was changed.")
             }
         }
         return source

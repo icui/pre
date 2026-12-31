@@ -161,6 +161,25 @@ public struct HostGitService: GitService, GitWorktrees {
         }
     }
 
+    public func branchBase(_ branch: String) async throws -> String? {
+        // Exits 1 without one.
+        let output = await run(GitRead.arguments(["config", "--get", GitBranch.baseKey(branch)]), nil, Self.readEnvironment)
+        let base = output.stdoutText.trimmingCharacters(in: .newlines)
+        return output.outcome.isSuccess && !base.isEmpty ? base : nil
+    }
+
+    /// Only a default for the branch menu, so a failure doesn't fail the write it follows.
+    private func recordBase(_ base: String?, of branch: String) async {
+        guard let base else { return }
+        try? await write(["config", GitBranch.baseKey(branch), base], checked: false)
+    }
+
+    private func currentBranch() async -> String? {
+        guard let ref = try? await read(["symbolic-ref", "--quiet", "HEAD"]) else { return nil }
+        let name = String(decoding: ref, as: UTF8.self).trimmingCharacters(in: .newlines), prefix = "refs/heads/"
+        return name.hasPrefix(prefix) ? String(name.dropFirst(prefix.count)) : nil
+    }
+
     public func remotes() async throws -> [String] {
         GitRemote.remotes(String(decoding: try await read(["remote"]), as: UTF8.self))
     }
@@ -334,7 +353,9 @@ public struct HostGitService: GitService, GitWorktrees {
     public func createBranch(_ name: String, at startPoint: String?) async throws {
         let name = try GitName.checked(name, "branch name")
         let start = try startPoint.map { try GitName.checked($0, "commit") }
+        let base = start == nil ? await currentBranch() : nil
         try await write(["switch", "--no-overwrite-ignore", "--create", name] + (start.map { [$0] } ?? []))
+        await recordBase(base, of: name)
     }
 
     public func deleteBranch(_ name: String, force: Bool) async throws {
@@ -347,8 +368,22 @@ public struct HostGitService: GitService, GitWorktrees {
 
     public func merge(_ branch: String) async throws {
         let branch = try GitName.checked(branch, "branch name")
-        try await checkUntracked(merging: branch)
-        try await write(["merge", "--no-edit", branch])
+        guard let ref = await sharedWithTag(branch) else {
+            try await checkUntracked(merging: branch)
+            return try await write(["merge", "--no-edit", branch])
+        }
+        try await checkUntracked(merging: ref)
+        // Git would put the whole ref in its own message.
+        let target = await currentBranch() ?? "HEAD"
+        try await write(["merge", "--no-edit", "-m", "Merge branch '\(branch)'" + (["main", "master"].contains(target) ? "" : " into \(target)"), ref])
+    }
+
+    /// The full ref of local branch `name` when a tag has that name too, as Git then takes the tag.
+    private func sharedWithTag(_ name: String) async -> String? {
+        for ref in ["refs/tags/" + name, "refs/heads/" + name] {
+            guard await run(GitRead.arguments(["show-ref", "--verify", "--quiet", ref]), nil, Self.readEnvironment).outcome.isSuccess else { return nil }
+        }
+        return "refs/heads/" + name
     }
 
     public func mergeCommit(_ commit: String, message: String) async throws {
@@ -369,7 +404,8 @@ public struct HostGitService: GitService, GitWorktrees {
     }
 
     public func cherryPick(_ ref: String) async throws {
-        try await write(["cherry-pick", try GitName.checked(ref, "commit or branch")])
+        let ref = try GitName.checked(ref, "commit or branch")
+        try await write(["cherry-pick", await sharedWithTag(ref) ?? ref])
     }
 
     public func switchBranch(_ name: String) async throws {
@@ -412,6 +448,10 @@ public struct HostGitService: GitService, GitWorktrees {
             throw GitServiceError.failed("Enter a valid branch name and folder path.")
         }
         try await write(args)
+        guard case .newBranch(let name, let start) = mode else { return }
+        let from = start?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let base: String? = if from.isEmpty { await currentBranch() } else if try await branches().contains(where: { $0.name == from }) { from } else { nil }
+        await recordBase(base, of: name.trimmingCharacters(in: .whitespacesAndNewlines))
     }
 
     public func removeWorktree(path: String, force: Bool) async throws {

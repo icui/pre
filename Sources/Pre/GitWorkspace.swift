@@ -866,6 +866,7 @@ extension WorkspaceWindowModel {
             SmartEntry(id: "git-commit/" + entry.id, kind: .commit, title: entry.subject.isEmpty ? "Untitled commit" : entry.subject)
         }
         let branches = ((try? await service.branches()) ?? []).map(\.name)
+        let recordedBase = (try? await service.branchBase(status.branch)) ?? nil
         let remotes = (try? await service.remotes()) ?? []
         let worktrees = (try? await service.worktrees()) ?? []
         let removing = worktreeCreationState.removingPaths
@@ -924,7 +925,7 @@ extension WorkspaceWindowModel {
             for: .trashDirectory, in: .userDomainMask, appropriateFor: root, create: true
         )) != nil
         git = GitWorkspace(root: root, status: status, canTrashUntracked: canTrashUntracked,
-                           commits: commits, branches: branches,
+                           commits: commits, branches: branches, recordedBase: recordedBase,
                            remotes: remotes, operation: operation,
                            worktrees: worktrees,
                            worktreeChangeCounts: worktreeChangeCounts,

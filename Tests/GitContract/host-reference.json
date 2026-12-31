@@ -227,6 +227,31 @@
 
       ]
     },
+    "branches.cherry-pick-same-named-tag" : {
+      "detail" : "",
+      "state" : [
+        "HEAD -> refs/heads/own",
+        "ref refs/heads/feature/one 0586cbdb8528777587bbd19049b1572cb7999567",
+        "ref refs/heads/main 65acb76a3cd782b884c53e2fa4ba1052d7739125",
+        "ref refs/heads/own 07cd841ebf5006b780a35f5d306826b076d2615b",
+        "ref refs/heads/side 07cd841ebf5006b780a35f5d306826b076d2615b",
+        "ref refs/heads/two bc47320649c7144b3af9d2b71990b9f022ed8204",
+        "ref refs/tags/side 65acb76a3cd782b884c53e2fa4ba1052d7739125",
+        "ref refs/tags/two 0586cbdb8528777587bbd19049b1572cb7999567",
+        "index 100644 ba2906d0666cf726c7eaadd2cd3db615dedfdf3a 0 main.txt",
+        "index 100644 df967b96a579e45a18b8251732d16804b2e56a55 0 shared.txt",
+        "index 100644 2299c37978265a95cbe835a4b0f0bbf15aad5549 0 side.txt",
+        "file main.txt file 6403203dd5a0867e",
+        "file shared.txt file f34848ca92665c34",
+        "file side.txt file 10a098c572c8e4b3",
+        "operation none",
+        "fsck ok"
+      ],
+      "status" : "pass",
+      "value" : [
+
+      ]
+    },
     "branches.create" : {
       "detail" : "",
       "state" : [
@@ -241,6 +266,7 @@
         "file main.txt file 6403203dd5a0867e",
         "file shared.txt file c217e2622e47f719",
         "operation none",
+        "config branch.feature/two.pre-base=main",
         "fsck ok"
       ],
       "status" : "pass",
@@ -295,6 +321,33 @@
         "  feature/one",
         "* main",
         "  two"
+      ]
+    },
+    "branches.merge-same-named-tag" : {
+      "detail" : "",
+      "state" : [
+        "HEAD -> refs/heads/own",
+        "ref refs/heads/feature/one 0586cbdb8528777587bbd19049b1572cb7999567",
+        "ref refs/heads/main 65acb76a3cd782b884c53e2fa4ba1052d7739125",
+        "ref refs/heads/own 272154c724ed6ebf9f51a18f661a51f469ed0b0e",
+        "ref refs/heads/side 07cd841ebf5006b780a35f5d306826b076d2615b",
+        "ref refs/heads/two bc47320649c7144b3af9d2b71990b9f022ed8204",
+        "ref refs/tags/side 65acb76a3cd782b884c53e2fa4ba1052d7739125",
+        "ref refs/tags/two 0586cbdb8528777587bbd19049b1572cb7999567",
+        "index 100644 ba2906d0666cf726c7eaadd2cd3db615dedfdf3a 0 main.txt",
+        "index 100644 4414025192f28e1f710bf02cf3c55a0cf05b3f2a 0 own.txt",
+        "index 100644 df967b96a579e45a18b8251732d16804b2e56a55 0 shared.txt",
+        "index 100644 2299c37978265a95cbe835a4b0f0bbf15aad5549 0 side.txt",
+        "file main.txt file 6403203dd5a0867e",
+        "file own.txt file 7e6518373b1a8cf5",
+        "file shared.txt file f34848ca92665c34",
+        "file side.txt file 10a098c572c8e4b3",
+        "operation none",
+        "fsck ok"
+      ],
+      "status" : "pass",
+      "value" : [
+
       ]
     },
     "branches.status" : {

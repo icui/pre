@@ -85,6 +85,10 @@ public struct EmbeddedGitService: GitService {
         try withRepository { try $0.branches() }
     }
 
+    public func branchBase(_ branch: String) async throws -> String? {
+        try withRepository { try $0.configString(GitBranch.baseKey(branch)) }
+    }
+
     public func remotes() async throws -> [String] {
         try withRepository { try $0.remotes() }
     }
@@ -182,7 +186,12 @@ public struct EmbeddedGitService: GitService {
         if let startPoint = try startPoint.map({ try GitName.checked($0, "commit") }) {
             try write(.checkout) { try $0.createBranch(name, at: startPoint) }
         } else {
-            try write(.branch) { try $0.createBranch(name) }
+            try write(.branch) {
+                let base = try $0.currentBranch()
+                try $0.createBranch(name)
+                // Only a default for the branch menu, so a failure doesn't fail the branch.
+                if let base { try? $0.setConfigString(GitBranch.baseKey(name), value: base) }
+            }
         }
     }
 

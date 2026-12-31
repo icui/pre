@@ -194,6 +194,7 @@ extension IPadModel: GitChangesModel {
                     let status = try await service.status()
                     let operation = try await service.operation()
                     let branches = (try? await service.branches().map(\.name)) ?? []
+                    let recordedBase = (try? await service.branchBase(status.branch)) ?? nil
                     let remotes = (try? await service.remotes()) ?? []
                     let stagedStats = (try? await service.lineStats(staged: true)) ?? [:]
                     let unstagedStats = (try? await service.lineStats(staged: false)) ?? [:]
@@ -204,7 +205,7 @@ extension IPadModel: GitChangesModel {
                     let canTrash = (try? FileManager.default.url(for: .trashDirectory, in: .userDomainMask,
                                                                  appropriateFor: root, create: true)) != nil
                     return .loaded(
-                        status: status, canTrashUntracked: canTrash, commits: commits, branches: branches, remotes: remotes,
+                        status: status, canTrashUntracked: canTrash, commits: commits, branches: branches, recordedBase: recordedBase, remotes: remotes,
                         operation: operation, stagedLineStats: stagedStats, unstagedLineStats: unstagedStats,
                         untrackedLineStats: untrackedStats, limitations: nonLockLimitations,
                         staleLocks: staleLocks, mergeMessage: mergeMsg
@@ -217,7 +218,7 @@ extension IPadModel: GitChangesModel {
             }.value
             guard gitRefreshToken == token, workspace?.root == root else { return }
             switch outcome {
-            case .loaded(let status, let canTrashUntracked, let commits, let branches, let remotes, let operation,
+            case .loaded(let status, let canTrashUntracked, let commits, let branches, let recordedBase, let remotes, let operation,
                          let stagedLineStats, let unstagedLineStats, let untrackedLineStats,
                          let limitations, let staleLocks, let mergeMessage):
                 let gitWorkspace = GitWorkspace(
@@ -226,6 +227,7 @@ extension IPadModel: GitChangesModel {
                     canTrashUntracked: canTrashUntracked,
                     commits: commits,
                     branches: branches,
+                    recordedBase: recordedBase,
                     remotes: remotes,
                     operation: operation,
                     stagedLineStats: stagedLineStats,
@@ -275,6 +277,7 @@ extension IPadModel: GitChangesModel {
             canTrashUntracked: Bool,
             commits: [SmartEntry],
             branches: [String],
+            recordedBase: String?,
             remotes: [String],
             operation: GitOperation?,
             stagedLineStats: [String: GitLineStat],

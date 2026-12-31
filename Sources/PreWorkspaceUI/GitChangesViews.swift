@@ -134,35 +134,34 @@ public struct GitCommitHost {
     }
 }
 
-/// Merge into and Merge into and Delete Branch, for a branch menu.
-struct MergeIntoMenus: View {
+/// Bringing the base branch in and merging the current branch into others, for a branch menu.
+struct BranchMergeItems: View {
     let repo: GitWorkspace
     let configuredDefaultBranch: String?
+    let update: (_ base: String) -> Void
     let merge: (_ target: String, _ deletingSource: Bool) -> Void
 
     var body: some View {
-        let defaultBranch = repo.defaultBranch(configured: configuredDefaultBranch)
         if let source = repo.checkedOutBranch, repo.operation == nil {
-            let others = repo.branches.filter { $0 != source }
-            let targets = others.filter { $0 == defaultBranch } + others.filter { $0 != defaultBranch }
-            if !targets.isEmpty {
-                menu("Merge into", targets, deletingSource: false)
-                    .help("Switch to another branch and merge “\(source)” into it")
-                // Nobody means to delete the default branch this way.
-                if source != defaultBranch {
-                    menu("Merge into and Delete Branch", targets, deletingSource: true)
-                        .help("Then delete “\(source)” here and its worktree on the chosen host, with ignored files such as .env and build output")
-                }
-            }
-        }
-    }
-
-    private func menu(_ title: String, _ targets: [String], deletingSource: Bool) -> some View {
-        Menu(title) {
-            ForEach(targets, id: \.self) { name in
-                let isElsewhere = repo.isCheckedOutElsewhere(name)
-                Button(isElsewhere ? "\(name) (open in another worktree)" : name) { merge(name, deletingSource) }
+            let base = repo.baseBranch(configuredDefault: configuredDefaultBranch)
+            if let base {
+                let isElsewhere = repo.isCheckedOutElsewhere(base)
+                Button("Update from “\(base)”") { update(base) }
+                    .help("Merge the latest commits of “\(base)” on this device into “\(source)”")
+                Button("Merge into “\(base)” and Delete Branch" + (isElsewhere ? " (open in another worktree)" : "")) { merge(base, true) }
                     .disabled(isElsewhere)
+                    .help("Merge “\(source)” into “\(base)”, then delete it here and its worktree on the chosen host, with ignored files such as .env and build output")
+            }
+            let first = base ?? repo.defaultBranch(configured: configuredDefaultBranch), others = repo.branches.filter { $0 != source }
+            if !others.isEmpty {
+                Menu("Merge into") {
+                    ForEach(others.filter { $0 == first } + others.filter { $0 != first }, id: \.self) { name in
+                        let isElsewhere = repo.isCheckedOutElsewhere(name)
+                        Button(isElsewhere ? "\(name) (open in another worktree)" : name) { merge(name, false) }
+                            .disabled(isElsewhere)
+                    }
+                }
+                .help("Switch to another branch and merge “\(source)” into it")
             }
         }
     }
@@ -198,7 +197,8 @@ struct GitRepositoryBar<Model: GitChangesModel>: View {
             }
             if !repo.branches.isEmpty { Divider() }
             Button("New Branch…") { model.newBranch() }
-            MergeIntoMenus(repo: repo, configuredDefaultBranch: model.configuredDefaultBranch) { model.mergeCurrentBranch(into: $0, deletingSource: $1) }
+            BranchMergeItems(repo: repo, configuredDefaultBranch: model.configuredDefaultBranch, update: { model.mergeBranch($0) },
+                             merge: { model.mergeCurrentBranch(into: $0, deletingSource: $1) })
                 .disabled(!model.canMergeCurrentBranch)
             if repo.operation == nil, !otherBranches.isEmpty { mergeMenu }
             let others = otherBranches
@@ -420,7 +420,9 @@ public struct GitWorkingChangesList<Model: GitChangesModel, Banner: View, Remote
                       systemImage: "checkmark.circle")
                 if let note = merge.note { Text(note).foregroundStyle(.paneSecondary) }
                 HStack {
-                    if !merge.isSourceDeleted { Button("Delete Branch…") { model.deleteBranch(merge.source) } }
+                    // Its base was brought in to update the branch, not to finish with it.
+                    if !merge.isSourceDeleted, merge.source != repo.baseBranch(configuredDefault: model.configuredDefaultBranch),
+                       merge.source != repo.defaultBranch(configured: model.configuredDefaultBranch) { Button("Delete Branch…") { model.deleteBranch(merge.source) } }
                     Button("Dismiss") { model.branchMerge = nil }
                 }
                 .buttonStyle(.borderless)

@@ -315,7 +315,10 @@ public protocol GitService: Sendable {
     /// Stages and writes `commit`'s files over the index and worktree, so committing undoes
     /// everything since without rewriting history.
     func revertTo(_ commit: String) async throws
-    /// Creates a branch at `startPoint` (HEAD when nil) and switches to it, keeping local changes.
+    /// The branch that `branch` was created from in Pre, if that's known.
+    func branchBase(_ branch: String) async throws -> String?
+    /// Creates a branch at `startPoint` (HEAD when nil) and switches to it, keeping local changes. At HEAD, the current branch becomes
+    /// its base.
     func createBranch(_ name: String, at startPoint: String?) async throws
     /// Throws `unmerged` when the branch has unmerged commits and `force` is off.
     func deleteBranch(_ name: String, force: Bool) async throws

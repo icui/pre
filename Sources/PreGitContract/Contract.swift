@@ -322,6 +322,15 @@ let contractCases: [ContractCase] = [
     .init("branches.switch-refuses-overwrite", "branches", expect: .fails, .write(.switchBranch("two"))),
     .init("branches.switch", "branches", .write(.sequence([.discard(["shared.txt"]), .switchBranch("two")]))),
 
+    // A tag with the branch's name points elsewhere.
+    .init("branches.merge-same-named-tag", "branches", .write(.sequence([
+        .discard(["shared.txt"]), .repoGit(["tag", "side"]), .repoGit(["switch", "-q", "-c", "side"]), .writeFile("side.txt", "side\n"), .repoGit(["add", "side.txt"]),
+        .repoGit(["commit", "-q", "-m", "side"]), .repoGit(["switch", "-q", "-c", "own", "HEAD~1"]), .writeFile("own.txt", "own\n"), .repoGit(["add", "own.txt"]),
+        .repoGit(["commit", "-q", "-m", "own"]), .merge("side"), .repoGit(["cat-file", "-e", "HEAD:side.txt"])]))),
+    .init("branches.cherry-pick-same-named-tag", "branches", .write(.sequence([
+        .discard(["shared.txt"]), .repoGit(["tag", "side"]), .repoGit(["switch", "-q", "-c", "side"]), .writeFile("side.txt", "side\n"), .repoGit(["add", "side.txt"]),
+        .repoGit(["commit", "-q", "-m", "side"]), .repoGit(["switch", "-q", "-c", "own", "HEAD~1"]), .cherryPick("side"), .repoGit(["cat-file", "-e", "HEAD:side.txt"])]))),
+
     // An ignored file the other branch has stays as it is.
     .init("branches.switch-keeps-ignored", "branches", .write(.sequence([
         .discard(["shared.txt"]), .repoGit(["switch", "-q", "-c", "adds"]), .writeFile("own.log", "theirs\n"), .repoGit(["add", "own.log"]), .repoGit(["commit", "-q", "-m", "adds"]),
