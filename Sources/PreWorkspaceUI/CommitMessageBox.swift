@@ -30,7 +30,7 @@ public struct CommitMessageDraft {
 }
 
 /// The commit box used for the files here and a branch's worktree on a host: the
-/// message, the controls (two `leading` ones, the sparkle button, the options menu, the commit
+/// message, the controls (scope, the sparkle button, the options menu, the commit
 /// button), and a line saying what the commit does.
 public struct CommitMessageBox<Leading: View, Options: View, Caption: View>: View {
     @Binding var message: String
@@ -103,27 +103,16 @@ public struct CommitMessageBox<Leading: View, Options: View, Caption: View>: Vie
             .paneInputSurface(isFocused: isFocused, cornerRadius: 6)
             .contentShape(Rectangle())
             .onTapGesture { isFocused = true }
-            GitCommitControlsLayout {
-                leading
-                HStack(spacing: 10) {
-                    if let draft { sparkle(draft) }
-                    Menu { options } label: { Image(systemName: "ellipsis.circle") }
-                        .borderlessMenu()
-                        .menuIndicator(.hidden)
-                        .fixedSize()
-                        .disabled(optionsDisabled)
-                        .help("Commit options")
-                        .accessibilityLabel("Commit options")
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    leading
+                    Spacer(minLength: 0)
+                    actions
                 }
-                .fixedSize()
-                // On iPad, plain buttons in one List row all act on a tap anywhere in it.
-                Button(buttonTitle, action: commit)
-                    .buttonStyle(.bordered)
-                    .fixedSize()
-                    .keyboardShortcut(takesShortcut ? KeyboardShortcut(.return, modifiers: .command) : nil)
-                    .disabled(isDisabled)
-                    .help(takesShortcut ? "\(buttonTitle) (⌘Return)" : buttonTitle)
-                    .accessibilityIdentifier(identifier)
+                VStack(alignment: .leading, spacing: 6) {
+                    leading
+                    HStack { Spacer(minLength: 0); actions }
+                }
             }
             caption
                 .font(.caption)
@@ -131,6 +120,25 @@ public struct CommitMessageBox<Leading: View, Options: View, Caption: View>: Vie
         }
         .padding(.vertical, 4)
         .onAppear { if autoFocus { isFocused = true } }
+    }
+
+    private var actions: some View {
+        HStack(spacing: 8) {
+            if let draft { sparkle(draft) }
+            Button(buttonTitle, action: commit)
+                .buttonStyle(.borderedProminent)
+                .keyboardShortcut(takesShortcut ? KeyboardShortcut(.return, modifiers: .command) : nil)
+                .disabled(isDisabled)
+                .help(takesShortcut ? "\(buttonTitle) (⌘Return)" : buttonTitle)
+                .accessibilityIdentifier(identifier)
+            Menu { options } label: { Image(systemName: "chevron.down.circle") }
+                .borderlessMenu()
+                .menuIndicator(.hidden)
+                .disabled(optionsDisabled)
+                .help("Commit options")
+                .accessibilityLabel("Commit options")
+        }
+        .fixedSize()
     }
 
     private func sparkle(_ draft: CommitMessageDraft) -> some View {
@@ -154,14 +162,5 @@ public struct CommitMessageBox<Leading: View, Options: View, Caption: View>: Vie
                                       : "Generate commit message with on-device model"))
         .accessibilityLabel("Generate commit message")
         .accessibilityIdentifier(identifier + "Generate")
-    }
-}
-
-/// Stands in for the scope menu and Amend, which a commit on a host doesn't have.
-public struct NoCommitScope: View {
-    public init() {}
-    public var body: some View {
-        Color.clear.frame(width: 0, height: 0)
-        Color.clear.frame(width: 0, height: 0)
     }
 }

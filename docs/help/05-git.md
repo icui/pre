@@ -12,10 +12,10 @@ This is a one-time copy of that branch’s committed history. Uncommitted change
 
 ## Stage and commit changes
 
-1. Open **Changes** in a Git workspace. Each modified file lists its added and removed line counts.
-2. Click a file to view its diff with old and new line numbers beside every hunk line.
+1. Open **Changes** in a Git workspace. Click a group heading to collapse or expand it. The file count and line totals stay visible.
+2. Click a file to view its diff. Files with open diffs are highlighted.
 3. Stage the whole file or individual hunks (use **Unstage** to move staged changes back to the working tree).
-4. Enter a message in the commit box below the branch controls and click **Commit**. The box appears once there's something to commit.
+4. Enter a message in the commit box at the bottom of **Working Changes** and click **Commit**. The box appears once there's something to commit.
 
 Choose what **Commit** includes from the menu beside the commit field (Pre remembers your choice across windows, projects and launches, on Mac and iPad):
 
@@ -27,6 +27,8 @@ Choose what **Commit** includes from the menu beside the commit field (Pre remem
 | **All Including New Files** | Tracked changes plus untracked files |
 
 If the repository uses a Git filter whose program isn't installed, such as Git LFS without `git-lfs`, Pre doesn't stage, commit, discard or switch branches. Changes shows which program is missing. Install it and try again.
+
+Right-click or touch and hold a file for **Discard Changes**. For the whole group, open **…** in its heading and choose **Discard All…**. Pre asks for confirmation.
 
 **Discard Changes** restores tracked files to their staged contents. Untracked files move to the Trash. If Pre can’t find or create the Trash on that volume, you can still stage untracked files, but you can’t discard them.
 
@@ -80,15 +82,15 @@ Branch Changes works the same on iPad, except that Pre doesn't read pull request
 
 ## Drafted commit messages
 
-When On-Device Intelligence is available and **Auto-Generate Commit Message** is enabled in Settings, Pre drafts a commit message from the included changes (on this device, not [on a host](#changes-on-a-host)) and shows it as gray placeholder text on Mac and iPad. Click **Commit** with an empty field to use that suggestion, or click the sparkle button beside the commit options menu to insert it as editable text (or draft one on demand when auto-generation is off). Checking **Amend** fills the field with the last commit's message instead and doesn't draft a new one; unchecking it brings the earlier suggestion back. Switching branches, or anything else that changes the latest commit, turns **Amend** off; a message you edited stays. Pre never commits automatically.
+When On-Device Intelligence is available and **Auto-Generate Commit Message** is enabled in Settings, Pre drafts a commit message from the included changes (on this device, not [on a host](#changes-on-a-host)) and shows it as gray placeholder text on Mac and iPad. Click **Commit** with an empty field to use that suggestion, or click the sparkle button beside the commit options menu to insert it as editable text (or draft one on demand when auto-generation is off). Choosing **Amend Last Commit** in the menu beside **Commit** fills the field with the last commit's message instead and doesn't draft a new one; turning it off brings the earlier suggestion back. Switching branches, or anything else that changes the latest commit, turns **Amend** off; a message you edited stays. Pre never commits automatically.
 
 ## Branches and remotes
 
-Use the branch controls at the top of **Changes** to create or switch branches, **Fetch** remote updates, **Pull** incoming commits, and **Push** local commits. Use **Cherry-Pick** in the branch menu for a single commit.
+In both **Working Changes** and **Branch Changes**, use the fixed toolbar to create or switch branches, **Fetch** remote updates, **Pull** incoming commits, and **Push** local commits. Use **Cherry-Pick** in the branch menu for a single commit.
 
 While a branch is being checked out, the title bar and **Changes** show its name with a spinner in the title bar, and you can’t commit on this device, merge, fetch, pull or push until it finishes.
 
-In **Working Changes**, open **Merge** beside the current branch and choose the local branch to bring into it. Pre shows progress, then tells you what merged or whether you were already up to date. Choose **Delete Branch…** to remove the source branch after confirmation, or **Dismiss** to keep it.
+In the current branch menu, choose **Merge** and select the local branch to bring into it. Pre shows progress, then tells you what merged or whether you were already up to date. Choose **Delete Branch…** to remove the source branch after confirmation, or **Dismiss** to keep it.
 
 If Git stops for conflicts, **Resolve Conflict** opens the first unresolved file. On Mac, **Resolve with Chat** opens a local chat with the file list and a draft you can review and send. Review the resolutions and choose **Commit Merge** to finish. You can then delete the source branch.
 
@@ -193,7 +195,7 @@ If a server's key later changes, Pre stops before sending anything. Tap **Forget
 
 ## Changes on a host
 
-Work on a host happens in [a worktree of your branch](10-execution-hosts.md#a-worktree-for-each-branch) there. With a host chosen under **Run On**, commits are made there, and **Working Changes** starts with a section for it, such as **main · nuc**, with the only commit box. This works the same on Mac and iPad.
+Work on a host happens in [a worktree of your branch](10-execution-hosts.md#a-worktree-for-each-branch) there. With a host chosen under **Run On**, commits are made there, and **Working Changes** starts with a section for it, such as **main · nuc**. The commit box at the bottom names the branch and host. This works the same on Mac and iPad.
 
 - **See a change.** Click or tap a file to open its diff as a popup, or in a blank or provisional pane in a split layout. On Mac, **⌥-click** opens it in a pane and **⌘-click** in a split to the right. Right-click or touch and hold for the same choices.
 - **Other branches.** Only the branch checked out here is shown in full. Others with uncommitted changes are listed under **Also Uncommitted on** the host. Choose **Switch** to check one out here. **Show in Changes** in a chat also shows that chat's branch.
@@ -217,7 +219,7 @@ If a pull stops with conflicts here, finish or abort it here. The usual commit b
 
 ### Commit on a host
 
-Enter a message in the section's commit box and choose **Commit**. It commits the files listed there, then moves your branch here forward to the new commit. Your uncommitted edits stay as they are.
+Enter a message in the commit box at the bottom and choose **Commit**. It commits the files listed there, then moves your branch here forward to the new commit. Your uncommitted edits stay as they are.
 
 - **Choose files.** Use the checkmark beside a file to leave it out. It stays uncommitted on the host. A file’s context menu also has **Include Only This File** and **Include All Files**. A merge or cherry-pick always takes every file.
 - The commit has your Git name and email, but it isn't signed.
@@ -227,7 +229,7 @@ Enter a message in the section's commit box and choose **Commit**. It commits th
 
 Git hooks that are active on the host run as they do for `git commit` there. To commit without `pre-commit` and `commit-msg`, turn on **Skip Hooks** in the menu beside the message.
 
-- **A hook stops the commit.** Its output appears below the commit box, and your message stays. Check the files, then commit again.
+- **A hook stops the commit.** Its output appears in the host section, and your message stays. Check the files, then commit again.
 - **A hook takes too long.** Choose **Cancel Commit**. If the commit was already made, it stays.
 - **A hook adds files you didn't choose.** Pre names them. **Undo Commit** takes the commit back and keeps every edit. **Keep Commit** accepts it. Until you choose, the commit doesn't come to this device.
 

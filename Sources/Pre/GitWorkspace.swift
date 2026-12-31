@@ -1512,7 +1512,9 @@ struct GitContent: View {
 
     @StateObject private var historyFilter = ChangesHistoryFilter()
     private func changesLayout(_ repo: GitWorkspace) -> some View {
-        GitChangesLayout {
+        GitChangesLayout(model: model, repo: repo) {
+            GitHubPullRequestRow(model: model, repo: repo)
+        } workingChanges: {
             workingChanges(repo)
         } branchChanges: {
             BranchChangesList(state: model.branchChangesState, repo: repo, context: model.branchChangesContext) {
@@ -1582,8 +1584,6 @@ struct GitContent: View {
     private func workingChanges(_ repo: GitWorkspace) -> some View {
         MacHostChanges(window: model, repo: repo) { showsLocalHeader, hostChanges in
             GitWorkingChangesList(model: model, repo: repo, showsLocalHeader: showsLocalHeader, commitHost: model.commitHost(repo)) {
-                GitHubPullRequestRow(model: model, repo: repo)
-            } banner: {
                 if let mainCheckout = repo.mainCheckout {
                     HStack(spacing: 8) {
                         Image(systemName: "square.stack.3d.up")

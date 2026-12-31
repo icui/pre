@@ -1,4 +1,10 @@
+import EditorCore
 import SwiftUI
+
+extension EnvironmentValues {
+    @Entry var collapsedGitGroups: Binding<Set<String>> = .constant([])
+    @Entry public var openGitEntries: Set<String> = []
+}
 
 /// Which list the Changes pane shows.
 public enum ChangesListKind: String, Sendable { case working, branch }
@@ -6,18 +12,26 @@ public enum ChangesListKind: String, Sendable { case working, branch }
 /// The Changes pane on both platforms: Working Changes or Branch Changes, with Commit History
 /// beside it in wide panes and below it in narrow or tall ones. The divider position for each
 /// arrangement, the chosen list and whether history shows are remembered.
-public struct GitChangesLayout<Working: View, Branch: View, History: View>: View {
+public struct GitChangesLayout<Model: GitChangesModel, Accessory: View, Working: View, Branch: View, History: View>: View {
     @AppStorage(ChangesLayoutKeys.showsHistory) private var showsHistory = true
     @AppStorage(ChangesLayoutKeys.list) private var chosenList = ChangesListKind.working
     @AppStorage("changes.sideBySideFraction") private var sideBySideFraction = 0.6
     @AppStorage("changes.stackedFraction") private var stackedFraction = 0.6
 
+    @State private var collapsed = Set<String>()
+    @ObservedObject var model: Model
+    let repo: GitWorkspace
+    let accessory: Accessory
     let workingChanges: Working
     let branchChanges: Branch
     let history: History
 
-    public init(@ViewBuilder workingChanges: () -> Working, @ViewBuilder branchChanges: () -> Branch,
+    public init(model: Model, repo: GitWorkspace, @ViewBuilder accessory: () -> Accessory,
+                @ViewBuilder workingChanges: () -> Working, @ViewBuilder branchChanges: () -> Branch,
                 @ViewBuilder history: () -> History) {
+        self.model = model
+        self.repo = repo
+        self.accessory = accessory()
         self.workingChanges = workingChanges()
         self.branchChanges = branchChanges()
         self.history = history()
@@ -27,6 +41,12 @@ public struct GitChangesLayout<Working: View, Branch: View, History: View>: View
         GeometryReader { geometry in
             let sideBySide = geometry.size.width >= 720 && geometry.size.width > geometry.size.height
             VStack(spacing: 0) {
+                VStack(spacing: 6) {
+                    GitRepositoryBar(model: model, repo: repo)
+                    accessory
+                }
+                .padding(.horizontal, 12)
+                .padding(.top, 8)
                 HStack {
                     let picker = Picker("Changes", selection: $chosenList) {
                         Text("Working Changes").tag(ChangesListKind.working)
@@ -58,6 +78,11 @@ public struct GitChangesLayout<Working: View, Branch: View, History: View>: View
                 }
             }
         }
+        .environment(\.collapsedGitGroups, $collapsed)
+        .environment(\.openGitEntries, model.area.shownEntries)
+        .onChange(of: model.gitActionError) { _, error in if error != nil { chosenList = .working } }
+        .onChange(of: model.branchMerge) { _, merge in if merge != nil { chosenList = .working } }
+        .onChange(of: repo.operation) { _, operation in if operation != nil { chosenList = .working } }
     }
 
     @ViewBuilder private var changesList: some View {
