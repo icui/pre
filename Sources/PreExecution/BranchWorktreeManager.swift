@@ -459,7 +459,12 @@ public struct BranchWorktreeManager: Sendable {
         defer { withExtendedLifetime(lease) {} }
         let folder = folder(record.path)
         if let parent = try? CommitID(try await git.text(["rev-parse", "--verify", "--quiet", commit.value + "^"], in: checkout)) {
-            let ignored = try await ignoredInTheWay(record, from: parent, to: commit, besides: [])
+            var ignored = try await ignoredInTheWay(record, from: parent, to: commit, besides: [])
+            // Tracked files here conflict as usual.
+            if !ignored.isEmpty {
+                let tracked = try await files(in: head)
+                ignored.removeAll { tracked.contains($0) }
+            }
             guard ignored.isEmpty else { throw Self.inTheWay(ignored) }
         }
         do {
@@ -474,6 +479,11 @@ public struct BranchWorktreeManager: Sendable {
         return BranchMergeResult(commit: await folder.head() ?? head, conflicts: [])
     }
 
+    private func files(in commit: CommitID) async throws -> Set<String> {
+        Set(try await git.data(["ls-tree", "-r", "-z", "--name-only", "--full-tree", commit.value], in: checkout)
+            .split(separator: 0).map { String(decoding: $0, as: UTF8.self) })
+    }
+
     /// Give every file the version an imported `commit` has, uncommitted, if the worktree is still in the `seen` state whose uncommitted
     /// changes the person agreed to lose. Files Git doesn't track stay, except where the commit has one.
     public func restore(_ branch: String, to commit: CommitID, seen: String) async throws {
@@ -485,9 +495,30 @@ public struct BranchWorktreeManager: Sendable {
         guard edits.state == seen else { throw ManagedWorktreeError.refused("The host’s “\(branch)” changed since you looked. Check it, then try again.") }
         let ignored = try await ignoredInTheWay(record, from: head, to: commit, besides: edits.files)
         guard ignored.isEmpty else { throw Self.inTheWay(ignored) }
+        func paths(_ arguments: [String], stdin: Data? = nil) async throws -> Set<String> {
+            Set(try await git.data(arguments, in: record.path, stdin: stdin).split(separator: 0).map { String(decoding: $0, as: UTF8.self) })
+        }
+        // Restoring would delete new files in the index, so they become untracked first. Those only marked as to be added can also be
+        // from an earlier restore, and then they're in the history and go.
+        var new = try await paths(["diff-index", "--cached", "--ita-invisible-in-index", "-z", "--no-renames", "--name-only", "--diff-filter=A", head.value, "--"])
+        let marked = try await paths(["diff-files", "-z", "--no-renames", "--name-only", "--diff-filter=A"])
+        if !marked.isEmpty {
+            let list = Data((["HEAD", "--"] + marked.sorted()).map { $0 + "\n" }.joined().utf8)
+            new.formUnion(marked.subtracting(try await paths(["log", "--stdin", "--full-history", "--no-show-signature", "--no-renames", "--format=", "--name-only", "-z"], stdin: list)))
+        }
+        new.subtract(try await files(in: commit))
+        if !new.isEmpty {
+            let list = Data(new.sorted().map { $0 + "\0" }.joined().utf8)
+            try await GitBaselines.retryingLock { [git] in
+                _ = try await git.data(["reset", "--quiet", "--pathspec-from-file=-", "--pathspec-file-nul", "HEAD"], in: record.path, stdin: list)
+            }
+        }
         try await GitBaselines.retryingLock { [git] in
             _ = try await git.data(["restore", "--quiet", "--source=" + commit.value, "--staged", "--worktree", "--", "."], in: record.path)
         }
+        // Commits here take files as they are on disk, and refuse one that's only staged, as when it's edited back. Files HEAD doesn't
+        // have stay marked as to be added, or an ignored one would be left out.
+        try await GitBaselines.retryingLock { [git] in _ = try await git.data(["reset", "--quiet", "--mixed", "--intent-to-add"], in: record.path) }
     }
 
     /// Merge `commit`, the client's tip of `source`, into the worktree. Conflicts leave the merge in progress there, to resolve or cancel.

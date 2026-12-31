@@ -21,6 +21,7 @@ extension BranchTransferGit {
             }
         },
         relation: { local, remote, root in try await work { try GitRepository.open(at: root).relation(of: local, to: remote) } },
+        changedFiles: { from, to, root in try await work { try GitRepository.open(at: root).changedFiles(from: from, to: to).map(\.path) } },
         fastForward: { branch, commit, root in try await work { try GitRepository.open(at: root).fastForward(branch: branch, to: commit) } },
         replace: { branch, old, new, root in try await work { try GitRepository.open(at: root).replace(branch: branch, from: old, to: new) } },
         holders: { commit, root in try await work { try GitRepository.open(at: root).localBranches(having: commit) } },
@@ -181,13 +182,23 @@ extension GitRepository {
         var headTree: OpaquePointer?
         try GitError.check(git_commit_tree(&headTree, head))
         defer { git_tree_free(headTree) }
+        func versions() -> [String: String] {
+            paths.reduce(into: [:]) { found, path in
+                if let entry = git_index_get_bypath(index, path, 0)?.pointee { found[path] = "\(entry.mode) \(Self.hex(entry.id))" }
+            }
+        }
+        let staged = versions()
         try GitError.check(git_index_read_tree(index, headTree))
+        let committed = versions()
         for path in paths {
             if WorktreeFiles.exists(workingDirectory.path + "/" + path) { try GitError.check(git_index_add_bypath(index, path)) } else {
                 let code = git_index_remove_bypath(index, path)
                 if code != GIT_ENOTFOUND.rawValue { try GitError.check(code) }
             }
         }
+        let onDisk = versions()
+        let stagedOnly = paths.filter { staged[$0] != committed[$0] && onDisk[$0] == committed[$0] }
+        guard stagedOnly.isEmpty else { throw GitSnapshot.Failure.refused(WorktreeFiles.stagedOnly(stagedOnly)) }
         var treeID = git_oid(), tree: OpaquePointer?
         try GitError.check(git_index_write_tree(&treeID, index))
         try GitError.check(git_tree_lookup(&tree, pointer, &treeID))

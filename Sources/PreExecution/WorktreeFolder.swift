@@ -395,6 +395,7 @@ extension GitBaselines {
     }
 
     /// A commit on top of HEAD with `paths` as they are on disk, on no branch. The same files on the same commit always give the same one.
+    /// Refused if one is changed only as staged, which the commit wouldn't have.
     public static func snapshot(of paths: [String], at checkout: String, git: GitRunner) async throws -> CommitID {
         let head = try await git.text(["rev-parse", "--verify", "HEAD^{commit}"], in: checkout)
         let list = Data(paths.map { $0 + "\0" }.joined().utf8)
@@ -405,6 +406,10 @@ extension GitBaselines {
             _ = try await git.data(["add", "--all", "--force", "--pathspec-from-file=-", "--pathspec-file-nul"], in: checkout, environment: env, stdin: list)
             return try await git.text(["write-tree"], in: checkout, environment: env)
         }
+        let staged = try await git.data(["diff-index", "--cached", "--ita-invisible-in-index", "-z", "--no-renames", "--name-only", head, "--"], in: checkout)
+            .split(separator: 0).map { String(decoding: $0, as: UTF8.self) }
+        let stagedOnly = Set(staged).intersection(paths).subtracting(try await changedPaths(from: head, to: tree, in: checkout, git: git)).sorted()
+        guard stagedOnly.isEmpty else { throw GitBaselineError.refused(WorktreeFiles.stagedOnly(stagedOnly)) }
         return try CommitID(try await git.text(["commit-tree", tree, "-p", head, "-m", "Pre edits"], in: checkout, environment: identity))
     }
 
@@ -447,6 +452,11 @@ extension GitBaselines {
 }
 
 extension WorktreeFiles {
+    /// Why files don't move when only the index has their changes: on disk they're as in the last commit.
+    public static func stagedOnly(_ files: [String]) -> String {
+        "These files have changes that are only staged: \(files.prefix(5).joined(separator: ", "))\(files.count > 5 ? " and \(files.count - 5) more" : ""). Commit or unstage them, then try again. Nothing was moved."
+    }
+
     /// Delete files, and the folders that leaves empty. Links go, never what they point to.
     public static func deleteNew(_ paths: [String], at root: String) throws {
         for path in paths {

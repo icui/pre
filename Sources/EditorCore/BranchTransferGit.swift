@@ -30,6 +30,8 @@ public struct BranchTransferGit: Sendable {
     public let receive: @Sendable (_ bundle: URL?, _ commit: CommitID, _ host: UUID, _ branch: String, _ root: URL) async throws -> Void
     /// How `local` stands to `remote`. Both have to be here.
     public let relation: @Sendable (_ local: CommitID, _ remote: CommitID, _ root: URL) async throws -> BranchRelation
+    /// The files that differ between two commits that are here, whatever their histories.
+    public let changedFiles: @Sendable (_ from: CommitID, _ to: CommitID, _ root: URL) async throws -> [String]
     /// Move a local branch forward to a commit that's here, with the files where it's checked out. Returns the local files that are in the
     /// way, and then nothing changed. Other local edits stay. Refused when the branch has commits of its own.
     public let fastForward: @Sendable (_ branch: String, _ commit: CommitID, _ root: URL) async throws -> [String]
@@ -55,6 +57,7 @@ public struct BranchTransferGit: Sendable {
                 bundle: @escaping @Sendable (CommitID, [CommitID], URL) async throws -> Data?,
                 receive: @escaping @Sendable (URL?, CommitID, UUID, String, URL) async throws -> Void,
                 relation: @escaping @Sendable (CommitID, CommitID, URL) async throws -> BranchRelation,
+                changedFiles: @escaping @Sendable (CommitID, CommitID, URL) async throws -> [String],
                 fastForward: @escaping @Sendable (String, CommitID, URL) async throws -> [String],
                 replace: @escaping @Sendable (String, CommitID, CommitID, URL) async throws -> [String],
                 holders: @escaping @Sendable (CommitID, URL) async throws -> [String],
@@ -69,6 +72,7 @@ public struct BranchTransferGit: Sendable {
         self.bundle = bundle
         self.receive = receive
         self.relation = relation
+        self.changedFiles = changedFiles
         self.fastForward = fastForward
         self.replace = replace
         self.holders = holders
@@ -124,8 +128,8 @@ public struct BranchTransferGit: Sendable {
                 .split(separator: "\n").map { $0.split(separator: "\0", omittingEmptySubsequences: false).map(String.init) }.first { $0.first == ref }
             return try fields.map { (try CommitID($0[1]), $0[2]) }
         }
-        /// `command` moves the checked-out branch and its files, and checks again by itself.
-        @Sendable func move(_ branch: String, _ tip: CommitID, in folder: String, to commit: CommitID, _ root: URL, _ command: [String]) async throws -> [String] {
+        /// `advance` moves the checked-out branch and its files, and checks again by itself.
+        @Sendable func move(_ branch: String, _ tip: CommitID, in folder: String, to commit: CommitID, _ root: URL, _ advance: () async throws -> Void) async throws -> [String] {
             guard !folder.isEmpty else {
                 // Refused if it moved since it was read.
                 _ = try await git.data(["update-ref", "-m", "pre: commits from a host", "refs/heads/" + branch, commit.value, tip.value], in: root.path)
@@ -137,9 +141,9 @@ public struct BranchTransferGit: Sendable {
             let changes = try await GitBaselines.changedFiles(from: tip.value, to: commit.value, in: folder, git: git)
             let inTheWay = WorktreeFiles.inTheWay(of: changes, edited: edited, at: folder)
             guard inTheWay.isEmpty else { return inTheWay }
-            // A reset takes a file saved again without a change for an edited one.
+            // `read-tree` takes a file saved again without a change for an edited one.
             _ = try? await git.data(["update-index", "-q", "--refresh"], in: folder)
-            _ = try await git.data(command + [commit.value], in: folder)
+            try await advance()
             return []
         }
         return BranchTransferGit(
@@ -166,16 +170,28 @@ public struct BranchTransferGit: Sendable {
                 _ = try await git.data(["update-ref", trackingRef(host, branch), commit.value], in: root.path)
             },
             relation: { try await GitBaselines.relation(of: $0, to: $1, in: $2.path, git: git) },
+            changedFiles: { try await GitBaselines.changedPaths(from: $0.value, to: $1.value, in: $2.path, git: git) },
             fastForward: { branch, commit, root in
                 guard let (tip, folder) = try await found(branch, root) else { throw missing(branch) }
                 if tip == commit { return [] }
                 guard try await GitBaselines.relation(of: tip, to: commit, in: root.path, git: git) == .remoteAhead else { throw diverged(branch) }
-                return try await move(branch, tip, in: folder, to: commit, root, ["merge", "--ff-only", "--no-overwrite-ignore", "--no-verify-signatures", "--quiet"])
+                return try await move(branch, tip, in: folder, to: commit, root) {
+                    _ = try await git.data(["merge", "--ff-only", "--no-overwrite-ignore", "--no-verify-signatures", "--quiet", commit.value], in: folder)
+                }
             },
             replace: { branch, old, new, root in
                 guard let (tip, folder) = try await found(branch, root) else { throw missing(branch) }
                 guard tip == old else { throw moved(branch) }
-                return try await move(branch, tip, in: folder, to: new, root, ["reset", "--quiet", "--keep"])
+                return try await move(branch, tip, in: folder, to: new, root) {
+                    // Unlike `reset --keep`, this leaves what's staged in other files.
+                    _ = try await git.data(["read-tree", "-m", "-u", tip.value, new.value], in: folder)
+                    do {
+                        _ = try await git.data(["update-ref", "-m", "pre: commits from a host", "refs/heads/" + branch, new.value, tip.value], in: folder)
+                    } catch {
+                        _ = try? await git.data(["read-tree", "-m", "-u", new.value, tip.value], in: folder)
+                        throw error
+                    }
+                }
             },
             holders: { commit, root in
                 guard await git.succeeds(["cat-file", "-e", commit.value + "^{commit}"], in: root.path) else { return [] }

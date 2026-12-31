@@ -178,6 +178,11 @@ func takeCommits(_ steps: [HostStep], _ backend: any GitContractBackend, _ repo:
             try text.write(to: file)
             try await transfers.discard(snapshot, paths, repo)
             values.append("status " + (await line(["status", "--porcelain", "--untracked-files=all"], in: repo)).replacingOccurrences(of: "\n", with: ", "))
+        case .moveEditsRefused(let paths):
+            do {
+                _ = try await transfers.snapshot(paths, repo)
+                throw ContractError.failed("took files that are only staged")
+            } catch let error as ContractError { throw error } catch { values.append("refused \(error.localizedDescription)") }
         case .bring: try await bring()
         case .bringCut: try await bring(cut: true)
         case .bringReplacing: try await bring(replacing: true)

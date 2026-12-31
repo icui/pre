@@ -79,6 +79,8 @@ indirect enum WriteOp: Sendable {
 enum HostStep: Sendable {
     /// Uncommitted files here as a commit for the host, and then put back to the last commit here.
     case moveEdits([String])
+    /// The same when it has to be refused.
+    case moveEditsRefused([String])
     /// Commits `text` as `path` on the host.
     case commit(String, String)
     /// Host Git on the host.
@@ -404,6 +406,13 @@ let contractCases: [ContractCase] = [
     .init("take.move-edits", "branches", .write(.takeCommits([
         .here(["stash", "-q"]), .hereFile("shared.txt", "mine\n"), .hereFile("deep/new.txt", "mine\n"), .hereFile("staged.txt", "mine\n"), .here(["add", "staged.txt"]),
         .here(["rm", "-q", "main.txt"]), .hereFile("stays.txt", "mine\n"), .moveEdits(["deep/new.txt", "main.txt", "shared.txt", "staged.txt"])]))),
+    // Only the index has the edit, so there's nothing to move and it must stay.
+    .init("take.move-staged-only", "branches", .write(.takeCommits([
+        .here(["stash", "-q"]), .hereFile("shared.txt", "staged\n"), .here(["add", "shared.txt"]), .here(["restore", "--source=HEAD", "--worktree", "shared.txt"]),
+        .moveEditsRefused(["shared.txt"])]))),
+    .init("take.replaced-keeps-staged", "branches", .write(.takeCommits([
+        .here(["stash", "-q"]), .commit("a.txt", "1\n"), .bring, .hereFile("shared.txt", "staged\n"), .here(["add", "shared.txt"]), .hereFile("shared.txt", "disk\n"),
+        .host(["commit", "-q", "--amend", "-m", "amended"]), .bringReplacing]))),
     .init("take.replaced", "branches", .write(.takeCommits([
         .here(["stash", "-q"]), .commit("a.txt", "1\n"), .bring, .hereFile("mine.txt", "mine\n"), .hereFile("a.txt", "1\n"),
         .commit("deep/b.txt", "2\n"), .host(["reset", "-q", "--soft", "HEAD~2"]), .host(["commit", "-q", "-m", "amended"]), .bringReplacing,

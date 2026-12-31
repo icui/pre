@@ -3670,6 +3670,27 @@
         "status ?? stays.txt"
       ]
     },
+    "take.move-staged-only" : {
+      "detail" : "",
+      "state" : [
+        "HEAD -> refs/heads/main",
+        "ref refs/heads/feature/one 0586cbdb8528777587bbd19049b1572cb7999567",
+        "ref refs/heads/main 65acb76a3cd782b884c53e2fa4ba1052d7739125",
+        "ref refs/heads/two bc47320649c7144b3af9d2b71990b9f022ed8204",
+        "ref refs/stash ecba519933c70d9cefb63be7c18b9fea7cf8e63f",
+        "ref refs/tags/two 0586cbdb8528777587bbd19049b1572cb7999567",
+        "index 100644 ba2906d0666cf726c7eaadd2cd3db615dedfdf3a 0 main.txt",
+        "index 100644 19d9cc8584ac2c7dcf57d2680375e80f099dc481 0 shared.txt",
+        "file main.txt file 6403203dd5a0867e",
+        "file shared.txt file f34848ca92665c34",
+        "operation none",
+        "fsck ok"
+      ],
+      "status" : "pass",
+      "value" : [
+        "refused These files have changes that are only staged: shared.txt. Commit or unstage them, then try again. Nothing was moved."
+      ]
+    },
     "take.not-checked-out" : {
       "detail" : "",
       "state" : [
@@ -3828,6 +3849,55 @@
         "ref refs/stash ecba519933c70d9cefb63be7c18b9fea7cf8e63f",
         "ref refs/tags/two 0586cbdb8528777587bbd19049b1572cb7999567",
         "status "
+      ]
+    },
+    "take.replaced-keeps-staged" : {
+      "detail" : "",
+      "state" : [
+        "HEAD -> refs/heads/main",
+        "ref refs/heads/feature/one 0586cbdb8528777587bbd19049b1572cb7999567",
+        "ref refs/heads/main d5dbdff70038da7224a928aff0097f95b40f9d7d",
+        "ref refs/heads/two bc47320649c7144b3af9d2b71990b9f022ed8204",
+        "ref refs/remotes/pre/00000000-0000-0000-0000-00000000000a/main d5dbdff70038da7224a928aff0097f95b40f9d7d",
+        "ref refs/stash ecba519933c70d9cefb63be7c18b9fea7cf8e63f",
+        "ref refs/tags/two 0586cbdb8528777587bbd19049b1572cb7999567",
+        "index 100644 d00491fd7e5bb6fa28c517a0bb32b8b506539d4d 0 a.txt",
+        "index 100644 ba2906d0666cf726c7eaadd2cd3db615dedfdf3a 0 main.txt",
+        "index 100644 19d9cc8584ac2c7dcf57d2680375e80f099dc481 0 shared.txt",
+        "file a.txt file 4355a46b19d348dc",
+        "file main.txt file 6403203dd5a0867e",
+        "file shared.txt file e4afa146b6cac841",
+        "operation none",
+        "fsck ok"
+      ],
+      "status" : "pass",
+      "value" : [
+        "here false",
+        "relation remoteAhead",
+        "first commit 0586cbdb8528777587bbd19049b1572cb7999567",
+        "holders []",
+        "only here [], only there [\"a.txt\"]",
+        "in the way []",
+        "ref refs/heads/feature/one 0586cbdb8528777587bbd19049b1572cb7999567",
+        "ref refs/heads/main efe3771fcaf538ca67a0276f4a0c8977270ecbe0",
+        "ref refs/heads/two bc47320649c7144b3af9d2b71990b9f022ed8204",
+        "ref refs/remotes/pre/00000000-0000-0000-0000-00000000000a/main efe3771fcaf538ca67a0276f4a0c8977270ecbe0",
+        "ref refs/stash ecba519933c70d9cefb63be7c18b9fea7cf8e63f",
+        "ref refs/tags/two 0586cbdb8528777587bbd19049b1572cb7999567",
+        "status ",
+        "here false",
+        "relation diverged",
+        "first commit 0586cbdb8528777587bbd19049b1572cb7999567",
+        "holders []",
+        "only here [\"a.txt\"], only there [\"amended\"]",
+        "in the way []",
+        "ref refs/heads/feature/one 0586cbdb8528777587bbd19049b1572cb7999567",
+        "ref refs/heads/main d5dbdff70038da7224a928aff0097f95b40f9d7d",
+        "ref refs/heads/two bc47320649c7144b3af9d2b71990b9f022ed8204",
+        "ref refs/remotes/pre/00000000-0000-0000-0000-00000000000a/main d5dbdff70038da7224a928aff0097f95b40f9d7d",
+        "ref refs/stash ecba519933c70d9cefb63be7c18b9fea7cf8e63f",
+        "ref refs/tags/two 0586cbdb8528777587bbd19049b1572cb7999567",
+        "status MM shared.txt"
       ]
     },
     "unborn.display" : {

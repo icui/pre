@@ -207,6 +207,7 @@ Files you changed here are listed under **On This Device**. Work on the host doe
 
 - **Move All to** the host, or the arrow beside one file, moves uncommitted files there, still uncommitted. They go from this device once the host has them. Then commit them in the host's section.
 - If the host has its own version of a file, Pre names it and moves nothing. Move the other files one by one, and copy or discard that one.
+- If a change is only staged, because the file itself is back to the last commit, Pre names the file and moves nothing. Commit or unstage it first.
 - Save unsaved edits first. Files in `.pre` always stay here.
 - **Discard** puts a file back to the last commit.
 
@@ -235,7 +236,7 @@ With a host chosen, these happen there too, and your branch here follows. If the
 - **Amend Last Commit** is in the commit options menu, the section's **…** menu and Commit History. Edit the message, choose files and choose **Amend**.
 - **Undo Last Commit** (**Undo Commit** in Commit History) takes the commit off your branch on both sides. Its changes stay on the host, uncommitted, and its message returns to an empty commit box.
 - **Cherry-Pick Commit** applies a commit from this device on the host. Commit the host's uncommitted files first. If there are conflicts, resolve them [as for a merge](#resolve-conflicts-with-a-chat) and commit, or choose **Cancel Cherry-Pick**.
-- **Revert to This Commit** gives every file on the host the version it has in that commit, for you to review and commit. Pre asks first and says how many uncommitted files it replaces.
+- **Revert to This Commit** gives every file on the host the version it has in that commit, for you to review and commit. Pre asks first and says how many uncommitted files it replaces. New files that aren’t in that commit stay, even if they were staged.
 
 If files here are in the way of amending or undoing, Pre names them and changes nothing. If you already pushed a commit you then amend or undo, or another device has it, that copy keeps the old commit.
 

@@ -474,7 +474,7 @@ public final class HostBranchSync: ObservableObject {
         let root = context.root, local = try await tip(branch, root), drafts = context.drafts()
         // An editor's unsaved text would be about files that changed under it.
         if !drafts.isEmpty, try await context.branch() == branch {
-            let changed = Set(try await context.service.compareBranch(base: local.value, branch: commit.value).files.flatMap { [$0.path, $0.original].compactMap { $0 } })
+            let changed = Set(try await git.transfers.changedFiles(local, commit, root))
             let blocking = drafts.intersection(changed).sorted()
             if !blocking.isEmpty { return blocking }
         }
