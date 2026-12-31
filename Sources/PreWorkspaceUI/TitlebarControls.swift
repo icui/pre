@@ -70,15 +70,18 @@ public struct TitlebarBranchControl: View {
     }
 
     let repo: GitWorkspace
+    /// The branch being checked out, shown with a spinner until the window has read it.
+    let switchingTo: String?
     let showsName: Bool
     let worktrees: Worktrees?
     let switchBranch: (String) -> Void
     let newBranch: () -> Void
     let openChanges: () -> Void
 
-    public init(repo: GitWorkspace, showsName: Bool = true, worktrees: Worktrees? = nil,
+    public init(repo: GitWorkspace, switchingTo: String? = nil, showsName: Bool = true, worktrees: Worktrees? = nil,
                 switchBranch: @escaping (String) -> Void, newBranch: @escaping () -> Void, openChanges: @escaping () -> Void) {
         self.repo = repo
+        self.switchingTo = switchingTo
         self.showsName = showsName
         self.worktrees = worktrees
         self.switchBranch = switchBranch
@@ -86,7 +89,7 @@ public struct TitlebarBranchControl: View {
         self.openChanges = openChanges
     }
 
-    private var name: String { Self.name(repo) }
+    private var name: String { switchingTo ?? Self.name(repo) }
 
     /// The branch, or the short hash of a detached HEAD.
     public static func name(_ repo: GitWorkspace) -> String {
@@ -106,11 +109,13 @@ public struct TitlebarBranchControl: View {
             if !repo.branches.isEmpty {
                 Section("Branches") {
                     ForEach(repo.branches, id: \.self) { name in
-                        Toggle(name, isOn: Binding(get: { name == repo.status.branch }, set: { _ in switchBranch(name) }))
+                        Toggle(name, isOn: Binding(get: { name == switchingTo ?? repo.status.branch }, set: { _ in switchBranch(name) }))
                     }
                 }
+                .disabled(switchingTo != nil)
             }
             Button("New Branch…", action: newBranch)
+                .disabled(switchingTo != nil)
             Divider()
             Button("Open Changes", action: openChanges)
             if let worktrees {
@@ -134,6 +139,10 @@ public struct TitlebarBranchControl: View {
             HStack(spacing: 4) {
                 Image(systemName: isLinkedWorktree ? "square.stack.3d.up" : "arrow.triangle.branch")
                     .font(.titlebarSymbol(11, weight: .medium))
+                    .opacity(switchingTo == nil ? 1 : 0)
+                    .overlay {
+                        if switchingTo != nil { ProgressView().controlSize(.mini).allowsHitTesting(false) }
+                    }
                 if showsName {
                     Text(name)
                         .font(.titlebarText())
@@ -144,9 +153,9 @@ public struct TitlebarBranchControl: View {
             }
         }
         .titlebarMenu(hasText: true)
-        .help(isLinkedWorktree ? "Worktree branch: \(name). Click to switch branch or worktree."
+        .help(switchingTo != nil ? "Switching to \(name)…" : isLinkedWorktree ? "Worktree branch: \(name). Click to switch branch or worktree."
               : worktrees != nil ? "Current branch: \(name). Click to switch branch or worktree." : "Current branch: \(name)")
-        .accessibilityLabel("Branch \(name)")
+        .accessibilityLabel(switchingTo != nil ? "Switching to branch \(name)" : "Branch \(name)")
         .accessibilityIdentifier("PreTitlebarBranchButton")
     }
 }

@@ -175,7 +175,7 @@ extension IPadModel: GitChangesModel {
         gitRefreshToken = token
         let fallbackName = gitAuthorName
         let fallbackEmail = gitAuthorEmail
-        Task {
+        gitRefresh = Task {
             let outcome = await Task.detached { () -> GitRefreshOutcome in
                 do {
                     let repo = try GitRepository.open(at: root)
@@ -626,7 +626,7 @@ extension IPadModel: GitChangesModel {
     }
 
     func commit(thenPush: Bool) {
-        guard let repo = git, !isCommitting, !commitsOnHost() else { return }
+        guard let repo = git, !isCommitting, switchingBranch == nil, !commitsOnHost() else { return }
         let messageText = effectiveCommitMessage
         let plan = GitCommit.plan(message: messageText, status: repo.status, options: commitOptions,
                                   head: repo.head, operation: repo.operation)
@@ -756,8 +756,17 @@ extension IPadModel: GitChangesModel {
     }
 
     func switchBranch(_ name: String) {
-        guard git?.status.branch != name else { return }
-        Task { await runGitWrite({ try await $0.switchBranch(name) }, reloadFiles: true) }
+        guard git?.status.branch != name, switchingBranch == nil else { return }
+        switchingBranch = name
+        Task {
+            defer { switchingBranch = nil }
+            guard await runGitWrite({ try await $0.switchBranch(name) }, reloadFiles: true) != nil else { return }
+            // A newer refresh can replace the one the switch started.
+            while git?.status.branch != name, let refresh = gitRefresh {
+                await refresh.value
+                if gitRefresh == refresh { break }
+            }
+        }
     }
 
     func newBranch() {
@@ -858,7 +867,7 @@ extension IPadModel: GitChangesModel {
     @discardableResult
     private func runRemote(_ title: String, retry: @escaping @MainActor () -> Void, reloadFiles: Bool,
                            _ body: @escaping @Sendable (any GitService) async throws -> Void) async -> Bool {
-        guard remoteAction == nil else { return false }
+        guard remoteAction == nil, switchingBranch == nil else { return false }
         guard let service = gitService else {
             gitActionError = gitRepositoryError ?? "No Git repository is open."
             return false

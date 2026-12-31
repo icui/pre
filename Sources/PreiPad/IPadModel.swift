@@ -384,6 +384,8 @@ final class IPadModel: ObservableObject {
     @Published var cherryPickRevision = ""
     /// The remote command running (“Pushing…”); one at a time.
     @Published var remoteAction: String?
+    /// The branch being checked out, until `git` shows it.
+    @Published var switchingBranch: String?
     /// A server that refused or asked for credentials, waiting for the user to enter them.
     @Published var gitCredentialRequest: GitCredentialRequest?
     /// An SSH server whose key, or this iPad's, needs the person's attention.
@@ -398,6 +400,7 @@ final class IPadModel: ObservableObject {
     let branchChanges = BranchChangesState()
     let hostChanges = HostBranchChanges()
     var gitRefreshToken: UUID?
+    var gitRefresh: Task<Void, Never>?
 
     func canPreview(_ url: URL) -> Bool {
         buffers[url] != nil && canPreviewText(url)

@@ -674,7 +674,8 @@ import Testing
         try await s.git("branch", "-D", "gone", "unpulled")
         let used = try await s.sync.prepare("used", on: s.host, for: .terminal, s.context)
         defer { used.connection.close() }
-        _ = try await used.connection.startTask(used.worktree, task: RemoteTaskSpec(label: "Wait", command: "while [ ! -e done ]; do sleep 0.1; done", shell: true))
+        // Runs until its folder is deleted, however the test ends.
+        _ = try await used.connection.startTask(used.worktree, task: RemoteTaskSpec(label: "Wait", command: "while [ -d \"$PWD\" ]; do sleep 0.1; done", shell: true))
 
         #expect(try await used.connection.branchWorktrees().allSatisfy { $0.lastUsed != nil && $0.size == nil && $0.ignoredSize == nil })
         await s.sync.manage(s.context)
@@ -715,7 +716,6 @@ import Testing
         s.replies = [.accepted, .accepted]
         await s.sync.delete("dirty", s.context, on: s.host)
         #expect(!FileManager.default.fileExists(atPath: paths["dirty"]!) && s.status("dirty") == nil)
-        try s.write("", "done", at: paths["used"])
     }
 
     @Test func theDefaultBranchIsNeverUnused() async throws {

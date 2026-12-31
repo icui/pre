@@ -86,6 +86,8 @@ When On-Device Intelligence is available and **Auto-Generate Commit Message** is
 
 Use the branch controls at the top of **Changes** to create or switch branches, **Fetch** remote updates, **Pull** incoming commits, and **Push** local commits. Use **Cherry-Pick** in the branch menu for a single commit.
 
+While a branch is being checked out, the title bar and **Changes** show its name with a spinner in the title bar, and you can’t commit on this device, merge, fetch, pull or push until it finishes.
+
 In **Working Changes**, open **Merge** beside the current branch and choose the local branch to bring into it. Pre shows progress, then tells you what merged or whether you were already up to date. Choose **Delete Branch…** to remove the source branch after confirmation, or **Dismiss** to keep it.
 
 If Git stops for conflicts, **Resolve Conflict** opens the first unresolved file. On Mac, **Resolve with Chat** opens a local chat with the file list and a draft you can review and send. Review the resolutions and choose **Commit Merge** to finish. You can then delete the source branch.

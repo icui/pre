@@ -71,6 +71,8 @@ final class WorkspaceWindowModel: ObservableObject {
     var mergePrefill: String?
     /// "Fetching…", "Pulling…" or "Pushing…" while one runs; one remote command at a time.
     @Published var remoteAction: String?
+    /// The branch being checked out, until `git` shows it.
+    @Published var switchingBranch: String?
     var gitRevision = 0
     var gitRefresh: Task<Void, Never>?
     /// Something changed since the running refresh began reading.

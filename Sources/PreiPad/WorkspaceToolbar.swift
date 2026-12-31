@@ -91,7 +91,7 @@ struct WorkspaceToolbarFit {
         }
         let names: [(TitlebarItem, String, CGFloat)] = [
             (.activity, TitlebarActivityControl.title(activity), 140), (.host, "Choose Host", 120),
-            (.branch, model.git.map(TitlebarBranchControl.name) ?? "", 140)
+            (.branch, model.switchingBranch ?? model.git.map(TitlebarBranchControl.name) ?? "", 140)
         ]
         // A chosen host's name is in its menu.
         for (item, name, limit) in names where items.contains(item) && (item != .host || model.runHost == nil) {
@@ -127,7 +127,7 @@ private struct ToolbarBranchControl: View {
 
     var body: some View {
         if let repo = model.git {
-            TitlebarBranchControl(repo: repo, showsName: showsName, switchBranch: { model.switchBranch($0) }, newBranch: { model.newBranch() },
+            TitlebarBranchControl(repo: repo, switchingTo: model.switchingBranch, showsName: showsName, switchBranch: { model.switchBranch($0) }, newBranch: { model.newBranch() },
                                   openChanges: { model.open(repo.changes) })
         }
     }

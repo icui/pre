@@ -77,7 +77,7 @@ extension WorkspaceWindowModel {
         case .stageAll, .unstageAll, .fetch, .pull, .push, .newBranch, .showWorktrees, .newWorktree, .openMainCheckout, .showGitHub:
             guard let git else { return false }
             return GitCommandContext(status: git.status, hasRemotes: !git.remotes.isEmpty,
-                                     canPush: git.pushArguments != nil, remoteBusy: remoteAction != nil,
+                                     canPush: git.pushArguments != nil, remoteBusy: remoteAction != nil || switchingBranch != nil,
                                      isLinkedWorktree: git.mainCheckout != nil).allows(command)
         case .showPlan, .newPlan, .draftPlanWithAgent, .addPlanStep, .deletePlanStep,
              .movePlanStepUp, .movePlanStepDown,
