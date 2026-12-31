@@ -67,6 +67,29 @@ public struct GitWorktree: Identifiable, Hashable, Sendable {
 }
 
 public extension GitWorktree {
+    /// Whether any worktree of the repository at `root` has `branch` checked out, or is rebasing or bisecting it with a detached
+    /// HEAD. Git refuses to delete it then, but its worktree listing only shows the first.
+    static func isBranchInUse(_ branch: String, root: URL) -> Bool {
+        func lines(_ url: URL) -> [String] {
+            ((try? String(contentsOf: url, encoding: .utf8)) ?? "").split(whereSeparator: \.isNewline).map(String.init)
+        }
+        func resolve(_ path: String, _ base: URL) -> URL {
+            path.hasPrefix("/") ? URL(filePath: path, directoryHint: .isDirectory) : base.appending(path: path, directoryHint: .isDirectory)
+        }
+        var common = root.appending(path: ".git", directoryHint: .isDirectory)
+        if let link = lines(root.appending(path: ".git", directoryHint: .notDirectory)).first, link.hasPrefix("gitdir: ") {
+            common = resolve(String(link.dropFirst("gitdir: ".count)), root)
+        }
+        if let path = lines(common.appending(path: "commondir")).first { common = resolve(path, common) }
+        let linked = (try? FileManager.default.contentsOfDirectory(at: common.appending(path: "worktrees"), includingPropertiesForKeys: nil)) ?? []
+        let ref = "refs/heads/" + branch
+        return ([common] + linked).contains { folder in
+            lines(folder.appending(path: "HEAD")).first == "ref: " + ref
+                || ["rebase-merge/head-name", "rebase-apply/head-name", "rebase-merge/update-refs"].contains { lines(folder.appending(path: $0)).contains(ref) }
+                || lines(folder.appending(path: "BISECT_START")).first == branch
+        }
+    }
+
     /// Machine-readable, NUL-delimited worktree listing (handles spaces and newlines in paths).
     static let listArguments = ["worktree", "list", "--porcelain", "-z"]
 

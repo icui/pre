@@ -542,6 +542,13 @@ extension HostBranchSync {
         let isDeleted = await act("Couldn’t Delete “\(branch)”", on: host) { [self] in
             let checkout = try await context.service.status()
             guard checkout.branch != branch else { throw refused("“\(branch)” is checked out here. Switch to another branch first.") }
+            // Git would refuse here, after the host's copy is gone.
+            @MainActor func requireUnused() throws {
+                guard !GitWorktree.isBranchInUse(branch, root: root) else {
+                    throw refused("“\(branch)” is open, or in an unfinished rebase or bisect, in a checkout on this device. Finish that or switch that checkout to another branch first. Nothing was deleted.")
+                }
+            }
+            try requireUnused()
             let local = try await tip(branch, root), current = try CommitID(checkout.oid)
             @MainActor func look() async throws -> (BranchWorktreeStatus?, HostBranchStanding?) {
                 guard try approvedHosts(root: root).contains(where: { $0.id == host.id }) else { return (nil, nil) }
@@ -577,6 +584,7 @@ extension HostBranchSync {
                         throw refused("“\(branch)” changed on \(host.name) since you looked. Nothing was deleted.")
                     }
                 }
+                try requireUnused()
                 // With nothing to lose there, the host still refuses if that changed.
                 try await deleteNow(branch, root, host, discardingWork: !onlyThere.isEmpty)
             }

@@ -43,7 +43,6 @@ import SwiftUI
     private var models: [UUID: Model] = [:]
     private var observations: [UUID: AnyCancellable] = [:]
     private var key: String?
-    private var previous: UUID?
     public var all: [Model] { models.isEmpty ? [main] : Array(models.values) }
     var items: [Item] { catalog.items }
     var selected: UUID { catalog.selected }
@@ -115,7 +114,6 @@ import SwiftUI
             }
         }
         guard let model = models[id] else { return }
-        if active !== model { previous = catalog.selected }
         catalog.selected = id
         active = model
         save()
@@ -129,6 +127,13 @@ import SwiftUI
         guard let pair = models.first(where: { $0.value.git?.checkedOutBranch == branch }) else { return false }
         activate(pair.key)
         return true
+    }
+
+    /// Why `branch` can’t be deleted from `model`: another workspace has it open, so Git would refuse.
+    public func deletionProblem(branch: String, from model: Model) -> String? {
+        guard let item = items.first(where: { models[$0.id] !== model && self.branch($0.id) == branch }) else { return nil }
+        return "“\(branch)” is open in the workspace “\(item.name)”. "
+            + (item.id == items[0].id ? "Switch that workspace to another branch first." : "Delete that workspace or switch it to another branch first.")
     }
 
     public func canChangeBranch(_ model: Model) -> Bool {
@@ -148,8 +153,6 @@ import SwiftUI
     func activateMain() { activate(items[0].id) }
 
     func branch(_ id: UUID) -> String? { models[id]?.git?.checkedOutBranch }
-    var hasPrevious: Bool { previous.flatMap { models[$0] } != nil }
-    func back() { if let previous { activate(previous) } }
 
     func rename(_ name: String) {
         guard let i = items.firstIndex(where: { $0.id == selected }), !name.isEmpty else { return }
@@ -303,7 +306,6 @@ public struct WorkspacePicker<Model: CheckoutModel>: View {
                     else { Text(title) }
                 }
             }
-            if group.hasPrevious { Button("Previous Workspace") { group.back() } }
             Divider()
             Button("New Workspace…") {
                 form.branch = ""
@@ -318,12 +320,25 @@ public struct WorkspacePicker<Model: CheckoutModel>: View {
                 Button("Delete Workspace…", role: .destructive) { form.deleting = true }
             }
         } label: {
+            #if os(iOS)
+            // A list enlarges a Label’s icon, so match the entry rows’ icon size and column.
+            HStack(spacing: 5) {
+                Image(systemName: "rectangle.3.group").font(.system(size: 17)).frame(width: 24)
+                Text(group.current.name)
+            }
+            .lineLimit(1).frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
+            #else
             Label(group.current.name, systemImage: "rectangle.3.group")
                 .lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+            #endif
         }
         .disabled(group.working)
         .alert("New Workspace", isPresented: $form.creating) {
             TextField("Branch", text: $form.branch)
+                .autocorrectionDisabled()
+                #if os(iOS)
+                .textInputAutocapitalization(.never)
+                #endif
             TextField("Workspace name (optional)", text: $form.name)
             Button("Cancel", role: .cancel) {}
             Button("Open") {

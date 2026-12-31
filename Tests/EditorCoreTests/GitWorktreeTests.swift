@@ -33,6 +33,48 @@ import Testing
         do { try await body(); return nil } catch { return error as? GitServiceError ?? .failed("\(error)") }
     }
 
+    /// Must agree with Git's own refusal, as a host's copy is deleted on its word.
+    @Test func findsBranchesGitWontDelete() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "pre-in-use-" + UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let root = folder.appending(path: "r"), linked = folder.appending(path: "w"), file = "f"
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        func run(_ args: String..., at dir: URL? = nil) async { _ = await git(args, in: dir ?? root) }
+        await run("init", "-q", "-b", "main")
+        try "1".write(to: root.appending(path: file), atomically: true, encoding: .utf8)
+        await run("add", file); await run("commit", "-qm", "1")
+        await run("branch", "free")
+        await run("worktree", "add", "-q", "-b", "side/x", linked.path)
+        try "x".write(to: linked.appending(path: file), atomically: true, encoding: .utf8)
+        await run("commit", "-qam", "x", at: linked)
+        try "m".write(to: root.appending(path: file), atomically: true, encoding: .utf8)
+        await run("commit", "-qam", "m")
+
+        func expectInUse(_ state: String) async {
+            #expect(GitWorktree.isBranchInUse("side/x", root: root), "\(state)")
+            #expect(GitWorktree.isBranchInUse("side/x", root: linked), "\(state), from the linked checkout")
+            #expect(await !git(["branch", "-D", "--", "side/x"], in: root).outcome.isSuccess, "\(state): Git refuses too")
+        }
+        await expectInUse("checked out")
+        #expect(GitWorktree.isBranchInUse("main", root: linked))
+        #expect(!GitWorktree.isBranchInUse("free", root: root))
+        #expect(!GitWorktree.isBranchInUse("x", root: root))
+
+        await run("rebase", "main", at: linked)
+        #expect(await !git(["symbolic-ref", "-q", "HEAD"], in: linked).outcome.isSuccess, "stopped with a detached HEAD")
+        await expectInUse("rebasing")
+        await run("rebase", "--abort", at: linked)
+
+        await run("bisect", "start", at: linked)
+        await run("checkout", "-q", "--detach", at: linked)
+        await expectInUse("bisecting")
+        await run("bisect", "reset", at: linked)
+
+        await run("checkout", "-q", "--detach", at: linked)
+        #expect(!GitWorktree.isBranchInUse("side/x", root: root))
+        #expect(await git(["branch", "-D", "--", "side/x"], in: root).outcome.isSuccess)
+    }
+
     @Test func parsesPorcelainZAndNewlineFormats() {
         let porcelain = """
         worktree /tmp/my repo

@@ -132,7 +132,10 @@ private struct EntrySidebar: View {
     var body: some View {
         let list = model.sidebar
         List {
-            if let group = model.workspaces, group.showsPicker(for: model) { WorkspacePicker(group) }
+            if let group = model.workspaces, group.showsPicker(for: model) {
+                WorkspacePicker(group)
+                    .listRowInsets(EdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 12))
+            }
             ForEach(list.visiblePersistent) { row($0) }
             if !list.recent.isEmpty {
                 Rectangle()

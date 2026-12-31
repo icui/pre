@@ -846,6 +846,11 @@ extension IPadModel: GitChangesModel {
     func deleteBranch(_ name: String) {
         guard let git, name != git.status.branch else { return }
         gitActionError = nil
+        // Before a host is asked: its copy would be gone by the time Git refuses here.
+        if let problem = workspaces?.deletionProblem(branch: name, from: self) {
+            gitActionError = problem
+            return
+        }
         do {
             if let host = try gitHost() {
                 guard let hostBranches, let context = hostBranchContext(git.root) else { throw GitServiceError.refused("Embedded Git isn’t available in this build.") }
