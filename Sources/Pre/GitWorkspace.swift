@@ -569,13 +569,18 @@ extension WorkspaceWindowModel {
         return await hostBranches.merge(name, on: host, context)
     }
 
-    func performMerge(into target: String, deletingSource: Bool) async throws -> BranchMerge? {
+    func performMerge(into target: String) async throws -> BranchMerge? {
         let host = try gitHost(), context = try await hostBranchContext()
-        let isBusy = chats.sessions.contains { ($0.isRunning || !backgroundTasks($0).isEmpty) && $0.place?.hostBranch == nil }
-            || taskRuns.running.contains { $0.host.hostID == nil } || !busyTerminals.isEmpty
-        let merge = await hostBranches.mergeCurrent(into: target, deletingSource: deletingSource, isBusyHere: isBusy, on: host, context,
-            switched: {})
-        // The result shows only while it matches what the window has read.
+        return await afterRefresh(hostBranches.mergeCurrent(into: target, on: host, context, switched: {}))
+    }
+
+    func performSyncAndMerge(_ base: String) async throws -> BranchMerge? {
+        let host = try gitHost(), context = try await hostBranchContext()
+        return await afterRefresh(hostBranches.syncAndMerge(base, on: host, context))
+    }
+
+    /// The result shows only while it matches what the window has read.
+    private func afterRefresh(_ merge: BranchMerge?) async -> BranchMerge? {
         while let refresh = gitRefresh {
             await refresh.value
             if gitRefresh == refresh { break }

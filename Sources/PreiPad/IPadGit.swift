@@ -806,13 +806,20 @@ extension IPadModel: GitChangesModel {
 
     var configuredDefaultBranch: String? { settings.configuredDefaultBranch }
 
-    func performMerge(into target: String, deletingSource: Bool) async throws -> BranchMerge? {
+    func performMerge(into target: String) async throws -> BranchMerge? {
         guard let hostBranches else { throw GitServiceError.refused("Branch merging is unavailable.") }
         let host = try gitHost(), context = try await hostBranchContext()
-        // Nothing runs on an iPad itself.
-        let merge = await hostBranches.mergeCurrent(into: target, deletingSource: deletingSource, isBusyHere: false, on: host, context,
-            switched: {})
-        // The result shows only while it matches what the window has read.
+        return await afterRefresh(hostBranches.mergeCurrent(into: target, on: host, context, switched: {}))
+    }
+
+    func performSyncAndMerge(_ base: String) async throws -> BranchMerge? {
+        guard let hostBranches else { throw GitServiceError.refused("Branch merging is unavailable.") }
+        let host = try gitHost(), context = try await hostBranchContext()
+        return await afterRefresh(hostBranches.syncAndMerge(base, on: host, context))
+    }
+
+    /// The result shows only while it matches what the window has read.
+    private func afterRefresh(_ merge: BranchMerge?) async -> BranchMerge? {
         while let refresh = gitRefresh {
             await refresh.value
             if gitRefresh == refresh { break }

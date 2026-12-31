@@ -117,7 +117,8 @@ private struct MacBranchControl: View {
                               switchBranch: { model.switchBranch($0) },
                               newBranch: { model.newBranch() },
                               canMerge: model.canMergeCurrentBranch, configuredDefaultBranch: model.configuredDefaultBranch,
-                              updateFrom: { model.mergeBranch($0) }, mergeInto: { model.mergeCurrentBranch(into: $0, deletingSource: $1) },
+                              updateFrom: { model.mergeBranch($0) }, syncAndMerge: { model.syncAndMerge($0) },
+                              mergeInto: { model.mergeCurrentBranch(into: $0) },
                               openChanges: { model.open(repo.changes) })
     }
 }

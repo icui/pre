@@ -14,6 +14,7 @@ import SwiftUI
     func bindWorkspace(_ id: UUID)
     func openCheckoutEntry(_ entry: SmartEntry)
     func loadCheckout(_ url: URL, id: UUID) throws -> Self
+    /// With `start`, a branch or commit, makes `branch` there and records a branch as its base.
     func addCheckout(_ url: URL, branch: String, start: String?) async throws
     func removeCheckout(_ url: URL) async throws
     /// Removes a checkout Git can’t read, and what’s left of it, without checking for changes.
@@ -174,7 +175,8 @@ import SwiftUI
         let url = path(item.id)
         do {
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try await main.addCheckout(url, branch: branch, start: git.branches.contains(branch) ? nil : git.status.oid)
+            // By name, so Git remembers the branch it came from.
+            try await main.addCheckout(url, branch: branch, start: git.branches.contains(branch) ? nil : git.checkedOutBranch ?? git.status.oid)
             catalog.items.append(item)
             save()
             attach(try main.loadCheckout(url, id: item.id), item.id)

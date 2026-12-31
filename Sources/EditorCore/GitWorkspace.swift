@@ -31,23 +31,24 @@ public struct BranchMerge: Equatable, Sendable {
     public let source: String
     public let target: String
     public var phase: Phase = .running
-    /// The source went after the merge, as asked for with Merge into and Delete Branch.
-    public var isSourceDeleted = false
+    /// The source stays checked out here, and the target moved forward without a switch, as with Sync and Merge.
+    public let staysOnSource: Bool
     /// What else the person should know about the result.
     public var note: String?
 
-    public init(source: String, target: String) {
+    public init(source: String, target: String, staysOnSource: Bool = false) {
         self.source = source
         self.target = target
+        self.staysOnSource = staysOnSource
     }
 
     /// A resolved merge moves HEAD. Aborting leaves it in place. Stop offering deletion
     /// if the user later undoes the merge or changes branches.
     public func refreshed(from previous: GitWorkspace?, to git: GitWorkspace?) -> Self? {
         guard let git, previous?.root == git.root else { return nil }
-        // Merge into starts on the source, and can delete it before the result is known.
+        // Merge into starts on the source.
         if phase == .running, [source, target].contains(git.status.branch) { return self }
-        guard git.status.branch == target, isSourceDeleted || git.branches.contains(source) else { return nil }
+        guard git.status.branch == (staysOnSource ? source : target), git.branches.contains(source) else { return nil }
         switch phase {
         case .needsCommit where previous?.operation == .merge && git.operation == nil:
             guard previous?.status.oid != git.status.oid else { return nil }

@@ -58,12 +58,32 @@ extension WorkspaceWindowModel {
     func hostBranchContext(_ root: URL) -> HostBranchContext {
         HostBranchContext(root: root, service: hostGit(at: root), defaultBranch: configuredDefaultBranch, gitHost: runDestinationPreference.host.hostID,
                           drafts: { [weak self] in Set(self?.unsavedDrafts(in: root).keys.map { $0 } ?? []) },
+                          isBusy: { [weak self] in
+            guard let self, git?.root == root else { return false }
+            return chats.sessions.contains { ($0.isRunning || !self.backgroundTasks($0).isEmpty) && $0.place?.hostBranch == nil }
+                || taskRuns.running.contains { $0.host.hostID == nil } || !busyTerminals.isEmpty
+        },
+                          holder: { [weak self] in self?.checkout(holding: $0) },
                           changeCheckout: { [weak self] write in
             guard let self else { throw CancellationError() }
             defer { refreshGit(immediate: true) }
             try await write(hostGit(at: root))
             await markCommittedChatReviews(in: root, amendedFrom: nil)
         })
+    }
+
+    /// Another checkout on this Mac that has `branch`: a workspace of this project, or any other worktree.
+    private func checkout(holding branch: String) -> HostBranchContext? {
+        if let model = workspaces?.all.first(where: { $0 !== self && $0.git?.checkedOutBranch == branch }), let root = model.git?.root {
+            return model.hostBranchContext(root)
+        }
+        guard let git, git.isCheckedOutElsewhere(branch), let worktree = git.worktrees.first(where: { $0.branch == branch }) else { return nil }
+        let folder = URL(fileURLWithPath: worktree.path, isDirectory: true), path = folder.resolvingSymlinksInPath().path
+        // Its own window knows what's running and unsaved there.
+        if let model = WorkspaceRegistry.shared.windows.first(where: { $0 !== self && $0.git?.root.resolvingSymlinksInPath().path == path }), let root = model.git?.root {
+            return model.hostBranchContext(root)
+        }
+        return hostBranchContext(folder)
     }
 
     /// Commits made in a branch's worktree on a host cover its chats' runs.

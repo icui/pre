@@ -42,7 +42,9 @@ public protocol GitChangesModel: ObservableObject {
     var configuredDefaultBranch: String? { get }
     /// Switches to `target` and merges the current branch into it. Returns once the window has read the result, or nil when it
     /// stopped and the person knows why.
-    func performMerge(into target: String, deletingSource: Bool) async throws -> BranchMerge?
+    func performMerge(into target: String) async throws -> BranchMerge?
+    /// Merges `base` into the current branch, then moves `base` forward to the result. The current branch stays checked out.
+    func performSyncAndMerge(_ base: String) async throws -> BranchMerge?
     #if os(macOS)
     func resolveMergeWithChat(_ paths: [String])
     #endif
@@ -83,7 +85,7 @@ public extension GitChangesModel {
         }
     }
 
-    func mergeCurrentBranch(into target: String, deletingSource: Bool) {
+    func mergeCurrentBranch(into target: String) {
         guard let git, canMergeCurrentBranch, let source = git.checkedOutBranch, source != target, !git.isCheckedOutElsewhere(target) else { return }
         let merge = BranchMerge(source: source, target: target)
         branchMerge = merge
@@ -92,11 +94,27 @@ public extension GitChangesModel {
         Task {
             defer { switchingBranch = nil }
             do {
-                let result = try await performMerge(into: target, deletingSource: deletingSource)
+                let result = try await performMerge(into: target)
                 if branchMerge == merge { branchMerge = result }
             } catch {
                 if branchMerge == merge { branchMerge = nil }
                 gitActionError = "Couldn’t merge into “\(target)”. \(error.localizedDescription)"
+            }
+        }
+    }
+
+    func syncAndMerge(_ base: String) {
+        guard let git, canMergeCurrentBranch, let source = git.checkedOutBranch, source != base else { return }
+        let merge = BranchMerge(source: source, target: base, staysOnSource: true)
+        branchMerge = merge
+        gitActionError = nil
+        Task {
+            do {
+                let result = try await performSyncAndMerge(base)
+                if branchMerge == merge { branchMerge = result }
+            } catch {
+                if branchMerge == merge { branchMerge = nil }
+                gitActionError = "Couldn’t merge into “\(base)”. \(error.localizedDescription)"
             }
         }
     }
@@ -139,25 +157,24 @@ struct BranchMergeItems: View {
     let repo: GitWorkspace
     let configuredDefaultBranch: String?
     let update: (_ base: String) -> Void
-    let merge: (_ target: String, _ deletingSource: Bool) -> Void
+    let sync: (_ base: String) -> Void
+    let merge: (_ target: String) -> Void
 
     var body: some View {
         if let source = repo.checkedOutBranch, repo.operation == nil {
             let base = repo.baseBranch(configuredDefault: configuredDefaultBranch)
             if let base {
-                let isElsewhere = repo.isCheckedOutElsewhere(base)
                 Button("Update from “\(base)”") { update(base) }
                     .help("Merge the latest commits of “\(base)” on this device into “\(source)”")
-                Button("Merge into “\(base)” and Delete Branch" + (isElsewhere ? " (open in another worktree)" : "")) { merge(base, true) }
-                    .disabled(isElsewhere)
-                    .help("Merge “\(source)” into “\(base)”, then delete it here and its worktree on the chosen host, with ignored files such as .env and build output")
+                Button("Sync “\(base)” and Merge") { sync(base) }
+                    .help("Merge the latest commits of “\(base)” on this device into “\(source)”, then merge “\(source)” into “\(base)”. You stay on “\(source)”")
             }
             let first = base ?? repo.defaultBranch(configured: configuredDefaultBranch), others = repo.branches.filter { $0 != source }
             if !others.isEmpty {
                 Menu("Merge into") {
                     ForEach(others.filter { $0 == first } + others.filter { $0 != first }, id: \.self) { name in
                         let isElsewhere = repo.isCheckedOutElsewhere(name)
-                        Button(isElsewhere ? "\(name) (open in another worktree)" : name) { merge(name, false) }
+                        Button(isElsewhere ? "\(name) (open in another worktree)" : name) { merge(name) }
                             .disabled(isElsewhere)
                     }
                 }
@@ -198,7 +215,7 @@ struct GitRepositoryBar<Model: GitChangesModel>: View {
             if !repo.branches.isEmpty { Divider() }
             Button("New Branch…") { model.newBranch() }
             BranchMergeItems(repo: repo, configuredDefaultBranch: model.configuredDefaultBranch, update: { model.mergeBranch($0) },
-                             merge: { model.mergeCurrentBranch(into: $0, deletingSource: $1) })
+                             sync: { model.syncAndMerge($0) }, merge: { model.mergeCurrentBranch(into: $0) })
                 .disabled(!model.canMergeCurrentBranch)
             if repo.operation == nil, !otherBranches.isEmpty { mergeMenu }
             let others = otherBranches
@@ -407,7 +424,10 @@ public struct GitWorkingChangesList<Model: GitChangesModel, Banner: View, Remote
     @ViewBuilder private func mergeFeedback(_ merge: BranchMerge) -> some View {
         switch merge.phase {
         case .needsCommit:
-            Text("Waiting for the merge commit…")
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Waiting for the merge commit…")
+                if let note = merge.note { Text(note).foregroundStyle(.paneSecondary) }
+            }
         case .running:
             HStack {
                 ProgressView().controlSize(.small)
@@ -416,12 +436,12 @@ public struct GitWorkingChangesList<Model: GitChangesModel, Banner: View, Remote
         case .finished(_, let alreadyUpToDate):
             VStack(alignment: .leading, spacing: 6) {
                 Label((!alreadyUpToDate ? "Merged “\(merge.source)” into “\(merge.target)”"
-                       : "“\(merge.target)” already includes “\(merge.source)”") + (!merge.isSourceDeleted ? "." : alreadyUpToDate ? ", so it was deleted." : " and deleted it."),
+                       : "“\(merge.target)” already includes “\(merge.source)”") + ".",
                       systemImage: "checkmark.circle")
                 if let note = merge.note { Text(note).foregroundStyle(.paneSecondary) }
                 HStack {
                     // Its base was brought in to update the branch, not to finish with it.
-                    if !merge.isSourceDeleted, merge.source != repo.baseBranch(configuredDefault: model.configuredDefaultBranch),
+                    if !merge.staysOnSource, merge.source != repo.baseBranch(configuredDefault: model.configuredDefaultBranch),
                        merge.source != repo.defaultBranch(configured: model.configuredDefaultBranch) { Button("Delete Branch…") { model.deleteBranch(merge.source) } }
                     Button("Dismiss") { model.branchMerge = nil }
                 }

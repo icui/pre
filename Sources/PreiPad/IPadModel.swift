@@ -316,6 +316,11 @@ final class IPadModel: ObservableObject {
         let service = EmbeddedGitService(root: root, signature: Self.commitSignature, credentials: gitCredentials, ssh: Self.gitSSH)
         return HostBranchContext(root: root, service: service, defaultBranch: settings.configuredDefaultBranch, gitHost: selectedProject.flatMap { library.project($0)?.runHost },
                                  drafts: { [weak self] in Set((self?.unsavedDrafts(in: root) ?? [:]).keys) },
+                                 // Nothing runs on an iPad itself, so its checkouts are never busy.
+                                 holder: { [weak self] branch in
+            guard let self, let model = workspaces?.all.first(where: { $0 !== self && $0.git?.checkedOutBranch == branch }), let root = model.git?.root else { return nil }
+            return model.hostBranchContext(root)
+        },
                                  changeCheckout: { [weak self] write in
             guard let self, git?.root == root else { throw CancellationError() }
             defer { refreshContents() }

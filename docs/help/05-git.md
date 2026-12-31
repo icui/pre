@@ -103,12 +103,14 @@ While a branch is being checked out, the title bar and **Changes** show its name
 The branch menu in the title bar and **Changes** names the branch the current one was created from, such as `main`:
 
 - **Update from “main”** merges its latest commits on this device into your branch. To include commits from a remote, pull that branch first.
-- **Merge into “main” and Delete Branch** switches to it, merges your branch, then deletes your branch without asking again. With a host chosen under **Run On**, its worktree there goes too, including ignored files such as `.env` and build output. A copy of the branch on a remote such as GitHub stays.
+- **Sync “main” and Merge** does the same, then merges your branch into `main`. You stay on your branch, and it's kept. If `main` is open in another workspace, its files update there. Nothing is pushed.
 - **Merge into** switches to any branch you pick, merges yours into it and keeps yours.
 
-Pre remembers where a branch came from when you create it with **New Branch…** or **New Worktree**. For other branches, and once that branch is deleted, it uses the default branch.
+Pre remembers where a branch came from when you create it with **New Branch…**, **New Workspace…** or **New Worktree**. For other branches, and once that branch is deleted, it uses the default branch.
 
-Before merging into another branch, commit or discard uncommitted files. To delete the branch, also stop anything still running in it. If something is in the way, Pre says what before it changes anything. The branch is kept if the merge stops for conflicts. A branch that's open in another worktree on your Mac can't be picked.
+Before merging into another branch, commit or discard uncommitted files. **Sync and Merge** also needs work to be finished where the other branch is open, and no uncommitted edits there to files your branch changed. If something is in the way, Pre says what before it changes anything.
+
+If **Sync “main” and Merge** stops for conflicts, they're in your branch and none of your commits are in `main` yet. With a host chosen under **Run On**, `main` on this device may already have caught up with its own newer commits from the host. Resolve them, choose **Commit Merge**, then choose **Sync “main” and Merge** again. **Merge into** can't pick a branch that's open in another workspace.
 
 To bring another branch into the current one, choose **Merge from** and select it. Pre shows progress, then tells you what merged or whether you were already up to date. Choose **Delete Branch…** to remove the source branch after confirmation, or **Dismiss** to keep it.
 
@@ -290,7 +292,7 @@ Files with conflicts can also be resolved in a terminal there. When the section 
 
 ### Merge and delete branches on a host
 
-With a host chosen under **Run On**, merging happens in the target branch's worktree there, and the result then comes here. If the host can't be reached, nothing is merged or deleted. For **Merge into**, commit the files of both branches there first. For **Merge from**:
+With a host chosen under **Run On**, merging happens in the target branch's worktree there, and the result then comes here. If the host can't be reached, nothing is merged or deleted. For **Merge into**, commit the files of both branches there first. **Sync and Merge** merges the other branch into yours on the host, then updates that branch on this device. Its worktree on the host gets the commits the next time you use it. For **Merge from** and **Sync and Merge**:
 
 - **Uncommitted files in the branch you merge.** Only commits merge, so Pre asks first. **Show in Changes** lists the files to commit; then merge again. **Merge Without Them** merges the commits there are.
 - **Uncommitted files in your own branch on the host.** Commit them first.

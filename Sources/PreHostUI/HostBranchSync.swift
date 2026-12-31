@@ -39,13 +39,20 @@ public struct HostBranchContext {
     let drafts: () -> Set<String>
     /// Runs a write that moves a branch or files here, and then shows the result.
     let changeCheckout: CheckoutChange
+    /// Whether work on this device uses the checkout.
+    let isBusy: () -> Bool
+    /// Another checkout on this device that has the branch, if any.
+    let holder: (_ branch: String) -> HostBranchContext?
 
-    public init(root: URL, service: any GitService, defaultBranch: String? = nil, gitHost: UUID? = nil, drafts: @escaping () -> Set<String> = { [] }, changeCheckout: CheckoutChange? = nil) {
+    public init(root: URL, service: any GitService, defaultBranch: String? = nil, gitHost: UUID? = nil, drafts: @escaping () -> Set<String> = { [] },
+                isBusy: @escaping () -> Bool = { false }, holder: @escaping (_ branch: String) -> HostBranchContext? = { _ in nil }, changeCheckout: CheckoutChange? = nil) {
         self.root = root
         self.service = service
         self.defaultBranch = defaultBranch
         self.gitHost = gitHost
         self.drafts = drafts
+        self.isBusy = isBusy
+        self.holder = holder
         self.changeCheckout = changeCheckout ?? { try await $0(service) }
     }
 
@@ -514,8 +521,9 @@ public final class HostBranchSync: ObservableObject {
         return try await move(branch, to: commit, replacing: old, context)
     }
 
-    /// The same for a commit that's here.
+    /// The same for a commit that's here. The files move where the branch is checked out, which can be another workspace.
     func move(_ branch: String, to commit: CommitID, replacing old: CommitID? = nil, _ context: HostBranchContext) async throws -> [String] {
+        let context = context.holder(branch) ?? context
         let root = context.root, local = try await tip(branch, root), drafts = context.drafts()
         // An editor's unsaved text would be about files that changed under it.
         if !drafts.isEmpty, try await context.branch() == branch {

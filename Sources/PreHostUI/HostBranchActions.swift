@@ -241,34 +241,20 @@ extension HostBranchSync {
 
     // MARK: Merging the branch here into another
 
-    /// Switch to `target` and merge the branch checked out here into it, on `host` if one is chosen. With `deletingSource`, that branch then
-    /// goes here and from `host`, but only once it's merged. What could stop this is checked before anything changes. `isBusyHere` is
-    /// whether work on this device uses the checkout. `switched` runs once `target` is checked out.
-    public func mergeCurrent(into target: String, deletingSource: Bool, isBusyHere: Bool, on host: ExecutionHostProfile?, _ context: HostBranchContext,
-                             switched: @escaping () -> Void) async -> BranchMerge? {
+    /// Switch to `target` and merge the branch checked out here into it, on `host` if one is chosen. What could stop this is checked
+    /// before anything changes. `switched` runs once `target` is checked out.
+    public func mergeCurrent(into target: String, on host: ExecutionHostProfile?, _ context: HostBranchContext, switched: @escaping () -> Void) async -> BranchMerge? {
         lastAnswer = .now
         defer { if let host { activity[host.id] = nil } }
         var hasSwitched = false
         do {
             return try await inTurn { [self] in
-                let source = try await checkMerge(into: target, deletingSource, isBusyHere, host, context)
+                let source = try await checkMerge(into: target, host, context)
                 try await context.changeCheckout { try await $0.switchBranch(target) }
                 hasSwitched = true
                 switched()
                 var merge = BranchMerge(source: source, target: target)
                 merge.phase = if let host { try await mergeThere(source, host, context) } else { try await mergeHere(source, context) }
-                guard deletingSource, case .finished = merge.phase else { return merge }
-                do { try await deleteMerged(source, into: target, host, context) } catch {
-                    if let host { activity[host.id] = nil }
-                    await tell("Merged, but Couldn’t Delete “\(source)”", error.localizedDescription)
-                    return merge
-                }
-                merge.isSourceDeleted = true
-                // Not asked about, as this has to stay out of the way.
-                let others = try approvedHosts(root: context.root).filter {
-                    $0.id != host?.id && (worktrees[Key(root: context.root, host: $0.id)] == nil || status(of: source, root: context.root, host: $0.id) != nil)
-                }
-                if !others.isEmpty { merge.note = "It may still have a worktree on \(others.map(\.name).formatted(.list(type: .or))). You can delete it in Manage Host Worktrees." }
                 return merge
             }
         } catch {
@@ -280,15 +266,8 @@ extension HostBranchSync {
     }
 
     /// The branch to merge, once nothing known would stop it or be left behind.
-    private func checkMerge(into target: String, _ deletingSource: Bool, _ isBusyHere: Bool, _ host: ExecutionHostProfile?, _ context: HostBranchContext) async throws -> String {
-        let root = context.root
-        try await requireNoOperation(context)
-        guard let source = try await context.branch(), source != target else { throw refused("Check out the branch to merge first.") }
-        _ = try await tip(target, root)
-        guard try await context.service.status().changes.isEmpty, context.drafts().isEmpty else {
-            throw refused("“\(source)” has uncommitted or unsaved files on this device. Commit or discard them first. Nothing was changed.")
-        }
-        if deletingSource, isBusyHere { throw refused("Something is still running in “\(source)” on this device. Stop it first. Nothing was changed.") }
+    private func checkMerge(into target: String, _ host: ExecutionHostProfile?, _ context: HostBranchContext) async throws -> String {
+        let root = context.root, source = try await checkSource(for: target, context)
         guard let host else { return source }
         if try !approvedHosts(root: root).contains(where: { $0.id == host.id }) { try await approve(target, host, .merge(source), root) { true } }
         let list = try await connected(root, host, "Checking \(host.name)…") { connection in
@@ -303,26 +282,78 @@ extension HostBranchSync {
         for status in list {
             try requireSettled(status, host)
             guard status.isClean else { throw refused("“\(status.branch)” has uncommitted files on \(host.name). Commit them in Changes first. Nothing was changed.") }
-            guard deletingSource, status.branch == source else { continue }
-            guard !status.inUse, !status.isCommitting else { throw refused("Something is still running in “\(source)” on \(host.name). Stop it first. Nothing was changed.") }
-            guard !status.hasSavedState else {
-                throw refused("“\(source)” has saved chats, tasks or settings in its folder on \(host.name). To delete them too, choose the branch under Merge into, then Delete Branch. Nothing was changed.")
-            }
         }
         return source
     }
 
-    /// Delete a branch merged into the one checked out here, from `host` first. Refused if either has anything that isn't merged.
-    private func deleteMerged(_ branch: String, into target: String, _ host: ExecutionHostProfile?, _ context: HostBranchContext) async throws {
-        let root = context.root
-        guard try await context.branch() == target else { throw refused("“\(target)” isn’t checked out here any more.") }
-        let relation = try await git.transfers.relation(tip(branch, root), tip(target, root), root)
-        guard relation == .equal || relation == .remoteAhead else { throw refused("It has new commits that aren’t in “\(target)”.") }
-        if let host, try await connected(root, host, "Checking \(host.name)…", { try await list(root, host, over: $0) }).contains(where: { $0.branch == branch }) {
-            try await deleteNow(branch, root, host, discardingWork: false)
+    /// The branch checked out here, with every file committed, so it can be merged into `target`.
+    private func checkSource(for target: String, _ context: HostBranchContext) async throws -> String {
+        try await requireNoOperation(context)
+        guard let source = try await context.branch(), source != target else { throw refused("Check out the branch to merge first.") }
+        _ = try await tip(target, context.root)
+        guard try await context.service.status().changes.isEmpty, context.drafts().isEmpty else {
+            throw refused("“\(source)” has uncommitted or unsaved files on this device. Commit or discard them first. Nothing was changed.")
         }
-        // Checked above. Git itself compares with the upstream, which can be behind.
-        try await context.changeCheckout { try await $0.deleteBranch(branch, force: true) }
+        return source
+    }
+
+    /// Merge `base` into the branch checked out here, on `host` if one is chosen, then move `base` on this device forward to the result,
+    /// with the files of the checkout that has it. The branch here stays checked out. Conflicts stop it after the first half.
+    public func syncAndMerge(_ base: String, on host: ExecutionHostProfile?, _ context: HostBranchContext) async -> BranchMerge? {
+        lastAnswer = .now
+        defer { if let host { activity[host.id] = nil } }
+        var isUpdated = false
+        do {
+            return try await inTurn { [self] in
+                let root = context.root, source = try await checkSource(for: base, context)
+                if let holder = context.holder(base) { try await checkHolder(holder, of: base, merging: source) }
+                let before = try await tip(base, root)
+                let update = if let host { try await mergeThere(base, host, context) } else { try await mergeHere(base, context) }
+                guard case .finished = update else {
+                    var merge = BranchMerge(source: base, target: source)
+                    merge.phase = update
+                    merge.note = "“\(base)” hasn’t changed yet. After the merge commit, choose Sync “\(base)” and Merge again."
+                    return merge
+                }
+                isUpdated = true
+                let result = try await tip(source, root), blocking = try await move(base, to: result, context)
+                guard blocking.isEmpty else {
+                    throw refused("These files are in the way where “\(base)” is checked out:\n\n\(Self.names(blocking))\n\nCommit, move or discard them, then try again.")
+                }
+                var merge = BranchMerge(source: source, target: base, staysOnSource: true)
+                merge.phase = .finished(head: result.value, alreadyUpToDate: before == result)
+                return merge
+            }
+        } catch {
+            if !Self.isDeclined(error) {
+                await tell("Couldn’t Merge into “\(base)”", error.localizedDescription + (isUpdated ? "\n\nYour branch has the latest of “\(base)” now, but “\(base)” doesn’t have your commits yet." : ""))
+            }
+            return nil
+        }
+    }
+
+    /// Refuses when the checkout that has `base` is in use, or has files in the way of what `source` changed.
+    private func checkHolder(_ holder: HostBranchContext, of base: String, merging source: String) async throws {
+        guard !holder.isBusy() else { throw refused("Something is still running where “\(base)” is checked out. Stop it first. Nothing was changed.") }
+        guard try await holder.service.operation() == nil else {
+            throw refused("A merge, rebase or cherry-pick is in progress where “\(base)” is checked out. Finish or cancel it first. Nothing was changed.")
+        }
+        let ours = "refs/heads/" + source, theirs = "refs/heads/" + base
+        let files = try await holder.service.compareBranch(base: theirs, branch: ours).files
+        // Files both branches changed or added are committed there, so they're for the merge to settle.
+        let committed = try await holder.service.compareBranch(base: ours, branch: theirs).files.filter { $0.status != "D" }.map(\.path)
+        var changes: [(path: String, status: Character)] = []
+        for file in files {
+            if file.status == "R", let original = file.original { changes.append((original, "D")) }
+            changes.append((file.path, "RC".contains(file.status) ? "A" : file.status))
+        }
+        let edited = Set(try await holder.service.status().changes.flatMap { [$0.path] + ($0.original.map { [$0] } ?? []) }).union(holder.drafts())
+        let blocking = WorktreeFiles.inTheWay(of: changes, edited: edited, at: holder.root.path).filter { file in
+            edited.contains(file) || !committed.contains { $0 == file || $0.hasPrefix(file + "/") }
+        }
+        guard blocking.isEmpty else {
+            throw refused("These files are in the way where “\(base)” is checked out:\n\n\(Self.names(blocking))\n\nCommit, move or discard them, then try again. Nothing was changed.")
+        }
     }
 
     /// Nothing there that someone has to finish or decide first.

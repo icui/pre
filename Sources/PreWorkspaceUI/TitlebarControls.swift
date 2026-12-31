@@ -79,12 +79,14 @@ public struct TitlebarBranchControl: View {
     let canMerge: Bool
     let configuredDefaultBranch: String?
     let updateFrom: (_ base: String) -> Void
-    let mergeInto: (_ target: String, _ deletingSource: Bool) -> Void
+    let syncAndMerge: (_ base: String) -> Void
+    let mergeInto: (_ target: String) -> Void
     let openChanges: () -> Void
 
     public init(repo: GitWorkspace, switchingTo: String? = nil, showsName: Bool = true, worktrees: Worktrees? = nil,
                 switchBranch: @escaping (String) -> Void, newBranch: @escaping () -> Void, canMerge: Bool, configuredDefaultBranch: String?,
-                updateFrom: @escaping (_ base: String) -> Void, mergeInto: @escaping (_ target: String, _ deletingSource: Bool) -> Void, openChanges: @escaping () -> Void) {
+                updateFrom: @escaping (_ base: String) -> Void, syncAndMerge: @escaping (_ base: String) -> Void,
+                mergeInto: @escaping (_ target: String) -> Void, openChanges: @escaping () -> Void) {
         self.repo = repo
         self.switchingTo = switchingTo
         self.showsName = showsName
@@ -94,6 +96,7 @@ public struct TitlebarBranchControl: View {
         self.canMerge = canMerge
         self.configuredDefaultBranch = configuredDefaultBranch
         self.updateFrom = updateFrom
+        self.syncAndMerge = syncAndMerge
         self.mergeInto = mergeInto
         self.openChanges = openChanges
     }
@@ -125,7 +128,7 @@ public struct TitlebarBranchControl: View {
             }
             Button("New Branch…", action: newBranch)
                 .disabled(switchingTo != nil)
-            BranchMergeItems(repo: repo, configuredDefaultBranch: configuredDefaultBranch, update: updateFrom, merge: mergeInto)
+            BranchMergeItems(repo: repo, configuredDefaultBranch: configuredDefaultBranch, update: updateFrom, sync: syncAndMerge, merge: mergeInto)
                 .disabled(!canMerge)
             Divider()
             Button("Open Changes", action: openChanges)

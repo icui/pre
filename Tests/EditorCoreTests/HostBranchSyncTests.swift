@@ -61,11 +61,12 @@ import Testing
 
         var context: HostBranchContext { context(at: repo) }
 
-        func context(at repo: URL) -> HostBranchContext {
+        func context(at repo: URL, isBusy: Bool = false, holder: @escaping (String) -> HostBranchContext? = { _ in nil }) -> HostBranchContext {
             let service = HostGitService(root: repo) { [repo] arguments, stdin, environment in
                 await ProcessRunner.shared.run(ProcessRequest(executable: "/usr/bin/git", arguments: arguments, workingDirectory: repo, environmentAdditions: environment, stdin: stdin))
             }
-            return HostBranchContext(root: repo, service: service, defaultBranch: "main", gitHost: choosesHost ? host.id : nil, drafts: { [unowned self] in drafts })
+            return HostBranchContext(root: repo, service: service, defaultBranch: "main", gitHost: choosesHost ? host.id : nil, drafts: { [unowned self] in drafts },
+                                     isBusy: { isBusy }, holder: holder)
         }
 
         func end() {
@@ -656,11 +657,11 @@ import Testing
         #expect(try await s.git("branch", "--list", "feature") == "")
     }
 
-    private func mergeInto(_ s: Setup, _ target: String = "main", busy: Bool = false, on host: ExecutionHostProfile?) async -> BranchMerge? {
-        await s.sync.mergeCurrent(into: target, deletingSource: true, isBusyHere: busy, on: host, s.context) {}
+    private func mergeInto(_ s: Setup, _ target: String = "main", on host: ExecutionHostProfile?) async -> BranchMerge? {
+        await s.sync.mergeCurrent(into: target, on: host, s.context) {}
     }
 
-    @Test func mergingIntoAnotherBranchDeletesOnlyWhatsMerged() async throws {
+    @Test func mergingIntoAnotherBranchChecksBeforeTheSwitch() async throws {
         let s = try await Setup()
         defer { s.end() }
         _ = try await s.start()
@@ -676,18 +677,120 @@ import Testing
         try s.write("edit\n", "a.txt")
         #expect(await mergeInto(s, on: s.host) == nil)
         try await s.git("checkout", "--quiet", "--", "a.txt")
-        #expect(await mergeInto(s, busy: true, on: s.host) == nil)
-        #expect(s.notices.count == 3 && s.notices.allSatisfy { $0.contains("Nothing was changed.") })
+        #expect(s.notices.count == 2 && s.notices.allSatisfy { $0.contains("Nothing was changed.") })
         #expect(try await s.git("branch", "--show-current") == "feature")
 
-        // A commit only the host has is merged too, and then the branch goes from both without a question.
+        // A commit only the host has is merged too, and the branch stays on both.
         try await s.commit("there\n", "there.txt", at: path)
-        let asked = s.questions.count, merge = await mergeInto(s, on: s.host)
-        #expect(merge?.isSourceDeleted == true && merge?.note == nil && s.questions.count == asked && s.notices.count == 3)
+        let merge = await mergeInto(s, on: s.host)
+        #expect(merge?.target == "main" && s.questions.isEmpty && s.notices.count == 2)
         #expect(s.read("own.txt") == "own\n" && s.read("there.txt") == "there\n")
         #expect(try await s.git("branch", "--show-current") == "main")
-        #expect(try await s.git("branch", "--list", "feature") == "")
-        #expect(!FileManager.default.fileExists(atPath: path) && s.status("feature") == nil)
+        #expect(try await s.git("branch", "--list", "feature").contains("feature") && FileManager.default.fileExists(atPath: path))
+    }
+
+    /// `main` in the project folder and `feature` in a workspace, each with a commit of its own.
+    private func workspace(_ s: Setup, _ file: String = "own.txt") async throws -> String {
+        let tree = s.home + "/tree"
+        try await s.git("worktree", "add", "--quiet", "-b", "feature", tree, "main")
+        try await s.commit("feature\n", file, at: tree)
+        try await s.commit("main\n", "b.txt")
+        return tree
+    }
+
+    private func sync(_ s: Setup, at tree: String, busy: Bool = false) async -> BranchMerge? {
+        await s.sync.syncAndMerge("main", on: nil, s.context(at: URL(fileURLWithPath: tree)) { $0 == "main" ? s.context(at: s.repo, isBusy: busy) : nil })
+    }
+
+    @Test func syncAndMergeMovesTheBaseWhereItsCheckedOut() async throws {
+        let s = try await Setup()
+        defer { s.end() }
+        let tree = try await workspace(s, "a.txt")
+        let heads = [try await s.head("main"), try await s.head("feature")]
+
+        // Work or a file in the way there stops it before either branch changes.
+        #expect(await sync(s, at: tree, busy: true) == nil)
+        try s.write("edit\n", "a.txt")
+        #expect(await sync(s, at: tree) == nil)
+        #expect(s.notices.count == 2 && s.notices.allSatisfy { $0.contains("Nothing was changed.") } && s.notices[1].contains("a.txt"))
+        #expect([try await s.head("main"), try await s.head("feature")] == heads && s.read("a.txt") == "edit\n")
+        try await s.git("checkout", "--quiet", "--", "a.txt")
+
+        // Other edits there stay, and both checkouts keep their branch.
+        try s.write("note\n", "note.txt")
+        let merge = await sync(s, at: tree), head = try await s.head("main")
+        #expect(merge?.phase == .finished(head: head, alreadyUpToDate: false) && merge?.staysOnSource == true)
+        #expect(try await s.head("feature") == head && s.read("a.txt") == "feature\n" && s.read("b.txt", at: tree) == "main\n")
+        #expect(try await s.git("status", "--porcelain") == "?? note.txt")
+        #expect(try await s.git("branch", "--show-current") == "main")
+        #expect(try await s.git("branch", "--show-current", at: tree) == "feature")
+        #expect(await sync(s, at: tree)?.phase == .finished(head: head, alreadyUpToDate: true) && s.notices.count == 2)
+    }
+
+    @Test func syncAndMergeStopsForConflictsInTheBranch() async throws {
+        let s = try await Setup()
+        defer { s.end() }
+        let tree = try await workspace(s, "b.txt"), main = try await s.head("main")
+        let stopped = await sync(s, at: tree)
+        #expect(stopped?.phase == .needsCommit && stopped?.source == "main" && stopped?.target == "feature" && stopped?.note != nil)
+        #expect(try await s.head("main") == main && s.read("b.txt") == "main\n")
+        #expect(try await s.git("status", "--porcelain") == "")
+
+        // Once it's resolved, the same command finishes.
+        try await s.commit("both\n", "b.txt", at: tree)
+        #expect(await sync(s, at: tree)?.target == "main")
+        #expect(s.read("b.txt") == "both\n" && s.notices.isEmpty)
+    }
+
+    @Test func syncAndMergeStopsForAFileBothBranchesAdded() async throws {
+        let s = try await Setup()
+        defer { s.end() }
+        let tree = try await workspace(s, "new.txt")
+        try await s.commit("main\n", "new.txt")
+        let main = try await s.head("main")
+        // Edited there, it's still in the way.
+        try s.write("edit\n", "new.txt")
+        #expect(await sync(s, at: tree) == nil)
+        #expect(s.notices.count == 1 && s.notices[0].contains("new.txt"))
+        try await s.git("checkout", "--quiet", "--", "new.txt")
+        #expect(await sync(s, at: tree)?.phase == .needsCommit)
+        #expect(s.notices.count == 1 && s.read("new.txt") == "main\n")
+        #expect(try await s.head("main") == main)
+    }
+
+    @Test func syncAndMergeBringsTheHostsBaseBeforeAConflict() async throws {
+        let s = try await Setup()
+        defer { s.end() }
+        let main = try await s.start()
+        try await s.git("switch", "--quiet", "-c", "feature")
+        try await s.commit("feature\n", "a.txt")
+        _ = try #require(try await s.prepare())
+        try await s.commit("there\n", "a.txt", at: main)
+        let there = try await s.head(at: main), feature = try await s.head("feature")
+        #expect(await s.sync.syncAndMerge("main", on: s.host, s.context) == nil)
+        #expect(s.questions.count == 1 && s.questions[0].contains("Has Conflicts"))
+        // Only main's own commits came, nothing of the branch.
+        #expect(try await s.head("main") == there)
+        #expect(try await s.head("feature") == feature)
+    }
+
+    @Test func syncAndMergeOnTheHostMovesABaseCheckedOutNowhere() async throws {
+        let s = try await Setup()
+        defer { s.end() }
+        _ = try await s.start()
+        try await s.git("switch", "--quiet", "-c", "feature")
+        let path = try #require(try await s.prepare()).path
+        try await s.commit("there\n", "there.txt", at: path)
+        try await s.git("switch", "--quiet", "main")
+        try await s.commit("main\n", "b.txt")
+        try await s.git("switch", "--quiet", "feature")
+        let merge = await s.sync.syncAndMerge("main", on: s.host, s.context)
+        #expect(merge?.staysOnSource == true && s.notices.isEmpty && s.questions.isEmpty)
+        #expect(s.read("there.txt") == "there\n" && s.read("b.txt") == "main\n" && s.read("b.txt", at: path) == "main\n")
+        let head = try await s.head("main")
+        #expect(try await s.head("feature") == head)
+        #expect(try await s.head(at: path) == head)
+        #expect(try await s.git("branch", "--show-current") == "feature")
     }
 
     @Test func mergingIntoAnotherBranchKeepsAnIgnoredFile() async throws {
@@ -732,28 +835,6 @@ import Testing
         #expect(await mergeInto(s, on: s.host) == nil)
         #expect(s.status()?.conflicts == ["a.txt"] && FileManager.default.fileExists(atPath: path))
         #expect(try await s.git("branch", "--list", "feature").contains("feature"))
-    }
-
-    @Test func mergingIntoAnotherBranchHereNamesOtherHosts() async throws {
-        let s = try await Setup()
-        defer { s.end() }
-        _ = try await s.start()
-        try await s.git("switch", "--quiet", "-c", "feature")
-        try await s.commit("feature\n", "a.txt")
-        let path = try #require(try await s.prepare()).path
-        let merge = await mergeInto(s, on: nil)
-        #expect(merge?.isSourceDeleted == true && merge?.note?.contains("Scratch") == true && s.questions.isEmpty)
-        #expect(FileManager.default.fileExists(atPath: path))
-
-        // A conflict here keeps the branch.
-        try await s.git("switch", "--quiet", "-c", "second")
-        try await s.commit("second\n", "a.txt")
-        try await s.git("switch", "--quiet", "main")
-        try await s.commit("main\n", "a.txt")
-        try await s.git("switch", "--quiet", "second")
-        let stopped = await mergeInto(s, on: nil)
-        #expect(stopped?.phase == .needsCommit && stopped?.isSourceDeleted == false)
-        #expect(try await s.git("branch", "--list", "second").contains("second"))
     }
 
     @Test func managingWorktreesKeepsWorkSafe() async throws {

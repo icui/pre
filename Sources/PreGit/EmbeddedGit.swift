@@ -1,4 +1,5 @@
 import Clibgit2
+import EditorCore
 import Foundation
 import PreGitShim
 
@@ -416,15 +417,19 @@ public final class GitTransportCallbacks {
 }
 
 extension GitRepository {
+    /// With `start`, a local branch or a commit, makes `branch` there. A branch is recorded as its base.
     public func addWorkspace(at url: URL, branch: String, start: String?) throws {
         guard !branch.hasPrefix("-") else { throw GitError(code: -1, message: "Invalid branch name.") }
         var ref: OpaquePointer?
         if let start {
             var oid = git_oid(), commit: OpaquePointer?
-            try GitError.check(git_oid_fromstr(&oid, start))
+            let tip = try refTarget("refs/heads/" + start)
+            try GitError.check(git_oid_fromstr(&oid, tip ?? start))
             try GitError.check(git_commit_lookup(&commit, pointer, &oid))
             defer { git_commit_free(commit) }
             try GitError.check(git_branch_create(&ref, pointer, branch, commit, 0))
+            // Only a default for the branch menu, so a failure doesn't fail the workspace.
+            if tip != nil { try? setConfigString(GitBranch.baseKey(branch), value: start) }
         } else {
             try GitError.check(git_branch_lookup(&ref, pointer, branch, GIT_BRANCH_LOCAL))
         }
