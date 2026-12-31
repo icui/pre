@@ -10,7 +10,7 @@ struct IPadRunLocationMenu: View {
 
     var body: some View {
         if let root = model.git?.root ?? model.workspace?.root, let sync = model.hostBranches, let context = model.hostBranchContext(root) {
-            HostBranchLocationMenu(sync: sync, context: context, host: model.runHost, branch: model.git?.checkedOutBranch,
+            HostBranchLocationMenu(sync: sync, context: context, host: model.runHost,
                                    choose: { if let host = $0 { model.chooseRunHost(host.id) } },
                                    addHost: { model.addRunHost() },
                                    manageHosts: { model.showHosts() })

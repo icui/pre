@@ -259,7 +259,7 @@ struct MacRunLocationMenu: View {
         if let root = window.git?.root ?? window.mainFolder {
             let host = window.runDestinationPreference.host
             HostBranchLocationMenu(sync: window.hostBranches, context: window.hostBranchContext(root), host: hosts.list.hosts.first { $0.id == host.hostID },
-                                   branch: window.git?.checkedOutBranch, problem: window.runHostProblem(host),
+                                   problem: window.runHostProblem(host),
                                    choose: { window.chooseRunHost($0) },
                                    addHost: { window.isAddingRunHost = true },
                                    manageHosts: { window.showHostSettings() })

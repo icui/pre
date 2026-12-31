@@ -376,15 +376,17 @@ private struct HostBranchSection: View {
                 .labelStyle(.iconOnly).buttonStyle(.borderless).font(.caption)
                 .help("Check \(host.name) for changes")
             }
-            Menu {
-                HostBranchActions(sync: sync, context: context, host: host, status: status)
-            } label: { Image(systemName: "ellipsis.circle") }
-                #if os(macOS)
-                .menuStyle(.borderlessButton)
-                #endif
-                .menuIndicator(.hidden)
-                .fixedSize()
-                .accessibilityLabel("Worktree actions")
+            if status.problem == nil {
+                Menu {
+                    Button("Reset Host to Local…", systemImage: "arrow.uturn.backward", role: .destructive) { resolve(.resetHost) }.disabled(isBusy)
+                } label: { Image(systemName: "ellipsis.circle") }
+                    #if os(macOS)
+                    .menuStyle(.borderlessButton)
+                    #endif
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .accessibilityLabel("Worktree actions")
+            }
         }
         .accessibilityIdentifier("PreHostBranchSection")
     }

@@ -109,14 +109,9 @@ The location button in the title bar names where this workspace's tasks, termina
 
 You choose only the place. The branch is always the one checked out here, so switching branches also switches where new work on a host goes.
 
-With a host chosen, the menu also has, for your branch's worktree there:
+To review, commit, bring here or reset work on the host, open [**Changes**](05-git.md#changes-on-a-host).
 
-- **Bring Commits Here**, when the host has commits you don't.
-- **Reset or Clean Up**, with **Reset Host to Local…**, **Clean Ignored Files…** and **Delete Worktree…**.
-
-To review and commit uncommitted files there, open [**Changes**](05-git.md#changes-on-a-host).
-
-**Manage Host Worktrees…** [lists every branch's worktree](10-execution-hosts.md#manage-host-worktrees) and the space they take. Once this project is set up on a host, it's in the menu even when **This Mac** is chosen. **Add Host…** (when no hosts are set up yet) adds a host and chooses it for this workspace. Otherwise **Manage Hosts…** opens **Settings → Hosts**.
+**Manage Host Worktrees…** [lists every branch's worktree](10-execution-hosts.md#manage-host-worktrees) and the space they take, to clean or delete them. Once this project is set up on a host, it's in the menu even when **This Mac** is chosen. **Add Host…** (when no hosts are set up yet) adds a host and chooses it for this workspace. Otherwise **Manage Hosts…** opens **Settings → Hosts**.
 
 The button marks where work runs, not whether the host is reachable right now. A small ↑ on its icon means Pre is busy with the host; hover over the button to see the current step. In a narrow window it shows only its icon. To hide it, right-click the title bar and turn off **Execution Host**. The same choices are always under **Workspace → Run On** and when you right-click **Terminal** in the sidebar.
 

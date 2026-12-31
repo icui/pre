@@ -73,27 +73,24 @@ public struct HostBranchLocationButton<Choices: View>: View {
     }
 }
 
-/// Where work runs, and what can be done with the branch's worktree on the chosen host. In the location button and the Workspace menu.
+/// Where work runs. In the location button and the Workspace menu. Changes and Manage Host Worktrees have what can be done with a worktree.
 public struct HostBranchLocationMenu: View {
     @ObservedObject var hosts: HostsModel
     @ObservedObject var sync: HostBranchSync
     let context: HostBranchContext
     let host: ExecutionHostProfile?
-    /// The branch checked out here.
-    let branch: String?
     let problem: String?
     let choose: (ExecutionHostProfile?) -> Void
     let addHost: () -> Void
     let manageHosts: () -> Void
 
     /// `host` is nil on this device, or with a `problem` saying why the host chosen before can't be used.
-    public init(sync: HostBranchSync, context: HostBranchContext, host: ExecutionHostProfile?, branch: String?, problem: String? = nil,
+    public init(sync: HostBranchSync, context: HostBranchContext, host: ExecutionHostProfile?, problem: String? = nil,
                 choose: @escaping (ExecutionHostProfile?) -> Void, addHost: @escaping () -> Void, manageHosts: @escaping () -> Void) {
         hosts = sync.hosts
         self.sync = sync
         self.context = context
         self.host = host
-        self.branch = branch
         self.problem = problem
         self.choose = choose
         self.addHost = addHost
@@ -122,13 +119,6 @@ public struct HostBranchLocationMenu: View {
             }
             if hosts.localTarget == nil, host == nil { Text("Tasks, terminals and chats need a host. Your files stay on this iPad.") }
         }
-        if let host, let branch {
-            Section("“\(branch)” on \(host.name)") {
-                if let status = sync.status(of: branch, root: context.root, host: host.id) {
-                    HostBranchActions(sync: sync, context: context, host: host, status: status, groupsDestructive: true)
-                } else { Text("Its worktree is made at the first run.") }
-            }
-        }
         // It lists every host's worktrees, so it doesn't need one chosen.
         if host != nil || (try? sync.approvedHosts(root: context.root))?.isEmpty == false {
             Section {
@@ -146,37 +136,6 @@ public struct HostBranchLocationMenu: View {
                 Button("Manage Hosts…", systemImage: "server.rack", action: manageHosts)
             }
         }
-    }
-}
-
-/// What can be done with a branch's worktree, in the location menu and its section in Changes.
-struct HostBranchActions: View {
-    @ObservedObject var sync: HostBranchSync
-    let context: HostBranchContext
-    let host: ExecutionHostProfile
-    let status: BranchWorktreeStatus
-    /// Puts those that delete something in a submenu.
-    var groupsDestructive = false
-
-    var body: some View {
-        let relation = sync.standing(of: status.branch, root: context.root, host: host.id)?.relation
-        Group {
-            if status.problem == nil, relation == .remoteAhead {
-                Button("Bring Commits Here", systemImage: "arrow.down.circle") { Task { await sync.pull(status.branch, context, on: host) } }
-            }
-            if groupsDestructive {
-                Menu("Reset or Clean Up", systemImage: "ellipsis.circle") { destructive }
-            } else { destructive }
-        }
-        .disabled(sync.activity[host.id] != nil || sync.isCommitting(status.branch, on: host.id) || status.isCommitting)
-    }
-
-    @ViewBuilder private var destructive: some View {
-        if status.problem == nil {
-            Button("Reset Host to Local…", systemImage: "arrow.uturn.backward", role: .destructive) { Task { await sync.resolve(.resetHost, status.branch, context, on: host) } }
-            Button("Clean Ignored Files…", systemImage: "paintbrush", role: .destructive) { Task { await sync.clean(status.branch, context, on: host) } }
-        }
-        Button("Delete Worktree…", systemImage: "trash", role: .destructive) { Task { await sync.delete(status.branch, context, on: host) } }
     }
 }
 

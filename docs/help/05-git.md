@@ -187,6 +187,7 @@ Work on a host happens in [a worktree of your branch](10-execution-hosts.md#a-wo
 
 - **See a change.** Click or tap a file to open its diff as a popup, or in a blank or provisional pane in a split layout. On Mac, **⌥-click** opens it in a pane and **⌘-click** in a split to the right. Right-click or touch and hold for the same choices.
 - **Other branches.** Only the branch checked out here is shown in full. Others with uncommitted changes are listed under **Also Uncommitted on** the host. Choose **Switch** to check one out here. **Show in Changes** in a chat also shows that chat's branch.
+- **Discard the host's work.** Choose **Reset Host to Local…** in the section's **…** menu. Pre lists the commits and uncommitted files that are only on the host and asks first. Ignored files stay.
 - **Refresh.** The section updates after a task, reply or terminal command ends there. Use the refresh button after edits made outside Pre.
 
 The **Changes** count in the sidebar includes the host's uncommitted files on your branch.
@@ -208,7 +209,7 @@ Git hooks that are active on the host run as they do for `git commit` there. To 
 
 ### Commits made in a terminal or by an agent
 
-These stay on the host until the next run there, or until you choose **Bring Commits Here** in the section or the location button's menu. Your branch moves to exactly those commits. Pre never pushes them.
+These stay on the host until the next run there, or until you choose **Bring Commits Here** in the section. Your branch moves to exactly those commits. Pre never pushes them.
 
 ### New commits on both sides
 
