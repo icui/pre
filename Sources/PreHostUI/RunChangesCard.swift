@@ -238,7 +238,7 @@ public struct RunChangesCard<Model: RemoteChatCoordinator & ObservableObject, Re
         if !open.isEmpty || !review.isReviewed || previous != nil || changes != nil || commit != nil {
             let first = Group {
                 if let previous {
-                    Button("Stack Previous") { model.stackPreviousRun(review.id, in: session.id) }
+                    Button("Stack Previous", systemImage: "square.stack") { model.stackPreviousRun(review.id, in: session.id) }
                         .disabled(review.agentReview?.status == .running || previous.agentReview?.status == .running)
                         .help("Merge the previous run’s changes into this card, so both runs are reviewed, reverted and committed together")
                 }
@@ -249,12 +249,14 @@ public struct RunChangesCard<Model: RemoteChatCoordinator & ObservableObject, Re
             .fixedSize()
             let second = Group {
                 if !open.isEmpty {
-                    Button("Revert Run…") { revert.start(open, of: review, here: localRevert) }
+                    Button("Revert…", systemImage: "arrow.uturn.backward") { revert.start(open, of: review, here: localRevert) }
+                        .accessibilityLabel("Revert Run…")
                         .disabled(isHostBusy)
                         .help("Restore the files this run changed\(hostPlace.map { " on \($0.host.displayName)" } ?? "") to their versions from before it")
                 }
                 if !review.isReviewed {
-                    Button("Mark as Reviewed") { model.markRunReviewed(review.id, in: session.id) }
+                    Button("Reviewed", systemImage: "checkmark.circle") { model.markRunReviewed(review.id, in: session.id) }
+                        .accessibilityLabel("Mark as Reviewed")
                         .help("Mark this run’s changes as reviewed without modifying any files")
                 }
             }

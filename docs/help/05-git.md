@@ -226,7 +226,7 @@ If a server's key later changes, Pre stops before sending anything. Tap **Forget
 Work on a host happens in [a workspace checkout](10-execution-hosts.md#workspace-checkouts) there. With a host chosen under **Run On**, commits are made there, and **Working Changes** starts with a section for it, such as **main · nuc**. The commit box at the bottom names the branch and host. This works the same on Mac and iPad.
 
 - **See a change.** Click or tap a file to open its diff as a popup, or in a blank or provisional pane in a split layout. On Mac, **⌥-click** opens it in a pane and **⌘-click** in a split to the right. Right-click or touch and hold for the same choices.
-- **Other branches.** Only the branch checked out here is shown in full. Others with uncommitted changes are listed under **Also Uncommitted on** the host. Choose **Switch** to check one out here. **Show in Changes** in a chat also shows that chat's branch.
+- **Other branches.** Only the branch checked out here is shown in full. Others with uncommitted changes are listed under **Also Uncommitted on** the host. Choose **Switch** to check one out here. **Changes** in a chat also shows that chat's branch.
 - **Another host.** When a host you haven't chosen has work on your branch, a line says so. Choose **Run On** and its name to see and commit it. With **This Mac** chosen, commits are made on the Mac.
 - **Discard the host's work.** Choose **Reset Host to Local…** in the section's **…** menu. Pre lists the commits and uncommitted files that are only on the host and asks first. Ignored files stay.
 - **Refresh.** The section updates after a task, reply or terminal command ends there. Use the refresh button after edits made outside Pre.

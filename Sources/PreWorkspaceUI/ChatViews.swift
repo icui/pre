@@ -3,7 +3,8 @@ import SwiftUI
 
 @MainActor
 public func chatChangesButton(for place: ChatPlace, action: @escaping () -> Void) -> some View {
-    Button("Show in Changes", action: action)
+    Button("Changes", systemImage: "plus.forwardslash.minus", action: action)
+        .accessibilityLabel("Show in Changes")
         .controlSize(.small)
         .help("Review and commit changes in \(place.title)")
 }

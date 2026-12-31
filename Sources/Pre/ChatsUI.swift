@@ -1736,9 +1736,11 @@ struct ChatView: View {
                 Label("Edited \(session.run.touchedFiles.joined(separator: ", "))", systemImage: "plus.forwardslash.minus")
                     .font(.callout)
                 Spacer()
-                Button("Mark as Reviewed") {
+                Button("Reviewed", systemImage: "checkmark.circle") {
                     window.chats.update(chatID) { $0.markReviewed() }
                 }
+                .accessibilityLabel("Mark as Reviewed")
+                .help("Mark these changes as reviewed without modifying any files")
             }
             .padding(10)
             .paneCardSurface(cornerRadius: 8)

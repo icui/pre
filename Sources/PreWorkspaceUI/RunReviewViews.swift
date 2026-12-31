@@ -54,11 +54,16 @@ public struct RunReviewButton: View {
         Group {
             if let selection {
                 #if os(iOS)
-                // A menu with a primary action looks like a plain button here, so the arrow is its own.
-                HStack(spacing: 4) {
+                // iPadOS has no split button, so the arrow is its own menu, without a background.
+                HStack(spacing: 0) {
                     Button { run(selection) } label: { label(selection) }
-                    Menu { menuItems } label: { Image(systemName: "chevron.down") }
-                        .accessibilityLabel("Review Options")
+                    Menu { menuItems } label: {
+                        Image(systemName: "chevron.down")
+                            .frame(width: 32, height: 32)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel("Review Options")
                 }
                 #else
                 Menu { menuItems } label: { label(selection) } primaryAction: { run(selection) }
