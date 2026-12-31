@@ -2065,6 +2065,14 @@ extension IPadModel: CheckoutModel {
         throw GitServiceError.refused("Embedded Git is unavailable.")
         #endif
     }
+    func discardCheckout(_ url: URL) async throws {
+        #if canImport(PreGit)
+        guard let root = checkoutRoot else { throw GitServiceError.refused("Open a project first.") }
+        try await Task.detached { try GitRepository.discardWorkspace(at: url, project: root) }.value
+        #else
+        throw GitServiceError.refused("Embedded Git is unavailable.")
+        #endif
+    }
     func offerHostRemoval(_ id: UUID, name: String, removed: URL) async {
         guard let root = checkoutRoot else { return }
         await hostBranches?.offerWorkspaceDeletion(id, name: name, removed: removed, repository: root)

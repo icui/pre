@@ -461,6 +461,14 @@ extension GitRepository {
 
 #if os(iOS)
 extension GitRepository {
+    /// Deletes a workspace Git can’t open: its folder, then the project’s record of it.
+    public static func discardWorkspace(at url: URL, project: URL) throws {
+        let admin = project.appending(path: ".git/worktrees").appending(path: url.lastPathComponent)
+        for folder in [url, admin] where FileManager.default.fileExists(atPath: folder.path) {
+            try FileManager.default.removeItem(at: folder)
+        }
+    }
+
     /// iPadOS moves the app container on update. libgit2 writes three absolute links.
     /// Repair only those belonging to this app-managed workspace.
     public static func reconnectWorkspace(at url: URL, project: URL) throws {

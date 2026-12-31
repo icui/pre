@@ -16,6 +16,8 @@ import SwiftUI
     func loadCheckout(_ url: URL, id: UUID) throws -> Self
     func addCheckout(_ url: URL, branch: String, start: String?) async throws
     func removeCheckout(_ url: URL) async throws
+    /// Removes a checkout Git can’t read, and what’s left of it, without checking for changes.
+    func discardCheckout(_ url: URL) async throws
     func offerHostRemoval(_ id: UUID, name: String, removed: URL) async
     func refreshCheckout()
     func closeCheckout()
@@ -35,6 +37,8 @@ import SwiftUI
     @Published public private(set) var active: Model
     @Published private var catalog: Catalog
     @Published var error: String?
+    /// A workspace that can’t be opened or deleted normally, and why. The person can discard it.
+    @Published var unusable: (item: Item, reason: String)?
     @Published var working = false
     private var models: [UUID: Model] = [:]
     private var observations: [UUID: AnyCancellable] = [:]
@@ -106,7 +110,7 @@ import SwiftUI
     func activate(_ id: UUID) {
         if models[id] == nil, key != nil, id != items[0].id {
             do { try load(id) } catch {
-                self.error = "This workspace’s checkout is unavailable. \(error.localizedDescription)"
+                if let item = items.first(where: { $0.id == id }) { unusable = (item, error.localizedDescription) }
                 return
             }
         }
@@ -176,26 +180,31 @@ import SwiftUI
         } catch { self.error = error.localizedDescription }
     }
 
-    func deleteCurrent() async {
-        let id = selected
-        guard !working, active !== main, let model = models[id] else { return }
-        guard !model.checkoutBusy, !model.checkoutHasEdits else {
+    func delete(_ item: Item, discarding: Bool = false) async {
+        let id = item.id, model = models[id]
+        guard !working, id != items[0].id, items.contains(where: { $0.id == id }), discarding || model != nil else { return }
+        guard model?.checkoutBusy != true, model?.checkoutHasEdits != true else {
             error = "Finish running work and save your edits before deleting this workspace."
             return
         }
         working = true
         defer { working = false }
-        let url = path(id), name = current.name
+        let url = path(id)
         do {
-            try await main.removeCheckout(url)
-            model.closeCheckout()
+            if discarding { try await main.discardCheckout(url) } else { try await main.removeCheckout(url) }
+            model?.closeCheckout()
             observations[id] = nil
             models[id] = nil
             catalog.items.removeAll { $0.id == id }
-            activate(items[0].id)
+            if selected == id { activateMain() } else { save() }
             all.forEach { $0.refreshCheckout() }
-            await main.offerHostRemoval(id, name: name, removed: url)
-        } catch { self.error = error.localizedDescription }
+            await main.offerHostRemoval(id, name: item.name, removed: url)
+        } catch {
+            // Git works in Main but not here, so a normal delete can never succeed.
+            if !discarding, let model, model.git == nil, main.git != nil {
+                unusable = (item, error.localizedDescription)
+            } else { self.error = error.localizedDescription }
+        }
     }
 
     private func otherEntries(for model: Model) -> [(UUID, SmartEntry)] {
@@ -276,6 +285,14 @@ public struct WorkspacePicker<Model: CheckoutModel>: View {
         }
     }
 
+    private var discardWarning: String {
+        #if os(iOS)
+        "Pre can’t check this checkout for uncommitted changes. Deleting the workspace permanently deletes any files left in it. The branch is kept."
+        #else
+        "Pre can’t check this checkout for uncommitted changes. Deleting the workspace moves any files left in it to the Trash. The branch is kept."
+        #endif
+    }
+
     private var menu: some View {
         Menu {
             ForEach(group.items) { item in
@@ -321,8 +338,14 @@ public struct WorkspacePicker<Model: CheckoutModel>: View {
         }
         .alert("Delete “\(group.current.name)”?", isPresented: $form.deleting) {
             Button("Cancel", role: .cancel) {}
-            Button("Delete", role: .destructive) { Task { await group.deleteCurrent() } }
+            Button("Delete", role: .destructive) { let item = group.current; Task { await group.delete(item) } }
         } message: { Text("Removes this checkout, including ignored files and local workspace history. The branch is kept.") }
+        .alert("Can’t Use “\(group.unusable?.item.name ?? "")”",
+               isPresented: Binding(get: { group.unusable != nil }, set: { if !$0 { group.unusable = nil } }),
+               presenting: group.unusable) { unusable in
+            Button("Cancel", role: .cancel) {}
+            Button("Delete Anyway", role: .destructive) { Task { await group.delete(unusable.item, discarding: true) } }
+        } message: { Text("\($0.reason)\n\n\(discardWarning)") }
         .alert("Workspaces", isPresented: Binding(get: { group.error != nil }, set: { if !$0 { group.error = nil } })) {
             Button("OK") { group.error = nil }
         } message: { Text(group.error ?? "") }

@@ -3233,6 +3233,23 @@ extension WorkspaceWindowModel: CheckoutModel {
             throw error
         }
     }
+    func discardCheckout(_ url: URL) async throws {
+        guard let root = mainFolder else { throw GitServiceError.refused("Open a project first.") }
+        let child = workspaces?.all.first { $0.mainFolder?.path == url.path }
+        child?.persistsArea = false
+        do {
+            if FileManager.default.fileExists(atPath: url.path) {
+                try FileManager.default.trashItem(at: url, resultingItemURL: nil)
+            }
+            // With the folder gone, Git drops its record without reading the checkout.
+            do { try await hostGit(at: root).removeWorktree(path: url.path, force: true) } catch
+                GitServiceError.failed(let message) where message.contains("is not a working tree") {}
+            GitWorktree.removeEmptyWorktreesDirectoryIfNeeded(forRemovedWorktree: url, mainCheckout: root)
+        } catch {
+            child?.persistsArea = true
+            throw error
+        }
+    }
     func offerHostRemoval(_ id: UUID, name: String, removed: URL) async {
         guard let root = checkoutRoot else { return }
         await hostBranches.offerWorkspaceDeletion(id, name: name, removed: removed, repository: root)

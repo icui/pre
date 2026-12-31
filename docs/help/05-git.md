@@ -10,7 +10,7 @@ Each workspace has its own checkout, open panes and splits. Use the menu to swit
 
 Use the branch menu to change branches in place without changing the layout. Finish running work and save unsaved files first. To work in parallel, create another workspace.
 
-**Delete Workspace…** removes the additional local checkout and its local history, including ignored files. Commit or discard changes first. The local branch stays available. The original project folder stays in place.
+**Delete Workspace…** removes the additional local checkout and its local history, including ignored files. Commit or discard changes first. The local branch stays available. The original project folder stays in place. If a checkout is missing or Git can’t read it, Pre shows the reason and offers **Delete Anyway**. That skips the check for uncommitted changes. Files left in the checkout go to the Trash on Mac and are deleted permanently on iPad.
 
 ## Clone a repository on iPad
 
