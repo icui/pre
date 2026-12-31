@@ -212,6 +212,8 @@ private struct WorkspaceToolbarControl: View {
         case .branch:
             if let repo = model.git {
                 TitlebarBranchControl(repo: repo, switchingTo: model.switchingBranch, showsName: showsName, switchBranch: { model.switchBranch($0) }, newBranch: { model.newBranch() },
+                                      canMerge: model.canMergeCurrentBranch, configuredDefaultBranch: model.configuredDefaultBranch,
+                                      mergeInto: { model.mergeCurrentBranch(into: $0, deletingSource: $1) },
                                       openChanges: { model.open(repo.changes) })
             }
         case .changes:

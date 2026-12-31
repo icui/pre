@@ -437,11 +437,23 @@ extension GitRepository {
         var target: OpaquePointer?
         try GitError.check(git_reference_peel(&target, ref, GIT_OBJECT_COMMIT))
         defer { git_object_free(target) }
+        try checkOutKeepingIgnored(target)
+        try GitError.check(git_repository_set_head(pointer, git_reference_name(ref)))
+    }
+
+    /// Checks out a commit's files, refusing over local changes and ignored files it would replace.
+    func checkOutKeepingIgnored(_ commit: OpaquePointer?) throws {
         var options = git_checkout_options()
         try GitError.check(git_checkout_options_init(&options, UInt32(GIT_CHECKOUT_OPTIONS_VERSION)))
-        options.checkout_strategy = GIT_CHECKOUT_SAFE.rawValue
-        try GitError.check(git_checkout_tree(pointer, target, &options))
-        try GitError.check(git_repository_set_head(pointer, git_reference_name(ref)))
+        options.checkout_strategy = GIT_CHECKOUT_SAFE.rawValue | GIT_CHECKOUT_DONT_OVERWRITE_IGNORED.rawValue
+        do { try GitError.check(git_checkout_tree(pointer, commit, &options)) } catch let error as GitError where error.code == GIT_ECONFLICT.rawValue {
+            // libgit2 only counts the files, so name those Git doesn't track.
+            if let head = try refTarget("HEAD"), let root = workingDirectory, let id = git_object_id(commit)?.pointee {
+                let changes = try changedFiles(from: try CommitID(head), to: try CommitID(Self.hex(id)))
+                try BranchTransferGit.checkUntracked(changes, incoming: Set(changes.map(\.path)), at: root.path)
+            }
+            throw error
+        }
     }
 
     /// Replaces a conflicted file with one side's version. Taking the side that deleted the

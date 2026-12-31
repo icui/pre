@@ -801,6 +801,22 @@ extension IPadModel: GitChangesModel {
         return await hostBranches.merge(name, on: host, context)
     }
 
+    var configuredDefaultBranch: String? { settings.configuredDefaultBranch }
+
+    func performMerge(into target: String, deletingSource: Bool) async throws -> BranchMerge? {
+        guard let hostBranches else { throw GitServiceError.refused("Branch merging is unavailable.") }
+        let host = try gitHost(), context = try await hostBranchContext()
+        // Nothing runs on an iPad itself.
+        let merge = await hostBranches.mergeCurrent(into: target, deletingSource: deletingSource, isBusyHere: false, on: host, context,
+            switched: { [weak self] in self?.reconcileBranchPanes(branch: target) })
+        // The result shows only while it matches what the window has read.
+        while let refresh = gitRefresh {
+            await refresh.value
+            if gitRefresh == refresh { break }
+        }
+        return merge
+    }
+
     /// Cherry-picks a commit or branch tip onto the current branch.
     func cherryPick(_ ref: String) {
         let ref = ref.trimmingCharacters(in: .whitespacesAndNewlines)

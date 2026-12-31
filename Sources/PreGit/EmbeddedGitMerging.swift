@@ -154,10 +154,7 @@ extension GitRepository {
         try GitError.check(git_branch_create(&ref, pointer, name, commit, 0))
         defer { git_reference_free(ref) }
         do {
-            var options = git_checkout_options()
-            try GitError.check(git_checkout_options_init(&options, UInt32(GIT_CHECKOUT_OPTIONS_VERSION)))
-            options.checkout_strategy = GIT_CHECKOUT_SAFE.rawValue
-            try GitError.check(git_checkout_tree(pointer, commit, &options))
+            try checkOutKeepingIgnored(commit)
         } catch {
             _ = git_branch_delete(ref)
             throw error

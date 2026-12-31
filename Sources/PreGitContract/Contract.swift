@@ -322,6 +322,12 @@ let contractCases: [ContractCase] = [
     .init("branches.switch-refuses-overwrite", "branches", expect: .fails, .write(.switchBranch("two"))),
     .init("branches.switch", "branches", .write(.sequence([.discard(["shared.txt"]), .switchBranch("two")]))),
 
+    // An ignored file the other branch has stays as it is.
+    .init("branches.switch-keeps-ignored", "branches", .write(.sequence([
+        .discard(["shared.txt"]), .repoGit(["switch", "-q", "-c", "adds"]), .writeFile("own.log", "theirs\n"), .repoGit(["add", "own.log"]), .repoGit(["commit", "-q", "-m", "adds"]),
+        .repoGit(["switch", "-q", "-"]), .repoGit(["config", "core.excludesFile", ".git/ignored"]), .writeFile(".git/ignored", "*.log\n"), .writeFile("own.log", "mine\n"),
+        .mustFail(.switchBranch("adds")), .mustFail(.createBranchAt("copy", "adds")), .repoGit(["grep", "-q", "--no-index", "mine", "--", "own.log"])]))),
+
     .init("detached.create-branch-at", "detached", .write(.createBranchAt("earlier", "HEAD~1"))),
     .init("branches.create-at-refuses-overwrite", "branches", expect: .fails, .write(.createBranchAt("copy", "refs/heads/two"))),
     .init("branches.create-at-existing", "branches", expect: .fails, .write(.createBranchAt("two", "HEAD~1"))),

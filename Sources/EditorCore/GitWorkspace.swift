@@ -31,6 +31,10 @@ public struct BranchMerge: Equatable, Sendable {
     public let source: String
     public let target: String
     public var phase: Phase = .running
+    /// The source went after the merge, as asked for with Merge into and Delete Branch.
+    public var isSourceDeleted = false
+    /// What else the person should know about the result.
+    public var note: String?
 
     public init(source: String, target: String) {
         self.source = source
@@ -40,8 +44,10 @@ public struct BranchMerge: Equatable, Sendable {
     /// A resolved merge moves HEAD. Aborting leaves it in place. Stop offering deletion
     /// if the user later undoes the merge or changes branches.
     public func refreshed(from previous: GitWorkspace?, to git: GitWorkspace?) -> Self? {
-        guard let git, previous?.root == git.root, git.status.branch == target,
-              git.branches.contains(source) else { return nil }
+        guard let git, previous?.root == git.root else { return nil }
+        // Merge into starts on the source, and can delete it before the result is known.
+        if phase == .running, [source, target].contains(git.status.branch) { return self }
+        guard git.status.branch == target, isSourceDeleted || git.branches.contains(source) else { return nil }
         switch phase {
         case .needsCommit where previous?.operation == .merge && git.operation == nil:
             guard previous?.status.oid != git.status.oid else { return nil }
@@ -134,6 +140,19 @@ public struct GitWorkspace: Equatable, Sendable {
     public var currentWorktree: GitWorktree? { GitWorktree.current(for: root, in: worktrees) }
     /// Non-nil when this window's folder is a linked worktree rather than the main checkout.
     public var mainCheckout: GitWorktree? { GitWorktree.mainCheckout(for: root, in: worktrees) }
+
+    /// The local default branch: the configured one if it's here, else `main` or `master`.
+    public func defaultBranch(configured: String?) -> String? {
+        let name = configured.flatMap { configured in
+            branches.contains(configured) ? configured : remotes.first { configured.hasPrefix($0 + "/") }.map { String(configured.dropFirst($0.count + 1)) }
+        }
+        return [name, "main", "master"].compactMap { $0 }.first(where: branches.contains)
+    }
+
+    /// Whether `branch` is checked out in another worktree on this device, so it can't be here too.
+    public func isCheckedOutElsewhere(_ branch: String) -> Bool {
+        worktrees.contains { $0.branch == branch && $0.id != currentWorktree?.id }
+    }
 
     /// The branch checked out in this folder, or nil with a detached HEAD.
     public var checkedOutBranch: String? { status.branch.isEmpty || status.branch == "(detached)" ? nil : status.branch }

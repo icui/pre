@@ -656,6 +656,106 @@ import Testing
         #expect(try await s.git("branch", "--list", "feature") == "")
     }
 
+    private func mergeInto(_ s: Setup, _ target: String = "main", busy: Bool = false, on host: ExecutionHostProfile?) async -> BranchMerge? {
+        await s.sync.mergeCurrent(into: target, deletingSource: true, isBusyHere: busy, on: host, s.context) {}
+    }
+
+    @Test func mergingIntoAnotherBranchDeletesOnlyWhatsMerged() async throws {
+        let s = try await Setup()
+        defer { s.end() }
+        _ = try await s.start()
+        try await s.git("switch", "--quiet", "-c", "feature")
+        try await s.commit("own\n", "own.txt")
+        let path = try #require(try await s.prepare()).path
+
+        // Anything in the way stops it before the switch.
+        try s.write("edit\n", "a.txt", at: path)
+        #expect(await mergeInto(s, on: s.host) == nil)
+        #expect(s.notices.last?.contains("“feature” has uncommitted files on Scratch") == true)
+        try await s.git("checkout", "--quiet", "--", "a.txt", at: path)
+        try s.write("edit\n", "a.txt")
+        #expect(await mergeInto(s, on: s.host) == nil)
+        try await s.git("checkout", "--quiet", "--", "a.txt")
+        #expect(await mergeInto(s, busy: true, on: s.host) == nil)
+        #expect(s.notices.count == 3 && s.notices.allSatisfy { $0.contains("Nothing was changed.") })
+        #expect(try await s.git("branch", "--show-current") == "feature")
+
+        // A commit only the host has is merged too, and then the branch goes from both without a question.
+        try await s.commit("there\n", "there.txt", at: path)
+        let asked = s.questions.count, merge = await mergeInto(s, on: s.host)
+        #expect(merge?.isSourceDeleted == true && merge?.note == nil && s.questions.count == asked && s.notices.count == 3)
+        #expect(s.read("own.txt") == "own\n" && s.read("there.txt") == "there\n")
+        #expect(try await s.git("branch", "--show-current") == "main")
+        #expect(try await s.git("branch", "--list", "feature") == "")
+        #expect(!FileManager.default.fileExists(atPath: path) && s.status("feature") == nil)
+    }
+
+    @Test func mergingIntoAnotherBranchKeepsAnIgnoredFile() async throws {
+        let s = try await Setup()
+        defer { s.end() }
+        try await s.commit("old\n", ".env")
+        try await s.git("switch", "--quiet", "-c", "feature")
+        try await s.git("rm", "--quiet", "--cached", ".env")
+        try await s.commit("*.log\n.env\n", ".gitignore")
+        try s.write("secret\n", ".env")
+        #expect(await mergeInto(s, on: nil) == nil)
+        #expect(s.notices.count == 1 && s.notices[0].contains(".env") && !s.notices[0].contains("is checked out now"))
+        #expect(s.read(".env") == "secret\n")
+        #expect(try await s.git("branch", "--show-current") == "feature")
+    }
+
+    @Test(arguments: ["feature", "main"]) func divergedBranchesStopAMergeBeforeTheSwitch(_ diverged: String) async throws {
+        let s = try await Setup()
+        defer { s.end() }
+        let main = try await s.start()
+        try await s.git("switch", "--quiet", "-c", "feature")
+        let feature = try #require(try await s.prepare()).path
+        try await s.commit("there\n", "there.txt", at: diverged == "main" ? main : feature)
+        try await s.git("switch", "--quiet", diverged)
+        try await s.commit("here\n", "here.txt")
+        try await s.git("switch", "--quiet", "feature")
+        #expect(await mergeInto(s, on: s.host) == nil)
+        #expect(s.notices.count == 1 && s.notices[0].contains("“\(diverged)” has new commits here and on Scratch") && s.notices[0].contains("Nothing was changed."))
+        #expect(try await s.git("branch", "--show-current") == "feature")
+    }
+
+    @Test func aConflictOnTheHostKeepsTheBranch() async throws {
+        let s = try await Setup()
+        defer { s.end() }
+        _ = try await s.start()
+        try await s.git("switch", "--quiet", "-c", "feature")
+        try await s.commit("feature\n", "a.txt")
+        let path = try #require(try await s.prepare()).path
+        try await s.git("switch", "--quiet", "main")
+        try await s.commit("main\n", "a.txt")
+        try await s.git("switch", "--quiet", "feature")
+        #expect(await mergeInto(s, on: s.host) == nil)
+        #expect(s.status()?.conflicts == ["a.txt"] && FileManager.default.fileExists(atPath: path))
+        #expect(try await s.git("branch", "--list", "feature").contains("feature"))
+    }
+
+    @Test func mergingIntoAnotherBranchHereNamesOtherHosts() async throws {
+        let s = try await Setup()
+        defer { s.end() }
+        _ = try await s.start()
+        try await s.git("switch", "--quiet", "-c", "feature")
+        try await s.commit("feature\n", "a.txt")
+        let path = try #require(try await s.prepare()).path
+        let merge = await mergeInto(s, on: nil)
+        #expect(merge?.isSourceDeleted == true && merge?.note?.contains("Scratch") == true && s.questions.isEmpty)
+        #expect(FileManager.default.fileExists(atPath: path))
+
+        // A conflict here keeps the branch.
+        try await s.git("switch", "--quiet", "-c", "second")
+        try await s.commit("second\n", "a.txt")
+        try await s.git("switch", "--quiet", "main")
+        try await s.commit("main\n", "a.txt")
+        try await s.git("switch", "--quiet", "second")
+        let stopped = await mergeInto(s, on: nil)
+        #expect(stopped?.phase == .needsCommit && stopped?.isSourceDeleted == false)
+        #expect(try await s.git("branch", "--list", "second").contains("second"))
+    }
+
     @Test func managingWorktreesKeepsWorkSafe() async throws {
         let s = try await Setup()
         defer { s.end() }

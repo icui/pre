@@ -92,11 +92,18 @@ New or unvisited branches start with your current panes. When you return to a br
 
 While a branch is being checked out, the title bar and **Changes** show its name with a spinner in the title bar, and you can’t commit on this device, merge, fetch, pull or push until it finishes.
 
-In the current branch menu, choose **Merge** and select the local branch to bring into it. Pre shows progress, then tells you what merged or whether you were already up to date. Choose **Delete Branch…** to remove the source branch after confirmation, or **Dismiss** to keep it.
+To finish a branch, open the branch menu in the title bar or **Changes** and choose where it goes:
+
+- **Merge into** switches to the branch you pick and merges the current one into it.
+- **Merge into and Delete Branch** does the same, then deletes the merged branch without asking again. With a host chosen under **Run On**, its worktree there goes too, including ignored files such as `.env` and build output. A copy of the branch on a remote such as GitHub stays.
+
+Commit or discard uncommitted files first. To delete the branch, also stop anything still running in it. If something is in the way, Pre says what before it changes anything. The branch is kept if the merge stops for conflicts. A branch that's open in another worktree on your Mac can't be picked.
+
+To bring another branch into the current one, choose **Merge from** and select it. Pre shows progress, then tells you what merged or whether you were already up to date. Choose **Delete Branch…** to remove the source branch after confirmation, or **Dismiss** to keep it.
 
 If Git stops for conflicts, **Resolve Conflict** opens the first unresolved file. On Mac, **Resolve with Chat** opens a local chat with the file list and a draft you can review and send. Review the resolutions and choose **Commit Merge** to finish. You can then delete the source branch.
 
-If a merge would replace an ignored or untracked file on this device, such as `.env`, Pre names it and changes nothing. Move the file away, then merge again.
+If switching branches or merging would replace an ignored or untracked file on this device, such as `.env`, Pre names it and changes nothing. Move the file away, then try again.
 
 When a host is chosen under **Run On**, merging and deleting branches [happen on that host](#merge-and-delete-branches-on-a-host) instead.
 
@@ -270,7 +277,7 @@ Files with conflicts can also be resolved in a terminal there. When the section 
 
 ### Merge and delete branches on a host
 
-With a host chosen under **Run On**, **Merge** merges in your branch's worktree there, and the result then comes here. If the host can't be reached, nothing is merged or deleted.
+With a host chosen under **Run On**, merging happens in the target branch's worktree there, and the result then comes here. If the host can't be reached, nothing is merged or deleted. For **Merge into**, commit the files of both branches there first. For **Merge from**:
 
 - **Uncommitted files in the branch you merge.** Only commits merge, so Pre asks first. **Show in Changes** lists the files to commit; then merge again. **Merge Without Them** merges the commits there are.
 - **Uncommitted files in your own branch on the host.** Commit them first.

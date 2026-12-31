@@ -334,7 +334,7 @@ public struct HostGitService: GitService, GitWorktrees {
     public func createBranch(_ name: String, at startPoint: String?) async throws {
         let name = try GitName.checked(name, "branch name")
         let start = try startPoint.map { try GitName.checked($0, "commit") }
-        try await write(["switch", "--create", name] + (start.map { [$0] } ?? []))
+        try await write(["switch", "--no-overwrite-ignore", "--create", name] + (start.map { [$0] } ?? []))
     }
 
     public func deleteBranch(_ name: String, force: Bool) async throws {
@@ -373,7 +373,8 @@ public struct HostGitService: GitService, GitWorktrees {
     }
 
     public func switchBranch(_ name: String) async throws {
-        try await write(["switch", "--no-guess", "--", name])
+        // Git otherwise replaces ignored files, such as .env, without a word.
+        try await write(["switch", "--no-guess", "--no-overwrite-ignore", "--", name])
     }
 
     public func discard(_ changes: [GitChange]) async throws {

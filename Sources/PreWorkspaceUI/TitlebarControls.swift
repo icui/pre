@@ -76,16 +76,23 @@ public struct TitlebarBranchControl: View {
     let worktrees: Worktrees?
     let switchBranch: (String) -> Void
     let newBranch: () -> Void
+    let canMerge: Bool
+    let configuredDefaultBranch: String?
+    let mergeInto: (_ target: String, _ deletingSource: Bool) -> Void
     let openChanges: () -> Void
 
     public init(repo: GitWorkspace, switchingTo: String? = nil, showsName: Bool = true, worktrees: Worktrees? = nil,
-                switchBranch: @escaping (String) -> Void, newBranch: @escaping () -> Void, openChanges: @escaping () -> Void) {
+                switchBranch: @escaping (String) -> Void, newBranch: @escaping () -> Void, canMerge: Bool, configuredDefaultBranch: String?,
+                mergeInto: @escaping (_ target: String, _ deletingSource: Bool) -> Void, openChanges: @escaping () -> Void) {
         self.repo = repo
         self.switchingTo = switchingTo
         self.showsName = showsName
         self.worktrees = worktrees
         self.switchBranch = switchBranch
         self.newBranch = newBranch
+        self.canMerge = canMerge
+        self.configuredDefaultBranch = configuredDefaultBranch
+        self.mergeInto = mergeInto
         self.openChanges = openChanges
     }
 
@@ -116,6 +123,8 @@ public struct TitlebarBranchControl: View {
             }
             Button("New Branch…", action: newBranch)
                 .disabled(switchingTo != nil)
+            MergeIntoMenus(repo: repo, configuredDefaultBranch: configuredDefaultBranch, merge: mergeInto)
+                .disabled(!canMerge)
             Divider()
             Button("Open Changes", action: openChanges)
             if let worktrees {

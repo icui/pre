@@ -13,7 +13,7 @@ public protocol GitChangesModel: ObservableObject {
     /// The remote command running now ("Fetching…"); one runs at a time.
     var remoteAction: String? { get }
     /// The branch being checked out, until the window has read it.
-    var switchingBranch: String? { get }
+    var switchingBranch: String? { get set }
     var isCommitting: Bool { get }
     var commitShortcutEnabled: Bool { get }
     var lastCommit: MadeCommit? { get }
@@ -38,6 +38,11 @@ public protocol GitChangesModel: ObservableObject {
     var git: GitWorkspace? { get }
     var branchMerge: BranchMerge? { get set }
     func performMerge(_ name: String) async throws -> BranchMerge.Phase?
+    /// The `workspace.defaultBranch` setting, or nil to detect it.
+    var configuredDefaultBranch: String? { get }
+    /// Switches to `target` and merges the current branch into it. Returns once the window has read the result, or nil when it
+    /// stopped and the person knows why.
+    func performMerge(into target: String, deletingSource: Bool) async throws -> BranchMerge?
     #if os(macOS)
     func resolveMergeWithChat(_ paths: [String])
     #endif
@@ -78,6 +83,28 @@ public extension GitChangesModel {
         }
     }
 
+    func mergeCurrentBranch(into target: String, deletingSource: Bool) {
+        guard let git, canMergeCurrentBranch, let source = git.checkedOutBranch, source != target, !git.isCheckedOutElsewhere(target) else { return }
+        let merge = BranchMerge(source: source, target: target)
+        branchMerge = merge
+        switchingBranch = target
+        gitActionError = nil
+        Task {
+            defer { switchingBranch = nil }
+            do {
+                let result = try await performMerge(into: target, deletingSource: deletingSource)
+                if branchMerge == merge { branchMerge = result }
+            } catch {
+                if branchMerge == merge { branchMerge = nil }
+                gitActionError = "Couldn’t merge into “\(target)”. \(error.localizedDescription)"
+            }
+        }
+    }
+
+    var canMergeCurrentBranch: Bool {
+        git?.operation == nil && branchMerge?.phase != .running && !isCommitting && remoteAction == nil && switchingBranch == nil
+    }
+
     func reconcileMerge(previous: GitWorkspace?) {
         let updated = branchMerge?.refreshed(from: previous, to: git)
         if updated != branchMerge { branchMerge = updated }
@@ -104,6 +131,40 @@ public struct GitCommitHost {
         self.name = name
         self.isBusy = isBusy
         self.move = move
+    }
+}
+
+/// Merge into and Merge into and Delete Branch, for a branch menu.
+struct MergeIntoMenus: View {
+    let repo: GitWorkspace
+    let configuredDefaultBranch: String?
+    let merge: (_ target: String, _ deletingSource: Bool) -> Void
+
+    var body: some View {
+        let defaultBranch = repo.defaultBranch(configured: configuredDefaultBranch)
+        if let source = repo.checkedOutBranch, repo.operation == nil {
+            let others = repo.branches.filter { $0 != source }
+            let targets = others.filter { $0 == defaultBranch } + others.filter { $0 != defaultBranch }
+            if !targets.isEmpty {
+                menu("Merge into", targets, deletingSource: false)
+                    .help("Switch to another branch and merge “\(source)” into it")
+                // Nobody means to delete the default branch this way.
+                if source != defaultBranch {
+                    menu("Merge into and Delete Branch", targets, deletingSource: true)
+                        .help("Then delete “\(source)” here and its worktree on the chosen host, with ignored files such as .env and build output")
+                }
+            }
+        }
+    }
+
+    private func menu(_ title: String, _ targets: [String], deletingSource: Bool) -> some View {
+        Menu(title) {
+            ForEach(targets, id: \.self) { name in
+                let isElsewhere = repo.isCheckedOutElsewhere(name)
+                Button(isElsewhere ? "\(name) (open in another worktree)" : name) { merge(name, deletingSource) }
+                    .disabled(isElsewhere)
+            }
+        }
     }
 }
 
@@ -137,6 +198,8 @@ struct GitRepositoryBar<Model: GitChangesModel>: View {
             }
             if !repo.branches.isEmpty { Divider() }
             Button("New Branch…") { model.newBranch() }
+            MergeIntoMenus(repo: repo, configuredDefaultBranch: model.configuredDefaultBranch) { model.mergeCurrentBranch(into: $0, deletingSource: $1) }
+                .disabled(!model.canMergeCurrentBranch)
             if repo.operation == nil, !otherBranches.isEmpty { mergeMenu }
             let others = otherBranches
             if !others.isEmpty {
@@ -186,7 +249,7 @@ struct GitRepositoryBar<Model: GitChangesModel>: View {
                     Button(name) { model.mergeBranch(name) }
                 }
             }
-        } label: { Label("Merge", systemImage: "arrow.triangle.merge") }
+        } label: { Text("Merge from") }
         .disabled(model.isCommitting || model.remoteAction != nil || model.switchingBranch != nil)
     }
 }
@@ -352,10 +415,12 @@ public struct GitWorkingChangesList<Model: GitChangesModel, Banner: View, Remote
             }
         case .finished(_, let alreadyUpToDate):
             VStack(alignment: .leading, spacing: 6) {
-                Label(!alreadyUpToDate ? "Merged “\(merge.source)” into “\(merge.target)”."
-                      : "“\(merge.target)” already includes “\(merge.source)”.", systemImage: "checkmark.circle")
+                Label((!alreadyUpToDate ? "Merged “\(merge.source)” into “\(merge.target)”"
+                       : "“\(merge.target)” already includes “\(merge.source)”") + (!merge.isSourceDeleted ? "." : alreadyUpToDate ? ", so it was deleted." : " and deleted it."),
+                      systemImage: "checkmark.circle")
+                if let note = merge.note { Text(note).foregroundStyle(.paneSecondary) }
                 HStack {
-                    Button("Delete Branch…") { model.deleteBranch(merge.source) }
+                    if !merge.isSourceDeleted { Button("Delete Branch…") { model.deleteBranch(merge.source) } }
                     Button("Dismiss") { model.branchMerge = nil }
                 }
                 .buttonStyle(.borderless)

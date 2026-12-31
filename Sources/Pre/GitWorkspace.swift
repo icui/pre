@@ -570,6 +570,20 @@ extension WorkspaceWindowModel {
         return await hostBranches.merge(name, on: host, context)
     }
 
+    func performMerge(into target: String, deletingSource: Bool) async throws -> BranchMerge? {
+        let host = try gitHost(), context = try await hostBranchContext()
+        let isBusy = chats.sessions.contains { ($0.isRunning || !backgroundTasks($0).isEmpty) && $0.place?.hostBranch == nil }
+            || taskRuns.running.contains { $0.host.hostID == nil } || !busyTerminals.isEmpty
+        let merge = await hostBranches.mergeCurrent(into: target, deletingSource: deletingSource, isBusyHere: isBusy, on: host, context,
+            switched: { [weak self] in self?.reconcileBranchPanes(branch: target) })
+        // The result shows only while it matches what the window has read.
+        while let refresh = gitRefresh {
+            await refresh.value
+            if gitRefresh == refresh { break }
+        }
+        return merge
+    }
+
     func resolveMergeWithChat(_ paths: [String]) {
         newChat(prompt: """
             Resolve the current merge conflicts in these files:
