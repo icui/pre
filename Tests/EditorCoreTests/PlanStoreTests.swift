@@ -214,7 +214,7 @@ import Testing
         #expect(store.document?.activeSteps.map(\.id) == ["1", "2", "3"])
 
         // Add before an existing step (order stays separate from ID)
-        let s4 = try store.apply(.addStep(id: "19f", title: "Inserted", beforeStepID: "2"), actor: .human, at: t1)
+        let s4 = try store.apply(.addStep(id: "19f", title: "Inserted", position: .before("2")), actor: .human, at: t1)
         #expect(s4.createdID == "19f")
         #expect(store.document?.activeSteps.map(\.id) == ["1", "19f", "2", "3"])
 
@@ -544,7 +544,7 @@ import Testing
 
         // Repeatedly insert before "b" until the midpoint gap collapses and triggers rebalancing.
         for i in 1...30 {
-            try store.apply(.addStep(id: "m\(i)", title: "Mid \(i)", beforeStepID: "b"), actor: .human)
+            try store.apply(.addStep(id: "m\(i)", title: "Mid \(i)", position: .before("b")), actor: .human)
         }
         let ids = try #require(store.document?.activeSteps.map(\.id))
         #expect(ids.first == "a")

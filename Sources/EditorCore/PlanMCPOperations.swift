@@ -55,7 +55,7 @@ public enum PlanMCPOperation {
                             priority: try fields.value("priority", PlanStep.Priority.self) ?? .normal,
                             blockerStepIDs: try fields.strings("blockerStepIDs") ?? [],
                             blockerNote: try fields.string("blockerNote") ?? "",
-                            beforeStepID: try fields.string("beforeStepID"))
+                            position: try fields.stepPosition() ?? .last)
         case "updateStep":
             return .updateStep(id: try fields.required("id"), title: try fields.string("title"),
                                instruction: try fields.string("instruction"),
@@ -67,18 +67,8 @@ public enum PlanMCPOperation {
             return .setStepStatus(id: try fields.required("id"),
                                   status: try fields.value("status", PlanStep.Status.self) ?? { throw DecodeError("setStepStatus needs a status.") }())
         case "moveStep":
-            let position: PlanStepPosition
-            _ = try fields.string("afterStepID"); _ = try fields.string("position")
-            if let before = try fields.string("beforeStepID") {
-                position = .before(before)
-            } else if let after = try fields.string("afterStepID") {
-                position = .after(after)
-            } else {
-                switch try fields.string("position") {
-                case "first": position = .first
-                case "last": position = .last
-                default: throw DecodeError("moveStep needs beforeStepID, afterStepID, or position \"first\" or \"last\".")
-                }
+            guard let position = try fields.stepPosition() else {
+                throw DecodeError("moveStep needs beforeStepID, afterStepID, or position.")
             }
             return .moveStep(id: try fields.required("id"), position: position)
         case "linkStepBlocker":
@@ -147,7 +137,10 @@ public enum PlanMCPOperation {
             "status": ["type": "string", "description": "Steps: todo, started, blocked, done, deferred. Decisions: decided, proposed, deferred."],
             "priority": choice(PlanStep.Priority.allCases.map(\.rawValue)),
             "blockerStepIDs": strings, "blockerNote": string,
-            "beforeStepID": string, "afterStepID": string, "position": choice(["first", "last"]),
+            "beforeStepID": string, "afterStepID": string, "position": [
+                "type": "string", "enum": ["first", "last"],
+                "description": "addStep and moveStep take one of beforeStepID, afterStepID or position. addStep defaults to last."
+            ],
             "stepID": string, "blockerStepID": string, "docID": string, "decisionID": string,
             "path": ["type": "string", "description": "Workspace-relative path of a linked doc."],
             "note": string, "body": string, "question": string,
@@ -169,6 +162,19 @@ public enum PlanMCPOperation {
             guard let raw = object[key], !(raw is NSNull) else { return nil }
             guard let value = raw as? String else { throw DecodeError("\"\(key)\" must be a string.") }
             return value
+        }
+
+        func stepPosition() throws -> PlanStepPosition? {
+            let before = try string("beforeStepID"), after = try string("afterStepID"), position = try string("position")
+            switch (before, after, position) {
+            case (nil, nil, nil): return nil
+            case let (id?, nil, nil): return .before(id)
+            case let (nil, id?, nil): return .after(id)
+            case (nil, nil, "first"): return .first
+            case (nil, nil, "last"): return .last
+            case (nil, nil, _): throw DecodeError("position must be first or last.")
+            default: throw DecodeError("Use only one of beforeStepID, afterStepID, or position.")
+            }
         }
 
         func required(_ key: String) throws -> String {
@@ -205,9 +211,9 @@ public extension PlanOperation {
     /// proposal can refer to it and accepting it later creates exactly that item.
     func withCreatedID(_ id: String) -> PlanOperation {
         switch self {
-        case let .addStep(_, title, instruction, completionCheck, notes, status, priority, blockers, blockerNote, before):
+        case let .addStep(_, title, instruction, completionCheck, notes, status, priority, blockers, blockerNote, position):
             return .addStep(id: id, title: title, instruction: instruction, completionCheck: completionCheck, notes: notes,
-                            status: status, priority: priority, blockerStepIDs: blockers, blockerNote: blockerNote, beforeStepID: before)
+                            status: status, priority: priority, blockerStepIDs: blockers, blockerNote: blockerNote, position: position)
         case let .addDoc(_, path, title, note, stepIDs):
             return .addDoc(id: id, path: path, title: title, note: note, stepIDs: stepIDs)
         case let .addDecision(_, title, body, status, date, stepIDs):

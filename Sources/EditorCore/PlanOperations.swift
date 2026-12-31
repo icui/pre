@@ -7,7 +7,7 @@ public enum PlanOptionalPatch<Value: Equatable & Codable & Sendable>: Equatable,
     case clear
 }
 
-/// Target position when moving a step within the active step order.
+/// Target position when adding or moving a step within the active step order.
 public enum PlanStepPosition: Equatable, Hashable, Codable, Sendable {
     case first
     case last
@@ -115,7 +115,7 @@ public enum PlanOperation: Equatable, Codable, Sendable {
         priority: PlanStep.Priority = .normal,
         blockerStepIDs: [String] = [],
         blockerNote: String = "",
-        beforeStepID: String? = nil
+        position: PlanStepPosition = .last
     )
     case updateStep(
         id: String,
@@ -275,11 +275,12 @@ public enum PlanOperationEngine {
             doc.currentState = updated
             touched.insert(.currentState)
 
-        case let .addStep(explicitID, title, instruction, completionCheck, notes, status, priority, blockerStepIDs, blockerNote, beforeStepID):
+        case let .addStep(explicitID, title, instruction, completionCheck, notes, status, priority, blockerStepIDs, blockerNote, position):
             let id = try resolveStepID(explicitID, existing: doc.steps.map(\.id))
             let cleanedBlockers = try validateStepReferences(blockerStepIDs, in: doc, excluding: id)
             let active = doc.activeSteps
-            let (order, rebalanced) = try orderForNewStep(beforeStepID: beforeStepID, activeSteps: active, now: now, actor: actor)
+            let targetIndex = try insertionIndex(for: position, in: active)
+            let (order, rebalanced) = computeOrder(at: targetIndex, in: active, now: now, actor: actor)
             if !rebalanced.isEmpty {
                 for updatedStep in rebalanced {
                     if let idx = doc.steps.firstIndex(where: { $0.id == updatedStep.id }) {
@@ -344,35 +345,17 @@ public enum PlanOperationEngine {
             let others = pool.filter { $0.id != id }
             let currentOrderIDs = pool.map(\.id)
 
-            let targetIndex: Int
-            switch position {
-            case .first:
-                targetIndex = 0
-            case .last:
-                targetIndex = others.count
-            case let .before(targetID):
-                if targetID == id { return PlanMutation(document: original, touchedItems: []) }
-                guard let found = others.firstIndex(where: { $0.id == targetID }) else {
-                    throw PlanStoreError.itemNotFound(.step(targetID))
-                }
-                targetIndex = found
-            case let .after(targetID):
-                if targetID == id { return PlanMutation(document: original, touchedItems: []) }
-                guard let found = others.firstIndex(where: { $0.id == targetID }) else {
-                    throw PlanStoreError.itemNotFound(.step(targetID))
-                }
-                targetIndex = found + 1
-            case let .index(rawIndex):
-                targetIndex = max(0, min(rawIndex, others.count))
+            if position == .before(id) || position == .after(id) {
+                return PlanMutation(document: original, touchedItems: [])
             }
-
+            let targetIndex = try insertionIndex(for: position, in: others)
             var desiredOrderIDs = others.map(\.id)
             desiredOrderIDs.insert(id, at: targetIndex)
             guard desiredOrderIDs != currentOrderIDs else {
                 return PlanMutation(document: original, touchedItems: [])
             }
 
-            let (newOrder, rebalanced) = computeOrder(at: targetIndex, in: others, movedID: id, now: now, actor: actor)
+            let (newOrder, rebalanced) = computeOrder(at: targetIndex, in: others, now: now, actor: actor)
             if !rebalanced.isEmpty {
                 for updatedStep in rebalanced {
                     if let idx = doc.steps.firstIndex(where: { $0.id == updatedStep.id }) {
@@ -956,26 +939,22 @@ public enum PlanOperationEngine {
         return trimmed.isEmpty ? fallback : trimmed
     }
 
-    private static func orderForNewStep(
-        beforeStepID: String?,
-        activeSteps: [PlanStep],
-        now: Date,
-        actor: PlanActor
-    ) throws -> (Double, [PlanStep]) {
-        guard let beforeStepID else {
-            let last = activeSteps.last?.order ?? 0
-            return (floor(last) + 10, [])
+    private static func insertionIndex(for position: PlanStepPosition, in steps: [PlanStep]) throws -> Int {
+        switch position {
+        case .first: return 0
+        case .last: return steps.count
+        case let .index(index): return max(0, min(index, steps.count))
+        case let .before(id), let .after(id):
+            guard let index = steps.firstIndex(where: { $0.id == id }) else {
+                throw PlanStoreError.itemNotFound(.step(id))
+            }
+            return position == .after(id) ? index + 1 : index
         }
-        guard let idx = activeSteps.firstIndex(where: { $0.id == beforeStepID }) else {
-            throw PlanStoreError.itemNotFound(.step(beforeStepID))
-        }
-        return computeOrder(at: idx, in: activeSteps, movedID: nil, now: now, actor: actor)
     }
 
     private static func computeOrder(
         at index: Int,
         in others: [PlanStep],
-        movedID: String?,
         now: Date,
         actor: PlanActor
     ) -> (Double, [PlanStep]) {
@@ -1016,7 +995,6 @@ public enum PlanOperationEngine {
                 slot += 1
             }
         }
-        _ = movedID
         return (movedOrder, rebalanced)
     }
 }
