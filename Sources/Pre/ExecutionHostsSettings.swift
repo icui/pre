@@ -7,6 +7,7 @@ import SwiftUI
 /// Hosts belong to the device, so this always edits `execution-hosts.json`, never a workspace.
 struct ExecutionHostsSections: View {
     @ObservedObject var model: HostsModel = ExecutionHostsModel.shared
+    let tools: [String]
     // No `@State`: the Command Line Tools lack the SwiftUI macro plugin (see the native-editor skill).
     @StateObject private var sheet = SheetState()
 
@@ -15,7 +16,7 @@ struct ExecutionHostsSections: View {
     }
 
     var body: some View {
-        HostsSections(model: model, explanation: "Pre connects over SSH when work needs a host, and installs Pre Server there if needed. Each workspace chooses where its tasks, terminals and new chats run with the location button in its title bar.")
+        HostsSections(model: model, explanation: "Pre connects over SSH when work needs a host, and installs Pre Server there if needed. Each workspace chooses where its tasks, terminals and new chats run with the location button in its title bar.", tools: tools)
 
         Section {
             HStack {

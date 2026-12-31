@@ -253,7 +253,7 @@ public extension AgentEvent {
         let name = provider.descriptor.displayName
         switch kind {
         case .missingExecutable:
-            return .failed(kind: kind, message: "\(name) isn’t installed on \(host), or “\(command)” isn’t on the PATH of its login shell.")
+            return .failed(kind: kind, message: provider.descriptor.missingExecutableMessage(command, on: host))
         case .missingLogin:
             // As written in the profile: a leading ~ means the host's home.
             let folder = profile?.environment(for: provider.rawValue, home: "~").filter { ["CLAUDE_CONFIG_DIR", "CODEX_HOME"].contains($0.key) } ?? [:]

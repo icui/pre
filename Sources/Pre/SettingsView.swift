@@ -174,7 +174,7 @@ private struct SettingsContent: View {
     private static let toolsKeywords = ["tools", "command-line", "cli", "git", "gh", "claude", "codex", "agy", "antigravity"]
     private static let skillsKeywords = ["skill", "skills", "instruction", "plan", ".agents", ".pre"]
     private static let profileKeywords = ["profile", "account", "work", "sign in", "config", "claude_config_dir", "codex_home", "environment"]
-    private static let hostsKeywords = ["host", "hosts", "ssh", "execution", "server", "remote"]
+    private static let hostsKeywords = ["host", "hosts", "ssh", "execution", "server", "remote", "tools", "command-line", "cli"]
 
     private var categories: [SettingsCategory] {
         let registered = Dictionary(grouping: settings.registry.descriptors.filter { !$0.isMenuOnly }) { SettingsCategoryID(for: $0) }
@@ -229,7 +229,7 @@ private struct SettingsContent: View {
         case .keyboard: keyboardSections(context)
         case .environment: environmentSections(context)
         case .hosts:
-            ExecutionHostsSections()
+            ExecutionHostsSections(tools: window.hostTools)
         case .agents: agentsSections(context)
         case .profiles: AgentProfilesSections(settings: settings, window: window)
         case .skills:
@@ -787,76 +787,6 @@ private struct ShellCommandSection: View {
     }
 }
 
-private struct ToolRow: View {
-    let tool: ResolvedTool
-
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            statusIcon
-                .frame(width: 16)
-                .accessibilityHidden(true)
-
-            Text(tool.name)
-                .font(.system(.body, design: .monospaced).weight(.medium))
-                .frame(width: 64, alignment: .leading)
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text(primaryText)
-                    .foregroundStyle(tool.isAvailable ? .primary : .secondary)
-                    .popupSafeTextSelection()
-                if let path = tool.executablePath {
-                    Text(path)
-                        .font(.system(.caption, design: .monospaced))
-                        .foregroundStyle(.paneSecondary)
-                        .popupSafeTextSelection()
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                }
-            }
-            Spacer(minLength: 0)
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("\(tool.name): \(accessibilitySummary)")
-        .accessibilityIdentifier("PreToolRow_\(tool.name)")
-    }
-
-    @ViewBuilder
-    private var statusIcon: some View {
-        switch tool.status {
-        case .found:
-            Image(systemName: "checkmark.circle.fill")
-                .foregroundStyle(.green)
-        case .versionUnavailable:
-            Image(systemName: "exclamationmark.triangle.fill")
-                .foregroundStyle(.orange)
-        case .notFound:
-            Image(systemName: "minus.circle")
-                .foregroundStyle(.paneSecondary)
-        }
-    }
-
-    private var primaryText: String {
-        switch tool.status {
-        case .found(_, let version):
-            return version
-        case .versionUnavailable(_, let detail):
-            return detail
-        case .notFound:
-            return "Not found"
-        }
-    }
-
-    private var accessibilitySummary: String {
-        switch tool.status {
-        case .found(let path, let version):
-            return "\(version) at \(path)"
-        case .versionUnavailable(let path, let detail):
-            return "\(detail) at \(path)"
-        case .notFound:
-            return "Not found"
-        }
-    }
-}
 
 // MARK: - Voice Mode Settings
 

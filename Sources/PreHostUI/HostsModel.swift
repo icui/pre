@@ -3,6 +3,7 @@ import Foundation
 import Network
 import PreCore
 import PreHostClient
+import PreWorkspaceUI
 
 /// What differs between the Mac and the iPad when reaching a host: the transport, who an address
 /// reaches and where trusted keys live. Everything else in Settings › Hosts is shared.
@@ -147,6 +148,10 @@ public final class HostSession: ObservableObject {
     /// Where new projects' worktrees go on this host, for every device.
     @Published public private(set) var worktreeLocation: String?
     @Published public private(set) var locationProblem: String?
+    /// The host's command-line tools, once asked for on this connection.
+    @Published public private(set) var toolReport: HostToolReport?
+    @Published public private(set) var toolProblem: String?
+    @Published public private(set) var isCheckingTools = false
 
     public let backend: any HostBackend
     private let device: Identity<Workspace>
@@ -200,7 +205,7 @@ public final class HostSession: ObservableObject {
             } else {
                 stage = nil
             }
-            if state != .connected { (info, worktreeLocation, locationProblem) = (nil, nil, nil) }
+            if state != .connected { forgetDetails() }
             changedKeyTrustedInPre = false
             if case .stopped(.hostIdentity) = state {
                 let profile = self.profile
@@ -226,7 +231,32 @@ public final class HostSession: ObservableObject {
         controller = nil
         state = .idle
         stage = nil
+        forgetDetails()
+    }
+
+    /// What the last connection said about the host.
+    private func forgetDetails() {
         (info, worktreeLocation, locationProblem) = (nil, nil, nil)
+        (toolReport, toolProblem, isCheckingTools) = (nil, nil, false)
+    }
+
+    /// `rereadingShell` also finds tools in folders added to the host's PATH since Pre Server started.
+    func checkTools(_ names: [String], rereadingShell: Bool) {
+        guard let connection, !isCheckingTools else { return }
+        isCheckingTools = true
+        toolProblem = nil
+        Task { [weak self, id = profile.id] in
+            let result: Result<HostToolReport, any Error>
+            do {
+                result = .success(try await HostToolStore.shared.check(names, on: id, profile: nil, over: connection, rereadingShell: rereadingShell))
+            } catch { result = .failure(error) }
+            guard let self, self.connection === connection else { return }
+            isCheckingTools = false
+            switch result {
+            case .success(let report): toolReport = report
+            case .failure(let error): toolProblem = error.localizedDescription
+            }
+        }
     }
 
     public func setWorktreeLocation(_ location: String) { readLocation { try await $0.setWorktreeLocation(location) } }

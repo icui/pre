@@ -372,6 +372,18 @@ public final class ServerOwner {
             let skills = try await chats.agentSkills(provider: provider, executable: executable, profile: resolved,
                                                      folder: folder, environment: environment)
             return .agentSkills(data: try skills.map { try JSONEncoder().encode($0.map(HostSkill.init)) })
+        case .tools(let names, let profile, let rereadingShell):
+            guard names.allSatisfy({ !$0.isEmpty && !$0.contains("/") }) else {
+                throw ServerFailure.invalidRequest(message: "Tools are looked up on the host’s PATH.")
+            }
+            let resolved = try HostAgentProfiles.resolve(name: profile, home: store.home)
+            if rereadingShell { await rereadHostEnvironment() }
+            // Looked up as a chat would: a profile can have a PATH of its own.
+            let environment = await resolvedHostEnvironment().merging(resolved?.environment ?? [:]) { $1 }
+            // For Git, the one Pre Server runs itself, which isn't looked up on PATH.
+            let git = GitProcess.executable ?? "/usr/bin/git"
+            let tools = await ToolResolver.resolveAll(names.map { ToolSpec(name: $0, executableOverride: $0 == "git" ? git : nil) }, in: environment)
+            return .tools(HostToolReport(shell: HostEnvironment.userShell(), tools: tools))
         case .readFile(let requested, let branch, let offset):
             let path: String
             if requested.hasPrefix("/") {
@@ -622,7 +634,7 @@ public final class ServerOwner {
         case .cancelBranchCommit(let branch):
             commits[Branch(workspace: workspace, name: branch)]?.cancel()
             return .ok
-        case .importCommit, .beginClone, .haves, .start, .startTerminal, .startChat, .agentModels, .agentUsage, .agentSkills, .chatChanges, .readFile, .readForRevert, .revertFile,
+        case .importCommit, .beginClone, .haves, .start, .startTerminal, .startChat, .agentModels, .agentUsage, .agentSkills, .tools, .chatChanges, .readFile, .readForRevert, .revertFile,
              .listBranchWorktrees, .worktreePlaces, .setWorktreeLocation, .setProjectFolder, .ensureBranchWorktree, .resetBranchWorktree, .mergeIntoBranchWorktree, .cherryPickIntoBranchWorktree, .restoreBranchWorktree, .undoBranchCommit, .cancelBranchMerge, .moveEditsIntoBranch, .listBranchChanges, .reviewBranch, .commitBranch,
              .settleBranchHookAdditions, .exportBranchCommits, .cleanBranchWorktree, .removeBranchWorktree:
             throw ServerFailure.invalidRequest(message: "not a synchronous operation")
@@ -835,6 +847,14 @@ public final class ServerOwner {
         let captured = await Task.detached { HostEnvironment.capture(home: home) }.value
         hostEnvironment = captured
         return captured
+    }
+
+    /// Keeps the earlier environment when the login shell fails or takes too long.
+    private func rereadHostEnvironment() async {
+        let home = store.home
+        guard let captured = await Task.detached(operation: { HostEnvironment.captureLogin(home: home) }).value else { return }
+        envCaptureTask = nil
+        hostEnvironment = captured
     }
 
     private func check(_ spec: RemoteTaskSpec) throws {
@@ -1099,7 +1119,7 @@ extension ServerRequest.Operation {
     var isAsyncOperation: Bool {
         switch self {
         case .importCommit, .beginClone, .haves, .start, .startChat, .startTerminal,
-             .agentModels, .agentUsage, .agentSkills, .chatChanges, .readFile, .readForRevert, .revertFile,
+             .agentModels, .agentUsage, .agentSkills, .tools, .chatChanges, .readFile, .readForRevert, .revertFile,
              .listBranchWorktrees, .worktreePlaces, .setWorktreeLocation, .setProjectFolder, .ensureBranchWorktree, .resetBranchWorktree, .mergeIntoBranchWorktree, .cherryPickIntoBranchWorktree, .restoreBranchWorktree, .undoBranchCommit, .cancelBranchMerge, .moveEditsIntoBranch, .listBranchChanges, .reviewBranch, .commitBranch,
              .settleBranchHookAdditions, .exportBranchCommits, .cleanBranchWorktree, .removeBranchWorktree: true
         default: false

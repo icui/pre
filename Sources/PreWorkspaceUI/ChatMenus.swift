@@ -232,6 +232,8 @@ public final class AgentModelStore: ObservableObject {
 
             guard let connection = try? await openConnection() else { return }
             defer { connection.close() }
+            // For a new chat to say when its CLI isn't there.
+            async let checked = try? HostToolStore.shared.check(targets.map(\.executable), on: hostID, profile: normalizedProfile, over: connection)
 
             await withTaskGroup(of: (ChatProvider, [AgentModelOption]?).self) { group in
                 for target in targets {
@@ -253,6 +255,7 @@ public final class AgentModelStore: ObservableObject {
                     }
                 }
             }
+            _ = await checked
         }
     }
 }

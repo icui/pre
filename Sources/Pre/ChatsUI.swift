@@ -1782,6 +1782,10 @@ struct ChatView: View {
                     Text(ChatPlace.explanation(host: host, branch: window.chatPlace(session).branch))
                         .foregroundStyle(.paneSecondary)
                         .fixedSize(horizontal: false, vertical: true)
+                    if let target = window.hostChatTarget(session) {
+                        HostToolNotice(session: session, target: target, recheck: { await window.recheckHostTool(for: session) },
+                                       showHosts: { window.showHostSettings() })
+                    }
                 }
             } else if session.provider.agentProvider != nil, let folder = window.mainFolder,
                environment.shellEnvironment != nil {

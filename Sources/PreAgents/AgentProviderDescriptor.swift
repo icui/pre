@@ -109,6 +109,11 @@ public struct AgentProviderDescriptor: Equatable, Sendable {
             + "or set Settings › Agents › \(label)."
     }
 
+    /// The same for a CLI looked up on `host`.
+    public func missingExecutableMessage(_ executable: String, on host: String) -> String {
+        "\(displayName) isn’t installed on \(host), or “\(executable)” isn’t on the PATH of its login shell."
+    }
+
     /// What this provider sees and may do, in ordinary language, shown before the first message.
     public func permissionsSummary(
         permission: AgentPermissionLevel = .ask,

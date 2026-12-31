@@ -1,5 +1,5 @@
 import Foundation
-import PreExecution
+import PreCore
 
 /// Specification for an external CLI tool that Pre probes for availability and version.
 public struct ToolSpec: Equatable, Identifiable, Sendable {
@@ -21,42 +21,6 @@ public struct ToolSpec: Equatable, Identifiable, Sendable {
         ToolSpec(name: "claude"),
         ToolSpec(name: "codex")
     ]
-}
-
-/// Result of resolving a single CLI executable and checking its version.
-public struct ResolvedTool: Equatable, Identifiable, Sendable {
-    public enum Status: Equatable, Sendable {
-        case found(path: String, version: String)
-        case versionUnavailable(path: String, detail: String)
-        case notFound
-    }
-
-    public let name: String
-    public let status: Status
-
-    public var id: String { name }
-
-    public init(name: String, status: Status) {
-        self.name = name
-        self.status = status
-    }
-
-    public var executablePath: String? {
-        switch status {
-        case .found(let path, _), .versionUnavailable(let path, _): return path
-        case .notFound: return nil
-        }
-    }
-
-    public var version: String? {
-        if case .found(_, let version) = status { return version }
-        return nil
-    }
-
-    public var isAvailable: Bool {
-        if case .found = status { return true }
-        return false
-    }
 }
 
 /// Resolves external CLIs against an environment and probes their versions via `ProcessRunner`.

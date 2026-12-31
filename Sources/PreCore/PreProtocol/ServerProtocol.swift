@@ -12,7 +12,7 @@ import Foundation
 /// Raise `version` with every other change to the wire or its meaning, optional fields included:
 /// a client works through a busy owner from another release when the versions match.
 public enum ServerProtocol {
-    public static let version = 52
+    public static let version = 53
     public static let serverVersion = "0.5.0-dev"
     /// Largest `upload` chunk, so every line stays under the owner's 4 MB limit.
     public static let maxChunk = 1024 * 1024
@@ -141,6 +141,9 @@ public struct ServerRequest: Codable, Equatable, Sendable {
         /// The skills `provider`'s CLI has installed on this host for `profile`, including those in
         /// the worktree of `branch`, when there is one.
         case agentSkills(provider: String, executable: String? = nil, profile: String? = nil, branch: String? = nil)
+        /// Look up command-line tools on the PATH that tasks and chats use here (with `profile`'s changes) and
+        /// ask each for its version. `git` is the one Pre Server uses. `rereadingShell` runs the login shell again first, for a changed PATH.
+        case tools(names: [String], profile: String? = nil, rereadingShell: Bool = false)
         /// Replace the trusted CLI profiles configured on this execution host. Refused with
         /// `agentProfilesChanged` when the host's list is no longer `replacing`, the list the edit started from.
         case saveAgentProfiles(profiles: [HostAgentProfile], replacing: [HostAgentProfile])
@@ -465,6 +468,7 @@ public enum ServerMessage: Codable, Equatable, Sendable {
         case agentUsage(data: Data?, configFolder: String?)
         /// Encoded `[HostSkill]`, or nil when the CLI couldn't say.
         case agentSkills(data: Data?)
+        case tools(HostToolReport)
         case commits(list: [CommitID])
         case project(HostProject)
         case commitResult(HostCommitResult)

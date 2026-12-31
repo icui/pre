@@ -43,6 +43,18 @@ final class HostChats {
     /// Clients come and go, so an idle agent process ends by itself; its sessions resume by ID.
     private static let idleTimeout: TimeInterval = 15 * 60
 
+    /// The login-shell environment agent processes start with. They outlive a turn and may start again
+    /// after `PATH` changed, so each start reads the latest.
+    private final class LaunchEnvironment: @unchecked Sendable {
+        private let lock = NSLock()
+        private var values: [String: String] = [:]
+        var current: [String: String] {
+            get { lock.withLock { values } }
+            set { lock.withLock { values = newValue } }
+        }
+    }
+
+    private let launchEnvironment = LaunchEnvironment()
     private let home: String
     private var running: [ProcessRunID: Running] = [:]
     private var processes: [String: Process] = [:]
@@ -307,7 +319,8 @@ final class HostChats {
         let root = URL(fileURLWithPath: path, isDirectory: true)
         let skills = SkillCatalog(skills: [])
         let control = ChatTurnControl(permission: request.permission, skills: request.message.skills, account: account)
-        let base: @Sendable () async -> [String: String] = { environment }
+        launchEnvironment.current = environment
+        let base: @Sendable () async -> [String: String] = { [launchEnvironment] in launchEnvironment.current }
         let connection: any AgentProcessConnection
         let stream: (ChatTurnControl) -> AsyncStream<AgentEvent>
         switch turn.provider {

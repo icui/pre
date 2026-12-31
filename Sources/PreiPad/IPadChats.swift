@@ -488,6 +488,9 @@ extension IPadModel: RemoteChatCoordinator {
             ? "fake-\(provider.descriptor.defaultExecutableName ?? provider.rawValue)-server.sh" : settings.hostExecutable(provider.descriptor)
     }
 
+    /// What Settings › Hosts looks up on each host: the commands chats there start, and Git's.
+    var hostTools: [String] { ["git", "gh"] + AgentProvider.allCases.map { Self.hostExecutable($0, settings) } }
+
     private struct ChatError: LocalizedError { let errorDescription: String? }
 
     private func followChat(_ id: String, initial: HostConnection? = nil, resumedDraft: ChatDraft? = nil) {

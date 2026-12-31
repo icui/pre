@@ -400,6 +400,42 @@ import Testing
         #expect(Set(result.files.keys) == ["notes.txt", "docs/summary.md", "config.txt"])
     }
 
+    @Test func aCLIInstalledInANewPathFolderStartsInTheSameWorktree() async throws {
+        let s = try await Setup()
+        defer { s.end() }
+        let account = AgentAccountBinding.host(s.host.id, profile: nil), name = "fake-claude-server.sh"
+        func reply() async throws -> [AgentEvent] {
+            let record = try await s.start("hello", account: account)
+            let task = RemoteTask(record, initial: nil, after: 0) { try await s.line.open(s.workspace) }
+            let turn = Turn(RemoteChat(task, account: account, session: nil, approvals: []), permission: .ask)
+            try await until("ended") { turn.isOver }
+            return turn.events
+        }
+        func isMissing(_ event: AgentEvent) -> Bool {
+            if case .failed(.missingExecutable, _) = event { true } else { false }
+        }
+        #expect(try await reply().contains(where: isMissing))
+
+        // Installed, with its folder added to PATH: the connection from the failed start must see it.
+        let scripts = try #require(Bundle.module.resourceURL).appending(path: "Fixtures/AgentSpike").path
+        let bin = s.home + "/newbin", decoy = bin + "/git"
+        try FileManager.default.createDirectory(atPath: bin, withIntermediateDirectories: true)
+        for (path, script) in [(bin + "/" + name, "#!/bin/sh\nexec '\(scripts)/\(name)' \"$@\"\n"), (decoy, "#!/bin/sh\necho decoy\n")] {
+            try Data(script.utf8).write(to: URL(fileURLWithPath: path))
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: path)
+        }
+        for file in [".zprofile", ".profile", ".bash_profile"] {
+            try Data("export PATH=\"\(bin):$PATH\"\n".utf8).write(to: URL(fileURLWithPath: s.home + "/" + file))
+        }
+        let report = try await s.connection.tools([name, "git"], rereadingShell: true)
+        #expect(report.tools[0].executablePath == bin + "/" + name)
+        // Git is the one project work runs, not the first on PATH.
+        #expect(report.tools[1].executablePath == GitProcess.executable)
+        let events = try await reply()
+        #expect(!events.contains { if case .failed = $0 { true } else { false } })
+        #expect(events.contains { if case .turnCompleted = $0 { true } else { false } })
+    }
+
     @Test func aMissingOrChangedHostProfileIsRefused() async throws {
         let s = try await Setup()
         defer { s.end() }

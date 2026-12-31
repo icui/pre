@@ -227,6 +227,11 @@ extension WorkspaceWindowModel: RemoteChatCoordinator {
         return settings.hostExecutable(provider.descriptor)
     }
 
+    /// What Settings › Hosts looks up on each host: the commands chats there start, and Git's.
+    var hostTools: [String] {
+        ["git", "gh"] + AgentProvider.allCases.compactMap { try? hostExecutable($0.descriptor.provider) }
+    }
+
     private func hostTurnDidNotStart(_ id: SmartEntry.ID, _ messageID: UUID?, _ draft: ChatDraft, _ error: any Error) {
         chatTasks[id] = nil
         chatControls[id] = nil

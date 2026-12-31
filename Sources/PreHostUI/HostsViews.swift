@@ -9,9 +9,12 @@ import SwiftUI
 public struct HostsSections: View {
     @ObservedObject var model: HostsModel
     let explanation: String
+    /// The commands each host's Tools list looks up.
+    let tools: [String]
 
-    public init(model: HostsModel, explanation: String) {
+    public init(model: HostsModel, explanation: String, tools: [String]) {
         self.model = model
+        self.tools = tools
         self.explanation = explanation
     }
 
@@ -28,7 +31,7 @@ public struct HostsSections: View {
         }
 
         ForEach(model.list.hosts) { host in
-            HostSection(model: model, session: model.session(host))
+            HostSection(model: model, session: model.session(host), tools: tools)
         }
     }
 }
@@ -36,6 +39,7 @@ public struct HostsSections: View {
 struct HostSection: View {
     @ObservedObject var model: HostsModel
     @ObservedObject var session: HostSession
+    let tools: [String]
     private final class LocalState: ObservableObject {
         var keyLookup: Task<Void, Never>?
         /// The owner whose job counts the dialog shows; only that much work is stopped.
@@ -84,6 +88,7 @@ struct HostSection: View {
                 LabeledContent("Pre Server", value: "\(info.version) on \(session.artifact?.platform.description ?? "?") · pid \(info.pid)")
                 LabeledContent("Release", value: info.release)
                 LabeledContent("Can run", value: info.capabilities.isEmpty ? "Nothing yet" : info.capabilities.map(\.label).joined(separator: ", "))
+                HostToolsRow(session: session, names: tools)
             }
             if let location = session.worktreeLocation {
                 HostFolderRow(label: "Worktree location", folder: location,
@@ -178,6 +183,62 @@ struct HostSection: View {
         case .stopped: .red
         case .idle, .cancelled: .secondary
         }
+    }
+}
+
+/// The host's command-line tools. It asks the host when opened, or on Check Now.
+private struct HostToolsRow: View {
+    @ObservedObject var session: HostSession
+    let names: [String]
+    private final class LocalState: ObservableObject {
+        @Published var isExpanded = false
+    }
+    @StateObject private var local = LocalState()
+
+    var body: some View {
+        DisclosureGroup(isExpanded: $local.isExpanded) {
+            if let report = session.toolReport {
+                ForEach(report.tools) { tool in
+                    ToolRow(tool: tool, need: tool.name == "git" ? "Work in a project needs Git on the host." : nil)
+                }
+                LabeledContent("Login shell", value: report.shell)
+            }
+            if let problem = session.toolProblem {
+                Text(problem).font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
+            }
+            HStack {
+                Text("To add a tool, install it in a terminal on the host.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 0)
+                Button("Check Now") { session.checkTools(names, rereadingShell: true) }
+                    .rowButtonStyle()
+                    .disabled(session.isCheckingTools)
+                    .accessibilityIdentifier("PreCheckHostToolsButton")
+            }
+        } label: {
+            HStack {
+                Text("Tools")
+                Spacer(minLength: 0)
+                if session.isCheckingTools {
+                    ProgressView().controlSize(.small)
+                } else if let tools = session.toolReport?.tools {
+                    Text(Self.summary(tools)).foregroundStyle(.secondary)
+                }
+            }
+        }
+        .accessibilityIdentifier("PreHostTools_\(session.profile.name)")
+        .task(id: local.isExpanded) {
+            if local.isExpanded, session.toolReport == nil { session.checkTools(names, rereadingShell: false) }
+        }
+    }
+
+    /// "1 not working, 2 not found": a tool that's there but fails its version check isn't fine.
+    private static func summary(_ tools: [ResolvedTool]) -> String {
+        let missing = tools.filter { $0.status == .notFound }.count
+        let broken = tools.filter { !$0.isAvailable }.count - missing
+        let problems = [broken > 0 ? "\(broken) not working" : nil, missing > 0 ? "\(missing) not found" : nil].compactMap(\.self)
+        return problems.isEmpty ? "All found" : problems.joined(separator: ", ")
     }
 }
 

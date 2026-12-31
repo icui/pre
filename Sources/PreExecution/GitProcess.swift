@@ -23,9 +23,10 @@ public enum GitProcess {
         public var errorDescription: String? { message }
     }
 
-    /// The host's `git`, or nil when it has none.
-    public static let executable: String? = ["/usr/bin/git", "/usr/local/bin/git", "/opt/homebrew/bin/git"]
-        .first { access($0, X_OK) == 0 }
+    /// The host's `git`, or nil when it has none. Looked up each time, so one installed later is found.
+    public static var executable: String? {
+        ["/usr/bin/git", "/usr/local/bin/git", "/opt/homebrew/bin/git"].first { access($0, X_OK) == 0 }
+    }
 
     /// A runner for `GitBaselines` and the host's project store.
     public static func runner(home: String, identity: [String: String] = [:]) -> GitRunner {

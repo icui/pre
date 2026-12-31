@@ -385,6 +385,14 @@ public final class HostConnection {
         return try data.map { try JSONDecoder().decode([HostSkill].self, from: $0) }
     }
 
+    /// Looks up command-line tools on the PATH that `profile`'s chats use on this host.
+    public func tools(_ names: [String], profile: String? = nil, rereadingShell: Bool = false) async throws -> HostToolReport {
+        guard case .tools(let report) = try await call(.tools(names: names, profile: profile, rereadingShell: rereadingShell)) else {
+            throw HostConnectionError.unexpected("tools")
+        }
+        return report
+    }
+
     private func reconnectForLookup() async throws -> HostConnection {
         let fresh = try await reconnect()
         fresh.onEvent = { [weak self, weak fresh] run, event in

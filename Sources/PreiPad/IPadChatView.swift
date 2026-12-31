@@ -218,6 +218,10 @@ struct IPadChat: View {
                     .foregroundStyle(.paneSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            if let target = model.hostChatTarget(session) {
+                HostToolNotice(session: session, target: target, recheck: { await model.recheckHostTool(for: session) },
+                               showHosts: { model.showHosts() })
+            }
         }
     }
 

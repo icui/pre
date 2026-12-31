@@ -23,19 +23,22 @@ enum HostEnvironment {
 
     /// Synchronous capture with a short timeout; call off the main queue or once at startup.
     static func capture(home: String) -> [String: String] {
+        captureLogin(home: home) ?? fallback(home: home, shell: userShell())
+    }
+
+    /// Nil when the login shell fails or takes too long.
+    static func captureLogin(home: String) -> [String: String]? {
         let shell = userShell()
-        var base = fallback(home: home, shell: shell)
-        if let probed = probeLoginShell(shell: shell, home: home) {
-            // A login shell doesn’t set session variables such as USER or TMPDIR itself.
-            base.merge(probed) { $1 }
-            for key in ["SSH_CLIENT", "SSH_CONNECTION", "SSH_TTY", "SSH_ORIGINAL_COMMAND", "SHLVL", "OLDPWD", "_"] {
-                base[key] = nil
-            }
-            base["HOME"] = home
-            base["SHELL"] = shell
-            if base["LANG"]?.isEmpty ?? true { base["LANG"] = "en_US.UTF-8" }
-            base["PATH"] = augmentedPath(base["PATH"], home: home)
+        guard let probed = probeLoginShell(shell: shell, home: home) else { return nil }
+        // A login shell doesn’t set session variables such as USER or TMPDIR itself.
+        var base = fallback(home: home, shell: shell).merging(probed) { $1 }
+        for key in ["SSH_CLIENT", "SSH_CONNECTION", "SSH_TTY", "SSH_ORIGINAL_COMMAND", "SHLVL", "OLDPWD", "_"] {
+            base[key] = nil
         }
+        base["HOME"] = home
+        base["SHELL"] = shell
+        if base["LANG"]?.isEmpty ?? true { base["LANG"] = "en_US.UTF-8" }
+        base["PATH"] = augmentedPath(base["PATH"], home: home)
         return base
     }
 
