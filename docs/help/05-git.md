@@ -8,7 +8,17 @@ On iPad, **Changes** in the sidebar and toolbar shows the same file count, inclu
 
 Open the root of a Git project and use **Main** at the top of the sidebar. Choose **New Workspace…** and enter a branch name. An existing branch opens at its own tip. A new one starts at the current commit. You can give the workspace a different name.
 
-Each workspace has its own checkout, open panes and splits. Use the menu to switch or rename workspaces. Switching leaves edits and running work in place. If Git can’t read a workspace, the reason appears under the menu with **Return to Main**. With the sidebar hidden, choose **Return to Main Workspace** from the **Workspace** menu on Mac or the **⋯** menu on iPad. Open a recent file, chat, terminal or task run labeled with another workspace’s name to go there. Dragging a shared row opens it in its own workspace, using the focused pane there for placement. On iPad, **Peek** also switches to that workspace and opens a popup. An empty pane offers active items from the current workspace only. All workspaces use the project’s [tasks](04-terminal-and-tasks.md) and settings. On iPad, editing the tasks file switches to **Main**.
+Each workspace has its own checkout, open panes and splits. Switching leaves edits and running work in place.
+
+With more than one workspace, they appear as a row of icons at the top of the sidebar. The current one shows its name in its color, and a dot marks a workspace with something unread. To switch:
+
+- Tap or click an icon.
+- Swipe left or right across the row, with a finger on iPad or two fingers on a trackpad. A short swipe springs back.
+- Choose it from the **…** menu, which also shows each branch.
+
+To change a workspace's name, color or icon, touch and hold (or right-click) it and choose **Edit Workspace…**. **Delete Workspace…** is in the same menu, except for the first workspace.
+
+ If Git can’t read a workspace, the reason appears under the row with **Return to Main**. With the sidebar hidden, choose **Return to Main Workspace** from the **Workspace** menu on Mac or the **⋯** menu on iPad. Open a recent file, chat, terminal or task run labeled with another workspace’s name to go there. Dragging a shared row opens it in its own workspace, using the focused pane there for placement. On iPad, **Peek** also switches to that workspace and opens a popup. An empty pane offers active items from the current workspace only. All workspaces use the project’s [tasks](04-terminal-and-tasks.md) and settings. On iPad, editing the tasks file switches to **Main**.
 
 Use the branch menu to change branches in place without changing the layout. Finish running work and save unsaved files first. To work in parallel, create another workspace.
 

@@ -2040,7 +2040,13 @@ extension IPadModel: CheckoutModel {
         terminals.sessions.contains { $0.state == .busy } || switchingBranch != nil
     }
     var checkoutEntries: [SmartEntry] {
-        (recent.entries + chats.sidebarEntries + terminalSidebarEntries + taskRuns.runs.map(\.entry))
+        let unread = Set(unreadEntries)
+        let files = recent.entries.map { entry in
+            var file = entry
+            file.isUnread = unread.contains(entry.id)
+            return file
+        }
+        return (files + chats.sidebarEntries + terminalSidebarEntries + taskRuns.runs.map(\.entry))
             .filter { !sidebarClose.hidden.contains($0.id) }
     }
     func bindWorkspace(_ id: UUID) {
@@ -2095,5 +2101,9 @@ extension IPadModel: CheckoutModel {
     }
     func refreshCheckout() { refreshGit() }
     func closeCheckout() { disconnect() }
+    func adoptWindow(from previous: IPadModel) {
+        columnVisibility = previous.columnVisibility
+        cards.window.isFullScreen = previous.cards.window.isFullScreen
+    }
 }
 #endif

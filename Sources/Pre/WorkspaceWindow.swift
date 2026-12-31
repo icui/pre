@@ -2854,6 +2854,7 @@ private struct SidebarColumn: View {
                 WorkspacePicker(group).padding(.horizontal, 12).padding(.vertical, 6)
             }
             SmartEntrySidebar(list: list, selection: displayedSelection, swipe: swipe)
+                .workspaceMotion(model.workspaces, model, slides: true)
         }
     }
 }
@@ -3034,6 +3035,7 @@ private struct CheckoutWindow: View {
             ZStack {
                 MainAreaTree(model: model, controller: swipe,
                              popupState: swipe.popupState, layoutState: swipe.layoutState)
+                    .workspaceMotion(model.workspaces, model, slides: false)
                     .ignoresSafeArea()
                 TitlebarContent(model: model, layoutState: swipe.layoutState)
             }
@@ -3208,6 +3210,10 @@ extension WorkspaceWindowModel: CheckoutModel {
         hostBranches.projectName = projectName
     }
     func openCheckoutEntry(_ entry: SmartEntry) { open(entry, asPopup: false) }
+    func adoptWindow(from previous: WorkspaceWindowModel) {
+        columnVisibility = previous.columnVisibility
+        isFullScreen = previous.isFullScreen
+    }
     func loadCheckout(_ url: URL, id: UUID) throws -> WorkspaceWindowModel {
         let model = WorkspaceWindowModel()
         model.workspaces = workspaces

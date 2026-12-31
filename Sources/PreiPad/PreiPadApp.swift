@@ -161,13 +161,13 @@ struct ProjectWindow: View {
             .background {
                 WindowSceneBridge(model: model, title: model.projectTitle,
                                   hasEdits: model.workspaces?.all.contains(where: \.checkoutHasEdits) ?? model.checkoutHasEdits)
+                    .id(ObjectIdentifier(model))
             }
-            // Inside `id`, so each workspace gets these when it's shown.
-            .onAppear {
+            // The split view and toolbar stay through a switch, so each workspace gets these as it's shown.
+            .onChange(of: ObjectIdentifier(model), initial: true) {
                 model.openWindow = openWindow
                 model.resetWindow = resetToHome
             }
-            .id(ObjectIdentifier(model))
             .onAppear {
                 if let id = model.selectedProject { group.restore(key: id.value.uuidString) }
             }

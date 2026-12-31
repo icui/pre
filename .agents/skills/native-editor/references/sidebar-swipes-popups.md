@@ -34,3 +34,9 @@ On iPadOS 27.3 Simulator, SwiftUI's `AsyncRenderer` can evaluate the lazy `Windo
 On iPadOS 27.3.1 a scene-update watchdog report showed `IPadChatText.updateUIView` toggling `UITextView.isSelectable` while uncovering chat text. UIKit installed pointer recognizers and reentered SwiftUI hit testing during the graph update. Configure selectability in `makeUIView` and let the card block background hits. `popupSafeTextSelection()` no longer switches selection on iPad for the same reason.
 
 A focused SwiftTerm view can also trigger a responder lookup cycle when reattached in `IPadTerminalPane.Host.makeUIView`. In Simulator, repeatedly minimize and reopen a focused terminal over the chat fixture, including before dismissal ends. A hung main thread sampled in `addSubview` → `resignFirstResponder` → `responderNode` → AttributeGraph. Release focus before changing the layout (`IPadModel.minimizing`).
+
+## Workspace strip
+
+- A workspace switch replaces the Mac window's views (`.id` on the active model), which cuts off SwiftUI animations. `WorkspaceSwitcher`, owned by `ProjectWorkspaces`, steps its own springs from a display link, so new views continue the motion. On iPad only the sidebar rows and the main area are replaced; put new per-workspace window views in `RootView` behind `.id(ObjectIdentifier(model))` if they hold state.
+- A display link sends no frames while the screen is locked or asleep. Anything that starts invisible and fades in needs a fallback that jumps to the end.
+- In the iPad sidebar, colors in a `safeAreaBar` are added to the background and look washed out. `.environment(\.backgroundMaterial, nil)` stops that; a `Menu`'s label ignores it, so draw its background outside the menu.

@@ -48,6 +48,8 @@ struct RootView: View {
             EntrySidebar()
         } detail: {
             MainAreaView()
+                .workspaceMotion(model.workspaces, model, slides: false)
+                .id(ObjectIdentifier(model))
         }
         .onGeometryChange(for: Bool.self) { $0.size.width > $0.size.height } action: { isWide = $0 }
         .onChange(of: model.columnVisibility) { _, visibility in
@@ -60,7 +62,8 @@ struct RootView: View {
             }
         }
         .onChange(of: undoManager, initial: true) { model.undoManager = undoManager }
-        .overlay { CardOverlay(presenter: model.cards, window: window).allowsHitTesting(false).accessibilityHidden(true) }
+        .onChange(of: ObjectIdentifier(model)) { model.undoManager = undoManager }
+        .overlay { CardOverlay(presenter: model.cards, window: window).id(ObjectIdentifier(model)).allowsHitTesting(false).accessibilityHidden(true) }
         .environment(window)
         .alert("New Project", isPresented: $model.isNamingNewProject) {
             TextField("Name", text: $model.newProjectName)
@@ -92,7 +95,7 @@ struct RootView: View {
         .modifier(IPadCloseChatModifier())
         .modifier(IPadClosePanesModifier())
         .modifier(IPadDeleteHistoryModifier())
-        .background { PlanDialogs(plan: model.plan) }
+        .background { PlanDialogs(plan: model.plan).id(ObjectIdentifier(model)) }
         .sheet(isPresented: $model.isCloning) {
             CloneRepositoryView()
         }
@@ -130,12 +133,28 @@ private struct EntrySidebar: View {
     @Environment(CardWindow.self) private var window
 
     var body: some View {
-        let list = model.sidebar
-        List {
-            if let group = model.workspaces, group.showsPicker(for: model) {
-                WorkspacePicker(group)
-                    .listRowInsets(EdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 12))
+        entries
+            .workspaceMotion(model.workspaces, model, slides: true)
+            // Only the rows are replaced on a switch. The strip stays, and rows scroll under it.
+            .id(ObjectIdentifier(model))
+            .safeAreaBar(edge: .top) {
+                if let group = model.workspaces, group.showsPicker(for: model) {
+                    WorkspacePicker(group)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
+                }
             }
+            // As on the Mac: a window shows the system's translucent sidebar material, which
+            // the split view draws behind this list, and full screen a solid color close to panes.
+            .background {
+                if window.isFullScreen { PaneColors.sidebarBackground.ignoresSafeArea() }
+            }
+            .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private var entries: some View {
+        let list = model.sidebar
+        return List {
             ForEach(list.visiblePersistent) { row($0) }
             if !list.recent.isEmpty {
                 Rectangle()
@@ -150,13 +169,7 @@ private struct EntrySidebar: View {
         }
         .listStyle(.sidebar)
         .scrollContentBackground(.hidden)
-        // As on the Mac: a window shows the system's translucent sidebar material, which
-        // the split view draws behind this list, and full screen a solid color close to panes.
-        .background {
-            if window.isFullScreen { PaneColors.sidebarBackground.ignoresSafeArea() }
-        }
         .environment(\.defaultMinListRowHeight, 8)
-        .navigationBarTitleDisplayMode(.inline)
         .background(SidebarOverflowHost())
         .onHover { model.holdSidebarOrder($0) }
         .onDisappear { model.holdSidebarOrder(false) }
