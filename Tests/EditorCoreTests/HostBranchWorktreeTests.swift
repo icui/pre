@@ -217,9 +217,9 @@ import Testing
         #expect(try await mac.run("rev-parse", "HEAD") == here.value)
 
         try await mac.run("checkout", "--quiet", "--detach")
-        #expect(await message { try await mac.ensure() } == "Check out a branch to create worktrees.")
+        #expect(await message { try await mac.ensure() } == "Check out a branch to run on a host.")
         try await mac.run("switch", "--quiet", "--orphan", "empty")
-        #expect(await message { try await mac.ensure() } == "Make a first commit to create worktrees.")
+        #expect(await message { try await mac.ensure() } == "Make a first commit to run on a host.")
     }
 
     @Test func devicesShareABranchsWorktree() async throws {

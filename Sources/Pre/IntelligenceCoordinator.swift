@@ -165,7 +165,7 @@ final class WorkspaceIntelligenceState {
         // Files an agent run changed that nobody has reviewed or reverted yet, by canonical path.
         var agentChanges: [String: String] = [:]
         if let mainFolder = window.mainFolder {
-            // A chat on a host edited its synced copy, not these files.
+            // A chat on a host edited its branch’s worktree there, not these files.
             for session in window.chats.sessions where session.place?.host.hostID == nil {
                 for review in session.reviews where !review.isReviewed {
                     for change in review.changes where change.isReported && !review.revertedPaths.contains(change.path) {

@@ -304,7 +304,7 @@ private struct MarkdownPreviewContent: View {
         }
         // Resolve relative workspace/file links directly inside Pre.
         guard let baseDir = source.baseURL else {
-            context.window.presentRunError(title: "That File Is on the Host", message: "Pre can’t open file links in a preview of a file outside the synced copy.")
+            context.window.presentRunError(title: "That File Is on the Host", message: "Pre opens links in a host file’s preview only when the file is also on this Mac, in the branch checked out here.")
             return .handled
         }
         let target: URL

@@ -101,7 +101,7 @@ struct RemoteBuildTests {
         try Data("let x = 1\n".utf8).write(to: srcFile)
         defer { try? FileManager.default.removeItem(atPath: home) }
 
-        let remoteRoot = "/home/dev/synced/workspace"
+        let remoteRoot = "/home/dev/worktrees/workspace-worktrees/main"
         let mapping = OutputPathMapping(remoteRoot: remoteRoot, localRoot: localRoot)
         let runID = ProcessRunID()
         var output = TaskRunOutput(runID: runID, entryID: "build:1", taskLabel: "Build",

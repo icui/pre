@@ -4,29 +4,23 @@ import Foundation
 /// The client side of sending a branch's commits to Pre Server: what the person approves, and the
 /// Git objects the host is missing. HEAD, local branches, the index and remotes are never changed.
 public enum GitTransfer {
-    /// The commit a new worktree on a host starts from. Only it and its history are sent, never files
-    /// as they are here.
+    /// The commit checked out here, as shown before a project's first use of a host. Only it and its history are sent,
+    /// never files as they are here.
     public struct CommitPreview: Equatable, Sendable {
         public let root: URL
         public let workspace: URL
         public let head: CommitID
         public let branch: String
-        /// Whether files differ from the commit, tracked or not. They stay here.
-        public let hasUncommittedEdits: Bool
-        /// Names of the local branches.
-        public let branches: Set<String>
         public let commits: Int
         public let unpushed: Int
         public let hasRemotes: Bool
 
-        public init(root: URL, workspace: URL, head: CommitID, branch: String, hasUncommittedEdits: Bool, branches: Set<String>,
+        public init(root: URL, workspace: URL, head: CommitID, branch: String,
                     commits: Int, unpushed: Int, hasRemotes: Bool) {
             self.root = root
             self.workspace = workspace
             self.head = head
             self.branch = branch
-            self.hasUncommittedEdits = hasUncommittedEdits
-            self.branches = branches
             self.commits = commits
             self.unpushed = unpushed
             self.hasRemotes = hasRemotes
@@ -44,15 +38,11 @@ public enum GitTransfer {
         }
     }
 
-    /// Why no worktree can start from here, or nil when one can.
-    public static func worktreeProblem(hasCommit: Bool, branch: String?) -> String? {
-        if !hasCommit { return "Make a first commit to create worktrees." }
-        return branch == nil ? "Check out a branch to create worktrees." : nil
-    }
-
-    /// As above, from the status shown; nil without a repository.
-    public static func worktreeProblem(_ status: GitStatus?) -> String? {
-        worktreeProblem(hasCommit: status.map { $0.oid != "(initial)" } ?? false, branch: status.flatMap { $0.branch == "(detached)" ? nil : $0.branch })
+    /// The commit and branch work on a host starts from, or why it can't.
+    public static func requireBranch(_ head: CommitID?, _ branch: String?) throws -> (head: CommitID, branch: String) {
+        guard let head else { throw Failure.refused("Make a first commit to run on a host.") }
+        guard let branch else { throw Failure.refused("Check out a branch to run on a host.") }
+        return (head, branch)
     }
 
     public typealias Failure = GitSnapshot.Failure
@@ -116,20 +106,14 @@ public enum GitTransfer {
         return FileNode.canonical(URL(fileURLWithPath: top, isDirectory: true))
     }
 
-    /// The commit checked out in the repository containing `workspace`, for a new worktree. Conflicts and undecided files don't matter: no file is read.
+    /// The commit checked out in the repository containing `workspace`, for work on a host. Conflicts don't matter: no file is read.
     public static func commitPreview(workspace: URL) async throws -> CommitPreview {
         let root = try await repositoryRoot(workspace), r = root.path, git = GitSnapshot.runner
-        let head = try await GitSnapshot.head(root), branch = await GitSnapshot.branch(root)
-        if let problem = worktreeProblem(hasCommit: head != nil, branch: branch) { throw Failure.refused(problem) }
-        guard let head, let branch else { throw Failure.refused("Check out a branch to create worktrees.") }
+        let (head, branch) = try requireBranch(try await GitSnapshot.head(root), await GitSnapshot.branch(root))
         var problems = try await historyProblems(root)
         if let submodules = try await submoduleProblem(root) { problems.append(submodules) }
         if let problem = problems.first { throw Failure.refused(problem) }
-        let changed = try await git.text(["status", "--porcelain", "-z", "--no-renames", "--untracked-files=all"], in: r)
-            .split(separator: "\0").contains { !GitSnapshot.isPrivate(String($0.dropFirst(3))) }
-        let branches = try await git.text(["for-each-ref", "--format=%(refname)", "refs/heads/"], in: r)
-            .split(separator: "\n").map { String($0.dropFirst("refs/heads/".count)) }
-        return CommitPreview(root: root, workspace: workspace, head: head, branch: branch, hasUncommittedEdits: changed, branches: Set(branches),
+        return CommitPreview(root: root, workspace: workspace, head: head, branch: branch,
                              commits: Int(try await git.text(["rev-list", "--count", head.value], in: r)) ?? 0,
                              unpushed: Int(try await git.text(["rev-list", "--count", head.value, "--not", "--remotes"], in: r)) ?? 0,
                              hasRemotes: try await !git.text(["remote"], in: r).isEmpty)

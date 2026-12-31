@@ -175,7 +175,7 @@ import Testing
         try write("default", in: s.home + "/.claude")
         try write("project", in: s.folder.path + "/.claude")
 
-        // The profile's own folder and the synced one, not the default account's.
+        // The profile's own folder and the branch’s worktree, not the default account's.
         let claude = try #require(try await s.connection.agentSkills(for: .claude, executable: "fake-claude-server.sh", profile: "Work", inBranch: "main"))
         #expect(claude.map(\.name) == ["work", "project"] && claude[0].description == "About work")
         #expect(s.launches.isEmpty, "Claude isn't started to list them")

@@ -35,7 +35,7 @@ Keep visual checking cheap: measure with logs and System Events before looking a
 
 Commit only when the human asks. When asked, make one commit per verified step with the step name in the message.
 
-**Never commit in a host's synced copy.** If `git rev-parse --absolute-git-dir` is under `~/.pre/projects/`, this checkout is a synced copy on an execution host. A commit, branch switch, merge or rebase there exists only on that host and pauses syncing until the human replaces the copy. Leave the changes uncommitted, even when asked to commit: say so, suggest a commit message, and let the human commit from **Changes** in Pre on their own device, which syncs the commit back.
+**Keep a host worktree on its branch.** If `git rev-parse --absolute-git-dir` is under `~/.pre/projects/`, this checkout is Pre's one worktree for this branch on an execution host. Commit there only when the human asks, as anywhere else; the commit is unsigned and comes to their device as a fast-forward. Don't switch branches, rebase, amend or reset existing commits, push, or move or remove the worktree there: Pre then can't use the folder, or the two sides diverge and the human has to sort it out. Uncommitted changes are fine to leave; they show in **Changes** on their device.
 
 Document each new or changed user-facing feature in the matching Markdown topic under `docs/help/` in the same step. Keep it short: say how to use the feature and what happens. Add a small example only when it helps. Each topic starts with a level-one title; use short paragraphs, section headings, and fenced examples.
 

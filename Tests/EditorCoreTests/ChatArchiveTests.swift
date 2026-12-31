@@ -32,7 +32,7 @@ struct ChatArchiveTests {
         #expect(!ChatArchive.sameStoredContent(loaded, { var s = loaded; s.markReviewed(); return s }()))
     }
 
-    /// Quitting mid-reply: plan access and unsynced edits must outlast it, as neither is sent again.
+    /// Quitting mid-reply: plan access and what the agent edited must outlast it, as neither is sent again.
     @Test func aReplyRunningOnAHostKeepsItsPlanAccessAndEdits() throws {
         var session = ChatSession(id: "chat:4", title: "Host", provider: .claude, permission: .acceptEdits)
         session.send(ChatDraft(text: "edit files", permission: .acceptEdits))

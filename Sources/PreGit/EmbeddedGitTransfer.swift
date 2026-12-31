@@ -105,9 +105,7 @@ extension GitRepository {
 
     func commitPreview(workspace: URL, root: URL) throws -> GitTransfer.CommitPreview {
         let status = try self.status()
-        let head = try status.head.map { try CommitID($0) }
-        if let problem = GitTransfer.worktreeProblem(hasCommit: head != nil, branch: status.branch) { throw GitSnapshot.Failure.refused(problem) }
-        guard let head, let branch = status.branch else { throw GitSnapshot.Failure.refused("Check out a branch to create worktrees.") }
+        let (head, branch) = try GitTransfer.requireBranch(try status.head.map { try CommitID($0) }, status.branch)
         if git_repository_is_shallow(pointer) == 1 {
             throw GitSnapshot.Failure.refused("This is a shallow clone, so part of its history isn’t on this device. Fetch the full history first.")
         }
@@ -122,8 +120,7 @@ extension GitRepository {
         }
         let (commits, unpushed) = try commitCounts(head: head)
         return GitTransfer.CommitPreview(root: root, workspace: workspace, head: head, branch: branch,
-                                         hasUncommittedEdits: status.entries.contains { !Self.isPrivate($0.path) },
-                                         branches: Set(try branches().map(\.name)), commits: commits, unpushed: unpushed, hasRemotes: try hasRemotes())
+                                         commits: commits, unpushed: unpushed, hasRemotes: try hasRemotes())
     }
 
     /// Build a v2 Git bundle containing `tip`, called `ref`, and every object it needs that isn't
