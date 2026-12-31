@@ -219,7 +219,7 @@ final class WorkspaceIntelligenceState {
         }
 
         return SidebarRankingRequest(
-            workspaceName: window.mainFolder?.lastPathComponent ?? "Workspace",
+            workspaceName: window.projectName ?? "Workspace",
             focusedEntryID: focusedID,
             focusedEntryTitle: focusedTitle,
             activeBuildErrorCount: snapshot.errorCount,
@@ -265,7 +265,7 @@ extension WorkspaceWindowModel {
 
         return IntentPreviewRequest(
             query: query,
-            workspaceName: mainFolder?.lastPathComponent,
+            workspaceName: projectName,
             activeFileName: activeEditorBuffer?.url.lastPathComponent,
             isGitRepo: git != nil,
             hasGitChanges: (git?.status.changes.isEmpty == false),
@@ -357,7 +357,7 @@ extension WorkspaceWindowModel {
     /// Collects a compact workspace shape (top-level names and common file extensions) for
     /// Find in Files natural-language search proposals (bounded context, never file contents).
     func makeSearchProposalRequest(question: String, respectGitignore: Bool) -> SearchProposalRequest {
-        let workspaceName = mainFolder?.lastPathComponent ?? "Workspace"
+        let workspaceName = projectName ?? "Workspace"
         var topLevel: [String] = []
         var extCounts: [String: Int] = [:]
 

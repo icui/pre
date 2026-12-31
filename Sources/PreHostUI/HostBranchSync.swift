@@ -91,6 +91,7 @@ public final class HostBranchReview: ObservableObject, Identifiable {
     /// For `approve`: a project already on the host, or nil for one of its own.
     @Published public var project: Identity<Workspace>? { didSet { if project != oldValue { folder = options?.folder(of: project) ?? folder } } }
     public internal(set) var options: HostProjectOptions?
+ var projectName: String?
     /// A project other devices use keeps its folder here, unless the host can't use it.
     var isFolderFixed: Bool { project != nil && problem == nil }
     @Published public var message = ""
@@ -250,6 +251,8 @@ public final class HostBranchSync: ObservableObject {
     let git: HostGit
     private let projectsURL: URL
     public var workspaceID: UUID?
+    /// Names the project where its checkout’s folder is named by ID.
+    public var projectName: String?
 
     private func bindingKey(_ workspace: UUID, _ host: UUID, _ project: Identity<Workspace>) -> String {
         "workspaceCheckout.\(workspace).\(host).\(project.value)"
@@ -769,9 +772,10 @@ public final class HostBranchSync: ObservableObject {
         while true {
             activity[host.id] = "Connecting to \(host.name)…"
             let places = try await places(on: host)
-            let options = HostProjectOptions(places, initialCommit: preview.initialCommit, name: root.lastPathComponent)
+            let options = HostProjectOptions(places, initialCommit: preview.initialCommit, name: projectName ?? root.lastPathComponent)
             let (review, _) = try await ask(.approve(preview), branch, host, work, wanted: wanted) {
                 $0.options = options
+                $0.projectName = self.projectName
                 $0.project = (options.matches.first { $0.id == current } ?? options.matches.first)?.id
                 $0.folder = options.folder(of: $0.project)
                 // What was entered stays, unless another device sent the project meanwhile.

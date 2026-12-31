@@ -977,7 +977,7 @@ final class ChatVoiceController: ObservableObject {
                      "Worktree", "Find in Files", "Settings", "Terminal", "Markdown", "Swift"] {
             add(core)
         }
-        if let mainName = window?.mainFolder?.lastPathComponent {
+        if let mainName = window?.projectName {
             add(mainName)
         }
         if let window {

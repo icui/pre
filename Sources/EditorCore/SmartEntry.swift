@@ -213,8 +213,8 @@ public extension SmartEntry {
                    badge: count > 0 ? .count(count) : nil, isPersistent: pinned)
     }
 
-    static func mainFolder(_ url: URL) -> SmartEntry {
-        SmartEntry(id: folderID(url), kind: .mainFolder, title: url.lastPathComponent,
+    static func mainFolder(_ url: URL, name: String? = nil) -> SmartEntry {
+        SmartEntry(id: folderID(url), kind: .mainFolder, title: name ?? url.lastPathComponent,
                    isPersistent: true, url: FileNode.canonical(url))
     }
 

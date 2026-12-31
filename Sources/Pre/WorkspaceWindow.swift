@@ -312,6 +312,8 @@ final class WorkspaceWindowModel: ObservableObject {
     private var subscriptions = Set<AnyCancellable>()
     private var workspaceLanguages: URL? { mainFolder?.appending(path: ".pre/languages") }
     var projectRoot: URL? { workspaces?.main.mainFolder ?? mainFolder }
+    /// The same in each of its workspaces, whose own folders are named by ID.
+    var projectName: String? { projectRoot?.lastPathComponent }
     private var workspaceSettingsURL: URL? { projectRoot.map { SettingsFile.workspaceURL(mainFolder: $0) } }
 
     var configurationProblems: [String] {
@@ -2155,6 +2157,7 @@ final class WorkspaceWindowModel: ObservableObject {
     func open(main url: URL) {
         guard let workspace = try? LocalWorkspace(root: url),
               folders.setMain(workspace.root), let main = folders.main else { return }
+        folders.mainName = projectName
         localWorkspace = workspace
         defer { if workspaces?.main === self { workspaces?.restore(key: main.path) } }
         columnVisibility = SidebarVisibility.isHidden(project: main.path) ? .detailOnly : .all
@@ -2847,7 +2850,7 @@ private struct SidebarColumn: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if model.git != nil, let group = model.workspaces {
+            if let group = model.workspaces, group.showsPicker(for: model) {
                 WorkspacePicker(group).padding(.horizontal, 12).padding(.vertical, 6)
             }
             SmartEntrySidebar(list: list, selection: displayedSelection, swipe: swipe)
@@ -3189,6 +3192,7 @@ private struct CheckoutWindow: View {
 
 extension WorkspaceWindowModel: CheckoutModel {
     var checkoutRoot: URL? { mainFolder }
+    var checkoutProblem: String? { gitProblem.isEmpty ? nil : gitProblem }
     var checkoutHasEdits: Bool { !unsavedBuffers.isEmpty }
     var checkoutBusy: Bool {
         chats.sessions.contains { $0.isRunning || !backgroundTasks($0).isEmpty } ||
@@ -3199,7 +3203,10 @@ extension WorkspaceWindowModel: CheckoutModel {
         (gitFiles + chatSidebarEntries + terminalSidebarEntries + taskRuns.runs.map(\.entry))
             .filter { !sidebarClose.hidden.contains($0.id) }
     }
-    func bindWorkspace(_ id: UUID) { hostBranches.workspaceID = id }
+    func bindWorkspace(_ id: UUID) {
+        hostBranches.workspaceID = id
+        hostBranches.projectName = projectName
+    }
     func openCheckoutEntry(_ entry: SmartEntry) { open(entry, asPopup: false) }
     func loadCheckout(_ url: URL, id: UUID) throws -> WorkspaceWindowModel {
         let model = WorkspaceWindowModel()
@@ -3226,9 +3233,9 @@ extension WorkspaceWindowModel: CheckoutModel {
             throw error
         }
     }
-    func offerHostRemoval(_ id: UUID, removed: URL) async {
+    func offerHostRemoval(_ id: UUID, name: String, removed: URL) async {
         guard let root = checkoutRoot else { return }
-        await hostBranches.offerWorkspaceDeletion(id, removed: removed, repository: root)
+        await hostBranches.offerWorkspaceDeletion(id, name: name, removed: removed, repository: root)
     }
     func refreshCheckout() { refreshGit(immediate: true) }
     func closeCheckout() {

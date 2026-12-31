@@ -539,8 +539,8 @@ struct IPadTaskPromptModifier: ViewModifier {
             switch prompt {
             case .approve(let approval):
                 let origin = approval.task.source == .detected
-                    ? "Detected from \(approval.workspaceRoot.lastPathComponent)’s build files."
-                    : "From \(approval.workspaceRoot.lastPathComponent)/.pre/tasks.json."
+                    ? "Detected from \(model.projectName ?? approval.workspaceRoot.lastPathComponent)’s build files."
+                    : "From \(model.projectName ?? approval.workspaceRoot.lastPathComponent)/.pre/tasks.json."
                 Text("""
                 \(approval.resolved.displayCommand)
 

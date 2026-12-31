@@ -6,6 +6,8 @@ import SwiftUI
     var workspaces: ProjectWorkspaces<Self>? { get set }
     var checkoutRoot: URL? { get }
     var git: GitWorkspace? { get }
+    /// Why Git can’t read this checkout, once a refresh has failed.
+    var checkoutProblem: String? { get }
     var checkoutBusy: Bool { get }
     var checkoutHasEdits: Bool { get }
     var checkoutEntries: [SmartEntry] { get }
@@ -14,7 +16,7 @@ import SwiftUI
     func loadCheckout(_ url: URL, id: UUID) throws -> Self
     func addCheckout(_ url: URL, branch: String, start: String?) async throws
     func removeCheckout(_ url: URL) async throws
-    func offerHostRemoval(_ id: UUID, removed: URL) async
+    func offerHostRemoval(_ id: UUID, name: String, removed: URL) async
     func refreshCheckout()
     func closeCheckout()
 }
@@ -72,14 +74,18 @@ import SwiftUI
         attach(main, first)
         for item in items.dropFirst() {
             do {
-                let url = path(item.id)
-                guard FileManager.default.fileExists(atPath: url.appending(path: ".git").path) else {
-                    throw GitServiceError.refused("Missing checkout at \(url.path)")
-                }
-                attach(try main.loadCheckout(url, id: item.id), item.id)
+                try load(item.id)
             } catch { self.error = error.localizedDescription }
         }
         activate(models[selected] == nil ? first : selected)
+    }
+
+    private func load(_ id: UUID) throws {
+        let url = path(id)
+        guard FileManager.default.fileExists(atPath: url.appending(path: ".git").path) else {
+            throw GitServiceError.refused("Missing checkout at \(url.path)")
+        }
+        attach(try main.loadCheckout(url, id: id), id)
     }
 
     private func attach(_ model: Model, _ id: UUID) {
@@ -98,7 +104,13 @@ import SwiftUI
     }
 
     func activate(_ id: UUID) {
-        guard let model = models[id] else { error = "This workspace’s checkout is unavailable."; return }
+        if models[id] == nil, key != nil, id != items[0].id {
+            do { try load(id) } catch {
+                self.error = "This workspace’s checkout is unavailable. \(error.localizedDescription)"
+                return
+            }
+        }
+        guard let model = models[id] else { return }
         if active !== model { previous = catalog.selected }
         catalog.selected = id
         active = model
@@ -126,6 +138,10 @@ import SwiftUI
         }
         return true
     }
+
+    /// The picker is the way out of a workspace, so it never depends on that checkout’s Git.
+    public func showsPicker(for model: Model) -> Bool { items.count > 1 || model.git != nil }
+    func activateMain() { activate(items[0].id) }
 
     func branch(_ id: UUID) -> String? { models[id]?.git?.checkedOutBranch }
     var hasPrevious: Bool { previous.flatMap { models[$0] } != nil }
@@ -169,7 +185,7 @@ import SwiftUI
         }
         working = true
         defer { working = false }
-        let url = path(id)
+        let url = path(id), name = current.name
         do {
             try await main.removeCheckout(url)
             model.closeCheckout()
@@ -178,7 +194,7 @@ import SwiftUI
             catalog.items.removeAll { $0.id == id }
             activate(items[0].id)
             all.forEach { $0.refreshCheckout() }
-            await main.offerHostRemoval(id, removed: url)
+            await main.offerHostRemoval(id, name: name, removed: url)
         } catch { self.error = error.localizedDescription }
     }
 
@@ -222,6 +238,18 @@ import SwiftUI
     }
 }
 
+/// For menus that stay reachable with the sidebar hidden.
+public struct ReturnToMainButton<Model: CheckoutModel>: View {
+    @ObservedObject var group: ProjectWorkspaces<Model>
+    public init(_ group: ProjectWorkspaces<Model>) { self.group = group }
+
+    public var body: some View {
+        if group.active !== group.main {
+            Button("Return to Main Workspace", systemImage: "arrow.uturn.backward") { group.activateMain() }
+        }
+    }
+}
+
 private final class WorkspaceForm: ObservableObject {
     @Published var branch = ""
     @Published var name = ""
@@ -236,6 +264,19 @@ public struct WorkspacePicker<Model: CheckoutModel>: View {
     public init(_ group: ProjectWorkspaces<Model>) { self.group = group }
 
     public var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            menu
+            if group.active !== group.main, group.active.git == nil, let problem = group.active.checkoutProblem {
+                Text("Git can’t read this workspace: \(problem)")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button("Return to Main") { group.activateMain() }
+                    .buttonStyle(.borderless)
+            }
+        }
+    }
+
+    private var menu: some View {
         Menu {
             ForEach(group.items) { item in
                 Button { group.activate(item.id) } label: {

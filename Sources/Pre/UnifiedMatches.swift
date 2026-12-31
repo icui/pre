@@ -184,7 +184,7 @@ extension WorkspaceWindowModel {
             }
             return [UnifiedMatch(id: CommandInvocation("runInTerminal", ["command": command]),
                                  title: "Run “\(command)” in Terminal",
-                                 category: "Terminal · \(mainFolder?.lastPathComponent ?? "")") { [weak self] in
+                                 category: "Terminal · \(projectName ?? "")") { [weak self] in
                 self?.runInTerminal(command)
             }]
         }
@@ -358,7 +358,7 @@ extension WorkspaceWindowModel {
             }
             func fileMatch(_ file: QuickOpenFile) -> UnifiedMatch {
                 let outside = file.path.hasPrefix("/")
-                let category = outside ? "Outside Workspace" : file.root.lastPathComponent
+                let category = outside ? "Outside Workspace" : file.root == self.mainFolder ? self.projectName ?? "" : file.root.lastPathComponent
                 return file.isFolder
                     ? UnifiedMatch(id: CommandInvocation("folder.open", ["path": file.url.path]), title: file.path,
                                    category: "Folder · " + category,
@@ -422,8 +422,8 @@ extension WorkspaceWindowModel {
             case .findInFiles:
                 guard let root = mainFolder else { return nil }
                 let scope = folders.references.isEmpty
-                    ? root.lastPathComponent
-                    : "\(root.lastPathComponent) +\(folders.references.count)"
+                    ? projectName ?? root.lastPathComponent
+                    : "\(projectName ?? root.lastPathComponent) +\(folders.references.count)"
                 return UnifiedMatch(id: action.invocation,
                                     title: action.title,
                                     category: "\(scope) · Find in Files") { [weak self] in

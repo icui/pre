@@ -134,7 +134,7 @@ struct HostBranchReviewSheet: View {
 
     private var title: String {
         switch review.kind {
-        case .approve(let preview): "Send \(preview.root.lastPathComponent)’s Git History to \(review.host)?"
+        case .approve(let preview): "Send \(review.projectName ?? preview.root.lastPathComponent)’s Git History to \(review.host)?"
         case .hookAdditions: "Check the Last Commit on \(review.host)"
         case .localCommits(let commits, _, _): "\(commits.count == 1 ? "Your Latest Commit Isn’t" : "Your Latest \(commits.count) Commits Aren’t") on \(review.host)"
         case .diverged: "“\(review.branch)” Has New Commits on Both Sides"

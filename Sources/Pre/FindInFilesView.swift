@@ -1078,8 +1078,8 @@ struct FindInFilesView: View {
         } else if state.queryText.isEmpty {
             let refCount = window.folders.references.count
             let scope = refCount == 0
-                ? (window.mainFolder?.lastPathComponent ?? "workspace")
-                : "\(window.mainFolder?.lastPathComponent ?? "workspace") and \(refCount) reference \(refCount == 1 ? "folder" : "folders")"
+                ? (window.projectName ?? "workspace")
+                : "\(window.projectName ?? "workspace") and \(refCount) reference \(refCount == 1 ? "folder" : "folders")"
             ContentUnavailableView(
                 "Find in Files",
                 systemImage: "magnifyingglass.circle",

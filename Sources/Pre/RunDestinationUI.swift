@@ -153,7 +153,7 @@ extension WorkspaceWindowModel {
 
     /// "nuc · main": where runs in `place` work.
     func runPlace(_ place: RunDestinationPreference) -> String {
-        guard let detail = place.host == .thisMac ? mainFolder?.lastPathComponent : git?.checkedOutBranch else { return place.title }
+        guard let detail = place.host == .thisMac ? projectName : git?.checkedOutBranch else { return place.title }
         return "\(place.title) · \(detail)"
     }
 

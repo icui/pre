@@ -4,6 +4,8 @@ import Foundation
 /// and any number of reference folders, which are browsed and edited only (DESIGN.md §3).
 public struct WindowFolders: Equatable, Sendable {
     public private(set) var main: URL?
+    /// The project’s name, when `main` is a workspace checkout in a folder named by its ID.
+    public var mainName: String?
     public private(set) var references: [URL] = []
     /// Home was opened from the menu while a folder is open, so it shows as a recent entry.
     public var isHomeShown = false
@@ -78,7 +80,7 @@ public struct WindowFolders: Equatable, Sendable {
             if isGuideShown { entries.append(.userGuide) }
             return entries
         }
-        var entries = [SmartEntry.mainFolder(main)] + references.map(SmartEntry.referenceFolder)
+        var entries = [SmartEntry.mainFolder(main, name: mainName)] + references.map(SmartEntry.referenceFolder)
         if isHomeShown { entries.append(.home(pinned: false)) }
         if isFindShown { entries.append(.find(pinned: false)) }
         if isHistoryShown { entries.append(.history(pinned: false)) }

@@ -219,7 +219,7 @@ struct PaneTitlePathPopup: NSViewRepresentable {
             let currentItem: NSMenuItem
             if entry.kind == .terminal {
                 currentItem = NSMenuItem(
-                    title: PanePathMenuHelpers.displayName(for: canonical),
+                    title: PanePathMenuHelpers.displayName(for: canonical, in: windowModel),
                     action: #selector(MenuTarget.openCurrentFolder(_:)),
                     keyEquivalent: ""
                 )
@@ -228,7 +228,7 @@ struct PaneTitlePathPopup: NSViewRepresentable {
                 currentItem.isEnabled = FileManager.default.fileExists(atPath: canonical.path)
             } else {
                 let currentTitle = canonical.path == "/"
-                    ? PanePathMenuHelpers.displayName(for: canonical)
+                    ? PanePathMenuHelpers.displayName(for: canonical, in: windowModel)
                     : entry.title
                 currentItem = NSMenuItem(title: currentTitle, action: #selector(MenuTarget.ignoreCurrent(_:)), keyEquivalent: "")
                 currentItem.target = target
@@ -239,7 +239,7 @@ struct PaneTitlePathPopup: NSViewRepresentable {
 
             for (index, item) in enclosing.enumerated() {
                 let menuItem = NSMenuItem(
-                    title: PanePathMenuHelpers.displayName(for: item.folder),
+                    title: PanePathMenuHelpers.displayName(for: item.folder, in: windowModel),
                     action: #selector(MenuTarget.openEnclosing(_:)),
                     keyEquivalent: ""
                 )
@@ -359,7 +359,7 @@ private struct EnclosingFolderMenuItems: View {
                 window.openFolder(item.folder, selecting: item.child)
             } label: {
                 Label(
-                    PanePathMenuHelpers.displayName(for: item.folder),
+                    PanePathMenuHelpers.displayName(for: item.folder, in: window),
                     systemImage: PanePathMenuHelpers.folderSymbol(for: item.folder)
                 )
             }
@@ -369,8 +369,9 @@ private struct EnclosingFolderMenuItems: View {
 }
 
 private enum PanePathMenuHelpers {
-    static func displayName(for url: URL) -> String {
-        ContextMenuLabels.enclosingFolderDisplayName(for: url)
+    @MainActor static func displayName(for url: URL, in window: WorkspaceWindowModel?) -> String {
+        if let window, url == window.mainFolder, let name = window.projectName { return name }
+        return ContextMenuLabels.enclosingFolderDisplayName(for: url)
     }
 
     static func folderSymbol(for url: URL) -> String {

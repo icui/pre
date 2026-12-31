@@ -26,6 +26,7 @@ struct MainAreaView: View {
                     if model.workspace == nil {
                         Button("Home", systemImage: SmartEntry.Kind.home.symbolName) { model.perform(.home) }
                     }
+                    if let group = model.workspaces { ReturnToMainButton(group) }
                     Button("New Window", systemImage: "macwindow.badge.plus") { model.openNewWindow() }
                     Button("Hosts…", systemImage: "server.rack") { model.showHosts() }
                     if model.workspace != nil {
@@ -1208,7 +1209,7 @@ private enum IPadPaneHeaderContextMenu {
     private static func enclosingFolderItems(_ enclosing: [FileOperations.EnclosingFolder], model: IPadModel) -> [ContextMenuItem] {
         enclosing.map { item in
             .button(
-                ContextMenuLabels.enclosingFolderDisplayName(for: item.folder),
+                item.folder == model.workspace?.root ? model.projectName ?? "" : ContextMenuLabels.enclosingFolderDisplayName(for: item.folder),
                 systemImage: ContextMenuLabels.enclosingFolderSymbol(for: item.folder),
                 disabled: !FileManager.default.fileExists(atPath: item.folder.path)
             ) {

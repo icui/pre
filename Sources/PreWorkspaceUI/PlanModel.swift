@@ -72,6 +72,7 @@ public struct PlanFolderSettings {
 public protocol PlanHost: AnyObject {
     /// The folder the plan belongs to; nil while the window has none.
     var planWorkspace: URL? { get }
+    var planProjectName: String? { get }
     var planFolderSettings: PlanFolderSettings { get }
     var keepsPlanOutOfGit: Bool { get }
     var chats: ChatSessions { get }
@@ -467,7 +468,7 @@ public final class PlanModel: ObservableObject {
         guard let store else { return false }
         let typed = goal.trimmingCharacters(in: .whitespacesAndNewlines)
         do {
-            let created = try store.createPlan(goal: typed.isEmpty ? workspace?.lastPathComponent ?? "Project Plan" : typed,
+            let created = try store.createPlan(goal: typed.isEmpty ? host?.planProjectName ?? "Project Plan" : typed,
                                                intent: "", actor: .human)
             loadError = nil
             emptyGoalDraft = ""
@@ -630,7 +631,7 @@ public final class PlanModel: ObservableObject {
     func open(_ doc: PlanDoc) {
         guard let url = url(of: doc) else { return }
         guard exists(doc) else {
-            alert = PlanAlert(title: "Document Not Found", message: "“\(doc.path)” isn’t in \(workspace?.lastPathComponent ?? "this project").")
+            alert = PlanAlert(title: "Document Not Found", message: "“\(doc.path)” isn’t in \(host?.planProjectName ?? "this project").")
             return
         }
         host?.openPlanFile(url)
@@ -736,8 +737,8 @@ public final class PlanModel: ObservableObject {
         // The picker may name the same place through a link such as /private/var.
         guard let path = FileNode.relativePath(of: FileNode.canonical(url), from: FileNode.canonical(workspace)) else {
             alert = picker == .destination
-                ? PlanAlert(title: "Choose a Folder Inside This Project", message: "The plan folder must be inside “\(workspace.lastPathComponent)”.")
-                : PlanAlert(title: "Choose a File Inside This Project", message: "Linked docs must be inside “\(workspace.lastPathComponent)”.")
+                ? PlanAlert(title: "Choose a Folder Inside This Project", message: "The plan folder must be inside “\(host?.planProjectName ?? workspace.lastPathComponent)”.")
+                : PlanAlert(title: "Choose a File Inside This Project", message: "Linked docs must be inside “\(host?.planProjectName ?? workspace.lastPathComponent)”.")
             return
         }
         switch picker {

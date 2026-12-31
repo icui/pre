@@ -865,7 +865,7 @@ extension WorkspaceWindowModel {
         let folder = FileNode.canonical(folder)
         if let root = containingFolder(of: folder) {
             let relative = String(folder.path.dropFirst(root.path.count + 1))
-            return "\(root.lastPathComponent)/\(relative)"
+            return "\(root == mainFolder ? projectName ?? root.lastPathComponent : root.lastPathComponent)/\(relative)"
         }
         return folder.lastPathComponent
     }

@@ -8,6 +8,7 @@ import SwiftUI
 /// The plan itself and its views are shared with the Mac (`PreWorkspaceUI`).
 extension IPadModel: PlanHost {
     var planWorkspace: URL? { workspace?.root }
+    var planProjectName: String? { projectName }
     var keepsPlanOutOfGit: Bool { true }
     var focusedPlanStepID: String? { area.activeEntry.flatMap(SmartEntry.parsePlanStepID) }
     var planUndoManager: UndoManager? { undoManager }

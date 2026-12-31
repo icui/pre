@@ -818,7 +818,9 @@ final class IPadModel: ObservableObject {
     // MARK: Entries
 
     /// The project's own folder, pinned at the top of the sidebar.
-    var mainEntry: SmartEntry? { workspace.map { .mainFolder($0.root) } }
+    var mainEntry: SmartEntry? { workspace.map { .mainFolder($0.root, name: projectName) } }
+    /// The same in each of its workspaces, whose own folders are named by ID.
+    var projectName: String? { projectRoot?.lastPathComponent }
 
     @Published var pins = SidebarPins() { didSet { if pins != oldValue { saveLayout(); noteChatActivity() } } }
 
@@ -2015,6 +2017,7 @@ final class IPadModel: ObservableObject {
 #if os(iOS)
 extension IPadModel: CheckoutModel {
     var checkoutRoot: URL? { workspace?.root }
+    var checkoutProblem: String? { gitRepositoryError }
     var checkoutHasEdits: Bool { buffers.values.contains(where: \.isEdited) }
     var checkoutBusy: Bool {
         chats.sessions.contains { $0.isRunning } || !taskRuns.running.isEmpty ||
@@ -2024,7 +2027,10 @@ extension IPadModel: CheckoutModel {
         (recent.entries + chats.sidebarEntries + terminalSidebarEntries + taskRuns.runs.map(\.entry))
             .filter { !sidebarClose.hidden.contains($0.id) }
     }
-    func bindWorkspace(_ id: UUID) { hostBranches?.workspaceID = id }
+    func bindWorkspace(_ id: UUID) {
+        hostBranches?.workspaceID = id
+        hostBranches?.projectName = projectName
+    }
     func openCheckoutEntry(_ entry: SmartEntry) { open(entry, asPopup: false) }
     func loadCheckout(_ url: URL, id: UUID) throws -> IPadModel {
         #if canImport(PreGit)
@@ -2059,9 +2065,9 @@ extension IPadModel: CheckoutModel {
         throw GitServiceError.refused("Embedded Git is unavailable.")
         #endif
     }
-    func offerHostRemoval(_ id: UUID, removed: URL) async {
+    func offerHostRemoval(_ id: UUID, name: String, removed: URL) async {
         guard let root = checkoutRoot else { return }
-        await hostBranches?.offerWorkspaceDeletion(id, removed: removed, repository: root)
+        await hostBranches?.offerWorkspaceDeletion(id, name: name, removed: removed, repository: root)
     }
     func refreshCheckout() { refreshGit() }
     func closeCheckout() { disconnect() }

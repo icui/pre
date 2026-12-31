@@ -598,15 +598,15 @@ extension HostBranchSync {
     }
 
     /// A managed workspace can share a host project with siblings. Only offer its own checkout.
-    public func offerWorkspaceDeletion(_ id: UUID, removed: URL, repository: URL) async {
-        await offerDeletion(of: nil, in: removed, git: repository, workspace: id)
+    public func offerWorkspaceDeletion(_ id: UUID, name: String, removed: URL, repository: URL) async {
+        await offerDeletion(of: nil, in: removed, git: repository, workspace: id, name: name)
     }
 
     private func offerDeletion(of branch: String?, in root: URL, git repository: URL, besides done: UUID? = nil,
-                               workspace: UUID? = nil) async {
+                               workspace: UUID? = nil, name: String? = nil) async {
         lastAnswer = .now
         guard let approved = try? approvedHosts(root: root).filter({ $0.id != done }), !approved.isEmpty else { return }
-        let name = branch ?? root.lastPathComponent
+        let name = name ?? branch ?? root.lastPathComponent
         var stayed: [String] = []
         for host in approved {
             let binding = workspace.flatMap { try? boundCheckout($0, root: root, host: host) }

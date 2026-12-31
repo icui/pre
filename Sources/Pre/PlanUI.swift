@@ -6,6 +6,7 @@ import SwiftUI
 /// The window's side of the project plan: where its entries and chats open, and its settings.
 extension WorkspaceWindowModel: PlanHost {
     var planWorkspace: URL? { mainFolder }
+    var planProjectName: String? { projectName }
     var keepsPlanOutOfGit: Bool { keepsDotPreOutOfGit }
     var focusedPlanStepID: String? { area.activeEntry.flatMap(SmartEntry.parsePlanStepID) }
     var planModelScope: AgentModelCatalogScope { .local }

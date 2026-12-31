@@ -461,8 +461,8 @@ extension GitRepository {
 
 #if os(iOS)
 extension GitRepository {
-    /// iPadOS moves the app container on update. libgit2 writes two absolute links.
-    /// Repair only the pair belonging to this app-managed workspace.
+    /// iPadOS moves the app container on update. libgit2 writes three absolute links.
+    /// Repair only those belonging to this app-managed workspace.
     public static func reconnectWorkspace(at url: URL, project: URL) throws {
         let admin = project.appending(path: ".git/worktrees").appending(path: url.lastPathComponent)
         let forward = url.appending(path: ".git")
@@ -471,14 +471,29 @@ extension GitRepository {
         var target = try String(contentsOf: forward, encoding: .utf8).trimmingCharacters(in: .newlines)
         if target.hasSuffix("/") { target.removeLast() }
         let source = try String(contentsOf: reverse, encoding: .utf8).trimmingCharacters(in: .newlines)
-        guard target != "gitdir: " + admin.path || source != forward.path else { return }
+        // libgit2 resolves symlinks, so on a device it writes /private/var where the app has /var.
+        func same(_ path: String, _ url: URL) -> Bool {
+            URL(filePath: path).resolvingSymlinksInPath().path == url.resolvingSymlinksInPath().path
+        }
+        // Relative, as Git itself writes it, so it survives a move. Any other value leaves the
+        // checkout unreadable once the container it names is gone.
+        func repairCommonDirectory() throws {
+            let common = admin.appending(path: "commondir")
+            guard (try? String(contentsOf: common, encoding: .utf8)) != "../..\n" else { return }
+            try "../..\n".write(to: common, atomically: true, encoding: .utf8)
+        }
+        let reversed = same(source, forward)
+        if reversed, target.hasPrefix("gitdir: "), same(String(target.dropFirst("gitdir: ".count)), admin) {
+            return try repairCommonDirectory()
+        }
         guard target.hasPrefix("gitdir: "), target.hasSuffix("/.git/worktrees/" + url.lastPathComponent),
               source.hasSuffix("/Library/Application Support/Worktrees/" + url.lastPathComponent + "/.git"),
-              !FileManager.default.fileExists(atPath: source) || source == forward.path else {
+              !FileManager.default.fileExists(atPath: source) || reversed else {
             throw GitError(code: -1, message: "The checkout no longer belongs to this project.")
         }
         try ("gitdir: " + admin.path + "\n").write(to: forward, atomically: true, encoding: .utf8)
         try (forward.path + "\n").write(to: reverse, atomically: true, encoding: .utf8)
+        try repairCommonDirectory()
     }
 }
 #endif

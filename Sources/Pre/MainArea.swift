@@ -141,7 +141,7 @@ struct MainArea: View {
             ContentUnavailableView {
                 Label("Terminal", systemImage: entry.kind.symbolName)
             } description: {
-                Text("Start a shell in \(model.mainFolder?.lastPathComponent ?? "the main folder").")
+                Text("Start a shell in \(model.projectName ?? "the main folder").")
             } actions: {
                 Button(EditorCommand.newTerminal.descriptor.title) { model.newTerminal() }
                     .buttonStyle(.borderedProminent)

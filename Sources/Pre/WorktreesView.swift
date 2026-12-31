@@ -73,7 +73,8 @@ extension WorkspaceWindowModel {
     /// Window title shown in the idle title bar and Window menu. Linked worktrees include
     /// the main checkout name so `<repo>-worktrees/<branch>` windows stay identifiable.
     var windowDisplayTitle: String {
-        guard let folderName = mainFolder?.lastPathComponent else { return "Pre" }
+        guard let folderName = projectName else { return "Pre" }
+        if let main = workspaces?.main, main !== self { return folderName }
         return GitWorktree.windowTitle(folderName: folderName, mainCheckoutName: git?.mainCheckout?.name)
     }
 
