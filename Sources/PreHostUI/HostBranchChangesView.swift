@@ -484,7 +484,8 @@ private struct HostBranchSection: View {
             isDisabled: isBusy || hasConflicts || list == nil || state.refreshing.contains(place) || GitCommit.isBlank(message), optionsDisabled: isBusy,
             hostBox: "branch \(host.id) \(branch)", shortcutEnabled: shortcutEnabled, identifier: "PreHostBranchCommit"
         ) {
-            Task { await state.commit(branch, message: message, sync: sync, context: context, host: host) }
+            // ⌘Return can keep the action from when the button was enabled, so read the message now.
+            Task { await state.commit(branch, message: state.messages[place] ?? written, sync: sync, context: context, host: host) }
         } leading: {
             NoCommitScope()
         } options: {

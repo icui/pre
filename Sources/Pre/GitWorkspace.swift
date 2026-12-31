@@ -544,13 +544,19 @@ extension WorkspaceWindowModel {
 
     /// Merges `name` into the current branch. Conflicts leave Git mid-merge, which Changes shows, or can be
     /// resolved first in the branch's worktree on a host.
-    func mergeBranch(_ name: String) {
-        guard name != git?.status.branch, git?.operation == nil else { return }
-        gitActionError = nil
-        Task {
-            guard let context = try? await hostBranchContext() else { return }
-            await hostBranches.merge(name, preferring: runDestinationPreference.host.hostID, context)
-        }
+    func performMerge(_ name: String) async throws -> BranchMerge.Phase? {
+        let context = try await hostBranchContext()
+        return await hostBranches.merge(name, preferring: runDestinationPreference.host.hostID, context)
+    }
+
+    func resolveMergeWithChat(_ paths: [String]) {
+        newChat(prompt: """
+            Resolve the current merge conflicts in these files:
+
+            \(paths.joined(separator: "\n"))
+
+            Preserve both sides’ intent, stage each resolved file and explain your choices. Don’t commit or abort the merge. I’ll review and commit it.
+            """, attachments: [], place: ChatPlace(host: .thisMac, isFixed: true))
     }
 
     /// Cherry-picks a commit or branch tip onto the current branch.

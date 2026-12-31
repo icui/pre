@@ -311,7 +311,9 @@ final class IPadModel: ObservableObject {
     }
 
     // MARK: Git state (implemented in IPadGit.swift)
-    @Published var git: GitWorkspace?
+    @Published var git: GitWorkspace? {
+        didSet { reconcileMerge(previous: oldValue) }
+    }
     @Published var gitRepositoryError: String?
     @Published var gitLimitations: [String] = []
     @Published var gitStaleLocks: [String] = []
@@ -323,6 +325,7 @@ final class IPadModel: ObservableObject {
     var amendPrefill: String?
     var mergePrefill: String?
     @Published var gitActionError: String?
+    @Published var branchMerge: BranchMerge?
     @Published var isCommitting = false
     @Published var isGeneratingCommitMessage = false
     @Published var isAutoGeneratingCommitMessage = false

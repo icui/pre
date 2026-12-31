@@ -162,23 +162,31 @@ extension HostBranchSync {
     /// Merge `source` into the branch checked out here. When that would conflict and a host has a worktree for `source`, it can be
     /// resolved there with a chat first. Once that's committed and here, merging again has no conflicts left.
     /// `preferred` is the host to look on first.
-    public func merge(_ source: String, preferring preferred: UUID? = nil, _ context: HostBranchContext) async {
+    @discardableResult
+    public func merge(_ source: String, preferring preferred: UUID? = nil, _ context: HostBranchContext) async -> BranchMerge.Phase? {
         lastAnswer = .now
-        do { try await inTurn { [self] in try await mergeNow(source, preferred, context) } } catch {
+        defer { for host in hosts.list.hosts { activity[host.id] = nil } }
+        do { return try await inTurn { [self] in try await mergeNow(source, preferred, context) } } catch {
             if !Self.isDeclined(error) { await tell("Couldn’t Merge “\(source)”", error.localizedDescription) }
+            return nil
         }
-        for host in hosts.list.hosts { activity[host.id] = nil }
     }
 
-    private func mergeNow(_ source: String, _ preferred: UUID?, _ context: HostBranchContext) async throws {
+    private func mergeNow(_ source: String, _ preferred: UUID?, _ context: HostBranchContext) async throws -> BranchMerge.Phase {
         let root = context.root
-        func mergeHere() async throws {
+        func mergeHere() async throws -> BranchMerge.Phase {
             try await requireNoOperation(context)
+            let before = try await context.service.status()
             do { try await context.changeCheckout { try await $0.merge(source) } } catch {
-                // Changes shows the merge in progress with its conflicts.
-                guard (try? await context.service.operation()) == nil else { return }
-                throw error
+                guard (try? await context.service.operation()) == .merge else { throw error }
+                // A hook can stop the commit even with no conflicts. Keep its explanation.
+                if (try? await context.service.status().changes.contains(where: \.conflicted)) != true {
+                    await tell("Couldn’t Finish Merging “\(source)”", error.localizedDescription)
+                }
+                return .needsCommit
             }
+            let head = try await context.service.status().oid
+            return .finished(head: head, alreadyUpToDate: head == before.oid)
         }
         try await requireNoOperation(context)
         // Starts over when the host had more of `source` than this device.

@@ -21,6 +21,40 @@ public struct MadeCommit: Equatable {
     }
 }
 
+/// Kept by the window across status refreshes, including a stop for conflict resolution.
+public struct BranchMerge: Equatable, Sendable {
+    public enum Phase: Equatable, Sendable {
+        case running, needsCommit
+        case finished(head: String, alreadyUpToDate: Bool)
+    }
+
+    public let source: String
+    public let target: String
+    public var phase: Phase = .running
+
+    public init(source: String, target: String) {
+        self.source = source
+        self.target = target
+    }
+
+    /// A resolved merge moves HEAD. Aborting leaves it in place. Stop offering deletion
+    /// if the user later undoes the merge or changes branches.
+    public func refreshed(from previous: GitWorkspace?, to git: GitWorkspace?) -> Self? {
+        guard let git, previous?.root == git.root, git.status.branch == target,
+              git.branches.contains(source) else { return nil }
+        switch phase {
+        case .needsCommit where previous?.operation == .merge && git.operation == nil:
+            guard previous?.status.oid != git.status.oid else { return nil }
+            var result = self
+            result.phase = .finished(head: git.status.oid, alreadyUpToDate: false)
+            return result
+        case .finished(let head, _):
+            return git.status.oid == head && git.operation == nil ? self : nil
+        default: return self
+        }
+    }
+}
+
 public struct GitWorkspace: Equatable, Sendable {
     public let root: URL
     public let canTrashUntracked: Bool

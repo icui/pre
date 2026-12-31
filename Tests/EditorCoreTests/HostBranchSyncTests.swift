@@ -468,6 +468,36 @@ import Testing
         #expect(try await s.git("log", "-1", "--format=%P") == "\(there) \(local)")
     }
 
+    @Test func mergeOffersDeletionAfterCommitButNotAbortOrUndo() {
+        func snapshot(_ head: String, operation: GitOperation? = nil) -> GitWorkspace {
+            GitWorkspace(root: URL(fileURLWithPath: "/repo"), status: GitStatus(branch: "main", oid: head),
+                         canTrashUntracked: false, commits: [], branches: ["main", "feature"], operation: operation)
+        }
+        var merge = BranchMerge(source: "feature", target: "main")
+        merge.phase = .needsCommit
+        let pending = snapshot("before", operation: .merge)
+        let before = snapshot("before"), after = snapshot("after")
+        #expect(merge.refreshed(from: pending, to: before) == nil)
+        let finished = merge.refreshed(from: pending, to: after)
+        #expect(finished?.phase == .finished(head: "after", alreadyUpToDate: false))
+        #expect(finished?.refreshed(from: after, to: before) == nil)
+    }
+
+    @Test func mergeReportsAStoppedCommitWithoutConflicts() async throws {
+        let s = try await Setup()
+        defer { s.end() }
+        try await s.git("switch", "--quiet", "-c", "feature")
+        try await s.commit("feature\n", "a.txt")
+        try await s.git("switch", "--quiet", "main")
+        try await s.commit("main\n", "b.txt")
+        try s.write("#!/bin/sh\necho 'merge check failed' >&2\nexit 1\n", "hooks/pre-merge-commit", at: s.home)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: s.home + "/hooks/pre-merge-commit")
+        try await s.git("config", "core.hooksPath", s.home + "/hooks")
+        let phase = await s.sync.merge("feature", s.context)
+        #expect(phase == .needsCommit)
+        #expect(s.notices.first?.contains("merge check failed") == true)
+    }
+
     @Test func aFeatureBranchsConflictIsResolvedOnItsHost() async throws {
         let s = try await Setup()
         defer { s.end() }

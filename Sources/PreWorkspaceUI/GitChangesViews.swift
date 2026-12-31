@@ -32,7 +32,12 @@ public protocol GitChangesModel: ObservableObject {
 
     func switchBranch(_ name: String)
     func newBranch()
-    func mergeBranch(_ name: String)
+    var git: GitWorkspace? { get }
+    var branchMerge: BranchMerge? { get set }
+    func performMerge(_ name: String) async throws -> BranchMerge.Phase?
+    #if os(macOS)
+    func resolveMergeWithChat(_ paths: [String])
+    #endif
     func cherryPick(_ ref: String)
     func promptCherryPick()
     func deleteBranch(_ name: String)
@@ -52,6 +57,29 @@ public protocol GitChangesModel: ObservableObject {
 }
 
 public extension GitChangesModel {
+    func mergeBranch(_ name: String) {
+        guard let git, name != git.status.branch, git.operation == nil, branchMerge?.phase != .running else { return }
+        let merge = BranchMerge(source: name, target: git.status.branch)
+        branchMerge = merge
+        gitActionError = nil
+        Task {
+            do {
+                let phase = try await performMerge(name)
+                guard branchMerge == merge else { return }
+                if let phase { branchMerge?.phase = phase } else { branchMerge = nil }
+            } catch {
+                guard branchMerge == merge else { return }
+                branchMerge = nil
+                gitActionError = "Couldn’t merge “\(name)”. \(error.localizedDescription)"
+            }
+        }
+    }
+
+    func reconcileMerge(previous: GitWorkspace?) {
+        let updated = branchMerge?.refreshed(from: previous, to: git)
+        if updated != branchMerge { branchMerge = updated }
+    }
+
     /// Amend… on the latest commit: shows the commit box with its message, also with nothing to commit.
     func amendLastCommit() {
         UserDefaults.standard.set(ChangesListKind.working.rawValue, forKey: ChangesLayoutKeys.list)
@@ -113,8 +141,15 @@ public struct GitWorkingChangesList<Model: GitChangesModel, BranchAccessory: Vie
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     branchMenu
+                    if repo.operation == nil, !otherBranches.isEmpty {
+                        mergeMenu
+                    }
                     Spacer()
                     GitRemoteButtons(model: model, repo: repo)
+                }
+                .disabled(model.branchMerge?.phase == .running)
+                if let merge = model.branchMerge, repo.operation == nil {
+                    mergeFeedback(merge)
                 }
                 branchAccessory
             }
@@ -182,16 +217,8 @@ public struct GitWorkingChangesList<Model: GitChangesModel, BranchAccessory: Vie
             }
             if !repo.branches.isEmpty { Divider() }
             Button("New Branch…") { model.newBranch() }
-            let others = repo.branches.filter { $0 != repo.status.branch }
+            let others = otherBranches
             if !others.isEmpty {
-                Menu("Merge Branch") {
-                    ForEach(others, id: \.self) { name in
-                        Button("Merge “\(name)” into “\(repo.status.branch)”") {
-                            model.mergeBranch(name)
-                        }
-                        .disabled(repo.operation != nil)
-                    }
-                }
                 Menu("Cherry-Pick Branch Tip") {
                     ForEach(others, id: \.self) { name in
                         Button(name) { model.cherryPick(name) }
@@ -223,11 +250,78 @@ public struct GitWorkingChangesList<Model: GitChangesModel, BranchAccessory: Vie
             #endif
         }
         .borderlessMenu()
-        .fixedSize()
-        .help("Switch, create, merge, cherry-pick or delete a branch")
+        .lineLimit(1)
+        .help("Switch, create, cherry-pick or delete a branch")
     }
 
-    private func operationRow(_ operation: GitOperation) -> some View {
+    private var otherBranches: [String] { repo.branches.filter { $0 != repo.status.branch } }
+
+    private var mergeMenu: some View {
+        Menu {
+            Section("Merge into “\(repo.status.branch)”") {
+                ForEach(otherBranches, id: \.self) { name in
+                    Button(name) { model.mergeBranch(name) }
+                }
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "arrow.triangle.merge")
+                Text("Merge")
+            }
+        }
+        .borderlessMenu()
+        .fixedSize()
+        .disabled(model.isCommitting || model.remoteAction != nil)
+        .help("Merge another branch into “\(repo.status.branch)”")
+    }
+
+    @ViewBuilder private func mergeFeedback(_ merge: BranchMerge) -> some View {
+        switch merge.phase {
+        case .needsCommit:
+            Text("Waiting for the merge commit…")
+        case .running:
+            HStack {
+                ProgressView().controlSize(.small)
+                Text("Merging “\(merge.source)” into “\(merge.target)”…")
+            }
+        case .finished(_, let alreadyUpToDate):
+            VStack(alignment: .leading, spacing: 6) {
+                Label(!alreadyUpToDate ? "Merged “\(merge.source)” into “\(merge.target)”."
+                      : "“\(merge.target)” already includes “\(merge.source)”.", systemImage: "checkmark.circle")
+                HStack {
+                    Button("Delete Branch…") { model.deleteBranch(merge.source) }
+                    Button("Dismiss") { model.branchMerge = nil }
+                }
+                .buttonStyle(.borderless)
+            }
+        }
+    }
+
+    @ViewBuilder private func operationRow(_ operation: GitOperation) -> some View {
+        let conflicts = repo.status.changes.filter(\.conflicted)
+        if operation == .merge, let first = conflicts.first {
+            VStack(alignment: .leading, spacing: 8) {
+                Label("Resolve conflicts in \(conflicts.count) file\(conflicts.count == 1 ? "" : "s"), then commit the merge.",
+                      systemImage: "exclamationmark.triangle")
+                HStack {
+                    Button("Resolve Conflict") {
+                        model.showChanges(.gitDiff(group: "Conflicts", path: first.path), of: first, group: "Conflicts")
+                    }
+                    .help("Open \(first.path)")
+                    #if os(macOS)
+                    Button("Resolve with Chat") { model.resolveMergeWithChat(conflicts.map(\.path)) }
+                    #endif
+                    Spacer()
+                    Button("Abort…") { model.abortOperation() }
+                }
+                .buttonStyle(.borderless)
+            }
+        } else {
+            operationControls(operation)
+        }
+    }
+
+    private func operationControls(_ operation: GitOperation) -> some View {
         HStack {
             let labelTitle = switch operation {
             case .merge: "Merging"

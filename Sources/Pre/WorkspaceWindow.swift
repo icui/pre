@@ -14,6 +14,7 @@ final class WorkspaceWindowModel: ObservableObject {
     /// Watches the main and reference folders, so explorers, entries and buffers follow disk.
     @Published var git: GitWorkspace? {
         didSet {
+            reconcileMerge(previous: oldValue)
             gitRevision += 1
             guard oldValue?.root != git?.root else {
                 // Amend was meant for the commit that was HEAD.
@@ -41,6 +42,7 @@ final class WorkspaceWindowModel: ObservableObject {
     @Published var gitProblem = ""
     /// Git's message from the last user-requested Git command that failed.
     @Published var gitActionError: String?
+    @Published var branchMerge: BranchMerge?
     /// The message typed in the Changes view, kept while the view comes and goes.
     @Published var commitMessage = ""
     @Published var isCommitting = false

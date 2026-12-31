@@ -778,13 +778,10 @@ extension IPadModel: GitChangesModel {
 
     /// Merges `name` into the current branch. Conflicts leave the merge in progress, which Changes shows, or can be
     /// resolved first in the branch's worktree on a host.
-    func mergeBranch(_ name: String) {
-        guard name != git?.status.branch, git?.operation == nil else { return }
-        gitActionError = nil
-        Task {
-            guard let hostBranches, let context = try? await hostBranchContext() else { return }
-            await hostBranches.merge(name, preferring: runHost?.id, context)
-        }
+    func performMerge(_ name: String) async throws -> BranchMerge.Phase? {
+        guard let hostBranches else { throw GitServiceError.refused("Branch merging is unavailable.") }
+        let context = try await hostBranchContext()
+        return await hostBranches.merge(name, preferring: runHost?.id, context)
     }
 
     /// Cherry-picks a commit or branch tip onto the current branch.
