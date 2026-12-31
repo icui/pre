@@ -555,12 +555,12 @@ public final class HostBranchSync: ObservableObject {
         let branch: String
         if let asked { branch = asked } else { branch = try await git.transfers.checkout(root).branch }
         /// Both tips when the person chose to run without the local commits.
-        var accepted: [CommitID?]?, runsCommitted = false, folderProblem: String?
+        var accepted: [CommitID?]?, runsCommitted = false
         var failure: (message: String, problem: String, output: String?, signsOff: Bool, skipsHooks: Bool)?
         while true {
             guard wanted() else { throw CancellationError() }
             guard let project = try HostProjectIDs.load(from: projectsURL).project(for: root, on: host.id) else {
-                try await approve(branch, host, work, root, problem: folderProblem, wanted)
+                try await approve(branch, host, work, root, wanted)
                 continue
             }
             let local = try await tip(branch, root)
@@ -575,8 +575,9 @@ public final class HostBranchSync: ObservableObject {
             do {
                 ensured = try await connection.ensureBranchWorktree(branch, at: local)
             } catch HostConnectionError.failure(.folderUnavailable(let message)) {
-                try HostProjectIDs.set(nil, for: root, on: host.id, in: projectsURL)
-                folderProblem = message
+                connection.close()
+                // Its other worktrees may still work, so the approval stays when this is declined.
+                try await approve(branch, host, work, root, instead: project, problem: message, wanted)
                 continue
             }
             let status = ensured.status
@@ -680,8 +681,9 @@ public final class HostBranchSync: ObservableObject {
     }
 
     /// Ask to send this project's commits to `host`, and where its worktrees go. Only the choice of folder goes there before that. When
-    /// another device already sent a project with the same first commit, sharing its worktrees is offered first.
-    private func approve(_ branch: String, _ host: ExecutionHostProfile, _ work: Work, _ root: URL, problem: String?, _ wanted: () -> Bool) async throws {
+    /// another device already sent a project with the same first commit, sharing its worktrees is offered first. `current` is the project
+    /// used so far, when its folder has a `problem`.
+    private func approve(_ branch: String, _ host: ExecutionHostProfile, _ work: Work, _ root: URL, instead current: Identity<Workspace>? = nil, problem: String? = nil, _ wanted: () -> Bool) async throws {
         let preview = try await git.transfers.checkout(root)
         var problem = problem, last: HostBranchReview?
         while true {
@@ -690,7 +692,7 @@ public final class HostBranchSync: ObservableObject {
             let options = HostProjectOptions(places, initialCommit: preview.initialCommit, name: root.lastPathComponent)
             let (review, _) = try await ask(.approve(preview), branch, host, work, wanted: wanted) {
                 $0.options = options
-                $0.project = options.matches.first?.id
+                $0.project = (options.matches.first { $0.id == current } ?? options.matches.first)?.id
                 $0.folder = options.folder(of: $0.project)
                 // What was entered stays, unless another device sent the project meanwhile.
                 if let last, last.options?.matches == options.matches { ($0.project, $0.folder) = (last.project, last.folder) }

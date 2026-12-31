@@ -194,6 +194,31 @@ import Testing
         #expect(management.sections.first?.entries?.map(\.id) == ["main", "topic"])
     }
 
+    @Test func decliningAnotherFolderKeepsTheProject() async throws {
+        let s = try await Setup()
+        defer { s.end() }
+        // The original comes first by folder, and this is a fork kept apart from it.
+        _ = try await other(s, "app-original") { $0.folder = "~/a/app" }
+        let main = try #require(try await s.prepare({ $0.project = nil; $0.folder = "~/b/app"; return .approve }))
+        try await s.git("init", "--quiet", s.home + "/b")
+        try await s.git("switch", "--quiet", "-c", "topic")
+
+        var problem: String?
+        let declined = try await s.prepare({
+            problem = $0.problem
+            #expect($0.project == main.worktree.workspace && $0.folder == "~/b/app" && !$0.isFolderFixed)
+            return nil
+        })
+        #expect(declined == nil && problem?.contains("inside the Git repository") == true)
+        await s.sync.manage(s.context)
+        let management = try #require(s.sync.management)
+        await s.sync.load(management)
+        #expect(management.sections.first?.folder == "~/b/app" && management.sections.first?.entries?.map(\.id) == ["main"])
+
+        let topic = try #require(try await s.prepare({ $0.folder = "~/c/app"; return .approve }))
+        #expect(topic.path == s.home + "/c/app/topic" && topic.worktree.workspace == main.worktree.workspace)
+    }
+
     @Test func nothingIsSentBeforeItsApproved() async throws {
         let s = try await Setup()
         defer { s.end() }
