@@ -36,12 +36,6 @@ struct RemoteBuildTests {
         return repo
     }
 
-    private func mtime(_ path: String) -> timespec? {
-        var info = stat()
-        guard lstat(path, &info) == 0 else { return nil }
-        return info.st_mtimespec
-    }
-
     private func waitForFinish(_ connection: HostConnection, run id: ProcessRunID) async throws -> (String, ProcessOutcome) {
         var output = ""
         var finished: ProcessOutcome?

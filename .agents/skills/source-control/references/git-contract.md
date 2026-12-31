@@ -7,7 +7,7 @@ One contract governs Git in Pre, whichever backend runs it: host Git on Mac (and
 - `scripts/git-fixtures.sh <dest> [scenario …]` builds disposable repositories. Identity, dates and configuration are fixed (`GIT_CONFIG_GLOBAL=/dev/null`, `GIT_CONFIG_NOSYSTEM=1`, one minute per commit from 2026-01-01Z), so commit IDs come out the same on every run. It replaces only directories it made itself (marked by `pre-fixture` in their Git directory) and stops if anything else is at a scenario's path. Open one in Pre Dev to try the Git UI by hand.
 - `scripts/git-contract.sh [--filter <text>] [--keep] [--record]` builds libgit2 if needed, builds `pre-git-contract` with `PRE_EMBEDDED_GIT=1` in `.build/embedded-git`, and runs every case against both backends. It takes about 45 s. Each backend gets a fresh fixture at the same path, because remote URLs and `.gitmodules` record absolute paths. It prints one row per case, then for each backend: missing required, unsupported optional, failures, deferred. Full output goes to `build/git-contract/results.json`. Exit status 1 means a fail or differs.
 - `--record` stores host results in `Tests/GitContract/host-reference.json`, with fixture paths written as `<work>`. Without it, the run reports whether host Git still matches the reference, which catches fixture nondeterminism and Git version drift. A plain `swift build` also builds a host-only `pre-git-contract`.
-- Cases live in `Sources/PreGitContract/Contract.swift` and the observer in `Observer.swift`. `Backends.swift` runs every case through the same `GitService` adapters the apps use (`HostGitService` in EditorCore, `EmbeddedGitService` in PreGit); only snapshots still go around the service. To add a case, add a scenario function to the fixture script if needed and a `ContractCase` line, then rerun with `--record`.
+- Cases live in `Sources/PreGitContract/Contract.swift` and the observer in `Observer.swift`. `Backends.swift` runs every case through the same `GitService` adapters the apps use (`HostGitService` in EditorCore, `EmbeddedGitService` in PreGit). To add a case, add a scenario function to the fixture script if needed and a `ContractCase` line, then rerun with `--record`.
 
 ## How a case is judged
 
@@ -26,7 +26,7 @@ Lines compare byte for byte, so NFC and NFD spellings differ. Operations run wit
 
 Per backend, a case is:
 
-- **pass**: it met the expectation (`succeeds`, or `fails` leaving every observed line unchanged). fsck stayed clean, no new lock file appeared, and for snapshots the index entries, HEAD and the index file's bytes are unchanged.
+- **pass**: it met the expectation (`succeeds`, or `fails` leaving every observed line unchanged). fsck stayed clean and no new lock file appeared.
 - **differs**: both passed, but the value or the resulting state isn't host Git's.
 - **missing**: the backend doesn't implement the operation yet. This counts against required cases only.
 - **unsupported**: an optional-feature case where the backend reported the limitation before writing and the repository is unchanged. This is the correct outcome for a feature a backend lacks.
@@ -46,13 +46,11 @@ Both backends must do all of this on supported repositories:
 - **Discard**: tracked files go back to their index content, and staged work survives. Untracked files go to the Trash, which Pre does itself, not Git.
 - **Ignored files**: which given paths are untracked because of `.gitignore` or `.git/info/exclude`; tracked and missing files aren't.
 - **Branch Changes**: local and remote-tracking refs as full refnames without `<remote>/HEAD`, and what `<remote>/HEAD` points to. Against a base ref: files and line counts from the merge base to HEAD with renames (`base...HEAD`), the commits in `base..HEAD`, the base's commit, and one file's patch as `git diff -M base...HEAD` prints it (`branch-diff` fixture: a rename, deletion, addition and edit after the base moved on).
-- **Commits from a host** (`take.*`): fast-forward or merge a local branch to commits received from a host, checked out here or not. Edited, untracked and ignored files in the way stop it with nothing changed, unrelated edits stay, and conflicts and diverged branches are reported. `branch-diff.compare-other` compares a branch that isn't checked out.
-- **Taken commits** (`take.*`, steps 67 and 68): import a host's branch to its tracking ref, how both tips stand, which local branches have a commit, the subjects only one side has, which files would conflict, then a fast-forward or the files in its way. Merging a commit by ID (`mergeCommit`) labels the conflict with the full ID, as Git does.
+- **Commits from a host** (`take.*`): import a host's branch to its tracking ref, how both tips stand, which local branches have a commit, the subjects only one side has and which files would conflict. Then fast-forward or merge the local branch, checked out here or not. Edited, untracked and ignored files in the way stop it with nothing changed, unrelated edits stay, and conflicts and diverged branches are reported. Merging a commit by ID (`mergeCommit`) labels the conflict with the full ID, as Git does. `branch-diff.compare-other` compares a branch that isn't checked out.
 - **Branches**: list local branches with upstream and current. Create at HEAD and switch, keeping local changes. Switch refuses when local changes would be overwritten and leaves everything as it was. A branch name wins over a same-named tag. Create at a commit and switch, which refuses and creates nothing when local changes would be overwritten. Creating and switching refuse during a merge, rebase or cherry-pick, even a resolved one at the same tip (`*.branch-refused`).
 - **Merge and cherry-pick**: fast-forward, up to date, or a merge commit titled `Merge branch 'x' into y` (no `into` on `main` and `master`). Unrelated unstaged edits stay. Conflicts leave the operation in progress, to conclude with Commit, Continue or Abort. Embedded Git cleans up after a cherry-pick that changes nothing, where host Git leaves it in progress. Continuing a cherry-pick on embedded Git drops only the conflict list from `MERGE_MSG` and keeps the message's own `#` lines; host Git strips them all, and refuses when nothing is left. `rebase-conflict.cherry-pick-continue-hash` compares them with another `core.commentChar`.
 - **Revert to a commit**: index and tracked files as in that commit; HEAD and untracked files stay.
 - **Conflicts**: list unmerged paths with stage mode and object per side. Resolve by writing and staging, then commit the merge. Abort a merge or rebase. Continue a rebase.
-- **Snapshots** (steps 31 and 37): build the tracked worktree tree and the staged tree without writing the live index. Keep the worktree tree as a commit on HEAD, or as a root commit on an unborn branch, under `refs/pre/snapshots/<commit>`. HEAD, branches and remotes stay unchanged.
 - **Locks**: a foreign `index.lock` or ref lock makes a write fail at once without waiting, and the lock is left alone.
 - **Remotes**: `fetch --all --prune` (including a pruned branch), pull that fast-forwards, merges (Git's `Merge branch 'main' of <url>` message, URL without `.git`), stops on a conflict with Git's marker labels and merge message, or refuses over local edits it would overwrite; push to the upstream, publishing a new branch with its upstream, a non-fast-forward rejection, and `--force-with-lease` that succeeds or refuses a stale lease. Cases run against the bare `<scenario>-origin.git` beside the `remote` and `remote-dirty` fixtures; the harness acts as another collaborator (`originCommit`, `originGit`) and reports the origin's refs (`originRefs`). Authentication, server identity, offline pushes and lost replies need a network server, so `scripts/verify-ipad-git-remotes.sh` checks them in the iPad simulator.
 
@@ -72,21 +70,19 @@ Embedded Git goes by the attribute alone because a clone of an LFS repository on
 
 Host Git also lacks a feature when the filter program is missing. With `filter.lfs.required` and no `git-lfs`, even `git status` fails (`git-lfs filter-process: command not found`). `HostGitService` reports this as a limitation and refuses every write before running Git, as embedded does; Pre on Mac shows the message in Changes.
 
-## Results (2026-12-26)
+## Results (2026-12-30)
 
-The `take.*` cases and `branch-diff.compare-other` were added afterwards. The full contract hasn't been rerun, so the counts below don't include them.
-
-Git 2.54.0 (Apple Git-157), libgit2 1.9.8 macOS slice, 137 cases, run through the `GitService` adapters (step 13 replaced the three deferred transport cases with eleven remote cases; step 7 added `partial.commit-tracked`, `renames.commit-all`, `partial.discard-hunk`, `merge-conflict.take-sides`, two merge-message reads, three line-count reads, three history pages, six display-patch reads, four branch comparisons and five change-set summaries).
+Git 2.54.0 (Apple Git-157), libgit2 1.9.8 macOS slice, 145 cases, run through the `GitService` adapters (step 13 replaced the three deferred transport cases with eleven remote cases; step 7 added `partial.commit-tracked`, `renames.commit-all`, `partial.discard-hunk`, `merge-conflict.take-sides`, two merge-message reads, three line-count reads, three history pages, six display-patch reads, four branch comparisons and five change-set summaries).
 
 | | pass | missing required | unsupported optional | deferred | fail or differs |
 |---|---|---|---|---|---|
-| Host | 135 | 0 | 2 | 0 | 0 |
-| Embedded | 129 | 0 | 8 | 0 | 0 |
+| Host | 143 | 0 | 2 | 0 | 0 |
+| Embedded | 137 | 0 | 8 | 0 | 0 |
 
 - **Host, unsupported optional:** `lfs.status` and `lfs.stage-commit`, because git-lfs isn't installed here.
 - **Embedded, missing required:** none (step 12 completed `merge-conflict.abort`, `rebase-conflict.continue`, `rebase-conflict.abort`, and `merge-conflict.take-sides`, including host Git's `rebase-merge` state with `interactive` marker).
 - **Embedded, unsupported optional:** hooks commit, LFS commit (configured and clone-style), submodule commit, and reftable and SHA-256 status and commit, all reported before writing.
-- **Embedded matches host byte for byte** on these: every status (including all unusual paths and conflict kinds), history, diff, change-set summary (including `--unified=1` hunk-header context), branch and conflict read, all staging and hunk cases, commits (equal commit IDs, so message cleanup and merge parents agree), discard, branch create and switch, the refused switch, the locked index, merge resolution, and the snapshot commit IDs and staged trees. Embedded also passes `unborn.snapshot`.
+- **Embedded matches host byte for byte** on these: every status (including all unusual paths and conflict kinds), history, diff, change-set summary (including `--unified=1` hunk-header context), branch and conflict read, all staging and hunk cases, commits (equal commit IDs, so message cleanup and merge parents agree), discard, branch create and switch, the refused switch, the locked index, merge resolution, and taking commits from a host.
 - Embedded reads status in the LFS fixture without the filter. That fixture holds pointer files, so it's correct there. With smudged content, embedded status would show modified files, so the UI must show the filters limitation in Changes too.
 
 Findings while building it, now handled in PreGit:
@@ -95,4 +91,3 @@ Findings while building it, now handled in PreGit:
 - `git_apply` has no reverse option. `applyToIndex(reverse:)` reverses the patch text: it swaps hunk ranges, `+`/`-` lines and file modes, and swaps the `---`/`+++` names while keeping the `a/` and `b/` sides, inside the quotes of C-quoted names (`"a/tab\there.txt"`). Swapping whole lines, or dropping two bytes from a quoted name, fails with "mismatched old path names" (`paths.unstage-hunk-quoted`).
 - Paths passed to libgit2's reset and checkout are pathspecs (globs). `unstage` writes exact HEAD entries and `discard`/`patchText` set `GIT_DIFF_DISABLE_PATHSPEC_MATCH`/`GIT_CHECKOUT_DISABLE_PATHSPEC_MATCH`, so `glob*[x]?.txt` means only itself.
 - Git ends a `---`/`+++` name that contains a space with a tab; libgit2 doesn't, so `displayPatch` adds it (`tabAfterSpacedNames`).
-- `snapshot` builds both trees in the repository's in-memory index (`git_index_update_all`, `git_index_write_tree`), then rereads it from disk. The index file's bytes stay identical, which the harness checks.

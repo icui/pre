@@ -42,10 +42,6 @@ struct LiveRecovery {
         return output.stdoutText
     }
 
-    private func tree(_ workspace: Identity<Workspace>) -> Worktree {
-        Worktree(workspace: workspace, host: .init())
-    }
-
     /// Close real SSH after the owner prepared the copy, before delivering its reply.
     private final class LosingTransport: ServerTransport {
         let ssh: OpenSSHTransport

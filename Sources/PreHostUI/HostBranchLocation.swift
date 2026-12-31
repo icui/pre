@@ -124,19 +124,20 @@ public struct HostBranchLocationMenu: View {
             }
             if hosts.localTarget == nil, host == nil { Text("Tasks, terminals and chats need a host. Your files stay on this iPad.") }
         }
-        if let host {
-            if let branch {
-                Section("“\(branch)” on \(host.name)") {
-                    if let status = sync.status(of: branch, root: context.root, host: host.id) {
-                        Button(status.changedFiles.map { $0 > 0 ? "Show Changes (\($0))" : "Show Changes" } ?? "Show Changes", systemImage: "plusminus", action: showChanges)
-                        HostBranchActions(sync: sync, context: context, host: host, status: status)
-                    } else { Text("Its worktree is made at the first run.") }
-                }
+        if let host, let branch {
+            Section("“\(branch)” on \(host.name)") {
+                if let status = sync.status(of: branch, root: context.root, host: host.id) {
+                    Button(status.changedFiles.map { $0 > 0 ? "Show Changes (\($0))" : "Show Changes" } ?? "Show Changes", systemImage: "plusminus", action: showChanges)
+                    HostBranchActions(sync: sync, context: context, host: host, status: status)
+                } else { Text("Its worktree is made at the first run.") }
             }
+        }
+        // It lists every host's worktrees, so it doesn't need one chosen.
+        if host != nil || (try? sync.approvedHosts(root: context.root))?.isEmpty == false {
             Section {
                 Button { Task { await sync.manage(context) } } label: {
                     Text("Manage Host Worktrees…")
-                    if let summary = sync.worktreeSummary(root: context.root, host: host.id) { Text(summary) }
+                    if let host, let summary = sync.worktreeSummary(root: context.root, host: host.id) { Text(summary) }
                     Image(systemName: "square.stack.3d.up")
                 }
             }
