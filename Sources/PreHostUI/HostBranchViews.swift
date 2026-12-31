@@ -147,6 +147,7 @@ struct HostBranchReviewSheet: View {
         case .task(let name): "“\(name)”"
         case .chat: "The message"
         case .terminal: "The terminal"
+        case .merge: "The merge"
         }
     }
 

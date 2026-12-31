@@ -776,12 +776,11 @@ extension IPadModel: GitChangesModel {
         Task { await runGitWrite({ try await $0.createBranch(name, at: start) }, reloadFiles: start != nil) }
     }
 
-    /// Merges `name` into the current branch. Conflicts leave the merge in progress, which Changes shows, or can be
-    /// resolved first in the branch's worktree on a host.
+    /// Merges `name` into the current branch, on this project's host or here without one. Changes shows any conflicts.
     func performMerge(_ name: String) async throws -> BranchMerge.Phase? {
         guard let hostBranches else { throw GitServiceError.refused("Branch merging is unavailable.") }
-        let context = try await hostBranchContext()
-        return await hostBranches.merge(name, preferring: runHost?.id, context)
+        let host = try gitHost(), context = try await hostBranchContext()
+        return await hostBranches.merge(name, on: host, context)
     }
 
     /// Cherry-picks a commit or branch tip onto the current branch.
@@ -803,7 +802,20 @@ extension IPadModel: GitChangesModel {
         gitConfirmation = .revertTo(hash: hash, subject: subject)
     }
 
+    /// Asks, then deletes a branch here and on this project's host.
     func deleteBranch(_ name: String) {
+        guard let git, name != git.status.branch else { return }
+        gitActionError = nil
+        do {
+            if let host = try gitHost() {
+                guard let hostBranches, let context = hostBranchContext(git.root) else { throw GitServiceError.refused("Embedded Git isn’t available in this build.") }
+                Task { await hostBranches.deleteBranch(name, on: host, context) }
+                return
+            }
+        } catch {
+            gitActionError = error.localizedDescription
+            return
+        }
         gitConfirmation = .deleteBranch(name: name, force: false)
     }
 

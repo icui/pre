@@ -177,12 +177,15 @@ public final class HostBranchSync: ObservableObject {
         case task(String)
         case chat(String)
         case terminal
+        /// Of this branch into the one checked out here.
+        case merge(String)
 
         var verb: String {
             switch self {
             case .task: "Run"
             case .chat: "Send"
             case .terminal: "Open"
+            case .merge: "Merge"
             }
         }
     }
@@ -683,7 +686,7 @@ public final class HostBranchSync: ObservableObject {
     /// Ask to send this project's commits to `host`, and where its worktrees go. Only the choice of folder goes there before that. When
     /// another device already sent a project with the same first commit, sharing its worktrees is offered first. `current` is the project
     /// used so far, when its folder has a `problem`.
-    private func approve(_ branch: String, _ host: ExecutionHostProfile, _ work: Work, _ root: URL, instead current: Identity<Workspace>? = nil, problem: String? = nil, _ wanted: () -> Bool) async throws {
+    func approve(_ branch: String, _ host: ExecutionHostProfile, _ work: Work, _ root: URL, instead current: Identity<Workspace>? = nil, problem: String? = nil, _ wanted: () -> Bool) async throws {
         let preview = try await git.transfers.checkout(root)
         var problem = problem, last: HostBranchReview?
         while true {

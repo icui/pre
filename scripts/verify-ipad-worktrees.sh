@@ -50,27 +50,26 @@ tell "changes_pane topic"; until_ "Show in Changes lists its branch while main i
 sleep 1; shot worktrees-chat-changes
 on "git -C '$TREES/topic' checkout -q -- Notes/todo.txt"; tell "refresh"; until_ "it's clean again" "w['topic']['changed'] == 0"
 
-# 5. The feature conflicts with main, and is resolved on its host.
+# 5. The feature conflicts with main, which is merged and resolved in main's worktree on the host.
 printf 'main\n' > "$SAMPLE/README.md"; SGIT commit -qam on-main; MAIN="$(SGIT rev-parse HEAD)"
 tell "refresh_files"; sleep 1; tell "merge_branch topic"
-until_ "the conflict offers the host" "'README.md' in (s.get('question') or '')"
+until_ "the conflict offers a chat" "'README.md' in (s.get('question') or '')"
 tell "answer yes"
-until_ "a chat on topic has the prompt" "any('topic' in (c.get('place') or '') and 'README.md' in (c.get('draft') or '') for c in s['chats']) and w['topic'].get('conflicts') == ['README.md']"
-here "main is untouched" "[ \"\$(SGIT rev-parse main)\" = $MAIN ] && [ -z \"\$(SGIT status --porcelain)\" ]"
+until_ "a chat on main has the prompt" "any('main' in (c.get('place') or '') and 'README.md' in (c.get('draft') or '') for c in s['chats']) and w['main'].get('conflicts') == ['README.md']"
+here "this device is untouched" "[ \"\$(SGIT rev-parse main)\" = $MAIN ] && [ -z \"\$(SGIT status --porcelain)\" ]"
 sleep 1; shot worktrees-conflict
-on "printf 'both\n' > '$TREES/topic/README.md'"
-tell "refresh"; sleep 2; tell "commit topic Merge main"
-until_ "committed there and brought here" "w['topic'].get('operation') is None and w['topic']['changed'] == 0"
-tell "merge_branch topic"
-for _ in $(seq 40); do SGIT merge-base --is-ancestor topic main && break; sleep 0.5; done
-here "then it merges without a question" "SGIT merge-base --is-ancestor topic main && grep -qx both '$SAMPLE/README.md'"
+on "printf 'both\n' > '$TREES/main/README.md'"
+tell "refresh"; sleep 2; tell "commit main Merge topic"
+until_ "committed there and brought here" "w['main'].get('operation') is None and w['main']['changed'] == 0 and w['main']['relation'] == 'equal'"
+here "the merge is here" "SGIT merge-base --is-ancestor topic main && grep -qx both '$SAMPLE/README.md'"
 
-# 6. Deleting a branch here offers its worktree there.
+# 6. Uncommitted work is named before a merge or deletion.
 on "mkdir -p '$TREES/topic/cache' && echo unsaved > '$TREES/topic/new.txt'"
+tell "merge_branch topic"
+until_ "merging names the uncommitted file" "'Uncommitted' in (s.get('question') or '')"
+tell "answer no"; sleep 1
 tell "delete_branch topic"
-until_ "deleting it offers the host's" "'topic' in (s.get('question') or '')"
-tell "answer yes"
-until_ "uncommitted work there asks again" "'uncommitted' in (s.get('question') or '')"
+until_ "so does deleting" "'uncommitted' in (s.get('question') or '')"
 tell "answer no"; sleep 2
 check "declining keeps it" "test -f '$TREES/topic/new.txt'"
 on "rm '$TREES/topic/new.txt'"

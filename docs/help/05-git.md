@@ -90,7 +90,9 @@ In **Working Changes**, open **Merge** beside the current branch and choose the 
 
 If Git stops for conflicts, **Resolve Conflict** opens the first unresolved file. On Mac, **Resolve with Chat** opens a local chat with the file list and a draft you can review and send. Review the resolutions and choose **Commit Merge** to finish. You can then delete the source branch.
 
-If a merge would replace an ignored or untracked file on this device, such as `.env`, Pre names it and changes nothing. Move the file away, then merge again. If the branch also has a worktree on a host, you can [resolve conflicts there](#merge-a-branch-that-conflicts) with a chat.
+If a merge would replace an ignored or untracked file on this device, such as `.env`, Pre names it and changes nothing. Move the file away, then merge again.
+
+When a host is chosen under **Run On**, merging and deleting branches [happen on that host](#merge-and-delete-branches-on-a-host) instead.
 
 If a push or commit reports an error after Git already finished it (for example, the connection drops just as the remote accepts the push), Pre checks the repository and the remote before showing the error. When the commit was made or the remote already has your branch, Pre treats it as done, so you don't push or commit twice.
 
@@ -231,15 +233,17 @@ When **Merge Local into Host** finds conflicts, the merge stays in progress on t
 
 Files with conflicts can also be resolved in a terminal there. When the section says no conflicts are left, choose **Commit** to finish the merge.
 
-### Merge a branch that conflicts
+### Merge and delete branches on a host
 
-When you merge another branch into yours, such as `feature` into `main`, and they conflict, Pre can resolve it on a host that has a worktree for `feature`:
+With a host chosen under **Run On**, **Merge** merges in your branch's worktree there, and the result then comes here. If the host can't be reached, nothing is merged or deleted.
 
-1. Choose **Merge** as usual, then **Resolve with Chat**. Pre merges `main` into `feature` on the host and opens a chat there. Your files here don't change.
-2. Send the prompt. When the reply ends, choose **Show in Changes** below it, check the result and commit it in the `feature` section.
-3. Merge `feature` into `main` again. The conflicts are gone.
+- **Uncommitted files in the branch you merge.** Only commits merge, so Pre asks first. **Show in Changes** lists the files to commit; then merge again. **Merge Without Them** merges the commits there are.
+- **Uncommitted files in your own branch on the host.** Commit them first.
+- **Conflicts.** The merge stays in progress on the host. Choose **Resolve with Chat**, **Cancel Merge** or **Later**, as [above](#resolve-conflicts-with-a-chat). Your files here don't change until you commit the merge.
 
-Commit any changes in that worktree first. **Merge Here Anyway** leaves the conflicts for you to resolve on this device. This check needs Git 2.38 or later on a Mac.
+**Delete Branch…** deletes the branch here and its worktree on the host. Pre asks once and lists the commits and uncommitted files that can be lost. If something is still running there, stop it first.
+
+With **This Mac** chosen, or no host on iPad, merging uses only this device. Deleting a branch then asks separately about its worktrees on hosts.
 
 ### Files on a host
 

@@ -144,7 +144,6 @@ func takeCommits(_ steps: [HostStep], _ backend: any GitContractBackend, _ repo:
         values.append("first commit \(try await transfers.checkout(repo).initialCommit)")
         values.append("holders \(try await transfers.holders(tip, repo))")
         values.append("only here \(try await transfers.subjects(local, tip, repo)), only there \(try await transfers.subjects(tip, local, repo))")
-        values.append("conflicts \(try await transfers.conflicts(local, tip, repo))")
         do { values.append("in the way \(try await transfers.fastForward(branch, tip, repo))") } catch { values.append("refused \(error.localizedDescription)") }
         values += await refs()
         values.append("status " + (await line(["status", "--porcelain", "--ignored"], in: repo)).replacingOccurrences(of: "\n", with: ", "))

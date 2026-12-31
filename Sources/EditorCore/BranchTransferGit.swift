@@ -37,8 +37,6 @@ public struct BranchTransferGit: Sendable {
     public let holders: @Sendable (_ commit: CommitID, _ root: URL) async throws -> [String]
     /// Subjects of the commits in `commit` that `other` lacks, newest first. Both have to be here.
     public let subjects: @Sendable (_ commit: CommitID, _ other: CommitID, _ root: URL) async throws -> [String]
-    /// The files that would conflict if one commit was merged into another. Nothing changes.
-    public let conflicts: @Sendable (_ ours: CommitID, _ theirs: CommitID, _ root: URL) async throws -> [String]
     /// Whether commits made here are signed.
     public let signs: @Sendable (_ root: URL) async -> Bool
     /// Drop the host's tracking ref, once its branch is gone there.
@@ -53,7 +51,6 @@ public struct BranchTransferGit: Sendable {
                 fastForward: @escaping @Sendable (String, CommitID, URL) async throws -> [String],
                 holders: @escaping @Sendable (CommitID, URL) async throws -> [String],
                 subjects: @escaping @Sendable (CommitID, CommitID, URL) async throws -> [String],
-                conflicts: @escaping @Sendable (CommitID, CommitID, URL) async throws -> [String],
                 signs: @escaping @Sendable (URL) async -> Bool,
                 forget: @escaping @Sendable (UUID, String, URL) async -> Void) {
         self.checkout = checkout
@@ -65,7 +62,6 @@ public struct BranchTransferGit: Sendable {
         self.fastForward = fastForward
         self.holders = holders
         self.subjects = subjects
-        self.conflicts = conflicts
         self.signs = signs
         self.forget = forget
     }
@@ -165,14 +161,6 @@ public struct BranchTransferGit: Sendable {
             subjects: { commit, other, root in
                 try await git.text(["log", "--no-show-signature", "--format=%s", commit.value, "^" + other.value, "--"], in: root.path)
                     .split(separator: "\n", omittingEmptySubsequences: false).map(String.init).filter { !$0.isEmpty }
-            },
-            conflicts: { ours, theirs, root in
-                let args = ["merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", ours.value, theirs.value]
-                let output = await GitSnapshot.gitOutput(args, in: root, base: await environment())
-                if output.outcome.isSuccess { return [] }
-                guard output.outcome == .exited(1) else { throw GitSnapshot.failure(args, output) }
-                // The tree comes first.
-                return output.stdout.split(separator: 0).dropFirst().map { String(decoding: $0, as: UTF8.self) }
             },
             signs: { (try? await git.text(["config", "--type=bool", "--get", "commit.gpgsign"], in: $0.path)) == "true" },
             forget: { host, branch, root in _ = try? await git.data(["update-ref", "-d", trackingRef(host, branch)], in: root.path) })

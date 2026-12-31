@@ -493,42 +493,96 @@ import Testing
         try s.write("#!/bin/sh\necho 'merge check failed' >&2\nexit 1\n", "hooks/pre-merge-commit", at: s.home)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: s.home + "/hooks/pre-merge-commit")
         try await s.git("config", "core.hooksPath", s.home + "/hooks")
-        let phase = await s.sync.merge("feature", s.context)
+        let phase = await s.sync.merge("feature", on: nil, s.context)
         #expect(phase == .needsCommit)
         #expect(s.notices.first?.contains("merge check failed") == true)
     }
 
-    @Test func aFeatureBranchsConflictIsResolvedOnItsHost() async throws {
+    @Test func aMergeHappensOnTheChosenHost() async throws {
         let s = try await Setup()
         defer { s.end() }
-        try await s.git("switch", "--quiet", "-c", "feature/one")
-        let path = try await s.start()
-        // The host has the feature's latest commit, which comes here first.
-        try await s.commit("feature\n", "a.txt", at: path)
+        let main = try await s.start()
+        try await s.git("switch", "--quiet", "-c", "feature")
+        let feature = try #require(try await s.prepare()).path
+        try s.write("feature\n", "new.txt", at: feature)
         try await s.git("switch", "--quiet", "main")
-        try await s.commit("main\n", "a.txt")
-        await s.sync.merge("feature/one", s.context)
-        #expect(s.questions.isEmpty && s.notices.isEmpty)
+        let before = try await s.head()
 
-        try await s.git("fetch", "--quiet", path, "feature/one:feature/one")
-        let main = try await s.head()
+        // Only uncommitted files there: nothing merges, and they're shown to commit.
         s.replies = [.accepted]
-        await s.sync.merge("feature/one", s.context)
-        #expect(s.questions.count == 1 && s.questions[0].contains("a.txt") && s.notices.isEmpty)
-        #expect(s.chats.map(\.place) == [HostBranchPlace(host: s.host.id, branch: "feature/one")] && s.chats[0].prompt.contains("merging main into feature/one"))
-        #expect(try await s.head() == main)
-        #expect(try await s.git("status", "--porcelain") == "")
-        #expect(s.status("feature/one")?.conflicts == ["a.txt"])
+        #expect(await s.sync.merge("feature", on: s.host, s.context) == nil)
+        #expect(s.questions.count == 1 && s.questions[0].contains("1 file there isn’t committed") && s.notices.isEmpty)
+        #expect(s.sync.shown == HostBranchPlace(host: s.host.id, branch: "feature"))
+        await s.changes.refresh("feature", sync: s.sync, root: s.repo, host: s.host)
+        await s.changes.commit("feature", message: "Feature", sync: s.sync, context: s.context, host: s.host)
+        #expect(try await s.head() == before)
 
-        // Resolved and committed there from its own branch, it merges here without a question.
-        try s.write("both\n", "a.txt", at: path)
-        try await s.git("switch", "--quiet", "feature/one")
-        await s.changes.refresh("feature/one", sync: s.sync, root: s.repo, host: s.host)
-        await s.changes.commit("feature/one", message: "Merge main", sync: s.sync, context: s.context, host: s.host)
+        // Both sides end at the same commit, also with one the host's feature got elsewhere.
+        try await s.commit("later\n", "b.txt", at: feature)
+        try await s.commit("main\n", "main.txt")
+        let phase = await s.sync.merge("feature", on: s.host, s.context)
+        let merged = try await s.head()
+        #expect(phase == .finished(head: merged, alreadyUpToDate: false) && s.questions.count == 1 && s.notices.isEmpty)
+        #expect(try await s.head(at: main) == merged)
+        #expect(s.read("new.txt") == "feature\n" && s.read("b.txt") == "later\n" && s.read("main.txt", at: main) == "main\n")
+        #expect(await s.sync.merge("feature", on: s.host, s.context) == .finished(head: merged, alreadyUpToDate: true))
+
+        // Uncommitted files on the target there wait for a commit.
+        try s.write("edit\n", "a.txt", at: main)
+        #expect(await s.sync.merge("feature", on: s.host, s.context) == nil)
+        #expect(s.notices.count == 1 && s.notices[0].contains("“main” has uncommitted changes on Scratch"))
+        try await s.git("checkout", "--quiet", "--", "a.txt", at: main)
+
+        // A conflict stays there, and this device keeps its commit.
+        try await s.commit("feature\n", "a.txt", at: feature)
+        try await s.commit("main\n", "a.txt")
+        let local = try await s.head()
+        s.replies = [.accepted]
+        #expect(await s.sync.merge("feature", on: s.host, s.context) == nil)
+        #expect(s.chats.map(\.place) == [HostBranchPlace(host: s.host.id, branch: "main")] && s.chats[0].prompt.contains("merging feature into main"))
+        #expect(try await s.head() == local)
+        #expect(s.status()?.conflicts == ["a.txt"])
+        #expect(try await s.git("status", "--porcelain") == "")
+    }
+
+    @Test func anUnreachableHostNeverMergesOrDeletesHere() async throws {
+        let s = try await Setup()
+        defer { s.end() }
+        _ = try await s.start()
+        try await s.git("switch", "--quiet", "-c", "feature")
+        try await s.commit("feature\n", "a.txt")
         try await s.git("switch", "--quiet", "main")
-        await s.sync.merge("feature/one", s.context)
-        #expect(s.questions.count == 1 && s.notices.isEmpty && s.read("a.txt") == "both\n")
-        #expect(try await s.git("branch", "--merged", "main").contains("feature/one"))
+        let before = try await s.head()
+        s.owner.shutdown()
+        #expect(await s.sync.merge("feature", on: s.host, s.context) == nil)
+        await s.sync.deleteBranch("feature", on: s.host, s.context)
+        #expect(s.notices.count == 2 && s.questions.isEmpty)
+        #expect(try await s.head() == before)
+        #expect(try await s.git("branch", "--list", "feature").contains("feature"))
+    }
+
+    @Test func aBranchIsDeletedHereAndOnTheHostTogether() async throws {
+        let s = try await Setup()
+        defer { s.end() }
+        _ = try await s.start()
+        try await s.git("switch", "--quiet", "-c", "feature")
+        try await s.commit("own\n", "own.txt")
+        let path = try #require(try await s.prepare()).path
+        try await s.commit("there\n", "there.txt", at: path)
+        try s.write("edit\n", "a.txt", at: path)
+        try await s.git("switch", "--quiet", "main")
+
+        await s.sync.deleteBranch("feature", on: s.host, s.context)
+        let asked = try #require(s.questions.last)
+        #expect(["Edit own.txt", "Edit there.txt", "1 uncommitted file on Scratch"].allSatisfy { asked.contains($0) })
+        #expect(s.read("a.txt", at: path) == "edit\n")
+        #expect(try await s.git("branch", "--list", "feature").contains("feature"))
+
+        s.replies = [.accepted]
+        await s.sync.deleteBranch("feature", on: s.host, s.context)
+        #expect(s.questions.count == 2 && s.notices.isEmpty && s.status("feature") == nil)
+        #expect(!FileManager.default.fileExists(atPath: path))
+        #expect(try await s.git("branch", "--list", "feature") == "")
     }
 
     @Test func managingWorktreesKeepsWorkSafe() async throws {
@@ -650,7 +704,7 @@ import Testing
         try await s.commit("main\n", "a.txt")
         let main = try await s.head()
         s.replies = [.accepted]
-        await s.sync.merge("feature", s.context)
+        await s.sync.merge("feature", on: s.host, s.context)
         #expect(s.notices.count == 1 && s.notices.first?.contains("Keep Commit") == true && s.chats.isEmpty)
         #expect(try await s.head("feature") == local)
         #expect(try await s.head() == main)
@@ -727,7 +781,7 @@ import Testing
         try await s.git("switch", "--quiet", "main")
         _ = try? await s.git("cherry-pick", "side")
         await s.sync.resolve(.mergeHostIntoLocal, "main", s.context, on: s.host)
-        await s.sync.merge("side", s.context)
+        await s.sync.merge("side", on: nil, s.context)
         #expect(s.notices.count == 3 && s.notices.dropFirst().allSatisfy { $0.contains("A cherry-pick is in progress on this device") })
         #expect(try await s.head() == head)
         try await s.git("cherry-pick", "--abort")

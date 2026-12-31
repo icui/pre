@@ -111,11 +111,6 @@ extension HostBranchSync {
         }
         guard !result.conflicts.isEmpty else { return }
         activity[host.id] = nil
-        // For the merge of another branch the person already chose this.
-        guard source == branch else {
-            openResolvingChat(branch, result.conflicts, merging: source, on: host)
-            throw CancellationError()
-        }
         switch await ask("“\(branch)” Has Conflicts on \(host.name)",
                          "\(Self.names(result.conflicts))\n\nThe merge is in progress there. Resolve with Chat opens a new chat in that worktree, with a prompt for you to review and send.",
                          button: "Resolve with Chat", alternative: "Cancel Merge", isAlternativeDestructive: true, cancel: "Later") {
@@ -159,88 +154,92 @@ extension HostBranchSync {
 
     // MARK: Merging another branch here
 
-    /// Merge `source` into the branch checked out here. When that would conflict and a host has a worktree for `source`, it can be
-    /// resolved there with a chat first. Once that's committed and here, merging again has no conflicts left.
-    /// `preferred` is the host to look on first.
+    /// Merge `source` into the branch checked out here. With a host chosen for this workspace, that happens in the branch's worktree there
+    /// and the result comes here. Without one, only this device is involved.
     @discardableResult
-    public func merge(_ source: String, preferring preferred: UUID? = nil, _ context: HostBranchContext) async -> BranchMerge.Phase? {
+    public func merge(_ source: String, on host: ExecutionHostProfile?, _ context: HostBranchContext) async -> BranchMerge.Phase? {
         lastAnswer = .now
-        defer { for host in hosts.list.hosts { activity[host.id] = nil } }
-        do { return try await inTurn { [self] in try await mergeNow(source, preferred, context) } } catch {
+        defer { if let host { activity[host.id] = nil } }
+        do {
+            return try await inTurn { [self] in
+                try await requireNoOperation(context)
+                return if let host { try await mergeThere(source, host, context) } else { try await mergeHere(source, context) }
+            }
+        } catch {
             if !Self.isDeclined(error) { await tell("Couldn’t Merge “\(source)”", error.localizedDescription) }
             return nil
         }
     }
 
-    private func mergeNow(_ source: String, _ preferred: UUID?, _ context: HostBranchContext) async throws -> BranchMerge.Phase {
-        let root = context.root
-        func mergeHere() async throws -> BranchMerge.Phase {
-            try await requireNoOperation(context)
-            let before = try await context.service.status()
-            do { try await context.changeCheckout { try await $0.merge(source) } } catch {
-                guard (try? await context.service.operation()) == .merge else { throw error }
-                // A hook can stop the commit even with no conflicts. Keep its explanation.
-                if (try? await context.service.status().changes.contains(where: \.conflicted)) != true {
-                    await tell("Couldn’t Finish Merging “\(source)”", error.localizedDescription)
-                }
-                return .needsCommit
+    private func mergeHere(_ source: String, _ context: HostBranchContext) async throws -> BranchMerge.Phase {
+        let before = try await context.service.status()
+        do { try await context.changeCheckout { try await $0.merge(source) } } catch {
+            guard (try? await context.service.operation()) == .merge else { throw error }
+            // A hook can stop the commit even with no conflicts. Keep its explanation.
+            if (try? await context.service.status().changes.contains(where: \.conflicted)) != true {
+                await tell("Couldn’t Finish Merging “\(source)”", error.localizedDescription)
             }
-            let head = try await context.service.status().oid
-            return .finished(head: head, alreadyUpToDate: head == before.oid)
+            return .needsCommit
         }
-        try await requireNoOperation(context)
-        // Starts over when the host had more of `source` than this device.
-        while true {
-            guard let target = try await context.branch() else { return try await mergeHere() }
-            let ours = try await tip(target, root), theirs = try await tip(source, root)
-            // Git before 2.38 can't say. Merging then shows them here, as it would without a host.
-            let conflicts = (try? await git.transfers.conflicts(ours, theirs, root)) ?? []
-            guard !conflicts.isEmpty, let (host, status) = await holder(of: source, preferred, root) else { return try await mergeHere() }
-            switch await ask("“\(source)” Conflicts with \(target)",
-                             "\(Self.names(conflicts))\n\nNothing was changed. Resolve with Chat merges \(target) into “\(source)” on \(host.name) and opens a new chat there, with a prompt for you to review and send. Commit the result, then merge again.",
-                             button: "Resolve with Chat", alternative: "Merge Here Anyway") {
-            case .declined: throw CancellationError()
-            case .alternative: return try await mergeHere()
-            case .accepted: break
+        let head = try await context.service.status().oid
+        return .finished(head: head, alreadyUpToDate: head == before.oid)
+    }
+
+    private func mergeThere(_ source: String, _ host: ExecutionHostProfile, _ context: HostBranchContext) async throws -> BranchMerge.Phase {
+        let root = context.root
+        guard let target = try await context.branch() else { throw refused("Check out a branch first, then merge.") }
+        if try !approvedHosts(root: root).contains(where: { $0.id == host.id }) { try await approve(target, host, .merge(source), root) { true } }
+        let there = try await connected(root, host, "Checking “\(source)”…") { connection in
+            let ours = try await tip(target, root)
+            try await send(ours, root, over: connection)
+            let ensured = try await connection.ensureBranchWorktree(target, at: ours)
+            let there = try await list(root, host, over: connection).first { $0.branch == source }
+            try requireSettled(ensured.status, host)
+            guard ensured.status.isClean else { throw refused("“\(target)” has uncommitted changes on \(host.name). Commit them in Changes first, then merge again.") }
+            if ensured.relation == .localAhead { throw refused("Your latest commits on “\(target)” can’t go to \(host.name) now. " + (ensured.hold.map { Self.explanation($0) } ?? "")) }
+            try await match(target, context, host, over: connection)
+            if let there {
+                try requireSettled(there, host)
+                try await match(source, context, host, over: connection)
             }
-            if status.operation == "merge" {
-                openResolvingChat(source, status.conflicts ?? [], on: host)
+            return there
+        }
+        let ours = try await tip(target, root), theirs = try await tip(source, root)
+        let relation = try await git.transfers.relation(theirs, ours, root), isMerged = relation == .equal || relation == .remoteAhead
+        // A merge takes commits only, so these would be left behind without a word.
+        if let there, !there.isClean {
+            let files = (there.changedFiles ?? 0) + there.stagedOnly
+            activity[host.id] = nil
+            switch await ask("“\(source)” Has Uncommitted Files on \(host.name)",
+                             "\(files == 1 ? "1 file there isn’t" : "\(files) files there aren’t") committed, so merging leaves \(files == 1 ? "it" : "them") out. "
+                                 + "Show in Changes lists \(files == 1 ? "it" : "them") to commit. Then merge again."
+                                 + (isMerged ? " “\(target)” already has every commit of “\(source)”." : ""),
+                             button: "Show in Changes", alternative: isMerged ? nil : "Merge Without Them") {
+            case .accepted:
+                shown = HostBranchPlace(host: host.id, branch: source)
                 throw CancellationError()
+            case .declined: throw CancellationError()
+            case .alternative: break
             }
-            let moved = try await connected(root, host, "Checking “\(source)”…") { connection in
-                try await send(theirs, root, over: connection)
-                let ensured = try await connection.ensureBranchWorktree(source, at: theirs)
-                // Someone still has to choose whether that commit stays.
-                guard ensured.status.hookAdditions == nil else {
-                    throw refused("A hook on \(host.name) added files to the last commit on “\(source)”. Switch to it and choose Undo Commit or Keep Commit in Changes first.")
-                }
-                guard ensured.status.isClean else { throw refused("“\(source)” has uncommitted changes on \(host.name). Switch to it and commit them in Changes first.") }
-                switch ensured.relation {
-                case .equal: return false
-                case .remoteAhead:
-                    guard let head = ensured.status.head else { return false }
-                    let blocking = try await bring(head, to: source, context, host.id, over: connection)
-                    guard blocking.isEmpty else { throw refused(Self.inTheWay(blocking, host: host.name)) }
-                    return true
-                case .diverged: throw refused("“\(source)” has new commits here and on \(host.name). Switch to it and combine them in Changes first.")
-                case .localAhead: throw refused("Your latest commits on “\(source)” can’t go to \(host.name) now. " + (ensured.hold.map { Self.explanation($0) } ?? ""))
-                }
-            }
-            if moved { continue }
-            // Without conflicts there after all, its result is on `source` here, and merging that is an ordinary merge.
-            try await mergeOnHost(ours, of: target, into: source, context, host)
+        }
+        if !isMerged { try await mergeOnHost(theirs, of: source, into: target, context, host) }
+        return .finished(head: try await context.service.status().oid, alreadyUpToDate: isMerged)
+    }
+
+    /// Nothing there that someone has to finish or decide first.
+    private func requireSettled(_ status: BranchWorktreeStatus, _ host: ExecutionHostProfile) throws {
+        if let problem = status.problem { throw refused(problem) }
+        if let operation = status.operation { throw refused("A \(operation) is in progress in “\(status.branch)” on \(host.name). Finish or cancel it first.") }
+        guard status.hookAdditions == nil else {
+            throw refused("A hook on \(host.name) added files to the last commit on “\(status.branch)”. Switch to it and choose Undo Commit or Keep Commit in Changes first.")
         }
     }
 
-    /// The host with a usable worktree of `branch`. One that can't be reached is passed over.
-    private func holder(of branch: String, _ preferred: UUID?, _ root: URL) async -> (ExecutionHostProfile, BranchWorktreeStatus)? {
-        let hosts = ((try? approvedHosts(root: root)) ?? []).sorted { $0.id == preferred && $1.id != preferred }
-        for host in hosts {
-            guard let list = try? await connected(root, host, "Checking \(host.name)…", { try await self.list(root, host, over: $0) }) else { continue }
-            activity[host.id] = nil
-            if let status = list.first(where: { $0.branch == branch && $0.problem == nil }) { return (host, status) }
-        }
-        return nil
+    /// Bring the host's commits on `branch` here. Afterwards the branch here has everything the host's has.
+    private func match(_ branch: String, _ context: HostBranchContext, _ host: ExecutionHostProfile, over connection: HostConnection) async throws {
+        guard let standing = try await compare(branch, bringing: true, context, host, over: connection) else { return }
+        guard standing.blocking.isEmpty else { throw refused(Self.inTheWay(standing.blocking, host: host.name)) }
+        guard standing.relation != .diverged else { throw refused("“\(branch)” has new commits here and on \(host.name). Switch to it and combine them in Changes first.") }
     }
 
     /// Why commits from here can't go to a worktree now.
@@ -276,6 +275,57 @@ extension HostBranchSync {
         }
     }
 
+    /// Delete a branch here and on the workspace's host, after asking once with everything that would be lost. Nothing goes here unless
+    /// it's gone there. Other hosts that have it are asked about afterwards.
+    public func deleteBranch(_ branch: String, on host: ExecutionHostProfile, _ context: HostBranchContext) async {
+        let root = context.root
+        let isDeleted = await act("Couldn’t Delete “\(branch)”", on: host) { [self] in
+            let checkout = try await context.service.status()
+            guard checkout.branch != branch else { throw refused("“\(branch)” is checked out here. Switch to another branch first.") }
+            let local = try await tip(branch, root), current = try CommitID(checkout.oid)
+            @MainActor func look() async throws -> (BranchWorktreeStatus?, HostBranchStanding?) {
+                guard try approvedHosts(root: root).contains(where: { $0.id == host.id }) else { return (nil, nil) }
+                return try await connected(root, host, "Checking \(host.name)…") { connection in
+                    guard let status = try await list(root, host, over: connection).first(where: { $0.branch == branch }) else { return (nil, nil) }
+                    if let problem = status.problem { throw refused(problem) }
+                    guard !status.inUse, !status.isCommitting else { throw refused("Something is still running in “\(branch)” on \(host.name). Stop it first.") }
+                    return (status, try await compare(branch, context, host, over: connection))
+                }
+            }
+            let (there, standing) = try await look()
+            var onlyThere: [String] = []
+            if let there {
+                if let commits = standing?.hostCommits, !commits.isEmpty { onlyThere.append((commits.count == 1 ? "1 commit" : "\(commits.count) commits") + " only on \(host.name):\n" + Self.names(commits)) }
+                if there.hookAdditions != nil { onlyThere.append("The last commit on \(host.name), which this device doesn’t have") }
+                let files = (there.changedFiles ?? 0) + there.stagedOnly
+                if files > 0 { onlyThere.append("\(files == 1 ? "1 uncommitted file" : "\(files) uncommitted files") on \(host.name)") }
+                if let operation = there.operation { onlyThere.append("The \(operation) in progress on \(host.name)") }
+                if there.hasSavedState { onlyThere.append("Saved chats, tasks or settings in its folder on \(host.name)") }
+            }
+            let unmerged = try await git.transfers.subjects(local, current, root)
+            let lost = (unmerged.isEmpty ? [] : [(unmerged.count == 1 ? "1 commit" : "\(unmerged.count) commits") + " not merged into “\(checkout.branch)”:\n" + Self.names(unmerged)]) + onlyThere
+            activity[host.id] = nil
+            guard await ask("Delete “\(branch)”\(there == nil ? "" : " Here and on \(host.name)")?",
+                            (lost.isEmpty ? "Its commits are all in “\(checkout.branch)”, and nothing uncommitted is lost." : "This can be lost:\n\n" + lost.joined(separator: "\n\n"))
+                                + (there == nil ? "" : "\n\nIts folder on \(host.name) is deleted too. Chats that ran in it stay readable."),
+                            button: lost.isEmpty ? "Delete Branch" : "Delete and Discard", isDestructive: true) == .accepted else { throw CancellationError() }
+            guard try await tip(branch, root) == local else { throw refused("“\(branch)” changed since you looked. Nothing was deleted.") }
+            if let there {
+                if !onlyThere.isEmpty {
+                    let now = try await look().0
+                    guard now?.head == there.head, now?.state == there.state, now?.operation == there.operation else {
+                        throw refused("“\(branch)” changed on \(host.name) since you looked. Nothing was deleted.")
+                    }
+                }
+                // With nothing to lose there, the host still refuses if that changed.
+                try await deleteNow(branch, root, host, discardingWork: !onlyThere.isEmpty)
+            }
+            // Asked about above, so Git doesn't have to.
+            try await context.changeCheckout { try await $0.deleteBranch(branch, force: true) }
+        }
+        if isDeleted { await offerDeletion(of: branch, in: root, git: root, besides: host.id) }
+    }
+
     /// `branch` was deleted here. Offers to delete its worktree from each host that has one, and then says what stayed and why.
     public func offerDeletion(ofDeleted branch: String, _ context: HostBranchContext) async {
         await offerDeletion(of: branch, in: context.root, git: context.root)
@@ -288,9 +338,9 @@ extension HostBranchSync {
     }
 
     /// `branch` is nil for all of them.
-    private func offerDeletion(of branch: String?, in root: URL, git repository: URL) async {
+    private func offerDeletion(of branch: String?, in root: URL, git repository: URL, besides done: UUID? = nil) async {
         lastAnswer = .now
-        guard let approved = try? approvedHosts(root: root), !approved.isEmpty else { return }
+        guard let approved = try? approvedHosts(root: root).filter({ $0.id != done }), !approved.isEmpty else { return }
         let name = branch ?? root.lastPathComponent
         var stayed: [String] = []
         for host in approved {

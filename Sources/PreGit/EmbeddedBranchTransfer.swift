@@ -24,7 +24,6 @@ extension BranchTransferGit {
         fastForward: { branch, commit, root in try await work { try GitRepository.open(at: root).fastForward(branch: branch, to: commit) } },
         holders: { commit, root in try await work { try GitRepository.open(at: root).localBranches(having: commit) } },
         subjects: { commit, other, root in try await work { try GitRepository.open(at: root).subjects(of: commit, notIn: other) } },
-        conflicts: { ours, theirs, root in try await work { try GitRepository.open(at: root).conflicts(merging: theirs, into: ours) } },
         signs: { root in
             let value = try? await work { try GitRepository.open(at: root).configString("commit.gpgsign")?.lowercased() }
             return ["true", "yes", "on", "1"].contains(value ?? "")
@@ -165,29 +164,6 @@ extension GitRepository {
             found.append(git_commit_summary(object).map { String(cString: $0) } ?? "")
         }
         return found
-    }
-
-    /// As `merge` does it, but only in memory.
-    fileprivate func conflicts(merging theirs: CommitID, into ours: CommitID) throws -> [String] {
-        var ourID = try Self.oid(ours), theirID = try Self.oid(theirs), our: OpaquePointer?, their: OpaquePointer?
-        defer {
-            git_commit_free(our)
-            git_commit_free(their)
-        }
-        try GitError.check(git_commit_lookup(&our, pointer, &ourID))
-        try GitError.check(git_commit_lookup(&their, pointer, &theirID))
-        var options = git_merge_options(), index: OpaquePointer?, iterator: OpaquePointer?
-        try GitError.check(git_merge_options_init(&options, UInt32(GIT_MERGE_OPTIONS_VERSION)))
-        try GitError.check(git_merge_commits(&index, pointer, our, their, &options))
-        defer { git_index_free(index) }
-        try GitError.check(git_index_conflict_iterator_new(&iterator, index))
-        defer { git_index_conflict_iterator_free(iterator) }
-        var found: Set<String> = []
-        var base: UnsafePointer<git_index_entry>?, left: UnsafePointer<git_index_entry>?, right: UnsafePointer<git_index_entry>?
-        while git_index_conflict_next(&base, &left, &right, iterator) == 0 {
-            if let path = (base ?? left ?? right)?.pointee.path { found.insert(String(cString: path)) }
-        }
-        return found.sorted()
     }
 
     fileprivate func refNames(_ glob: String) throws -> [String] {

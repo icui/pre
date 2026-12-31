@@ -230,6 +230,13 @@ final class IPadModel: ObservableObject {
         return hosts?.list.hosts.first { $0.id == id }
     }
 
+    /// The host where this project's branches are merged and deleted, or nil without one. One that was removed is never replaced by this iPad.
+    func gitHost() throws -> ExecutionHostProfile? {
+        guard selectedProject.flatMap({ library.project($0)?.runHost }) != nil else { return nil }
+        guard let runHost else { throw GitServiceError.refused("This project’s host is no longer in Settings › Hosts. Choose another in the location button’s menu.") }
+        return runHost
+    }
+
     /// Where they run.
     var runPlace: RunDestinationPreference? {
         runHost.map { RunDestinationPreference(host: .remote(id: $0.id, name: $0.name)) }

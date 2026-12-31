@@ -367,7 +367,7 @@ enum RemoteBuildProbe {
             model.newBranch()
             model.newBranchName = words[1]
             model.confirmCreateBranch()
-        case "delete_branch": model.confirmGitAction(.deleteBranch(name: words[1], force: true))
+        case "delete_branch": model.deleteBranch(words[1])
         case "merge_branch": model.mergeBranch(words[1])
         // The questions these ask are answered by the next command.
         case "pull", "clean", "delete", "cancel_merge", "commit":

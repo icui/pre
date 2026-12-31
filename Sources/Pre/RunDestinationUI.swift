@@ -97,6 +97,16 @@ extension WorkspaceWindowModel {
     /// How to replace a workspace's host that was removed, for alerts.
     static let chooseRunHostHint = "Choose another place under Workspace › Run On."
 
+    /// The host where this workspace's branches are merged and deleted, or nil for This Mac. One that was removed is never replaced by this Mac.
+    func gitHost() throws -> ExecutionHostProfile? {
+        let chosen = runDestinationPreference.host
+        guard let id = chosen.hostID else { return nil }
+        guard let host = ExecutionHostsModel.shared.list.hosts.first(where: { $0.id == id }) else {
+            throw GitServiceError.refused("\(chosen.displayName) is no longer in Settings › Hosts. \(Self.chooseRunHostHint)")
+        }
+        return host
+    }
+
     /// Why `host` can't take a task from this window, if it can't.
     func runHostProblem(_ host: TaskHost) -> String? {
         guard case .remote(let id, _) = host else { return nil }

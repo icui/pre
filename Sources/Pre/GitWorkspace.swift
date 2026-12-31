@@ -542,11 +542,10 @@ extension WorkspaceWindowModel {
         Task { await runGitWrite { try await $0.switchBranch(name) } }
     }
 
-    /// Merges `name` into the current branch. Conflicts leave Git mid-merge, which Changes shows, or can be
-    /// resolved first in the branch's worktree on a host.
+    /// Merges `name` into the current branch, on the host chosen under Run On or here. Changes shows any conflicts.
     func performMerge(_ name: String) async throws -> BranchMerge.Phase? {
-        let context = try await hostBranchContext()
-        return await hostBranches.merge(name, preferring: runDestinationPreference.host.hostID, context)
+        let host = try gitHost(), context = try await hostBranchContext()
+        return await hostBranches.merge(name, on: host, context)
     }
 
     func resolveMergeWithChat(_ paths: [String]) {
@@ -585,10 +584,21 @@ extension WorkspaceWindowModel {
         if let window { alert.beginSheetModal(for: window, completionHandler: handle) } else { handle(alert.runModal()) }
     }
 
-    /// Asks, then deletes a local branch with `git branch -d`. If Git refuses because the
-    /// branch has unmerged commits, asks again before forcing with `-D`.
+    /// Asks, then deletes a branch. With a host chosen under Run On, it goes there too. Otherwise this is
+    /// `git branch -d`, and if Git refuses because of unmerged commits, it asks again before forcing with `-D`.
     func deleteBranch(_ name: String) {
-        guard name != git?.status.branch else { return }
+        guard let git, name != git.status.branch else { return }
+        gitActionError = nil
+        do {
+            if let host = try gitHost() {
+                let context = hostBranchContext(git.root)
+                Task { await hostBranches.deleteBranch(name, on: host, context) }
+                return
+            }
+        } catch {
+            gitActionError = error.localizedDescription
+            return
+        }
         confirmDestructive(GitPrompts.deleteBranch(name, unmerged: false)) { [weak self] in
             Task {
                 guard let self else { return }
