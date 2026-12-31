@@ -1524,6 +1524,9 @@ final class IPadModel: ObservableObject {
         recent.remove(id)
     }
 
+    /// A diff is titled like its file, so listing it would look like a file nobody opened. Changes and chats list diffs.
+    private static func isListedWhenOpened(_ entry: SmartEntry) -> Bool { entry.kind != .diff }
+
     func record(_ entry: SmartEntry, unhide: Bool = true) {
         if unhide { sidebarClose.unhide(entry.id) }
         sidebarActivity.record(entry.id)
@@ -1531,7 +1534,8 @@ final class IPadModel: ObservableObject {
         unreadEntries.removeAll { $0 == entry.id }
         guard entry.id != mainEntry?.id, entry.id != "persistent.changes", entry.kind != .plan,
               entry.id != SmartEntry.homeID,
-              entry.kind != .build, entry.kind != .problems, entry.kind != .chat, entry.kind != .terminal else { return }
+              entry.kind != .build, entry.kind != .problems, entry.kind != .chat, entry.kind != .terminal,
+              Self.isListedWhenOpened(entry) else { return }
         // Store the raw entry. Only the sidebar applies pin overrides and live badges.
         var raw = entry
         raw.isPersistent = false
@@ -1650,7 +1654,7 @@ final class IPadModel: ObservableObject {
         selectedTaskLabel = stored.selectedTask
         var restored = RecentFiles()
         for id in stored.recent.reversed() {
-            if let entry = Self.entry(fromStoredID: id, root: workspace.root) {
+            if let entry = Self.entry(fromStoredID: id, root: workspace.root), Self.isListedWhenOpened(entry) {
                 restored.record(entry, preserving: stored.area.shownEntries.union(stored.pinned).union(stored.unread))
                 sidebarActivity.record(entry.id)
             }
@@ -1669,6 +1673,7 @@ final class IPadModel: ObservableObject {
                 || terminalHistory.contains { $0.id == id } || id == SmartEntry.historyID
                 || id == "persistent.changes" || id == SmartEntry.planID
                 || plan.stepEntry(id) != nil || restored.entries.contains { $0.id == id }
+                || Self.entry(fromStoredID: id, root: workspace.root)?.kind == .diff
         }
         self.area = area
         for entry in recent.entries where area.shownEntries.contains(entry.id) {
@@ -1719,7 +1724,7 @@ final class IPadModel: ObservableObject {
         for id in updated.shownEntries {
             guard !recent.entries.contains(where: { $0.id == id }),
                   id != mainEntry?.id,
-                  let entry = Self.entry(fromStoredID: id, root: root) else { continue }
+                  let entry = Self.entry(fromStoredID: id, root: root), Self.isListedWhenOpened(entry) else { continue }
             recent.record(entry, preserving: protected)
             sidebarActivity.record(entry.id)
         }

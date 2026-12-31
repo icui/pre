@@ -567,7 +567,7 @@ public struct SettingsRegistry: Equatable, Sendable {
             section: .workspace, valueType: .bool, defaultValue: .bool(true),
             scope: .workspace),
         SettingDescriptor(key: SettingKey.separatePanesPerBranch.rawValue, title: "Separate Panes per Branch",
-            description: "Remember a separate set of open panes for each Git branch. New or unvisited branches carry over the current panes.",
+            description: "Remember a separate set of open panes for each Git branch. A branch you haven’t used yet starts with empty panes.",
             section: .workspace, valueType: .bool, defaultValue: .bool(false),
             scope: .workspace),
         SettingDescriptor(key: SettingKey.sidebarOrder.rawValue, title: "Dynamic Entry Order",

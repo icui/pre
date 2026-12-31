@@ -1,7 +1,7 @@
 import Foundation
 
 /// Remembers a separate `MainAreaLayout` per Git branch when `mainArea.separatePanesPerBranch`
-/// is enabled.
+/// is enabled. A branch without a saved layout starts with empty panes.
 ///
 /// With a detached HEAD, the visible panes belong to no branch, and returning to a named branch
 /// restores its saved layout. A merge, rebase, cherry-pick or revert only pauses recording: panes
@@ -65,8 +65,12 @@ public struct BranchPaneLayouts: Equatable, Sendable, Codable {
             activeBranch = branch
             guard enabled else { return nil }
             if let saved = layouts[branch] { return saved }
-            layouts[branch] = currentLayout
-            return nil
+            // The first branch ever seen keeps the panes already open.
+            if layouts.isEmpty {
+                layouts[branch] = currentLayout
+                return nil
+            }
+            return startEmpty(branch)
         }
 
         if previous == branch {
@@ -84,8 +88,13 @@ public struct BranchPaneLayouts: Equatable, Sendable, Codable {
         if let saved = layouts[branch] {
             return saved
         }
-        layouts[branch] = currentLayout
-        return currentLayout
+        return startEmpty(branch)
+    }
+
+    private mutating func startEmpty(_ branch: String) -> MainAreaLayout {
+        let empty = MainAreaLayout()
+        layouts[branch] = empty
+        return empty
     }
 
     /// Removes saved layouts for branches that no longer exist locally, always keeping `activeBranch`.

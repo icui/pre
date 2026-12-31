@@ -16,7 +16,7 @@ import Testing
         return layout
     }
 
-    @Test func switchesBetweenBranchesAndCarriesOverUnvisited() {
+    @Test func switchesBetweenBranchesAndStartsUnvisitedEmpty() {
         var store = BranchPaneLayouts()
         let mainLayout = layout("file:/repo/Main.swift", "persistent.changes")
 
@@ -26,10 +26,11 @@ import Testing
         #expect(store.activeBranch == "main")
         #expect(store.layouts["main"] == mainLayout)
 
-        // Switching to an unvisited branch carries over the current layout.
-        let carried = store.reconcile(branch: "feature", branches: ["main", "feature"], operation: nil,
-                                      enabled: true, currentLayout: mainLayout)
-        #expect(carried == mainLayout)
+        // Switching to an unvisited branch starts with empty panes.
+        let fresh = store.reconcile(branch: "feature", branches: ["main", "feature"], operation: nil,
+                                    enabled: true, currentLayout: mainLayout)
+        #expect(fresh == MainAreaLayout())
+        #expect(store.layouts["main"] == mainLayout)
         #expect(store.activeBranch == "feature")
 
         // User opens different panes on `feature`.
@@ -91,8 +92,9 @@ import Testing
         #expect(restored == mainLayout)
         _ = store.reconcile(branch: nil, branches: ["main"], operation: nil,
                             enabled: true, currentLayout: mainLayout)
-        _ = store.reconcile(branch: "feature", branches: ["main", "feature"], operation: nil,
-                            enabled: true, currentLayout: temporary)
+        // A branch created from a detached HEAD starts empty too.
+        #expect(store.reconcile(branch: "feature", branches: ["main", "feature"], operation: nil,
+                                enabled: true, currentLayout: temporary) == MainAreaLayout())
         #expect(store.layouts["main"] == mainLayout)
     }
 

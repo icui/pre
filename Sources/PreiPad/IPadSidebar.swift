@@ -84,9 +84,9 @@ extension IPadModel {
             return entry
         }
         entries += commits + opened.filter { $0.kind == .commit }
-        // Tools pinned in Settings may never have been opened.
+        // Tools pinned in Settings may never have been opened, and diffs are listed only while pinned.
         for id in pins.pinned where !entries.contains(where: { $0.id == id }) {
-            if let tool = entry(id: id), [.settings, .find, .help, .problems, .tasksEditor, .history].contains(tool.kind) {
+            if let tool = entry(id: id), [.settings, .find, .help, .problems, .tasksEditor, .history, .diff].contains(tool.kind) {
                 entries.append(tool)
             }
         }
