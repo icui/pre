@@ -94,9 +94,10 @@ public struct GitChangesLayout<Model: GitChangesModel, Accessory: View, Working:
 
     private func historySplit(sideBySide: Bool) -> some View {
         GeometryReader { geometry in
+            let divider: CGFloat = 1
             let handle: CGFloat = 8
             let extent = sideBySide ? geometry.size.width : geometry.size.height
-            let available = max(0, extent - handle)
+            let available = max(0, extent - divider)
             let fraction = sideBySide ? $sideBySideFraction : $stackedFraction
             let minimum = min(sideBySide ? 350.0 : 60.0, available / 2)
             let maximum = available - min(sideBySide ? 220.0 : 60.0, available / 2)
@@ -109,22 +110,23 @@ public struct GitChangesLayout<Model: GitChangesModel, Accessory: View, Working:
             layout {
                 changesList
                     .frame(width: sideBySide ? length : nil, height: sideBySide ? nil : length)
-                Color.clear
+                Rectangle()
+                    .fill(.separator)
+                    .frame(width: sideBySide ? divider : nil, height: sideBySide ? nil : divider)
                     .overlay {
-                        Rectangle().fill(.separator)
-                            .frame(width: sideBySide ? 1 : nil, height: sideBySide ? nil : 1)
-                    }
-                    .frame(width: sideBySide ? handle : nil, height: sideBySide ? nil : handle)
-                    .resizeHandle(sideBySide: sideBySide)
-                    .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .named("changesSplit"))
-                        .onChanged { drag in
-                            resize((sideBySide ? drag.location.x : drag.location.y) - handle / 2)
-                        })
-                    .accessibilityElement()
-                    .accessibilityLabel("Commit history divider")
-                    .accessibilityValue(Text(length / max(available, 1), format: .percent))
-                    .accessibilityAdjustableAction { direction in
-                        resize(length + (direction == .increment ? 0.05 : -0.05) * available)
+                        Color.clear
+                            .frame(width: sideBySide ? handle : nil, height: sideBySide ? nil : handle)
+                            .resizeHandle(sideBySide: sideBySide)
+                            .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .named("changesSplit"))
+                                .onChanged { drag in
+                                    resize((sideBySide ? drag.location.x : drag.location.y) - divider / 2)
+                                })
+                            .accessibilityElement()
+                            .accessibilityLabel("Commit history divider")
+                            .accessibilityValue(Text(length / max(available, 1), format: .percent))
+                            .accessibilityAdjustableAction { direction in
+                                resize(length + (direction == .increment ? 0.05 : -0.05) * available)
+                            }
                     }
                     .zIndex(1)
                 VStack(alignment: .leading, spacing: 0) {
