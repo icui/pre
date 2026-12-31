@@ -106,6 +106,8 @@ The branch menu in the title bar and **Changes** names the branch the current on
 - **Sync “main” and Merge** does the same, then merges your branch into `main`. You stay on your branch, and it's kept. If `main` is open in another workspace, its files update there. Nothing is pushed.
 - **Merge into** switches to any branch you pick, merges yours into it and keeps yours.
 
+While one of these runs, the branch button in the title bar shows a spinner, then a checkmark for a moment when it finishes. **Changes** shows the result.
+
 Pre remembers where a branch came from when you create it with **New Branch…**, **New Workspace…** or **New Worktree**. For other branches, and once that branch is deleted, it uses the default branch.
 
 Before merging into another branch, commit or discard uncommitted files. **Sync and Merge** also needs work to be finished where the other branch is open, and no uncommitted edits there to files your branch changed. If something is in the way, Pre says what before it changes anything.

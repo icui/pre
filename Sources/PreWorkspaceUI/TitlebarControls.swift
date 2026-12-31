@@ -57,6 +57,22 @@ public final class TitlebarPopoverState: ObservableObject {
 
 // MARK: - Branch & Worktree
 
+/// The checkmark shown for a moment after a merge finishes.
+@MainActor private final class MergeCheckmark: ObservableObject {
+    @Published private(set) var isShown = false
+    private var hiding: Task<Void, Never>?
+
+    func phaseChanged(from old: BranchMerge.Phase?, to new: BranchMerge.Phase?) {
+        hiding?.cancel()
+        guard old == .running, case .finished = new else { return isShown = false }
+        isShown = true
+        hiding = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(2))
+            if !Task.isCancelled { self?.isShown = false }
+        }
+    }
+}
+
 public struct TitlebarBranchControl: View {
     /// Opening and managing worktrees, on the Mac only.
     public struct Worktrees {
@@ -72,6 +88,8 @@ public struct TitlebarBranchControl: View {
     let repo: GitWorkspace
     /// The branch being checked out, shown with a spinner until the window has read it.
     let switchingTo: String?
+    /// The window's merge, shown with a spinner while it runs and a checkmark when it finishes.
+    let merge: BranchMerge?
     let showsName: Bool
     let worktrees: Worktrees?
     let switchBranch: (String) -> Void
@@ -82,13 +100,15 @@ public struct TitlebarBranchControl: View {
     let syncAndMerge: (_ base: String) -> Void
     let mergeInto: (_ target: String) -> Void
     let openChanges: () -> Void
+    @StateObject private var checkmark = MergeCheckmark()
 
-    public init(repo: GitWorkspace, switchingTo: String? = nil, showsName: Bool = true, worktrees: Worktrees? = nil,
+    public init(repo: GitWorkspace, switchingTo: String? = nil, merge: BranchMerge?, showsName: Bool = true, worktrees: Worktrees? = nil,
                 switchBranch: @escaping (String) -> Void, newBranch: @escaping () -> Void, canMerge: Bool, configuredDefaultBranch: String?,
                 updateFrom: @escaping (_ base: String) -> Void, syncAndMerge: @escaping (_ base: String) -> Void,
                 mergeInto: @escaping (_ target: String) -> Void, openChanges: @escaping () -> Void) {
         self.repo = repo
         self.switchingTo = switchingTo
+        self.merge = merge
         self.showsName = showsName
         self.worktrees = worktrees
         self.switchBranch = switchBranch
@@ -110,8 +130,21 @@ public struct TitlebarBranchControl: View {
         return short.isEmpty ? "detached" : "detached · \(short)"
     }
 
+    /// What the button is busy with, if anything.
+    private var progress: String? {
+        if let merge, merge.phase == .running {
+            if merge.staysOnSource { return "Syncing “\(merge.target)” and merging…" }
+            if switchingTo == nil, merge.source == repo.baseBranch(configuredDefault: configuredDefaultBranch) {
+                return "Updating from “\(merge.source)”…"
+            }
+            return "Merging “\(merge.source)” into “\(merge.target)”…"
+        }
+        return switchingTo.map { "Switching to \($0)…" }
+    }
+
     public var body: some View {
         let isLinkedWorktree = repo.mainCheckout != nil
+        let progress = progress
         Menu {
             if let worktrees, let mainCheckout = repo.mainCheckout {
                 let name = mainCheckout.branch ?? URL(fileURLWithPath: mainCheckout.path).lastPathComponent
@@ -124,10 +157,10 @@ public struct TitlebarBranchControl: View {
                         Toggle(name, isOn: Binding(get: { name == switchingTo ?? repo.status.branch }, set: { _ in switchBranch(name) }))
                     }
                 }
-                .disabled(switchingTo != nil)
+                .disabled(progress != nil)
             }
             Button("New Branch…", action: newBranch)
-                .disabled(switchingTo != nil)
+                .disabled(progress != nil)
             BranchMergeItems(repo: repo, configuredDefaultBranch: configuredDefaultBranch, update: updateFrom, sync: syncAndMerge, merge: mergeInto)
                 .disabled(!canMerge)
             Divider()
@@ -153,9 +186,13 @@ public struct TitlebarBranchControl: View {
             HStack(spacing: 4) {
                 Image(systemName: isLinkedWorktree ? "square.stack.3d.up" : "arrow.triangle.branch")
                     .font(.titlebarSymbol(11, weight: .medium))
-                    .opacity(switchingTo == nil ? 1 : 0)
+                    .opacity(progress == nil && !checkmark.isShown ? 1 : 0)
                     .overlay {
-                        if switchingTo != nil { ProgressView().controlSize(.mini).allowsHitTesting(false) }
+                        if progress != nil {
+                            ProgressView().controlSize(.mini).allowsHitTesting(false)
+                        } else if checkmark.isShown {
+                            Image(systemName: "checkmark").font(.titlebarSymbol(11, weight: .medium))
+                        }
                     }
                 if showsName {
                     Text(name)
@@ -167,10 +204,11 @@ public struct TitlebarBranchControl: View {
             }
         }
         .titlebarMenu(hasText: true)
-        .help(switchingTo != nil ? "Switching to \(name)…" : isLinkedWorktree ? "Worktree branch: \(name). Click to switch branch or worktree."
-              : worktrees != nil ? "Current branch: \(name). Click to switch branch or worktree." : "Current branch: \(name)")
-        .accessibilityLabel(switchingTo != nil ? "Switching to branch \(name)" : "Branch \(name)")
+        .help(progress ?? (isLinkedWorktree ? "Worktree branch: \(name). Click to switch branch or worktree."
+              : worktrees != nil ? "Current branch: \(name). Click to switch branch or worktree." : "Current branch: \(name)"))
+        .accessibilityLabel(progress.map { "Branch \(name), \($0)" } ?? "Branch \(name)")
         .accessibilityIdentifier("PreTitlebarBranchButton")
+        .onChange(of: merge?.phase) { old, new in checkmark.phaseChanged(from: old, to: new) }
     }
 }
 
