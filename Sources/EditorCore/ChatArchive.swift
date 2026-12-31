@@ -102,7 +102,7 @@ public enum ChatArchive {
         session.messages = stored.messages
         session.reviews = stored.reviews.map { review in
             var review = review
-            if review.agentReview?.status == .running {
+            if review.agentReview?.status == .running, review.agentReview?.hostRecord == nil {
                 review.agentReview?.status = .stopped
                 review.agentReview?.activity = nil
             }

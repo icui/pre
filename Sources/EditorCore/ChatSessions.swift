@@ -667,6 +667,29 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
         reviews[index].agentReview = current
     }
 
+    /// Takes review findings the agent never got out of `drafts`, so their card offers Send to Chat again.
+    /// Returns the drafts that are left.
+    public mutating func takeBackFeedback(in drafts: [ChatDraft]) -> [ChatDraft] {
+        drafts.filter { draft in
+            guard let findings = draft.attachments.first(where: { $0.kind == .reviewComment }),
+                  let index = reviews.lastIndex(where: { review in
+                      guard let agentReview = review.agentReview, agentReview.sentBack,
+                            let sent = agentReview.feedback(permission: draft.permission, skills: draft.skills) else { return false }
+                      return sent.text == draft.text && sent.attachments.first?.text == findings.text
+                  }) else { return true }
+            reviews[index].agentReview?.sentBack = false
+            return false
+        }
+    }
+
+    /// Takes the last message back out of the transcript if it's review findings, for a copy saved before a host has them.
+    public mutating func takeBackUnconfirmedFeedback() {
+        guard let sent = messages.last(where: { $0.role == .user }) else { return }
+        let draft = ChatDraft(text: sent.text, displayText: sent.displayText, attachments: sent.attachments,
+                              permission: sent.permission ?? permission, skills: sent.skills)
+        if takeBackFeedback(in: [draft]).isEmpty { takeBack(sent.id) }
+    }
+
     // MARK: Turns
 
     /// Adds the person's message and starts a turn. A turn already running queues it instead;

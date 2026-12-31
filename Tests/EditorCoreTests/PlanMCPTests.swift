@@ -283,6 +283,41 @@ import Testing
         #expect(PlanProposalStore(workspace: dir).loadAll().isEmpty)
     }
 
+    @Test func stepPlacementSurvivesProposalReview() throws {
+        let dir = try workspace()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let (_, failed) = try call(server(dir, .propose, at: t1), "plan_submit", ["operations": [
+            ["op": "addStep", "title": "Last", "position": "last"],
+            ["op": "addStep", "title": "First", "position": "first"],
+            ["op": "addStep", "title": "After", "afterStepID": "1"],
+            ["op": "addStep", "title": "Before", "beforeStepID": "1"],
+            ["op": "addStep", "title": "Default"]
+        ]])
+        #expect(!failed)
+        let proposals = PlanProposalStore(workspace: dir)
+        var proposal = try #require(proposals.loadAll().first)
+        let plan = PlanStore(workspace: dir)
+        try plan.reload()
+        for item in proposal.items {
+            proposal = try proposals.accept(item.id, of: proposal, in: plan, at: t2)
+        }
+        #expect(plan.document?.activeSteps.map(\.title) == ["First", "Before", "Build it", "After", "Last", "Default"])
+    }
+
+    @Test func stepPlacementRejectsAmbiguousOrInvalidTargets() throws {
+        for op in ["addStep", "moveStep"] {
+            let base = op == "addStep" ? ["op": op, "title": "New"] : ["op": op, "id": "1"]
+            for target in [["position": "middle"], ["afterStepID": "2", "position": "first"]] {
+                #expect(throws: PlanMCPOperation.DecodeError.self) {
+                    try PlanMCPOperation.decode(base.merging(target) { _, new in new })
+                }
+            }
+        }
+        #expect(throws: PlanMCPOperation.DecodeError.self) {
+            try PlanMCPOperation.decode(["op": "moveStep", "id": "1"])
+        }
+    }
+
     @Test func aProposedIDTakenMeanwhileMakesItAndLaterOperationsOutOfDate() throws {
         let dir = try workspace()
         defer { try? FileManager.default.removeItem(at: dir) }

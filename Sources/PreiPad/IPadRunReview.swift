@@ -25,6 +25,8 @@ struct IPadRunReviewCard: View {
                     if review.isReviewed { Text("Reviewed") }
                 }
                 .font(.caption).foregroundStyle(.paneSecondary)
+                Spacer(minLength: 0)
+                if !review.changesUnavailable, !review.changes.isEmpty, model.chatHost(session) != nil { reviewButton }
             }
             .lineLimit(1)
             ForEach(review.changes) { change in
@@ -60,11 +62,48 @@ struct IPadRunReviewCard: View {
             }
             .buttonStyle(.bordered)
             .controlSize(.small)
+            if let agentReview = review.agentReview {
+                Divider()
+                RunAgentReviewSection(agentReview, approval: model.reviewApprovals[review.id], isChatFinished: session.isFinished,
+                                      interruption: model.reviewProblem(review.id).map { problem in
+                                          (problem, { model.remoteReviews[review.id]?.run.retry() })
+                                      }) {
+                    model.stopHostReview(review.id, in: session.id)
+                } sendToChat: {
+                    model.sendAutoReviewToChat(review.id, in: session.id)
+                } answer: { request, decision in
+                    model.answerReviewApproval(review.id, request, decision)
+                } reply: {
+                    IPadChatReply(text: $0)
+                }
+                .buttonStyle(.bordered)
+            }
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .chatCardSurface()
         .sheet(item: $revert) { HostRevertSheet(request: $0, chatID: session.id, model: model) }
+    }
+
+    private var reviewButton: some View {
+        RunReviewButton(
+            isChatFinished: session.isFinished,
+            avoiding: AgentModelStore.ReviewModelChoice(provider: session.provider, model: model.chatModel(session).option.value),
+            scope: model.chatModelScope(session)
+        ) { choice, sendsBack in
+            if sendsBack {
+                model.startHostReview(review, in: session.id, provider: choice.provider, model: choice.model,
+                                      autoApproveCommands: AgentModelStore.shared.reviewInAutoApproveCommands)
+            } else {
+                model.reviewRunChanges(review, in: session.id, provider: choice.provider, model: choice.model.value)
+            }
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.small)
+        .task {
+            // The host's own models, asked for once per chat instead of by every card in it.
+            if session.reviews.last?.id == review.id { model.refreshHostModels(for: session, allProviders: true) }
+        }
     }
 
     private func row(_ change: RunFileChange) -> some View {

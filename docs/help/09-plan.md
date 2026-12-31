@@ -69,6 +69,8 @@ Claude Code, Codex, and Antigravity chats can read the plan and propose changes 
 - An operation whose target item changed since it was proposed is marked **Out of date** and can only be rejected.
 - On iPad, the agent runs on the project’s host and reaches the plan through Pre, so its proposals arrive while Pre is connected to the host.
 
+Ask an agent to add a step first, last, or immediately before or after an active step. For example, “Add a review step after step 3.” Accepting that one change creates and places the step. Without a location, new steps go at the end of the active order.
+
 ## Agents outside Pre
 
 Agents you run in an external terminal can use the same plan tools via the `pre-mcp` binary inside `Pre.app`. Outside a Pre chat, their changes apply immediately and the Plan pane reloads. For example, in `.mcp.json` (use the full path to wherever `Pre.app` is installed, such as `/Users/you/Applications/Pre.app`; `~` isn't expanded):
