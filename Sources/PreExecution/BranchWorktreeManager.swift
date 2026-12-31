@@ -473,6 +473,37 @@ public struct BranchWorktreeManager: Sendable {
         try update(record.id) { $0.merging = nil }
     }
 
+    /// Put a client's uncommitted files, as `snapshot` has them on top of the last commit here, into the worktree and leave them uncommitted.
+    /// Files already like that count as done.
+    public func moveEdits(_ snapshot: CommitID, into branch: String) async throws {
+        try await requireCommit(snapshot)
+        let (record, head, lease) = try await take(branch)
+        defer { withExtendedLifetime(lease) {} }
+        if let operation = try await GitBaselines.operation(at: record.path, git: git) {
+            throw ManagedWorktreeError.refused("A \(operation) is in progress in the host’s “\(branch)”. Finish or cancel it first.")
+        }
+        guard try await git.text(["rev-parse", "--verify", snapshot.value + "^"], in: checkout) == head.value else {
+            throw ManagedWorktreeError.refused("The host’s “\(branch)” has another last commit now. Nothing was moved. Try again.")
+        }
+        let folder = folder(record.path), changes = try await GitBaselines.changedFiles(from: head.value, to: snapshot.value, in: checkout, git: git)
+        func remaining() async throws -> Set<String> {
+            let tree = try await GitBaselines.workingTree(at: record.path, head: head, git: git)
+            return Set(try await GitBaselines.changedPaths(from: tree, to: snapshot.value, in: checkout, git: git)).intersection(changes.map(\.path))
+        }
+        let missing = try await remaining()
+        guard !missing.isEmpty else { return }
+        let edits = try await folder.edits()
+        let blocking = WorktreeFiles.inTheWay(of: changes.filter { missing.contains($0.path) }, edited: Set(edits.files + edits.stagedOnly), at: record.path)
+        guard blocking.isEmpty else {
+            let names = blocking.prefix(5).joined(separator: ", ") + (blocking.count > 5 ? " and \(blocking.count - 5) more" : "")
+            throw ManagedWorktreeError.refused("The host has its own version of: \(names). Nothing was moved.")
+        }
+        _ = try await git.data(["restore", "--quiet", "--source=" + snapshot.value, "--worktree", "--pathspec-from-file=-", "--pathspec-file-nul"], in: record.path,
+                               stdin: Data(missing.sorted().map { $0 + "\0" }.joined().utf8))
+        // The client deletes its copies after this.
+        guard try await remaining().isEmpty else { throw ManagedWorktreeError.refused("Not every file could be written on the host. The ones on your device stay as they are.") }
+    }
+
     // MARK: Changes and commits
 
     public func changeList(_ branch: String) async throws -> HostChangeList {

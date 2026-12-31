@@ -41,7 +41,7 @@ struct IPadChangesView: View {
 
     private func workingChanges(_ repo: GitWorkspace) -> some View {
         IPadHostChanges(repo: repo) { showsLocalHeader, hostChanges in
-            GitWorkingChangesList(model: model, repo: repo, showsLocalHeader: showsLocalHeader) {
+            GitWorkingChangesList(model: model, repo: repo, showsLocalHeader: showsLocalHeader, commitHost: model.commitHost(repo)) {
                 EmptyView()
             } banner: {
                 if !model.gitStaleLocks.isEmpty {
@@ -261,11 +261,11 @@ private struct IPadHostChanges<Content: View>: View {
     var body: some View {
         if let sync = model.hostBranches, let context = model.hostBranchContext(repo.root) {
             HostWorkingChanges(sync: sync, state: model.hostChanges, context: context, branch: repo.checkedOutBranch, commit: repo.status.oid,
-                               shortcutEnabled: !repo.offersCommit(model.commitOptions), openDiff: {
+                               shortcutEnabled: model.commitHost(repo) != nil || !repo.offersCommit(model.commitOptions), openDiff: {
                 // A chat link may have left the same entry showing the file's text.
                 model.hostModes[$0.id] = nil
                 model.openLink($0, placement: $1)
-            }, switchBranch: { model.switchBranch($0) }) { content($0, $1) }
+            }, switchBranch: { model.switchBranch($0) }, chooseHost: { model.chooseRunHost($0) }) { content($0, $1) }
         } else {
             content(false, nil)
         }

@@ -436,6 +436,11 @@ public final class ServerOwner {
                 try await self.store.inBranches(of: workspace) { try await $0.cancelMerge(branch) }
                 return .ok
             }
+        case .moveEditsIntoBranch(let branch, let commit):
+            return try await branchInTurn(branch, workspace, refusingTasks: true) {
+                try await self.store.inBranches(of: workspace) { try await $0.moveEdits(commit, into: branch) }
+                return .ok
+            }
         case .listBranchChanges(let branch):
             return .changeList(try await onceMade(in: workspace) { try await self.store.inBranches(of: workspace) { try await $0.changeList(branch) } })
         case .reviewBranch(let branch, let cursor, let paths, let omitsBefore):
@@ -604,7 +609,7 @@ public final class ServerOwner {
             commits[Branch(workspace: workspace, name: branch)]?.cancel()
             return .ok
         case .importCommit, .beginClone, .haves, .start, .startTerminal, .startChat, .agentModels, .agentUsage, .agentSkills, .chatChanges, .readFile, .readForRevert, .revertFile,
-             .listBranchWorktrees, .worktreePlaces, .setWorktreeLocation, .setProjectFolder, .ensureBranchWorktree, .resetBranchWorktree, .mergeIntoBranchWorktree, .cancelBranchMerge, .listBranchChanges, .reviewBranch, .commitBranch,
+             .listBranchWorktrees, .worktreePlaces, .setWorktreeLocation, .setProjectFolder, .ensureBranchWorktree, .resetBranchWorktree, .mergeIntoBranchWorktree, .cancelBranchMerge, .moveEditsIntoBranch, .listBranchChanges, .reviewBranch, .commitBranch,
              .settleBranchHookAdditions, .exportBranchCommits, .cleanBranchWorktree, .removeBranchWorktree:
             throw ServerFailure.invalidRequest(message: "not a synchronous operation")
         case .runs:
@@ -1071,7 +1076,7 @@ extension ServerRequest.Operation {
     var recordsOutcome: Bool {
         switch self {
         case .upload, .importCommit, .start, .startChat, .chatInput, .startTerminal, .startDirectoryTerminal, .stop, .revertFile,
-             .setWorktreeLocation, .setProjectFolder, .ensureBranchWorktree, .resetBranchWorktree, .mergeIntoBranchWorktree, .cancelBranchMerge, .commitBranch, .settleBranchHookAdditions, .cleanBranchWorktree, .removeBranchWorktree: true
+             .setWorktreeLocation, .setProjectFolder, .ensureBranchWorktree, .resetBranchWorktree, .mergeIntoBranchWorktree, .cancelBranchMerge, .moveEditsIntoBranch, .commitBranch, .settleBranchHookAdditions, .cleanBranchWorktree, .removeBranchWorktree: true
         default: false
         }
     }
@@ -1081,7 +1086,7 @@ extension ServerRequest.Operation {
         switch self {
         case .importCommit, .beginClone, .haves, .start, .startChat, .startTerminal,
              .agentModels, .agentUsage, .agentSkills, .chatChanges, .readFile, .readForRevert, .revertFile,
-             .listBranchWorktrees, .worktreePlaces, .setWorktreeLocation, .setProjectFolder, .ensureBranchWorktree, .resetBranchWorktree, .mergeIntoBranchWorktree, .cancelBranchMerge, .listBranchChanges, .reviewBranch, .commitBranch,
+             .listBranchWorktrees, .worktreePlaces, .setWorktreeLocation, .setProjectFolder, .ensureBranchWorktree, .resetBranchWorktree, .mergeIntoBranchWorktree, .cancelBranchMerge, .moveEditsIntoBranch, .listBranchChanges, .reviewBranch, .commitBranch,
              .settleBranchHookAdditions, .exportBranchCommits, .cleanBranchWorktree, .removeBranchWorktree: true
         default: false
         }

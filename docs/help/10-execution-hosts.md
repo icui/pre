@@ -78,7 +78,7 @@ Usually a run just starts. Pre asks first when something has to be decided. The 
 
 | What Pre finds | What you can choose |
 | --- | --- |
-| Uncommitted edits here | **Commit & Run** commits all of them, including new files, and sends the commit. **Run Committed State** leaves them out. |
+| Uncommitted edits here | **Move & Run** [moves them to the host](05-git.md#files-on-this-device), where they stay uncommitted. **Run Committed State** leaves them out. When the workspace's own choice under **Run On** is another place, **Commit & Run** commits them here and sends the commit instead. |
 | New commits here, and uncommitted edits on the host | **Commit on Host** commits the host's edits first, then Pre combines both sides. **Run There as It Is** goes on without your new commits. |
 | New commits here that can't go there for another reason, such as a running task, a merge in progress or ignored files in the way | **Run There as It Is** |
 | New commits on both sides | [Combine them](05-git.md#new-commits-on-both-sides) |

@@ -291,8 +291,8 @@ enum RemoteBuildProbe {
         case .approve(let preview): "approve:" + preview.branch
         case .hookAdditions(let additions): "hookAdditions:" + additions.files.joined(separator: ",")
         case .localCommits(let subjects, _, let changes): "localCommits:" + subjects.joined(separator: ",") + (changes.map { " changes=" + $0.entries.map(\.path).joined(separator: ",") } ?? "")
-        case .diverged(let standing, let isHostClean, let canMergeHere): "diverged:\(standing.localCommits.count),\(standing.hostCommits.count) clean=\(isHostClean) here=\(canMergeHere)"
-        case .localEdits(let changes, let problem): "localEdits:" + changes.map(\.path).sorted().joined(separator: ",") + (problem.map { " " + $0 } ?? "")
+        case .diverged(let standing, let isHostClean, let canMergeHere, _): "diverged:\(standing.localCommits.count),\(standing.hostCommits.count) clean=\(isHostClean) here=\(canMergeHere)"
+        case .localEdits(let changes, let problem, _): "localEdits:" + changes.map(\.path).sorted().joined(separator: ",") + (problem.map { " " + $0 } ?? "")
         }
     }
 
@@ -353,7 +353,7 @@ enum RemoteBuildProbe {
         case "accept": acceptFolder(model)
         case "choose":
             let answers: [String: HostBranchReview.Answer] = [
-                "undoCommit": .undoCommit, "keepCommit": .keepCommit, "commitOnHost": .commitOnHost, "runAsItIs": .runAsItIs, "commitAndRun": .commitAndRun,
+                "undoCommit": .undoCommit, "keepCommit": .keepCommit, "commitOnHost": .commitOnHost, "runAsItIs": .runAsItIs, "commitAndRun": .commitAndRun, "moveAndRun": .moveAndRun,
                 "runCommitted": .runCommitted, "mergeHostIntoLocal": .mergeHostIntoLocal, "mergeLocalIntoHost": .mergeLocalIntoHost, "resetHost": .resetHost
             ]
             guard let review = sync?.review, let answer = answers[words[1]] else { return }

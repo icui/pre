@@ -87,6 +87,23 @@ public extension GitChangesModel {
     }
 }
 
+/// The host where the workspace's commits are made. Files here can only be moved there or discarded.
+public struct GitCommitHost {
+    public let name: String
+    let isBusy: Bool
+    let move: @MainActor ([GitChange]) -> Void
+
+    public static func explanation(_ host: String) -> String {
+        "With \(host) chosen under Run On, commits are made there, in Changes. Amending and undoing them isn’t available yet."
+    }
+
+    public init(name: String, isBusy: Bool, move: @escaping @MainActor ([GitChange]) -> Void) {
+        self.name = name
+        self.isBusy = isBusy
+        self.move = move
+    }
+}
+
 /// Working Changes: the branch menu and remote buttons, an operation in progress, the last
 /// error, the commit box while there's something to commit here, the Conflicts, Staged, Unstaged
 /// and Untracked groups with their stage, unstage and discard buttons, and the sections of
@@ -99,13 +116,15 @@ public struct GitWorkingChangesList<Model: GitChangesModel, BranchAccessory: Vie
     let repo: GitWorkspace
     /// Names the files here, once a host's sections can follow them.
     let showsLocalHeader: Bool
+    /// Nil when commits are made here, also while a merge, rebase or cherry-pick here has to be finished.
+    let commitHost: GitCommitHost?
     let branchAccessory: BranchAccessory
     let banner: Banner
     let remoteSection: RemoteSection
     let rowMenu: (SmartEntry, GitChange?, String) -> RowMenu
     let compactRowMenu: (@MainActor (SmartEntry, GitChange?, String) -> [ContextMenuItem])?
 
-    public init(model: Model, repo: GitWorkspace, showsLocalHeader: Bool = false,
+    public init(model: Model, repo: GitWorkspace, showsLocalHeader: Bool = false, commitHost: GitCommitHost? = nil,
                 @ViewBuilder branchAccessory: () -> BranchAccessory,
                 @ViewBuilder banner: () -> Banner,
                 @ViewBuilder remoteSection: () -> RemoteSection,
@@ -113,6 +132,7 @@ public struct GitWorkingChangesList<Model: GitChangesModel, BranchAccessory: Vie
         self.model = model
         self.repo = repo
         self.showsLocalHeader = showsLocalHeader
+        self.commitHost = repo.operation == nil ? commitHost : nil
         self.branchAccessory = branchAccessory()
         self.banner = banner()
         self.remoteSection = remoteSection()
@@ -120,7 +140,7 @@ public struct GitWorkingChangesList<Model: GitChangesModel, BranchAccessory: Vie
         self.compactRowMenu = nil
     }
 
-    public init(model: Model, repo: GitWorkspace, showsLocalHeader: Bool = false,
+    public init(model: Model, repo: GitWorkspace, showsLocalHeader: Bool = false, commitHost: GitCommitHost? = nil,
                 @ViewBuilder branchAccessory: () -> BranchAccessory,
                 @ViewBuilder banner: () -> Banner,
                 @ViewBuilder remoteSection: () -> RemoteSection,
@@ -129,6 +149,7 @@ public struct GitWorkingChangesList<Model: GitChangesModel, BranchAccessory: Vie
         self.model = model
         self.repo = repo
         self.showsLocalHeader = showsLocalHeader
+        self.commitHost = repo.operation == nil ? commitHost : nil
         self.branchAccessory = branchAccessory()
         self.banner = banner()
         self.remoteSection = remoteSection()
@@ -171,7 +192,10 @@ public struct GitWorkingChangesList<Model: GitChangesModel, BranchAccessory: Vie
                 }
                 .listRowBackground(Color.clear)
             }
-            if showsLocalHeader {
+            if commitHost != nil { remoteSection }
+            if let commitHost {
+                if !repo.status.changes.isEmpty { deviceHeader(commitHost) }
+            } else if showsLocalHeader {
                 Section { localCommit } header: { Text("Local") }
             } else {
                 localCommit
@@ -182,12 +206,32 @@ public struct GitWorkingChangesList<Model: GitChangesModel, BranchAccessory: Vie
                     section(group, entries: entries)
                 }
             }
-            remoteSection
+            if commitHost == nil { remoteSection }
         }
         #if os(iOS)
         .listStyle(.plain)
         #endif
         .scrollContentBackground(.hidden)
+    }
+
+    private func deviceHeader(_ host: GitCommitHost) -> some View {
+        Section {
+            Text("These files aren’t on \(host.name), so work there doesn’t see them. Move them there to commit them.")
+                .font(.caption)
+                .foregroundStyle(.paneSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .listRowBackground(Color.clear)
+        } header: {
+            HStack(spacing: 6) {
+                Text("On This Device")
+                Spacer()
+                Button("Move All to \(host.name)") { host.move(repo.status.changes) }
+                    .buttonStyle(.borderless)
+                    .font(.caption)
+                    .disabled(host.isBusy)
+                    .accessibilityIdentifier("PreMoveAllToHost")
+            }
+        }
     }
 
     /// The commit box, or what a clean folder says instead.
@@ -375,12 +419,22 @@ public struct GitWorkingChangesList<Model: GitChangesModel, BranchAccessory: Vie
                             .help("Discard Changes…")
                             .accessibilityLabel("Discard Changes to \(diff.title)")
                         }
-                        Button { action.run(on: [change], model: model) } label: {
-                            Image(systemName: action.symbol)
+                        if let commitHost {
+                            Button { commitHost.move([change]) } label: { Image(systemName: "arrow.up.circle") }
+                                .buttonStyle(.borderless)
+                                .disabled(commitHost.isBusy)
+                                .help("Move to \(commitHost.name)")
+                                .accessibilityLabel("Move \(diff.title) to \(commitHost.name)")
                         }
-                        .buttonStyle(.borderless)
-                        .help(action.title)
-                        .accessibilityLabel("\(action.title) \(diff.title)")
+                        // Staged files have to be unstaged before they can be discarded.
+                        if commitHost == nil || action == .unstage {
+                            Button { action.run(on: [change], model: model) } label: {
+                                Image(systemName: action.symbol)
+                            }
+                            .buttonStyle(.borderless)
+                            .help(action.title)
+                            .accessibilityLabel("\(action.title) \(diff.title)")
+                        }
                     }
                 }
                 .modifier(PlatformRowMenu(swiftUIMenu: { rowMenu(diff, change, group) },
@@ -402,9 +456,11 @@ public struct GitWorkingChangesList<Model: GitChangesModel, BranchAccessory: Vie
                         .buttonStyle(.borderless)
                         .font(.caption)
                 }
-                Button(action.allTitle) { action.run(on: repo.changes(in: group), model: model) }
-                    .buttonStyle(.borderless)
-                    .font(.caption)
+                if commitHost == nil || action == .unstage {
+                    Button(action.allTitle) { action.run(on: repo.changes(in: group), model: model) }
+                        .buttonStyle(.borderless)
+                        .font(.caption)
+                }
             }
         }
     }

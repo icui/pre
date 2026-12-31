@@ -124,6 +124,7 @@ struct HostBranchReviewSheet: View {
         case .commitOnHost: "Commit on Host"
         case .runAsItIs: "\(review.work.verb) There as It Is"
         case .commitAndRun: "Commit & \(review.work.verb)"
+        case .moveAndRun: "Move & \(review.work.verb)"
         case .runCommitted: "\(review.work.verb) Committed State"
         case .mergeHostIntoLocal: "Merge Host into Local"
         case .mergeLocalIntoHost: "Merge Local into Host"
@@ -148,6 +149,7 @@ struct HostBranchReviewSheet: View {
         case .chat: "The message"
         case .terminal: "The terminal"
         case .merge: "The merge"
+        case .move: "The move"
         }
     }
 
@@ -168,11 +170,12 @@ struct HostBranchReviewSheet: View {
             } else {
                 text("\(waiting) can start there without \(commits.count == 1 ? "it" : "them").")
             }
-        case .diverged(let standing, let isHostClean, let canMergeHere): divergence(standing, isHostClean, canMergeHere)
-        case .localEdits(let edits, let problem):
-            text("Only commits go to \(review.host). \(waiting) won’t see these edits unless you commit them.")
+        case .diverged(let standing, let isHostClean, let canMergeHere, _): divergence(standing, isHostClean, canMergeHere)
+        case .localEdits(let edits, let problem, let moves):
+            text(moves ? "\(waiting) won’t see these edits unless they’re on \(review.host). Moving them there takes them from this device and leaves them uncommitted."
+                 : "Only commits go to \(review.host). \(waiting) won’t see these edits unless you commit them.")
             HostBranchLines(rows: edits.map(\.path))
-            if let problem { text(problem) } else { commitFields("Commit message for all of them") }
+            if let problem { text(problem) } else if !moves { commitFields("Commit message for all of them") }
         }
     }
 
@@ -197,7 +200,7 @@ struct HostBranchReviewSheet: View {
     }
 
     @ViewBuilder private func approval(_ preview: GitTransfer.CommitPreview) -> some View {
-        text("Work on \(review.host) runs in a worktree: a folder there with your branch at its latest commit. Only commits go there. Uncommitted edits stay on this device.")
+        text("Work on \(review.host) runs in a worktree: a folder there with your branch at its latest commit. Only commits go there. Uncommitted edits stay on this device until you move them.")
         VStack(alignment: .leading, spacing: 6) {
             if let options = review.options, !options.matches.isEmpty {
                 heading("Project on \(review.host)")

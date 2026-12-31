@@ -1,6 +1,7 @@
 import AppKit
 import EditorCore
 import PreHostUI
+import PreWorkspaceUI
 import SwiftUI
 
 /// Where each workspace's tasks, terminals and new chats run, chosen on this Mac. App-wide so every
@@ -55,7 +56,7 @@ extension WorkspaceWindowModel {
     }
 
     func hostBranchContext(_ root: URL) -> HostBranchContext {
-        HostBranchContext(root: root, service: hostGit(at: root), defaultBranch: configuredDefaultBranch,
+        HostBranchContext(root: root, service: hostGit(at: root), defaultBranch: configuredDefaultBranch, gitHost: runDestinationPreference.host.hostID,
                           drafts: { [weak self] in Set(self?.unsavedDrafts(in: root).keys.map { $0 } ?? []) },
                           changeCheckout: { [weak self] write in
             guard let self else { throw CancellationError() }
@@ -105,6 +106,27 @@ extension WorkspaceWindowModel {
             throw GitServiceError.refused("\(chosen.displayName) is no longer in Settings › Hosts. \(Self.chooseRunHostHint)")
         }
         return host
+    }
+
+    /// Whether commits are made on the chosen host now, and then says so. A merge, rebase or cherry-pick stopped here is finished here.
+    func commitsOnHost() -> Bool {
+        guard git?.operation == nil, runDestinationPreference.host != .thisMac else { return false }
+        gitActionError = GitCommitHost.explanation(runDestinationPreference.host.displayName)
+        return true
+    }
+
+    /// For the Changes list, while a host is chosen.
+    func commitHost(_ repo: GitWorkspace) -> GitCommitHost? {
+        let chosen = runDestinationPreference.host
+        guard let id = chosen.hostID else { return nil }
+        return GitCommitHost(name: chosen.displayName, isBusy: hostBranches.activity[id] != nil) { [weak self] changes in
+            guard let self else { return }
+            do {
+                guard let host = try gitHost() else { return }
+                let context = hostBranchContext(repo.root)
+                Task { await self.hostBranches.moveEdits(changes, to: host, context) }
+            } catch { gitActionError = error.localizedDescription }
+        }
     }
 
     /// Why `host` can't take a task from this window, if it can't.

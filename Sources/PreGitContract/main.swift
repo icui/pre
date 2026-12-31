@@ -157,7 +157,25 @@ func takeCommits(_ steps: [HostStep], _ backend: any GitContractBackend, _ repo:
             try await hostGit(["commit", "-q", "-m", path], in: host)
         case .host(let args): try await hostGit(args, in: host)
         case .here(let args): try await hostGit(args, in: repo)
-        case .hereFile(let path, let text): try Data(text.utf8).write(to: repo.appending(path: path))
+        case .hereFile(let path, let text):
+            let file = repo.appending(path: path)
+            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data(text.utf8).write(to: file)
+        case .moveEdits(let paths):
+            let snapshot = try await transfers.snapshot(paths, repo)
+            values.append("snapshot \(snapshot)")
+            values.append("has " + (await line(["diff-tree", "-r", "--no-commit-id", "--name-status", snapshot.value], in: repo)).replacingOccurrences(of: "\n", with: ", "))
+            values.append("status " + (await line(["status", "--porcelain", "--untracked-files=all"], in: repo)).replacingOccurrences(of: "\n", with: ", "))
+            // An edit made meanwhile keeps everything.
+            let file = repo.appending(path: paths[0]), text = try Data(contentsOf: file)
+            try Data("later\n".utf8).write(to: file)
+            do {
+                try await transfers.discard(snapshot, paths, repo)
+                throw ContractError.failed("discarded files that changed")
+            } catch let error as ContractError { throw error } catch { values.append("refused") }
+            try text.write(to: file)
+            try await transfers.discard(snapshot, paths, repo)
+            values.append("status " + (await line(["status", "--porcelain", "--untracked-files=all"], in: repo)).replacingOccurrences(of: "\n", with: ", "))
         case .bring: try await bring()
         case .bringCut: try await bring(cut: true)
         case .mergeHost, .mergeBranch:

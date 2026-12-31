@@ -626,7 +626,7 @@ extension IPadModel: GitChangesModel {
     }
 
     func commit(thenPush: Bool) {
-        guard let repo = git, !isCommitting else { return }
+        guard let repo = git, !isCommitting, !commitsOnHost() else { return }
         let messageText = effectiveCommitMessage
         let plan = GitCommit.plan(message: messageText, status: repo.status, options: commitOptions,
                                   head: repo.head, operation: repo.operation)
@@ -700,6 +700,7 @@ extension IPadModel: GitChangesModel {
     /// Turning on Amend fills an empty field with the last commit's message; turning it off
     /// takes it back out if it wasn't edited.
     func setAmend(_ on: Bool) {
+        if on, commitsOnHost() { return }
         commitOptions.amend = on
         if on {
             cancelAutoCommitMessageGeneration()
@@ -718,7 +719,7 @@ extension IPadModel: GitChangesModel {
     }
 
     func undoLastCommit() {
-        guard let made = lastCommit, let branch = git?.status.branch else { return }
+        guard let made = lastCommit, let branch = git?.status.branch, !commitsOnHost() else { return }
         let hash = made.hash
         let previous = made.previous
         let restoredMessage = made.message
@@ -738,7 +739,7 @@ extension IPadModel: GitChangesModel {
     /// Undoes the latest commit however it was made: the branch moves back one commit,
     /// its changes stay staged and its message returns to an empty field.
     func undoHeadCommit(_ hash: String) {
-        guard let git, git.status.oid == hash, git.operation == nil else { return }
+        guard let git, git.status.oid == hash, git.operation == nil, !commitsOnHost() else { return }
         Task {
             guard let detail = await runGitWrite({ service -> GitCommitDetail in
                 let detail = try await service.commitDetail(hash)

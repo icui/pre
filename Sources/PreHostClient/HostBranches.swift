@@ -55,6 +55,9 @@ extension HostConnection {
 
     public func cancelMerge(inBranch branch: String) async throws { try await confirm(.cancelBranchMerge(branch: branch)) }
 
+    /// Write the files `commit`, already sent, changes from its parent into the worktree, uncommitted. Asking again after a lost reply is safe.
+    public func moveEdits(_ commit: CommitID, intoBranch branch: String) async throws { try await confirm(.moveEditsIntoBranch(branch: branch, commit: commit)) }
+
     public func changes(inBranch branch: String) async throws -> HostChangeList {
         guard case .changeList(let list) = try await call(.listBranchChanges(branch: branch)) else { throw HostConnectionError.unexpected("listBranchChanges") }
         return list

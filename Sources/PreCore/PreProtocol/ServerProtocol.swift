@@ -12,7 +12,7 @@ import Foundation
 /// Raise `version` with every other change to the wire or its meaning, optional fields included:
 /// a client works through a busy owner from another release when the versions match.
 public enum ServerProtocol {
-    public static let version = 50
+    public static let version = 51
     public static let serverVersion = "0.5.0-dev"
     /// Largest `upload` chunk, so every line stays under the owner's 4 MB limit.
     public static let maxChunk = 1024 * 1024
@@ -195,6 +195,9 @@ public struct ServerRequest: Codable, Equatable, Sendable {
         case mergeIntoBranchWorktree(branch: String, commit: CommitID, source: String, author: GitIdentity)
         /// Drop a merge in progress there with everything done to resolve it.
         case cancelBranchMerge(branch: String)
+        /// Put the files an imported `commit` changes from its parent into the worktree, uncommitted. The parent must be the last commit
+        /// there. Nothing is written when a file there has other changes. Refused as a reset is.
+        case moveEditsIntoBranch(branch: String, commit: CommitID)
         /// Its uncommitted files, without contents (reply `changeList`).
         case listBranchChanges(branch: String)
         /// The contents of those, one batch per request (reply `worktreeChanges`).

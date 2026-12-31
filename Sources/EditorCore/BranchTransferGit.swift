@@ -37,6 +37,10 @@ public struct BranchTransferGit: Sendable {
     public let holders: @Sendable (_ commit: CommitID, _ root: URL) async throws -> [String]
     /// Subjects of the commits in `commit` that `other` lacks, newest first. Both have to be here.
     public let subjects: @Sendable (_ commit: CommitID, _ other: CommitID, _ root: URL) async throws -> [String]
+    /// Uncommitted files as a commit on top of the last one, on no branch. Nothing here changes.
+    public let snapshot: @Sendable (_ paths: [String], _ root: URL) async throws -> CommitID
+    /// Put those files back to the last commit. Refused, changing nothing, when they aren't what `snapshot` has any more.
+    public let discard: @Sendable (_ snapshot: CommitID, _ paths: [String], _ root: URL) async throws -> Void
     /// Whether commits made here are signed.
     public let signs: @Sendable (_ root: URL) async -> Bool
     /// Drop the host's tracking ref, once its branch is gone there.
@@ -51,6 +55,8 @@ public struct BranchTransferGit: Sendable {
                 fastForward: @escaping @Sendable (String, CommitID, URL) async throws -> [String],
                 holders: @escaping @Sendable (CommitID, URL) async throws -> [String],
                 subjects: @escaping @Sendable (CommitID, CommitID, URL) async throws -> [String],
+                snapshot: @escaping @Sendable ([String], URL) async throws -> CommitID,
+                discard: @escaping @Sendable (CommitID, [String], URL) async throws -> Void,
                 signs: @escaping @Sendable (URL) async -> Bool,
                 forget: @escaping @Sendable (UUID, String, URL) async -> Void) {
         self.checkout = checkout
@@ -62,6 +68,8 @@ public struct BranchTransferGit: Sendable {
         self.fastForward = fastForward
         self.holders = holders
         self.subjects = subjects
+        self.snapshot = snapshot
+        self.discard = discard
         self.signs = signs
         self.forget = forget
     }
@@ -162,6 +170,8 @@ public struct BranchTransferGit: Sendable {
                 try await git.text(["log", "--no-show-signature", "--format=%s", commit.value, "^" + other.value, "--"], in: root.path)
                     .split(separator: "\n", omittingEmptySubsequences: false).map(String.init).filter { !$0.isEmpty }
             },
+            snapshot: { try await GitBaselines.snapshot(of: $0, at: $1.path, git: git) },
+            discard: { try await GitBaselines.discard($0, of: $1, at: $2.path, git: git) },
             signs: { (try? await git.text(["config", "--type=bool", "--get", "commit.gpgsign"], in: $0.path)) == "true" },
             forget: { host, branch, root in _ = try? await git.data(["update-ref", "-d", trackingRef(host, branch)], in: root.path) })
     }

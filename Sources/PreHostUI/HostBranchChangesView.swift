@@ -196,13 +196,13 @@ public struct HostWorkingChanges<Content: View>: View {
 
     /// `branch` is the one checked out here, at `commit`. `content` gets whether there's anything from hosts to show.
     public init(sync: HostBranchSync, state: HostBranchChanges, context: HostBranchContext, branch: String?, commit: String, shortcutEnabled: Bool = true,
-                openDiff: @escaping (SmartEntry, LinkPlacement) -> Void, switchBranch: @escaping (String) -> Void,
+                openDiff: @escaping (SmartEntry, LinkPlacement) -> Void, switchBranch: @escaping (String) -> Void, chooseHost: @escaping (UUID) -> Void,
                 @ViewBuilder content: @escaping (Bool, HostBranchChangesView) -> Content) {
         self.sync = sync
         self.context = context
         self.commit = commit
         self.content = content
-        section = HostBranchChangesView(sync: sync, state: state, context: context, branch: branch, shortcutEnabled: shortcutEnabled, openDiff: openDiff, switchBranch: switchBranch)
+        section = HostBranchChangesView(sync: sync, state: state, context: context, branch: branch, shortcutEnabled: shortcutEnabled, openDiff: openDiff, switchBranch: switchBranch, chooseHost: chooseHost)
     }
 
     public var body: some View {
@@ -223,9 +223,10 @@ public struct HostBranchChangesView: View {
     let shortcutEnabled: Bool
     let openDiff: (SmartEntry, LinkPlacement) -> Void
     let switchBranch: (String) -> Void
+    let chooseHost: (UUID) -> Void
 
     public init(sync: HostBranchSync, state: HostBranchChanges, context: HostBranchContext, branch: String?, shortcutEnabled: Bool = true,
-                openDiff: @escaping (SmartEntry, LinkPlacement) -> Void, switchBranch: @escaping (String) -> Void) {
+                openDiff: @escaping (SmartEntry, LinkPlacement) -> Void, switchBranch: @escaping (String) -> Void, chooseHost: @escaping (UUID) -> Void) {
         self.sync = sync
         self.state = state
         self.context = context
@@ -233,6 +234,7 @@ public struct HostBranchChangesView: View {
         self.shortcutEnabled = shortcutEnabled
         self.openDiff = openDiff
         self.switchBranch = switchBranch
+        self.chooseHost = chooseHost
     }
 
     public var body: some View {
@@ -240,8 +242,13 @@ public struct HostBranchChangesView: View {
             if let status = shownStatus(host.id) {
                 HostBranchSection(sync: sync, state: state, context: context, host: host, status: status, shortcutEnabled: shortcutEnabled, openDiff: openDiff)
             }
-            if let branch, let status = sync.status(of: branch, root: context.root, host: host.id), hasNews(status, host.id) {
-                HostBranchSection(sync: sync, state: state, context: context, host: host, status: status, shortcutEnabled: shortcutEnabled, openDiff: openDiff)
+            if let branch {
+                let status = sync.status(of: branch, root: context.root, host: host.id)
+                if host.id == context.gitHost {
+                    if let status {
+                        HostBranchSection(sync: sync, state: state, context: context, host: host, status: status, shortcutEnabled: shortcutEnabled, openDiff: openDiff)
+                    } else { missing(branch, on: host) }
+                } else if let status, hasNews(status, host.id) { elsewhere(status, on: host) }
             }
             let shown = shownStatus(host.id)?.branch
             let others = sync.otherEditedBranches(besides: branch ?? "", root: context.root, host: host.id).filter { $0.branch != shown }
@@ -262,9 +269,39 @@ public struct HostBranchChangesView: View {
         }
     }
 
-    /// Whether any host has a section.
+    /// The chosen host before it has a worktree of the branch, or before it was reached.
+    private func missing(_ branch: String, on host: ExecutionHostProfile) -> some View {
+        Section {
+            Group {
+                if let problem = sync.problem(root: context.root, host: host.id) {
+                    Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.red)
+                    Button("Try Again") { Task { await sync.refresh(context, on: host) } }.buttonStyle(.borderless)
+                } else {
+                    Text("No changes. The branch gets its folder there with the first task, chat, merge or moved file.").foregroundStyle(.paneSecondary)
+                }
+            }
+            .listRowBackground(Color.clear)
+        } header: { Label("\(branch) · \(host.name)", systemImage: "server.rack").lineLimit(1).truncationMode(.middle) }
+    }
+
+    /// Work on a host that isn't the chosen one. Only there can it be committed.
+    private func elsewhere(_ status: BranchWorktreeStatus, on host: ExecutionHostProfile) -> some View {
+        let files = (status.changedFiles ?? 0) + status.stagedOnly
+        return HStack(spacing: 6) {
+            Label(files > 0 ? "\(files == 1 ? "1 uncommitted file" : "\(files) uncommitted files") on \(host.name)" : "“\(status.branch)” has work on \(host.name)", systemImage: "server.rack")
+                .lineLimit(1).truncationMode(.middle)
+            Spacer(minLength: 8)
+            Button("Run On \(host.name)") { chooseHost(host.id) }
+                .buttonStyle(.borderless)
+                .help("Choose \(host.name) for this workspace to see and commit it")
+        }
+        .listRowBackground(Color.clear)
+        .accessibilityIdentifier("PreHostBranchElsewhere")
+    }
+
+    /// Whether any host has something here.
     var isShown: Bool {
-        sync.hosts.list.hosts.contains { host in
+        context.gitHost != nil || sync.hosts.list.hosts.contains { host in
             branch.flatMap { sync.status(of: $0, root: context.root, host: host.id) }.map { hasNews($0, host.id) } == true
                 || shownStatus(host.id) != nil || !sync.otherEditedBranches(besides: branch ?? "", root: context.root, host: host.id).isEmpty
         }
@@ -332,6 +369,7 @@ private struct HostBranchSection: View {
                 operation
                 if status.operation == nil, let standing = sync.standing(of: branch, root: context.root, host: host.id) { commits(standing) }
                 ForEach(entries) { row($0) }
+                if status.isClean, status.hookAdditions == nil, list != nil, entries.isEmpty { Text("No changes").foregroundStyle(.paneSecondary) }
                 if let list, list.count > list.entries.count {
                     Text("Showing the first \(list.entries.count) of \(list.count) changed files. Commit includes all of them.")
                         .font(.caption).foregroundStyle(.paneSecondary)
@@ -418,7 +456,7 @@ private struct HostBranchSection: View {
         case .remoteAhead:
             Label("\(Self.count(standing.hostCommits)) not on this device", systemImage: "arrow.down.circle").help(standing.hostCommits.joined(separator: "\n"))
             if !standing.blocking.isEmpty {
-                Label("In the way on this device: \(standing.blocking.prefix(5).joined(separator: ", "))\(standing.blocking.count > 5 ? " and \(standing.blocking.count - 5) more" : ""). Commit, move or discard them first.",
+                Label("In the way on this device: \(standing.blocking.prefix(5).joined(separator: ", "))\(standing.blocking.count > 5 ? " and \(standing.blocking.count - 5) more" : ""). Move them elsewhere or discard them first.",
                       systemImage: "exclamationmark.triangle")
                     .foregroundStyle(.orange)
             }
@@ -429,7 +467,7 @@ private struct HostBranchSection: View {
                 .help("Here:\n\(standing.localCommits.joined(separator: "\n"))\n\n\(host.name):\n\(standing.hostCommits.joined(separator: "\n"))")
                 .accessibilityIdentifier("PreHostBranchDiverged")
             buttons {
-                Button("Merge Host into Local") { resolve(.mergeHostIntoLocal) }
+                if context.gitHost != host.id { Button("Merge Host into Local") { resolve(.mergeHostIntoLocal) } }
                 Button("Merge Local into Host") { resolve(.mergeLocalIntoHost) }
                     .disabled(!status.isClean)
                     .help(status.isClean ? "Merge there and bring the result here" : "Commit the files on \(host.name) first")

@@ -191,23 +191,36 @@ If a server's key later changes, Pre stops before sending anything. Tap **Forget
 
 ## Changes on a host
 
-Work on a host happens in [a worktree of your branch](10-execution-hosts.md#a-worktree-for-each-branch) there. When that worktree has uncommitted changes, or commits you don't have yet, **Working Changes** shows a section named after the branch and host, such as **main · nuc**, below your local changes. This works the same on Mac and iPad.
+Work on a host happens in [a worktree of your branch](10-execution-hosts.md#a-worktree-for-each-branch) there. With a host chosen under **Run On**, commits are made there, and **Working Changes** starts with a section for it, such as **main · nuc**, with the only commit box. This works the same on Mac and iPad.
 
 - **See a change.** Click or tap a file to open its diff as a popup, or in a blank or provisional pane in a split layout. On Mac, **⌥-click** opens it in a pane and **⌘-click** in a split to the right. Right-click or touch and hold for the same choices.
 - **Other branches.** Only the branch checked out here is shown in full. Others with uncommitted changes are listed under **Also Uncommitted on** the host. Choose **Switch** to check one out here. **Show in Changes** in a chat also shows that chat's branch.
+- **Another host.** When a host you haven't chosen has work on your branch, a line says so. Choose **Run On** and its name to see and commit it. With **This Mac** chosen, commits are made on the Mac.
 - **Discard the host's work.** Choose **Reset Host to Local…** in the section's **…** menu. Pre lists the commits and uncommitted files that are only on the host and asks first. Ignored files stay.
 - **Refresh.** The section updates after a task, reply or terminal command ends there. Use the refresh button after edits made outside Pre.
 
 The **Changes** count in the sidebar includes the host's uncommitted files on your branch.
+
+### Files on this device
+
+Files you changed here are listed under **On This Device**. Work on the host doesn't see them until you move them.
+
+- **Move All to** the host, or the arrow beside one file, moves uncommitted files there, still uncommitted. They go from this device once the host has them. Then commit them in the host's section.
+- If the host has its own version of a file, Pre names it and moves nothing. Move the other files one by one, and copy or discard that one.
+- Save unsaved edits first. Files in `.pre` always stay here.
+- **Discard** puts a file back to the last commit.
+
+If a pull stops with conflicts here, finish or abort it here. The usual commit box is shown until then.
 
 ### Commit on a host
 
 Enter a message in the section's commit box and choose **Commit**. It commits every file listed there, then moves your branch here forward to the new commit. Your uncommitted edits stay as they are.
 
 - The commit has your Git name and email, but it isn't signed.
-- **⌘Return** commits the box you're typing in, otherwise your local changes.
+- **⌘Return** commits the box you're typing in, otherwise your branch on the chosen host.
+- **Amend** and **Undo Commit** aren't available for these commits yet.
 - If a file changed on the host after you looked, nothing is committed. Check the list and commit again.
-- If files here are in the way, the commit waits on the host and Pre names them. Commit, move or discard them, then choose **Bring Commits Here**.
+- If files here are in the way, the commit waits on the host and Pre names them. Move them elsewhere or discard them, then choose **Bring Commits Here**.
 
 Git hooks that are active on the host run as they do for `git commit` there. To commit without `pre-commit` and `commit-msg`, turn on **Skip Hooks** in the menu beside the message.
 
@@ -223,8 +236,8 @@ These stay on the host until the next run there, or until you choose **Bring Com
 
 If you committed here and on the host, Pre lists both sides' commits and changes nothing until you choose, in the section or before a run:
 
-- **Merge Host into Local** merges here, and the result goes to the host with the next run. If there are conflicts, resolve them in **Changes** as usual. The branch must be checked out here.
 - **Merge Local into Host** merges on the host and brings the result here. Commit the host's uncommitted files first.
+- **Merge Host into Local** merges here, and the result goes to the host with the next run. It's only offered for a host that isn't chosen under **Run On**, and the branch must be checked out here.
 - **Reset Host to Local…** discards the commits and uncommitted files that are only on the host. Pre lists them and asks first. Ignored files stay.
 
 ### Resolve conflicts with a chat

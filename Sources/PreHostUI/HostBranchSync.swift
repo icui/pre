@@ -33,15 +33,18 @@ public struct HostBranchContext {
     let service: any GitService
     /// The repository's default branch, when it's known.
     let defaultBranch: String?
+    /// The host chosen for this workspace, where its commits are made. Nil when that's this device.
+    let gitHost: UUID?
     /// Files with unsaved edits, by repository-relative path.
     let drafts: () -> Set<String>
     /// Runs a write that moves a branch or files here, and then shows the result.
     let changeCheckout: CheckoutChange
 
-    public init(root: URL, service: any GitService, defaultBranch: String? = nil, drafts: @escaping () -> Set<String> = { [] }, changeCheckout: CheckoutChange? = nil) {
+    public init(root: URL, service: any GitService, defaultBranch: String? = nil, gitHost: UUID? = nil, drafts: @escaping () -> Set<String> = { [] }, changeCheckout: CheckoutChange? = nil) {
         self.root = root
         self.service = service
         self.defaultBranch = defaultBranch
+        self.gitHost = gitHost
         self.drafts = drafts
         self.changeCheckout = changeCheckout ?? { try await $0(service) }
     }
@@ -60,7 +63,7 @@ public final class HostBranchReview: ObservableObject, Identifiable {
         case approve
         case undoCommit, keepCommit
         case commitOnHost, runAsItIs
-        case commitAndRun, runCommitted
+        case commitAndRun, moveAndRun, runCommitted
         case mergeHostIntoLocal, mergeLocalIntoHost, resetHost
     }
 
@@ -71,9 +74,11 @@ public final class HostBranchReview: ObservableObject, Identifiable {
         /// New commits here can't go to the host. `changes` are its uncommitted files, when those are in the way.
         case localCommits([String], hold: EnsuredBranchWorktree.Hold, changes: HostChangeList?)
         /// `canMergeHere` is false while another branch is checked out here.
-        case diverged(HostBranchStanding, isHostClean: Bool, canMergeHere: Bool)
+        /// `mergesHere` is false when commits are made on that host.
+        case diverged(HostBranchStanding, isHostClean: Bool, canMergeHere: Bool, mergesHere: Bool)
         /// Uncommitted files here. `problem` says why they can't be committed now.
-        case localEdits([GitChange], problem: String?)
+        /// `moves` when commits are made on that host, so the files go there instead.
+        case localEdits([GitChange], problem: String?, moves: Bool)
     }
 
     public let kind: Kind
@@ -112,8 +117,8 @@ public final class HostBranchReview: ObservableObject, Identifiable {
         case .approve: [.approve]
         case .hookAdditions: [.undoCommit, .keepCommit]
         case .localCommits(_, _, let changes): changes == nil ? [.runAsItIs] : [.commitOnHost, .runAsItIs]
-        case .diverged: [.mergeHostIntoLocal, .mergeLocalIntoHost, .resetHost]
-        case .localEdits(_, let problem): problem == nil ? [.commitAndRun, .runCommitted] : [.runCommitted]
+        case .diverged(_, _, _, let mergesHere): (mergesHere ? [.mergeHostIntoLocal] : []) + [.mergeLocalIntoHost, .resetHost]
+        case .localEdits(_, let problem, let moves): problem == nil ? [moves ? .moveAndRun : .commitAndRun, .runCommitted] : [.runCommitted]
         }
     }
 
@@ -121,8 +126,8 @@ public final class HostBranchReview: ObservableObject, Identifiable {
         switch (answer, kind) {
         case (.approve, _): ExecutionHostList.folder(folder) != nil
         case (.commitOnHost, _), (.commitAndRun, _): !GitCommit.isBlank(message)
-        case (.mergeLocalIntoHost, .diverged(_, let isHostClean, _)): isHostClean
-        case (.mergeHostIntoLocal, .diverged(_, _, let canMergeHere)): canMergeHere
+        case (.mergeLocalIntoHost, .diverged(_, let isHostClean, _, _)): isHostClean
+        case (.mergeHostIntoLocal, .diverged(_, _, let canMergeHere, _)): canMergeHere
         default: true
         }
     }
@@ -179,6 +184,8 @@ public final class HostBranchSync: ObservableObject {
         case terminal
         /// Of this branch into the one checked out here.
         case merge(String)
+        /// Of uncommitted files there.
+        case move
 
         var verb: String {
             switch self {
@@ -186,6 +193,7 @@ public final class HostBranchSync: ObservableObject {
             case .chat: "Send"
             case .terminal: "Open"
             case .merge: "Merge"
+            case .move: "Move"
             }
         }
     }
@@ -229,7 +237,7 @@ public final class HostBranchSync: ObservableObject {
     /// The branch of the chat Changes was opened from. It has its section there even while another one is checked out here.
     @Published public var shown: HostBranchPlace?
     /// Runs finished on each host while this window watched.
-    @Published private(set) var workEnded: [UUID: Int] = [:]
+    @Published var workEnded: [UUID: Int] = [:]
     /// Opens a new chat in a place with this written in it, and sends nothing.
     public var openChat: ((HostBranchPlace, String) -> Void)?
     /// Everything uncommitted in a worktree was just committed there, and the commit stays.
@@ -474,7 +482,7 @@ public final class HostBranchSync: ObservableObject {
     }
 
     static func inTheWay(_ files: [String], host: String) -> String {
-        "These files on this device are in the way of new commits from \(host):\n\n\(names(files))\n\nCommit, move or discard them, then try again. Nothing was changed."
+        "These files on this device are in the way of new commits from \(host):\n\n\(names(files))\n\nMove them elsewhere or discard them, then try again. Nothing was changed."
     }
 
     /// Compare the branch with the host's worktree, whose commits come here for that. With `bringing`, move the branch here
@@ -626,7 +634,7 @@ public final class HostBranchSync: ObservableObject {
             case .resolveDivergence:
                 guard let standing = try await compare(branch, context, host, over: connection) else { continue }
                 guard standing.relation == .diverged else { continue }
-                let (_, answer) = try await ask(.diverged(standing, isHostClean: status.isClean, canMergeHere: isHere), branch, host, work, wanted: wanted)
+                let (_, answer) = try await ask(.diverged(standing, isHostClean: status.isClean, canMergeHere: isHere, mergesHere: context.gitHost != host.id), branch, host, work, wanted: wanted)
                 let resolution: Resolution = switch answer {
                 case .mergeHostIntoLocal: .mergeHostIntoLocal
                 case .mergeLocalIntoHost: .mergeLocalIntoHost
@@ -658,11 +666,16 @@ public final class HostBranchSync: ObservableObject {
 
             case .askAboutLocalEdits:
                 let operation = try await context.service.operation()
-                let (review, answer) = try await ask(.localEdits(edits, problem: operation == nil ? nil : "Finish the merge, rebase or cherry-pick on this device to commit."), branch, host, work, wanted: wanted) {
+                let (review, answer) = try await ask(.localEdits(edits, problem: operation == nil ? nil : "Finish the merge, rebase or cherry-pick on this device first.", moves: context.gitHost == host.id), branch, host, work, wanted: wanted) {
                     guard let failure else { return }
                     ($0.message, $0.problem, $0.output, $0.signsOff, $0.skipsHooks) = failure
                 }
                 failure = nil
+                if answer == .moveAndRun {
+                    connection.close()
+                    try await moveNow(edits, of: branch, context, host)
+                    continue
+                }
                 guard answer == .commitAndRun else {
                     runsCommitted = true
                     continue

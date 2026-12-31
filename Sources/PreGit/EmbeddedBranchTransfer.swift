@@ -24,6 +24,8 @@ extension BranchTransferGit {
         fastForward: { branch, commit, root in try await work { try GitRepository.open(at: root).fastForward(branch: branch, to: commit) } },
         holders: { commit, root in try await work { try GitRepository.open(at: root).localBranches(having: commit) } },
         subjects: { commit, other, root in try await work { try GitRepository.open(at: root).subjects(of: commit, notIn: other) } },
+        snapshot: { paths, root in try await work { try GitRepository.open(at: root).snapshot(of: paths) } },
+        discard: { snapshot, paths, root in try await work { try GitRepository.open(at: root).discard(snapshot, of: paths) } },
         signs: { root in
             let value = try? await work { try GitRepository.open(at: root).configString("commit.gpgsign")?.lowercased() }
             return ["true", "yes", "on", "1"].contains(value ?? "")
@@ -164,6 +166,69 @@ extension GitRepository {
             found.append(git_commit_summary(object).map { String(cString: $0) } ?? "")
         }
         return found
+    }
+
+    /// `GitBaselines.snapshot`. The index changes only in memory, as nothing writes it.
+    fileprivate func snapshot(of paths: [String]) throws -> CommitID {
+        guard let head = try headCommitObject(), let workingDirectory else { throw GitSnapshot.Failure.refused("There’s no commit here yet.") }
+        defer { git_commit_free(head) }
+        let index = try self.index()
+        defer {
+            _ = git_index_read(index, 1)
+            git_index_free(index)
+        }
+        var headTree: OpaquePointer?
+        try GitError.check(git_commit_tree(&headTree, head))
+        defer { git_tree_free(headTree) }
+        try GitError.check(git_index_read_tree(index, headTree))
+        for path in paths {
+            if WorktreeFiles.exists(workingDirectory.path + "/" + path) { try GitError.check(git_index_add_bypath(index, path)) } else {
+                let code = git_index_remove_bypath(index, path)
+                if code != GIT_ENOTFOUND.rawValue { try GitError.check(code) }
+            }
+        }
+        var treeID = git_oid(), tree: OpaquePointer?
+        try GitError.check(git_index_write_tree(&treeID, index))
+        try GitError.check(git_tree_lookup(&tree, pointer, &treeID))
+        defer { git_tree_free(tree) }
+        let author = GitSignature(name: "Pre", email: "pre@localhost", date: Date(timeIntervalSince1970: 1_000_000_000), timeZone: TimeZone(secondsFromGMT: 0))
+        return try CommitID(Self.hex(try createCommit(updating: nil, author: author, committer: author, message: "Pre edits\n", tree: tree, parents: [head])))
+    }
+
+    /// `GitBaselines.discard`.
+    fileprivate func discard(_ snapshot: CommitID, of paths: [String]) throws {
+        guard try self.snapshot(of: paths) == snapshot else {
+            throw GitSnapshot.Failure.refused("Files here changed meanwhile, so they stay here too. The host has them as they were before that.")
+        }
+        guard let head = try headCommitObject(), let workingDirectory else { return }
+        defer { git_commit_free(head) }
+        var headTree: OpaquePointer?
+        try GitError.check(git_commit_tree(&headTree, head))
+        defer { git_tree_free(headTree) }
+        func isKnown(_ path: String) -> Bool {
+            var entry: OpaquePointer?
+            defer { git_tree_entry_free(entry) }
+            return git_tree_entry_bypath(&entry, headTree, path) == 0
+        }
+        let known = paths.filter(isKnown), new = paths.filter { !isKnown($0) }
+        let index = try self.index()
+        defer { git_index_free(index) }
+        for path in new {
+            let code = git_index_remove_bypath(index, path)
+            if code != GIT_ENOTFOUND.rawValue { try GitError.check(code) }
+        }
+        try GitError.check(git_index_write(index))
+        try WorktreeFiles.deleteNew(new, at: workingDirectory.path)
+        guard !known.isEmpty else { return }
+        var options = git_checkout_options()
+        try GitError.check(git_checkout_options_init(&options, UInt32(GIT_CHECKOUT_OPTIONS_VERSION)))
+        options.checkout_strategy = GIT_CHECKOUT_FORCE.rawValue | GIT_CHECKOUT_DISABLE_PATHSPEC_MATCH.rawValue
+        var names = known.map { strdup($0) }
+        defer { names.forEach { free($0) } }
+        try names.withUnsafeMutableBufferPointer { buffer in
+            options.paths = git_strarray(strings: buffer.baseAddress, count: buffer.count)
+            try GitError.check(git_checkout_tree(pointer, head, &options))
+        }
     }
 
     fileprivate func refNames(_ glob: String) throws -> [String] {

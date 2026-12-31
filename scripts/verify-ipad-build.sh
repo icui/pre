@@ -35,8 +35,9 @@ tell "choose runCommitted"
 until_ "it ran without them" "s.get('review') is None and r['task:Check']['runID'] != '$RUN1_ID' and r['task:Check']['state'] == 'exited(0)' and 'edited = true' not in r['task:Check']['output']"
 tell "rerun Check"
 until_ "they ask again" "s.get('review') == 'localEdits:Sources/App.swift'"
-tell "choose commitAndRun Edit the app"
-until_ "it committed them and ran them" "s.get('review') is None and s.get('gitModified') == [] and s['gitHead'] != '$HEAD_BEFORE' and r['task:Check']['state'] == 'exited(0)' and 'edited = true' in r['task:Check']['output']"
+tell "choose moveAndRun"
+until_ "it moved them and ran them" "s.get('review') is None and s.get('gitModified') == [] and s['gitHead'] == '$HEAD_BEFORE' and r['task:Check']['state'] == 'exited(0)' and 'edited = true' in r['task:Check']['output']"
+tell "commit main Edit the app"; until_ "committing there comes here" "s['gitHead'] != '$HEAD_BEFORE'"
 check "the worktree is at the commit" "test \$(git -C '$TREES/main' rev-parse HEAD) = $(SGIT rev-parse HEAD) && test -z \"\$(git -C '$TREES/main' status --porcelain)\""
 
 # 4. Edits on the host hold a new commit from here.

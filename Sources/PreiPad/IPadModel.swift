@@ -237,6 +237,25 @@ final class IPadModel: ObservableObject {
         return runHost
     }
 
+    /// Whether commits are made on this project's host now, and then says so. A merge, rebase or cherry-pick stopped here is finished here.
+    func commitsOnHost() -> Bool {
+        guard git?.operation == nil, selectedProject.flatMap({ library.project($0)?.runHost }) != nil else { return false }
+        gitActionError = GitCommitHost.explanation(runHost?.name ?? "a host")
+        return true
+    }
+
+    /// For the Changes list, while a host is chosen.
+    func commitHost(_ repo: GitWorkspace) -> GitCommitHost? {
+        guard let hostBranches, let id = selectedProject.flatMap({ library.project($0)?.runHost }) else { return nil }
+        return GitCommitHost(name: runHost?.name ?? "Host", isBusy: hostBranches.activity[id] != nil) { [weak self] changes in
+            guard let self else { return }
+            do {
+                guard let host = try gitHost(), let context = hostBranchContext(repo.root) else { return }
+                Task { await hostBranches.moveEdits(changes, to: host, context) }
+            } catch { gitActionError = error.localizedDescription }
+        }
+    }
+
     /// Where they run.
     var runPlace: RunDestinationPreference? {
         runHost.map { RunDestinationPreference(host: .remote(id: $0.id, name: $0.name)) }
@@ -277,7 +296,7 @@ final class IPadModel: ObservableObject {
     func hostBranchContext(_ root: URL) -> HostBranchContext? {
         #if canImport(PreGit)
         let service = EmbeddedGitService(root: root, signature: Self.commitSignature, credentials: gitCredentials, ssh: Self.gitSSH)
-        return HostBranchContext(root: root, service: service, defaultBranch: settings.configuredDefaultBranch,
+        return HostBranchContext(root: root, service: service, defaultBranch: settings.configuredDefaultBranch, gitHost: selectedProject.flatMap { library.project($0)?.runHost },
                                  drafts: { [weak self] in Set((self?.unsavedDrafts(in: root) ?? [:]).keys) },
                                  changeCheckout: { [weak self] write in
             guard let self, git?.root == root else { throw CancellationError() }

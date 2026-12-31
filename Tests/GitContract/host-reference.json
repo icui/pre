@@ -3644,6 +3644,32 @@
         "status "
       ]
     },
+    "take.move-edits" : {
+      "detail" : "",
+      "state" : [
+        "HEAD -> refs/heads/main",
+        "ref refs/heads/feature/one 0586cbdb8528777587bbd19049b1572cb7999567",
+        "ref refs/heads/main 65acb76a3cd782b884c53e2fa4ba1052d7739125",
+        "ref refs/heads/two bc47320649c7144b3af9d2b71990b9f022ed8204",
+        "ref refs/stash ecba519933c70d9cefb63be7c18b9fea7cf8e63f",
+        "ref refs/tags/two 0586cbdb8528777587bbd19049b1572cb7999567",
+        "index 100644 ba2906d0666cf726c7eaadd2cd3db615dedfdf3a 0 main.txt",
+        "index 100644 df967b96a579e45a18b8251732d16804b2e56a55 0 shared.txt",
+        "file main.txt file 6403203dd5a0867e",
+        "file shared.txt file f34848ca92665c34",
+        "file stays.txt file fcbc800db3f18670",
+        "operation none",
+        "fsck ok"
+      ],
+      "status" : "pass",
+      "value" : [
+        "snapshot f91f9d48dd09fc600684750dd12b90b7acec219d",
+        "has A\tdeep/new.txt, D\tmain.txt, M\tshared.txt, A\tstaged.txt",
+        "status D  main.txt,  M shared.txt, A  staged.txt, ?? deep/new.txt, ?? stays.txt",
+        "refused",
+        "status ?? stays.txt"
+      ]
+    },
     "take.not-checked-out" : {
       "detail" : "",
       "state" : [

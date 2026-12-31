@@ -77,6 +77,8 @@ indirect enum WriteOp: Sendable {
 }
 
 enum HostStep: Sendable {
+    /// Uncommitted files here as a commit for the host, and then put back to the last commit here.
+    case moveEdits([String])
     /// Commits `text` as `path` on the host.
     case commit(String, String)
     /// Host Git on the host.
@@ -397,6 +399,9 @@ let contractCases: [ContractCase] = [
     .init("take.files-in-the-way", "branches", .write(.takeCommits([
         .here(["stash", "-q"]), .commit(".gitignore", "*.log\n"), .bring, .commit("ignored.log", "theirs\n"), .commit("new.txt", "theirs\n"), .commit("shared.txt", "theirs\n"),
         .hereFile("ignored.log", "mine\n"), .hereFile("new.txt", "mine\n"), .hereFile("shared.txt", "mine\n"), .bring]))),
+    .init("take.move-edits", "branches", .write(.takeCommits([
+        .here(["stash", "-q"]), .hereFile("shared.txt", "mine\n"), .hereFile("deep/new.txt", "mine\n"), .hereFile("staged.txt", "mine\n"), .here(["add", "staged.txt"]),
+        .here(["rm", "-q", "main.txt"]), .hereFile("stays.txt", "mine\n"), .moveEdits(["deep/new.txt", "main.txt", "shared.txt", "staged.txt"])]))),
     .init("take.diverged", "branches", .write(.takeCommits([
         .here(["stash", "-q"]), .here(["commit", "-q", "--allow-empty", "-m", "own"]), .commit("a.txt", "1\n"), .bring, .mergeHost]))),
     .init("take.conflict", "branches", .write(.takeCommits([

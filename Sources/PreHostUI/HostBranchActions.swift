@@ -252,6 +252,47 @@ extension HostBranchSync {
         }
     }
 
+    // MARK: Moving uncommitted files there
+
+    /// Move uncommitted files here to the branch's worktree on `host`, where they stay uncommitted. They go from here only once the
+    /// host has all of them.
+    public func moveEdits(_ changes: [GitChange], to host: ExecutionHostProfile, _ context: HostBranchContext) async {
+        await act("Couldn’t Move Files to \(host.name)", on: host) { [self] in
+            guard let branch = try await context.branch() else { throw refused("Check out a branch first.") }
+            if try !approvedHosts(root: context.root).contains(where: { $0.id == host.id }) { try await approve(branch, host, .move, context.root) { true } }
+            try await moveNow(changes, of: branch, context, host)
+        }
+    }
+
+    func moveNow(_ changes: [GitChange], of branch: String, _ context: HostBranchContext, _ host: ExecutionHostProfile) async throws {
+        let root = context.root
+        try await requireNoOperation(context)
+        guard try await context.branch() == branch else { throw refused("Another branch was checked out here. Nothing was moved.") }
+        let paths = Set(changes.flatMap { [$0.path, $0.original].compactMap { $0 } }).sorted()
+        if let path = paths.first(where: GitSnapshot.isPrivate) { throw refused("\(path) is Pre’s own and never goes to a host. Move the other files one by one.") }
+        if let path = paths.first(where: { $0.hasSuffix("/") }) { throw refused("\(path) is a repository of its own and can’t be moved.") }
+        let unsaved = context.drafts().intersection(paths).sorted()
+        guard unsaved.isEmpty else { throw refused("These files have unsaved edits:\n\n\(Self.names(unsaved))\n\nSave them, then try again.") }
+        try await connected(root, host, "Moving files to \(host.name)…") { connection in
+            let ours = try await tip(branch, root)
+            try await send(ours, root, over: connection)
+            let ensured = try await connection.ensureBranchWorktree(branch, at: ours)
+            try await list(root, host, over: connection)
+            try requireSettled(ensured.status, host)
+            if ensured.relation == .localAhead { throw refused("Your latest commits on “\(branch)” can’t go to \(host.name) now. " + (ensured.hold.map { Self.explanation($0) } ?? "")) }
+            try await match(branch, context, host, over: connection)
+            let snapshot = try await git.transfers.snapshot(paths, root)
+            try await send(snapshot, root, over: connection)
+            try await connection.moveEdits(snapshot, intoBranch: branch)
+            let transfers = git.transfers
+            try await context.changeCheckout { _ in try await transfers.discard(snapshot, paths, root) }
+            try await list(root, host, over: connection)
+            try await compare(branch, context, host, over: connection)
+            // The same number of files may have other contents now.
+            workEnded[host.id, default: 0] += 1
+        }
+    }
+
     // MARK: Cleaning and deleting
 
     public func clean(_ branch: String, _ context: HostBranchContext, on host: ExecutionHostProfile) async {

@@ -15,6 +15,8 @@ import Testing
         let home: String, repo: URL, owner: ServerOwner, hosts: HostsModel, sync: HostBranchSync, changes = HostBranchChanges()
         let host = ExecutionHostProfile(name: "Scratch", address: .manual(user: "u", host: "h", port: 22, identityFile: "/k"))
         var drafts: Set<String> = []
+        /// Whether the workspace has the host chosen.
+        var choosesHost = false
         /// What was offered, in order, and how to answer. Anything unexpected is declined.
         var offered: [[Answer]] = [], questions: [String] = []
         var answers: [(HostBranchReview) -> Answer?] = [], replies: [HostBranchQuestion.Answer] = []
@@ -63,7 +65,7 @@ import Testing
             let service = HostGitService(root: repo) { [repo] arguments, stdin, environment in
                 await ProcessRunner.shared.run(ProcessRequest(executable: "/usr/bin/git", arguments: arguments, workingDirectory: repo, environmentAdditions: environment, stdin: stdin))
             }
-            return HostBranchContext(root: repo, service: service, defaultBranch: "main", drafts: { [unowned self] in drafts })
+            return HostBranchContext(root: repo, service: service, defaultBranch: "main", gitHost: choosesHost ? host.id : nil, drafts: { [unowned self] in drafts })
         }
 
         func end() {
@@ -272,6 +274,67 @@ import Testing
         try s.write("again\n", "a.txt")
         let ready = try #require(try await s.prepare())
         #expect(s.offered.isEmpty && ready.notice?.contains("“main” on Scratch has uncommitted edits") == true)
+    }
+
+    @Test func uncommittedFilesMoveToTheChosenHost() async throws {
+        let s = try await Setup()
+        defer { s.end() }
+        s.choosesHost = true
+        let path = try await s.start(), head = try await s.head()
+        func changes() async throws -> [GitChange] { try await s.context.service.status().changes }
+        try s.write("edit\n", "a.txt")
+        try s.write("new\n", "deep/er/new.txt")
+        try s.write("staged\n", "staged.txt")
+        try await s.git("add", "staged.txt")
+        try await s.git("rm", "--quiet", "b.txt")
+        // Another edit there stays.
+        try s.write("there\n", "own.txt", at: path)
+        await s.sync.moveEdits(try await changes(), to: s.host, s.context)
+        #expect(s.notices.isEmpty)
+        #expect(try await s.git("status", "--porcelain") == "")
+        #expect(try await s.head() == head)
+        #expect(try await s.head(at: path) == head)
+        #expect(s.read("a.txt") == "a\n" && s.read("b.txt") == "b\n" && !FileManager.default.fileExists(atPath: s.repo.path + "/deep"))
+        #expect(s.read("a.txt", at: path) == "edit\n" && s.read("deep/er/new.txt", at: path) == "new\n" && s.read("staged.txt", at: path) == "staged\n")
+        #expect(s.read("b.txt", at: path) == nil && s.read("own.txt", at: path) == "there\n" && s.status()?.changedFiles == 5)
+
+        // The host's own version, also an ignored one, is never written over, and then nothing moves.
+        try s.write("ignored\n", "x.log", at: path)
+        try s.write("mine\n", "a.txt")
+        try s.write("mine\n", "fine.txt")
+        await s.sync.moveEdits(try await changes(), to: s.host, s.context)
+        #expect(s.notices.count == 1 && s.notices.last?.contains("a.txt") == true && s.notices.last?.contains("Nothing was moved") == true)
+        #expect(s.read("a.txt") == "mine\n" && s.read("a.txt", at: path) == "edit\n" && s.read("fine.txt", at: path) == nil)
+        // Only one of them, and unsaved edits wait.
+        s.drafts = ["fine.txt"]
+        await s.sync.moveEdits(try await changes().filter { $0.path == "fine.txt" }, to: s.host, s.context)
+        #expect(s.notices.count == 2 && s.notices.last?.contains("unsaved") == true)
+        s.drafts = []
+        await s.sync.moveEdits(try await changes().filter { $0.path == "fine.txt" }, to: s.host, s.context)
+        #expect(s.notices.count == 2 && s.read("fine.txt") == nil && s.read("fine.txt", at: path) == "mine\n" && s.read("a.txt") == "mine\n")
+
+        // The same file on both sides, as after a lost reply, only goes from here.
+        try s.write("edit\n", "a.txt")
+        await s.sync.moveEdits(try await changes(), to: s.host, s.context)
+        #expect(s.notices.count == 2 && s.read("a.txt") == "a\n" && s.read("a.txt", at: path) == "edit\n")
+    }
+
+    @Test func beforeARunEditsMoveToTheChosenHost() async throws {
+        let s = try await Setup()
+        defer { s.end() }
+        s.choosesHost = true
+        let path = try await s.start(), head = try await s.head()
+        try s.write("edit\n", "a.txt")
+        #expect(try await s.prepare({ _ in .moveAndRun })?.hostFiles == ["a.txt"])
+        #expect(s.offered == [[.moveAndRun, .runCommitted]])
+        #expect(s.read("a.txt") == "a\n" && s.read("a.txt", at: path) == "edit\n")
+        #expect(try await s.head() == head)
+        #expect(try await s.head(at: path) == head)
+        // Commits on both sides are only combined there.
+        try await s.git("commit", "--quiet", "-am", "There", at: path)
+        try await s.commit("here\n", "b.txt")
+        #expect(try await s.prepare() == nil)
+        #expect(s.offered == [[.mergeLocalIntoHost, .resetHost]])
     }
 
     @Test func beforeARunTheHostsCommitsComeFirst() async throws {

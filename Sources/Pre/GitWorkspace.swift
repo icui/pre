@@ -325,7 +325,7 @@ extension WorkspaceWindowModel {
     /// Commits as the commit box's plan says; the field clears only on success, so a failed
     /// commit (a hook, missing identity) keeps the message.
     func commit(thenPush: Bool = false) {
-        guard let git, !isCommitting else { return }
+        guard let git, !isCommitting, !commitsOnHost() else { return }
         let message = effectiveCommitMessage
         let options = commitOptions
         let plan = GitCommit.plan(message: message, status: git.status, options: options, head: git.head,
@@ -467,6 +467,7 @@ extension WorkspaceWindowModel {
     /// Checking Amend fills an empty field with the last commit's message; unchecking takes
     /// it back out if it wasn't edited.
     func setAmend(_ on: Bool) {
+        if on, commitsOnHost() { return }
         commitOptions.amend = on
         if on {
             guard let service = gitService, GitCommit.isBlank(commitMessage) else { return }
@@ -485,7 +486,7 @@ extension WorkspaceWindowModel {
     /// Moves the branch back to before the commit Pre just made, keeping its changes staged.
     /// A plain commit's message returns to the field; an amended one stays as it was.
     func undoLastCommit() {
-        guard let made = lastCommit, git?.status.oid == made.hash, git?.operation == nil else { return }
+        guard let made = lastCommit, git?.status.oid == made.hash, git?.operation == nil, !commitsOnHost() else { return }
         Task {
             guard await runGitWrite({ try await $0.undoCommit(previous: made.previous) }) != nil else { return }
             if !made.amended && GitCommit.isBlank(commitMessage) { commitMessage = made.message }
@@ -496,7 +497,7 @@ extension WorkspaceWindowModel {
     /// Undoes the latest commit however it was made (Pre, an agent, the terminal): the branch
     /// moves back one commit, its changes stay staged and its message returns to an empty field.
     func undoHeadCommit(_ hash: String) {
-        guard let git, git.status.oid == hash, git.operation == nil else { return }
+        guard let git, git.status.oid == hash, git.operation == nil, !commitsOnHost() else { return }
         Task {
             guard let detail = await runGitWrite({ service -> GitCommitDetail in
                 let detail = try await service.commitDetail(hash)
@@ -1559,7 +1560,7 @@ struct GitContent: View {
 
     private func workingChanges(_ repo: GitWorkspace) -> some View {
         MacHostChanges(window: model, repo: repo) { showsLocalHeader, hostChanges in
-            GitWorkingChangesList(model: model, repo: repo, showsLocalHeader: showsLocalHeader) {
+            GitWorkingChangesList(model: model, repo: repo, showsLocalHeader: showsLocalHeader, commitHost: model.commitHost(repo)) {
                 GitHubPullRequestRow(model: model, repo: repo)
             } banner: {
                 if let mainCheckout = repo.mainCheckout {

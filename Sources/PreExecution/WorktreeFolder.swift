@@ -367,6 +367,35 @@ extension GitBaselines {
         }
     }
 
+    /// A commit on top of HEAD with `paths` as they are on disk, on no branch. The same files on the same commit always give the same one.
+    public static func snapshot(of paths: [String], at checkout: String, git: GitRunner) async throws -> CommitID {
+        let head = try await git.text(["rev-parse", "--verify", "HEAD^{commit}"], in: checkout)
+        let list = Data(paths.map { $0 + "\0" }.joined().utf8)
+        let tree = try await withScratch { scratch in
+            let env = ["GIT_INDEX_FILE": scratch + "/index"]
+            _ = try await git.data(["read-tree", head], in: checkout, environment: env)
+            // One could be ignored but staged by hand.
+            _ = try await git.data(["add", "--all", "--force", "--pathspec-from-file=-", "--pathspec-file-nul"], in: checkout, environment: env, stdin: list)
+            return try await git.text(["write-tree"], in: checkout, environment: env)
+        }
+        return try CommitID(try await git.text(["commit-tree", tree, "-p", head, "-m", "Pre edits"], in: checkout, environment: identity))
+    }
+
+    /// Put `paths` back to HEAD, staged versions included, if they're still what `snapshot` has. New files are deleted.
+    public static func discard(_ snapshot: CommitID, of paths: [String], at checkout: String, git: GitRunner) async throws {
+        guard try await self.snapshot(of: paths, at: checkout, git: git) == snapshot else {
+            throw GitBaselineError.refused("Files here changed meanwhile, so they stay here too. The host has them as they were before that.")
+        }
+        let changes = try await changedFiles(from: snapshot.value + "^", to: snapshot.value, in: checkout, git: git)
+        func list(_ paths: [String]) -> Data { Data(paths.map { $0 + "\0" }.joined().utf8) }
+        try await retryingLock { _ = try await git.data(["reset", "--quiet", "--pathspec-from-file=-", "--pathspec-file-nul", "HEAD"], in: checkout, stdin: list(paths)) }
+        let new = changes.filter { $0.status == "A" }.map(\.path), known = changes.filter { $0.status != "A" }.map(\.path)
+        try WorktreeFiles.deleteNew(new, at: checkout)
+        if !known.isEmpty {
+            try await retryingLock { _ = try await git.data(["restore", "--quiet", "--worktree", "--pathspec-from-file=-", "--pathspec-file-nul"], in: checkout, stdin: list(known)) }
+        }
+    }
+
     /// How `local` and `other`, both in the repository, stand to each other.
     public static func relation(of local: CommitID, to other: CommitID, in path: String, git: GitRunner) async throws -> BranchRelation {
         let counts = try await git.text(["rev-list", "--left-right", "--count", "\(local)...\(other)", "--"], in: path).split(whereSeparator: \.isWhitespace)
@@ -391,6 +420,17 @@ extension GitBaselines {
 }
 
 extension WorktreeFiles {
+    /// Delete files, and the folders that leaves empty. Links go, never what they point to.
+    public static func deleteNew(_ paths: [String], at root: String) throws {
+        for path in paths {
+            let relative = try RelativePath(path).value
+            if exists(root + "/" + relative) { try FileManager.default.removeItem(atPath: root + "/" + relative) }
+            var parent = (relative as NSString).deletingLastPathComponent
+            // `rmdir` refuses one that isn't empty.
+            while !parent.isEmpty, rmdir(root + "/" + parent) == 0 { parent = (parent as NSString).deletingLastPathComponent }
+        }
+    }
+
     /// Bytes a file or folder takes on disk. Links count as themselves.
     static func size(_ path: String) -> Int64 {
         func own(_ path: String) -> Int64 {

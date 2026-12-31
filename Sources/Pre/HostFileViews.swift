@@ -19,12 +19,14 @@ struct MacHostChanges<Content: View>: View {
 
     var body: some View {
         HostWorkingChanges(sync: window.hostBranches, state: window.hostChanges, context: window.hostBranchContext(repo.root),
-                           branch: repo.checkedOutBranch, commit: repo.status.oid, shortcutEnabled: !repo.offersCommit(window.commitOptions),
+                           branch: repo.checkedOutBranch, commit: repo.status.oid, shortcutEnabled: window.commitHost(repo) != nil || !repo.offersCommit(window.commitOptions),
                            openDiff: {
             // A chat link may have left the same entry showing the file's text.
             window.fileModes[$0.id] = nil
             window.openLink($0, placement: $1)
-        }, switchBranch: { window.switchBranch($0) }, content: content)
+        }, switchBranch: { window.switchBranch($0) }, chooseHost: { id in
+            window.chooseRunHost(ExecutionHostsModel.shared.list.hosts.first { $0.id == id })
+        }, content: content)
     }
 }
 

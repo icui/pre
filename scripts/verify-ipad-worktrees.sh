@@ -37,8 +37,8 @@ echo '// here' >> "$SAMPLE/Sources/App.swift"; SGIT commit -qam here
 tell "refresh_files"; sleep 1; tell "rerun Check"
 until_ "diverged tips ask" "s.get('review') == 'diverged:1,1 clean=true here=true'"
 sleep 1; shot worktrees-diverged
-tell "choose mergeHostIntoLocal"
-until_ "merged here, sent, and run" "s.get('review') is None and w['topic']['relation'] == 'equal' and r['task:Check']['state'] == 'exited(0)' and s.get('gitModified') == []"
+tell "choose mergeLocalIntoHost"
+until_ "merged there, brought here, and run" "s.get('review') is None and w['topic']['relation'] == 'equal' and r['task:Check']['state'] == 'exited(0)' and s.get('gitModified') == []"
 here "both tips are in it" "same topic topic && [ \"\$(SGIT rev-list --parents -1 HEAD | wc -w | tr -d ' ')\" = 3 ]"
 
 # 4. A chat keeps the branch it started on.

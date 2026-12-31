@@ -2712,7 +2712,13 @@ private struct RunCommitPopover: View {
                         .font(.caption)
                 }
             }
-            GitCommitBox(model: model, repo: repo, autoFocus: true)
+            if repo.operation == nil, let host = model.commitHost(repo) {
+                Text("With \(host.name) chosen under Run On, commits are made there. Move these files to it in Changes.")
+                    .foregroundStyle(.paneSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                GitCommitBox(model: model, repo: repo, autoFocus: true)
+            }
         }
         .padding(12)
         .frame(width: 360)
