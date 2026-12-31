@@ -898,7 +898,7 @@ extension WorkspaceWindowModel {
     /// A chat on a host changed its own copy, so the file here may not be the same one.
     func openRunChange(_ path: String, line: Int, chatID: SmartEntry.ID, placement: LinkPlacement = .automatic) {
         if let session = chats.session(chatID), session.place?.host.hostID != nil {
-            return openHostChange(path, line: line, in: session)
+            return openHostChange(path, line: line, in: session, placement: placement)
         }
         guard let mainFolder else { return }
         openProblemLocation(mainFolder.appending(path: path, directoryHint: .notDirectory), line: line, placement: placement)
@@ -980,26 +980,11 @@ extension WorkspaceWindowModel {
         }
     }
 
-    /// Merges the run card before `reviewID`'s into it, so both runs' changes are reviewed,
-    /// reverted and marked reviewed together. Not while either card's inline review runs.
-    func stackPreviousRun(_ reviewID: UUID, chatID: SmartEntry.ID) {
-        guard let session = chats.session(chatID),
-              let later = session.reviews.first(where: { $0.id == reviewID }),
-              let earlier = session.review(before: reviewID), RunReview.canStack(earlier, under: later),
-              later.agentReview?.status != .running, earlier.agentReview?.status != .running else { return }
-        let conflicts = RunReview.stackConflicts(earlier, under: later)
-        guard conflicts.isEmpty else {
-            let names = conflicts.count == 1 ? conflicts[0] : "\(conflicts.count) files (\(conflicts.joined(separator: ", ")))"
-            chats.update(chatID) {
-                $0.messages.append(ChatMessage(role: .notice, text: "Couldn’t stack the runs: \(names) changed between them or was reverted on one card, so a stacked revert could undo the wrong edits. Review these runs separately."))
-            }
-            return
-        }
-        Task { [weak self] in
-            let stacked = await Task.detached(priority: .userInitiated) {
-                RunReview.stacking(earlier, under: later)
-            }.value
-            self?.chats.update(chatID) { $0.applyStack(stacked, earlier: earlier, later: later) }
+    /// Reverting here, or nil for a chat on a host, whose files are reverted there.
+    func localRevert(_ review: RunReview, chatID: SmartEntry.ID) -> LocalRunRevert? {
+        guard chats.session(chatID)?.place?.host.hostID == nil else { return nil }
+        return LocalRunRevert { [weak self] in self?.planRevert(review, paths: $0) ?? [] } apply: { [weak self] in
+            self?.applyRevert($0, choices: $1, reviewID: review.id, chatID: chatID)
         }
     }
 
@@ -2110,8 +2095,7 @@ struct ChatView: View {
     }
 }
 
-/// One run's changed files below the message it ended after: each file expands to its diff,
-/// and each change opens in its file. Reviewing is separate from whether a run is going.
+/// The Mac's part of a run's card (`RunChangesCard`): reverting and committing files here, and starting reviews.
 private struct RunReviewCard: View {
     let review: RunReview
     let chatID: SmartEntry.ID
@@ -2119,168 +2103,49 @@ private struct RunReviewCard: View {
     @ObservedObject var window: WorkspaceWindowModel
     @StateObject private var state = CardState()
 
-    /// The host whose files the run changed, or nil for the files here.
-    private var hostName: String? {
-        if case .remote(_, let name) = window.chats.session(chatID)?.place?.host { return name }
-        return nil
-    }
-
-    /// A reply is running there, so its files can't be reverted yet.
-    private var isHostBusy: Bool { hostName != nil && window.chats.session(chatID)?.isRunning == true }
-
-    /// The branch it runs on there.
-    private var branch: String? { window.chats.session(chatID)?.place?.branch }
-
     private final class CardState: ObservableObject {
-        @Published var revert: RunRevertRequest?
-        @Published var hostRevert: HostRevertRequest?
         @Published var showCommitPopover = false
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 8) {
-                let count = review.changes.count + (review.skipped ?? 0)
-                Label(review.changesUnavailable ? "Changes unavailable" : "Changed \(count) \(count == 1 ? "file" : "files")",
-                      systemImage: review.changesUnavailable ? "exclamationmark.triangle" : review.isReviewed ? "checkmark.circle" : "plus.forwardslash.minus")
-                    .font(.callout.weight(.medium))
-                    .lineLimit(1)
-                if let hostName {
-                    Text("on \(window.chats.session(chatID)?.place?.title ?? hostName)")
-                        .font(.caption)
-                        .foregroundStyle(.paneSecondary)
-                        .lineLimit(1)
-                }
-                if review.isReviewed {
-                    Text("Reviewed")
-                        .font(.caption)
-                        .foregroundStyle(.paneSecondary)
-                }
-                Spacer(minLength: 8)
-                if !review.changesUnavailable, !review.changes.isEmpty, canReview { reviewButton }
+        if let session = window.chats.session(chatID) {
+            RunChangesCard(review: review, session: session, model: window, actions: .init(
+                openDiff: { window.openLink($0, placement: $1, from: chatID) },
+                openFile: { window.openRunChange($0.path, line: $0.hunks.first?.focusLine ?? 1, chatID: chatID, placement: $1) },
+                showInChanges: window.git == nil ? nil : { window.showWorkingChanges(of: $0) },
+                stopReview: { window.stopAutoReview(review.id, chatID: chatID) },
+                answerReview: { window.answerReviewApproval(review.id, request: $0, decision: $1) }
+            ), localRevert: window.localRevert(review, chatID: chatID), commit: commitButton(session)) {
+                reviewButton(session)
+            } reply: { text in
+                ChatReplyView(text: text).environment(\.chatReplyMarkdown, text)
             }
-            ForEach(review.changes) { change in
-                fileRow(change)
-            }
-            if review.changesUnavailable {
-                Text(hostName.map { RunReview.unavailable(on: $0, branch: branch) }
-                     ?? "Pre couldn’t compare the workspace after this turn. Check your files for edits.")
-                    .font(.caption).foregroundStyle(.paneSecondary)
-            } else if review.isTruncated {
-                Text("The folder has more than 20,000 files; changes past those weren’t checked.")
-                    .font(.caption).foregroundStyle(.paneSecondary)
-            } else if let skipped = review.skipped {
-                Text("\(skipped) changed \(skipped == 1 ? "file isn’t" : "files aren’t") shown: binary, large or private.")
-                    .font(.caption).foregroundStyle(.paneSecondary)
-            }
-            actionsFooter
-            if let agentReview = review.agentReview {
-                Divider()
-                RunAgentReviewSection(agentReview, approval: window.reviewApprovals[review.id], isChatFinished: isChatFinished,
-                                      interruption: window.reviewProblem(review.id).map { problem in
-                                          (problem, { window.remoteReviews[review.id]?.run.retry() })
-                                      }) {
-                    window.stopAutoReview(review.id, chatID: chatID)
-                } sendToChat: {
-                    window.sendAutoReviewToChat(review.id, in: chatID)
-                } answer: { request, decision in
-                    window.answerReviewApproval(review.id, request: request, decision: decision)
-                } reply: { text in
-                    ChatReplyView(text: text).environment(\.chatReplyMarkdown, text)
-                }
-            }
-        }
-        .padding(10)
-        .paneCardSurface(cornerRadius: 8)
-        .sheet(item: $state.revert) { request in
-            RunRevertSheet(request: request) { choices in
-                window.applyRevert(request.plans, choices: choices, reviewID: review.id, chatID: chatID)
-            }
-        }
-        .sheet(item: $state.hostRevert) { HostRevertSheet(request: $0, chatID: chatID, model: window) }
-    }
-
-    private func startRevert(_ paths: Set<String>) {
-        guard hostName == nil else { return state.hostRevert = HostRevertRequest(review, paths: paths) }
-        state.revert = RunRevertRequest(plans: window.planRevert(review, paths: paths), changes: review.changes)
-    }
-
-    @ViewBuilder
-    private var actionsFooter: some View {
-        let open = review.changes.filter { !review.revertedPaths.contains($0.path) }
-        let commitRepo: GitWorkspace? = {
-            guard !review.changesUnavailable, hostName == nil, let repo = window.git,
-                  (isLatest && !repo.status.changes.isEmpty) || state.showCommitPopover else { return nil }
-            return repo
-        }()
-        let previous = window.chats.session(chatID)?.review(before: review.id)
-        if !open.isEmpty || !review.isReviewed || commitRepo != nil || previous != nil || hostName != nil {
-            HStack(spacing: 8) {
-                if let previous, RunReview.canStack(previous, under: review) {
-                    Button("Stack Previous") {
-                        window.stackPreviousRun(review.id, chatID: chatID)
-                    }
-                    .controlSize(.small)
-                    .fixedSize()
-                    .disabled(review.agentReview?.status == .running || previous.agentReview?.status == .running)
-                    .help("Merge the previous run’s changes into this card, so both runs are reviewed, reverted and committed together")
-                }
-                if let place = window.chats.session(chatID)?.place, place.host.hostID != nil {
-                    if window.git != nil {
-                        chatChangesButton(for: place) { window.showWorkingChanges(of: place) }.fixedSize()
-                    }
-                }
-                if !open.isEmpty {
-                    Button("Revert Run…") {
-                        startRevert(Set(open.map(\.path)))
-                    }
-                    .controlSize(.small)
-                    .fixedSize()
-                    .disabled(isHostBusy)
-                    .help("Restore the files this run changed\(hostName.map { " on \($0)" } ?? "") to their versions from before it")
-                }
-                if !review.isReviewed {
-                    Button("Mark as Reviewed") {
-                        window.chats.update(chatID) { $0.markReviewed(review.id) }
-                    }
-                    .controlSize(.small)
-                    .fixedSize()
-                    .help("Mark this run’s changes as reviewed without modifying any files")
-                }
-                Spacer(minLength: 0)
-                if let repo = commitRepo {
-                    Button("Commit…") {
-                        state.showCommitPopover.toggle()
-                    }
-                    .controlSize(.small)
-                    .fixedSize()
-                    .help("Commit workspace changes")
-                    .popover(isPresented: $state.showCommitPopover, arrowEdge: .bottom) {
-                        RunCommitPopover(model: window, repo: repo) {
-                            state.showCommitPopover = false
-                            window.openLink(repo.changes)
-                        }
-                    }
-                }
-            }
-            .padding(.top, 2)
         }
     }
 
-    private var isChatFinished: Bool {
-        window.chats.session(chatID)?.isFinished == true
+    private func commitButton(_ session: ChatSession) -> AnyView? {
+        guard !review.changesUnavailable, session.place?.host.hostID == nil, let repo = window.git,
+              (isLatest && !repo.status.changes.isEmpty) || state.showCommitPopover else { return nil }
+        return AnyView(
+            Button("Commit…") { state.showCommitPopover.toggle() }
+                .fixedSize()
+                .help("Commit workspace changes")
+                .popover(isPresented: $state.showCommitPopover, arrowEdge: .bottom) {
+                    RunCommitPopover(model: window, repo: repo) {
+                        state.showCommitPopover = false
+                        window.openLink(repo.changes)
+                    }
+                }
+        )
     }
 
-    private var reviewButton: some View {
-        let session = window.chats.session(chatID)
-        let avoiding = session.map { session in
-            AgentModelStore.ReviewModelChoice(
-                provider: session.provider,
-                model: AgentModelChoice.resolve(chat: session.model, setting: window.modelSetting(session.provider))
-                    ?? AgentModelOption.defaultValue)
-        }
-        return RunReviewButton(isChatFinished: isChatFinished, avoiding: avoiding,
-                               scope: session.map(window.chatModelScope) ?? .local) { choice, sendsBack in
+    private func reviewButton(_ session: ChatSession) -> some View {
+        RunReviewButton(isChatFinished: session.isFinished,
+                        avoiding: AgentModelStore.ReviewModelChoice(
+                            provider: session.provider,
+                            model: AgentModelChoice.resolve(chat: session.model, setting: window.modelSetting(session.provider))
+                                ?? AgentModelOption.defaultValue),
+                        scope: window.chatModelScope(session)) { choice, sendsBack in
             if sendsBack {
                 window.startAutoReview(review, chatID: chatID, provider: choice.provider,
                                        model: choice.model,
@@ -2290,62 +2155,13 @@ private struct RunReviewCard: View {
             }
         }
         .task {
-            if let session, session.place?.host.hostID != nil {
+            if session.place?.host.hostID != nil {
                 // The host's own models, asked for once per chat instead of by every card in it.
                 if isLatest { window.refreshHostModels(for: session, allProviders: true) }
             } else {
                 await AgentModelStore.shared.refreshCodexCatalog(codexHome: window.agentProfile?.configFolder(for: .codex))
             }
         }
-    }
-
-    /// False once the host a chat ran on is gone from Settings: its files can't be reviewed there.
-    private var canReview: Bool {
-        guard let session = window.chats.session(chatID), session.place?.host.hostID != nil else { return true }
-        return window.hostChatTarget(session) != nil
-    }
-
-    @ViewBuilder
-    private func fileRow(_ change: RunFileChange) -> some View {
-        let diffEntry = SmartEntry.runDiff(chatID: chatID, reviewID: review.id, path: change.path)
-        Button {
-            window.openLink(diffEntry, placement: .forClick, from: chatID)
-        } label: {
-            HStack(spacing: 6) {
-                GitStatusLabel(code: "." + change.kind.code, compact: true)
-                Text(change.path).lineLimit(1).truncationMode(.middle)
-                if !change.isReported {
-                    Text("observed during this run")
-                        .font(.caption).foregroundStyle(.paneSecondary)
-                        .help("The agent didn’t report this edit. A command it ran, a build or you may have made it.")
-                }
-                Spacer(minLength: 8)
-                if review.revertedPaths.contains(change.path) {
-                    Text("Reverted").font(.caption).foregroundStyle(.paneSecondary)
-                }
-                if change.hasDiff {
-                    Text("+\(change.added)").foregroundStyle(.green)
-                    Text("−\(change.removed)").foregroundStyle(.red)
-                }
-            }
-            .font(.callout)
-            .padding(.vertical, 2)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .contextMenu {
-            Button("Open as Popup") { window.openLink(diffEntry, placement: .popup, from: chatID) }
-            Button("Open in Pane") { window.openLink(diffEntry, placement: .pane, from: chatID) }
-            Button("Open to the Right") { window.openLink(diffEntry, placement: .split(.right), from: chatID) }
-            if change.kind != .deleted {
-                Divider()
-                Button("Open File") { window.openRunChange(change.path, line: change.hunks.first?.focusLine ?? 1, chatID: chatID) }
-            }
-            Divider()
-            Button("Revert File…") { startRevert([change.path]) }
-                .disabled(review.revertedPaths.contains(change.path) || isHostBusy)
-        }
-        .accessibilityLabel("\(change.path), \(change.kind.rawValue)\(change.isReported ? "" : ", observed during this run")\(review.revertedPaths.contains(change.path) ? ", reverted" : "")")
     }
 }
 
@@ -2360,8 +2176,6 @@ struct RunChangeDiffView: View {
     @StateObject private var outlineController = DiffOutlineController()
 
     @MainActor private final class ViewState: ObservableObject {
-        @Published var revert: RunRevertRequest?
-        @Published var hostRevert: HostRevertRequest?
         let findController = SegmentedFindController()
         private var cachedDiff: (hunks: [DiffHunk], document: SplitDiffDocument)?
 
@@ -2379,82 +2193,15 @@ struct RunChangeDiffView: View {
     }
 
     var body: some View {
-        if let review, let index = review.changes.firstIndex(where: { $0.path == path }) {
+        if let review, let session = window.chats.session(chatID), let index = review.changes.firstIndex(where: { $0.path == path }) {
             let change = review.changes[index]
-            let isReverted = review.revertedPaths.contains(change.path)
             VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 8) {
-                    GitStatusLabel(code: "." + change.kind.code, compact: true)
-                    Text(change.path)
-                        .font(.callout.weight(.medium))
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                    if !change.isReported {
-                        Text("observed during this run")
-                            .font(.caption)
-                            .foregroundStyle(.paneSecondary)
-                            .help("The agent didn’t report this edit. A command it ran, a build or you may have made it.")
-                    }
-                    if isReverted {
-                        Text("Reverted")
-                            .font(.caption)
-                            .foregroundStyle(.paneSecondary)
-                    }
-                    if change.hasDiff {
-                        Text("+\(change.added)").font(.callout).foregroundStyle(.green)
-                        Text("−\(change.removed)").font(.callout).foregroundStyle(.red)
-                    }
-                    Spacer(minLength: 8)
-                    if review.changes.count > 1 {
-                        HStack(spacing: 2) {
-                            Text("\(index + 1) / \(review.changes.count)")
-                                .font(.caption)
-                                .foregroundStyle(.paneSecondary)
-                                .monospacedDigit()
-                                .padding(.trailing, 4)
-                            Button {
-                                navigate(in: review, to: index - 1)
-                            } label: {
-                                Image(systemName: "chevron.left")
-                            }
-                            .buttonStyle(FlatToolbarButtonStyle())
-                            .disabled(index <= 0)
-                            .help(index > 0 ? "Previous: \(review.changes[index - 1].path)" : "Previous Changed File")
-                            .accessibilityLabel("Previous Changed File")
-                            Button {
-                                navigate(in: review, to: index + 1)
-                            } label: {
-                                Image(systemName: "chevron.right")
-                            }
-                            .buttonStyle(FlatToolbarButtonStyle())
-                            .disabled(index >= review.changes.count - 1)
-                            .help(index < review.changes.count - 1 ? "Next: \(review.changes[index + 1].path)" : "Next Changed File")
-                            .accessibilityLabel("Next Changed File")
-                        }
-                    }
-                    if !isReverted {
-                        let session = window.chats.session(chatID), isOnHost = session?.place?.host.hostID != nil
-                        Button("Revert File…") {
-                            if isOnHost { return state.hostRevert = HostRevertRequest(review, paths: [change.path]) }
-                            state.revert = RunRevertRequest(
-                                plans: window.planRevert(review, paths: [change.path]),
-                                changes: review.changes
-                            )
-                        }
-                        .controlSize(.small)
-                        .disabled(isOnHost && session?.isRunning == true)
-                        .help("Restore \(change.path) to its version from before this run")
-                    }
-                    if change.kind != .deleted {
-                        Button("Open File") {
-                            window.openRunChange(change.path, line: change.hunks.first?.focusLine ?? 1, chatID: chatID, placement: .forClick)
-                        }
-                        .controlSize(.small)
-                        .help("Open \(change.path) in the editor")
-                    }
+                RunDiffHeader(review: review, index: index, session: session, model: window,
+                              localRevert: window.localRevert(review, chatID: chatID)) {
+                    navigate(in: review, to: $0)
+                } openFile: {
+                    window.openRunChange($0.path, line: $0.hunks.first?.focusLine ?? 1, chatID: chatID, placement: $1)
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
                 Divider()
                 if change.hunks.isEmpty {
                     Text(change.hasDiff ? "No textual differences." : "A text version wasn’t available for this comparison.")
@@ -2475,12 +2222,6 @@ struct RunChangeDiffView: View {
             .onAppear { outlineController.update(from: review, currentPath: path) }
             .onChange(of: review.changes.count) { outlineController.update(from: review, currentPath: path) }
             .registerDiffOutline(outlineController, entryID: entryID, in: window)
-            .sheet(item: $state.revert) { request in
-                RunRevertSheet(request: request) { choices in
-                    window.applyRevert(request.plans, choices: choices, reviewID: review.id, chatID: chatID)
-                }
-            }
-            .sheet(item: $state.hostRevert) { HostRevertSheet(request: $0, chatID: chatID, model: window) }
         } else {
             ContentUnavailableView(
                 "Change Unavailable",
@@ -2493,7 +2234,8 @@ struct RunChangeDiffView: View {
     private func searchableDiff(_ change: RunFileChange) -> some View {
         let findController = state.findController
         let document = state.document(for: change.hunks)
-        let open: ((Int) -> Void)? = change.kind == .deleted ? nil : { index in
+        let isReachable = window.chats.session(chatID).map(window.canReachFiles) ?? false
+        let open: ((Int) -> Void)? = change.kind == .deleted || !isReachable ? nil : { index in
             window.openRunChange(change.path, line: change.hunks[index].focusLine, chatID: chatID, placement: .forClick)
         }
         return GeometryReader { geometry in

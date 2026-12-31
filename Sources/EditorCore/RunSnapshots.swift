@@ -216,8 +216,8 @@ public struct RunReview: Identifiable, Equatable, Codable, Sendable {
     public let isTruncated: Bool
     /// A failed comparison must not be presented as a successful turn with no edits.
     public let changesUnavailable: Bool
-    /// Changed files a host doesn't send for review: binary, large or private ones.
-    public let skipped: Int?
+    /// Changed files a host names but doesn't send, such as binary or large ones; nil without any.
+    public let omitted: [WorktreeChanges.Omission]?
     public var isReviewed = false
     /// Files reverted to their pre-run version from this card (step 20c).
     public var revertedPaths: Set<String> = []
@@ -225,9 +225,9 @@ public struct RunReview: Identifiable, Equatable, Codable, Sendable {
     public var agentReview: RunAgentReview?
 
     public init(id: UUID = UUID(), afterMessageID: UUID?, changes: [RunFileChange], isTruncated: Bool = false, changesUnavailable: Bool = false,
-                skipped: Int? = nil) {
+                omitted: [WorktreeChanges.Omission] = []) {
         self.id = id
-        self.skipped = skipped
+        self.omitted = omitted.isEmpty ? nil : omitted
         self.afterMessageID = afterMessageID
         self.changes = changes
         self.changesUnavailable = changesUnavailable
@@ -237,12 +237,13 @@ public struct RunReview: Identifiable, Equatable, Codable, Sendable {
     /// What a turn on a host changed in its worktree. Paths in `elsewhere` were reported by another
     /// chat's agent, so they're left out unless this one reported them too.
     public init(host changes: WorktreeChanges, afterMessageID: UUID?, reported: Set<String>, elsewhere: Set<String>) {
-        let files = changes.files.filter { reported.contains($0.key) || !elsewhere.contains($0.key) }
+        func isOwn(_ path: String) -> Bool { reported.contains(path) || !elsewhere.contains(path) }
+        let files = changes.files.filter { isOwn($0.key) }
         self.init(afterMessageID: afterMessageID, changes: files.sorted { $0.key < $1.key }.map { path, file in
             RunFileChange(path: path, kind: file.before == nil ? .created : file.after == nil ? .deleted : .modified,
                           before: file.before.map { .text(String(decoding: $0, as: UTF8.self)) },
                           after: file.after.map { .text(String(decoding: $0, as: UTF8.self)) }, isReported: reported.contains(path))
-        }, skipped: changes.skipped > 0 ? changes.skipped : nil)
+        }, omitted: changes.omitted.filter { isOwn($0.path) }.sorted { $0.path < $1.path })
     }
 
     /// The messages this card's runs ended after, oldest first.
@@ -250,18 +251,23 @@ public struct RunReview: Identifiable, Equatable, Codable, Sendable {
         (stackedMessageIDs ?? []) + (afterMessageID.map { [$0] } ?? [])
     }
 
-    /// Whether both runs' changes are fully known. A skipped file isn't named, so the other card may
-    /// have a diff of it that would be out of date in a stack.
+    /// How many files changed, with or without a diff here.
+    public var changedCount: Int { changes.count + (omitted?.count ?? 0) }
+
+    /// Whether both runs' changes are known.
     public static func canStack(_ earlier: RunReview, under later: RunReview) -> Bool {
-        [earlier, later].allSatisfy { !$0.changesUnavailable && $0.skipped == nil }
+        [earlier, later].allSatisfy { !$0.changesUnavailable }
     }
 
     /// Files both runs changed that one card can't show correctly: the file changed between the
     /// runs (you or another chat edited it), so reverting the stack would undo that edit too, or
-    /// one of the cards reverted it, so the outer versions no longer describe what's on disk.
+    /// one of the cards reverted it, so the outer versions no longer describe what's on disk. Also files
+    /// only one card has a diff of because the host didn't send the other version.
     public static func stackConflicts(_ earlier: RunReview, under later: RunReview) -> [String] {
         let laterByPath = Dictionary(later.changes.map { ($0.path, $0) }, uniquingKeysWith: { a, _ in a })
-        return earlier.changes.compactMap { first in
+        let omittedEarlier = Set(earlier.omitted?.map(\.path) ?? []), omittedLater = Set(later.omitted?.map(\.path) ?? [])
+        let halfKnown = earlier.changes.map(\.path).filter(omittedLater.contains) + later.changes.map(\.path).filter(omittedEarlier.contains)
+        return halfKnown + earlier.changes.compactMap { first in
             guard let last = laterByPath[first.path] else { return nil }
             let conflict = first.after != last.before
                 || earlier.revertedPaths.contains(first.path) || later.revertedPaths.contains(first.path)
@@ -302,8 +308,10 @@ public struct RunReview: Identifiable, Equatable, Codable, Sendable {
             changes.append(last)
             if later.revertedPaths.contains(last.path) { reverted.insert(last.path) }
         }
+        let omitted = Dictionary(((earlier.omitted ?? []) + (later.omitted ?? [])).map { ($0.path, $0) }, uniquingKeysWith: { $1 })
         var stacked = RunReview(id: later.id, afterMessageID: later.afterMessageID, changes: changes,
-                                isTruncated: earlier.isTruncated || later.isTruncated)
+                                isTruncated: earlier.isTruncated || later.isTruncated,
+                                omitted: omitted.values.sorted { $0.path < $1.path })
         stacked.stackedMessageIDs = earlier.runEndMessageIDs + (later.stackedMessageIDs ?? [])
         stacked.isReviewed = earlier.isReviewed && later.isReviewed
         stacked.revertedPaths = reverted
@@ -570,5 +578,19 @@ public extension SmartEntry {
               let reviewID = UUID(uuidString: String(parts[2])),
               !parts[3].isEmpty else { return nil }
         return RunDiffRef(chatID: String(parts[1]), reviewID: reviewID, path: String(parts[3]))
+    }
+}
+
+public extension WorktreeChanges.Omission.Reason {
+    /// Why a host didn't send a changed file.
+    var label: String {
+        switch self {
+        case .path: "Private or unsupported path"
+        case .link: "Link or submodule"
+        case .lfs: "Git LFS pointer"
+        case .binary: "Not UTF-8 text"
+        case .tooLarge: "Larger than 1 MB"
+        case .overLimit: "Too many large files to read at once"
+        }
     }
 }

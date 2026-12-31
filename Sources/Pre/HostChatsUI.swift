@@ -395,20 +395,23 @@ extension WorkspaceWindowModel: RemoteChatCoordinator {
     }
 
     /// Opens a file a host's agent changed, by its path in the branch's worktree.
-    func openHostChange(_ path: String, line: Int, in session: ChatSession) { openHostFile(path, line: line, in: session.place) }
+    func openHostChange(_ path: String, line: Int, in session: ChatSession, placement: LinkPlacement = .automatic) {
+        openHostFile(path, line: line, in: session.place, placement: placement)
+    }
 
     /// Opens `path` of a branch's worktree: the file here when it's certainly the same, or the host's version. `checksFirst` reads the
     /// worktree's state again before comparing.
-    private func openHostFile(_ path: String, line: Int?, in place: ChatPlace?, checksFirst: Bool = false) {
+    private func openHostFile(_ path: String, line: Int?, in place: ChatPlace?, checksFirst: Bool = false,
+                              placement: LinkPlacement = .automatic) {
         guard let root = git?.root, let place, let hostID = place.host.hostID, let branch = place.branch else { return NSSound.beep() }
         let url = path.isEmpty ? root : root.appending(path: path, directoryHint: .checkFileSystem), local = ChatFileLink(fileURL: url, line: line)
         let isFolder = (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true
-        guard !isFolder else { return openFileLink(local) }
+        guard !isFolder else { return openFileLink(local, placement: placement) }
         guard let host = ExecutionHostsModel.shared.list.hosts.first(where: { $0.id == hostID }) else {
             guard git?.checkedOutBranch == branch, FileManager.default.fileExists(atPath: url.path) else {
                 return presentRunError(title: "That File Is on \(place.host.displayName)", message: "\(place.host.displayName) is no longer in Settings › Hosts, so Pre can’t read \(path).")
             }
-            return openFileLink(local)
+            return openFileLink(local, placement: placement)
         }
         let there = HostBranchPlace(host: hostID, branch: branch)
         let isBeingEdited = chats.sessions.contains { $0.isRunning && $0.place?.sharesFiles(with: place) == true && $0.hostEdits[path] != nil }
@@ -416,17 +419,17 @@ extension WorkspaceWindowModel: RemoteChatCoordinator {
         Task {
             if checksFirst { await hostBranches.refresh(context, on: host) }
             if !isBeingEdited, await hostBranches.isSameHere(path, in: there, context) {
-                openFileLink(local)
+                openFileLink(local, placement: placement)
             } else {
-                showHostFile(SmartEntry.HostFile(there, path: path), line: line)
+                showHostFile(SmartEntry.HostFile(there, path: path), line: line, placement: placement)
             }
         }
     }
 
-    private func showHostFile(_ file: SmartEntry.HostFile, line: Int?) {
+    private func showHostFile(_ file: SmartEntry.HostFile, line: Int?, placement: LinkPlacement = .automatic) {
         hostChanges.show(file, line: line)
         fileModes[file.entry.id] = .hostFile
-        openLink(file.entry)
+        openLink(file.entry, placement: placement)
     }
 }
 

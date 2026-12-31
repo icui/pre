@@ -29,7 +29,7 @@ struct IPadChatReply: View {
                         ScrollView(.horizontal) { IPadChatText(content: .code(code, language: language)).padding(10) }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .chatCardSurface()
+                    .paneCardSurface(cornerRadius: 8)
                 case .block(let block):
                     if case let .table(header, rows) = block {
                         VStack(alignment: .leading, spacing: 0) {

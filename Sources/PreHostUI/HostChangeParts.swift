@@ -118,16 +118,3 @@ struct HostCommitProgress: View {
         }
     }
 }
-
-extension WorktreeChanges.Omission.Reason {
-    var label: String {
-        switch self {
-        case .path: "Private or unsupported path"
-        case .link: "Link or submodule"
-        case .lfs: "Git LFS pointer"
-        case .binary: "Not UTF-8 text"
-        case .tooLarge: "Larger than 1 MB"
-        case .overLimit: "Too many large files to read at once"
-        }
-    }
-}

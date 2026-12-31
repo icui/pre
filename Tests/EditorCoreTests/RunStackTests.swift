@@ -1,4 +1,5 @@
 import Foundation
+import PreCore
 import Testing
 @testable import EditorCore
 @testable import PreAgents
@@ -66,5 +67,27 @@ import Testing
         #expect(session.reviews.map { $0.id } == [later.id])
         let again = session.applyStack(stacked, earlier: earlier, later: later)
         #expect(!again)
+    }
+
+    @Test func filesTheHostDidNotSendStackByPath() {
+        func omit(_ path: String, _ reason: WorktreeChanges.Omission.Reason) -> WorktreeChanges.Omission { .init(path: path, reason: reason) }
+        let earlier = RunReview(afterMessageID: nil, changes: [change("a", "1\n", "2\n")], omitted: [omit("logo.png", .binary), omit("big", .tooLarge)])
+        let later = RunReview(afterMessageID: nil, changes: [change("a", "2\n", "3\n")], omitted: [omit("logo.png", .tooLarge)])
+        #expect(RunReview.canStack(earlier, under: later) && RunReview.stackConflicts(earlier, under: later).isEmpty)
+        let stacked = RunReview.stacking(earlier, under: later)
+        #expect(stacked.omitted == [omit("big", .tooLarge), omit("logo.png", .tooLarge)] && stacked.changedCount == 3)
+
+        // A diff on one card only can't span both runs.
+        let shrunk = RunReview(afterMessageID: nil, changes: [change("big", "1\n", "2\n")])
+        #expect(RunReview.stackConflicts(earlier, under: shrunk) == ["big"])
+        #expect(RunReview.stackConflicts(shrunk, under: earlier) == ["big"])
+    }
+
+    @Test func omittedFilesFollowTheirChat() {
+        var changes = WorktreeChanges(baseline: "a", revision: "b")
+        changes.omitted = [.init(path: "mine.png", reason: .binary), .init(path: "theirs.png", reason: .binary)]
+        let review = RunReview(host: changes, afterMessageID: nil, reported: ["mine.png"], elsewhere: ["mine.png", "theirs.png"])
+        #expect(review.omitted?.map(\.path) == ["mine.png"])
+        #expect(ChatAttachment.runChanges(review).text.contains("mine.png (changed, not included: Not UTF-8 text)"))
     }
 }

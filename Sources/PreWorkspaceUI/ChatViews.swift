@@ -46,7 +46,7 @@ public func chatQueue(_ session: ChatSession, sendNow: @escaping () -> Void, can
                 .help("Stop waiting and put the message back in the composer")
         }
         .padding(10)
-        .chatCardSurface()
+        .paneCardSurface(cornerRadius: 8)
         let held = "“\(ChatSession.title(for: session.queue.first?.visibleText ?? "", limit: 60))”"
         Text(session.queue.count == 1 ? "\(held) sends when it finishes."
                                       : "\(held) and \(session.queue.count - 1) more send when it finishes.")
@@ -98,7 +98,7 @@ public struct ChatApprovalCard: View {
             }
         }
         .padding(10)
-        .chatCardSurface()
+        .paneCardSurface(cornerRadius: 8)
     }
 
     public static func sessionGrantHelp(_ request: AgentApprovalRequest) -> String {
@@ -151,7 +151,7 @@ private struct UserInputCard: View {
             }
         }
         .padding(12)
-        .chatCardSurface()
+        .paneCardSurface(cornerRadius: 8)
     }
 
     @ViewBuilder
@@ -325,15 +325,6 @@ public struct ChatComposerLayout: Layout {
             measureField: { subviews[1].sizeThatFits(ProposedViewSize(width: $0, height: nil)) },
             measurePickers: { subviews[2].sizeThatFits(ProposedViewSize(width: $0, height: nil)) }
         )
-    }
-}
-
-
-public extension View {
-    func chatCardSurface(cornerRadius: CGFloat = 8) -> some View {
-        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        return background(shape.fill(.fill.quaternary))
-            .overlay(shape.strokeBorder(.separator.opacity(0.7), lineWidth: 0.5))
     }
 }
 

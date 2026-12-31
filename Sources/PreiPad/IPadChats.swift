@@ -592,50 +592,46 @@ extension IPadModel: RemoteChatCoordinator {
 
     /// Opens `path` of a branch's worktree: the file here when it's certainly the same, or the host's version. `checksFirst` reads the
     /// worktree's state again before comparing.
-    func openHostFile(_ path: String, line: Int?, in place: ChatPlace?, checksFirst: Bool = false) {
+    func openHostFile(_ path: String, line: Int?, in place: ChatPlace?, checksFirst: Bool = false,
+                      placement: LinkPlacement = .automatic) {
         guard let root = git?.root, let place, let hostID = place.host.hostID, let branch = place.branch else { return }
         let url = path.isEmpty ? root : root.appending(path: path, directoryHint: .checkFileSystem), local = ChatFileLink(fileURL: url, line: line)
         let isFolder = (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true
-        guard !isFolder else { return openFileLink(local) }
+        guard !isFolder else { return openFileLink(local, placement: placement) }
         guard let hostBranches, let context = hostBranchContext(root), let host = hosts?.list.hosts.first(where: { $0.id == hostID }) else {
             guard git?.checkedOutBranch == branch, FileManager.default.fileExists(atPath: url.path) else {
                 message = "\(place.host.displayName) is no longer in Settings › Hosts, so Pre can’t read \(path)."
                 return
             }
-            return openFileLink(local)
+            return openFileLink(local, placement: placement)
         }
         let there = HostBranchPlace(host: hostID, branch: branch)
         let isBeingEdited = chats.sessions.contains { $0.isRunning && $0.place?.sharesFiles(with: place) == true && $0.hostEdits[path] != nil }
         Task {
             if checksFirst { await hostBranches.refresh(context, on: host) }
             if !isBeingEdited, await hostBranches.isSameHere(path, in: there, context) {
-                openFileLink(local)
+                openFileLink(local, placement: placement)
             } else {
-                showHostFile(SmartEntry.HostFile(there, path: path), line: line)
+                showHostFile(SmartEntry.HostFile(there, path: path), line: line, placement: placement)
             }
         }
     }
 
-    private func showHostFile(_ file: SmartEntry.HostFile, line: Int?) {
+    private func showHostFile(_ file: SmartEntry.HostFile, line: Int?, placement: LinkPlacement = .automatic) {
         hostChanges.show(file, line: line)
         hostModes[file.entry.id] = .hostFile
-        openLink(file.entry)
+        openLink(file.entry, placement: placement)
     }
 
-    func openFileLink(_ link: ChatFileLink) {
+    func openFileLink(_ link: ChatFileLink, placement: LinkPlacement = .automatic) {
         var isDirectory: ObjCBool = false
         FileManager.default.fileExists(atPath: link.fileURL.path, isDirectory: &isDirectory)
         if let line = link.line, !isDirectory.boolValue {
-            openProblem(link.fileURL, line: line, column: link.column)
+            openProblem(link.fileURL, line: line, column: link.column, placement: placement)
         } else {
             let entry = entry(for: link.fileURL, isDirectory: isDirectory.boolValue)
-            openLink(entry)
+            openLink(entry, placement: placement)
         }
-    }
-
-    func markReviewed(_ review: UUID, in id: String) {
-        chats.update(id) { $0.markReviewed(review) }
-        saveChats()
     }
 
     func answer(_ id: String, _ request: AgentApprovalRequest, _ decision: AgentApprovalDecision) {

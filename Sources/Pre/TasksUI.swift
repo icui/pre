@@ -915,21 +915,21 @@ extension WorkspaceWindowModel {
         return true
     }
 
-    func openFileLink(_ link: ChatFileLink) {
+    func openFileLink(_ link: ChatFileLink, placement: LinkPlacement = .automatic) {
         var isFolder: ObjCBool = false
         guard FileManager.default.fileExists(atPath: link.fileURL.path, isDirectory: &isFolder) else {
             NSSound.beep()
             return
         }
         if isFolder.boolValue {
-            openLink(folderEntry(link.fileURL))
+            openLink(folderEntry(link.fileURL), placement: placement)
         } else if let line = link.line {
-            openProblemLocation(link.fileURL, line: line, column: link.column)
+            openProblemLocation(link.fileURL, line: line, column: link.column, placement: placement)
         } else {
             let url = FileNode.canonical(link.fileURL)
             let entry = SmartEntry.file(url, relativeTo: containingFolder(of: url))
             if fileModes[entry.id]?.isHostView == true { fileModes[entry.id] = nil }
-            openLink(entry)
+            openLink(entry, placement: placement)
         }
     }
 

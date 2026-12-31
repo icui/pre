@@ -78,7 +78,7 @@ public extension ChatAttachment {
     /// reviewer can answer its stated decisions instead of re-raising them.
     static func runChanges(_ review: RunReview, replies: [String] = [],
                                   limit: Int = textLimit) -> ChatAttachment {
-        let count = review.changes.count
+        let count = review.changedCount
         let title = "Changed \(count) \(count == 1 ? "file" : "files")"
         var text = ""
         var limit = limit
@@ -101,9 +101,6 @@ public extension ChatAttachment {
         if review.isTruncated {
             text += "The folder has more than 20,000 files; changes past those weren’t checked.\n"
         }
-        if let skipped = review.skipped {
-            text += "\(skipped) more changed \(skipped == 1 ? "file isn’t" : "files aren’t") included (binary, large or private).\n"
-        }
         for change in review.changes {
             var line = "- \(change.kind.code) \(change.path)"
             if change.hasDiff {
@@ -116,6 +113,9 @@ public extension ChatAttachment {
             }
             text += line + "\n"
         }
+        let unsent = review.omitted ?? []
+        for file in unsent.prefix(50) { text += "- \(file.path) (changed, not included: \(file.reason.label))\n" }
+        if unsent.count > 50 { text += "- …and \(unsent.count - 50) more changed files, not included\n" }
         var omitted = 0
         for (index, change) in review.changes.enumerated() where change.hasDiff && !change.hunks.isEmpty {
             var block = "\n--- \(change.path) ---\n"
@@ -582,7 +582,7 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
 
     /// Adds what a turn on a host changed, which arrives a little after the turn ended.
     public mutating func addHostReview(_ review: RunReview) {
-        guard review.changesUnavailable || review.skipped != nil || !review.changes.isEmpty else {
+        guard review.changesUnavailable || review.changedCount > 0 else {
             // Everything it edited is back as it was.
             if reviews.allSatisfy(\.isReviewed) { run.markEditsReviewed() }
             return

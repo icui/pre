@@ -89,7 +89,7 @@ struct IPadChat: View {
                 }
                 .font(.callout)
                 .padding(10)
-                .chatCardSurface()
+                .paneCardSurface(cornerRadius: 8)
             }
             chatPrompts(session, approve: { model.answer(id, $0, $1) }) { request, response in
                 guard model.remoteChats[id]?.run.connection != nil,
@@ -245,7 +245,7 @@ struct IPadChat: View {
             }
             .font(.callout)
             .padding(10)
-            .chatCardSurface()
+            .paneCardSurface(cornerRadius: 8)
         default:
             if session.streamingMessageID == nil {
                 ChatWorkingLabel(text: "Working…")
